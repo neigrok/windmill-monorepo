@@ -1313,7 +1313,7 @@ pub enum CopyId {
     Derived,
 }
 
-// Why a fork stands nowhere: refused before its first write, or a cut fork's moved source or deleted copy (§5.4).
+// Why a fork stands nowhere: refused before its first write, or a cut fork's moved source or deleted copy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ForkError {
     NotGranted,

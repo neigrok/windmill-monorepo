@@ -137,7 +137,7 @@ impl<T, B: IntentBuilder<T>> IntentBuilder<T> for Cut<B> {
     }
 }
 
-// Keeps the first fork call it runs, so a test can wake that send again as a sleeper past its lease (§6.3 step 2).
+// Keeps the first fork call it runs, so a test can wake that send again as a sleeper past its lease.
 struct HeldCalls<'e, 'c, 'h> {
     calls: CutCalls<'e, 'c>,
     held: &'h Mutex<Option<Arc<ForkCall>>>,

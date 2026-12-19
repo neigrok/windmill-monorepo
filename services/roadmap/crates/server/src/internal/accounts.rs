@@ -11,7 +11,7 @@ use sync_server::threads::EngineThreads;
 use crate::errors::{EngineFailure, PutAccountFailure};
 use crate::internal::erasures::ErasureTurns;
 
-// What the internal doors ask of an account (roadmap-service.md §8.5): the engine answers, a fake in the doors' tests.
+// What the internal doors ask of an account: the engine answers, a fake in the doors' tests.
 pub trait Accounts: Send + Sync + 'static {
     fn put(
         &self,
@@ -60,7 +60,7 @@ where
     P: Projection<S::ProductStorage> + 'static,
     Rt: Send + Sync + 'static,
 {
-    // sync-server.md §9.4: upserted, on sign-up and on each rename.
+    // Upserted, on sign-up and on each rename.
     async fn put(&self, account: &AccountId, name: &str) -> Result<(), PutAccountFailure> {
         let engine = Arc::clone(&self.engine);
         let account = account.clone();
@@ -71,7 +71,7 @@ where
         Ok(put?)
     }
 
-    // sync-server.md §9.4: its place and turns held until the erasure ends, even once its caller is gone.
+    // Its place and turns held until the erasure ends, even once its caller is gone.
     async fn erase(&self, account: &AccountId) -> Result<(), EngineFailure> {
         let Some(place) = self.ceiling.take() else {
             return Err(EngineFailure::Crowded {

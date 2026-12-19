@@ -1,5 +1,5 @@
 #!/usr/bin/env perl
-# A product keeps to its own tables through the storage its store lends it (sync-server.md §5.3). Reads every .rs file
+# A product keeps to its own tables through the storage its store lends it. Reads every .rs file
 # under the product source it is given, whole, and names, at its file and line, each thing that is the store's alone: a
 # `sync.*` table in any case, an advisory lock, or a module in which sync_postgres keeps the engine's tables and claims,
 # whether a path names it or a `use` does, across lines and nested braces, a glob included. Exits 1 when it names one,

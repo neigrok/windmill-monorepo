@@ -99,8 +99,7 @@ impl RoadmapRules {
         Ok(living.into_iter().map(|step| Parent::new(tree, step)).collect())
     }
 
-    // What the intent's own deltas wrote, as the domain reads writes, and the records it joined that a rule reads, in
-    // the order it joined them.
+    // The intent's own writes as the domain reads them, and the records it joined that a rule reads, in join order.
     pub fn written(
         &self,
         intent: &IntentView<'_>,

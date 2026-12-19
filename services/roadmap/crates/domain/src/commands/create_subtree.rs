@@ -13,8 +13,7 @@ pub enum ProposedId {
     Taken,
 }
 
-// `roadmap.createSubtree {tree, root, step, subtree}`: the holder `tree` under `root`, its `step`, and the `subtree` the
-// caller proposes.
+// `roadmap.createSubtree {tree, root, step, subtree}`: a proposed `subtree` under `tree`'s `step`, `root` its root.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Planting {
     tree: TreeId,
@@ -93,8 +92,7 @@ impl Planting {
         self.plant(holder, proposed)
     }
 
-    // Steps 5 and 6: the root the call names, the id it proposes, then the subtree, its meta and genesis kinds, and the
-    // step's `branch`, reviving the step where it is dead.
+    // Steps 5 and 6: check the root and the proposed id, then plant the subtree, its meta and kinds on a living `step`.
     pub fn plant(&self, holder: &Roadmap, proposed: ProposedId) -> Result<Changes, CommandRefusal> {
         let meta = holder.meta();
         let root = meta.and_then(Meta::root).unwrap_or(self.tree);

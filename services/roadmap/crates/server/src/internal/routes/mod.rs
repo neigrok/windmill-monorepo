@@ -120,7 +120,7 @@ impl<A: Accounts, F: SignupForks> InternalDoors<A, F> {
     }
 }
 
-// The doors behind the secret, each by the name its lines carry (roadmap-service.md §12).
+// The doors behind the secret, each by the name its lines carry.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InternalDoor {
     PutAccount,
@@ -180,7 +180,7 @@ impl InternalDoor {
     }
 }
 
-// A failure as its body tells it (roadmap-service.md §8.5): its code, and a sentence that never says what failed.
+// A failure as its body tells it: its code, and a sentence that never says what failed.
 #[derive(Serialize)]
 pub struct InternalErrorOut {
     code: &'static str,

@@ -8,7 +8,7 @@ use sync_core::id::AccountId;
 use sync_server::errors::CredentialsFault;
 use sync_server::ports::principal::{Session, SessionToken};
 
-// Who asks about a token (roadmap-service.md §8.2): the doors and REST take sessions, MCP its credentials too.
+// Who asks about a token: the doors and REST take sessions, MCP its credentials too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Audience {
     App,
@@ -105,7 +105,7 @@ impl McpCredential {
     }
 }
 
-// What a token resolved to; only a session, which always expires, opens the sync doors (engine.md §9.1).
+// What a token resolved to; only a session, which always expires, opens the sync doors.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Credential {
     Session(Session),

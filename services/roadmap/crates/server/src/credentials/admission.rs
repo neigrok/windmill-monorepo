@@ -94,7 +94,7 @@ impl IntoResponse for Unadmitted {
     }
 }
 
-// What `/roadmap/mcp` admits (§8.2): a bearer carrying grants, never a cookie, so no page calls MCP as its visitor.
+// What `/roadmap/mcp` admits: a bearer carrying grants, never a cookie, so no page calls MCP as its visitor.
 pub struct McpAdmission<S> {
     credentials: Arc<S>,
     challenge: HeaderValue,
@@ -177,7 +177,7 @@ impl fmt::Display for AppInadmissible {
     }
 }
 
-// Who an app's REST request reads or acts as (§8.2), by the web's session cookie or the iPhone's bearer.
+// Who an app's REST request reads or acts as, by the web's session cookie or the iPhone's bearer.
 pub struct AppAdmission<C> {
     credentials: Arc<C>,
 }

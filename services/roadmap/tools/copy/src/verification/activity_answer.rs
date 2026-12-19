@@ -11,7 +11,7 @@ pub struct ActivityAnswer<'a> {
 impl<'a> ActivityAnswer<'a> {
     // The verbs the C++ feed still shows of commands the service burned: their events tell no row.
     pub const BURNED_VERBS: [&str; 3] = ["reordered-kinds", "rerouted", "tidied"];
-    // What the C++ feed told of a link across branches of a clean tree, a reading the service burned (§2.1).
+    // What the C++ feed told of a link across branches of a clean tree, a reading the service burned.
     pub const BURNED_SUFFIX: &str = " · cross-branch";
 
     pub fn new(tree: &str, answer: &'a Value) -> Result<ActivityAnswer<'a>, CopyError> {

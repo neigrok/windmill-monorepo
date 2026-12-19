@@ -530,7 +530,7 @@ In the order of the design: the sign-up fork doors, the pages, and the copy from
 | `server` | every crate above, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 | `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `rest`, `sync_core`, `sync_server`, `sync_postgres` |
 
-`check-dependencies.sh` reads `cargo metadata` and fails, naming each offending edge, in two cases:
+`check-dependencies.sh` reads `cargo metadata` and fails, naming each offending edge, in two cases of edges:
 - a normal or build dependency between the service's crates and the sync-server library's is not in the table;
 - `domain` has a normal or build dependency other than the pure crates `DOMAIN_ALLOWED_CRATES` names (`sha2`).
 
@@ -538,6 +538,10 @@ It also runs the library's product rules, `packages/sync/check-product-source.pl
 `PRODUCT_SOURCES`: `crates/binding/src` and `crates/storage/src`, whose code runs on the storage the engine lends.
 It fails at the file and line that names a `sync.*` table, an advisory lock or an engine module of `sync_postgres`
 (sync-server.md §5.3).
+
+It runs the library's comment rule too, `packages/sync/check-comments.awk`, over every `.rs` file under `crates`,
+`tests` and `tools`: it fails at the file and line of a comment that goes past one line, a doc comment (`///` or `//!`)
+or a comment that cites a section (`§`), which belongs in a commit message.
 
 Dev-dependencies build tests only and are not counted. Every crate inherits `[workspace.lints]`, which
 forbids `unsafe` code.

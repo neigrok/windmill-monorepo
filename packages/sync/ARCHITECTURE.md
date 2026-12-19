@@ -737,7 +737,8 @@ alone and its migrations aside, whole, through `check-product-source.pl`. That p
 that names a `sync.*` table in any case, an advisory lock, or one of the engine modules of `sync_postgres` it lists,
 by a path or a `use`, across lines and nested braces, a glob included. It also fails where a source is no directory,
 cannot be read whole or holds no `.rs` file. A product crate outside the workspace, as roadmap's is, runs the same
-file from its service's script (sync-server.md §5.3).
+file from its service's script (sync-server.md §5.3). Last, `check-comments.awk` fails at the file and line of a
+comment in `crates` that goes past one line, a doc comment or a `§` cite; the roadmap service runs the same file.
 Dev-dependencies count for none of them: `sync_postgres`'s tests run the memory store beside it, to
 answer as it does, and count their trips through `sync_conformance`'s relay. `sync_server`'s own tests run over the memory store and the probe; the engine
 over either store is `sync_conformance`'s to test, as it already depends on every store.

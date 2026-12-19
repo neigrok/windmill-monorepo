@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use crate::shapes::{KindField, NodeField, NodePage, NodeView, ProgressField};
 
-// Every tool the endpoint serves, under the `roadmap_` names agents call today (§7.2).
+// Every tool the endpoint serves, under the `roadmap_` names agents call today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tool {
     GetNodes,

@@ -8,7 +8,7 @@ use axum::response::{IntoResponse, Response};
 
 use crate::config::{AllowedOrigins, McpOrigins};
 
-// Only listed origins read the app's answers with cookies, none reflected; MCP's route keeps its own policy (§8.1).
+// Only listed origins read the app's answers with cookies, none reflected; MCP's route keeps its own policy.
 pub struct Cors {
     origins: AllowedOrigins,
     mcp: McpOrigins,
@@ -98,7 +98,7 @@ impl Exposure {
     }
 }
 
-// MCP's own policy (§8.1): `*` or a listed origin reads answers and the session header, never with cookies.
+// MCP's own policy: `*` or a listed origin reads answers and the session header, never with cookies.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct McpExposure(Option<HeaderValue>);
 

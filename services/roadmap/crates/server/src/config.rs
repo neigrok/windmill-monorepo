@@ -105,7 +105,7 @@ impl Config {
         self.internal_address
     }
 
-    // What the C++ backend presents as its bearer to every internal door but `/health` (roadmap-service.md §8.5).
+    // What the C++ backend presents as its bearer to every internal door but `/health`.
     pub fn internal_secret(&self) -> &Secret {
         &self.internal_secret
     }
@@ -150,7 +150,7 @@ impl PoolSize {
     }
 }
 
-// The database and its two pools (sync-server.md §7.5); the store's claim holds a session beside them.
+// The database and its two pools; the store's claim holds a session beside them.
 pub struct DatabaseConfig {
     connect: PgConnectOptions,
     engine_connections: PoolSize,

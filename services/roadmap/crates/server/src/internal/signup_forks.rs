@@ -9,7 +9,7 @@ use domain::plans::fork::{ForkDescription, ForkRequest, Forked};
 use domain::plans::planned::Grant;
 use sync_server::ports::store::Store;
 
-// What the sign-up fork doors ask (roadmap-service.md §8.5): the actions in the service, a fake in the doors' tests.
+// What the sign-up fork doors ask: the actions in the service, a fake in the doors' tests.
 pub trait SignupForks: Send + Sync + 'static {
     fn describe(
         &self,

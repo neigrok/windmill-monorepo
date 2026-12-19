@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use crate::public::routes::ServedMcp;
 
-// The protected-resource metadata MCP clients probe first (RFC 9728 §3.1): the C++ backend issues the tokens.
+// The protected-resource metadata MCP clients probe first (RFC 9728): the C++ backend issues the tokens.
 pub struct ProtectedResource {
     api_url: String,
 }

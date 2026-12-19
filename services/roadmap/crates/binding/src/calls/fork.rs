@@ -14,7 +14,7 @@ use crate::calls::built::{BuiltCall, CallPart, Opened, absent};
 use crate::codec::{RecordCodec, RoadmapType};
 use crate::errors::StoredRefusal;
 
-// The fork's call (roadmap-service.md §5.4): what the domain decided from one read, encoded for the engine.
+// The fork's call: what the domain decided from one read, encoded for the engine.
 pub struct ForkCall {
     request: ForkRequest,
     read: ForkRead,

@@ -21,7 +21,7 @@ pub enum Recorded {
     SessionGone,
 }
 
-// The platform's record of the replica each session last pushed roadmap as (roadmap-service.md §8.2, §8.5).
+// The platform's record of the replica each session last pushed roadmap as.
 pub struct PlatformSessionReplicas {
     client: reqwest::Client,
     base: Url,
@@ -141,8 +141,7 @@ impl RecordedReplicas {
     }
 }
 
-// The engine's port: a push answered hands its session's replica to the reporter and goes on, never waiting for the
-// platform. A full queue drops the pair and says so.
+// The engine's port: an answered push queues its session's replica and goes on; a full queue drops it with a warning.
 pub struct ReplicaReports {
     sender: Sender<(SessionId, ReplicaId)>,
 }

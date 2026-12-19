@@ -8,7 +8,7 @@ use domain::ids::{AccountId, RequestId};
 
 use crate::errors::CallFailure;
 
-// The engine's server-origin calls (sync-server.md §9.1): each under a request id, its work holding its place.
+// The engine's server-origin calls: each under a request id, its work holding its place.
 pub trait ServerCalls: Send + Sync {
     fn call<C: BuiltCall + 'static>(
         &self,

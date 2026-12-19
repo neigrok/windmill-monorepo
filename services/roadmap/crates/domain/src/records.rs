@@ -373,8 +373,7 @@ pub struct AuthoredOrder<'a, I: Ord> {
 }
 
 impl<'a, I: Ord> AuthoredOrder<'a, I> {
-    // An absent order key sorts as the empty key, before every written one, then by birth and id, as the web's
-    // authoredOrder does (web/src/products/roadmap/domain/records.js:27, :72 and :196).
+    // An absent order key sorts first, as the empty key, then birth and id decide, as the web's `authoredOrder` does.
     pub fn new(ord: Option<&'a FracKey>, born: &'a RecordStamp, id: &'a I) -> AuthoredOrder<'a, I> {
         AuthoredOrder {
             ord: ord.map_or("", FracKey::as_str),

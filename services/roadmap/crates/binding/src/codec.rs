@@ -389,8 +389,7 @@ impl Registers for ServerDelta {
     }
 }
 
-// The stamps of the rows an admission read, the latest of each record: its born, so a server write carries it, and
-// its death where it is dead, so a write of a register keeps it.
+// Of each row an admission read: its born, which a server write carries, and its death, which a register write keeps.
 #[derive(Default)]
 pub struct StoredStamps {
     borns: BTreeMap<RowAddress, Stamp>,
@@ -425,8 +424,7 @@ impl StoredStamps {
     }
 }
 
-// The one place that knows both shapes: engine records and deltas on one side, domain records and changes on the
-// other.
+// The one place that knows both shapes: engine records and deltas, and domain records and changes.
 pub struct RecordCodec {
     registry: Arc<Registry>,
     types: BTreeMap<RoadmapType, Arc<TypeDecl>>,
@@ -1462,8 +1460,7 @@ impl RecordCodec {
         marks.chain(pointers).collect()
     }
 
-    // Each write below holds the registers it names alone, every stamp left to step 9. A tree is not revivable, so a
-    // write bringing one to life creates it, born at step 9.
+    // Each write below holds only the registers it names, stamped at step 9; a tree is never revived, only created.
     pub fn tree_write_delta(&self, write: &Write<Tree>) -> ServerDelta {
         let tree = write.record();
         let delta = self.new_delta(RoadmapType::Tree, RecordId::named(&tree.id().text()));
@@ -1844,8 +1841,7 @@ impl RecordCodec {
         owns_branches && covers_records && covers_scopes
     }
 
-    // The domain's changes as the server's deltas, one a record, each in its scope. A delta carries the record's
-    // stored born, and a write of a register to a dead record keeps its stored life, as no change revives it.
+    // One delta a record in its scope, carrying the stored born; a register write to a dead record keeps it dead.
     pub fn encode(
         &self,
         changes: &Changes,
