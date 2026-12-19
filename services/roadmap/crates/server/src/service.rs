@@ -166,7 +166,7 @@ impl Service {
 
     // `clock` is the wall time every part reads: the engine, the credentials' cache, the live hub and the listings.
     pub async fn start(config: &Config, clock: Arc<dyn Clock>) -> Result<Self, StartError> {
-        let web_root = WebRoot::new(config.web_root()).await.map_err(StartError::WebRoot)?;
+        let web_root = WebRoot::new(config.web_root()).await?;
 
         let database = config.database();
         let binding = RoadmapBinding::new().map_err(StartError::Binding)?;

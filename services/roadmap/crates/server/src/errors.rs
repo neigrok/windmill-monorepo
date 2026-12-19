@@ -94,7 +94,8 @@ pub enum StartError {
     Claim(ServeError),
     Platform(reqwest::Error),
     PlatformUrl(Url),
-    WebRoot(ShellError),
+    WebRootUnread(UnreadShell),
+    WebRootUnmarked(ShellError),
     Bind {
         listener: Listener,
         address: SocketAddr,
@@ -151,7 +152,11 @@ impl fmt::Display for StartError {
                 formatter,
                 "the platform's url {url} takes no path, so its doors cannot be named under it"
             ),
-            Self::WebRoot(error) => write!(
+            Self::WebRootUnread(unread) => write!(
+                formatter,
+                "WINDMILL_WEB_ROOT holds no web the pages can be served from: {unread}"
+            ),
+            Self::WebRootUnmarked(error) => write!(
                 formatter,
                 "WINDMILL_WEB_ROOT holds no web the pages can be served from: {error}"
             ),
@@ -182,31 +187,56 @@ impl From<ServeError> for StartError {
     }
 }
 
-// Why a page's shell in the web root cannot be served: unread, or without its markers in order. No roadmap's text.
+impl From<UnreadShell> for StartError {
+    fn from(unread: UnreadShell) -> Self {
+        Self::WebRootUnread(unread)
+    }
+}
+
+impl From<ShellError> for StartError {
+    fn from(error: ShellError) -> Self {
+        Self::WebRootUnmarked(error)
+    }
+}
+
+// A page's shell the web root could not give: the file, where it was looked for, and why. No roadmap's text.
+#[derive(Debug)]
+pub struct UnreadShell {
+    file: ShellFile,
+    path: PathBuf,
+    error: io::Error,
+}
+
+impl UnreadShell {
+    pub fn new(file: ShellFile, path: PathBuf, error: io::Error) -> Self {
+        Self { file, path, error }
+    }
+}
+
+impl fmt::Display for UnreadShell {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "the web root's {} was not read from {}: {}",
+            self.file.name(),
+            self.path.display(),
+            self.error
+        )
+    }
+}
+
+impl Error for UnreadShell {}
+
+// Why a shell as read holds no place for a page's content: its start marker missing, or no end marker after it.
 #[derive(Debug)]
 pub enum ShellError {
-    Unread {
-        file: ShellFile,
-        path: PathBuf,
-        error: io::Error,
-    },
-    NoStart {
-        file: ShellFile,
-    },
-    NoEnd {
-        file: ShellFile,
-    },
+    NoStart { file: ShellFile },
+    NoEnd { file: ShellFile },
 }
 
 impl fmt::Display for ShellError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Unread { file, path, error } => write!(
-                formatter,
-                "the web root's {} was not read from {}: {error}",
-                file.name(),
-                path.display()
-            ),
             Self::NoStart { file } => write!(
                 formatter,
                 "the web root's {} holds no {}",
@@ -226,28 +256,64 @@ impl fmt::Display for ShellError {
 
 impl Error for ShellError {}
 
-// Why a page went out as its shell as read, with nothing spliced in: a marker its shell lost, or the read that fills it.
+// Why a page's content was not made: the read that fills it failed.
 #[derive(Debug)]
-pub enum PageFault {
-    Shell(ShellError),
+pub enum ContentFault {
     Share(ReadFailure),
     Gallery(GalleryFailure),
+}
+
+impl fmt::Display for ContentFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Share(failure) => write!(formatter, "the shared roadmap was not read: {failure}"),
+            Self::Gallery(failure) => write!(formatter, "the gallery was not read: {failure}"),
+        }
+    }
+}
+
+impl Error for ContentFault {}
+
+// Why a page went out without its content: the read failed, or a deploy lost a marker and the read failed too or not.
+#[derive(Debug)]
+pub enum PageFault {
+    Content(ContentFault),
+    Shell {
+        lost: ShellError,
+        content: Option<ContentFault>,
+    },
+}
+
+impl PageFault {
+    pub fn content(&self) -> Option<&ContentFault> {
+        match self {
+            Self::Content(content) => Some(content),
+            Self::Shell { content, .. } => content.as_ref(),
+        }
+    }
 }
 
 impl fmt::Display for PageFault {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Shell(error) => write!(formatter, "{error}, so it went out as read"),
-            Self::Share(failure) => write!(
+            Self::Content(ContentFault::Share(failure)) => write!(
                 formatter,
                 "the shared roadmap was not read, so {} went out as read: {failure}",
                 ShellFile::Index.name()
             ),
-            Self::Gallery(failure) => write!(
+            Self::Content(ContentFault::Gallery(failure)) => write!(
                 formatter,
-                "the gallery was not read, so {} went out as read: {failure}",
+                "the gallery was not read, so {} went out saying the wall didn't load: {failure}",
                 ShellFile::Gallery.name()
             ),
+            Self::Shell {
+                lost,
+                content: None,
+            } => write!(formatter, "{lost}, so it went out as read"),
+            Self::Shell {
+                lost,
+                content: Some(content),
+            } => write!(formatter, "{lost}, so it went out as read, and {content}"),
         }
     }
 }
@@ -1029,9 +1095,9 @@ impl From<GalleryFailure> for ApiError {
     }
 }
 
-impl From<ShellError> for ApiError {
-    fn from(error: ShellError) -> Self {
-        Self::fault(&error)
+impl From<UnreadShell> for ApiError {
+    fn from(unread: UnreadShell) -> Self {
+        Self::fault(&unread)
     }
 }
 

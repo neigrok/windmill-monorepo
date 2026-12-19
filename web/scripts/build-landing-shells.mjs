@@ -93,7 +93,7 @@ ${tools.join('\n')}
     </div>`;
 }
 
-// windmill_server rewrites everything between these when it serves a share page (/t/:id).
+// The roadmap service (services/roadmap) rewrites everything between these when it serves a share page (/t/:id).
 const UNFURL_SENTINELS = ['<!-- meta:unfurl:start -->', '<!-- meta:unfurl:end -->'];
 
 const manifest = JSON.parse(readFileSync(join(dist, '.vite', 'manifest.json'), 'utf8'));
