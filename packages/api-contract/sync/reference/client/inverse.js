@@ -3,8 +3,8 @@
 // the sender until it is materialized. Once every source of the act has an authoritative outcome, the slots
 // bind the latest versions the act owns and its first preimages into restore or inverse commands, in one
 // transaction; a slot left with nothing settles unnumbered. An Undo never erases a write the device had not
-// seen when it acted. The inverse act journals the values the act wrote, so a Redo writes back exactly those,
-// and only where its Undo applied.
+// seen when it acted, nor, signed out, one written since. The inverse act journals the values the act wrote, so a
+// Redo writes back exactly those, and only where its Undo applied.
 
 import { Clock } from '../core/clock.js';
 import { declaredDelta } from '../core/conform.js';
@@ -137,6 +137,62 @@ function projectionOf(registry, view, operations, stamp) {
   return [...deltas.values()];
 }
 
+// §7.3 Reserve, signed out: no server settles the anonymous replica's request until a sign-in adds its work, so what it
+// draws is all the person sees till then. Before it projects, each operation the act's own writes bind is held to the
+// restore's condition over `view`, the act's own writes read from its entries (`entries`), which no server has
+// reclocked: a field or life whose last own write no longer stands skips `version-changed`, a field of a record that died
+// since `record-dead`, and a record the act created that anything else wrote since `record-changed`. A skipped operation
+// leaves the slot, counted as materialize counts its own, so the projection, the inverse act's journal and the restore
+// sent after sign-in hold only what stays; one on a target the act never wrote goes, as there is nothing to take back. A
+// Redo of a cancellation binds by its references, which the server checks.
+function spareLaterWrites(registry, entries, slot, view) {
+  if (slot.recipe.kind !== 'restore') return;
+  const results = slot.recipe.operations.map((op) => ({ op, result: standing(registry, entries, view, op) }));
+  slot.recipe = { ...slot.recipe, operations: results.filter(({ result }) => result?.kept).map(({ op }) => op) };
+  const skipped = results.filter(({ result }) => result?.skip).map(({ result }) => ({ code: result.skip }));
+  if (skipped.length) slot.skipped = skipped;
+}
+
+// What one operation the act's own writes bind comes to over `view`: kept, a skip by the code the server answers, or
+// nothing (`null`) where the act never wrote its target.
+function standing(registry, entries, view, op) {
+  if (op.kind === 'createdRecord') {
+    if (ownWrite(entries, op.record, { kind: 'life' }) === undefined) return null;
+    const record = view.get(recordKey(op.record.t, op.record.id));
+    const slots = [{ kind: 'born' }, { kind: 'life' }, ...Object.keys(record?.f ?? {}).map((name) => ({ kind: 'field', name })),
+      ...Object.keys(record?.x ?? {}).map((name) => ({ kind: 'text', name }))];
+    const untouched = slots.every((slot) => sameJson(ownWrite(entries, op.record, slot) ?? null, writeIn(record, slot) ?? null));
+    return record?.life?.[0] === 'alive' && untouched ? { kept: true } : { skip: 'record-changed' };
+  }
+  const own = ownWrite(entries, op.target, op.target.slot);
+  if (own === undefined) return null;
+  const record = view.get(recordKey(op.target.t, op.target.id));
+  if (!sameJson(own, writeIn(record, op.target.slot) ?? null)) return { skip: 'version-changed' };
+  const type = registry.type(op.target.t);
+  if (op.target.slot.kind !== 'life' && type.life && record.life?.[0] !== 'alive' && !type.revivable && type.identity !== 'keyed') return { skip: 'record-dead' };
+  return { kept: true };
+}
+
+// The act's last own write of a slot of `address`, as its entries draw it, or undefined where none writes it.
+function ownWrite(entries, address, slot) {
+  let write;
+  for (const entry of entries) {
+    for (const { scope, d } of effectsOf(entry, { active: true })) {
+      if (scope !== address.scope) continue;
+      for (const delta of d) if (delta.t === address.t && sameJson(delta.id, address.id)) write = writeIn(delta, slot) ?? write;
+    }
+  }
+  return write;
+}
+
+// What a delta or a drawn record holds of a slot: its birth stamp, its register, or a text's words.
+function writeIn(record, slot) {
+  if (slot.kind === 'born') return record?.born;
+  if (slot.kind === 'life') return record?.life;
+  if (slot.kind === 'field') return record?.f?.[slot.name];
+  return valueIn(record, slot);
+}
+
 // The inverse act's own journal: each restore slot a source whose recipes put back what the inverse replaces,
 // the values the inverted act wrote (`forward`), never what a later local edit shows. A life the slot takes away,
 // a created record's among them, comes back only where a write can bring it back, with the record as `before`
@@ -201,7 +257,8 @@ function slotRowsOf(registry, sourceEntries, replacement) {
 
 // requestInverse(sourceActId, inverseSlots?): Undo of an opted act, or Redo of an inverse act or a cancellation.
 // An act whose entries are all still held is cancelled at once, as `undo` cancels it. Otherwise the slots are
-// reserved, projected and, where every source is already authoritative, materialized, all in this transaction.
+// reserved, held signed out to what the device draws (`spareLaterWrites`), projected and, where every source is
+// already authoritative, materialized, all in this transaction.
 // `replacement`, a complete list [{index, recipes, local?}] by source ordinal, stands in for the stored recipes and
 // device rows. A cancelled product command has no generic Redo: its Redo needs the product's replacement. The device
 // rows move here, with the projection, and stay where a slot later skips.
@@ -234,6 +291,7 @@ export function requestInverse(replica, ctx, sourceActId, replacement) {
   const touched = new Map();
   const slots = planned.map(({ scope, recipe }, k) => ({ localId: `${inverseActId}/${k}`, commitOrder: firstOrder + k, scope, recipe, state: 'waiting' }));
   const before = new Map(slots.map(({ scope }) => [scope, drawn(replica, registry, scope)]));
+  if (act && replica.meta.state === 'anon') for (const slot of slots) spareLaterWrites(registry, entries, slot, before.get(slot.scope));
   const journal = inverseJournal(registry, inverseActId, slots, act ? forwardOfAct(act) : forwardOfCancellation(cancellation), before);
   const local = slotRows ? writeRows(replica, slotRows) : putBackRows(replica, (act ?? cancellation).local ?? []);
   if (local.length) journal.local = local;
@@ -249,7 +307,7 @@ export function requestInverse(replica, ctx, sourceActId, replacement) {
   }
   const localChanged = [...touched.values()].some(({ scope, key }) => !sameJson(before.get(scope).get(key) ?? null, drawn(replica, registry, scope).get(key) ?? null));
   replica.inverses.push({ version: 1, requestId, sourceActId, inverseActId, state: 'waiting', requestedAt: ctx.deviceNow, localChanged,
-    slots: slots.map(({ localId, commitOrder, scope, recipe, state }) => ({ localId, commitOrder, originScope: scope, recipe, state })) });
+    slots: slots.map(({ localId, commitOrder, scope, recipe, state, skipped }) => ({ localId, commitOrder, originScope: scope, recipe, state, ...(skipped ? { skipped } : {}) })) });
   replica.journal.push(journal);
   replica.meta.hlc = clock.pair;
   replica.meta.hlcHigh = stamp;
