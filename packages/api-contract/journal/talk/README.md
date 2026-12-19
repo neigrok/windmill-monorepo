@@ -67,8 +67,9 @@ The rule is §5.2, in whole numbers:
 - a commit follows the frame that makes seven in a row that are not speech, once ten speech frames, in a row or
   not, have come since the last commit; both counts then start again, and the blocks do not.
 
-The floor is under revision (node `m2-revise-the-pause-floor`): the cases that pin a floor follow §5.2 as it
-stands, and no sequence recorded from a microphone is here until the floor is settled.
+The floor stands as §5.2 writes it for the release (R-24) and is revised after the release from real takes (node
+`revise-the-pause-floor-after-the-release`). The cases that pin a floor follow §5.2 as it stands, and no sequence
+recorded from a microphone is here until then.
 
 Each sequence, and why its commits are what they are. A block's energy is written `b1`, `b2`. Where a row names
 no energy, speech is 1,000,000 and quiet is 0 after a first quiet block.
