@@ -369,8 +369,9 @@ export class RejectProposal {
   }
 }
 
-// What an Undo came to as the device draws it: `undone` where it took something back, cancelled in its hold, drawn while
-// it waits for the server or settled; `skipped` where it took nothing back; `unavailable` where there was none to ask.
+// What an Undo came to as the device draws it: `undone` where it took something back, cancelled in its hold, settled, or
+// drawn while it is pending on a copy no server settles yet, the signed-out browser's own, as an account's Undo is read
+// once settled; `skipped` where it took nothing back; `unavailable` where there was none to ask.
 /** @param {UndoResult} undo @returns {UndoOutcome} */
 export function undoOutcome(undo) {
   if (undo.kind === 'unavailable') return 'unavailable';
@@ -379,8 +380,8 @@ export function undoOutcome(undo) {
 }
 
 // §7 step 5: an applied proposal undone. The kit's Undo of its act takes it back; this marks the record `undone` once that
-// Undo took something back as the device draws it, so an undone proposal is not offered again, and a card never says
-// Undone of changes that stand. It answers what the Undo came to, as `roadmap_proposal_undone` tells it.
+// Undo took something back (`undoOutcome`), so an undone proposal is not offered again, and a card never says Undone of
+// changes that stand. It answers what the Undo came to, as `roadmap_proposal_undone` tells it.
 export class ProposalUndone {
   /** @param {Id<CoachProposalValue>} proposal @param {UndoResult} undo */
   constructor(proposal, undo) {

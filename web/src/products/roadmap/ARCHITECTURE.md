@@ -405,8 +405,9 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
     place. Each act leaves the engine's journal (`runner.release`) as its receipt leaves the stacks. A toast's Undo
     (`revert`) answers what it came to once the engine has settled it, and keeps the Undo's own act until then, since
     the engine forgets an Undo whose act it let go of. The signed-out browser's own copy sends nothing until a sign-in
-    adds its work (the session's `settles`): there an Undo is told as the device draws it, though the server may still
-    skip it then, and its act is kept until the room closes. What each Undo and Redo came to (`inverseOutcome`: `applied`,
+    adds its work (the session's `settles`): there an Undo is told as the device draws it, which the engine has already
+    held to the server's rule (engine §7.3 Reserve), though the server may still skip it then for a write another device
+    made, and its act is kept until the room closes. What each Undo and Redo came to (`inverseOutcome`: `applied`,
     `skipped`, `unavailable`) is emitted as `roadmap_undo` once the engine knows: from the moment it is asked, the
     reading's every change asks the session to follow the ones the server still settles (`followInverses`).
   - *Refusals and failures:* a write the domain refuses is said in the room's words where there are some (a roadmap at
@@ -1286,7 +1287,9 @@ pressed Reviewing end a preview, and so does Coach closing.
 Apply runs `ApplyProposal`: the act lands whole, the room's band says how many changes and offers Undo for six
 seconds, and `SettleApplying` then settles the device's row; a row a closed tab left is settled as the room mounts on
 a seat. A second tab's Apply finds the proposal decided and writes nothing. Undo, once an Apply, is the kit's Undo of the
-act and then, where it took the roadmap back, `SettleApplying` and `ProposalUndone`, so an Undo pressed before the
+act, answered once the engine has settled it (`SeatRecords.undo`: on an account's copy as its server settled it, so a
+later write another device made still stands; on the signed-out browser's own copy as the device draws it), and then,
+where it took the roadmap back, `SettleApplying` and `ProposalUndone`, so an Undo pressed before the
 Apply's settle still leaves the card reading Undone on every device; the band says *Couldn’t undo* where nothing was
 taken back. A proposal whose picture cannot be built shows its recorded changes, as one that no longer folds. Reject runs `RejectProposal`, from the card or the review. A
 refusal a moment may lift stays in the review with Apply on, and a roadmap gone turns Apply off. On a roadmap the

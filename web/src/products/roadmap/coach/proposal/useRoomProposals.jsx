@@ -148,9 +148,11 @@ export function useRoomProposals(coach, { scene, engine, leaveStep }) {
   const open = coach?.open === true;
   useEffect(() => { if (reviewing !== null && (!open || shown === null)) setReviewing(null); }, [open, shown]);
 
-  // The band's Undo of an Apply: the kit's Undo of the act takes the roadmap back, and the band says whether it did. Where
-  // it did, the record says Undone: settled `applied` first where this device still holds its `applying` row, as an Undo
-  // pressed before the Apply's own settle finds it, then marked; a mark that failed is tried once more, then reported.
+  // The band's Undo of an Apply: the kit's Undo of the act takes the roadmap back, and the band says whether it did, once
+  // the engine has settled it (`SeatRecords.undo`): on an account's copy as its server settled it, so a later write
+  // another device made still stands; on the signed-out browser's own copy as the device draws it. Where it did, the
+  // record says Undone: settled `applied` first where this device still holds its `applying` row, as an Undo pressed
+  // before the Apply's own settle finds it, then marked; a mark that failed is tried once more, then reported.
   // `roadmap_proposal_undone` tells `undone` only where the record now says so.
   const undo = async (proposal, receipt) => {
     const band = (undone) => latest.current.coach.showToast(undoneLine(undone ? 1 : 0, 1), { act: 'coach', waits: true });
