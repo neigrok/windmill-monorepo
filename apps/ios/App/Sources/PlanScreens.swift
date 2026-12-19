@@ -94,6 +94,7 @@ enum PlanPagePresentation: Equatable {
   case refunded(refundedOn: Int64, canSubscribeAgain: Bool)
   case ownerActive(withoutSubscription: Bool)
   case free(canSubscribe: Bool)
+  case notAdded
 
   static func resolve(
     readState: SubscriptionModel.ReadState,
@@ -102,8 +103,11 @@ enum PlanPagePresentation: Equatable {
     canBuyAppStore: Bool,
     nowMs: Int64
   ) -> PlanPagePresentation {
-    if activityState == .confirming || activityState == .confirmingDelayed || activityState == .claimUnavailable {
+    if activityState.isBeingAdded {
       return .confirming
+    }
+    if activityState == .claimStopped {
+      return .notAdded
     }
     switch readState {
     case .idle, .loading:
@@ -167,6 +171,8 @@ enum PlanPagePresentation: Equatable {
       return []
     case .confirming:
       return [String(localized: "Windmill is still adding it to your account. You won’t pay twice.")]
+    case .notAdded:
+      return [String(localized: "It isn’t on your account yet. You won’t pay twice.")]
     case .activeRenewing(_, _, _, let store, let sandbox, let renewalSlack, let funded):
       return billed(by: store, sandbox: sandbox, apple: renewalSlack && !funded
         ? String(localized: "Waiting for Apple to confirm the renewal. Until then, AI runs on the free allowance.") : nil)
@@ -200,7 +206,8 @@ enum PlanPagePresentation: Equatable {
       return PlanFormat.closing(String(localized: "Cancel anytime in the App Store. Windmill One stays on until \(date)."), on: date)
     case .activeEnds(_, SubscriptionWire.appStore, _):
       return String(localized: "To keep Windmill One, turn renewal back on in the App Store.")
-    default:
+    case .loading, .unavailable, .confirming, .activeRenewing, .activeEnds, .grace, .onHold, .paused, .ended, .refunded, .ownerActive,
+         .free, .notAdded:
       return nil
     }
   }
@@ -208,20 +215,46 @@ enum PlanPagePresentation: Equatable {
 
 // 31a–31j, 32a–32c: where a purchase or a restore stands, as the buy sheet shows it.
 enum BuySheetPresentation: Equatable {
-  case offer, purchaseFailed, nothingToRestore, restoring, adding, pending, received, notConfirmed, on, boundElsewhere
+  case offer, purchaseFailed, nothingToRestore, couldNotRestore, notEntitled, restoring, adding, pending, received, notAdded,
+       notConfirmed, on, boundElsewhere
+
+  // What a state's Try again does again. A failed restore restores again and never buys.
+  enum Retry {
+    case purchase, restore, claim
+  }
 
   init(_ activity: SubscriptionModel.ActivityState) {
     self = switch activity {
     case .idle, .cancelled, .signedOut: .offer
-    case .storeUnavailable: .purchaseFailed
-    case .restoreNothingFound: .nothingToRestore
+    case .purchaseFailed: .purchaseFailed
+    case .restoreFailed(.nothingFound): .nothingToRestore
+    case .restoreFailed(.storeUnreachable): .couldNotRestore
+    case .restoreFailed(.notEntitled): .notEntitled
     case .restoring: .restoring
     case .purchasing, .claiming: .adding
     case .pending: .pending
     case .confirming, .confirmingDelayed, .claimUnavailable: .received
+    case .claimStopped: .notAdded
     case .claimFailed: .notConfirmed
     case .bought, .restored: .on
     case .boundToAnotherAccount: .boundElsewhere
+    }
+  }
+
+  // The states the offer, with its buy control, stays under.
+  var offersBuying: Bool {
+    switch self {
+    case .offer, .purchaseFailed, .nothingToRestore, .couldNotRestore, .notEntitled: true
+    case .restoring, .adding, .pending, .received, .notAdded, .notConfirmed, .on, .boundElsewhere: false
+    }
+  }
+
+  var retry: Retry? {
+    switch self {
+    case .purchaseFailed: .purchase
+    case .couldNotRestore: .restore
+    case .notAdded: .claim
+    case .offer, .nothingToRestore, .notEntitled, .restoring, .adding, .pending, .received, .notConfirmed, .on, .boundElsewhere: nil
     }
   }
 
@@ -231,8 +264,10 @@ enum BuySheetPresentation: Equatable {
     case .offer, .restoring, .adding: nil
     case .purchaseFailed: String(localized: "Purchase failed")
     case .nothingToRestore: String(localized: "Nothing to restore")
+    case .couldNotRestore, .notEntitled: String(localized: "Couldn’t restore your purchase")
     case .pending: String(localized: "Waiting for approval")
     case .received: String(localized: "Purchase received")
+    case .notAdded: String(localized: "Couldn’t add your purchase")
     case .notConfirmed: String(localized: "Couldn’t confirm the purchase")
     case .on: String(localized: "Windmill One is on")
     case .boundElsewhere: String(localized: "Linked to another account")
@@ -243,11 +278,14 @@ enum BuySheetPresentation: Equatable {
     switch self {
     case .offer: nil
     case .purchaseFailed: String(localized: "The purchase didn’t go through.")
-    case .nothingToRestore: String(localized: "No Windmill One on this Apple Account.")
+    case .nothingToRestore: String(localized: "No Windmill One purchase was found for this Apple Account.")
+    case .couldNotRestore: String(localized: "Windmill couldn’t reach the App Store.")
+    case .notEntitled: String(localized: "The purchase doesn’t turn on Windmill One for this account.")
     case .restoring: String(localized: "Checking your Apple Account…")
     case .adding: String(localized: "Adding Windmill One to your account…")
     case .pending: String(localized: "Windmill One starts once the purchase is approved.")
     case .received: String(localized: "Windmill is still adding it to your account. You won’t pay twice.")
+    case .notAdded: String(localized: "It isn’t on your account yet. You won’t pay twice.")
     case .notConfirmed: String(localized: "It isn’t on your account. If Apple charged you, request a refund.")
     case .on: String(localized: "Manage or cancel it anytime in You › Plan.")
     case .boundElsewhere:
@@ -256,41 +294,60 @@ enum BuySheetPresentation: Equatable {
   }
 }
 
-// 35a: Delete account's first fact (subscriptions §6.4): what deleting the account does not cancel, and the store that does.
-struct DeletionPlanFact: Equatable {
-  let sentence: String?
-  let manageStore: String?
-  let manageURL: URL?
-}
+// 35a: Delete account's first fact (subscriptions §6.4): what deleting the account does not cancel, read from the plan.
+// Delete waits while the plan is read, so no one deletes before the app knows what keeps charging.
+enum DeletionPlanFact: Equatable {
+  case reading
+  case unknown
+  case charging([ChargingSubscription])
+  case renewalOff
 
-extension DeletionPlanFact {
-  init?(readState: SubscriptionModel.ReadState, charging: SubscriptionModel.AutoRenewingTarget?, locale: Locale = .app) {
-    switch (readState, charging) {
-    case (.unavailable, _):
-      self.init(
-        sentence: String(localized: "Deleting your account doesn’t cancel a subscription. If you have Windmill One, cancel it in the App Store."),
-        manageStore: SubscriptionWire.appStore,
-        manageURL: nil
-      )
-    case (_, let charging?):
-      let sentence: String? = switch (charging.store, charging.state, charging.nextCharge.map { PlanFormat.money($0, locale: locale) }) {
-      case (SubscriptionWire.appStore, .active, let amount?):
-        String(localized: "Deleting your account doesn’t cancel Windmill One. Apple keeps charging \(amount) a month until you cancel it in the App Store.")
-      case (SubscriptionWire.appStore, .active, nil):
-        String(localized: "Deleting your account doesn’t cancel Windmill One. Apple keeps charging until you cancel it in the App Store.")
-      case (SubscriptionWire.appStore, .grace, _), (SubscriptionWire.appStore, .onHold, _):
-        String(localized: "Deleting your account doesn’t cancel Windmill One. Apple keeps retrying the payment until you cancel it in the App Store.")
-      default:
-        nil
+  // A subscription the store goes on charging once the account is deleted, and the page of that store that cancels it.
+  struct ChargingSubscription: Equatable {
+    let store: String
+    let manageURL: URL?
+
+    var line: String {
+      guard store != SubscriptionWire.appStore else { return String(localized: "Apple keeps charging until you cancel.") }
+      let name = PlanFormat.storeName(store)
+      return String(localized: "\(name) keeps charging until you cancel.", comment: "A store that bills Windmill One: Google Play or Paddle")
+    }
+
+    var canManage: Bool {
+      store == SubscriptionWire.appStore || manageURL != nil
+    }
+  }
+
+  // Every live subscription that renews, of any environment, so App Review sees on a sandbox purchase what a buyer will.
+  init?(readState: SubscriptionModel.ReadState) {
+    switch readState {
+    case .idle, .loading:
+      self = .reading
+    case .unavailable:
+      self = .unknown
+    case .loaded(let response):
+      let charging = ([response.governing].compactMap { $0 } + response.others)
+        .filter { $0.state.isLive && $0.autoRenew }
+        .map { record in
+          ChargingSubscription(store: record.store, manageURL: response.manage.flatMap { $0.store == record.store ? URL(string: $0.url) : nil })
+        }
+      if !charging.isEmpty {
+        self = .charging(charging)
+        return
       }
-      guard sentence != nil || charging.canManage else { return nil }
-      self.init(sentence: sentence, manageStore: charging.canManage ? charging.store : nil, manageURL: charging.manageURL)
-    case (.loaded(let response), nil):
-      guard response.environment == "production", let governing = response.governing, governing.store == SubscriptionWire.appStore,
-            governing.state == .active, !governing.autoRenew else { return nil }
-      self.init(sentence: String(localized: "Windmill One won’t renew, so Apple won’t charge again."), manageStore: nil, manageURL: nil)
-    default:
-      return nil
+
+      guard let governing = response.governing,
+            governing.store == SubscriptionWire.appStore,
+            governing.state == .active,
+            !governing.autoRenew else { return nil }
+      self = .renewalOff
+    }
+  }
+
+  var holdsDelete: Bool {
+    switch self {
+    case .reading: true
+    case .unknown, .charging, .renewalOff: false
     }
   }
 }
@@ -351,10 +408,7 @@ struct WindmillOneBuySheet: View {
 
   private var showingBuyControl: Bool {
     guard isSignedIn, case .loaded = subscription.productState, subscription.canBuyAppStore else { return false }
-    switch subscription.activityState {
-    case .idle, .cancelled, .storeUnavailable, .restoreNothingFound: return true
-    default: return false
-    }
+    return presentation.offersBuying
   }
 
   private var presentation: BuySheetPresentation { BuySheetPresentation(subscription.activityState) }
@@ -367,7 +421,9 @@ struct WindmillOneBuySheet: View {
             switch presentation {
             case .on: outcome(symbol: "checkmark.circle", identifier: "buy-state-active")
             case .boundElsewhere: outcome(symbol: "person.crop.circle.badge.exclamationmark", identifier: "buy-state-bound-elsewhere")
-            default: offer
+            case .offer, .purchaseFailed, .nothingToRestore, .couldNotRestore, .notEntitled, .restoring, .adding, .pending, .received,
+                 .notAdded, .notConfirmed:
+              offer
             }
             band
           }
@@ -482,15 +538,17 @@ struct WindmillOneBuySheet: View {
   private var band: some View {
     VStack(spacing: RoomSpace.related) {
       switch presentation {
-      case .offer, .purchaseFailed, .nothingToRestore, .restoring:
+      case .offer, .purchaseFailed, .nothingToRestore, .couldNotRestore, .notEntitled, .restoring:
         price
         if presentation == .purchaseFailed { status(identifier: "buy-state-failed") }
         buyAction
         if presentation == .nothingToRestore { status(identifier: "buy-state-restore-empty") }
+        if presentation == .couldNotRestore { status(identifier: "buy-state-restore-failed") }
+        if presentation == .notEntitled { status(identifier: "buy-state-restore-not-entitled") }
         if presentation == .restoring {
           progress(identifier: "buy-state-restoring")
         } else if isSignedIn {
-          Button("Restore purchase") {
+          Button(presentation.retry == .restore ? "Try again" : "Restore purchase") {
             Task { await subscription.restore() }
           }
           .font(ShellType.secondaryAction)
@@ -518,6 +576,21 @@ struct WindmillOneBuySheet: View {
       case .received:
         status(symbol: "checkmark.circle", identifier: "buy-state-received")
         doneAction
+      case .notAdded:
+        status(symbol: "exclamationmark.circle", identifier: "buy-state-not-added")
+        Button {
+          subscription.claimAgain()
+        } label: {
+          Text("Try again").frame(maxWidth: .infinity)
+        }
+        .font(ShellType.action)
+        .buttonStyle(RoomPrimaryStyle(room: .shell))
+        .accessibilityIdentifier("buy-sheet-claim-again")
+        Button("Done") { dismiss() }
+          .font(ShellType.secondaryAction)
+          .foregroundStyle(ShellPalette.brand)
+          .frame(minHeight: RoomSpace.minimumTarget)
+          .accessibilityIdentifier("buy-sheet-not-added-done")
       case .notConfirmed:
         status(symbol: "exclamationmark.circle", identifier: "buy-state-not-confirmed")
         Button {
@@ -593,14 +666,15 @@ struct WindmillOneBuySheet: View {
       Button {
         Task { await subscription.buy() }
       } label: {
-        Text(subscription.activityState == .storeUnavailable ? "Try again" : "Subscribe")
+        Text(presentation.retry == .purchase ? "Try again" : "Subscribe")
           .frame(maxWidth: .infinity)
       }
       .font(ShellType.action)
       .buttonStyle(RoomPrimaryStyle(room: .shell))
       .disabled(subscription.isBusy)
       .accessibilityIdentifier("buy-sheet-subscribe")
-    } else if subscription.productState == .failed || subscription.readState == .unavailable {
+    } else if subscription.productState == .failed || subscription.readState == .unavailable, presentation.retry != .restore {
+      // After a failed restore its own Try again is the one shown, and it restores.
       Button {
         Task {
           await subscription.refresh()
@@ -779,6 +853,13 @@ struct PlanScreen: View {
         statusHeader(symbol: "checkmark.circle", title: String(localized: "Purchase received"), sandbox: false)
       }
 
+    case .notAdded:
+      Section {
+        EmptyView()
+      } header: {
+        statusHeader(symbol: "exclamationmark.circle", title: String(localized: "Couldn’t add your purchase"), sandbox: false)
+      }
+
     case .activeRenewing(let renewsOn, _, let nextCharge, let store, let sandbox, let renewalSlack, let funded):
       Section {
         row(String(localized: "Renews"), value: renewalSlack ? String(localized: "Renewing") : PlanFormat.fullDate(renewsOn))
@@ -952,7 +1033,11 @@ struct PlanScreen: View {
       primaryFooter(title: String(localized: "Try again"), identifier: "plan-try-again") {
         Task { await reload() }
       }
-    default:
+    case .notAdded:
+      primaryFooter(title: String(localized: "Try again"), identifier: "plan-claim-again") {
+        subscription.claimAgain()
+      }
+    case .loading, .confirming, .activeRenewing, .activeEnds, .paused, .ended, .refunded, .ownerActive, .free:
       EmptyView()
     }
   }

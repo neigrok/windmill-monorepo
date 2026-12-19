@@ -186,6 +186,8 @@ import WindmillPlatform
     #expect(PlanPagePresentation.resolve(readState: .loading, activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .loading)
     #expect(PlanPagePresentation.resolve(readState: .unavailable, activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .unavailable)
     #expect(PlanPagePresentation.resolve(readState: .unavailable, activityState: .confirming, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .confirming)
+    #expect(PlanPagePresentation.resolve(readState: .loading, activityState: .claimUnavailable, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .confirming)
+    #expect(PlanPagePresentation.resolve(readState: .loading, activityState: .claimStopped, allowance: nil, canBuyAppStore: true, nowMs: nov14Ms) == .notAdded)
 
     let active = makeRecord(state: .active, autoRenew: true, accessUntil: dec14Ms, nextChargeAt: dec14Ms)
     let activeResp = makeResponse(windmillOne: true, governing: active)
@@ -261,8 +263,9 @@ import WindmillPlatform
     #expect(said(.idle) == offer)
     #expect(said(.cancelled) == offer)
     #expect(said(.signedOut) == offer)
-    #expect(said(.storeUnavailable) == ["Purchase failed", "The purchase didn’t go through."])
-    #expect(said(.restoreNothingFound) == ["Nothing to restore", "No Windmill One on this Apple Account."])
+    #expect(said(.purchaseFailed) == ["Purchase failed", "The purchase didn’t go through."])
+    #expect(said(.restoreFailed(.nothingFound)) == ["Nothing to restore", "No Windmill One purchase was found for this Apple Account."])
+    #expect(said(.restoreFailed(.storeUnreachable)) == ["Couldn’t restore your purchase", "Windmill couldn’t reach the App Store."])
     #expect(said(.restoring) == [nil, "Checking your Apple Account…"])
     #expect(said(.purchasing) == adding)
     #expect(said(.claiming) == adding)
@@ -270,6 +273,8 @@ import WindmillPlatform
     #expect(said(.confirming) == received)
     #expect(said(.confirmingDelayed) == received)
     #expect(said(.claimUnavailable) == received)
+    #expect(said(.restoreFailed(.notEntitled)) == ["Couldn’t restore your purchase", "The purchase doesn’t turn on Windmill One for this account."])
+    #expect(said(.claimStopped) == ["Couldn’t add your purchase", "It isn’t on your account yet. You won’t pay twice."])
     #expect(said(.claimFailed) == ["Couldn’t confirm the purchase", "It isn’t on your account. If Apple charged you, request a refund."])
     #expect(said(.bought) == on)
     #expect(said(.restored) == on)
@@ -277,6 +282,22 @@ import WindmillPlatform
       "Linked to another account",
       "This Apple Account pays for Windmill One on a different Windmill account. Sign in to that one to use it.",
     ])
+  }
+
+  // Try again stands on the control of what failed: a restore that could not reach the App Store relabels Restore
+  // purchase, never Subscribe; the offer stays under each failed restore.
+  @Test func eachTryAgainStandsOnTheControlOfWhatFailed() {
+    let failures: [SubscriptionModel.ActivityState] = [
+      .purchaseFailed, .restoreFailed(.storeUnreachable), .restoreFailed(.nothingFound), .restoreFailed(.notEntitled), .claimStopped,
+    ]
+    let retries = failures.map { BuySheetPresentation($0).retry }
+    #expect(retries == [.purchase, .restore, nil, nil, .claim])
+
+    let offering: [SubscriptionModel.ActivityState] = [
+      .idle, .purchaseFailed, .restoreFailed(.nothingFound), .restoreFailed(.storeUnreachable), .restoreFailed(.notEntitled), .restoring,
+      .claimUnavailable, .claimStopped, .claimFailed, .bought,
+    ]
+    #expect(offering.map { BuySheetPresentation($0).offersBuying } == [true, true, true, true, true, false, false, false, false, false])
   }
 
   @Test func thePlanPageSaysEachStateUnderItsTitleAndNamesAppleOnlyForTheAppStore() {
@@ -296,6 +317,7 @@ import WindmillPlatform
     #expect(PlanPagePresentation.ownerActive(withoutSubscription: true).statusLines == [])
     #expect(PlanPagePresentation.free(canSubscribe: true).statusLines == [])
     #expect(PlanPagePresentation.confirming.statusLines == ["Windmill is still adding it to your account. You won’t pay twice."])
+    #expect(PlanPagePresentation.notAdded.statusLines == ["It isn’t on your account yet. You won’t pay twice."])
 
     #expect(renewing("app_store", false, false).statusLines == [])
     #expect(footer(renewing("app_store", false, false)) == "Cancel anytime in the App Store. Windmill One stays on until Dec 14.")
@@ -411,37 +433,46 @@ import WindmillPlatform
     #expect(pairs.filter { $0.1.paysTwice }.map(\.0) == ["both renewing", "both renewing beside an ended third"])
   }
 
-  @Test func deleteAccountSaysWhatDeletingDoesNotCancelAndWhereToCancelIt() async {
-    let fact = { (response: SubscriptionResponse) async -> DeletionPlanFact? in
-      let model = await makeModel(response: response)
-      return DeletionPlanFact(readState: model.readState, charging: model.autoRenewingProductionSubscription, locale: usLocale)
-    }
-    let cancelsNothing = "Deleting your account doesn’t cancel Windmill One."
-
-    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: true))) == DeletionPlanFact(
-      sentence: "\(cancelsNothing) Apple keeps charging $12.00 a month until you cancel it in the App Store.", manageStore: "app_store", manageURL: nil))
-    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: true, nextCharge: nil))) == DeletionPlanFact(
-      sentence: "\(cancelsNothing) Apple keeps charging until you cancel it in the App Store.", manageStore: "app_store", manageURL: nil))
-    for state in [SubscriptionState.grace, .onHold] {
-      #expect(await fact(makeResponse(windmillOne: state == .grace, governing: makeRecord(state: state, autoRenew: true, nextCharge: nil))) == DeletionPlanFact(
-        sentence: "\(cancelsNothing) Apple keeps retrying the payment until you cancel it in the App Store.", manageStore: "app_store", manageURL: nil))
-    }
-    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: false, nextCharge: nil)))
-            == DeletionPlanFact(sentence: "Windmill One won’t renew, so Apple won’t charge again.", manageStore: nil, manageURL: nil))
-    #expect(DeletionPlanFact(readState: .unavailable, charging: nil, locale: usLocale) == DeletionPlanFact(
-      sentence: "Deleting your account doesn’t cancel a subscription. If you have Windmill One, cancel it in the App Store.",
-      manageStore: "app_store", manageURL: nil))
-
+  // 35a: Delete account names every subscription that keeps charging, a sandbox one too, so App Review sees what a buyer will.
+  @Test func deleteAccountNamesEverySubscriptionThatKeepsCharging() {
+    let fact = { (response: SubscriptionResponse) in DeletionPlanFact(readState: .loaded(response)) }
     let play = SubscriptionManage(store: "play_store", url: "https://play.google.com/store/account/subscriptions")
-    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(store: "play_store", state: .active, autoRenew: true), manage: play))
-            == DeletionPlanFact(sentence: nil, manageStore: "play_store", manageURL: URL(string: play.url)))
-    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(store: "play_store", state: .active, autoRenew: true))) == nil)
-    #expect(await fact(makeResponse(windmillOne: true, governing: makeRecord(store: "play_store", state: .active, autoRenew: false))) == nil)
-    #expect(await fact(makeResponse(windmillOne: true, environment: "sandbox", governing: makeRecord(state: .active, autoRenew: true))) == nil)
-    #expect(await fact(makeResponse(windmillOne: true, environment: "sandbox", governing: makeRecord(state: .active, autoRenew: false))) == nil)
-    #expect(await fact(makeResponse(windmillOne: true)) == nil)
-    #expect(await fact(makeResponse(windmillOne: false, governing: makeRecord(state: .expired, autoRenew: false, endReason: "cancelled"))) == nil)
-    #expect(DeletionPlanFact(readState: .loading, charging: nil, locale: usLocale) == nil)
+
+    let twoCharging = fact(makeResponse(
+      windmillOne: true,
+      governing: makeRecord(store: "play_store", state: .active, autoRenew: true),
+      others: [makeRecord(id: "sub_2", store: "app_store", state: .grace, autoRenew: true), makeRecord(id: "sub_3", store: "paddle", state: .expired)],
+      manage: play
+    ))
+    let named = [
+      DeletionPlanFact.ChargingSubscription(store: "play_store", manageURL: URL(string: play.url)),
+      DeletionPlanFact.ChargingSubscription(store: "app_store", manageURL: nil),
+    ]
+    #expect(twoCharging == .charging(named))
+    #expect(named.map(\.line) == ["Google Play keeps charging until you cancel.", "Apple keeps charging until you cancel."])
+    #expect(named.map(\.canManage) == [true, true])
+
+    let sandbox = fact(makeResponse(windmillOne: true, environment: "sandbox", governing: makeRecord(state: .active, autoRenew: true)))
+    #expect(sandbox == .charging([DeletionPlanFact.ChargingSubscription(store: "app_store", manageURL: nil)]))
+
+    let paddle = DeletionPlanFact.ChargingSubscription(store: "paddle", manageURL: nil)
+    #expect(fact(makeResponse(windmillOne: true, governing: makeRecord(store: "paddle", state: .paused, autoRenew: true))) == .charging([paddle]))
+    #expect(paddle.line == "Paddle keeps charging until you cancel.")
+    #expect(!paddle.canManage)
+
+    #expect(fact(makeResponse(windmillOne: true, environment: "sandbox", governing: makeRecord(state: .active, autoRenew: false))) == .renewalOff)
+    #expect(fact(makeResponse(windmillOne: true, governing: makeRecord(store: "play_store", state: .active, autoRenew: false))) == nil)
+    #expect(fact(makeResponse(windmillOne: false, governing: makeRecord(state: .expired, autoRenew: false, endReason: "cancelled"))) == nil)
+    #expect(fact(makeResponse(windmillOne: true)) == nil)
+  }
+
+  // Delete waits while the plan is read, and says the plan is not known once the read fails.
+  @Test func deleteAccountWaitsForThePlanOrSaysItIsNotKnown() {
+    let facts = [SubscriptionModel.ReadState.idle, .loading, .unavailable].map { DeletionPlanFact(readState: $0) }
+    #expect(facts == [.reading, .reading, .unknown])
+    #expect(facts.map { $0?.holdsDelete } == [true, true, false])
+    #expect(DeletionPlanFact.renewalOff.holdsDelete == false)
+    #expect(DeletionPlanFact.charging([]).holdsDelete == false)
   }
 
   // A short date ends in a period in several languages, and a sentence that closes on one must not double it.
@@ -527,29 +558,6 @@ import WindmillPlatform
     #expect(ended.youPlanRowValue(locale: usLocale) == "Free")
   }
 
-  @Test func autoRenewingDetectionCoversGoverningAndOthersOnlyInProduction() async {
-    let renewingProd = await makeModel(response: makeResponse(windmillOne: true, environment: "production", governing: makeRecord(state: .active, autoRenew: true)))
-    #expect(renewingProd.hasAutoRenewingSubscription)
-
-    let cancelledProd = await makeModel(response: makeResponse(windmillOne: true, environment: "production", governing: makeRecord(state: .active, autoRenew: false)))
-    #expect(!cancelledProd.hasAutoRenewingSubscription)
-
-    let otherRenewing = await makeModel(response: makeResponse(
-      windmillOne: true,
-      environment: "production",
-      governing: makeRecord(id: "sub_1", state: .active, autoRenew: false),
-      others: [makeRecord(id: "sub_2", state: .active, autoRenew: true)]
-    ))
-    #expect(otherRenewing.hasAutoRenewingSubscription)
-    #expect(otherRenewing.liveOtherSubscriptions.count == 1)
-
-    let renewingSandbox = await makeModel(response: makeResponse(windmillOne: true, environment: "sandbox", governing: makeRecord(state: .active, autoRenew: true)), sandbox: true)
-    #expect(!renewingSandbox.hasAutoRenewingSubscription)
-
-    let expired = await makeModel(response: makeResponse(windmillOne: false, environment: "production", governing: makeRecord(state: .expired, autoRenew: false)))
-    #expect(!expired.hasAutoRenewingSubscription)
-  }
-
   @Test func allowanceIsTheAiServicesAnswerReadUnderANewPassEachReadAndClearsOnAccountChange() async throws {
     let door = PlayedAiDoor(allowance: try Contract.allowance("one_subscription"))
     let reader = AiAllowanceReader(transport: door, use: AiUse(name: GymProfile.name, version: GymProfile.version, label: "coach"),
@@ -576,36 +584,6 @@ import WindmillPlatform
     #expect(shortfall.recovery(anonymous: false, canBuyWindmillOne: true) == .windmillOne)
     #expect(CoachRecovery.windmillOne.title == "Get Windmill One")
     #expect(CoachRecovery.windmillOne.identifier == "coach-windmill-one")
-  }
-
-  @Test func autoRenewingTargetPicksRenewingStoreAndValidatesManageStore() async {
-    // Governing is cancelled App Store; others holds renewing Google Play with matching manage URL.
-    let playManage = SubscriptionManage(store: "play_store", url: "https://play.google.com/store/account/subscriptions")
-    let modelPlay = await makeModel(response: makeResponse(
-      windmillOne: true,
-      environment: "production",
-      governing: makeRecord(id: "sub_1", store: "app_store", state: .active, autoRenew: false),
-      others: [makeRecord(id: "sub_2", store: "play_store", state: .active, autoRenew: true)],
-      manage: playManage
-    ))
-    let targetPlay = modelPlay.autoRenewingProductionSubscription
-    #expect(targetPlay?.store == "play_store")
-    #expect(targetPlay?.manageURL == URL(string: playManage.url))
-    #expect(targetPlay?.canManage == true)
-
-    // Renewing Google Play with no matching manage URL cannot show a dead manage button.
-    let modelPlayNoURL = await makeModel(response: makeResponse(
-      windmillOne: true,
-      environment: "production",
-      governing: makeRecord(id: "sub_1", store: "play_store", state: .active, autoRenew: true),
-      manage: SubscriptionManage(store: "app_store", url: "https://apps.apple.com/account/subscriptions")
-    ))
-    let targetNoURL = modelPlayNoURL.autoRenewingProductionSubscription
-    #expect(targetNoURL?.store == "play_store")
-    #expect(targetNoURL?.manageURL == nil)
-    #expect(targetNoURL?.canManage == false)
-    #expect(modelPlayNoURL.manageURL(for: "play_store") == nil)
-    #expect(modelPlayNoURL.manageURL(for: "app_store") != nil)
   }
 
   @Test func allowanceReadFailureShowsNoAllowanceAndTellsWhatFailedByTheDoorItReached() async throws {

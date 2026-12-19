@@ -64,12 +64,17 @@ for local replay verification; the final report contains no credential.
 adapters and the AI allowance reader in `Sources/SubscriptionStore.swift`) owns `GET /v1/subscription`, the AI service's
 `GET /v1/allowance` (through the app's AI client under gym Coach's use, a new pass each read, read again after 2, 5 and
 15 seconds while an account holding Windmill One reads as free there, its grant not yet arrived), INV-12 purchasable gating,
-StoreKit 2 purchase and restore for `works.windmill.app.one.monthly`, `POST /v1/subscription/app-store/claims` (finishing
-transactions on 200, 202 and 409, polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401,
-429, 503 and transport errors), unfinished transaction reclaim at signed-in launch and `Transaction.updates` (skipping
-transactions whose `appAccountToken` names another account), and account-change resets. `PlanScreens.swift` renders the
-Windmill One buy/restore sheet (`WindmillOneBuySheet`: what Windmill One adds, over a bottom band that holds the price with
-its renewal terms, where the purchase or restore stands and its action, `BuySheetPresentation`), the Plan page in every
+StoreKit 2 purchase and restore for `works.windmill.app.one.monthly` (a restore says apart an App Store that holds no
+Windmill One, `restoreFailed(.nothingFound)`; one it could not reach, `restoreFailed(.storeUnreachable)`, whose Try again
+restores and never buys; and a purchase the service took that turns on no Windmill One for the account,
+`restoreFailed(.notEntitled)`), `POST /v1/subscription/app-store/claims` (finishing transactions on 200, 202 and 409,
+polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401, 429, 503 and transport errors; a
+purchase's or restore's claim refused with 429, 503 or a transport error is tried again after 5, 15, 30, 60 and 120
+seconds while the sheet says Windmill is still adding it, a try on a paused session counting as refused, then
+`claimStopped` says it could not be added and its Try again, `claimAgain()`, starts the tries over), unfinished transaction reclaim at signed-in launch and `Transaction.updates`
+(skipping transactions whose `appAccountToken` names another account), and account-change resets. `PlanScreens.swift`
+renders the Windmill One buy/restore sheet (`WindmillOneBuySheet`: what Windmill One adds, over a bottom band that holds the
+price with its renewal terms, where the purchase or restore stands and its action, `BuySheetPresentation`), the Plan page in every
 §3.2 state (`PlanScreen`: the sentences under the status title come from `PlanPagePresentation.statusLines` and the Manage
 section's footer from `manageFooter`; the refund row's second line, the footer of an account that has Windmill One without
 a subscription, and the header and footer of two subscriptions that both charge, which `SubscriptionResponse.paysTwice`
@@ -77,9 +82,9 @@ decides, are written in `PlanScreen` itself), Apple's Manage
 Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), the signed-in Plan row in
 You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button and Talk's press without Windmill One when
 `canBuyAppStore` is true (`CoachTab.swift`, `JournalModel.open(_:)`), both through `openWindmillOneBuySheet()`, and
-the first fact of account deletion (`DeletionPlanFact`, drawn in `AccountDeletion.swift`): that deleting the account does
-not cancel a production subscription that renews or is being retried, with `Manage subscription` under it, also when the
-plan did not load. A sentence that names Apple or the App Store is said of an App Store subscription alone; another
+the first fact of account deletion (`DeletionPlanFact`, drawn in `AccountDeletion.swift`): one short line for each
+subscription that keeps charging, a sandbox one too, each with `Manage subscription` under it; that the plan is not known
+when it did not load; and Delete held while the plan is read. A sentence that names Apple or the App Store is said of an App Store subscription alone; another
 store's subscription keeps its fields, and its `Manage subscription` when the response's `manage` names that store with a
 URL. The lines that say AI runs on the free allowance are said of a production subscription, unless the loaded allowance
 is tier `one`. Nothing about Windmill One is shown while signed out,
@@ -1454,8 +1459,9 @@ static operations `subscription.storekit` (`failure_kind`: `storekit`, `unverifi
 `subscription.claim` (`route`: `/v1/subscription`, reporting 5xx/transport/decode and verified-transaction 400
 `invalid_transaction`, never 409 `bound_to_another_account`, 401 or 429) and emit allowlisted product events
 `subscription_buy_shown`, `subscription_purchase_started`, `subscription_purchase_completed`, `subscription_purchase_cancelled`,
-`subscription_purchase_failed`, `subscription_claim_accepted`, `subscription_claim_refused`, `subscription_restore_started`,
-`subscription_restore_completed` and `subscription_manage_opened` with bounded snake_case labels only (never JWS payloads,
+`subscription_purchase_failed`, `subscription_claim_accepted`, `subscription_claim_refused`, `subscription_claim_retry`,
+`subscription_restore_started`, `subscription_restore_completed` and `subscription_manage_opened` with bounded snake_case
+labels only (never JWS payloads,
 transaction IDs, subscription IDs, account hints, tokens or emails). CI uses `python3 Tools/generate_project.py`
 with a nonproduction DSN. [TestFlight releases](#testflight-releases) use the manual GitHub Actions pipeline.
 

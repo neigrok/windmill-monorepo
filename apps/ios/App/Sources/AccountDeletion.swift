@@ -150,16 +150,20 @@ struct DeleteAccountScreen: View {
     .onAppear { if model.deletion == nil { model.openAccountDeletion() } }
     .onDisappear { model.cancelAccountDeletion() }
     .onChange(of: model.deletion) { _, deletion in if deletion == nil { dismiss() } }
-    .task {
-      if (model.subscription.readState == .idle || model.subscription.readState == .unavailable),
-         model.account != nil, !model.authPaused {
-        await model.subscription.refresh()
-      }
+    .task(id: model.deletion) {
+      // Read as the page opens and after a failed delete, which reset the plan. A read another page began is begun again
+      // here, so Delete never waits on one that page let go of; a paused session reads the plan as not known.
+      guard model.deletion != .deleting, model.account != nil else { return }
+      if case .loaded = model.subscription.readState { return }
+      await model.subscription.refresh()
     }
   }
 
+  // The plan's fact, but none while the account is being deleted: the sign-out flush resets the plan it was read from.
+  var plan: DeletionPlanFact? { deleting ? nil : DeletionPlanFact(readState: model.subscription.readState) }
+
   var confirmation: some View {
-    let plan = DeletionPlanFact(readState: model.subscription.readState, charging: model.subscription.autoRenewingProductionSubscription)
+    let plan = plan
     return Form {
       Section {
         if let plan { planFact(plan) }
@@ -195,7 +199,7 @@ struct DeleteAccountScreen: View {
             Text(deleting ? "Deleting…" : model.deletion == .failed ? "Try again" : "Delete account")
           }.font(ShellType.action).foregroundStyle(ShellPalette.onBrand).frame(maxWidth: .infinity, minHeight: 34)
         }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).controlSize(.large).tint(ShellPalette.danger)
-          .disabled(!AccountDeletion.confirms(typed, email: model.accountEmail))
+          .disabled(!AccountDeletion.confirms(typed, email: model.accountEmail) || plan?.holdsDelete == true)
           .accessibilityIdentifier("delete-account-confirm")
         Button("Cancel") { dismiss() }.font(ShellType.body).foregroundStyle(deleting ? ShellPalette.inkFaint : ShellPalette.brand).frame(minHeight: 44)
           .disabled(deleting).accessibilityIdentifier("delete-account-cancel")
@@ -208,21 +212,46 @@ struct DeleteAccountScreen: View {
       .listRowBackground(ShellPalette.card)
   }
 
-  // 35a: the subscription that deleting the account does not cancel, with its store's page under the sentence.
+  // 35a: one short line for each subscription that keeps charging, with its store's page under it.
+  @ViewBuilder
   func planFact(_ plan: DeletionPlanFact) -> some View {
+    switch plan {
+    case .reading:
+      Label {
+        HStack(spacing: 8) {
+          ProgressView().tint(ShellPalette.brand)
+          Text("Loading…").font(ShellType.subheadline).foregroundStyle(ShellPalette.inkDim)
+        }
+      } icon: {
+        Image(systemName: "creditcard").font(ShellType.subheadline).foregroundStyle(ShellPalette.ink)
+      }
+      .accessibilityIdentifier("delete-account-plan-reading")
+      .listRowBackground(ShellPalette.card)
+    case .unknown:
+      chargeFact(Text("Couldn’t load your plan. Any subscription keeps charging until you cancel."), store: SubscriptionWire.appStore, url: nil)
+    case .charging(let subscriptions):
+      ForEach(subscriptions.indices, id: \.self) { index in
+        let subscription = subscriptions[index]
+        chargeFact(Text(subscription.line), store: subscription.canManage ? subscription.store : nil, url: subscription.manageURL)
+      }
+    case .renewalOff:
+      fact("creditcard", Text("Windmill One won’t renew, so Apple won’t charge again."))
+    }
+  }
+
+  func chargeFact(_ line: Text, store: String?, url: URL?) -> some View {
     VStack(alignment: .listRowSeparatorLeading, spacing: 0) {
-      if let sentence = plan.sentence { fact("creditcard", Text(sentence)) }
-      if let store = plan.manageStore {
+      fact("creditcard", line)
+      if let store {
         Button {
           Task {
-            await StoreKitActions.manageSubscriptions(store: store, manageURL: plan.manageURL, subscription: model.subscription, openURL: openURL)
+            await StoreKitActions.manageSubscriptions(store: store, manageURL: url, subscription: model.subscription, openURL: openURL)
             await model.subscription.refresh()
           }
         } label: {
           Text("Manage subscription").multilineTextAlignment(.leading).frame(minHeight: RoomSpace.minimumTarget)
         }
-        .buttonStyle(.borderless).font(ShellType.secondaryAction).foregroundStyle(deleting ? ShellPalette.inkFaint : ShellPalette.brand)
-        .disabled(deleting)
+        .buttonStyle(.borderless).font(ShellType.secondaryAction).foregroundStyle(ShellPalette.brand)
         .accessibilityIdentifier("delete-account-manage-subscription")
       }
     }
