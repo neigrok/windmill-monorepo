@@ -31,7 +31,11 @@ export function checkShellMarkers(dir) {
   return `check-shell-markers: ${paths.join(' and ')} each hold their markers once, start before end`;
 }
 
+// The folder the release ships, beside these scripts, named from `cwd`: what the CLI checks and its line names.
+export function shippedDir(cwd) {
+  return relative(cwd, fileURLToPath(new URL('../dist', import.meta.url)));
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const dist = relative(process.cwd(), fileURLToPath(new URL('../dist', import.meta.url)));
-  console.log(checkShellMarkers(dist));
+  console.log(checkShellMarkers(shippedDir(process.cwd())));
 }

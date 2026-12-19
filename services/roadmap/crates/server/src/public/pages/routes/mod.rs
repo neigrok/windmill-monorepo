@@ -17,8 +17,8 @@ use storage::forks::PgForks;
 use storage::listings::PgListings;
 use sync_postgres::store::PgStore;
 
-use crate::errors::{ApiError, ContentFault, Outcome, UnreadShell};
-use crate::public::pages::shell::{PageText, WebRoot};
+use crate::errors::{ApiError, ContentFault, Outcome};
+use crate::public::pages::shell::{PageContent, PageText, WebRoot};
 
 // The pages served beside the app: a roadmap's share page, the gallery's page and a roadmap's card.
 pub fn router(pages: Arc<PageRoutes>) -> Router {
@@ -95,42 +95,47 @@ impl Page {
         }
     }
 
-    // The page its web root made; one without its content is kept nowhere and reported, and only an unread shell fails.
-    pub fn html(self, began: Instant, page: Result<PageText, UnreadShell>) -> Response {
-        match page {
+    // The page its content makes, answered by the page it names: whole revalidated, without its content kept nowhere and reported.
+    pub async fn html(began: Instant, web_root: &WebRoot, content: PageContent) -> Response {
+        let page = match &content {
+            PageContent::Share(_) => Page::Share,
+            PageContent::Gallery(_) => Page::Gallery,
+        };
+
+        let (text, fault) = match web_root.page(content).await {
             Ok(PageText::Made(text)) => {
                 let headers = [
                     (CONTENT_TYPE, "text/html; charset=utf-8"),
                     (CACHE_CONTROL, Self::REVALIDATED),
                 ];
-                self.answer(began, Ok((headers, text).into_response()))
+                return page.answer(began, Ok((headers, text).into_response()));
             }
-            Ok(PageText::Fallback { text, fault }) => {
-                let headers = [
-                    (CONTENT_TYPE, "text/html; charset=utf-8"),
-                    (CACHE_CONTROL, Self::UNCACHED),
-                ];
-                let page = (headers, text);
+            Ok(PageText::Fallback { text, fault }) => (text, fault),
+            Err(unmade) => return page.answer(began, Err(ApiError::from(*unmade))),
+        };
 
-                // A share page is the app's front door and opens all the same; the gallery is no one's, so its wall asks again.
-                let response = match fault.content() {
-                    None | Some(ContentFault::Share(_)) => page.into_response(),
-                    Some(ContentFault::Gallery(_)) => {
-                        let unavailable = StatusCode::SERVICE_UNAVAILABLE;
-                        (unavailable, [(RETRY_AFTER, Self::RETRY_AFTER)], page).into_response()
-                    }
-                };
+        let headers = [
+            (CONTENT_TYPE, "text/html; charset=utf-8"),
+            (CACHE_CONTROL, Self::UNCACHED),
+        ];
+        let html = (headers, text);
 
-                let operation = self.operation();
-                let outcome = Outcome::Fault.name();
-                let status = response.status().as_u16();
-                let micros = began.elapsed().as_micros();
-                tracing::error!(operation, outcome, status, micros, error = %fault);
-
-                response
+        // A share page is the app's front door and opens all the same; the gallery is no one's, so its wall asks again.
+        let response = match fault.failure() {
+            None | Some(ContentFault::Share(_)) => html.into_response(),
+            Some(ContentFault::Gallery(_)) => {
+                let unavailable = StatusCode::SERVICE_UNAVAILABLE;
+                (unavailable, [(RETRY_AFTER, Self::RETRY_AFTER)], html).into_response()
             }
-            Err(unread) => self.answer(began, Err(ApiError::from(unread))),
-        }
+        };
+
+        let operation = page.operation();
+        let outcome = Outcome::Fault.name();
+        let status = response.status().as_u16();
+        let micros = began.elapsed().as_micros();
+        tracing::error!(operation, outcome, status, micros, error = %fault);
+
+        response
     }
 
     // The page's answer, logged once with its outcome, status and time; a failure is never kept, and its text says no cause.
@@ -158,73 +163,84 @@ impl Page {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
     use actions::errors::{GalleryFailure, ReadFailure};
     use sync_server::errors::{AdapterReport, FaultCause, StoreFault};
 
-    use crate::errors::{PageFault, ShellError};
-    use crate::public::pages::shell::ShellFile;
-
     use super::*;
 
-    #[test]
-    fn a_page_without_its_content_opens_unkept_unless_its_wall_did_not_load_which_asks_again_in_a_minute()
+    #[tokio::test]
+    async fn a_page_is_kept_only_whole_opens_without_its_content_unless_its_wall_did_not_load_and_fails_only_unread()
      {
+        let web = std::env::temp_dir().join(format!("roadmap-page-answers-{}", std::process::id()));
+        fs::create_dir_all(&web).unwrap();
+
+        let index = "<head><!-- meta:unfurl:start --><title>Windmill</title><!-- meta:unfurl:end --></head>";
+        let gallery =
+            "<main><!-- wall:cards:start --><p>No roadmaps yet.</p><!-- wall:cards:end --></main>";
+        fs::write(web.join("index.html"), index).unwrap();
+        fs::write(web.join("gallery.html"), gallery).unwrap();
+        let web_root = WebRoot::new(&web).await.unwrap();
+
         let outage = || {
             StoreFault::Fault(FaultCause::Adapter(AdapterReport::new(
                 "postgres",
                 "Big outage",
             )))
         };
-        let share_unread = || ContentFault::Share(ReadFailure::Store(outage()));
-        let wall_unread = || ContentFault::Gallery(GalleryFailure::Store(outage()));
-        let index_lost = || ShellError::NoEnd {
-            file: ShellFile::Index,
-        };
-        let gallery_lost = || ShellError::NoEnd {
-            file: ShellFile::Gallery,
-        };
-        let fallbacks = [
-            (Page::Share, PageFault::Content(share_unread())),
-            (
-                Page::Share,
-                PageFault::Shell {
-                    lost: index_lost(),
-                    content: Some(share_unread()),
-                },
-            ),
-            (Page::Gallery, PageFault::Content(wall_unread())),
-            (
-                Page::Gallery,
-                PageFault::Shell {
-                    lost: gallery_lost(),
-                    content: None,
-                },
-            ),
-            (
-                Page::Gallery,
-                PageFault::Shell {
-                    lost: gallery_lost(),
-                    content: Some(wall_unread()),
-                },
-            ),
-        ];
+        let share_failed = || PageContent::Share(Err(ReadFailure::Store(outage())));
+        let wall_failed = || PageContent::Gallery(Err(GalleryFailure::Store(outage())));
+        let mut answers = Vec::new();
+        let whole = PageContent::Share(Ok(Some("<title>Big plan</title>".to_owned())));
+        answers.push(Page::html(Instant::now(), &web_root, whole).await);
+        answers.push(Page::html(Instant::now(), &web_root, share_failed()).await);
+        answers.push(Page::html(Instant::now(), &web_root, wall_failed()).await);
 
-        let answered = fallbacks.map(|(page, fault)| {
-            let text = "<p>Big page</p>".to_owned();
-            let response = page.html(Instant::now(), Ok(PageText::Fallback { text, fault }));
-            let headers = response.headers();
-            (
-                response.status().as_u16(),
-                headers[CACHE_CONTROL].to_str().unwrap().to_owned(),
-                headers.get(RETRY_AFTER).map(|retry| retry.to_str().unwrap().to_owned()),
-            )
-        });
+        fs::write(
+            web.join("index.html"),
+            index.replace("<!-- meta:unfurl:end -->", ""),
+        )
+        .unwrap();
+        fs::write(
+            web.join("gallery.html"),
+            gallery.replace("<!-- wall:cards:end -->", ""),
+        )
+        .unwrap();
+        answers.push(Page::html(Instant::now(), &web_root, share_failed()).await);
+        answers.push(Page::html(Instant::now(), &web_root, PageContent::Gallery(Ok(None))).await);
+        answers.push(Page::html(Instant::now(), &web_root, wall_failed()).await);
 
+        fs::remove_file(web.join("gallery.html")).unwrap();
+        answers.push(Page::html(Instant::now(), &web_root, wall_failed()).await);
+        fs::remove_dir_all(&web).unwrap();
+
+        let answered: Vec<(u16, String, Option<String>)> = answers
+            .iter()
+            .map(|response| {
+                let headers = response.headers();
+                (
+                    response.status().as_u16(),
+                    headers[CACHE_CONTROL].to_str().unwrap().to_owned(),
+                    headers.get(RETRY_AFTER).map(|retry| retry.to_str().unwrap().to_owned()),
+                )
+            })
+            .collect();
+        let kept = (200, "no-cache".to_owned(), None);
         let open = || (200, "no-store".to_owned(), None);
         let unavailable = || (503, "no-store".to_owned(), Some("60".to_owned()));
+        let failed = (500, "no-store".to_owned(), None);
         assert_eq!(
             answered,
-            [open(), open(), unavailable(), open(), unavailable()]
+            [
+                kept,
+                open(),
+                unavailable(),
+                open(),
+                open(),
+                unavailable(),
+                failed
+            ]
         );
     }
 }

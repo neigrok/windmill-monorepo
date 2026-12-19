@@ -231,11 +231,11 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_shows_a_closed_one_
                 shared,
                 json!(["INFO", "roadmap.page.gallery", "ok", 200, null]),
                 json!(["ERROR", "roadmap.page.share", "fault", 200,
-                    "the shared roadmap was not read, so index.html went out as read: \
-                     fault: postgres: 42P01 relation \"roadmap.forks\" does not exist"]),
+                    "the shared roadmap was not read: fault: postgres: 42P01 relation \"roadmap.forks\" \
+                     does not exist, so index.html went out as read"]),
                 json!(["ERROR", "roadmap.page.gallery", "fault", 503,
-                    "the gallery was not read, so gallery.html went out saying the wall didn't load: \
-                     fault: postgres: 42P01 relation \"roadmap.listings\" does not exist"]),
+                    "the gallery was not read: fault: postgres: 42P01 relation \"roadmap.listings\" \
+                     does not exist, so gallery.html went out saying it didn't load"]),
             ]
         );
         assert_eq!(identifying, Vec::<String>::new());

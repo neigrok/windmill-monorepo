@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { checkShellMarkers } from '../../scripts/check-shell-markers.mjs';
+import { checkShellMarkers, shippedDir } from '../../scripts/check-shell-markers.mjs';
 
 // The sources Vite copies into dist/ as they are: what passes here is what the release's check reads.
 const index = readFileSync(new URL('../../index.html', import.meta.url), 'utf8');
@@ -45,4 +46,10 @@ test('a shell that lost a marker, holds one twice or holds them out of order is 
       `${reversed.dir}/gallery.html holds <!-- wall:cards:end --> before <!-- wall:cards:start --> — the roadmap service splices that page between them, in that order`,
     ],
   );
+});
+
+test('the CLI checks the dist/ the release ships, beside the scripts, named from where it runs', () => {
+  const web = fileURLToPath(new URL('../..', import.meta.url));
+
+  assert.deepEqual([shippedDir(web), shippedDir(join(web, '..')), shippedDir(join(web, 'dist'))], ['dist', 'web/dist', '']);
 });

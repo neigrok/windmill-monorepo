@@ -95,7 +95,7 @@ pub enum StartError {
     Platform(reqwest::Error),
     PlatformUrl(Url),
     WebRootUnread(UnreadShell),
-    WebRootUnmarked(ShellError),
+    WebRootUnmarked(UnmarkedShell),
     Bind {
         listener: Listener,
         address: SocketAddr,
@@ -156,9 +156,9 @@ impl fmt::Display for StartError {
                 formatter,
                 "WINDMILL_WEB_ROOT holds no web the pages can be served from: {unread}"
             ),
-            Self::WebRootUnmarked(error) => write!(
+            Self::WebRootUnmarked(unmarked) => write!(
                 formatter,
-                "WINDMILL_WEB_ROOT holds no web the pages can be served from: {error}"
+                "WINDMILL_WEB_ROOT holds no web the pages can be served from: {unmarked}"
             ),
             Self::Bind {
                 listener,
@@ -193,9 +193,9 @@ impl From<UnreadShell> for StartError {
     }
 }
 
-impl From<ShellError> for StartError {
-    fn from(error: ShellError) -> Self {
-        Self::WebRootUnmarked(error)
+impl From<UnmarkedShell> for StartError {
+    fn from(unmarked: UnmarkedShell) -> Self {
+        Self::WebRootUnmarked(unmarked)
     }
 }
 
@@ -227,23 +227,41 @@ impl fmt::Display for UnreadShell {
 
 impl Error for UnreadShell {}
 
-// Why a shell as read holds no place for a page's content: its start marker missing, or no end marker after it.
-#[derive(Debug)]
-pub enum ShellError {
-    NoStart { file: ShellFile },
-    NoEnd { file: ShellFile },
+// The marker a shell as read lacks: its start, or an end after its start.
+#[derive(Clone, Copy, Debug)]
+pub enum MissingMarker {
+    Start,
+    End,
 }
 
-impl fmt::Display for ShellError {
+// A shell as read with no place for a page's content: the file, and the marker it lacks.
+#[derive(Debug)]
+pub struct UnmarkedShell {
+    file: ShellFile,
+    missing: MissingMarker,
+}
+
+impl UnmarkedShell {
+    pub fn new(file: ShellFile, missing: MissingMarker) -> Self {
+        Self { file, missing }
+    }
+
+    pub fn missing(&self) -> MissingMarker {
+        self.missing
+    }
+}
+
+impl fmt::Display for UnmarkedShell {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::NoStart { file } => write!(
+        let file = self.file;
+        match self.missing {
+            MissingMarker::Start => write!(
                 formatter,
                 "the web root's {} holds no {}",
                 file.name(),
                 file.start_marker()
             ),
-            Self::NoEnd { file } => write!(
+            MissingMarker::End => write!(
                 formatter,
                 "the web root's {} holds no {} after its {}",
                 file.name(),
@@ -254,13 +272,22 @@ impl fmt::Display for ShellError {
     }
 }
 
-impl Error for ShellError {}
+impl Error for UnmarkedShell {}
 
-// Why a page's content was not made: the read that fills it failed.
+// The read that fills a page, failed, named by its page.
 #[derive(Debug)]
 pub enum ContentFault {
     Share(ReadFailure),
     Gallery(GalleryFailure),
+}
+
+impl ContentFault {
+    pub fn file(&self) -> ShellFile {
+        match self {
+            Self::Share(_) => ShellFile::Index,
+            Self::Gallery(_) => ShellFile::Gallery,
+        }
+    }
 }
 
 impl fmt::Display for ContentFault {
@@ -274,21 +301,30 @@ impl fmt::Display for ContentFault {
 
 impl Error for ContentFault {}
 
-// Why a page went out without its content: the read failed, or a deploy lost a marker and the read failed too or not.
+// Why a page went out without its content, each cause once, the file named by the cause that holds it.
 #[derive(Debug)]
 pub enum PageFault {
-    Content(ContentFault),
-    Shell {
-        lost: ShellError,
-        content: Option<ContentFault>,
+    // Its read failed: its shell went out with its stand-in between the markers, or as read where it has none.
+    ReadFailed {
+        failure: ContentFault,
+        stand_in: bool,
+    },
+    // Its shell lacked a marker, so it went out as read.
+    Unmarked(UnmarkedShell),
+    // Its shell lacked a marker and its read failed too, so it went out as read.
+    UnmarkedAndReadFailed {
+        missing: MissingMarker,
+        failure: ContentFault,
     },
 }
 
 impl PageFault {
-    pub fn content(&self) -> Option<&ContentFault> {
+    pub fn failure(&self) -> Option<&ContentFault> {
         match self {
-            Self::Content(content) => Some(content),
-            Self::Shell { content, .. } => content.as_ref(),
+            Self::ReadFailed { failure, .. } | Self::UnmarkedAndReadFailed { failure, .. } => {
+                Some(failure)
+            }
+            Self::Unmarked(_) => None,
         }
     }
 }
@@ -296,29 +332,60 @@ impl PageFault {
 impl fmt::Display for PageFault {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Content(ContentFault::Share(failure)) => write!(
+            Self::ReadFailed {
+                failure,
+                stand_in: false,
+            } => write!(
                 formatter,
-                "the shared roadmap was not read, so {} went out as read: {failure}",
-                ShellFile::Index.name()
+                "{failure}, so {} went out as read",
+                failure.file().name()
             ),
-            Self::Content(ContentFault::Gallery(failure)) => write!(
+            Self::ReadFailed {
+                failure,
+                stand_in: true,
+            } => write!(
                 formatter,
-                "the gallery was not read, so {} went out saying the wall didn't load: {failure}",
-                ShellFile::Gallery.name()
+                "{failure}, so {} went out saying it didn't load",
+                failure.file().name()
             ),
-            Self::Shell {
-                lost,
-                content: None,
-            } => write!(formatter, "{lost}, so it went out as read"),
-            Self::Shell {
-                lost,
-                content: Some(content),
-            } => write!(formatter, "{lost}, so it went out as read, and {content}"),
+            Self::Unmarked(unmarked) => write!(formatter, "{unmarked}, so it went out as read"),
+            Self::UnmarkedAndReadFailed { missing, failure } => {
+                let unmarked = UnmarkedShell::new(failure.file(), *missing);
+                write!(
+                    formatter,
+                    "{unmarked}, and {failure}, so it went out as read"
+                )
+            }
         }
     }
 }
 
 impl Error for PageFault {}
+
+// Why a page was not made at all: its shell was not read, and its read failed too or not.
+#[derive(Debug)]
+pub struct UnmadePage {
+    unread: UnreadShell,
+    failure: Option<ContentFault>,
+}
+
+impl UnmadePage {
+    pub fn new(unread: UnreadShell, failure: Option<ContentFault>) -> Self {
+        Self { unread, failure }
+    }
+}
+
+impl fmt::Display for UnmadePage {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let unread = &self.unread;
+        match &self.failure {
+            None => write!(formatter, "{unread}"),
+            Some(failure) => write!(formatter, "{unread}, and {failure}"),
+        }
+    }
+}
+
+impl Error for UnmadePage {}
 
 // Why the service stopped serving before it was told to.
 #[derive(Debug)]
@@ -1095,9 +1162,9 @@ impl From<GalleryFailure> for ApiError {
     }
 }
 
-impl From<UnreadShell> for ApiError {
-    fn from(unread: UnreadShell) -> Self {
-        Self::fault(&unread)
+impl From<UnmadePage> for ApiError {
+    fn from(unmade: UnmadePage) -> Self {
+        Self::fault(&unmade)
     }
 }
 
