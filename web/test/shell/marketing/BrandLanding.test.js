@@ -136,7 +136,7 @@ test('the page says what Windmill is under one h1, with its headings in order', 
     'Log a workout in any browser, with no account. The phone apps are in beta and not public yet.',
     'Either way the AI guides, and the work stays yours.',
     'Connect the assistant you already have to Roadmap and Gym. It asks for the access it needs, and you approve it.',
-    'Windmill’s own AI is built in, and a free account includes some of it each month. Windmill One raises the ceiling for one price. It is not on sale yet.',
+    'Windmill’s own AI is built in, and a free account includes some of it each month. Windmill One raises the ceiling for one price. It is sold in the Windmill iPhone app.',
     'Web: Roadmap, Gym and Journal. The phone apps are in beta and not public yet.',
   ]);
 });
