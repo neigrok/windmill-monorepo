@@ -48,8 +48,8 @@ impl<S: Store, F> ReadSharedRoadmap<S, F> {
         let neighbourhood =
             StoredNeighbourhood::find(&self.codec, &mut read, owner, tree, Reach::Tree).await?;
         let forks = self.forks.count_by_source(&mut read, tree).await?;
-        let source: BTreeSet<TreeId> = stored.head().forked_from().into_iter().collect();
-        let sources = StoredSources::find(&self.codec, &mut read, &source).await?;
+        let forked_from: BTreeSet<TreeId> = stored.head().forked_from().into_iter().collect();
+        let sources = StoredSources::find(&self.codec, &mut read, &forked_from).await?;
         drop(read);
 
         let sources = sources.into_sources();

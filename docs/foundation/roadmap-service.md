@@ -642,13 +642,17 @@ spliced between its markers. `og:image` is the site's card. `GET /gallery` is se
 from `roadmap.listings`, each card showing the site's card. Both read the deployed web root, which is
 mounted read-only. `GET /og/{id}.png` answers `302` to the site's card.
 
-The pages read no credential: each answers what anyone with its link reads, the same for every asker, so every
-answer may be kept (`public, max-age=300`) and a failure never is. Reach decides whether a roadmap has share meta
-at all: a tree closed to anyone with the link, an absent one and an id that is no tree id are answered the shell as
-it is, `200`, alike, so the owner's app still opens from it and nothing tells a crawler the roadmap is there. Every
+The pages read no credential: each answers what anyone with its link reads, the same for every asker. Every page
+answers `Cache-Control: no-cache`, since its shell names the web's hashed assets, which the next deploy deletes; the
+card's `302` alone may be kept (`public, max-age=300`). Reach decides whether a roadmap has share meta at all: a
+tree closed to anyone with the link, an absent one and an id that is no tree id are answered the shell as it is,
+`200`, alike, so the owner's app still opens from it and nothing tells a crawler the roadmap is there. Every
 spliced value is escaped for where it lands, text or a quoted attribute. The web root is `WINDMILL_WEB_ROOT`, read
 as each page is asked, since the web deploys on its own; the service does not start unless both shells are there
-with their markers.
+with their markers, and the web's build checks the markers in the shells it ships. A page is the app's front door,
+so it opens whenever its shell can be read: a store that fails the read, or a shell deployed without its markers,
+is answered the shell as read, `200` with nothing spliced in, `no-store`, and reported as a fault. Only a shell that
+cannot be read answers `500`.
 
 ### §8.5 Internal doors
 

@@ -85,7 +85,7 @@ impl Config {
 
         let database = DatabaseConfig::new(variables)?;
         let origins = AllowedOrigins::new(variables)?;
-        let mcp = McpConfig::new(variables, origins.app())?;
+        let mcp = McpConfig::new(variables)?;
         let web_root = PathBuf::from(variables.required("WINDMILL_WEB_ROOT")?);
 
         Ok(Self {
@@ -296,16 +296,15 @@ pub enum McpOrigins {
     Listed(Vec<HeaderValue>),
 }
 
-// MCP's own deployment: the app its answers link to, the API that issues its tokens, and its browser origins.
+// MCP's own deployment: the API that issues its tokens, and its browser origins; its answers link to the app's origin.
 #[derive(Clone)]
 pub struct McpConfig {
-    app_url: WebOrigin,
     api_url: WebOrigin,
     origins: McpOrigins,
 }
 
 impl McpConfig {
-    pub fn new(variables: &Variables, app_url: &WebOrigin) -> Result<Self, ConfigError> {
+    pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
         let api_url = WebOrigin::new("WINDMILL_API_URL", variables.required("WINDMILL_API_URL")?)?;
         let named = variables.optional("WINDMILL_MCP_ALLOWED_ORIGINS")?.unwrap_or_default();
 
@@ -315,7 +314,6 @@ impl McpConfig {
                 "" => {}
                 "*" => {
                     return Ok(Self {
-                        app_url: app_url.clone(),
                         api_url,
                         origins: McpOrigins::Any,
                     });
@@ -328,14 +326,9 @@ impl McpConfig {
         }
 
         Ok(Self {
-            app_url: app_url.clone(),
             api_url,
             origins: McpOrigins::Listed(listed),
         })
-    }
-
-    pub fn app_url(&self) -> &str {
-        self.app_url.as_str()
     }
 
     pub fn api_url(&self) -> &str {
@@ -499,7 +492,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            (config.mcp().app_url(), config.mcp().api_url()),
+            (config.origins().app().as_str(), config.mcp().api_url()),
             ("https://windmill.works", "https://api.windmill.works")
         );
         assert_eq!(

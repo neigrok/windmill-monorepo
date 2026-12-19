@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::response::Response;
 use domain::ids::TreeId;
 
-use crate::errors::ApiError;
+use crate::errors::PageFault;
 use crate::public::pages::routes::{Page, PageRoutes};
 use crate::public::pages::share_meta::ShareMeta;
 use crate::public::pages::shell::ShellFile;
@@ -15,21 +15,19 @@ use crate::public::pages::shell::ShellFile;
 pub async fn share(State(pages): State<Arc<PageRoutes>>, Path(id): Path<String>) -> Response {
     let began = Instant::now();
 
-    let answered: Result<Response, ApiError> = async {
-        let shell = pages.web_root().shell(ShellFile::Index).await?;
+    let meta: Result<Option<String>, PageFault> = async {
         let Ok(tree) = TreeId::new(&id) else {
-            return Ok(Page::html(shell.text().to_owned()));
+            return Ok(None);
         };
 
-        let page = match pages.share().run(tree).await {
-            Ok(shared) => shell.spliced(&ShareMeta::new(&shared, pages.origin()).markup()),
-            Err(ReadFailure::NoSuchTree(_)) => shell.text().to_owned(),
-            Err(failure) => return Err(ApiError::from(failure)),
-        };
-
-        Ok(Page::html(page))
+        match pages.share().run(tree).await {
+            Ok(shared) => Ok(Some(ShareMeta::new(&shared, pages.origin()).markup())),
+            Err(ReadFailure::NoSuchTree(_)) => Ok(None),
+            Err(failure) => Err(PageFault::Share(failure)),
+        }
     }
     .await;
+    let page = pages.web_root().page(ShellFile::Index, meta).await;
 
-    Page::Share.answer(began, answered)
+    Page::Share.html(began, page)
 }

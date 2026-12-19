@@ -77,7 +77,7 @@ async fn the_gallery_page_walls_the_public_roadmaps_by_forks_each_card_over_the_
         let shell = std::fs::read_to_string(format!("{}/gallery.html", Served::web_root())).unwrap();
         assert_eq!(forked.status().as_u16(), 201);
         assert_eq!(empty, shell);
-        assert_eq!(answered, (200, "text/html; charset=utf-8".to_owned(), "public, max-age=300".to_owned()));
+        assert_eq!(answered, (200, "text/html; charset=utf-8".to_owned(), "no-cache".to_owned()));
         assert_eq!(
             walled,
             r#"<!doctype html>

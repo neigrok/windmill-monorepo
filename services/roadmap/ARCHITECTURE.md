@@ -30,8 +30,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
   says which urls a person is shown and how added links join the held ones.
 - **Addresses** (`addresses.rs`): `AppOrigin`, the app's origin and the addresses on it that
   `packages/api-contract/roadmap-addresses.json` holds: a tree and a step, the owner's in the app and anyone else's
-  on its share page, encoded as the web's router decodes them, and the site's card (`/og-image.png`) every roadmap
-  is shared with. MCP's answers and the pages link by it alike.
+  on its share page, encoded as the web's router decodes them; `tests/vectors/addresses.rs` claims the file. MCP's
+  answers and the pages link by it alike, one value the service builds once from `WINDMILL_APP_URL`.
 - **Intent** (`intent.rs`): what an intent says, as the rules read it: its `Origin` and what it writes. A `Write<R>` is a record and the registers written on it, an equal value included; `merge`
   folds a later write's registers onto it, `onto` lands it on the held record, `touched` reads it as the rules'
   `Touched` and `life` as its `WrittenLife`. `Record` is the trait each written record implements once (`Tree`,
@@ -456,17 +456,23 @@ reads one concern; the composition root hands each part only its piece of the co
   file per page: `share.rs` (`GET /t/{id}`), `gallery.rs` (`GET /gallery`) and `og_card.rs` (`GET /og/{id}.png`,
   a `302` to the site's card, reading nothing; a name that is no tree id and `.png` is `404 no-such-card`).
   `PageRoutes` is what they act through: the `WebRoot`, the `AppOrigin` and the reads `ReadSharedRoadmap` and
-  `ReadGallery`. A page reads no credential: it is what anyone with its link reads, the same for every asker, so
-  each answer says `Cache-Control: public, max-age=300` and a failure `no-store`, its status and sentence in plain
-  text. `Page` logs each answer once by its `Outcome`, as `roadmap.page.<page>`. A tree closed to anyone with the
-  link, an absent one and an id that is no tree id are all answered the shell as it is, `200`, alike.
-  - `web_root.rs`: `WebRoot`, the deployed web mounted read-only at `WINDMILL_WEB_ROOT`, read per request, since
-    the web deploys on its own and its `index.html` names hashed assets a kept copy would outlive. `WebRoot::new`
-    reads every shell at start and refuses one missing or without its markers (`StartError::WebRoot`).
-  - `shell.rs`: `ShellFile`, each shell's file and markers; `Shell`, a shell cut once at its markers, refused
-    (`ShellError`) unless the start one is there and the end one follows it, served as it is or spliced between
-    them; and `HtmlContext`, which escapes a value for where it lands: `& < >` in text, and the quotes besides in
-    a quoted attribute.
+  `ReadGallery`. A route reads what goes between its shell's markers, or nothing, or the `PageFault` that read
+  failed with, and hands that to `WebRoot::page`; `Page::html` answers what it made. A page reads no credential:
+  it is what anyone with its link reads, the same for every asker, and it says `Cache-Control: no-cache`, since
+  its shell names the hashed assets the next web deploy deletes; the card's `302` alone says
+  `public, max-age=300`. A failure says `no-store`, its status and sentence in plain text. `Page` logs each answer
+  once by its `Outcome`, as `roadmap.page.<page>`. A tree closed to anyone with the link, an absent one and an id
+  that is no tree id are all answered the shell as it is, `200`, alike.
+  - `shell.rs`: the deployed web and what a page makes of it. `ShellFile`, each shell's file and markers;
+    `Shell`, a shell cut once at its markers, refused (`ShellError`) unless the start one is there and the end one
+    follows it, then spliced between them; `WebRoot`, the deployed web mounted read-only at `WINDMILL_WEB_ROOT`,
+    read per request, since the web deploys on its own. `WebRoot::new` reads every shell at start and refuses one
+    missing or without its markers (`StartError::WebRoot`). `WebRoot::page` is the pages' one fallback: a shell
+    that lost a marker after start, or content whose read failed, makes `PageText::Fallback`, the shell as read,
+    which `Page::html` answers `200` and `no-store` with one `fault` line at error level, so the front door opens
+    whenever the file can be read; only an unread shell answers `500`. `WebRoot::card_url` is the site's card
+    (`/og-image.png`) on the app's origin, which every share page and gallery card shows. `HtmlContext` escapes a
+    value for where it lands: `& < >` in text, and the quotes besides in a quoted attribute.
   - `share_meta.rs`: `ShareMeta`, the title, description, address and card a shared roadmap's unfurl reads, as
     C++ `SharePageApi` wrote them; `wall_cards.rs`: `WallCards`, the gallery's first page as `GalleryApi`'s
     cards, each over the site's card. Both are `format!` templates over values escaped where they land.
@@ -511,7 +517,7 @@ reads one concern; the composition root hands each part only its piece of the co
   gives it: the longest stale listing claimed at its `Clock`'s now, then refreshed. Unit tests run the worker on a
   scripted pass under tokio's paused clock.
 - **Errors** (`errors.rs`): `ConfigError`, `StartError`, `ShellError` (a page's shell unread or without its
-  markers, by the file and marker), `RunError`, `ServiceError`, `PlatformError` (mapped to
+  markers, by the file and marker), `PageFault` (why a page went out as its shell as read), `RunError`, `ServiceError`, `PlatformError` (mapped to
   the port's `CredentialsFault` once), `Refusal`, what the layer answers itself, `PutAccountFailure` and
   `EngineFailure`, why an `Accounts` operation failed, `InternalError`, what an internal door answers in place
   of its success, by its `InternalCode`: the code its body names, its status and its `Outcome` (refused, failed,
@@ -532,8 +538,10 @@ another copy under the same request, progress as owner and as reader, the feed p
 paged anonymous and signed in; `tests/api/public/pages` serves each page from a fixture web root
 (`tests/api/web/`) and pins it byte for byte: a public roadmap's share page and its published fork's, naming its
 source, escaped; a private, an absent and a malformed id answered the shell as it is; the gallery's wall, empty
-and walled; the card's `302` and a malformed card's `404`. The share page's test captures every line the service
-writes meanwhile, as production keeps them, and finds the roadmaps' identifying titles in none. Beside them, a long fork on an engine of two workers holds the one fork place, so a
+and walled; the card's `302` and a malformed card's `404`; each page's headers. The share page's test asks the
+gallery's page too, once the listings are fresh, then both again with the tables they read renamed away, answered
+the shells as read; it captures every line the service writes meanwhile, as production keeps them, pins each page's
+line, the two faults at error level, and finds the roadmaps' identifying titles in none. Beside them, a long fork on an engine of two workers holds the one fork place, so a
 second account's fork is busy, and its caller's one turn, so his own pushes wait it out, while another account's
 pushes go on beside it, each in under a quarter of the fork's time; the second account asks once a push of the
 forker's stalls on his held turn.
