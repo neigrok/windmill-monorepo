@@ -53,13 +53,15 @@ export function GroupLabel({ id, label, count = null }) {
 // A row whose label names what it sets, with one line of purpose (`description`), an outcome line (`note`) and its
 // `control` on the right. `mark` is a Lucide glyph in a tile, only where it identifies a thing: a device, a tool, a key.
 // With `href` the whole row is a link; with `onClick` and `expanded` it is a disclosure that opens rows under it.
-// `labelId` names the label for a control the row labels.
-export function Row({ label, labelId, description = null, note = null, control = null, mark: Mark = null, href = null, onClick = null, expanded }) {
+// `labelId` names the label for a control the row labels. `wideDescription` is for a description that is a sentence rather
+// than a line, as Plan's: on a phone it takes the row's full width under the label and the control.
+export function Row({ label, labelId, description = null, note = null, control = null, mark: Mark = null, href = null, onClick = null, expanded, wideDescription = false }) {
   const Frame = href ? 'a' : onClick ? 'button' : 'div';
   // A pressed row holds phrasing content alone; a still one may hold a list in its description.
   const Block = Frame === 'div' ? 'div' : 'span';
+  const className = ['wm-settings-row', Frame !== 'div' && 'is-pressable', wideDescription && 'has-wide-description'].filter(Boolean).join(' ');
   return (
-    <Frame className={Frame === 'div' ? 'wm-settings-row' : 'wm-settings-row is-pressable'}
+    <Frame className={className}
       {...(Frame === 'button' ? { type: 'button', 'aria-expanded': expanded, onClick } : {})}
       {...(Frame === 'a' ? { href } : {})}>
       {Mark && <span className="wm-settings-mark" aria-hidden="true"><Mark size={16} /></span>}

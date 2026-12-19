@@ -83,7 +83,7 @@ function inspect(tree) {
   const text = textOf(dom);
   const dangerStyled = all.some((el) => /danger|brick|failed/.test(`${el.props.className ?? ''} ${JSON.stringify(el.props.style ?? {})}`));
   // Each row as its label, its description and the value it reads, null where it has none.
-  const rows = all.filter((el) => el.props.className === 'wm-settings-row').map((row) => ['label', 'description', 'value'].map((part) => {
+  const rows = all.filter((el) => el.props.className?.split(' ').includes('wm-settings-row')).map((row) => ['label', 'description', 'value'].map((part) => {
     const held = elementsOf(row).find((el) => el.props.className === `wm-settings-${part}`);
     return held ? textOf(held) : null;
   }));
@@ -214,7 +214,8 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
     telemetry.drain();
   }
 
-  // 7. Grace (P4) — ACTIVE tag + Update payment + Refunds, no brick color, and no date access is said to last until
+  // 7. Grace (P4) — Payment retrying with no ACTIVE tag beside it (a sandbox one keeps SANDBOX), Update payment + Refunds,
+  // no brick color, and no date access is said to last until
   {
     const sub = EXAMPLES.grace;
     const ui = drawn(sub);
@@ -223,7 +224,7 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
       ['Billed by Apple', `Since ${shortDayMonth(sub.governing.startedAt)}`, null],
       refundsRow,
     ]);
-    assert.deepEqual(ui.tags.map((tag) => tag.label), ['ACTIVE']);
+    assert.deepEqual(ui.tags, []);
     assert.deepEqual(ui.links.map((l) => l.label), ['Update payment', 'Refunds']);
     assert.equal(ui.dangerStyled, false);
     ui.links[0].click();
@@ -231,6 +232,10 @@ test('Plan\'s rows cover every state in the approved state matrix, formats from 
       { name: 'plan_viewed', props: { state: 'grace', store: 'app_store', environment: 'production', twice: false } },
       { name: 'subscription_manage_opened', props: { store: 'app_store', from: 'plan', reason: 'update_payment' } },
     ]);
+
+    const sandbox = drawn({ ...sub, environment: 'sandbox' });
+    assert.deepEqual([sandbox.rows[0], sandbox.tags.map((tag) => tag.label)], [['Plan', 'Payment retrying', 'Windmill One'], ['SANDBOX']]);
+    telemetry.drain();
   }
 
   // 8. On hold (P5) — neutral ON HOLD tag + Update payment, no Refunds, no brick color
