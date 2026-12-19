@@ -627,7 +627,8 @@ impl RecordCodec {
             }
         };
 
-        let tree = Tree::new(self.tree_id(address)?, parent).with_folder(folder);
+        let born = self.record_stamp(registers.born());
+        let tree = Tree::new(self.tree_id(address)?, parent).with_born(born).with_folder(folder);
         Ok(tree.with_present(registers.life() != Some(LifeState::Dead)))
     }
 
@@ -1098,6 +1099,7 @@ impl RecordCodec {
 
     pub fn tree_delta(&self, tree: &Tree) -> ServerDelta {
         let delta = self.new_delta(RoadmapType::Tree, RecordId::named(&tree.id().text()));
+        let delta = delta.with_born(self.write_stamp(tree.born()));
         let parent = tree.parent().map_or(Json::Null, |parent| self.place(parent));
         let folder = tree.folder().map_or(Json::Null, |folder| Json::String(folder.text().into()));
 
@@ -1464,6 +1466,7 @@ impl RecordCodec {
     pub fn tree_write_delta(&self, write: &Write<Tree>) -> ServerDelta {
         let tree = write.record();
         let delta = self.new_delta(RoadmapType::Tree, RecordId::named(&tree.id().text()));
+        let delta = delta.with_born(self.write_stamp(tree.born()));
 
         let mut registers = Vec::new();
         for register in write.registers() {
@@ -1484,10 +1487,7 @@ impl RecordCodec {
         if !write.writes(TreeRegister::Life) {
             return delta;
         }
-        if tree.present() {
-            return self.lived(delta.with_born(WriteStamp::Minted), true);
-        }
-        self.lived(delta, false)
+        self.lived(delta, tree.present())
     }
 
     // A tree record's death, named by the born its row holds.
@@ -2449,7 +2449,7 @@ mod tests {
         assert_eq!(
             deltas,
             [
-                r#"{"f":{"folder":["f_0000000000000001",null],"parent":[{"step":"basics","tree":"t_0000000000000001"},null]},"id":"t_0000000000000002","life":["alive",null],"t":"tree"}"#,
+                r#"{"born":"1000:0:r_aaaaaaaaaaaa","f":{"folder":["f_0000000000000001",null],"parent":[{"step":"basics","tree":"t_0000000000000001"},null]},"id":"t_0000000000000002","life":["alive",null],"t":"tree"}"#,
                 r#"{"born":"1000:0:r_aaaaaaaaaaaa","f":{"guide":["Read me first",null],"name":["Big goals",null]},"id":"f_0000000000000001","life":["alive",null],"t":"folder"}"#,
                 r#"{"f":{"stepId":["basics",null],"title":["Plan my week",null],"treeId":["t_0000000000000001",null]},"id":"thread0001","life":["alive",null],"t":"coachThread"}"#,
                 r#"{"f":{"at":[1000,null],"calls":[[{"name":"read"}],null],"pictures":[[{"id":"picture001","localOnly":true,"mediaType":"image/png"}],null],"proposalId":["proposal001",null],"receipts":[[{"ok":true}],null],"refusal":["too-long",null],"replica":["rp_00000000000000000000000000000001",null],"role":["coach",null],"state":["completed",null],"text":["Start small",null],"threadId":["thread0001",null],"truncated":[true,null]},"id":"message0001","life":["dead",null],"t":"coachMessage"}"#,
@@ -2687,10 +2687,22 @@ mod tests {
         let folder_address = codec.address(&account_scope, RoadmapType::Folder, folder.id());
         let folder = codec.folder(&folder_address, folder.record()).unwrap();
 
+        let tree = stored(
+            &binding,
+            r#"{"t":"tree","id":"t_0000000000000001","life":["alive","1300:0:r_aaaaaaaaaaaa"],"born":"1300:0:r_aaaaaaaaaaaa",
+                "seq":1,"rc":1,"ru":1}"#,
+        );
+        let tree_address = codec.address(&account_scope, RoadmapType::Tree, tree.id());
+        let tree = codec.tree(&tree_address, tree.record()).unwrap();
+        let filed = tree.clone().with_folder(Some(folder.id()));
+        let killed = tree.with_present(false);
+
         let deltas = [
             codec.step_write_delta(&Write::new(step, &[StepRegister::Label])),
             codec.kind_write_delta(&Write::new(kind, &[KindRegister::Label])),
             codec.folder_write_delta(&Write::new(folder, &[FolderRegister::Name])),
+            codec.tree_write_delta(&Write::new(filed, &[TreeRegister::Folder])),
+            codec.tree_write_delta(&Write::new(killed, &[TreeRegister::Life])),
         ];
 
         assert_eq!(
@@ -2699,6 +2711,8 @@ mod tests {
                 r#"{"born":"1000:0:r_aaaaaaaaaaaa","f":{"label":["Big task",null]},"id":"basics","t":"node"}"#,
                 r#"{"born":"1100:0:r_aaaaaaaaaaaa","f":{"label":["Skill",null]},"id":"skill","t":"kind"}"#,
                 r#"{"born":"1200:0:r_aaaaaaaaaaaa","f":{"name":["Big goals",null]},"id":"f_0000000000000001","t":"folder"}"#,
+                r#"{"born":"1300:0:r_aaaaaaaaaaaa","f":{"folder":["f_0000000000000001",null]},"id":"t_0000000000000001","t":"tree"}"#,
+                r#"{"born":"1300:0:r_aaaaaaaaaaaa","id":"t_0000000000000001","life":["dead",null],"t":"tree"}"#,
             ]
         );
     }

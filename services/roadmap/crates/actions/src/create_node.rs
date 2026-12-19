@@ -7,7 +7,7 @@ use domain::plans::create_node::{self, NewNode, NodeCreated};
 use domain::plans::planned::{Caller, Planned};
 use domain::plans::pointers::Opens;
 
-use crate::edits::TreeEdit;
+use crate::edits::{EditRead, TreeEdit};
 
 // Adds one node to a tree, and to its owner's overlay the pointer to what it opens.
 pub struct CreateNode {
@@ -25,6 +25,8 @@ impl TreeEdit for CreateNode {
     type Receipt = NodeCreated;
 
     const CALL: &'static str = "create_node";
+
+    const READ: EditRead = EditRead::Tree;
 
     fn tree(&self) -> TreeId {
         self.tree

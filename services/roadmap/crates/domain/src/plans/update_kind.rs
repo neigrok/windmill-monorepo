@@ -197,6 +197,7 @@ mod tests {
         let kinds = vec![
             kind("build", "a0", Hue::Olive),
             kind("learn", "a1", Hue::Gold),
+            kind("spare", "a2", Hue::Plum).with_present(false),
         ];
         let meta = Some(Meta::new("Original".to_owned()));
         let roadmap = Roadmap::new(tree, meta, steps, vec![], kinds, vec![], vec![]).unwrap();
@@ -267,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn an_edit_is_refused_for_a_taken_hue_an_unknown_kind_and_nothing_sent_and_lands_nothing_as_an_echo()
+    fn an_edit_is_refused_for_a_taken_hue_an_unknown_or_removed_kind_and_nothing_sent_and_lands_nothing_as_an_echo()
      {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let john_doe = Caller::new(AccountId::new("john-doe"), &[Grant::Read, Grant::Write]);
@@ -278,10 +279,13 @@ mod tests {
 
         let absent =
             KindEdit::new(KindId::new("draw").unwrap(), None, None, Some(Hue::Plum)).unwrap();
+        let removed =
+            KindEdit::new(KindId::new("spare").unwrap(), None, None, Some(Hue::Sky)).unwrap();
 
         let refused = plan(account(), &john_doe, tree, &taken);
         let planned = plan(account(), &john_doe, tree, &echo).unwrap();
         let unknown = plan(account(), &john_doe, tree, &absent);
+        let dead = plan(account(), &john_doe, tree, &removed);
 
         assert_eq!(
             refused.map(|planned| planned.receipt().unchanged()),
@@ -303,6 +307,12 @@ mod tests {
             unknown.map(|planned| planned.receipt().unchanged()),
             Err(PlanError::NoSuchKind {
                 kind: KindId::new("draw").unwrap()
+            })
+        );
+        assert_eq!(
+            dead.map(|planned| planned.receipt().unchanged()),
+            Err(PlanError::NoSuchKind {
+                kind: KindId::new("spare").unwrap()
             })
         );
         assert_eq!(

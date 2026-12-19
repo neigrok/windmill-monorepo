@@ -3,6 +3,7 @@ use domain::records::Hue;
 use serde_json::{Value, json};
 
 use crate::shapes::{KindField, NodeField, NodePage, NodeView, ProgressField};
+use crate::tools::update_folders::FolderOp;
 
 // Every tool the endpoint serves, under the `roadmap_` names agents call today.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -10,13 +11,21 @@ pub enum Tool {
     GetNodes,
     UpdateNodes,
     ChangeEdges,
+    CreateTree,
+    CreateSubtree,
     ListTrees,
+    DeleteTree,
     GetTree,
+    UpdateTree,
+    UpdateFolders,
     GetDiagnostics,
     GetProgress,
     FindNodes,
     CreateNode,
     DeleteNode,
+    AddKind,
+    RemoveKind,
+    UpdateKind,
     ImportSubgraph,
 }
 
@@ -24,18 +33,26 @@ impl Tool {
     pub const PREFIX: &str = "roadmap_";
 
     // In the order tools/list lists them.
-    pub fn all() -> [Tool; 11] {
+    pub fn all() -> [Tool; 19] {
         [
             Tool::GetNodes,
             Tool::UpdateNodes,
             Tool::ChangeEdges,
+            Tool::CreateTree,
+            Tool::CreateSubtree,
             Tool::ListTrees,
+            Tool::DeleteTree,
             Tool::GetTree,
+            Tool::UpdateTree,
+            Tool::UpdateFolders,
             Tool::GetDiagnostics,
             Tool::GetProgress,
             Tool::FindNodes,
             Tool::CreateNode,
             Tool::DeleteNode,
+            Tool::AddKind,
+            Tool::RemoveKind,
+            Tool::UpdateKind,
             Tool::ImportSubgraph,
         ]
     }
@@ -57,6 +74,14 @@ impl Tool {
             Tool::CreateNode => "create_node",
             Tool::DeleteNode => "delete_node",
             Tool::ImportSubgraph => "import_subgraph",
+            Tool::CreateTree => "create_tree",
+            Tool::CreateSubtree => "create_subtree",
+            Tool::DeleteTree => "delete_tree",
+            Tool::UpdateTree => "update_tree",
+            Tool::UpdateFolders => "update_folders",
+            Tool::AddKind => "add_kind",
+            Tool::RemoveKind => "remove_kind",
+            Tool::UpdateKind => "update_kind",
         }
     }
 
@@ -65,15 +90,22 @@ impl Tool {
         match self {
             Tool::UpdateNodes => Some("updates"),
             Tool::ImportSubgraph => Some("nodes"),
+            Tool::CreateTree | Tool::CreateSubtree => Some("kinds"),
+            Tool::UpdateFolders => Some("rows"),
             Tool::GetNodes
             | Tool::ChangeEdges
             | Tool::ListTrees
+            | Tool::DeleteTree
             | Tool::GetTree
+            | Tool::UpdateTree
             | Tool::GetDiagnostics
             | Tool::GetProgress
             | Tool::FindNodes
             | Tool::CreateNode
-            | Tool::DeleteNode => None,
+            | Tool::DeleteNode
+            | Tool::AddKind
+            | Tool::RemoveKind
+            | Tool::UpdateKind => None,
         }
     }
 
@@ -101,41 +133,63 @@ impl Tool {
             | Tool::GetDiagnostics
             | Tool::GetProgress
             | Tool::FindNodes => Grant::Read,
-            Tool::UpdateNodes | Tool::ChangeEdges | Tool::CreateNode | Tool::ImportSubgraph => {
-                Grant::Write
-            }
-            Tool::DeleteNode => Grant::Delete,
+            Tool::UpdateNodes
+            | Tool::ChangeEdges
+            | Tool::CreateTree
+            | Tool::CreateSubtree
+            | Tool::UpdateTree
+            | Tool::UpdateFolders
+            | Tool::CreateNode
+            | Tool::AddKind
+            | Tool::UpdateKind
+            | Tool::ImportSubgraph => Grant::Write,
+            Tool::DeleteTree | Tool::DeleteNode | Tool::RemoveKind => Grant::Delete,
         }
     }
 
     // A tool that can remove what a roadmap holds.
     pub fn destructive(self) -> bool {
         match self {
-            Tool::DeleteNode | Tool::ImportSubgraph => true,
+            Tool::DeleteTree
+            | Tool::UpdateFolders
+            | Tool::DeleteNode
+            | Tool::RemoveKind
+            | Tool::ImportSubgraph => true,
             Tool::GetNodes
             | Tool::UpdateNodes
             | Tool::ChangeEdges
+            | Tool::CreateTree
+            | Tool::CreateSubtree
             | Tool::ListTrees
             | Tool::GetTree
+            | Tool::UpdateTree
             | Tool::GetDiagnostics
             | Tool::GetProgress
             | Tool::FindNodes
-            | Tool::CreateNode => false,
+            | Tool::CreateNode
+            | Tool::AddKind
+            | Tool::UpdateKind => false,
         }
     }
 
     // A tool whose second call with the same arguments leaves the roadmap as the first left it.
     pub fn idempotent(self) -> bool {
         match self {
-            Tool::UpdateNodes | Tool::CreateNode => false,
+            Tool::UpdateNodes | Tool::CreateTree | Tool::UpdateFolders | Tool::CreateNode => false,
             Tool::GetNodes
             | Tool::ChangeEdges
+            | Tool::CreateSubtree
             | Tool::ListTrees
+            | Tool::DeleteTree
             | Tool::GetTree
+            | Tool::UpdateTree
             | Tool::GetDiagnostics
             | Tool::GetProgress
             | Tool::FindNodes
             | Tool::DeleteNode
+            | Tool::AddKind
+            | Tool::RemoveKind
+            | Tool::UpdateKind
             | Tool::ImportSubgraph => true,
         }
     }
@@ -190,6 +244,38 @@ impl Tool {
                 "Create or update many nodes, their prerequisite edges and legend kinds in one step, matched by id. \
                  A field sent replaces what the roadmap holds and a field left out keeps it; only `tombstone` and \
                  `prerequisiteMode` \"replace\" remove anything."
+            }
+            Tool::CreateTree => {
+                "Create an empty top-level roadmap that you own; roadmap_create_subtree makes one under a step. \
+                 Send `kinds` to plant your own legend in place of the default one."
+            }
+            Tool::CreateSubtree => {
+                "Give a step its own subtree: an empty roadmap the step opens and completes with. Send the parent \
+                 roadmap's legend as `kinds` to inherit it; without them the subtree gets the default legend, and \
+                 a retry keeps the first legend."
+            }
+            Tool::DeleteTree => {
+                "Delete a roadmap you own, every subtree under it, the steps of your other roadmaps that open it or \
+                 a subtree under it, and your Coach conversations about them. This cannot be undone."
+            }
+            Tool::UpdateTree => {
+                "Rename a roadmap with `title`, set its guide with `guide`, or both. The guide is a plain-text note \
+                 on what the roadmap is and how to work it, shown to everyone who reads it."
+            }
+            Tool::UpdateFolders => {
+                "Make, rename and re-guide your folders, file roadmaps in and out of them, and delete or ungroup a \
+                 folder, many rows in one call; each row works on what the rows before it left."
+            }
+            Tool::AddKind => {
+                "Add a kind to a roadmap's legend: a named hue that nodes are filed under. roadmap_update_kind \
+                 changes one later."
+            }
+            Tool::RemoveKind => {
+                "Remove a kind from a roadmap's legend, once no node wears its hue."
+            }
+            Tool::UpdateKind => {
+                "Change a legend kind's label, description or hue. A new hue repaints every node that wears the \
+                 old one."
             }
         }
     }
@@ -266,6 +352,21 @@ impl Tool {
             "type": "array",
             "description": "Ids of the subtrees you mean to hide along with the steps that own them.",
             "items": {"type": "string"},
+        });
+
+        let legend = json!({
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "string"},
+                    "hue": {"type": "string", "enum": hues},
+                    "label": {"type": "string"},
+                    "description": {"type": "string"},
+                },
+                "required": ["id", "hue"],
+                "additionalProperties": false,
+            },
         });
 
         let (properties, required) = match self {
@@ -371,20 +472,7 @@ impl Tool {
                             "additionalProperties": false,
                         },
                     },
-                    "kinds": {
-                        "type": "array",
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "id": {"type": "string"},
-                                "hue": {"type": "string", "enum": hues},
-                                "label": {"type": "string"},
-                                "description": {"type": "string"},
-                            },
-                            "required": ["id", "hue"],
-                            "additionalProperties": false,
-                        },
-                    },
+                    "kinds": legend,
                     "progress": {
                         "type": "array",
                         "items": {
@@ -417,6 +505,104 @@ impl Tool {
                     "requestId": request_id,
                 }),
                 json!(["treeId", "nodes"]),
+            ),
+            Tool::CreateTree => (
+                json!({
+                    "title": {"type": "string"},
+                    "kinds": legend,
+                    "folder": {"type": "string", "description": "A folder's id: the new roadmap is filed in it."},
+                    "requestId": request_id,
+                }),
+                json!([]),
+            ),
+            Tool::CreateSubtree => (
+                json!({
+                    "treeId": tree_id,
+                    "nodeId": {"type": "string"},
+                    "kinds": legend,
+                    "requestId": request_id,
+                }),
+                json!(["treeId", "nodeId"]),
+            ),
+            Tool::DeleteTree => (
+                json!({"treeId": tree_id, "requestId": request_id}),
+                json!(["treeId"]),
+            ),
+            Tool::UpdateTree => (
+                json!({
+                    "treeId": tree_id,
+                    "title": {"type": "string"},
+                    "guide": {
+                        "type": "string",
+                        "description": "The whole guide, replacing the one the roadmap has; \"\" clears it.",
+                    },
+                    "folder": {
+                        "type": "string",
+                        "description": "A folder's id to file the roadmap in; \"\" takes it out of its folder.",
+                    },
+                    "requestId": request_id,
+                }),
+                json!(["treeId"]),
+            ),
+            Tool::UpdateFolders => (
+                json!({
+                    "rows": {
+                        "type": "array",
+                        "description": "Each row one change, applied in order: create {name, guide?}, change \
+                                        {folderId, name?, guide?}, file {treeId, folderId} with \"\" for out of \
+                                        every folder, delete {folderId, roadmaps}, ungroup {folderId}.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": {"type": "string", "enum": FolderOp::names()},
+                                "folderId": {"type": "string"},
+                                "name": {"type": "string"},
+                                "guide": {"type": "string", "description": "The whole guide; \"\" clears it."},
+                                "treeId": {"type": "string"},
+                                "roadmaps": {
+                                    "type": "array",
+                                    "description": "The ids of every roadmap the folder holds, deleted with it.",
+                                    "items": {"type": "string"},
+                                },
+                            },
+                            "required": ["op"],
+                            "additionalProperties": false,
+                        },
+                    },
+                    "requestId": request_id,
+                }),
+                json!(["rows"]),
+            ),
+            Tool::AddKind => (
+                json!({
+                    "treeId": tree_id,
+                    "id": {"type": "string"},
+                    "hue": {"type": "string", "enum": hues},
+                    "label": {"type": "string"},
+                    "description": {"type": "string"},
+                    "requestId": request_id,
+                }),
+                json!(["treeId", "id", "hue"]),
+            ),
+            Tool::RemoveKind => (
+                json!({
+                    "treeId": tree_id,
+                    "id": {"type": "string"},
+                    "kindId": {"type": "string", "description": "Alias of `id`."},
+                    "requestId": request_id,
+                }),
+                json!(["treeId", "id"]),
+            ),
+            Tool::UpdateKind => (
+                json!({
+                    "treeId": tree_id,
+                    "id": {"type": "string"},
+                    "hue": {"type": "string", "enum": hues},
+                    "label": {"type": "string"},
+                    "description": {"type": "string"},
+                    "requestId": request_id,
+                }),
+                json!(["treeId", "id"]),
             ),
             Tool::GetNodes => (
                 json!({
@@ -677,6 +863,133 @@ impl Tool {
                     "tombstoned"
                 ]),
             ),
+            Tool::CreateTree => (
+                json!({
+                    "treeId": text,
+                    "url": text,
+                    "kinds": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"id": text, "hue": {"type": "string", "enum": hues}, "label": text},
+                            "required": ["id", "hue", "label"],
+                            "additionalProperties": false,
+                        },
+                    },
+                }),
+                json!(["treeId", "url", "kinds"]),
+            ),
+            Tool::CreateSubtree => (
+                json!({
+                    "created": flag,
+                    "subtree": {
+                        "type": "object",
+                        "properties": {
+                            "id": text,
+                            "root": text,
+                            "parent": {
+                                "type": "object",
+                                "properties": {"tree": text, "step": text},
+                                "required": ["tree", "step"],
+                                "additionalProperties": false,
+                            },
+                            "depth": count,
+                        },
+                        "required": ["id", "root", "parent", "depth"],
+                        "additionalProperties": false,
+                    },
+                    "parentSeq": count,
+                    "kindsError": text,
+                }),
+                json!(["created", "subtree", "parentSeq"]),
+            ),
+            Tool::DeleteTree => (
+                json!({
+                    "deleted": flag,
+                    "id": text,
+                    "branch": {
+                        "type": "object",
+                        "properties": {"subtrees": count, "steps": count},
+                        "required": ["subtrees", "steps"],
+                        "additionalProperties": false,
+                    },
+                    "removed": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {"treeId": text, "nodeIds": ids},
+                            "required": ["treeId", "nodeIds"],
+                            "additionalProperties": false,
+                        },
+                    },
+                }),
+                json!(["deleted", "id", "branch", "removed"]),
+            ),
+            Tool::UpdateTree => (
+                json!({"applied": flag, "seq": count, "unchanged": flag}),
+                json!(["applied", "seq"]),
+            ),
+            Tool::UpdateFolders => (
+                json!({
+                    "applied": flag,
+                    "rows": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "op": {"type": "string", "enum": FolderOp::names()},
+                                "folderId": text,
+                                "folderIds": ids,
+                                "treeId": text,
+                                "unchanged": flag,
+                                "removed": {
+                                    "type": "object",
+                                    "properties": {"roadmaps": ids, "subtrees": count, "steps": count},
+                                    "required": ["roadmaps", "subtrees", "steps"],
+                                    "additionalProperties": false,
+                                },
+                            },
+                            "required": ["op"],
+                            "additionalProperties": false,
+                        },
+                    },
+                }),
+                json!(["applied", "rows"]),
+            ),
+            Tool::AddKind | Tool::RemoveKind => (
+                json!({
+                    "applied": flag,
+                    "seq": count,
+                    "id": text,
+                    "diagnosticsClean": flag,
+                    "introducedDiagnostics": diagnostics,
+                }),
+                json!([
+                    "applied",
+                    "seq",
+                    "id",
+                    "diagnosticsClean",
+                    "introducedDiagnostics"
+                ]),
+            ),
+            Tool::UpdateKind => (
+                json!({
+                    "applied": flag,
+                    "seq": count,
+                    "id": text,
+                    "unchanged": flag,
+                    "repaintedNodes": count,
+                    "diagnosticsClean": flag,
+                    "introducedDiagnostics": diagnostics,
+                }),
+                json!([
+                    "applied",
+                    "seq",
+                    "id",
+                    "diagnosticsClean",
+                    "introducedDiagnostics"
+                ]),
+            ),
             Tool::GetNodes => (
                 json!({
                     "treeId": text,
@@ -896,7 +1209,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use domain::account::Account;
-    use domain::ids::{AccountId, FracKey, KindId, StepId, TreeId, TreeSeq};
+    use domain::ids::{AccountId, Entropy, FracKey, IdSeed, KindId, StepId, TreeId, TreeSeq};
+    use domain::plans::create_subtree;
     use domain::plans::planned::Caller;
     use domain::reads::reading::TreeRead;
     use domain::reads::summaries::{TreeDates, TreeSummaries};
@@ -906,13 +1220,18 @@ mod tests {
     use domain::roadmap::Roadmap;
     use domain::time::{EpochMillis, RecordStamp};
 
-    use actions::edits::{Landed, Replies, TreeEdit};
+    use actions::create_subtree::SubtreeAnswer;
+    use actions::edits::{AccountEdit, AccountReplies, Landed, Replies, TreeEdit};
 
     use super::*;
     use crate::arguments::Arguments;
+    use crate::tools::add_kind::AddKind;
     use crate::tools::change_edges::ChangeEdges;
     use crate::tools::create_node::CreateNode;
+    use crate::tools::create_subtree::CreateSubtree;
+    use crate::tools::create_tree::CreateTree;
     use crate::tools::delete_node::DeleteNode;
+    use crate::tools::delete_tree::DeleteTree;
     use crate::tools::find_nodes::FindNodes;
     use crate::tools::get_diagnostics::GetDiagnostics;
     use crate::tools::get_nodes::GetNodes;
@@ -920,7 +1239,11 @@ mod tests {
     use crate::tools::get_tree::GetTree;
     use crate::tools::import_subgraph::ImportSubgraph;
     use crate::tools::list_trees::ListTrees;
+    use crate::tools::remove_kind::RemoveKind;
+    use crate::tools::update_folders::UpdateFolders;
+    use crate::tools::update_kind::UpdateKind;
     use crate::tools::update_nodes::UpdateNodes;
+    use crate::tools::update_tree::UpdateTree;
     use domain::addresses::AppOrigin;
 
     // Each path where a value breaks the schema subset the output schemas use.
@@ -1099,6 +1422,7 @@ mod tests {
         let fields = NodeField::names();
         let writer = Caller::new(AccountId::new("john-doe"), &[Grant::Write, Grant::Delete]);
         let landed = Landed::Written(TreeSeq::new(8));
+        let seed = IdSeed::new(writer.account(), None, Entropy::new([0; 16]));
 
         let answers: Vec<(Tool, Value)> = Tool::all()
             .into_iter()
@@ -1193,6 +1517,73 @@ mod tests {
                         let planned = call.edit().plan(account(), &writer).unwrap();
                         serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
                     }
+                    Tool::CreateTree => {
+                        let sent = json!({
+                            "title": "New roadmap",
+                            "kinds": [{"id": "build", "hue": "terracotta", "label": "Build"}, {"id": "learn", "hue": "olive"}],
+                        });
+                        let call = CreateTree::new(&Arguments::new(&sent).unwrap(), &origin).unwrap();
+                        let planned = call.edit().plan(account(), &writer, &seed).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt())).unwrap()
+                    }
+                    Tool::CreateSubtree => {
+                        let sent = json!({
+                            "treeId": "t_0000000000000001",
+                            "nodeId": "Big task",
+                            "kinds": [{"id": "build", "hue": "terracotta"}],
+                        });
+                        let call = CreateSubtree::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = create_subtree::plan(account(), &writer, &seed, call.holder(), call.subtree());
+                        let placed = planned.unwrap().receipt().clone();
+                        let kept = TreeId::new("t_0000000000000003").unwrap();
+                        call.answer(&SubtreeAnswer::new(placed, kept, false, TreeSeq::new(7)))
+                    }
+                    Tool::DeleteTree => {
+                        let sent = json!({"treeId": "t_0000000000000001"});
+                        let call = DeleteTree::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(account(), &writer).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
+                    }
+                    Tool::UpdateTree => {
+                        let sent = json!({"treeId": "t_0000000000000001", "title": "Home"});
+                        let call = UpdateTree::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(account(), &writer).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
+                    }
+                    Tool::UpdateFolders => {
+                        let sent = json!({
+                            "rows": [
+                                {"op": "create", "name": "Big folder"},
+                                {"op": "file", "treeId": "t_0000000000000001", "folderId": ""},
+                                {"op": "delete", "folderId": "f_00000000000000ff", "roadmaps": []},
+                            ],
+                        });
+                        let call = UpdateFolders::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(account(), &writer, &seed).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt())).unwrap()
+                    }
+                    Tool::AddKind => {
+                        let sent = json!({"treeId": "t_0000000000000001", "id": "learn", "hue": "olive"});
+                        let call = AddKind::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(account(), &writer).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
+                    }
+                    Tool::RemoveKind => {
+                        let added = json!({"treeId": "t_0000000000000001", "id": "learn", "hue": "olive"});
+                        let adding = AddKind::new(&Arguments::new(&added).unwrap()).unwrap();
+                        let with_learn = account().with_writes(adding.edit().plan(account(), &writer).unwrap().writes());
+
+                        let sent = json!({"treeId": "t_0000000000000001", "kindId": "learn"});
+                        let call = RemoveKind::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(with_learn, &writer).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
+                    }
+                    Tool::UpdateKind => {
+                        let sent = json!({"treeId": "t_0000000000000001", "id": "build", "hue": "plum"});
+                        let call = UpdateKind::new(&Arguments::new(&sent).unwrap()).unwrap();
+                        let planned = call.edit().plan(account(), &writer).unwrap();
+                        serde_json::from_str(&call.reply(planned.receipt(), landed)).unwrap()
+                    }
                 };
                 (tool, answer)
             })
@@ -1247,8 +1638,16 @@ mod tests {
                         "unchangedEdges"
                     ]
                 ),
+                ("create_tree", vec!["kinds", "treeId", "url"]),
+                (
+                    "create_subtree",
+                    vec!["created", "kindsError", "parentSeq", "subtree"]
+                ),
                 ("list_trees", vec!["trees"]),
+                ("delete_tree", vec!["branch", "deleted", "id", "removed"]),
                 ("get_tree", vec!["count", "edges", "seq", "tree"]),
+                ("update_tree", vec!["applied", "seq", "unchanged"]),
+                ("update_folders", vec!["applied", "rows"]),
                 (
                     "get_diagnostics",
                     vec![
@@ -1282,6 +1681,37 @@ mod tests {
                         "ids",
                         "introducedDiagnostics",
                         "pruned",
+                        "seq"
+                    ]
+                ),
+                (
+                    "add_kind",
+                    vec![
+                        "applied",
+                        "diagnosticsClean",
+                        "id",
+                        "introducedDiagnostics",
+                        "seq"
+                    ]
+                ),
+                (
+                    "remove_kind",
+                    vec![
+                        "applied",
+                        "diagnosticsClean",
+                        "id",
+                        "introducedDiagnostics",
+                        "seq"
+                    ]
+                ),
+                (
+                    "update_kind",
+                    vec![
+                        "applied",
+                        "diagnosticsClean",
+                        "id",
+                        "introducedDiagnostics",
+                        "repaintedNodes",
                         "seq"
                     ]
                 ),

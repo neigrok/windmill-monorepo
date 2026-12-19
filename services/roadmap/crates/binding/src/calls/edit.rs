@@ -29,9 +29,16 @@ impl EditedTree {
         self.tree
     }
 
-    // The scopes whose heads the edit's read takes for its call to pin: its trees, and every own scope it can write.
-    pub fn read_scopes(&self, codec: &RecordCodec, caller: &DomainAccount) -> Vec<ScopeKey> {
-        let trees = self.pinned().into_iter().map(|tree| codec.tree_scope(tree));
+    // The scopes whose heads the call pins: its trees, those its writes reach, and every own scope it can write.
+    pub fn read_scopes(
+        &self,
+        codec: &RecordCodec,
+        caller: &DomainAccount,
+        writes: &Writes,
+    ) -> Vec<ScopeKey> {
+        let mut pinned = self.pinned();
+        pinned.extend(writes.roadmaps().keys());
+        let trees = pinned.into_iter().map(|tree| codec.tree_scope(tree));
 
         let caller = codec.engine_account(caller);
         let account = caller.as_ref().map(|caller| codec.account_scope(caller));
@@ -165,7 +172,7 @@ mod tests {
         let writes = Writes::new(edited, roadmap, overlay).with_account(account);
 
         let tree = EditedTree::new(edited, true, BTreeSet::from([opened]));
-        let read = tree.read_scopes(codec, &DomainAccount::new("u-john-doe"));
+        let read = tree.read_scopes(codec, &DomainAccount::new("u-john-doe"), &writes);
         let heads = ReadHeads::new(
             read.iter().map(|scope| (scope.clone(), Seq::new(1).unwrap())).collect(),
         );

@@ -11,7 +11,7 @@ root, which serves the sync doors and MCP. `domain` holds no I/O and runs no fut
 library's futures, which `storage` implements. Outside its tests it depends only on `sha2`, a pure hash with no
 I/O, the one crate `check-dependencies.sh` allows it.
 
-- **Records** (`records.rs`, `ids.rs`, `time.rs`): `Tree` (with its place and folder), `Meta`, `Step`, `Edge`,
+- **Records** (`records.rs`, `ids.rs`, `time.rs`): `Tree` (with its born, place and folder), `Meta`, `Step`, `Edge`,
   `Kind`, `Mark` and `Pointer`, each with private fields and getters. `Life` is the one trait of a record with a
   life, implemented by every such record here and in `folders.rs` and `coach.rs`; `Touched` is a record before and
   after a commit, read as its `LifeChange`. The ids `TreeId`, `FolderId`, `StepId`, `KindId` and Coach's minted ids
@@ -336,15 +336,20 @@ the `ForkCall` through the `ServerCalls` port (`calls.rs`, beside `CallCeiling` 
 call's work holds to its end and gives back as the last holder drops it) even where that read refuses, so a request whose opening
 stood ends `source-moved`; a fresh request's opening then declines and the read's refusal is answered, nothing
 stored. It reads, plans and calls whole again while the source moves under the call, at most `ATTEMPTS` times. A
-stored answer that is no fork outcome comes back as `ForkFailure::Stored`, named by its request and code alone. The
-port and `ForkTree::run` take a `&RequestId`, never an `Option`: a call of several admits resumes only through its
-stored parts, so the next tools' calls take the same shape, and the copies' ids come from the request alone.
+stored answer that is no fork outcome comes back as `ForkFailure::Stored`, named by its request and code alone.
+`ForkTree::run` takes a `&RequestId`, never an `Option`: a fork of several admits resumes only through its stored
+parts, and the copies' ids come from the request alone. The port takes an `Option<&RequestId>`, since a planting is
+sent without one as agents send it today.
 
-MCP's edits behind the `Edits` port (`edits.rs`): `EditTree` (`edit_tree.rs`) runs any `TreeEdit`, one file each
-(`update_nodes.rs`, `change_edges.rs`, `create_node.rs`, `delete_node.rs`, `import_subgraph.rs`). From one snapshot
+MCP's edits behind the `Edits` port (`edits.rs`, which `StoreEdits` serves over the store and the engine): `EditTree`
+(`edit_tree.rs`) runs any `TreeEdit`, one file each (`update_nodes.rs`, `change_edges.rs`, `create_node.rs`,
+`delete_node.rs`, `import_subgraph.rs`, `update_tree.rs`, `delete_tree.rs`, `add_kind.rs`, `update_kind.rs`,
+`remove_kind.rs`). Each edit names what it reads around its tree (`EditRead`): the neighbourhood, that and the owner's
+folders (`update_tree`), or every tree record and the roots its openers hang from (`delete_tree`). From one snapshot
 it reads the tree's head, the roadmaps around the tree and around every tree the edit would open
-(`StoredNeighbourhood::find_waves`, `Neighbourhood::with_opening`), a reader's own marks, and the heads of the
-scopes it read; plans in the domain; and makes the `EditCall` through the `PlannedCalls` port (`calls.rs`),
+(`StoredNeighbourhood::find_waves`, `Neighbourhood::with_opening`), a reader's own marks; plans in the domain; reads,
+in the same snapshot, the heads of every scope the plan writes; and makes the `EditCall` through the `PlannedCalls`
+port (`calls.rs`),
 planning again where its first admit declines, at most `ATTEMPTS` times (roadmap-service.md §7.3). An edit takes
 no `CallPlace`: a near-cap import holds its worker about 2.2 times a push's largest admission, so its caller's share
 of the turns bounds it. Its request is optional, and a send without one that may have landed its tree alone says so.
@@ -353,6 +358,18 @@ reader's own marks, a call cut between its admits and finished by its resend, a 
 a kept admit whose own scope moved, an edit replanned on its caller's account moved since its read, a reader's
 mark landing once while the owner writes the tree, the replay of a stored refusal, an answer lost after its
 commit, and the three-plan bound.
+
+`EditAccount` (`edit_account.rs`) runs any `AccountEdit` on the caller's own account, one file each (`create_tree.rs`,
+`update_folders.rs`): it draws the call's id seed once, before it reads, reads the whole account with its folders,
+plans, reads the heads of the account and of every scope the plan writes, and makes an `AccountCall` whose first admit
+names the account, planning again on a decline as `EditTree` does. `CreateSubtree` (`create_subtree.rs`) draws its
+seed the same way, reads the holder as a tree edit does and plans it in the domain for its refusals and the answer's
+place, then makes the `SubtreeCall` through the `ServerCalls` port under a `CallPlace` of its own ceiling: the
+`roadmap.createSubtree` command plants the subtree whole, and the sent legend follows in a stage. A planting the
+command refuses once the plan passed comes back as `SubtreeRefused`, worded from the step and the depth cap.
+`tests/postgres/tree_writes.rs` pins each tool's landing and read-back, a delete of what is gone, a resend's one
+write, a tool past its grant, the ids a call without a request spends, a removed kind refused to `update_kind`, and
+two kinds added to one legend at once.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`
@@ -548,8 +565,9 @@ back through the doors. The functional tests in
 `ROADMAP_TEST_DATABASE_URL`'s (`roadmap_pg_test_*`, dropped even when a test fails), and are ignored without it.
 `tests/api/public` drives each REST route's happy path whole against what the apps parse, on a clock the test sets
 (`Service::start` takes the `Clock` every part reads): a fork from the web, its resend from the iPhone and one asking
-another copy under the same request, progress as owner and as reader, the feed paged with `since`, and the gallery
-paged anonymous and signed in; `tests/api/public/pages` serves each page from a fixture web root
+another copy under the same request, progress as owner and as reader, the feed paged with `since`, the gallery
+paged anonymous and signed in, and through `/roadmap/mcp` a roadmap made, its legend changed, filed in a new
+folder, branched, read back and deleted; `tests/api/public/pages` serves each page from a fixture web root
 (`tests/api/web/`) and pins it byte for byte: a public roadmap's share page and its published fork's, naming its
 source, escaped; a private, an absent and a malformed id answered the shell as it is; the gallery's wall, empty and
 walled, then 60 cards of 64 listings once 61 are written straight to `roadmap.listings`; the card's `302` and a

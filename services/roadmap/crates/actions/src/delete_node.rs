@@ -6,7 +6,7 @@ use domain::ids::TreeId;
 use domain::plans::delete_node::{self, Deletion, NodesDeleted};
 use domain::plans::planned::{Caller, Planned};
 
-use crate::edits::TreeEdit;
+use crate::edits::{EditRead, TreeEdit};
 
 // Kills a tree's steps, with their edges where asked, and clears its owner's marks on them.
 pub struct DeleteNode {
@@ -24,6 +24,8 @@ impl TreeEdit for DeleteNode {
     type Receipt = NodesDeleted;
 
     const CALL: &'static str = "delete_node";
+
+    const READ: EditRead = EditRead::Tree;
 
     fn tree(&self) -> TreeId {
         self.tree

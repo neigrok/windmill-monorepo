@@ -86,7 +86,9 @@ is retired.
 - **A refusal opens with the tool's public name**, reads and writes alike: `roadmap_get_tree: no such tree …`,
   `roadmap_update_nodes: …`, not `get_tree: …`. An agent calls `roadmap_<tool>`, so the sentence names what it called.
 - **The write tools declare an `outputSchema`** and answer `structuredContent`: `roadmap_update_nodes`,
-  `roadmap_change_edges`, `roadmap_create_node`, `roadmap_delete_node` and `roadmap_import_subgraph`.
+  `roadmap_change_edges`, `roadmap_create_node`, `roadmap_delete_node`, `roadmap_import_subgraph`,
+  `roadmap_create_tree`, `roadmap_create_subtree`, `roadmap_delete_tree`, `roadmap_update_tree`,
+  `roadmap_update_folders`, `roadmap_add_kind`, `roadmap_remove_kind` and `roadmap_update_kind`.
 - **A refusal for an unconfirmed subtree names its step and subtree without counting them**: `step "s" owns the
   subtree "t_…"` where the transcript adds `, holding 3 steps across it and the 1 subtree under it`. A write reads
   the tree it writes and the trees its pointers open, not every subtree under a branch it would hide, so it names only
@@ -129,6 +131,23 @@ is retired.
   opens holds: their opens would be left as it is — those ids are listed in opensRefused. This dry run applied
   nothing. To open another roadmap from this tree, set opens on a step that owns no subtree.` A landed call answers
   the transcript's sentence.
+- **Folders are new**: `roadmap_update_folders` (write; a `delete` or `ungroup` row also needs `roadmap:delete`)
+  makes, renames, re-guides, fills, deletes and ungroups folders in rows applied in order, `{rows: [{op, …}],
+  requestId?}`, and answers `{applied: true, rows}`, one answer per row. `roadmap_create_tree` takes `folder` (a
+  folder's id) and `roadmap_update_tree` takes `folder` (`""` files the roadmap out). An unknown argument's sentence
+  lists `folder` among what `update_tree` takes; nothing to set reads `nothing to set — pass at least one of "title",
+  "guide", "folder".`
+- **A call without a `requestId` spends one id per call, whatever it answers.** `roadmap_create_tree`,
+  `roadmap_create_subtree` and `roadmap_update_folders` draw their seed once, when the call starts, after its arguments
+  pass; every plan the call makes again reuses it. The C++ door drew it only once the subtree's step was found, so a
+  `roadmap_create_subtree` refused before that (no such tree, not yours, step gone, a missing grant) now spends one id
+  where it spent none. A call refused by its arguments draws nothing.
+- **`roadmap_create_subtree`'s step refusals are worded from the plan**, before any write: a step that opens a tree,
+  sits too deep or is gone answers the transcript's sentences, and the same sentences when the engine refuses the
+  planting because the step changed between the read and the call.
+- **`roadmap_delete_tree` answers `{deleted, id, branch: {subtrees, steps}, removed}`** without `resumed`: a resend
+  under its `requestId` answers the first reply whole, and a call without one that lands after a cut answers
+  `no such tree`, as a delete of a deleted roadmap does.
 
 What no call can express stays with the C++ tests (`ToolErrorContractTest.cpp`): rules over the catalogue's
 declarations, the quickstart resource, a string that is not UTF-8, which no JSON text carries, and what the tool host

@@ -4,7 +4,7 @@ use std::fmt;
 use binding::calls::planned::{CallPlan, LandedAdmits, PlannedFailure, PlannedRefusal};
 use binding::errors::{CallRefusal, StoredAccountError, StoredRefusal};
 use domain::errors::{ForkError, PlanError, RefreshError};
-use domain::ids::{AccountId, RequestId, TreeId, TreeSeq};
+use domain::ids::{AccountId, RequestId, StepId, TreeId, TreeSeq};
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
 use sync_server::refusal::RefusalCode;
 
@@ -260,6 +260,7 @@ pub enum EditFailure {
     NotYours(TreeId),
     SeqConflict { expected: TreeSeq, current: TreeSeq },
     Plan(PlanError),
+    Subtree(SubtreeRefused),
     RequestConflict,
     Refused { code: Box<str> },
     RefusedPartly { code: Box<str> },
@@ -272,6 +273,37 @@ pub enum EditFailure {
     Account(StoredAccountError),
 }
 
+// Why the planting command refused a subtree its plan allowed: the holder's step changed between the read and the call.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SubtreeRefused {
+    StepOpensATree { step: StepId },
+    DepthLimit { limit: usize },
+    StepGone { step: StepId },
+}
+
+impl fmt::Display for SubtreeRefused {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SubtreeRefused::StepOpensATree { step } => write!(
+                formatter,
+                "the step {:?} opens a tree, so it takes no subtree",
+                step.as_str()
+            ),
+            SubtreeRefused::DepthLimit { limit } => {
+                write!(
+                    formatter,
+                    "a subtree under the step would sit deeper than {limit}"
+                )
+            }
+            SubtreeRefused::StepGone { step } => {
+                write!(formatter, "the holder holds no step {:?}", step.as_str())
+            }
+        }
+    }
+}
+
+impl Error for SubtreeRefused {}
+
 // What a busy edit's caller sends next, by what may have been written and whether a request can finish it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resend {
@@ -280,6 +312,18 @@ pub enum Resend {
     AfterReading,
     Uncertain,
     Running,
+}
+
+impl Resend {
+    // A call that failed once its admits began: none wrote, one may have, or several may have in part.
+    pub fn after_failure(writing_admits: usize, request: Option<&RequestId>) -> Resend {
+        match (writing_admits, request) {
+            (0, _) => Resend::Same,
+            (1, _) => Resend::Uncertain,
+            (_, Some(_)) => Resend::Finish,
+            (_, None) => Resend::AfterReading,
+        }
+    }
 }
 
 impl fmt::Display for EditFailure {
@@ -298,6 +342,7 @@ impl fmt::Display for EditFailure {
                 write!(formatter, "the engine refused the caller a write of {}", tree.text())
             }
             EditFailure::Plan(error) => write!(formatter, "{error}"),
+            EditFailure::Subtree(refused) => write!(formatter, "{refused}"),
             EditFailure::RequestConflict => {
                 write!(formatter, "{}", CallRefusal::<StoredRefusal>::RequestConflict)
             }
@@ -349,8 +394,8 @@ impl fmt::Display for EditFailure {
 impl Error for EditFailure {}
 
 impl EditFailure {
-    // The engine's refusal of an edit of `tree`; only one before any admit landed says nothing was written.
-    pub fn engine(tree: TreeId, refusal: CallRefusal<PlannedRefusal>) -> EditFailure {
+    // The engine's refusal of an edit of `tree`, if any; only one before any admit landed says nothing was written.
+    pub fn engine(tree: Option<TreeId>, refusal: CallRefusal<PlannedRefusal>) -> EditFailure {
         match refusal {
             CallRefusal::RequestConflict => EditFailure::RequestConflict,
             CallRefusal::RequestRunning => EditFailure::Busy(Resend::Running),
@@ -379,10 +424,11 @@ impl EditFailure {
                     }
                 }
 
-                if stored.is(&RefusalCode::NotFound) || stored.is(&RefusalCode::ScopeDead) {
+                let gone = stored.is(&RefusalCode::NotFound) || stored.is(&RefusalCode::ScopeDead);
+                if let (true, Some(tree)) = (gone, tree) {
                     return EditFailure::NoSuchTree(tree);
                 }
-                if stored.is(&RefusalCode::Forbidden) {
+                if let (true, Some(tree)) = (stored.is(&RefusalCode::Forbidden), tree) {
                     return EditFailure::NotYours(tree);
                 }
                 EditFailure::Refused {
@@ -446,7 +492,7 @@ mod tests {
         ];
         let failures: Vec<String> = refusals
             .into_iter()
-            .map(|refusal| EditFailure::engine(tree, refusal).to_string())
+            .map(|refusal| EditFailure::engine(Some(tree), refusal).to_string())
             .collect();
 
         assert_eq!(

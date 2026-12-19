@@ -2,18 +2,22 @@ use std::collections::BTreeSet;
 use std::fmt;
 
 use actions::errors::Resend;
+use actions::errors::SubtreeRefused;
 use domain::errors::{
-    Capacity, EdgeList, LinksError, LinksMode, PlanError, PlanRefusal, RowList, TextError, Unnamed,
+    Capacity, EdgeList, LinksError, LinksMode, PlanError, PlanRefusal, Refusal as RuleRefusal,
+    RootWrite, RowList, TextError, Unnamed,
 };
-use domain::ids::{KindId, RequestId, StepId, TreeId, TreeSeq};
+use domain::ids::{FolderId, KindId, RequestId, StepId, TreeId, TreeSeq};
 use domain::plans::delete_node::Deletion;
-use domain::plans::planned::Grant;
+use domain::plans::planned::{BornLegend, Filing, Grant, SentKind};
 use domain::plans::pointers::Opens;
 use domain::records::{Hue, Link};
-use domain::values::Links;
+use domain::roadmap::Roadmap;
+use domain::values::{KindDescription, KindLabel, Links};
 use serde_json::{Map, Value};
 
 use crate::catalogue::Tool;
+use crate::tools::list_trees::ListTrees;
 
 // Every refusal a call meets, worded here alone from the values that decided it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -165,6 +169,19 @@ pub enum Refusal {
     OpensGone {
         tree: String,
     },
+    MissingHandle {
+        name: &'static str,
+        hint: &'static str,
+    },
+    StepGone {
+        step: String,
+    },
+    StepOpensATree {
+        step: String,
+    },
+    DepthLimit {
+        limit: usize,
+    },
     Busy(Resend),
     Failed,
 }
@@ -200,6 +217,20 @@ impl fmt::Display for SentText {
 impl Refusal {
     pub const NODE_HINT: &str =
         "Call get_tree with fields [\"id\",\"label\"] to list the ids this tree has.";
+    pub const KIND_HINT: &str = "Call get_tree and read `kinds` to list this legend's ids.";
+
+    // A planting the engine refused once its plan passed, in the words a plan's refusal of it takes.
+    pub fn subtree(refused: &SubtreeRefused) -> Refusal {
+        match refused {
+            SubtreeRefused::StepOpensATree { step } => Refusal::StepOpensATree {
+                step: step.as_str().to_owned(),
+            },
+            SubtreeRefused::DepthLimit { limit } => Refusal::DepthLimit { limit: *limit },
+            SubtreeRefused::StepGone { step } => Refusal::StepGone {
+                step: step.as_str().to_owned(),
+            },
+        }
+    }
 
     // Every refusal is named by the tool's public name, the name the call sent.
     pub fn sentence(&self, tool: Tool) -> String {
@@ -224,6 +255,9 @@ impl Refusal {
                 error: PlanError::Refused(refusal),
                 ..
             } => refusal.code(),
+            Refusal::StepGone { .. } => "step-gone",
+            Refusal::StepOpensATree { .. } => "step-opens-a-tree",
+            Refusal::DepthLimit { .. } => "depth-limit",
             Refusal::NotAnObject { .. }
             | Refusal::MissingTreeId
             | Refusal::WrongType { .. }
@@ -266,7 +300,8 @@ impl Refusal {
             | Refusal::EngineRefused { .. }
             | Refusal::EngineRefusedPartly { .. }
             | Refusal::EngineRefusedEarlier { .. }
-            | Refusal::OpensGone { .. } => "refused",
+            | Refusal::OpensGone { .. }
+            | Refusal::MissingHandle { .. } => "refused",
         }
     }
 }
@@ -506,6 +541,24 @@ impl fmt::Display for Refusal {
                  the tree, and none of your own marks or pointers. Read the tree with get_tree before sending them \
                  again."
             ),
+            Refusal::MissingHandle { name, hint } => {
+                write!(formatter, "missing required argument \"{name}\". {hint}")
+            }
+            Refusal::StepGone { step } => write!(
+                formatter,
+                "no node in this tree is named \"{step}\". {}",
+                Refusal::NODE_HINT
+            ),
+            Refusal::StepOpensATree { step } => write!(
+                formatter,
+                "step \"{step}\" opens a roadmap of yours: clear its opens with update_nodes before it holds a \
+                 subtree"
+            ),
+            Refusal::DepthLimit { limit } => write!(
+                formatter,
+                "subtrees go at most {limit} levels below their roadmap, and this tree sits {limit} levels below it \
+                 already"
+            ),
             Refusal::Busy(Resend::Same) => write!(
                 formatter,
                 "the roadmap is busy just now and nothing was written. Send the same call again in a moment."
@@ -604,11 +657,44 @@ impl fmt::Display for PlanSentence<'_> {
                     PlanSentence::quoted(&subtrees)
                 )
             }
-            PlanError::Refused(PlanRefusal::StepGone { step, .. }) => write!(
+            PlanError::Refused(PlanRefusal::StepGone { step, .. }) => {
+                let step = step.as_str().to_owned();
+                write!(formatter, "{}", Refusal::StepGone { step })
+            }
+            PlanError::Refused(PlanRefusal::Rule(RuleRefusal::StepOpensATree { step, .. })) => {
+                let step = step.as_str().to_owned();
+                write!(formatter, "{}", Refusal::StepOpensATree { step })
+            }
+            PlanError::Refused(PlanRefusal::Rule(RuleRefusal::DepthLimit { limit, .. })) => {
+                write!(formatter, "{}", Refusal::DepthLimit { limit: *limit })
+            }
+            PlanError::Refused(PlanRefusal::Rule(RuleRefusal::NotARoot {
+                tree: _,
+                place,
+                root,
+                write: RootWrite::Deletion,
+            })) => write!(
                 formatter,
-                "no node in this tree is named \"{}\". {}",
-                step.as_str(),
-                Refusal::NODE_HINT
+                "this tree is a subtree: it hangs from step \"{}\" of \"{}\" under the roadmap \"{}\", and goes and \
+                 comes back with that step. Delete the step with delete_node, naming this tree in its branches, and \
+                 revive the step to bring it back.",
+                place.step().as_str(),
+                place.tree().text(),
+                root.text()
+            ),
+            PlanError::Refused(PlanRefusal::Rule(RuleRefusal::NotARoot {
+                tree,
+                place,
+                root,
+                write: RootWrite::Folder,
+            })) => write!(
+                formatter,
+                "\"{}\" is a subtree: it hangs from step \"{}\" of \"{}\" and sits in the folder of its roadmap \
+                 \"{}\" — file that roadmap instead",
+                tree.text(),
+                place.step().as_str(),
+                place.tree().text(),
+                root.text()
             ),
             PlanError::Refused(refusal) => write!(formatter, "{refusal}"),
             PlanError::RowCount {
@@ -641,7 +727,8 @@ impl fmt::Display for PlanSentence<'_> {
                     RowList::Tombstones => "tombstone",
                     RowList::Branches => "branches",
                     RowList::Kinds => "kinds",
-                    RowList::EdgeChanges | RowList::FolderRows => list.noun(),
+                    RowList::FolderRows => "rows",
+                    RowList::EdgeChanges => list.noun(),
                 };
                 write!(formatter, "{list} has {rows} items, max {max_rows}")
             }
@@ -749,12 +836,20 @@ impl fmt::Display for PlanSentence<'_> {
                 ),
                 Tool::GetNodes
                 | Tool::UpdateNodes
+                | Tool::CreateTree
+                | Tool::CreateSubtree
                 | Tool::ListTrees
+                | Tool::DeleteTree
                 | Tool::GetTree
+                | Tool::UpdateTree
+                | Tool::UpdateFolders
                 | Tool::GetDiagnostics
                 | Tool::GetProgress
                 | Tool::FindNodes
-                | Tool::CreateNode => write!(
+                | Tool::CreateNode
+                | Tool::AddKind
+                | Tool::RemoveKind
+                | Tool::UpdateKind => write!(
                     formatter,
                     "no node in this tree is named {}. {}",
                     steps_named(steps),
@@ -897,13 +992,21 @@ impl fmt::Display for PlanSentence<'_> {
                 ),
                 Tool::GetNodes
                 | Tool::UpdateNodes
+                | Tool::CreateTree
+                | Tool::CreateSubtree
                 | Tool::ListTrees
+                | Tool::DeleteTree
                 | Tool::GetTree
+                | Tool::UpdateTree
+                | Tool::UpdateFolders
                 | Tool::GetDiagnostics
                 | Tool::GetProgress
                 | Tool::FindNodes
                 | Tool::ChangeEdges
                 | Tool::DeleteNode
+                | Tool::AddKind
+                | Tool::RemoveKind
+                | Tool::UpdateKind
                 | Tool::ImportSubgraph => write!(
                     formatter,
                     "this tree would hold {after} nodes, max {max} — split it across roadmaps, or delete what it \
@@ -924,35 +1027,115 @@ impl fmt::Display for PlanSentence<'_> {
                 after,
                 max,
                 ..
+            } => match self.tool {
+                Tool::AddKind => write!(
+                    formatter,
+                    "the legend is full ({} of {max} kinds) — remove a kind before adding another",
+                    after - 1
+                ),
+                Tool::GetNodes
+                | Tool::UpdateNodes
+                | Tool::ChangeEdges
+                | Tool::CreateTree
+                | Tool::CreateSubtree
+                | Tool::ListTrees
+                | Tool::DeleteTree
+                | Tool::GetTree
+                | Tool::UpdateTree
+                | Tool::UpdateFolders
+                | Tool::GetDiagnostics
+                | Tool::GetProgress
+                | Tool::FindNodes
+                | Tool::CreateNode
+                | Tool::DeleteNode
+                | Tool::RemoveKind
+                | Tool::UpdateKind
+                | Tool::ImportSubgraph => write!(
+                    formatter,
+                    "this import would leave {after} kinds in the legend, max {max}"
+                ),
+            },
+            PlanError::HueTaken {
+                row: Some(row),
+                hue,
+                owner,
             } => write!(
                 formatter,
-                "this import would leave {after} kinds in the legend, max {max}"
-            ),
-            PlanError::HueTaken { row, hue, owner } => write!(
-                formatter,
-                "kinds[{}].hue \"{}\" already belongs to kind \"{}\" — a hue names one kind, so pick a free one",
-                row.unwrap_or_default(),
+                "kinds[{row}].hue \"{}\" already belongs to kind \"{}\" — a hue names one kind, so pick a free one",
                 hue.name(),
                 owner.as_str()
             ),
-            PlanError::KindExists { .. }
-            | PlanError::NoSuchKind { .. }
-            | PlanError::KindInUse { .. }
-            | PlanError::NothingToSet { .. }
-            | PlanError::TreeIdTaken { .. }
-            | PlanError::TreeEditEmpty
-            | PlanError::BlankTitle
-            | PlanError::NoSuchFolder { .. }
-            | PlanError::FolderIdTaken { .. }
-            | PlanError::FolderNameTaken { .. }
-            | PlanError::FolderCapacity { .. }
-            | PlanError::FolderRowSetsNothing { .. }
-            | PlanError::NotInFolder { .. } => {
-                unreachable!(
-                    "a graph write plans no kind, tree or folder edit: {}",
-                    self.error
-                )
+            PlanError::HueTaken {
+                row: None,
+                hue,
+                owner,
+            } => write!(
+                formatter,
+                "hue \"{}\" already belongs to kind \"{}\" — a hue names one kind, so pick a free one",
+                hue.name(),
+                owner.as_str()
+            ),
+            PlanError::KindExists { kind } => write!(
+                formatter,
+                "kind \"{}\" already exists in this legend",
+                kind.as_str()
+            ),
+            PlanError::NoSuchKind { kind } => {
+                write!(formatter, "no kind \"{}\" in this legend", kind.as_str())
             }
+            PlanError::KindInUse { kind, hue, steps } => write!(
+                formatter,
+                "kind \"{}\" is in use — {steps} node(s) still wear hue \"{}\"; recolor them first",
+                kind.as_str(),
+                hue.name()
+            ),
+            PlanError::NothingToSet { .. } => write!(
+                formatter,
+                "nothing to set — pass at least one of \"label\", \"description\", \"hue\"."
+            ),
+            PlanError::TreeIdTaken { tree } => write!(
+                formatter,
+                "the roadmap id \"{}\" is taken already. Send the call again with another requestId.",
+                tree.text()
+            ),
+            PlanError::TreeEditEmpty => write!(
+                formatter,
+                "nothing to set — pass at least one of \"title\", \"guide\", \"folder\"."
+            ),
+            PlanError::BlankTitle => write!(formatter, "title must not be blank"),
+            PlanError::NoSuchFolder { folder } => {
+                let folder = folder.text();
+                write!(formatter, "{}", Refusal::NoSuchFolder { folder })
+            }
+            PlanError::FolderIdTaken { folder } => write!(
+                formatter,
+                "the folder id \"{}\" is taken already. Send the call again with another requestId.",
+                folder.text()
+            ),
+            PlanError::FolderNameTaken {
+                name,
+                holder,
+                holder_name,
+            } => write!(
+                formatter,
+                "a folder name is one per account, and \"{name}\" is taken by your folder \"{}\" (\"{holder_name}\")",
+                holder.text()
+            ),
+            PlanError::FolderCapacity { after, max } => write!(
+                formatter,
+                "you would hold {after} folders, max {max} — delete or ungroup a folder first"
+            ),
+            PlanError::FolderRowSetsNothing { row, .. } => write!(
+                formatter,
+                "rows[{row}] sets nothing — pass at least one of name, guide."
+            ),
+            PlanError::NotInFolder { tree, folder } => write!(
+                formatter,
+                "roadmap \"{}\" is not in the folder \"{}\" — roadmaps names the roadmaps a deleted folder takes \
+                 with it, as list_trees with \"folder\" lists them",
+                tree.text(),
+                folder.text()
+            ),
         }
     }
 }
@@ -1389,6 +1572,89 @@ impl<'a> Arguments<'a> {
         };
 
         Ok(Some(kind))
+    }
+
+    // A kind the tool names by `id` or its alias `kindId`, the refusal naming the spelling sent.
+    pub fn kind_handle(&self) -> Result<KindId, Refusal> {
+        let name = match (self.value("id"), self.value("kindId")) {
+            (Some(_), _) => "id",
+            (None, Some(_)) => "kindId",
+            (None, None) => {
+                return Err(Refusal::MissingHandle {
+                    name: "id",
+                    hint: Refusal::KIND_HINT,
+                });
+            }
+        };
+        let Some(kind) = self.optional_kind(name)? else {
+            unreachable!("a kind handle sent is read");
+        };
+
+        Ok(kind)
+    }
+
+    // A legend kind as a row or a tool sends it: its id and hue required, its texts within their caps.
+    pub fn sent_kind(&self) -> Result<SentKind, Refusal> {
+        let kind = self.required_string("id", Some(Arguments::ID_CHARS))?;
+        let hues: Vec<(&'static str, Hue)> =
+            Hue::palette().into_iter().map(|hue| (hue.name(), hue)).collect();
+        let Some(hue) = self.optional_one_of("hue", &hues)? else {
+            return Err(Refusal::MissingArgument {
+                path: self.path("hue"),
+            });
+        };
+        let label = self.optional_string("label", Some(KindLabel::MAX_CHARS))?;
+        let description = self.optional_string("description", Some(KindDescription::MAX_CHARS))?;
+
+        let Ok(kind) = KindId::new(kind) else {
+            unreachable!(
+                "a sent id of 1 to {} characters is a kind id",
+                Arguments::ID_CHARS
+            );
+        };
+        let mut sent = SentKind::new(kind, hue);
+        if let Some(label) = label {
+            let label = KindLabel::new(label).map_err(|error| Refusal::TextsTooLong {
+                texts: vec![SentText::new(self.path("label"), error)],
+            })?;
+            sent = sent.with_label(label);
+        }
+        if let Some(description) = description {
+            let description =
+                KindDescription::new(description).map_err(|error| Refusal::TextsTooLong {
+                    texts: vec![SentText::new(self.path("description"), error)],
+                })?;
+            sent = sent.with_description(description);
+        }
+        Ok(sent)
+    }
+
+    // `kinds`: the legend a new roadmap is born with, none where none is sent.
+    pub fn born_legend(&self, tool: Tool) -> Result<Option<BornLegend>, Refusal> {
+        let Some(rows) = self.objects("kinds", Roadmap::MAX_KINDS)? else {
+            return Ok(None);
+        };
+
+        let mut kinds = Vec::with_capacity(rows.len());
+        for row in &rows {
+            kinds.push(row.sent_kind()?);
+        }
+        BornLegend::new(kinds).map(Some).map_err(|error| Refusal::Plan { tool, error })
+    }
+
+    // A folder of the caller's to file a roadmap in, `""` for out of every folder.
+    pub fn filing(&self, name: &str) -> Result<Option<Filing>, Refusal> {
+        let Some(sent) = self.optional_string(name, Some(ListTrees::FOLDER_CHARS))? else {
+            return Ok(None);
+        };
+        if sent.is_empty() {
+            return Ok(Some(Filing::Out));
+        }
+
+        let folder = FolderId::new(sent).map_err(|_| Refusal::NoSuchFolder {
+            folder: sent.to_owned(),
+        })?;
+        Ok(Some(Filing::Into(folder)))
     }
 
     pub fn step_ids(&self, name: &str, max: usize) -> Result<Option<Vec<StepId>>, Refusal> {

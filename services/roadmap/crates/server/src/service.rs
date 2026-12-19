@@ -4,8 +4,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use actions::calls::CallCeiling;
+use actions::create_subtree::CreateSubtree;
 use actions::describe_fork::DescribeFork;
+use actions::edit_account::EditAccount;
 use actions::edit_tree::EditTree;
+use actions::edits::StoreEdits;
 use actions::fork_tree::ForkTree;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
@@ -337,9 +340,32 @@ impl Service {
         let mcp_config = config.mcp();
         let mcp_store = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
         let reads = StoreReads::new(Arc::clone(&mcp_store), Arc::clone(&codec));
-        let edit_calls =
-            EngineCalls::new(Arc::clone(&engine), composed, Arc::clone(&codec), allowance);
-        let edits = EditTree::new(mcp_store, edit_calls, codec);
+        let edit_calls = || {
+            EngineCalls::new(
+                Arc::clone(&engine),
+                Arc::clone(&composed),
+                Arc::clone(&codec),
+                Arc::clone(&allowance),
+            )
+        };
+        // A planting runs under its own ceiling, as forks do; ids a call sends no requestId for come from the host.
+        let planting_ceiling = Arc::new(CallCeiling::new(workers.get()));
+        let edits = StoreEdits::new(
+            EditTree::new(Arc::clone(&mcp_store), edit_calls(), Arc::clone(&codec)),
+            EditAccount::new(
+                Arc::clone(&mcp_store),
+                edit_calls(),
+                Arc::clone(&codec),
+                Arc::new(OsEntropy),
+            ),
+            CreateSubtree::new(
+                mcp_store,
+                edit_calls(),
+                codec,
+                Arc::new(OsEntropy),
+                planting_ceiling,
+            ),
+        );
         let endpoint = Endpoint::new(reads, edits, app_origin);
         let protected_resource = ProtectedResource::new(mcp_config.api_url());
         let admission =

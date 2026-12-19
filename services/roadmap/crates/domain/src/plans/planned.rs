@@ -86,6 +86,10 @@ impl Caller {
         &self.account
     }
 
+    pub fn grants(&self) -> Vec<Grant> {
+        self.grants.iter().copied().collect()
+    }
+
     pub fn require(&self, grant: Grant) -> Result<(), PlanError> {
         if self.grants.contains(&grant) {
             return Ok(());
@@ -430,6 +434,34 @@ impl BornLegend {
                     KindRegister::Description,
                     KindRegister::Ord,
                 ],
+            ));
+        }
+
+        writes
+    }
+
+    // The writes that make a held legend this one: each kind as sent and in its order, every other living kind dead.
+    pub fn replanted(&self, held: &[Kind]) -> RoadmapWrites {
+        let ords = iter::successors(Some(FracKey::after(None)), |last| {
+            Some(FracKey::after(Some(last)))
+        });
+
+        let mut writes = RoadmapWrites::default();
+        for (sent, ord) in self.kinds.iter().zip(ords) {
+            let held_kind = held.iter().find(|kind| kind.id() == sent.kind());
+            let moved = held_kind.is_none_or(|kind| kind.ord() != Some(&ord));
+            let new_ord = moved.then_some(&ord);
+            if let Some(write) = sent.kind_write(held_kind, new_ord) {
+                writes.add_kind(write);
+            }
+        }
+
+        let sent: BTreeSet<&KindId> = self.kinds.iter().map(SentKind::kind).collect();
+        let unsent = held.iter().filter(|kind| kind.present() && !sent.contains(kind.id()));
+        for kind in unsent {
+            writes.add_kind(Write::new(
+                kind.clone().with_present(false),
+                &[KindRegister::Life],
             ));
         }
 
@@ -821,5 +853,48 @@ mod tests {
         let introduced = GraphProblems::new(&after).introduced_since(&GraphProblems::new(&before));
 
         assert_eq!(introduced.cycles(), [vec![step("C task"), step("D task")]]);
+    }
+
+    #[test]
+    fn a_sent_legend_replants_the_genesis_one_keeping_the_kinds_it_names_and_killing_the_rest() {
+        let held: Vec<Kind> = BornLegend::genesis()
+            .kind_writes()
+            .kinds()
+            .writes()
+            .into_iter()
+            .map(|write| write.record().clone())
+            .collect();
+        let make = KindLabel::new("Make").unwrap();
+        let sent = BornLegend::new(vec![
+            SentKind::new(KindId::new("build").unwrap(), Hue::Terracotta).with_label(make),
+            SentKind::new(KindId::new("draw").unwrap(), Hue::Plum),
+        ])
+        .unwrap();
+
+        let replanted = sent.replanted(&held);
+
+        let written: Vec<(String, Vec<KindRegister>, bool)> = replanted
+            .kinds()
+            .writes()
+            .into_iter()
+            .map(|write| {
+                let kind = write.record();
+                let registers = write.registers().iter().copied().collect();
+                (kind.id().as_str().to_owned(), registers, kind.present())
+            })
+            .collect();
+        assert_eq!(
+            written,
+            [
+                ("build".to_owned(), vec![KindRegister::Label], true),
+                (
+                    "draw".to_owned(),
+                    vec![KindRegister::Life, KindRegister::Hue, KindRegister::Ord],
+                    true
+                ),
+                ("learn".to_owned(), vec![KindRegister::Life], false),
+                ("milestone".to_owned(), vec![KindRegister::Life], false),
+            ]
+        );
     }
 }

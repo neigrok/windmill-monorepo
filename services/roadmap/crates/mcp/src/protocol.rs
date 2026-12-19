@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use actions::edits::{Edits, Replies, Sending, TreeEdit};
+use actions::edits::{AccountEdit, AccountReplies, Edits, Replies, Sending, TreeEdit};
 use actions::errors::{EditFailure, ReadFailure};
 use actions::reads::Reads;
 use domain::addresses::AppOrigin;
@@ -14,9 +14,13 @@ use crate::gate::Gate;
 use crate::protocol_version::ProtocolVersion;
 use crate::resources::Resource;
 use crate::sessions::{Holder, SessionId, Sessions};
+use crate::tools::add_kind::AddKind;
 use crate::tools::change_edges::ChangeEdges;
 use crate::tools::create_node::CreateNode;
+use crate::tools::create_subtree::CreateSubtree;
+use crate::tools::create_tree::CreateTree;
 use crate::tools::delete_node::DeleteNode;
+use crate::tools::delete_tree::DeleteTree;
 use crate::tools::find_nodes::FindNodes;
 use crate::tools::get_diagnostics::GetDiagnostics;
 use crate::tools::get_nodes::GetNodes;
@@ -24,7 +28,11 @@ use crate::tools::get_progress::GetProgress;
 use crate::tools::get_tree::GetTree;
 use crate::tools::import_subgraph::ImportSubgraph;
 use crate::tools::list_trees::ListTrees;
+use crate::tools::remove_kind::RemoveKind;
+use crate::tools::update_folders::UpdateFolders;
+use crate::tools::update_kind::UpdateKind;
 use crate::tools::update_nodes::UpdateNodes;
+use crate::tools::update_tree::UpdateTree;
 use crate::wire::WireText;
 
 // A JSON-RPC error: its code, and the sentence its client reads.
@@ -352,6 +360,7 @@ impl CallFailure {
                 Refusal::EngineRefusedEarlier { code: code.into() }
             }
             EditFailure::OpenedGone { tree } => Refusal::OpensGone { tree: tree.text() },
+            EditFailure::Subtree(refused) => Refusal::subtree(&refused),
             EditFailure::Busy(resend) => Refusal::Busy(resend),
             EditFailure::Unanswered { .. }
             | EditFailure::Call(_)
@@ -712,7 +721,15 @@ impl<R: Reads, W: Edits> Endpoint<R, W> {
             | Tool::FindNodes
             | Tool::CreateNode
             | Tool::DeleteNode
-            | Tool::ImportSubgraph => None,
+            | Tool::ImportSubgraph
+            | Tool::CreateTree
+            | Tool::CreateSubtree
+            | Tool::DeleteTree
+            | Tool::UpdateTree
+            | Tool::UpdateFolders
+            | Tool::AddKind
+            | Tool::RemoveKind
+            | Tool::UpdateKind => None,
         };
         let answered = self.answer_tool(tool, arguments, caller).await.and_then(|answer| {
             let text = WireText::new(&answer).into_string();
@@ -815,7 +832,66 @@ impl<R: Reads, W: Edits> Endpoint<R, W> {
                 let call = ImportSubgraph::new(&arguments)?;
                 self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
             }
+            Tool::UpdateTree => {
+                let call = UpdateTree::new(&arguments)?;
+                self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::DeleteTree => {
+                let call = DeleteTree::new(&arguments)?;
+                self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::AddKind => {
+                let call = AddKind::new(&arguments)?;
+                self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::UpdateKind => {
+                let call = UpdateKind::new(&arguments)?;
+                self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::RemoveKind => {
+                let call = RemoveKind::new(&arguments)?;
+                self.answer_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::CreateTree => {
+                let call = CreateTree::new(&arguments, &self.origin)?;
+                self.answer_account_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::UpdateFolders => {
+                let call = UpdateFolders::new(&arguments)?;
+                self.answer_account_edit(tool, caller, call.sending(), call.edit(), &call).await
+            }
+            Tool::CreateSubtree => {
+                let call = CreateSubtree::new(&arguments)?;
+                let planting = self.edits.create_subtree(
+                    caller,
+                    call.sending(),
+                    call.holder(),
+                    call.subtree(),
+                );
+                let answer =
+                    Box::pin(planting).await.map_err(|failure| CallFailure::edit(tool, failure))?;
+
+                Ok(call.answer(&answer))
+            }
         }
+    }
+
+    // An account edit's reply, fresh or the one its request stored, as the JSON it was rendered from.
+    pub async fn answer_account_edit<E: AccountEdit, P: AccountReplies<E::Receipt>>(
+        &self,
+        tool: Tool,
+        caller: &Caller,
+        sending: &Sending,
+        edit: &E,
+        replies: &P,
+    ) -> Result<Value, CallFailure> {
+        let edited = Box::pin(self.edits.edit_account(caller, sending, edit, replies)).await;
+        let reply = edited.map_err(|failure| CallFailure::edit(tool, failure))?;
+
+        serde_json::from_str(&reply).map_err(|error| CallFailure {
+            refusal: Refusal::Failed,
+            detail: Some(format!("the edit's reply is no JSON: {error}")),
+        })
     }
 
     // An edit's reply, fresh or the one its request stored, as the JSON it was rendered from.
@@ -842,7 +918,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use domain::account::Account;
-    use domain::ids::{AccountId, FracKey, KindId, StepId, TreeId, TreeSeq};
+    use domain::ids::{AccountId, Entropy, FracKey, IdSeed, KindId, StepId, TreeId, TreeSeq};
+    use domain::plans::create_subtree::{self, NewSubtree};
     use domain::plans::planned::Grant;
     use domain::reads::reading::TreeRead;
     use domain::reads::summaries::TreeSummaries;
@@ -850,6 +927,7 @@ mod tests {
     use domain::roadmap::Roadmap;
     use domain::time::RecordStamp;
 
+    use actions::create_subtree::SubtreeAnswer;
     use actions::edits::Landed;
 
     use super::*;
@@ -1045,6 +1123,42 @@ mod tests {
             };
             Ok(replies.reply(planned.receipt(), landed))
         }
+
+        async fn edit_account<E: AccountEdit, P: AccountReplies<E::Receipt>>(
+            &self,
+            caller: &Caller,
+            sending: &Sending,
+            edit: &E,
+            replies: &P,
+        ) -> Result<String, EditFailure> {
+            let seed = IdSeed::new(caller.account(), sending.request(), Entropy::new([0; 16]));
+            let planned = edit.plan(self.account(), caller, &seed)?;
+
+            Ok(replies.reply(planned.receipt()))
+        }
+
+        async fn create_subtree(
+            &self,
+            caller: &Caller,
+            sending: &Sending,
+            holder: TreeId,
+            subtree: &NewSubtree,
+        ) -> Result<SubtreeAnswer, EditFailure> {
+            if TreeRead::new(self.account(), caller, holder, self.seq()).is_none() {
+                return Err(EditFailure::NoSuchTree(holder));
+            }
+
+            let seed = IdSeed::new(caller.account(), sending.request(), Entropy::new([0; 16]));
+            let planned = create_subtree::plan(self.account(), caller, &seed, holder, subtree)?;
+            let placed = planned.receipt().clone();
+            let parent_seq = TreeSeq::new(self.seq().value() + 1);
+            Ok(SubtreeAnswer::new(
+                placed.clone(),
+                placed.subtree(),
+                true,
+                parent_seq,
+            ))
+        }
     }
 
     // A session the holder opens in the version asked, which most tests post through.
@@ -1097,7 +1211,9 @@ mod tests {
         );
 
         // These meet state the authoring session's later writes leave, which `mcp-writes` plays through the endpoint.
-        let needs_writes = [29, 136, 141, 151, 156, 168, 172, 194, 195];
+        let needs_writes = [
+            29, 30, 136, 141, 151, 156, 157, 158, 160, 165, 168, 172, 194, 195,
+        ];
         // A dry run, and marks alone, land where the tree stands, so these receipts read the same on their state's seed.
         let written_on_a_seed = [15, 23];
 
@@ -1158,11 +1274,12 @@ mod tests {
             let ours: Value = serde_json::from_str(body.as_str()).unwrap();
             let ours_text = ours["result"]["content"][0]["text"].as_str().unwrap().to_owned();
             let theirs_text = theirs["content"][0]["text"].as_str().unwrap();
-            // The replay's designed differences: get_diagnostics burns `maskedWork`; refusals name the public tool.
+            // Designed differences: get_diagnostics burns `maskedWork`; update_tree takes `folder`; public tool names.
             let local_prefix = format!("{}: ", tool.name());
             let public_prefix = format!("{}: ", tool.public_name());
             let theirs_text = match number {
                 21 => theirs_text.replacen("\"maskedWork\":[],", "", 1),
+                117 => theirs_text.replacen("takes: guide,", "takes: folder, guide,", 1),
                 _ if theirs_text.starts_with(&local_prefix) => {
                     theirs_text.replacen(&local_prefix, &public_prefix, 1)
                 }
@@ -1181,12 +1298,13 @@ mod tests {
             replayed,
             [
                 4, 15, 18, 19, 20, 21, 22, 23, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
-                44, 45, 46, 47, 48, 49, 50, 51, 52, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70,
-                79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
-                100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 110, 111, 113, 114, 115, 116,
-                118, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 137,
-                138, 142, 143, 144, 146, 147, 148, 149, 174, 175, 176, 177, 178, 179, 180, 181,
-                188, 189
+                44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64,
+                65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
+                86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104,
+                105, 106, 107, 108, 109, 110, 111, 113, 114, 115, 116, 117, 118, 119, 120, 121,
+                122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 137, 138, 142,
+                143, 144, 146, 147, 148, 149, 159, 166, 170, 171, 174, 175, 176, 177, 178, 179,
+                180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193
             ]
         );
     }
@@ -1221,7 +1339,7 @@ mod tests {
             let mut theirs = theirs.clone();
             ours.as_object_mut().unwrap().remove("outputSchema");
             theirs.as_object_mut().unwrap().remove("outputSchema");
-            // Folders are new: list_trees takes the folder to list.
+            // Folders are new: list_trees takes the folder to list, create_tree and update_tree the folder to file in.
             ours["inputSchema"]["properties"].as_object_mut().unwrap().remove("folder");
             if ours != theirs {
                 mismatches.push((name.to_owned(), ours, theirs));
@@ -1236,13 +1354,20 @@ mod tests {
                 "roadmap_get_nodes",
                 "roadmap_update_nodes",
                 "roadmap_change_edges",
+                "roadmap_create_tree",
+                "roadmap_create_subtree",
                 "roadmap_list_trees",
+                "roadmap_delete_tree",
                 "roadmap_get_tree",
+                "roadmap_update_tree",
                 "roadmap_get_diagnostics",
                 "roadmap_get_progress",
                 "roadmap_find_nodes",
                 "roadmap_create_node",
                 "roadmap_delete_node",
+                "roadmap_add_kind",
+                "roadmap_remove_kind",
+                "roadmap_update_kind",
                 "roadmap_import_subgraph"
             ]
         );

@@ -83,7 +83,7 @@ impl Replies<NodesUpdated> for MarkRows {
 }
 
 // Admits Ann's intents before the first call or every call, as her other writes land between read and lock.
-struct Racing<'e, 'c> {
+pub struct Racing<'e, 'c> {
     calls: EngineCalls<'e, 'c>,
     race: Vec<Json>,
     every_call: bool,
@@ -92,7 +92,7 @@ struct Racing<'e, 'c> {
 }
 
 impl<'e, 'c> Racing<'e, 'c> {
-    fn new(calls: EngineCalls<'e, 'c>, race: Vec<Json>, every_call: bool) -> Self {
+    pub fn new(calls: EngineCalls<'e, 'c>, race: Vec<Json>, every_call: bool) -> Self {
         Self {
             calls,
             race,
