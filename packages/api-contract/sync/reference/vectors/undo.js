@@ -1543,11 +1543,143 @@ function deviceRowsOfACommand() {
   return [sample];
 }
 
+// Signed out no server settles an Undo until a sign-in adds the work, so what the device draws is all the person sees till
+// then: the Undo holds each operation its act's own writes bind to the server's condition over `drawn` before it projects.
+// A field or life a later write wrote since stays and skips `version-changed`, a field of a record that died since
+// `record-dead`, and a record the act created that a later write touched `record-changed`, each counted where materialize
+// counts its own; a later write of another field, and a created record left alone, take nothing away. Sign-in's Add sends
+// only what the Undo kept, so the server settles it as the device drew it, and a Redo writes back only what the Undo applied.
+function signedOutSparesLaterWrites() {
+  const anon = 'rp_00000000000000000000000000000009';
+  const made = 'cardCCCC0001';
+  const day = '2026-11-23';
+  const signedOut = () => new Session({ device: settle({ active: anon, replicas: [{ meta: freshMeta(anon, 'anon') }] }),
+    state: new ServerState(serverState({ scopes: { 'acct:A/probe': productScope('A') }, rows: {} })) }, { ids: ['rp_00000000000000000000000000000002'] });
+  const card = { op: 'commit', scope: 'self/probe', deviceNow: 5000, changes: [{ op: 'create', t: 'card', id: CARD, f: { title: 'Old' } }] };
+  const edit = (f, deviceNow = 5200, id = CARD) => ({ op: 'commit', scope: 'self/probe', deviceNow, changes: [{ op: 'update', t: 'card', id, f }] });
+  const body = target('self/probe', 'card', CARD, 'field', 'body');
+  const fieldsAct = (f, targets) => ({ op: 'commitAct', deviceNow: 5100, segments: [{ scope: 'self/probe', changes: [{ op: 'update', t: 'card', id: CARD, f }] }],
+    opts: { undo: { version: 1, segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restore', targets }] }] } } });
+  const renamed = fieldsAct({ title: 'New' }, [{ target: cardTitle }]);
+  const both = fieldsAct({ title: 'New', body: 'mine' }, [{ target: cardTitle }, { target: body, defaultValue: '' }]);
+  const created = { op: 'commitAct', deviceNow: 5100, segments: [{ scope: 'self/probe', changes: [{ op: 'create', t: 'card', id: made, f: { title: 'Made' } }] }],
+    opts: { undo: { version: 1, segments: [{ index: 0, recipes: [{ kind: 'createdRecord', restoreCommand: 'probe.restore', record: { scope: 'self/probe', t: 'card', id: made } }] }] } } };
+  const cardIn = (returned, id = CARD) => returned.records.find((record) => record.t === 'card' && record.id === id);
+  const drawnCard = (returned, id = CARD) => {
+    const record = cardIn(returned, id);
+    return record ? { life: record.life[0], title: record.f.title?.[0] ?? null, body: record.f.body?.[0] ?? null } : null;
+  };
+  const skipsOf = (sample, requestId) => activeOf(sample).inverses.find((request) => request.requestId === requestId).slots
+    .flatMap((slot) => (slot.skipped ?? []).map(({ code }) => code));
+  const pending = (requestId, inverseActId, localChanged) => ({ kind: 'pending', requestId, inverseActId, localChanged });
+
+  const later = signedOut().local(card, renamed, edit({ title: 'Mine' }), requestStep('g2', 5300), viewStep('self/probe'))
+    .vector('an Undo asked signed out spares a field written since: it takes nothing back, and counts it skipped');
+  assert.deepEqual(later.expect.returns[3], pending('g5', 'g4', false));
+  assert.deepEqual(drawnCard(later.expect.returns[4]), { life: 'alive', title: 'Mine', body: null });
+  assert.deepEqual(skipsOf(later, 'g5'), ['version-changed']);
+
+  const partial = signedOut().local(card, both, edit({ title: 'Mine' }), requestStep('g2', 5300), viewStep('self/probe'))
+    .vector('an Undo asked signed out of two fields, one written since, restores the other and keeps the later write');
+  assert.deepEqual(partial.expect.returns[3], pending('g5', 'g4', true));
+  assert.deepEqual(drawnCard(partial.expect.returns[4]), { life: 'alive', title: 'Mine', body: '' });
+  assert.deepEqual(skipsOf(partial, 'g5'), ['version-changed']);
+  assert.deepEqual(journalOf(partial).find(({ actId }) => actId === 'g4').sourceEntries[0].preimages.map(({ target: { slot }, value }) => [slot.name, value]), [['body', 'mine']]);
+
+  const beside = signedOut().local(card, renamed, edit({ body: 'later' }), requestStep('g2', 5300), viewStep('self/probe'))
+    .vector('an Undo asked signed out restores its field though a later write wrote another field of the record');
+  assert.deepEqual(beside.expect.returns[3], pending('g5', 'g4', true));
+  assert.deepEqual(drawnCard(beside.expect.returns[4]), { life: 'alive', title: 'Old', body: 'later' });
+  assert.deepEqual(skipsOf(beside, 'g5'), []);
+
+  const deleted = signedOut().local(card, renamed, { op: 'commit', scope: 'self/probe', deviceNow: 5200, changes: [{ op: 'delete', t: 'card', id: CARD }] },
+    requestStep('g2', 5300), viewStep('self/probe'))
+    .vector('an Undo asked signed out of a field of a record deleted since takes nothing back, and counts it skipped');
+  assert.deepEqual(deleted.expect.returns[3], pending('g5', 'g4', false));
+  assert.deepEqual(drawnCard(deleted.expect.returns[4]), { life: 'dead', title: 'New', body: null });
+  assert.deepEqual(skipsOf(deleted, 'g5'), ['version-changed']);
+
+  const touched = signedOut().local(card, created, edit({ title: 'Mine' }, 5200, made), requestStep('g2', 5300), viewStep('self/probe'))
+    .vector('an Undo asked signed out keeps a record its act created that a later write touched, and counts it skipped');
+  assert.deepEqual(touched.expect.returns[3], pending('g5', 'g4', false));
+  assert.deepEqual(drawnCard(touched.expect.returns[4], made), { life: 'alive', title: 'Mine', body: null });
+  assert.deepEqual(skipsOf(touched, 'g5'), ['record-changed']);
+
+  const alone = signedOut().local(card, created, edit({ title: 'Mine' }), requestStep('g2', 5300), viewStep('self/probe'))
+    .vector('an Undo asked signed out takes away a record its act created that no later write touched');
+  assert.deepEqual(alone.expect.returns[3], pending('g5', 'g4', true));
+  assert.equal(drawnCard(alone.expect.returns[4], made).life, 'dead');
+  assert.deepEqual(skipsOf(alone, 'g5'), []);
+
+  const overlay = `self/overlay/${BOARD}`;
+  const memo = (words, deviceNow) => ({ op: 'commit', scope: overlay, deviceNow, changes: [{ op: 'write', t: 'mark', id: 'oak', x: { memo: words } }] });
+  const worded = signedOut().local(
+    { op: 'commit', scope: 'self/probe', deviceNow: 5000, changes: [{ op: 'create', t: 'board', id: BOARD }] },
+    { op: 'commit', scope: TREE, deviceNow: 5010, changes: [{ op: 'create', t: 'tag', id: 'oak', f: { label: 'Oak' } }] },
+    memo('buy milk', 5020),
+    { op: 'commitAct', deviceNow: 5100, segments: [{ scope: overlay, changes: [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'buy milk and eggs' } }] }],
+      opts: { undo: { version: 1, segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restoreOverlay',
+        targets: [{ target: target(overlay, 'mark', 'oak', 'text', 'memo') }] }] }] } } },
+    memo('call mum', 5200), requestStep('g4', 5300), viewStep(overlay))
+    .vector('an Undo asked signed out spares a text written since, and counts it skipped');
+  assert.deepEqual(worded.expect.returns[5], pending('g7', 'g6', false));
+  assert.deepEqual(worded.expect.returns[6].records.map(({ x }) => x.memo), ['call mum']);
+  assert.deepEqual(skipsOf(worded, 'g7'), ['version-changed']);
+
+  const removal = { op: 'commitAct', deviceNow: 5100, segments: [{ scope: 'self/probe', changes: [{ op: 'delete', t: 'day', id: day }] }],
+    opts: { undo: { version: 1, segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restore', targets: [{ target: target('self/probe', 'day', day, 'life') }] }] }] } } };
+  const put = (score, deviceNow) => ({ op: 'commit', scope: 'self/probe', deviceNow, changes: [{ op: 'put', t: 'day', id: day, f: { score } }] });
+  const back = signedOut().local(put(7, 5000), removal, put(8, 5200), requestStep('g2', 5300), viewStep('self/probe'))
+    .vector('an Undo asked signed out of a removal whose record a later write brought back leaves it as that write left it, and counts it skipped');
+  const dayIn = (returned) => returned.records.find((record) => record.t === 'day' && record.id === day);
+  assert.deepEqual(back.expect.returns[3], pending('g5', 'g4', false));
+  assert.deepEqual([dayIn(back.expect.returns[4]).life[0], dayIn(back.expect.returns[4]).f.score[0]], ['alive', 8]);
+  assert.deepEqual(skipsOf(back, 'g5'), ['version-changed']);
+
+  const signIn = { op: 'signIn', account: 'A', holdsRecords: { probe: true }, decisions: { probe: 'add' } };
+  const scored = { op: 'commitAct', deviceNow: 5100, segments: [{ scope: 'self/probe', changes: [{ op: 'put', t: 'day', id: day, f: { score: 9 } }] }],
+    opts: { undo: { version: 1, segments: [{ index: 0, recipes: [{ kind: 'fields', restoreCommand: 'probe.restore', targets: [{ target: target('self/probe', 'day', day, 'field', 'score') }] }] }] } } };
+  const cleared = signedOut().local(put(7, 5000), scored, { op: 'commit', scope: 'self/probe', deviceNow: 5200, changes: [{ op: 'delete', t: 'day', id: day }] },
+    requestStep('g2', 5300), viewStep('self/probe'), signIn, helloStep(14, 5400));
+  cleared.flush();
+  const dropped = cleared.local({ op: 'readInverseResult', requestId: 'g5' }, viewStep('self/probe'))
+    .vector('an Undo asked signed out of a field of a keyed record deleted since takes nothing back, as the server that keeps no field of it settles it');
+  const dropRestores = dropped.expect.returns.filter((returned) => returned?.intents).flatMap(({ intents }) => intents)
+    .filter(({ cmd }) => cmd?.name === 'probe.restore');
+  assert.deepEqual(dropped.expect.returns[3], pending('g5', 'g4', false));
+  assert.deepEqual(dayIn(dropped.expect.returns[4]).life[0], 'dead');
+  assert.deepEqual(skipsOf(dropped, 'g5'), ['version-changed']);
+  assert.deepEqual(dropRestores, []);
+  assert.deepEqual(dropped.expect.returns.at(-2), { kind: 'settled', requestId: 'g5', inverseActId: 'g4', changed: false, appliedCount: 0, skippedCount: 1 });
+  assert.deepEqual(dayIn(dropped.expect.returns.at(-1)).life[0], 'dead');
+
+  const added = signedOut().local(card, both, edit({ title: 'Mine' }), requestStep('g2', 5300), viewStep('self/probe'), signIn, helloStep(14, 5400));
+  added.flush();
+  added.pull(['self/probe']);
+  const sent = added.local({ op: 'readInverseResult', requestId: 'g5' }, viewStep('self/probe'))
+    .vector('an Undo asked signed out goes up at sign-in with only what it kept, and the server settles it as the device drew it');
+  const restores = sent.expect.returns.filter((returned) => returned?.intents).flatMap(({ intents }) => intents)
+    .filter(({ cmd }) => cmd?.name === 'probe.restore').map(({ cmd }) => JSON.stringify(cmd.args.operations.map(({ slot }) => slot)));
+  assert.deepEqual([...new Set(restores)], [JSON.stringify([{ kind: 'field', name: 'body' }])]);
+  assert.deepEqual(drawnCard(sent.expect.returns[4]), { life: 'alive', title: 'Mine', body: '' });
+  assert.deepEqual(sent.expect.returns.at(-2), { kind: 'settled', requestId: 'g5', inverseActId: 'g4', changed: true, appliedCount: 1, skippedCount: 1 });
+  assert.deepEqual(drawnCard(sent.expect.returns.at(-1)), { life: 'alive', title: 'Mine', body: '' });
+  const onServer = added.state.rows['acct:A/probe'][recordKeyOf('card', CARD)];
+  assert.deepEqual([onServer.f.title[0], onServer.f.body[0]], ['Mine', '']);
+
+  const redone = signedOut().local(card, both, edit({ title: 'Mine' }), requestStep('g2', 5300), requestStep('g4', 5400), viewStep('self/probe'))
+    .vector('a Redo asked signed out of an Undo that spared a later write writes back only what the Undo applied');
+  assert.deepEqual(redone.expect.returns[4], pending('g7', 'g6', true));
+  assert.deepEqual(drawnCard(redone.expect.returns[5]), { life: 'alive', title: 'Mine', body: 'mine' });
+  assert.deepEqual(skipsOf(redone, 'g7'), []);
+  return [later, partial, beside, deleted, touched, alone, worded, back, dropped, sent, redone];
+}
+
 export function files() {
   return {
     'undo/journal.json': [...capture(), ...retention(), ...epochs(), ...retire(), ...release(), ...lifecycle(), ...remapped(),
       ...cancellationLifecycle(), ...deadScope(), ...startRelease(), ...deviceRowsJournaled()],
     'undo/restore.json': [...settledUndo(), ...mixed(), ...barrier(), ...laterEdit(), ...aba(), ...masked(), ...epochReplay(), ...strictCreation(), ...productInverse(), ...replacement(), ...requests(), ...heldRedo(), ...heldBirthRedo(), ...discarded(),
-      ...redoWritesTheAct(), ...noErase(), ...cancelledCommand(), ...plainReference(), ...ownCreation(), ...malformedOutcomes(), ...evidenceOnly(), ...revival(), ...keyedRevival(), ...spentRevival(), ...redirected(), ...typedValues(), ...releasedBirth(), ...queuedOrdinaryWrites(), ...adoptedAct(), ...stepConditions(), ...deviceRowsTakenBack(), ...deviceRowsOfACommand()],
+      ...redoWritesTheAct(), ...noErase(), ...cancelledCommand(), ...plainReference(), ...ownCreation(), ...malformedOutcomes(), ...evidenceOnly(), ...revival(), ...keyedRevival(), ...spentRevival(), ...redirected(), ...typedValues(), ...releasedBirth(), ...queuedOrdinaryWrites(), ...adoptedAct(), ...stepConditions(), ...deviceRowsTakenBack(), ...deviceRowsOfACommand(), ...signedOutSparesLaterWrites()],
   };
 }

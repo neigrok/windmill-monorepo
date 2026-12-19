@@ -139,13 +139,12 @@ public final class RoadmapToolHost {
   }
 
   // Takes back one direct write by the kit's Undo of its act, asked with the receipt's handle and so with every check the
-  // act's plans named. Where a server settles it, it spares anything written since: a later write of the same field, the
-  // person's change of an item it added, or a mark the person set since; on a copy that sends nothing, it writes back what
-  // the act replaced over them. A completion's first date is not restored. One a check refuses where it is asked takes
-  // nothing back and is unavailable, as the room's own Undo is. What it came to is told once the engine has settled it, at
-  // once or as the copy changes (`follow`); on a copy that sends nothing, at once as the phone draws it, though the server a
-  // sign-in later adds the copy's work to may still skip it. An Undo asked again while the engine settles the first asks
-  // nothing.
+  // act's plans named. It spares anything written since: a later write of the same field, the person's change of an item it
+  // added, or a mark the person set since, which on a copy that sends nothing the engine holds it to as it is asked. A
+  // completion's first date is not restored. One a check refuses where it is asked takes nothing back and is unavailable,
+  // as the room's own Undo is. What it came to is told once the engine has settled it, at once or as the copy changes
+  // (`follow`); on a copy that sends nothing, at once as the phone draws it, though the server a sign-in later adds the
+  // copy's work to may still skip it. An Undo asked again while the engine settles the first asks nothing.
   public func undo(_ receipt: WriteReceipt) throws {
     guard !settling.contains(where: { $0.receipt == receipt }) else { return }
     try settle(receipt, try runner.undo(receipt.undo))

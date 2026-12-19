@@ -701,6 +701,24 @@ import WindmillPlatform
     #expect(events(phone, "roadmap_proposal_undone") == [["outcome": "undone"]])
   }
 
+  // Signed out, the phone's own copy sends nothing until a sign-in adds its work: an Apply's Undo is told at once as the phone
+  // draws it, which the engine has held to the server's rule as it was asked, so the card reads Undone.
+  @Test func aSignedOutUndoOfAnApplyIsFinalAsThePhoneDrawsIt() async throws {
+    let phone = try await phone(account: nil, seat: { Agent.Seat(kind: .anon, key: "installation") })
+    let before = try labels(phone)
+    phone.coach.open(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail")
+    let card = try #require(proposals(phone).first)
+    phone.coach.review(card.record)
+    phone.coach.apply(card.record.id)
+    #expect(phone.room.band?.says == .applied(changes: 3))
+
+    phone.room.undo()
+    #expect(try labels(phone) == before)
+    #expect(proposals(phone).first?.outcome == .undone && phone.room.band?.says == .coachUndone)
+    #expect(events(phone, "roadmap_proposal_undone") == [["outcome": "undone"]])
+  }
+
   // 11.9b: a newer proposal about the roadmap replaces the pending one, whose card stays as the record with no buttons.
   @Test func aNewerProposalReplacesThePendingOne() async throws {
     let phone = try await phone()

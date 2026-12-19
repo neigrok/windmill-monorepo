@@ -472,18 +472,20 @@ person's next Undo takes back their own act.
 - A change Coach makes is the person's own on the wire and in the room's Activity; the receipt in
   the conversation is what says Coach made it. (R-7)
 - A direct write leaves a receipt and offers Undo in the room's band for 6 s. Undo reverts that one
-  act. Signed in, it spares anything written since: for a change to structure, a later write of the
-  same field; for a subtask it added, the person's change of the item since, and otherwise the item
-  goes again; for a mark, a mark the person has set on the step since, and otherwise the step's mark
-  goes back to what it was, a completion's first date not restored. An Undo a later write stood in the
-  way of is skipped, and says so. Signed out, the device's own copy sends nothing until a sign-in adds
-  its work, so the Undo writes back what the act replaced even over a later write; sparing it there is
-  the node `signed-out-undo-spares-later-writes` of the Roadmap Coach roadmap tree
-  (`t_0a2c521ceb13e900`). The means to undo live in the process's memory.
+  act. It spares anything written since: for a change to structure, a later write of the same field;
+  for a subtask it added, the person's change of the item since, and otherwise the item goes again; for
+  a mark, a mark the person has set on the step since, and otherwise the step's mark goes back to what
+  it was, a completion's first date not restored. An Undo a later write stood in the way of is skipped,
+  and says so. Signed in, the server decides it, so another device's write counts too; signed out, the
+  device's own copy sends nothing until a sign-in adds its work, so the engine holds the Undo to the
+  server's rule over what the device draws as it is asked (engine §7.3 Reserve), and what it took back
+  goes up at sign-in alone. The means to undo live in the process's memory.
 - A message's receipts are final once its turn has ended. What became of a write afterwards, that it
   was undone or that the server refused it, is a record of its own (§9), so the receipt can read
   "Undone" on every device. Signed out, the copy sends nothing until a sign-in adds its work, so a write
-  is undone as the device draws it, and the server may still skip that Undo once the work reaches it.
+  is undone as the device draws it, which already spares what was written since; a write another
+  device made meanwhile, which this one never drew, may still make the server skip that Undo once the
+  work reaches it.
 - A write that could not land afterwards joins the one list the room keeps of those
   ([Roadmap on the sync engine](roadmap-on-the-engine.md) §6).
 
@@ -700,8 +702,12 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
    are. The Undo reads the legend as it would leave it, each kind the act recoloured back on its hue
    and each kind it made taken away, and is refused, taking nothing back, only where a kind outside
    the act has come to wear a hue it would give back. Where the Undo took something back as the device
-   draws it, the record takes `undone` (`ProposalUndone`). An undone proposal is not offered again;
-   the person asks Coach for another.
+   draws it, the record takes `undone` (`ProposalUndone`); signed out, the engine has already held that
+   Undo to the server's rule, so it spares what the device wrote since. A write another device made
+   meanwhile may still make the server skip it; reading the Undo once the server has settled it,
+   durably across a seat change and a closed tab, is the node
+   `coach-proposal-undo-reads-what-the-server-settled` of the Roadmap Coach roadmap tree
+   (`t_0a2c521ceb13e900`). An undone proposal is not offered again; the person asks Coach for another.
 
 - **INV-3.** A proposal applies whole or not at all on the device. On the wire it is the person's
   own writes: structure and marks are separate intents, and a large act travels as several.

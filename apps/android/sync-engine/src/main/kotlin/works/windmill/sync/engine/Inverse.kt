@@ -10,7 +10,8 @@ import works.windmill.sync.core.*
 // at the end of commit order that carries its optimistic projection and stops the sender until it is materialized. Once every source of
 // the act has an authoritative outcome, the slots bind the latest versions the act owns and its first preimages into restore or inverse
 // commands, in one transaction; a slot left with nothing settles unnumbered. An Undo never erases a write the device had not seen when it
-// acted. The inverse act journals the values the act wrote, so a Redo writes back exactly those, and only where its Undo applied.
+// acted, nor, signed out, one written since. The inverse act journals the values the act wrote, so a Redo writes back exactly those, and
+// only where its Undo applied.
 
 // The logical value a slot of a record in its view form reads (a text is its string), or null while unset.
 internal fun Json.drawnValue(slot: Slot): Json? = when (slot.kind) {
@@ -23,8 +24,8 @@ internal fun Json.drawnValue(slot: Slot): Json? = when (slot.kind) {
 // One scope's records as `drawn` shows them, in their view form.
 internal fun Engine.drawn(replica: ReplicaState, scope: ScopeRef): Map<RecordKey, Json> = viewRecords(replica, scope, ViewMode.drawn).mapValues { it.value.first }
 
-// A slot a request reserves before it is bound, in the scope it restores in.
-private data class PlannedSlot(val scope: ScopeRef, val recipe: SlotRecipe)
+// A slot a request reserves before it is bound, in the scope it restores in, with the codes of the operations it skipped signed out.
+private data class PlannedSlot(val scope: ScopeRef, val recipe: SlotRecipe, val skipped: List<String>? = null)
 
 // An Undo's slots from its sources' recipes, the last source's first: one restore slot a source for its generic recipes, each target in
 // one slot only, back to its first preimage (a revived life with the record that preimage read), and one slot each product recipe.
@@ -154,10 +155,11 @@ private fun Engine.slotRows(origins: List<Pair<String, ScopeRef>>, replacement: 
     }
 
 // requestInverse(sourceActId, inverseSlots?): Undo of an opted act, or Redo of an inverse act or a cancellation. An act whose entries are all
-// still held is cancelled at once, as `undo` cancels it. Otherwise the slots are reserved, projected and, where every source is already
-// authoritative, materialized, all in this transaction. Asking again for the same act answers its existing request. A cancelled product
-// command has no generic Redo: its Redo needs the product's replacement, which replaces the journaled device rows too. The device rows move
-// here, with the projection, and stay where a slot later skips.
+// still held is cancelled at once, as `undo` cancels it. Otherwise the slots are reserved, held signed out to what the device draws
+// (`sparingLaterWrites`), projected and, where every source is already authoritative, materialized, all in this transaction. Asking again
+// for the same act answers its existing request. A cancelled product command has no generic Redo: its Redo needs the product's
+// replacement, which replaces the journaled device rows too. The device rows move here, with the projection, and stay where a slot later
+// skips.
 internal fun Engine.requestInverse(replica: ReplicaState, sourceActId: String, replacement: List<UndoSegment>?): InverseResult {
     replica.inverses.firstOrNull { it.sourceActId == sourceActId }?.let { return it.answer }
     val act = replica.journal.firstOrNull { it.actId == sourceActId }
@@ -181,8 +183,9 @@ internal fun Engine.requestInverse(replica: ReplicaState, sourceActId: String, r
     hlc.observe(Stamp(replica.meta.member("hlcHigh").str()))
     val stamp = hlc.tick(now(replica), actor)
     val firstOrder = replica.nextCommitOrder()
-    val slots = planned.mapIndexed { k, slot -> "$inverseActId/$k" to slot }
     val before = planned.map { it.scope }.distinct().associateWith { drawn(replica, it) }
+    val spared = if (act != null && replica.state == "anon") planned.map { sparingLaterWrites(it, entries, before.getValue(it.scope)) } else planned
+    val slots = spared.mapIndexed { k, slot -> "$inverseActId/$k" to slot }
     val journal = inverseJournal(inverseActId, slots, act?.forward() ?: cancellation!!.forward(), before)
     journal.local = slotRows?.let { replica.writeRows(it) } ?: replica.putBackRows(act?.local ?: cancellation!!.local)
     val touched = mutableSetOf<Pair<ScopeRef, RecordKey>>()
@@ -197,12 +200,85 @@ internal fun Engine.requestInverse(replica: ReplicaState, sourceActId: String, r
     }
     val localChanged = touched.any { (scope, key) -> before.getValue(scope)[key] != drawn(replica, scope)[key] }
     val request = InverseRequest(requestId, sourceActId, inverseActId, "waiting", clock.now(), localChanged,
-        slots.mapIndexed { k, (localId, slot) -> InverseSlot(localId, firstOrder + k, slot.scope, slot.recipe) })
+        slots.mapIndexed { k, (localId, slot) -> InverseSlot(localId, firstOrder + k, slot.scope, slot.recipe, skipped = slot.skipped) })
     replica.inverses.add(request)
     replica.journal.add(journal)
     replica.meta = replica.meta.with("hlc" to hlc.json, "hlcHigh" to stamp.json)
     materialize(replica, request)
     return request.answer
+}
+
+// §7.3 Reserve, signed out: no server settles the anonymous replica's request until a sign-in adds its work, so what it draws is all the
+// person sees till then. Before it projects, each operation the act's own writes bind is held to the restore's condition over `view`, the
+// act's own writes read from its entries, which no server has reclocked: a field, text or life whose last own write no longer stands as
+// the server would hold it skips `version-changed`, and a record the act created that anything else wrote since `record-changed`. A
+// skipped operation leaves the slot, counted as materialization counts its own, so the projection, the inverse act's journal and the
+// restore sent after sign-in hold only what stays; one on a target the act never wrote goes, as there is nothing to take back. A Redo of
+// a cancellation binds by its references, which the server checks.
+private fun Engine.sparingLaterWrites(slot: PlannedSlot, entries: List<Entry>, view: Map<RecordKey, Json>): PlannedSlot {
+    val recipe = slot.recipe as? SlotRecipe.Restore ?: return slot
+    val standings = recipe.operations.map { it to standing(it, entries, view) }
+    val kept = standings.filter { it.second == Standing.Stands }.map { it.first }
+    val skipped = standings.mapNotNull { (it.second as? Standing.Skipped)?.code }
+    return slot.copy(recipe = recipe.copy(operations = kept), skipped = skipped.ifEmpty { null })
+}
+
+// What one planned operation comes to over what the device draws: it stands, it skips by the code the server answers, or nothing where
+// the act never wrote its target.
+private sealed interface Standing {
+    data object Stands : Standing
+    data class Skipped(val code: String) : Standing
+}
+
+private fun Engine.standing(op: PlannedOperation, entries: List<Entry>, view: Map<RecordKey, Json>): Standing? {
+    when (op) {
+        is PlannedOperation.Field -> {
+            if (op.reference != null) return Standing.Stands
+            val own = ownWrite(entries, op.target) ?: return null
+            val onServer = view[op.target.key]?.let { held(it, op.target.key, op.target.slot) }
+            return if (own == onServer) Standing.Stands else Standing.Skipped("version-changed")
+        }
+        is PlannedOperation.CreatedRecord -> {
+            ownWrite(entries, RecordSlot(op.record, Slot(Slot.Kind.life))) ?: return null
+            val record = view[op.record.key]
+            if (record == null || record["life"]?.arr()?.first()?.str() != "alive") return Standing.Skipped("record-changed")
+            val slots = listOf(Slot(Slot.Kind.born), Slot(Slot.Kind.life)) + record["f"]?.obj()?.keys.orEmpty().map { Slot(Slot.Kind.field, it) } +
+                record["x"]?.obj()?.keys.orEmpty().map { Slot(Slot.Kind.text, it) }
+            val untouched = slots.all { ownWrite(entries, RecordSlot(op.record, it)) == record.written(it) }
+            return if (untouched) Standing.Stands else Standing.Skipped("record-changed")
+        }
+        is PlannedOperation.CreateRecord -> return Standing.Stands
+    }
+}
+
+// What the server holds of a slot of a record in its view form: a dead record that cannot be revived, keyed or not, keeps no field or
+// text there (§6.10 G1), though the device's dead row still shows them.
+private fun Engine.held(record: Json, key: RecordKey, slot: Slot): Json? {
+    val dead = record["life"]?.arr()?.first()?.str() == "dead" && registry.type(key.type)?.json?.get("revivable")?.bool() != true
+    return when (slot.kind) {
+        Slot.Kind.field, Slot.Kind.text -> if (dead) null else record.written(slot)
+        Slot.Kind.born, Slot.Kind.life -> record.written(slot)
+    }
+}
+
+// The act's last own write of a slot, as its entries draw it, or null where none writes it.
+private fun ownWrite(entries: List<Entry>, target: RecordSlot): Json? =
+    entries.flatMap { it.active }.filter { it.scope == target.scope }.flatMap { it.deltas }.filter { it.key == target.key }.mapNotNull { it.written(target.slot) }.lastOrNull()
+
+// What a delta holds of a slot: its birth stamp, its life, its register, or a text's words.
+private fun Delta.written(slot: Slot): Json? = when (slot.kind) {
+    Slot.Kind.born -> lattice.born?.json
+    Slot.Kind.life -> lattice.life?.json
+    Slot.Kind.field -> lattice.fields[slot.name!!]?.json
+    Slot.Kind.text -> texts[slot.name!!]?.let { Json.of(it.text) }
+}
+
+// What a record in its view form holds of a slot, as a delta's `written` reads it.
+private fun Json.written(slot: Slot): Json? = when (slot.kind) {
+    Slot.Kind.born -> this["born"]
+    Slot.Kind.life -> this["life"]
+    Slot.Kind.field -> this["f"]?.get(slot.name!!)
+    Slot.Kind.text -> this["x"]?.get(slot.name!!)
 }
 
 // An act every entry of which is still held never reached the server: Undo cancels it in place, its dependents folded silently, and

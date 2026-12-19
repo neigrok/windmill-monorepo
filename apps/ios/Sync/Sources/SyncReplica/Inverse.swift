@@ -6,8 +6,8 @@ import SyncCore
 // ordinary entry at the end of commit order that carries its optimistic projection and stops the sender until it is
 // materialized; once every source of the act is authoritative, the slots bind the latest versions the act owns and its
 // first preimages into restore or inverse commands, in one transaction, and a slot left with nothing settles unnumbered.
-// An Undo never erases a write the device had not seen when it acted. The inverse act journals the values the act wrote,
-// so a Redo writes back exactly those, and only where its Undo applied.
+// An Undo never erases a write the device had not seen when it acted, nor, signed out, one written since. The inverse act
+// journals the values the act wrote, so a Redo writes back exactly those, and only where its Undo applied.
 
 public struct Inverses: Sendable {
   public let registry: Registry
@@ -72,12 +72,15 @@ public struct Inverses: Sendable {
     clock.observe(replica.meta.hlcHigh)
     let stamp = clock.tick(physNow: physNow, actor: instance.actor)
     let firstOrder = replica.nextCommitOrder
-    let slots: [InverseSlot] = planned.enumerated().map { (k: Int, planned: (scope: ScopeRef, recipe: SlotRecipe)) -> InverseSlot in
+    var slots: [InverseSlot] = planned.enumerated().map { (k: Int, planned: (scope: ScopeRef, recipe: SlotRecipe)) -> InverseSlot in
       InverseSlot(localId: "\(inverseActId)/\(k)", commitOrder: firstOrder + Int64(k), originScope: planned.scope, recipe: planned.recipe)
     }
     var before: [ScopeRef: ScopeView] = [:]
     for slot in slots where before[slot.originScope] == nil {
       before[slot.originScope] = try ScopeView(replica, slot.originScope, .drawn, registry: registry)
+    }
+    if act != nil, replica.meta.state == .anon {
+      slots = slots.map { sparingLaterWrites($0, writtenBy: entries, over: before[$0.originScope]!) }
     }
     var journal = inverseJournal(inverseActId, slots: slots, forward: forward, drawn: before)
     journal.local = slotRows.map { replica.write(rows: $0) } ?? replica.putBack(journaled)
@@ -710,6 +713,83 @@ public struct Inverses: Sendable {
       seq = next
     }
     return Evidence.CreatedScope(scope: scope, seq: seq)
+  }
+
+  // §7.3 Reserve, signed out: no server settles the anonymous replica's request until a sign-in adds its work, so what it
+  // draws is all the person sees till then. Before it projects, each operation the act's own writes bind is held to the
+  // restore's condition over the drawn view, the act's own writes read from its entries, which no server has reclocked: a
+  // field, text or life whose last own write no longer stands as the server would hold it skips `version-changed`, and a
+  // record the act created that anything else wrote since `record-changed`. A skipped operation leaves the slot, counted as
+  // materialization counts its own, so the projection, the inverse act's journal and the restore sent after sign-in hold
+  // only what stays; one on a target the act never wrote goes, as there is nothing to take back.
+  func sparingLaterWrites(_ slot: InverseSlot, writtenBy entries: [OutboxEntry], over view: ScopeView) -> InverseSlot {
+    guard case .restore(let command, let operations) = slot.recipe else { return slot }
+    var kept: [PlannedOperation] = []
+    var skipped: [String] = []
+    for operation in operations {
+      switch standing(operation, writtenBy: entries, over: view) {
+      case .stands?: kept.append(operation)
+      case .skip(let code)?: skipped.append(code)
+      case nil: continue
+      }
+    }
+
+    var spared = slot
+    spared.recipe = .restore(command: command, operations: kept)
+    spared.skipped = skipped.isEmpty ? nil : skipped
+    return spared
+  }
+
+  // What one planned operation comes to over what the device draws.
+  enum Standing {
+    case stands
+    case skip(String)
+  }
+
+  // An operation the act's own writes bind, held to the restore's condition over the drawn view, or nil where the act never
+  // wrote its target. A Redo of a cancellation binds by its references, which the server checks.
+  func standing(_ operation: PlannedOperation, writtenBy entries: [OutboxEntry], over view: ScopeView) -> Standing? {
+    switch operation {
+    case .field(let target, _, nil, _):
+      guard let own = Inverses.ownWrite(of: target.slot, at: target.address, by: entries) else { return nil }
+      let onServer = view.record(target.key).flatMap { held(target.slot, of: $0) }
+      return own == onServer ? .stands : .skip("version-changed")
+    case .createdRecord(let record):
+      guard Inverses.ownWrite(of: .life, at: record, by: entries) != nil else { return nil }
+      guard let drawn = view.record(record.key), drawn.lattice.life?.isAlive == true else { return .skip("record-changed") }
+      let slots: [EffectSlot.Slot] = [.born, .life] + drawn.lattice.fields.keys.map(EffectSlot.Slot.field) + drawn.texts.keys.map(EffectSlot.Slot.text)
+      let untouched = slots.allSatisfy { (slot: EffectSlot.Slot) -> Bool in
+        Inverses.ownWrite(of: slot, at: record, by: entries) == Inverses.write(of: slot, in: drawn.lattice, texts: drawn.texts)
+      }
+      return untouched ? .stands : .skip("record-changed")
+    case .field(_, _, _?, _), .createRecord: return .stands
+    }
+  }
+
+  // What the server holds of a slot of a record as the device draws it: a dead record that cannot be revived, keyed or not,
+  // keeps no field or text there (§6.10 G1), though the device's dead row still shows them.
+  func held(_ slot: EffectSlot.Slot, of record: ViewRecord) -> JSON? {
+    let dead = record.lattice.life?.isAlive == false && registry.type(record.key.type)?.revivable != true
+    switch slot {
+    case .field where dead, .text where dead: return nil
+    case .born, .life, .field, .text: return Inverses.write(of: slot, in: record.lattice, texts: record.texts)
+    }
+  }
+
+  // The act's last own write of a slot of a record, as its entries draw it, or nil where none writes it.
+  static func ownWrite(of slot: EffectSlot.Slot, at address: RecordAddress, by entries: [OutboxEntry]) -> JSON? {
+    entries.flatMap { $0.effects(active: true) }.filter { $0.scope == address.scope }.flatMap(\.deltas).filter { $0.key == address.key }
+      .compactMap { (delta: Delta) -> JSON? in Inverses.write(of: slot, in: delta.lattice, texts: delta.texts.mapValues(\.text)) }.last
+  }
+
+  // What a drawn record or a delta holds of a slot: its birth stamp, its life, its register, or a text's words.
+  static func write(of slot: EffectSlot.Slot, in lattice: Lattice, texts: [String: String]) -> JSON? {
+    switch slot {
+    case .born: lattice.born?.json
+    case .life: lattice.life?.json
+    case .field(let name): lattice.fields[name]?.json
+    case .text(let name): texts[name].map(JSON.string)
+    }
   }
 
   // What one planned restore operation becomes: its wire form, or a skip by a code the request counts.
