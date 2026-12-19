@@ -188,16 +188,18 @@ extension SyncEngine {
     }
   }
 
-  // The seat's session credential for the account this replica holds (`SyncReplicas`), saved as that account's: a pending
-  // sign-in resumes under it, and a bound replica takes it as `reauthenticate` does, lifting its pause (§8.2).
+  // The seat's session credential for the account this replica holds (`SyncReplicas`), decided from one read of it: a
+  // bound replica takes it as `reauthenticate` does, lifting its pause (§8.2), and a pending sign-in resumes under it. A
+  // bind landing after the read binds unpaused, under the token saved before or after it.
   func takeToken(_ token: SessionToken) throws {
-    if try signedInAccount() != nil {
+    switch try heldAccount() {
+    case .bound:
       try reauthenticate(token: token)
-      return
+    case .signingIn(let pending):
+      try core.tokens.save(token, for: pending)
+    case nil:
+      throw ReplicasError.holdsNoAccount(composition: registry.name)
     }
-
-    guard let pending = try pendingSignIn() else { throw EngineError.notSignedIn }
-    try core.tokens.save(token, for: pending)
   }
 
   // A sign-out with Keep at the store alone, for a replica its replica list opens bound to an account the seat does not

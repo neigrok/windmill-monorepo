@@ -423,8 +423,11 @@ final class AppRuntime {
     return key
   }
 
-  // Logs out every signed-out session owed it, but a token a replica still sends for the signed-in account: the seat
-  // hands its token to every replica holding its account, and one that has not taken it yet keeps its own until it does.
+  // Logs out every signed-out session owed it, but one whose token a replica still holds for the signed-in account. The
+  // seat hands its token to each replica holding its account (`SyncReplicas`), and one it has not reached keeps its own:
+  // the seat has none to hand on, or the replica, its sign-in pending, was held stopped through a sign-in again. That
+  // revocation stays owed until the replica takes the seat's token (a sign-in, a resume, a catch-up or the next launch),
+  // or the account signs out.
   func revokeSignedOutSessions(force: Bool = false) async {
     let online = replicas.primary.status.online
     defer { revocationOnline = online }

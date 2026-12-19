@@ -1,6 +1,6 @@
 import SyncAPI
 import SyncCore
-import SyncEngine
+@testable import SyncEngine
 import SyncReplica
 import SyncStore
 import SyncTesting
@@ -482,6 +482,79 @@ struct ReplicasTests {
     #expect(rails.transport.calls.last == .hello(token: SessionToken("token-A2")))
     #expect(try rails.engine.signedInAccount() == "A")
     #expect(try replicas.leftBehind().isEmpty)
+    #expect([shared.tokens.token(for: "A"), rails.tokens.token(for: "A")] == [SessionToken("token-A2"), SessionToken("token-A2")])
+  }
+
+  // The re-key decides from one read of what a replica holds, so a pending sign-in's bind landing beside it reads as one
+  // state or the other: raced 100 times, rails always ends under the seat's token and nothing throws. Read as two, bound
+  // and then pending, the bind fell between them in 237 and 382 runs of 400 (re-check 1 of #782).
+  @Test(.timeLimit(.minutes(2))) func aReKeyRacingAPendingSignInsBindAlwaysLeavesTheSeatsToken() async throws {
+    var outcomes: [String] = []
+    for _ in 0..<100 {
+      let shared = try Rig(account: "A", token: SessionToken("token-A1"), registry: Rig.shelf, freshHelloFallback: false)
+      let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+      rails.transport.willAnswerHello(502)
+      await #expect(throws: EngineError.unreachable) { try await rails.engine.signIn(account: "A", token: SessionToken("token-A1")) }
+      let replicas = try SyncReplicas([shared.engine, rails.engine])
+
+      let gate = Gate()
+      rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: rails.engine.registry), after: gate)
+      let starting = Task { await rails.engine.start() }
+      await gate.arrival()
+      try shared.engine.reauthenticate(token: SessionToken("token-A2"))
+
+      async let refusal: String? = { () async -> String? in
+        do {
+          try await replicas.alignWithSeat()
+          return nil
+        } catch {
+          return "\(error)"
+        }
+      }()
+      gate.open()
+      let refused = await refusal
+      await starting.value
+
+      outcomes.append(refused ?? rails.tokens.token(for: "A")?.value ?? "none")
+    }
+
+    #expect(outcomes == Array(repeating: "token-A2", count: 100))
+  }
+
+  // A re-key reaching a replica that holds no account by then, its sign-in given up since the list read it pending, is
+  // refused from what it read, and saves no token.
+  @Test func aReKeyOfAReplicaHoldingNoAccountIsRefusedAndSavesNothing() throws {
+    let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+
+    #expect(throws: ReplicasError.holdsNoAccount(composition: "probe")) { try rails.engine.takeToken(SessionToken("token-A2")) }
+    #expect(ReplicasError.holdsNoAccount(composition: "probe").description
+      == "probe holds no account, bound or signing in, so it has none to take the seat's token for")
+    #expect(rails.tokens.accounts() == [])
+  }
+
+  // A resume follows the seat first. A rails sign-in pending as the seat's account, held stopped through a sign-in again
+  // that left it out, still holds the token that sign-in replaced; once its stop clears, it resumes under the seat's.
+  @Test func aResumedRailsSignInHellosUnderTheSeatsTokenNotTheOneASignInAgainReplaced() async throws {
+    let shared = try Rig(registry: Rig.shelf, freshHelloFallback: false)
+    let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+    let replicas = try SyncReplicas([shared.engine, rails.engine])
+
+    shared.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: shared.engine.registry))
+    rails.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await replicas.signIn(account: "A", token: SessionToken("token-A1")) }
+    rails.transport.willAnswerHello(200, HelloTests.hello(composition: "roadmap-elsewhere", as: "A"))
+    await rails.engine.start()
+    _ = try await replicas.signIn(account: "A", token: SessionToken("token-A2"))
+    #expect(rails.tokens.token(for: "A") == SessionToken("token-A1"))
+
+    rails.transport.willAnswerHello(200, HelloTests.hello(composition: "probe", as: nil))
+    _ = try await rails.engine.hello(token: nil)
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: rails.engine.registry))
+    let resumed = try await replicas.resumeSignIn()
+
+    #expect(resumed != nil)
+    #expect(rails.transport.calls.last == .hello(token: SessionToken("token-A2")))
+    #expect(try rails.engine.signedInAccount() == "A")
     #expect([shared.tokens.token(for: "A"), rails.tokens.token(for: "A")] == [SessionToken("token-A2"), SessionToken("token-A2")])
   }
 

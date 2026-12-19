@@ -455,9 +455,10 @@ import struct SyncModelServer.ServerState
     reopened.replicas.leave()
   }
 
-  // A signed-out session owed a logout is kept while any replica still sends its token for the signed-in account: here
-  // the seat's Keychain lost the token, and roadmap's store, which has not taken another, still sends it.
-  @Test func aSessionARailsReplicaStillSendsIsNotRevoked() async throws {
+  // A signed-out session owed a logout stays owed while a replica still holds its token for the signed-in account: here
+  // the seat's Keychain lost the token, so the seat has none to hand on, and roadmap's store keeps it. A sign-in again
+  // hands every replica the new token, and the next call logs the former session out.
+  @Test func aSessionARailsReplicaStillHoldsStaysOwedUntilASignInAgainReKeysIt() async throws {
     let server = JournalModelTransport(), service = RailsModelTransport(platform: server)
     let identity = server.identity(email: "john.doe@example.com")
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -487,6 +488,51 @@ import struct SyncModelServer.ServerState
 
       #expect(SyncDoors.requests.withLock { $0 } == [])
       #expect(runtime.revocations.accounts() == [owed])
+
+      let again = server.identity(email: "john.doe@example.com")
+      _ = try await runtime.replicas.signIn(account: again.account, token: again.token)
+      await runtime.revokeSignedOutSessions(force: true)
+
+      #expect(runtime.replicas.engines.map { $0.tokens.token(for: identity.account) } == [again.token, again.token])
+      #expect(SyncDoors.requests.withLock { $0 } == ["http://127.0.0.1:1/v1/auth/logout "])
+    }
+    try await stores.closed()
+  }
+
+  // Only the signed-in account's sessions wait on the replicas: once the account signs out, its session is logged out even
+  // while roadmap's store still holds the token, as a Keychain delete that failed at the sign-out leaves it.
+  @Test func aSignedOutAccountsSessionIsRevokedThoughAStoreStillHoldsItsToken() async throws {
+    let server = JournalModelTransport(), service = RailsModelTransport(platform: server)
+    let identity = server.identity(email: "john.doe@example.com")
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let keychain = "works.windmill.rails-tests.\(UUID())"
+    defer {
+      for service in [keychain, keychain + ".rails.roadmap"] { try? KeychainTokenStore(service: service).delete(for: identity.account) }
+      for key in KeychainTokenStore(service: keychain + ".signed-out-sessions").accounts() {
+        try? KeychainTokenStore(service: keychain + ".signed-out-sessions").delete(for: key)
+      }
+    }
+    SyncDoors.requests.withLock { $0 = [] }
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [SyncDoors.self]
+    let stores = OpenStores()
+
+    do {
+      let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-server", "http://127.0.0.1:1"], bundle: .tests), rails: .own,
+                                   directory: directory, service: keychain, transports: GivenTransports(shared: server, rails: ["roadmap": service]),
+                                   authSession: URLSession(configuration: configuration))
+      stores.keep(runtime)
+      _ = try await runtime.replicas.signIn(account: identity.account, token: identity.token)
+      _ = try #require(try runtime.prepareRevocation(account: identity.account))
+      let signOut = try await runtime.replicas.signOut()
+      try await signOut.finish(.keep)
+      try runtime.roadmapEngine.tokens.save(identity.token, for: identity.account)
+
+      await runtime.revokeSignedOutSessions(force: true)
+
+      #expect(try runtime.account() == nil)
+      #expect(SyncDoors.requests.withLock { $0 } == ["http://127.0.0.1:1/v1/auth/logout "])
     }
     try await stores.closed()
   }

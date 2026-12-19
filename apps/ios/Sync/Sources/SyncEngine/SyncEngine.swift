@@ -332,6 +332,14 @@ public final class SyncEngine: Replica {
     try core.storageRead { try $0.deviceMeta()?.meta.pendingSignIn }
   }
 
+  // The account this replica holds, bound or signing in, in one read; nil when it holds none.
+  func heldAccount() throws -> HeldAccount? {
+    try core.storageRead { tx in
+      if let seat = try tx.meta(of: tx.activeReplica()), seat.state == .bound, let account = seat.account { return .bound(account) }
+      return try tx.deviceMeta()?.meta.pendingSignIn.map(HeldAccount.signingIn)
+    }
+  }
+
   // Why a hello stopped the store, until one names its composition (§2.4 Product rails), read off the main actor.
   public var compositionStop: HelloStop? { core.compositionStop }
 
