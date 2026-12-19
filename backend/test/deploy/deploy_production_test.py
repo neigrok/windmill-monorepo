@@ -197,8 +197,8 @@ def compose(state, arguments):
     raise AssertionError("unmodeled docker command: " + repr(arguments))
 
 
-# The host's lock (deploy-production.sh, "One operation on the host at a time"), as `vpsOpsLock` holds it: free, held by
-# Ops · roadmap copy past the deploy's wait, or released by it while the deploy waits. The calls on a lock a copy
+# The host's lock (backend/deploy/README.md, "The host's lock"), as `vpsOpsLock` holds it: free, held by another
+# operation past the deploy's wait, or released by it while the deploy waits. The calls on a lock another operation
 # holds are kept, apart from docker's.
 def flock_shim(arguments):
     path = Path(os.environ["WM_DEPLOY_STATE"])
@@ -1210,24 +1210,27 @@ class DeployProductionTest(unittest.TestCase):
         self.assert_refused_before_any_change(limited, "FAIL required host command missing: flock\n",
                                               [["compose", "version"]])
 
-    def test_a_deploy_takes_the_host_lock_and_waits_for_a_copy_that_holds_it(self):
+    def test_a_deploy_takes_the_host_lock_and_waits_for_the_operation_that_holds_it(self):
         self.state(vpsOpsLock="released")
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, "NOTE Ops · roadmap copy holds the host (~/windmill/.vps-ops.lock); the deploy waits for it "
-                             "to end, 20 minutes at most\n" + PROVISIONED + "\n" + DEPLOYED, ""))
-        self.assertEqual(self.state()["locks"], [["-n", "9"], ["-w", "1200", "9"]])
+                         (0, "NOTE another operation holds the host (~/windmill/.vps-ops.lock): a roadmap copy, its "
+                             "start-roadmap, or an earlier deploy still running there; the deploy waits for it to end, "
+                             "10 minutes at most\n" + PROVISIONED + "\n" + DEPLOYED, ""))
+        self.assertEqual(self.state()["locks"], [["-n", "9"], ["-w", "600", "9"]])
         self.assertTrue((self.work / ".vps-ops.lock").is_file())
 
-    def test_a_copy_that_holds_the_host_past_the_wait_stops_the_deploy_before_any_change(self):
+    def test_an_operation_that_holds_the_host_past_the_wait_stops_the_deploy_before_any_change(self):
         self.state(vpsOpsLock="held")
         uploaded = self.files()
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (1, "NOTE Ops · roadmap copy holds the host (~/windmill/.vps-ops.lock); the deploy waits for it "
-                             "to end, 20 minutes at most\n",
-                          "FAIL Ops · roadmap copy still holds the host (~/windmill/.vps-ops.lock) after 20 minutes, so "
-                          "nothing was deployed: run Deploy to VPS again once that run has ended\n"))
+                         (1, "NOTE another operation holds the host (~/windmill/.vps-ops.lock): a roadmap copy, its "
+                             "start-roadmap, or an earlier deploy still running there; the deploy waits for it to end, "
+                             "10 minutes at most\n",
+                          "FAIL another operation still holds the host (~/windmill/.vps-ops.lock) after 10 minutes: a "
+                          "roadmap copy, its start-roadmap, or an earlier deploy still running there; nothing was "
+                          "deployed, so run Deploy to VPS again once it has ended\n"))
         self.assertEqual(self.files(), uploaded)
         self.assertEqual(self.state()["commands"], [["compose", "version"]])
 

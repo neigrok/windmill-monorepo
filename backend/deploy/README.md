@@ -539,15 +539,19 @@ request that changes the column fails first; it changes `reader.sql` with it. On
 `pg_hba.conf`, a `provision.sh` that does not know `windmill_analytics_reader` fails every ledger's one-shot on that
 block, so a revert keeps it known, or first removes the block from `pg_hba.conf` by hand.
 
-## One operation on the host at a time
+## The host's lock
 
-`~/windmill/.vps-ops.lock` keeps the operations that stop, start, prune or recreate containers apart. Each takes it with
-`flock` and holds it to its end:
+`~/windmill/.vps-ops.lock` keeps three operations apart. Each takes it with `flock` and holds it to its end:
 
 - `deploy-production.sh` takes it before it touches compose or any image. When it is held, the deploy says so in a
-  `NOTE` line and waits 20 minutes at most, then fails having changed nothing.
-- Ops · roadmap copy's run on the host (`services/roadmap/tools/copy/host/`) takes it for its whole run, which goes on
-  to its end when its connection is lost, and refuses when it is held; so does its action `start-roadmap`.
+  `NOTE` line and waits 10 minutes at most, then fails having changed nothing.
+- Ops · roadmap copy's run on the host (`services/roadmap/tools/copy/host/copy-roadmap.sh`) takes it for its whole run,
+  which goes on to its end when its connection is lost, and refuses when it is held.
+- Its action `start-roadmap` (`start-roadmap.sh`) takes it to start the service, and refuses when it is held.
+
+Two other operations on the host do not take it: Ops · VPS disk's `clean`, which prunes images no container uses, and
+Resum production sync digests, which runs a one-off server container. Only GitHub keeps them apart from a copy, and
+only while the copy is connected: Ops · VPS disk shares its group `vps-ops`, the resum the deploy lock `deploy-vps`.
 
 The deploy lock on GitHub (`deploy-vps`) keeps a deploy and a copy apart while both are connected; this lock keeps them
 apart on the host once a copy's connection is lost, its job cancelled or out of time.

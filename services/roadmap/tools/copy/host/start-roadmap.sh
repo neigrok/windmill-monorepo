@@ -5,7 +5,7 @@
 # starts the service under a copy, which starts it itself when it ends, or under a deploy.
 set -euo pipefail
 
-# One operation on the host at a time (backend/deploy/README.md, "One operation on the host at a time").
+# The host's lock (backend/deploy/README.md, "The host's lock").
 lock_file='.vps-ops.lock'
 
 work=''
@@ -56,6 +56,13 @@ main() {
       "itself if it stopped it; dispatch again once it has ended"
   fi
 
+  local services
+  if ! services=$(docker compose config --services); then
+    refuse "docker compose could not read the deployment's services; the sealed log says why"
+  fi
+  if ! grep -qx roadmap <<< "$services"; then
+    refuse "the deployment has no roadmap service yet: deploy it first"
+  fi
   local roadmap
   if ! roadmap=$(docker compose ps -a -q roadmap); then
     refuse "docker compose could not list the deployment's containers; the sealed log says why"
@@ -69,10 +76,49 @@ main() {
   fi
 
   say "Starting the roadmap service."
-  if ! docker compose start --wait --wait-timeout 120 roadmap; then
-    refuse "the roadmap service did not start, or did not run healthy within two minutes; the sealed log says why"
+  if ! docker compose start roadmap; then
+    refuse "docker compose could not start the roadmap service; the sealed log says why"
   fi
-  say "The roadmap service runs again."
+
+  # Compose waits for health only from v5, newer than the host's may be, so the script watches the container itself.
+  local state_format='{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{else}}unchecked{{end}}'
+  local deadline=$((SECONDS + 120))
+  local state status health refusal
+  while true; do
+    if ! state=$(docker inspect --format "$state_format" "$roadmap"); then
+      refuse "docker could not read the roadmap container after starting it; the sealed log says why"
+    fi
+    status=${state% *}
+    health=${state#* }
+
+    if [ "$status" != running ]; then
+      refusal="the roadmap service is not running: its container is $status"
+      break
+    fi
+    case "$health" in
+      healthy)
+        say "The roadmap service runs again, healthy."
+        return 0
+        ;;
+      unchecked)
+        say "The roadmap service runs again; it has no health check, so nothing more was checked."
+        return 0
+        ;;
+      unhealthy)
+        refusal="the roadmap service runs, but its health check fails"
+        break
+        ;;
+      starting) ;;
+    esac
+    if ((SECONDS >= deadline)); then
+      refusal="the roadmap service runs, but its health was still $health after two minutes"
+      break
+    fi
+    sleep 2
+  done
+
+  docker logs --tail 50 "$roadmap"
+  refuse "$refusal; the sealed log holds its last lines"
 }
 
 main "$@" < /dev/null

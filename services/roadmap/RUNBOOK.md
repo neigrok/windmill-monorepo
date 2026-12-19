@@ -167,11 +167,12 @@ On the host, `services/roadmap/tools/copy/host/copy-roadmap.sh` runs from `~/win
 
 1. Takes the host's lock, `~/windmill/.vps-ops.lock`, for its whole life, even once its connection is lost: a second
    run refuses while it is held, and so does a run while a deploy holds it; a deploy waits for it
-   ([backend/deploy/README.md](../../backend/deploy/README.md#one-operation-on-the-host-at-a-time)).
+   ([backend/deploy/README.md](../../backend/deploy/README.md#the-hosts-lock)).
 2. Reads the deployment: the images the live `db` and `server` run. For `service`, it reads the `roadmap` container:
    its image, the build that will open the store, its `ROADMAP_DATABASE_URL` and its networks. It refuses a deployment
-   with no `roadmap` container, a URL that names the C++ server's database, an image that does not carry
-   `roadmap-copy`, and a store that holds roadmap already or was never opened, before anything is stopped.
+   whose compose has no `roadmap` service yet, as production's has none until the service is deployed, or holds no
+   `roadmap` container, a URL that names the C++ server's database, an image that does not carry `roadmap-copy`, and a
+   store that holds roadmap already or was never opened, before anything is stopped.
 3. Measures the tables it restores in production's database (`pg_total_relation_size`, indexes included), then sizes
    the run from that M, as the table below says, and refuses when the host's `MemAvailable` falls short of the run's
    busiest moment plus 256 MiB, or its disk of the images loaded and the run's files. The numbers go to the sealed log
@@ -229,14 +230,18 @@ stage's length shows; the report is in the sealed bundle, opened as
 
 A deploy dispatched, or a merge to `main` that deploys, while a run holds `deploy-vps` waits for the run to end, then
 deploys. Only one deploy waits: a newer one replaces the older, as it does behind any deploy, and the newest commit
-carries both. The run itself never waits behind a deploy, since a run that waited would cancel any deploy already
-waiting, so its first job refuses while one runs or waits, and its second refuses when a deploy was cancelled between
-the two. A web release takes its own lock and only replaces the web files, which the run does not touch.
+carries both. A run that waited behind a deploy would cancel any deploy already waiting, so the first job refuses while
+a deploy runs or waits: a run of any workflow whose concurrency can take `deploy-vps`, the web release's deploy job
+among them. A deploy that starts in the seconds between the first job's check and the host job makes the host job wait
+behind it, having touched nothing; a newer deploy then cancels the waiting job, and when one was cancelled since the
+check, the host job refuses as it starts.
 
 A run whose connection is lost, or whose job is cancelled or runs out of time, releases `deploy-vps` while the host's
-run goes on to its end, still holding the host's lock. A deploy that starts then waits on the host for that lock, 20
+run goes on to its end, still holding the host's lock. A deploy that starts then waits on the host for that lock, 10
 minutes at most, before it touches compose or any image, so it never prunes or recreates under the run; past that it
-fails having changed nothing, and says to run it again once the copy has ended.
+fails having changed nothing, and says to run it again once the operation holding the lock has ended. The deploy's log
+shows when a held lock was released: GitHub stamps each line with its time, and the line after the `NOTE` is the first
+the deploy writes holding the lock.
 
 ### Its environment, optional hardening
 
@@ -254,8 +259,11 @@ names it.
   once that run has ended, it refuses on a store that holds roadmap, which means the copy committed, and otherwise
   rehearses.
 - **The `roadmap` service stays stopped** (the host rebooted, or the run was killed before its cleanup): no run starts
-  it on its own. Dispatch `action: start-roadmap`, which starts the service's container and waits until it runs
-  healthy; it refuses while a copy or a deploy holds the host's lock, since a copy starts the service again itself.
+  it on its own. Dispatch `action: start-roadmap`, which starts the service's container and watches it for two minutes
+  at most until it runs healthy, or runs, when it has no health check. It refuses, naming what it saw, when the
+  container is not running, when its health check fails and when it is not healthy within the two minutes, and leaves
+  the container's last 50 lines in the sealed log. It refuses as well while a copy or a deploy holds the host's lock,
+  since a copy starts the service again itself, and while the deployment has no `roadmap` service yet.
 
 ### At the cut-over
 

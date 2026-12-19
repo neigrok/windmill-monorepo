@@ -23,8 +23,8 @@ probe='roadmap-copy-probe'
 scratch_service='roadmap-copy-service'
 copy_run='roadmap-copy-run'
 
-# One operation on the host at a time (backend/deploy/README.md, "One operation on the host at a time"): held for the
-# run's life, even once its connection is lost. A second run refuses while it is held; a deploy waits for it.
+# The host's lock (backend/deploy/README.md, "The host's lock"): held for the run's life, even once its connection is
+# lost. A second run refuses while it is held; a deploy waits for it.
 lock_file='.vps-ops.lock'
 
 mib=1048576
@@ -187,6 +187,13 @@ main() {
   local copy_networks=()
   if [ "$target" = service ]; then
     say "Reading the roadmap service's image, database and networks from its container."
+    local services
+    if ! services=$(docker compose config --services); then
+      refuse "docker compose could not read the deployment's services; the sealed log says why"
+    fi
+    if ! grep -qx roadmap <<< "$services"; then
+      refuse "the deployment has no roadmap service yet: deploy it first, or rehearse into a scratch database"
+    fi
     if ! roadmap=$(docker compose ps -a -q roadmap); then
       refuse "docker compose could not list the deployment's containers; the sealed log says why"
     fi
