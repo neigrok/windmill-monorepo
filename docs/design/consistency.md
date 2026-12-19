@@ -2333,8 +2333,11 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
   (owner ruling, 2026-12-19, so the email field stays in view above the pinned button): *This
   deletes your account and its copy in the cloud, and signs out every device and connected tool
   right away.* and *For 30 days, signing in brings it all back; then it’s gone for good. Export a copy
-  first at windmill.works.* (12e). Shell iOS 35a still draws the four facts they replace and needs
-  redrawing. Android still says the four (`apps/android/platform/src/main/res/values/strings.xml`,
+  first at windmill.works.* (12e). Shell iOS draws the two facts as built on 35a (`311:7598`,
+  `311:7680`) and on section 4c's confirmation boards: 27a (`47:3853`, `48:4031`), 27b (`47:3922`,
+  `48:4073`), 27c (`47:4071`, `48:4116`), 27e (`47:4179`, `48:4174`), 27f (`91:5187`, `91:5326`) and
+  27g (`91:5256`, `91:5395`); 27d (`47:4149`, `48:4159`) is the result page and says none. Android
+  still says the four (`apps/android/platform/src/main/res/values/strings.xml`,
   `platform_delete_fact_*`): *This deletes your Windmill account and its copy in the cloud: your
   roadmaps, journal pages and gym log.*, *Every device signs out, and connected tools lose access,
   right away.*, *For 30 days, you can sign in again to bring it all back. After that, it is deleted for
