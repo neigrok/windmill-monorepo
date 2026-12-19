@@ -2261,8 +2261,17 @@ holds no field recipe. Asking again for the same act answers its existing reques
    carrying the optimistic projection of its restore (each value at the request's stamp, a created record
    dead) as its origin prediction. A revived life draws its record even where `drawn` no longer holds it (its
    death already pulled): with the values its preimage's `record` kept, so an Undo of a delete, or a Redo of a
-   creation or of an Undo that took a record away, draws at once and offline. The inverse act journals each
-   restore slot as a source whose recipes
+   creation or of an Undo that took a record away, draws at once and offline. On an anonymous replica no
+   server settles the request until a sign-in adds its work (§7.5), so what it draws is all the person sees
+   till then: before it projects, each operation of an act's Undo or Redo is held to the restore's condition
+   (§6.4) over `drawn`, the act's own writes read from its entries, which no server has reclocked. A `field`
+   whose last own write no longer stands skips `version-changed`; one of a record that died since,
+   `record-dead`, as the server's rule reads it; a `createdRecord` that is not alive, or any of whose slots
+   another write changed, `record-changed`; one on a target the act never wrote is dropped. A skipped
+   operation leaves the slot, counted with the slot's own skips (step 5), so the projection, the inverse
+   act's journal and the restore sent after sign-in hold only what stays, and the Undo never takes back a
+   write made since it. A Redo of a cancellation binds by its references, which the server checks. The
+   inverse act journals each restore slot as a source whose recipes
    put back the values the act wrote (`written`), never a later local edit's, and a life the slot takes
    away, a created record's among them, only where a write can bring it back, with the record as `drawn`
    held it. Its preimages are read at the
