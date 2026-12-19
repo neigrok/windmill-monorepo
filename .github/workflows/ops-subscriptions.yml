@@ -153,7 +153,6 @@ jobs:
             replay_check
 
             echo "== §6 step 1: the newest subscription dump, verified"
-            echo "pg_restore on the host: $(command -v pg_restore || echo none)"
             shopt -s nullglob
             dumps=(backups/subscriptions-*.dump)
             shopt -u nullglob
@@ -163,7 +162,7 @@ jobs:
               RESTORE_DUMP="$PWD/${dumps[-1]}"
               echo "dump: ${dumps[-1]}"
               sha256sum -c "${RESTORE_DUMP}.sha256"
-              pg_restore --list "$RESTORE_DUMP" | head -n 20
+              docker compose exec -T db pg_restore --list < "$RESTORE_DUMP" | head -n 20
               status=${PIPESTATUS[0]}
               echo "== exit $status"
             fi
