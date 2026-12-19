@@ -1669,7 +1669,7 @@ class WebCompatibilityTest(unittest.TestCase):
         scripts = json.loads((SCRIPT.parents[2] / "web/package.json").read_text())["scripts"]
         self.assertEqual({name: scripts[name] for name in ("build", "bundle", "prebuild", "prebundle", "pretest", "test", "check:domain")}, {
             "build": "npm run check:domain && node scripts/install-sync-browser.mjs && node scripts/test.mjs && npm run bundle",
-            "bundle": "node scripts/check-sync-browser.mjs && vite build && node scripts/build-landing-shells.mjs",
+            "bundle": "node scripts/check-sync-browser.mjs && vite build && node scripts/build-landing-shells.mjs && node scripts/check-shell-markers.mjs",
             "prebuild": "node scripts/fetch-model.mjs", "prebundle": "node scripts/fetch-model.mjs",
             "pretest": "node scripts/install-sync-browser.mjs", "test": "node scripts/test.mjs",
             "check:domain": "node --test test/domain-layering.test.js && tsc -p tsconfig.domain.json"})

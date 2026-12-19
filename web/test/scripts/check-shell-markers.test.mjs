@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { checkShellMarkers, shippedDir } from '../../scripts/check-shell-markers.mjs';
@@ -49,7 +49,7 @@ test('a shell that lost a marker, holds one twice or holds them out of order is 
 });
 
 test('the CLI checks the dist/ the release ships, beside the scripts, named from where it runs', () => {
-  const web = fileURLToPath(new URL('../..', import.meta.url));
+  const web = dirname(fileURLToPath(new URL('../../package.json', import.meta.url)));
 
   assert.deepEqual([shippedDir(web), shippedDir(join(web, '..')), shippedDir(join(web, 'dist'))], ['dist', 'web/dist', '']);
 });
