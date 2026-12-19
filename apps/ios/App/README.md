@@ -65,12 +65,13 @@ adapters and the AI allowance reader in `Sources/SubscriptionStore.swift`) owns 
 `GET /v1/allowance` (through the app's AI client under gym Coach's use, a new pass each read, read again after 2, 5 and
 15 seconds while an account holding Windmill One reads as free there, its grant not yet arrived), INV-12 purchasable gating,
 StoreKit 2 purchase and restore for `works.windmill.app.one.monthly` (a restore says apart an App Store that holds no
-Windmill One, `restoreFailed(.nothingFound)`, and one it could not reach, `restoreFailed(.storeUnreachable)`, whose Try
-again restores and never buys), `POST /v1/subscription/app-store/claims` (finishing transactions on 200, 202 and 409,
+Windmill One, `restoreFailed(.nothingFound)`; one it could not reach, `restoreFailed(.storeUnreachable)`, whose Try again
+restores and never buys; and a purchase the service took that turns on no Windmill One for the account,
+`restoreFailed(.notEntitled)`), `POST /v1/subscription/app-store/claims` (finishing transactions on 200, 202 and 409,
 polling on 202 until `windmillOne` is true, keeping transactions unfinished on 400, 401, 429, 503 and transport errors; a
 purchase's or restore's claim refused with 429, 503 or a transport error is tried again after 5, 15, 30, 60 and 120
-seconds while the sheet says Windmill is still adding it, then `claimStopped` says it could not be added and its Try again,
-`claimAgain()`, starts the tries over), unfinished transaction reclaim at signed-in launch and `Transaction.updates`
+seconds while the sheet says Windmill is still adding it, a try on a paused session counting as refused, then
+`claimStopped` says it could not be added and its Try again, `claimAgain()`, starts the tries over), unfinished transaction reclaim at signed-in launch and `Transaction.updates`
 (skipping transactions whose `appAccountToken` names another account), and account-change resets. `PlanScreens.swift`
 renders the Windmill One buy/restore sheet (`WindmillOneBuySheet`: what Windmill One adds, over a bottom band that holds the
 price with its renewal terms, where the purchase or restore stands and its action, `BuySheetPresentation`), the Plan page in every

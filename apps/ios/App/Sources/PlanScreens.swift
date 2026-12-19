@@ -172,7 +172,7 @@ enum PlanPagePresentation: Equatable {
     case .confirming:
       return [String(localized: "Windmill is still adding it to your account. You won’t pay twice.")]
     case .notAdded:
-      return [String(localized: "Windmill couldn’t reach your account. You won’t pay twice.")]
+      return [String(localized: "It isn’t on your account yet. You won’t pay twice.")]
     case .activeRenewing(_, _, _, let store, let sandbox, let renewalSlack, let funded):
       return billed(by: store, sandbox: sandbox, apple: renewalSlack && !funded
         ? String(localized: "Waiting for Apple to confirm the renewal. Until then, AI runs on the free allowance.") : nil)
@@ -215,8 +215,8 @@ enum PlanPagePresentation: Equatable {
 
 // 31a–31j, 32a–32c: where a purchase or a restore stands, as the buy sheet shows it.
 enum BuySheetPresentation: Equatable {
-  case offer, purchaseFailed, nothingToRestore, couldNotRestore, restoring, adding, pending, received, notAdded, notConfirmed, on,
-       boundElsewhere
+  case offer, purchaseFailed, nothingToRestore, couldNotRestore, notEntitled, restoring, adding, pending, received, notAdded,
+       notConfirmed, on, boundElsewhere
 
   // What a state's Try again does again. A failed restore restores again and never buys.
   enum Retry {
@@ -229,6 +229,7 @@ enum BuySheetPresentation: Equatable {
     case .purchaseFailed: .purchaseFailed
     case .restoreFailed(.nothingFound): .nothingToRestore
     case .restoreFailed(.storeUnreachable): .couldNotRestore
+    case .restoreFailed(.notEntitled): .notEntitled
     case .restoring: .restoring
     case .purchasing, .claiming: .adding
     case .pending: .pending
@@ -243,7 +244,7 @@ enum BuySheetPresentation: Equatable {
   // The states the offer, with its buy control, stays under.
   var offersBuying: Bool {
     switch self {
-    case .offer, .purchaseFailed, .nothingToRestore, .couldNotRestore: true
+    case .offer, .purchaseFailed, .nothingToRestore, .couldNotRestore, .notEntitled: true
     case .restoring, .adding, .pending, .received, .notAdded, .notConfirmed, .on, .boundElsewhere: false
     }
   }
@@ -253,7 +254,7 @@ enum BuySheetPresentation: Equatable {
     case .purchaseFailed: .purchase
     case .couldNotRestore: .restore
     case .notAdded: .claim
-    case .offer, .nothingToRestore, .restoring, .adding, .pending, .received, .notConfirmed, .on, .boundElsewhere: nil
+    case .offer, .nothingToRestore, .notEntitled, .restoring, .adding, .pending, .received, .notConfirmed, .on, .boundElsewhere: nil
     }
   }
 
@@ -263,7 +264,7 @@ enum BuySheetPresentation: Equatable {
     case .offer, .restoring, .adding: nil
     case .purchaseFailed: String(localized: "Purchase failed")
     case .nothingToRestore: String(localized: "Nothing to restore")
-    case .couldNotRestore: String(localized: "Couldn’t restore your purchase")
+    case .couldNotRestore, .notEntitled: String(localized: "Couldn’t restore your purchase")
     case .pending: String(localized: "Waiting for approval")
     case .received: String(localized: "Purchase received")
     case .notAdded: String(localized: "Couldn’t add your purchase")
@@ -279,11 +280,12 @@ enum BuySheetPresentation: Equatable {
     case .purchaseFailed: String(localized: "The purchase didn’t go through.")
     case .nothingToRestore: String(localized: "No Windmill One purchase was found for this Apple Account.")
     case .couldNotRestore: String(localized: "Windmill couldn’t reach the App Store.")
+    case .notEntitled: String(localized: "The purchase doesn’t turn on Windmill One for this account.")
     case .restoring: String(localized: "Checking your Apple Account…")
     case .adding: String(localized: "Adding Windmill One to your account…")
     case .pending: String(localized: "Windmill One starts once the purchase is approved.")
     case .received: String(localized: "Windmill is still adding it to your account. You won’t pay twice.")
-    case .notAdded: String(localized: "Windmill couldn’t reach your account. You won’t pay twice.")
+    case .notAdded: String(localized: "It isn’t on your account yet. You won’t pay twice.")
     case .notConfirmed: String(localized: "It isn’t on your account. If Apple charged you, request a refund.")
     case .on: String(localized: "Manage or cancel it anytime in You › Plan.")
     case .boundElsewhere:
@@ -419,8 +421,8 @@ struct WindmillOneBuySheet: View {
             switch presentation {
             case .on: outcome(symbol: "checkmark.circle", identifier: "buy-state-active")
             case .boundElsewhere: outcome(symbol: "person.crop.circle.badge.exclamationmark", identifier: "buy-state-bound-elsewhere")
-            case .offer, .purchaseFailed, .nothingToRestore, .couldNotRestore, .restoring, .adding, .pending, .received, .notAdded,
-                 .notConfirmed:
+            case .offer, .purchaseFailed, .nothingToRestore, .couldNotRestore, .notEntitled, .restoring, .adding, .pending, .received,
+                 .notAdded, .notConfirmed:
               offer
             }
             band
@@ -536,12 +538,13 @@ struct WindmillOneBuySheet: View {
   private var band: some View {
     VStack(spacing: RoomSpace.related) {
       switch presentation {
-      case .offer, .purchaseFailed, .nothingToRestore, .couldNotRestore, .restoring:
+      case .offer, .purchaseFailed, .nothingToRestore, .couldNotRestore, .notEntitled, .restoring:
         price
         if presentation == .purchaseFailed { status(identifier: "buy-state-failed") }
         buyAction
         if presentation == .nothingToRestore { status(identifier: "buy-state-restore-empty") }
         if presentation == .couldNotRestore { status(identifier: "buy-state-restore-failed") }
+        if presentation == .notEntitled { status(identifier: "buy-state-restore-not-entitled") }
         if presentation == .restoring {
           progress(identifier: "buy-state-restoring")
         } else if isSignedIn {
@@ -670,7 +673,8 @@ struct WindmillOneBuySheet: View {
       .buttonStyle(RoomPrimaryStyle(room: .shell))
       .disabled(subscription.isBusy)
       .accessibilityIdentifier("buy-sheet-subscribe")
-    } else if subscription.productState == .failed || subscription.readState == .unavailable {
+    } else if subscription.productState == .failed || subscription.readState == .unavailable, presentation.retry != .restore {
+      // After a failed restore its own Try again is the one shown, and it restores.
       Button {
         Task {
           await subscription.refresh()

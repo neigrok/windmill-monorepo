@@ -275,7 +275,8 @@ import WindmillPlatform
     #expect(said(.confirming) == received)
     #expect(said(.confirmingDelayed) == received)
     #expect(said(.claimUnavailable) == received)
-    #expect(said(.claimStopped) == ["Couldn’t add your purchase", "Windmill couldn’t reach your account. You won’t pay twice."])
+    #expect(said(.restoreFailed(.notEntitled)) == ["Couldn’t restore your purchase", "The purchase doesn’t turn on Windmill One for this account."])
+    #expect(said(.claimStopped) == ["Couldn’t add your purchase", "It isn’t on your account yet. You won’t pay twice."])
     #expect(said(.claimFailed) == ["Couldn’t confirm the purchase", "It isn’t on your account. If Apple charged you, request a refund."])
     #expect(said(.bought) == on)
     #expect(said(.restored) == on)
@@ -285,15 +286,20 @@ import WindmillPlatform
     ])
   }
 
-  // A failed restore's Try again restores and never buys; the offer stays under the restore's two failures.
-  @Test func eachTryAgainDoesAgainWhatFailed() {
-    let failures: [SubscriptionModel.ActivityState] = [.purchaseFailed, .restoreFailed(.storeUnreachable), .restoreFailed(.nothingFound), .claimStopped]
+  // Try again stands on the control of what failed: a restore that could not reach the App Store relabels Restore
+  // purchase, never Subscribe; the offer stays under each failed restore.
+  @Test func eachTryAgainStandsOnTheControlOfWhatFailed() {
+    let failures: [SubscriptionModel.ActivityState] = [
+      .purchaseFailed, .restoreFailed(.storeUnreachable), .restoreFailed(.nothingFound), .restoreFailed(.notEntitled), .claimStopped,
+    ]
     let retries = failures.map { BuySheetPresentation($0).retry }
-    #expect(retries == [.purchase, .restore, nil, .claim])
+    #expect(retries == [.purchase, .restore, nil, nil, .claim])
 
-    let offering: [SubscriptionModel.ActivityState] = [.idle, .purchaseFailed, .restoreFailed(.nothingFound), .restoreFailed(.storeUnreachable), .restoring,
-                                                       .claimUnavailable, .claimStopped, .claimFailed, .bought]
-    #expect(offering.map { BuySheetPresentation($0).offersBuying } == [true, true, true, true, false, false, false, false, false])
+    let offering: [SubscriptionModel.ActivityState] = [
+      .idle, .purchaseFailed, .restoreFailed(.nothingFound), .restoreFailed(.storeUnreachable), .restoreFailed(.notEntitled), .restoring,
+      .claimUnavailable, .claimStopped, .claimFailed, .bought,
+    ]
+    #expect(offering.map { BuySheetPresentation($0).offersBuying } == [true, true, true, true, true, false, false, false, false, false])
   }
 
   @Test func thePlanPageSaysEachStateUnderItsTitleAndNamesAppleOnlyForTheAppStore() {
@@ -313,7 +319,7 @@ import WindmillPlatform
     #expect(PlanPagePresentation.ownerActive(withoutSubscription: true).statusLines == [])
     #expect(PlanPagePresentation.free(canSubscribe: true).statusLines == [])
     #expect(PlanPagePresentation.confirming.statusLines == ["Windmill is still adding it to your account. You won’t pay twice."])
-    #expect(PlanPagePresentation.notAdded.statusLines == ["Windmill couldn’t reach your account. You won’t pay twice."])
+    #expect(PlanPagePresentation.notAdded.statusLines == ["It isn’t on your account yet. You won’t pay twice."])
 
     #expect(renewing("app_store", false, false).statusLines == [])
     #expect(footer(renewing("app_store", false, false)) == "Cancel anytime in the App Store. Windmill One stays on until Dec 14.")

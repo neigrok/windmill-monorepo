@@ -21,6 +21,7 @@ import SyncTesting
     var sandbox = false
     var purchase: @Sendable () async throws -> StorePurchaseResult = { .userCancelled }
     var sync: @Sendable () async throws -> Void = {}
+    var entitlement: StoreVerifiedTransaction?
 
     func isSandboxBuild() async -> Bool? { sandbox }
     func loadProduct(id: String) async throws -> StoreProduct {
@@ -29,7 +30,7 @@ import SyncTesting
     }
     func purchase(productID: String, appAccountToken: UUID) async throws -> StorePurchaseResult { try await purchase() }
     func syncAppStore() async throws { try await sync() }
-    func currentEntitlements() async -> [StoreVerifiedTransaction] { [] }
+    func currentEntitlements() async -> [StoreVerifiedTransaction] { entitlement.map { [$0] } ?? [] }
     func unfinishedTransactions() async -> [StoreVerifiedTransaction] { [] }
     func transactionUpdates() -> AsyncStream<StoreVerifiedTransaction> { AsyncStream { $0.finish() } }
     func latestTransactionID(for productID: String) async -> UInt64? { nil }
@@ -76,9 +77,13 @@ import SyncTesting
     return model
   }
 
+  private func transaction(for account: UUID) -> StoreVerifiedTransaction {
+    StoreVerifiedTransaction(id: 101, originalID: 101, productID: SubscriptionWire.productID, environment: "production",
+                             appAccountToken: account, jwsRepresentation: "header.payload.sig", finish: {})
+  }
+
   private func verified(for account: UUID) -> StorePurchaseResult {
-    .verified(StoreVerifiedTransaction(id: 101, originalID: 101, productID: SubscriptionWire.productID, environment: "production",
-                                       appAccountToken: account, jwsRepresentation: "header.payload.sig", finish: {}))
+    .verified(transaction(for: account))
   }
 
   // The You sheet's stack, with the screen pushed as You pushes it.
@@ -157,6 +162,10 @@ import SyncTesting
                     after: { model in Task { await model.restore() } }, until: { $0.activityState == .restoring })
     try await sheet("buy-nothing-to-restore", PlayedStore(price: price), after: { await $0.restore() })
     try await sheet("buy-restore-failed", PlayedStore(price: price, sync: { throw SubscriptionStoreError.unavailable }), after: { await $0.restore() })
+    try await sheet("buy-restore-failed-no-price", PlayedStore(sync: { throw SubscriptionStoreError.unavailable }), after: { await $0.restore() },
+                    until: { $0.productState == .failed })
+    try await sheet("buy-restore-not-entitled", PlayedStore(price: price, entitlement: transaction(for: account)), claim: .accepted(free),
+                    after: { await $0.restore() })
     try await sheet("buy-linked-elsewhere", PlayedStore(price: price, purchase: { bought }), claim: .boundToAnotherAccount, after: { await $0.buy() })
   }
 

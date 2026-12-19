@@ -391,9 +391,9 @@ Devices never call this service. The backend authenticates the caller and serves
   is signed in. A 400 for a transaction StoreKit verified is reported to Sentry by the device.
 - A purchase's or a restore's claim answered 429, 503 or not answered at all is claimed again while
   the app runs, after 5, 15, 30, 60 and 120 seconds, and the device says it is still adding the
-  purchase. A restored transaction is already finished, so these tries are the only ones it gets.
-  Once the last is refused too, the device says the purchase could not be added, and its Try again
-  starts the tries over.
+  purchase. A restored transaction is often already finished, and then no launch claims it again.
+  A try made while the session is paused counts as refused. Once the last is refused too, the
+  device says the purchase could not be added, and its Try again starts the tries over.
 
 ## §6 The backend's half
 

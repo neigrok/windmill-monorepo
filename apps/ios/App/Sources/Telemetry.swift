@@ -82,7 +82,9 @@ nonisolated enum TelemetryPrivacy {
                "openInGraph", "viewBranch", "clear", "copyLink"],
     "outcome": ["empty", "signed_out", "unauthenticated", "busy", "answered", "capped", "fresh", "absent", "offline", "stalled", "decided", "refused", "ok", "completed", "failed", "cancelled", "signed_in", "paused", "anonymous", "linked", "started", "saved", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "load-floor", "load-bound", "result-too-large", "coach-turn-volume", "pending", "unavailable", "settled", "released", "adopted", "read", "left", "cleared", "own", "readable", "unreadable", "copied", "roadmap-unavailable", "unknown-roadmap", "overtaken", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "no-draft", "product-refused", "stopped", "one-proposal", "one-note", "unknown", "undone", "skipped", "copy_behind",
                 // What an Undo of Talk's take came to: its passage removed, the page changed elsewhere, or the store not taking it.
-                "removed", "page_changed", "not_saved"],
+                "removed", "page_changed", "not_saved",
+                // A restore whose purchase the service took that turns on no Windmill One for the account.
+                "not_entitled"],
     "reason": ["invalid", "too_large", "claim_conflict", "session-open", "session-overlap", "id-taken", "bad-instant", "too-many-sets", "invalid-set", "unknown-exercise", "session-finished", "unsent", "other", "last_root", "closed", "forked", "copy_late", "replaced", "refused", "device", "account-changed", "empty", "denied", "roadmapDeleted", "capFilled", "accessEnded", "noteTooLong", "offline", "allowanceUsed", "capacityUsed", "busy", "signIn", "update", "switchedOff", "didNotAnswer", "unloaded", "unsupported",
                // A save of Talk's that its digest guards, which found the page changed between its read and its save.
                "page_changed",

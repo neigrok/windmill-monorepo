@@ -43336,6 +43336,52 @@
         }
       }
     },
+    "It isn’t on your account yet. You won’t pay twice." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "এটি এখনও আপনার অ্যাকাউন্টে নেই। আপনাকে দুবার টাকা দিতে হবে না।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Konto hat Windmill One noch nicht. Du zahlst nicht doppelt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía no está en tu cuenta. No pagarás dos veces."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il n’est pas encore sur ton compte. Tu ne paieras pas deux fois."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill One belum ada di akunmu. Kamu tidak akan membayar dua kali."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Windmill One ainda não está na sua conta. Você não vai pagar duas vezes."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Windmill One пока нет в твоём аккаунте. Дважды платить не придётся."
+          }
+        }
+      }
+    },
     "It isn’t on your account. If Apple charged you, request a refund." : {
       "localizations" : {
         "bn" : {
@@ -70985,6 +71031,52 @@
         }
       }
     },
+    "The purchase doesn’t turn on Windmill One for this account." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "এই কেনাকাটায় এই অ্যাকাউন্টে Windmill One চালু হয় না।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Kauf schaltet Windmill One für dieses Konto nicht frei."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La compra no activa Windmill One en esta cuenta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cet achat n’active pas Windmill One sur ce compte."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pembelian ini tidak mengaktifkan Windmill One di akun ini."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A compra não ativa o Windmill One nesta conta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта покупка не подключает Windmill One к этому аккаунту."
+          }
+        }
+      }
+    },
     "The rack could not be changed. Try again." : {
       "localizations" : {
         "bn" : {
@@ -79277,52 +79369,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Windmill не удалось связаться с App Store."
-          }
-        }
-      }
-    },
-    "Windmill couldn’t reach your account. You won’t pay twice." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill আপনার অ্যাকাউন্টে পৌঁছাতে পারেনি। আপনাকে দুবার টাকা দিতে হবে না।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill konnte dein Konto nicht erreichen. Du zahlst nicht doppelt."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill no pudo conectar con tu cuenta. No pagarás dos veces."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill n’a pas pu joindre ton compte. Tu ne paieras pas deux fois."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill tidak bisa menjangkau akunmu. Kamu tidak akan membayar dua kali."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Windmill não conseguiu acessar sua conta. Você não vai pagar duas vezes."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Windmill не удалось связаться с твоим аккаунтом. Дважды платить не придётся."
           }
         }
       }

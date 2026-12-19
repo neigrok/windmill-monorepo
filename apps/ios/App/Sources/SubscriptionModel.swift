@@ -73,10 +73,12 @@ final class SubscriptionModel {
     }
   }
 
-  // Why Restore purchase brought no Windmill One back: the App Store answered without one, or could not be reached.
+  // Why Restore purchase brought no Windmill One back: the App Store held none, could not be reached, or held a purchase
+  // the service took that turns on no Windmill One for this account (a sandbox purchase off the allowlist, a period ended).
   enum RestoreFailure: Equatable {
     case nothingFound
     case storeUnreachable
+    case notEntitled
   }
 
   enum ClaimSource {
@@ -371,7 +373,6 @@ final class SubscriptionModel {
     let epoch = accountEpoch
     readGeneration += 1
     let generation = readGeneration
-    let previous = readState
     readState = .loading
 
     if isSandboxBuild == nil {
@@ -382,7 +383,9 @@ final class SubscriptionModel {
 
     let start = ContinuousClock.now
     do {
-      let response = try await transport.fetchSubscription(token: token)
+      // A read once begun lands though the page that asked for it has gone, so the plan never waits on a read no one ends.
+      let read = Task { try await transport.fetchSubscription(token: token) }
+      let response = try await read.value
       guard isCurrent(epoch: epoch, accountId: accountId), readGeneration == generation else { return }
       applyReadResponse(response)
       if canBuyAppStore {
@@ -391,10 +394,6 @@ final class SubscriptionModel {
         productState = .idle
       }
     } catch is CancellationError {
-      // A read cancelled before its answer leaves the plan as it stood, so Delete account never waits on a read no one makes.
-      if isCurrent(epoch: epoch, accountId: accountId), readGeneration == generation, readState == .loading {
-        readState = previous == .loading ? .idle : previous
-      }
       return
     } catch {
       guard isCurrent(epoch: epoch, accountId: accountId), readGeneration == generation else { return }
@@ -555,7 +554,7 @@ final class SubscriptionModel {
     }
 
     let outcome: String? = switch settled {
-    case .accepted(let response): response.windmillOne ? "ok" : "empty"
+    case .accepted(let response): response.windmillOne ? "ok" : "not_entitled"
     case .recordedCopyBehind, .rateLimited, .unavailable, .transportFailure: "pending"
     case .boundToAnotherAccount, .unauthorized: "refused"
     case .invalidTransaction: "failed"
@@ -843,7 +842,7 @@ final class SubscriptionModel {
       case .buy:
         activityState = response.windmillOne ? .bought : .idle
       case .restore:
-        activityState = response.windmillOne ? .restored : .restoreFailed(.nothingFound)
+        activityState = response.windmillOne ? .restored : .restoreFailed(.notEntitled)
       case .background:
         if response.windmillOne, activityState.isNotAddedYet {
           finishAdding()
@@ -900,8 +899,10 @@ final class SubscriptionModel {
         do { try await self.sleep(delay) } catch { return }
         guard !Task.isCancelled,
               self.isCurrent(epoch: waiting.epoch, accountId: waiting.accountId),
-              self.activityState == .claimUnavailable,
-              let token = self.sessionProvider()?.token else { return }
+              self.activityState == .claimUnavailable else { return }
+
+        // A paused session holds no token: that try is refused as one the service could not take.
+        guard let token = self.sessionProvider()?.token else { continue }
 
         let settled: SettledClaim
         do {
@@ -948,9 +949,8 @@ final class SubscriptionModel {
       for _ in 0..<self.confirmingMaxAttempts {
         do { try await self.sleep(self.confirmingPollInterval) }
         catch { return }
-        guard !Task.isCancelled,
-              self.isCurrent(epoch: epoch, accountId: accountId),
-              let token = self.sessionProvider()?.token else { return }
+        guard !Task.isCancelled, self.isCurrent(epoch: epoch, accountId: accountId) else { return }
+        guard let token = self.sessionProvider()?.token else { continue }
         let start = ContinuousClock.now
         do {
           let response = try await self.transport.fetchSubscription(token: token)
