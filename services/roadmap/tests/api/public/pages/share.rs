@@ -1,15 +1,16 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use serde_json::json;
+use serde_json::{Value, json};
+use sqlx::{Connection, PgConnection};
 use sync_core::clock::EpochMs;
 use sync_memory::clock::MemoryClock;
 
-use crate::support::{CapturedLines, Platform, Push, Served, with_database};
+use crate::support::{CapturedLines, Platform, Push, Served, wait_for_listings, with_database};
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_one_as_one_nobody_holds()
+async fn a_share_page_tells_a_public_roadmap_and_its_lineage_shows_a_closed_one_as_one_nobody_holds_and_opens_on_a_failed_read()
  {
     with_database("page_share", async |database_url| {
         let captured = CapturedLines::default();
@@ -34,9 +35,10 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_
                     "f": {"title": ["Jane Roe's <sail> & \"dock\"", stamp(1)], "visibility": ["public", stamp(1)]}},
                 step("rig-the-boat", "Rig the boat", 2),
                 step("dock", "Dock", 3),
+                step("set-sail", "Set sail", 4),
             ]}),
             json!({"n": 3, "scope": "tree/t_0000000000000002", "d": [
-                {"t": "meta", "id": "meta", "f": {"title": ["Jane Roe's diary", stamp(4)]}}]}),
+                {"t": "meta", "id": "meta", "f": {"title": ["Jane Roe's diary", stamp(5)]}}]}),
         ];
         let ann = Push {
             token: "s-ann",
@@ -65,17 +67,29 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_
         };
         let publishing = served.push(bob).await;
 
-        let mut pages = Vec::new();
-        for id in ["t_0000000000000001", "t_00000000000000b1", "t_0000000000000002", "t_0000000000000009", "sail"] {
-            let page = client.get(served.public_url(&format!("/t/{id}"))).send().await.unwrap();
+        let ask = async |path: &str| {
+            let page = client.get(served.public_url(path)).send().await.unwrap();
             let headers = page.headers();
             let answered = (
                 page.status().as_u16(),
                 headers["content-type"].to_str().unwrap().to_owned(),
                 headers["cache-control"].to_str().unwrap().to_owned(),
             );
-            pages.push((answered, page.text().await.unwrap()));
+            (answered, page.text().await.unwrap())
+        };
+
+        let mut pages = Vec::new();
+        for id in ["t_0000000000000001", "t_00000000000000b1", "t_0000000000000002", "t_0000000000000009", "sail"] {
+            pages.push(ask(&format!("/t/{id}")).await);
         }
+
+        let mut connection = PgConnection::connect(database_url).await.unwrap();
+        wait_for_listings(&mut connection).await;
+        let (walled, wall) = ask("/gallery").await;
+
+        sqlx::query("alter table roadmap.forks rename to forks_gone").execute(&mut connection).await.unwrap();
+        sqlx::query("alter table roadmap.listings rename to listings_gone").execute(&mut connection).await.unwrap();
+        let fallen = [ask("/t/t_0000000000000001").await, ask("/gallery").await];
 
         served.stop().await.unwrap();
 
@@ -89,7 +103,7 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_
     <meta charset="UTF-8" />
     <!-- meta:unfurl:start -->
     <title>Jane Roe's &lt;sail&gt; &amp; "dock" — Windmill</title>
-    <meta name="description" content="A Windmill skill tree — 2 steps. Forked 1 time." />
+    <meta name="description" content="A Windmill skill tree — 3 steps. Forked 1 time." />
 
     <link rel="canonical" href="https://windmill.works/t/t_0000000000000001" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -97,7 +111,7 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Windmill" />
     <meta property="og:title" content="Jane Roe&#39;s &lt;sail&gt; &amp; &quot;dock&quot;" />
-    <meta property="og:description" content="A Windmill skill tree — 2 steps. Forked 1 time." />
+    <meta property="og:description" content="A Windmill skill tree — 3 steps. Forked 1 time." />
     <meta property="og:url" content="https://windmill.works/t/t_0000000000000001" />
     <meta property="og:image" content="https://windmill.works/og-image.png" />
     <meta property="og:image:type" content="image/png" />
@@ -107,7 +121,7 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Jane Roe&#39;s &lt;sail&gt; &amp; &quot;dock&quot;" />
-    <meta name="twitter:description" content="A Windmill skill tree — 2 steps. Forked 1 time." />
+    <meta name="twitter:description" content="A Windmill skill tree — 3 steps. Forked 1 time." />
     <meta name="twitter:image" content="https://windmill.works/og-image.png" />
     <!-- meta:unfurl:end -->
     <script type="module" src="/assets/index-fixture.js"></script>
@@ -123,7 +137,7 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_
     <meta charset="UTF-8" />
     <!-- meta:unfurl:start -->
     <title>Bob's copy — Windmill</title>
-    <meta name="description" content="A fork of “Jane Roe&#39;s &lt;sail&gt; &amp; &quot;dock&quot;” — 2 steps." />
+    <meta name="description" content="A fork of “Jane Roe&#39;s &lt;sail&gt; &amp; &quot;dock&quot;” — 3 steps." />
 
     <link rel="canonical" href="https://windmill.works/t/t_00000000000000b1" />
     <meta name="robots" content="index, follow, max-image-preview:large" />
@@ -131,7 +145,7 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Windmill" />
     <meta property="og:title" content="Bob&#39;s copy" />
-    <meta property="og:description" content="A fork of “Jane Roe&#39;s &lt;sail&gt; &amp; &quot;dock&quot;” — 2 steps." />
+    <meta property="og:description" content="A fork of “Jane Roe&#39;s &lt;sail&gt; &amp; &quot;dock&quot;” — 3 steps." />
     <meta property="og:url" content="https://windmill.works/t/t_00000000000000b1" />
     <meta property="og:image" content="https://windmill.works/og-image.png" />
     <meta property="og:image:type" content="image/png" />
@@ -141,7 +155,7 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_
 
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="Bob&#39;s copy" />
-    <meta name="twitter:description" content="A fork of “Jane Roe&#39;s &lt;sail&gt; &amp; &quot;dock&quot;” — 2 steps." />
+    <meta name="twitter:description" content="A fork of “Jane Roe&#39;s &lt;sail&gt; &amp; &quot;dock&quot;” — 3 steps." />
     <meta name="twitter:image" content="https://windmill.works/og-image.png" />
     <!-- meta:unfurl:end -->
     <script type="module" src="/assets/index-fixture.js"></script>
@@ -151,7 +165,7 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_
   </body>
 </html>
 "#;
-        let html = || (200, "text/html; charset=utf-8".to_owned(), "public, max-age=300".to_owned());
+        let html = || (200, "text/html; charset=utf-8".to_owned(), "no-cache".to_owned());
         assert_eq!(
             pages,
             [
@@ -159,22 +173,51 @@ async fn a_share_page_tells_a_public_roadmap_and_its_lineage_and_shows_a_closed_
                 (html(), fork.to_owned()),
                 (html(), shell.clone()),
                 (html(), shell.clone()),
-                (html(), shell),
+                (html(), shell.clone()),
             ]
         );
 
+        let titles: Vec<&str> = wall
+            .split("<span class=\"ct\">")
+            .skip(1)
+            .map(|card| card.split("</span>").next().unwrap())
+            .collect();
+        assert_eq!(walled, html());
+        assert_eq!(titles, ["Jane Roe's &lt;sail&gt; &amp; \"dock\"", "Bob's copy"]);
+
+        let gallery = std::fs::read_to_string(format!("{}/gallery.html", Served::web_root())).unwrap();
+        let unkept = || (200, "text/html; charset=utf-8".to_owned(), "no-store".to_owned());
+        assert_eq!(fallen, [(unkept(), shell), (unkept(), gallery)]);
+
         let lines = captured.lines();
-        let told: Vec<String> = lines
+        let told: Vec<Value> = lines
             .iter()
             .filter(|line| line["operation"].as_str().is_some_and(|operation| operation.starts_with("roadmap.page.")))
-            .map(|line| format!("{} {} {}", line["operation"], line["outcome"], line["status"]))
+            .map(|line| json!([line["level"], line["operation"], line["outcome"], line["status"], line["error"]]))
             .collect();
         let identifying: Vec<String> = lines
             .iter()
             .map(|line| line.to_string())
             .filter(|line| line.contains("Jane Roe") || line.contains("Bob's copy"))
             .collect();
-        assert_eq!(told, [r#""roadmap.page.share" "ok" 200"#; 5]);
+        let shared = json!(["INFO", "roadmap.page.share", "ok", 200, null]);
+        assert_eq!(
+            told,
+            [
+                shared.clone(),
+                shared.clone(),
+                shared.clone(),
+                shared.clone(),
+                shared,
+                json!(["INFO", "roadmap.page.gallery", "ok", 200, null]),
+                json!(["ERROR", "roadmap.page.share", "fault", 200,
+                    "the shared roadmap was not read, so index.html went out as read: \
+                     fault: postgres: 42P01 relation \"roadmap.forks\" does not exist"]),
+                json!(["ERROR", "roadmap.page.gallery", "fault", 200,
+                    "the gallery was not read, so gallery.html went out as read: \
+                     fault: postgres: 42P01 relation \"roadmap.listings\" does not exist"]),
+            ]
+        );
         assert_eq!(identifying, Vec::<String>::new());
     })
     .await;

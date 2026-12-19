@@ -1,7 +1,7 @@
 use domain::addresses::AppOrigin;
 use domain::reads::share::{Lineage, SharedRoadmap};
 
-use crate::public::pages::shell::HtmlContext;
+use crate::public::pages::shell::{HtmlContext, WebRoot};
 
 // What a shared roadmap's page tells an unfurl and a crawler: its title and lineage, its address and the site's card.
 pub struct ShareMeta<'a> {
@@ -53,7 +53,7 @@ impl<'a> ShareMeta<'a> {
         let description = HtmlContext::Attribute.escaped(&self.description());
         let address =
             HtmlContext::Attribute.escaped(&self.origin.tree_url(self.shared.tree(), false));
-        let card = HtmlContext::Attribute.escaped(&self.origin.card_url());
+        let card = HtmlContext::Attribute.escaped(&WebRoot::card_url(self.origin));
 
         format!(
             "

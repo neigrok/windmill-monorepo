@@ -2,7 +2,7 @@ use domain::addresses::AppOrigin;
 use domain::gallery::{Gallery, GalleryEntry};
 use domain::records::Hue;
 
-use crate::public::pages::shell::HtmlContext;
+use crate::public::pages::shell::{HtmlContext, WebRoot};
 
 // The gallery page's wall: one card for each listing of its first page, in the gallery's order.
 pub struct WallCards<'a> {
@@ -38,7 +38,7 @@ impl<'a> WallCards<'a> {
         };
 
         let address = HtmlContext::Attribute.escaped(&self.origin.tree_url(listing.tree(), false));
-        let card = HtmlContext::Attribute.escaped(&self.origin.card_url());
+        let card = HtmlContext::Attribute.escaped(&WebRoot::card_url(self.origin));
         let hue = WallCards::band_colour(cover.dominant_kind().unwrap_or(Hue::UNNAMED));
         let title = HtmlContext::Text.escaped(cover.title());
 

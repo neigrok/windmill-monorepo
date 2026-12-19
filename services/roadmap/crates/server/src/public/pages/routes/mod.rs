@@ -16,8 +16,8 @@ use storage::forks::PgForks;
 use storage::listings::PgListings;
 use sync_postgres::store::PgStore;
 
-use crate::errors::ApiError;
-use crate::public::pages::web_root::WebRoot;
+use crate::errors::{ApiError, Outcome, ShellError};
+use crate::public::pages::shell::{PageText, WebRoot};
 
 // The pages served beside the app: a roadmap's share page, the gallery's page and a roadmap's card.
 pub fn router(pages: Arc<PageRoutes>) -> Router {
@@ -77,8 +77,11 @@ pub enum Page {
 }
 
 impl Page {
-    // A page reads no credential, so it answers every asker alike, and a cache may keep it for five minutes.
+    // A page names the web's hashed assets, which a deploy deletes, so a cache asks again before it shows one.
+    pub const REVALIDATED: &str = "no-cache";
+    // The card's redirect names none of them and reads no credential, so any cache keeps it five minutes.
     pub const CACHED: &str = "public, max-age=300";
+    // A shell gone out as read, and a failure, are kept nowhere: the next ask may find the page whole.
     pub const UNCACHED: &str = "no-store";
 
     pub fn operation(self) -> &'static str {
@@ -89,13 +92,33 @@ impl Page {
         }
     }
 
-    pub fn html(page: String) -> Response {
-        let headers = [
-            (CONTENT_TYPE, "text/html; charset=utf-8"),
-            (CACHE_CONTROL, Self::CACHED),
-        ];
+    // The page its web root made; one gone out as read is kept nowhere and reported, the front door open all the same.
+    pub fn html(self, began: Instant, page: Result<PageText, ShellError>) -> Response {
+        match page {
+            Ok(PageText::Made(text)) => {
+                let headers = [
+                    (CONTENT_TYPE, "text/html; charset=utf-8"),
+                    (CACHE_CONTROL, Self::REVALIDATED),
+                ];
+                self.answer(began, Ok((headers, text).into_response()))
+            }
+            Ok(PageText::Fallback { text, fault }) => {
+                let headers = [
+                    (CONTENT_TYPE, "text/html; charset=utf-8"),
+                    (CACHE_CONTROL, Self::UNCACHED),
+                ];
+                let response = (headers, text).into_response();
 
-        (headers, page).into_response()
+                let operation = self.operation();
+                let outcome = Outcome::Fault.name();
+                let status = response.status().as_u16();
+                let micros = began.elapsed().as_micros();
+                tracing::error!(operation, outcome, status, micros, error = %fault);
+
+                response
+            }
+            Err(unread) => self.answer(began, Err(ApiError::from(unread))),
+        }
     }
 
     // The page's answer, logged once with its outcome, status and time; a failure is never kept, and its text says no cause.

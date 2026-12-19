@@ -226,6 +226,34 @@ impl fmt::Display for ShellError {
 
 impl Error for ShellError {}
 
+// Why a page went out as its shell as read, with nothing spliced in: a marker its shell lost, or the read that fills it.
+#[derive(Debug)]
+pub enum PageFault {
+    Shell(ShellError),
+    Share(ReadFailure),
+    Gallery(GalleryFailure),
+}
+
+impl fmt::Display for PageFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Shell(error) => write!(formatter, "{error}, so it went out as read"),
+            Self::Share(failure) => write!(
+                formatter,
+                "the shared roadmap was not read, so {} went out as read: {failure}",
+                ShellFile::Index.name()
+            ),
+            Self::Gallery(failure) => write!(
+                formatter,
+                "the gallery was not read, so {} went out as read: {failure}",
+                ShellFile::Gallery.name()
+            ),
+        }
+    }
+}
+
+impl Error for PageFault {}
+
 // Why the service stopped serving before it was told to.
 #[derive(Debug)]
 pub enum RunError {

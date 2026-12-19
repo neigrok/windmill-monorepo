@@ -5,11 +5,12 @@ use crate::ids::{StepId, TreeId};
 pub struct AppOrigin(String);
 
 impl AppOrigin {
-    // The site's own picture in the web root, which every share page and gallery card shows.
-    pub const CARD_PATH: &str = "/og-image.png";
-
     pub fn new(origin: &str) -> AppOrigin {
         AppOrigin(origin.trim_end_matches('/').to_owned())
+    }
+
+    pub fn text(&self) -> &str {
+        &self.0
     }
 
     pub fn tree_url(&self, tree: TreeId, owned: bool) -> String {
@@ -35,10 +36,6 @@ impl AppOrigin {
         };
         format!("{}{separator}step={encoded}", self.tree_url(tree, owned))
     }
-
-    pub fn card_url(&self) -> String {
-        format!("{}{}", self.0, AppOrigin::CARD_PATH)
-    }
 }
 
 #[cfg(test)]
@@ -56,7 +53,6 @@ mod tests {
             origin.tree_url(tree, false),
             origin.step_url(tree, true, &step),
             origin.step_url(tree, false, &step),
-            origin.card_url(),
         ];
 
         assert_eq!(
@@ -66,7 +62,6 @@ mod tests {
                 "https://app.example/t/t_0000000000000001",
                 "https://app.example/#/app/t_0000000000000001?step=Big%20(task)%2F1%3F%C3%A9~",
                 "https://app.example/t/t_0000000000000001#?step=Big%20(task)%2F1%3F%C3%A9~",
-                "https://app.example/og-image.png",
             ]
         );
     }

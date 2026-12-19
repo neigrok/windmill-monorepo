@@ -20,8 +20,9 @@
     <link rel="manifest" href="/site.webmanifest" />
 
     <!-- meta:unfurl:start -->
-    <!-- windmill_server rewrites everything between these sentinels with a shared tree's own
-         title, description and url when it serves /t/:id; they must survive the Vite build. -->
+    <!-- The roadmap service (services/roadmap) rewrites everything between these sentinels with a shared
+         tree's own title, description and url when it serves /t/:id; they must survive the Vite build,
+         which scripts/check-shell-markers.mjs checks. -->
 
     <!-- These tags, the JSON-LD below and the no-JS body are the brand root's; /roadmap,
          /journal and /gym get copies swapped by scripts/build-landing-shells.mjs, which

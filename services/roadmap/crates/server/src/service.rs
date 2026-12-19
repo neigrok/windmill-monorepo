@@ -64,7 +64,7 @@ use crate::public::cors::Cors;
 use crate::public::layer::PublicLayer;
 use crate::public::pages;
 use crate::public::pages::routes::PageRoutes;
-use crate::public::pages::web_root::WebRoot;
+use crate::public::pages::shell::WebRoot;
 use crate::public::rate_limit::RateLimit;
 use crate::public::routes;
 use crate::public::routes::AppRoutes;
@@ -331,8 +331,8 @@ impl Service {
             PgListings::new(),
             PgForks::new(),
         );
-        let page_origin = AppOrigin::new(config.origins().app().as_str());
-        let pages = PageRoutes::new(web_root, page_origin, shared_roadmap, page_gallery);
+        let app_origin = AppOrigin::new(config.origins().app().as_str());
+        let pages = PageRoutes::new(web_root, app_origin.clone(), shared_roadmap, page_gallery);
 
         let mcp_config = config.mcp();
         let mcp_store = Arc::new(door_store.with_registry(Arc::clone(door_store.registry())));
@@ -340,7 +340,7 @@ impl Service {
         let edit_calls =
             EngineCalls::new(Arc::clone(&engine), composed, Arc::clone(&codec), allowance);
         let edits = EditTree::new(mcp_store, edit_calls, codec);
-        let endpoint = Endpoint::new(reads, edits, AppOrigin::new(mcp_config.app_url()));
+        let endpoint = Endpoint::new(reads, edits, app_origin);
         let protected_resource = ProtectedResource::new(mcp_config.api_url());
         let admission =
             McpAdmission::new(Arc::clone(&credentials), &protected_resource.metadata_url());

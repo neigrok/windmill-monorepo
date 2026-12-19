@@ -6,7 +6,7 @@ use axum::response::Response;
 use domain::gallery::GalleryAsk;
 use domain::reads::reader::Reader;
 
-use crate::errors::ApiError;
+use crate::errors::PageFault;
 use crate::public::pages::routes::{Page, PageRoutes};
 use crate::public::pages::shell::ShellFile;
 use crate::public::pages::wall_cards::WallCards;
@@ -15,18 +15,11 @@ use crate::public::pages::wall_cards::WallCards;
 pub async fn gallery(State(pages): State<Arc<PageRoutes>>) -> Response {
     let began = Instant::now();
 
-    let answered: Result<Response, ApiError> = async {
-        let shell = pages.web_root().shell(ShellFile::Gallery).await?;
-        let gallery = pages.gallery().run(&Reader::Anonymous, GalleryAsk::first_page()).await?;
+    let cards = match pages.gallery().run(&Reader::Anonymous, GalleryAsk::first_page()).await {
+        Ok(gallery) => Ok(WallCards::new(&gallery, pages.origin()).markup()),
+        Err(failure) => Err(PageFault::Gallery(failure)),
+    };
+    let page = pages.web_root().page(ShellFile::Gallery, cards).await;
 
-        let page = match WallCards::new(&gallery, pages.origin()).markup() {
-            None => shell.text().to_owned(),
-            Some(cards) => shell.spliced(&cards),
-        };
-
-        Ok(Page::html(page))
-    }
-    .await;
-
-    Page::Gallery.answer(began, answered)
+    Page::Gallery.html(began, page)
 }
