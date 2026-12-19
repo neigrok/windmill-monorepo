@@ -23,15 +23,10 @@
 #     --database 'postgresql:///wm_verify_copy_fixture?host=/tmp' --out services/roadmap/tools/copy/fixture
 #   lsof -ti tcp:8391 -sTCP:LISTEN | xargs kill; dropdb -h /tmp wm_verify_copy_fixture
 #
-# What it writes, every answer as the roadmap's owner reads it:
+# What it writes:
 #
-# - get_tree.json: tree id → the roadmap_get_tree pages of every alive roadmap, each page asked with
-#   get_tree_arguments.json's arguments and, after the first, the previous page's nextCursor as `cursor`.
-# - list_trees.json: account id → the roadmap_list_trees pages of every account that owns a roadmap, asked with
-#   list_trees_arguments.json's arguments in the same way.
-# - activity.json: tree id → GET /v1/trees/{id}/activity?since=0&limit=500 of every alive roadmap.
-# - gallery.json: "anonymous" or account id → the GET /v1/gallery?limit=2 pages, each after the first asked with the
-#   previous page's nextCursor as `cursor`.
+# - the C++ server's read answers as each roadmap's owner and nobody read them, captured by ../cpp_answers/capture.py,
+#   the capture Ops · roadmap copy runs over production's restore; that file describes them.
 # - source.sql: the dumped tables' rows as data-only INSERTs, each table's sorted.
 #
 # The closing account's answers are captured before it closes: the close revokes its sessions and keys, and the server
@@ -46,12 +41,13 @@ import secrets
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cpp_answers"))
+from capture import ANONYMOUS, Answers, Reader, capture_reader, gallery_pages  # noqa: E402
+from doors import Mcp, Refused, Server  # noqa: E402
 
 REPOSITORY = Path(__file__).resolve().parents[5]
 
@@ -78,13 +74,6 @@ DUMPED_TABLES = [
 ]
 
 DEMO = "t_9e407a96b5330ebe"
-ACTIVITY_LIMIT = 500
-GET_TREE_PAGE = 4
-GALLERY_PAGE = 2
-
-
-class Refused(Exception):
-    pass
 
 
 @dataclass
@@ -134,60 +123,6 @@ HOUSE = Account(
     replica="rp_0000000000000000000000000000d3e0",
     actor="r_housephone",
 )
-
-
-class Server:
-    def __init__(self, origin: str):
-        self.origin = origin.rstrip("/")
-
-    def request(self, method: str, path: str, bearer: str | None, body=None, headers=None):
-        sent = {}
-        if bearer is not None:
-            sent["Authorization"] = "Bearer " + bearer
-        data = None
-        if body is not None:
-            sent["Content-Type"] = "application/json"
-            data = json.dumps(body).encode()
-        sent.update(headers or {})
-        request = urllib.request.Request(self.origin + path, data=data, headers=sent, method=method)
-        try:
-            with urllib.request.urlopen(request) as reply:
-                text = reply.read().decode()
-                return reply.status, reply.headers, json.loads(text) if text else None
-        except urllib.error.HTTPError as error:
-            raise Refused(f"{method} {path} answered {error.code}: {error.read().decode()}") from None
-
-
-class Mcp:
-    def __init__(self, server: Server, token: str):
-        self.server = server
-        self.token = token
-        self.calls = 0
-        _, headers, _ = server.request("POST", "/mcp", token, {
-            "jsonrpc": "2.0", "id": 0, "method": "initialize",
-            "params": {"protocolVersion": "2025-06-18", "capabilities": {},
-                       "clientInfo": {"name": "copy-fixture", "version": "0"}}})
-        self.session = headers["Mcp-Session-Id"]
-
-    def rpc(self, method: str, params: dict) -> dict:
-        self.calls += 1
-        _, _, reply = self.server.request("POST", "/mcp", self.token,
-                                          {"jsonrpc": "2.0", "id": self.calls, "method": method, "params": params},
-                                          {"Mcp-Session-Id": self.session})
-        if "error" in reply:
-            raise Refused(f"{method} failed: {reply['error']}")
-        return reply["result"]
-
-    def call(self, tool: str, arguments: dict) -> dict:
-        result = self.rpc("tools/call", {"name": tool, "arguments": arguments})
-        if result.get("isError"):
-            raise Refused(f"{tool} {json.dumps(arguments)} was refused: {result['content'][0]['text']}")
-        if "structuredContent" in result:
-            return result["structuredContent"]
-        return json.loads(result["content"][0]["text"])
-
-    def write(self, tool: str, request_id: str, arguments: dict) -> dict:
-        return self.call(tool, {**arguments, "requestId": request_id})
 
 
 class Replica:
@@ -240,8 +175,7 @@ def sign_in(database: str, account: Account):
 
 
 def connect(server: Server, account: Account, schema: int):
-    _, _, minted = server.request("POST", "/v1/mcp-keys", account.session, {"name": "Copy fixture"})
-    account.mcp = Mcp(server, minted["token"])
+    account.mcp = Mcp.new_key(server, account.session, "Copy fixture", "copy-fixture")
     account.sync = Replica(server, account, schema)
 
 
@@ -733,80 +667,14 @@ def long_description() -> str:
 # ── Captures: the C++ server's answers as each owner reads them ───────────────────────────────────────────────────────
 
 
-@dataclass
-class Answers:
-    get_tree: dict = field(default_factory=dict)
-    get_tree_arguments: dict = field(default_factory=dict)
-    list_trees: dict = field(default_factory=dict)
-    list_trees_arguments: dict = field(default_factory=dict)
-    activity: dict = field(default_factory=dict)
-    gallery: dict = field(default_factory=dict)
-
-    def write(self, out: Path):
-        write_json(out / "get_tree.json", self.get_tree)
-        write_json(out / "get_tree_arguments.json", self.get_tree_arguments)
-        write_json(out / "list_trees.json", self.list_trees)
-        write_json(out / "list_trees_arguments.json", self.list_trees_arguments)
-        write_json(out / "activity.json", self.activity)
-        write_json(out / "gallery.json", self.gallery)
-
-
-def read_get_tree_fields(account: Account) -> tuple[list, list]:
-    listed = account.mcp.rpc("tools/list", {})["tools"]
-    [get_tree] = [tool for tool in listed if tool["name"] == "roadmap_get_tree"]
-    properties = get_tree["inputSchema"]["properties"]
-    return properties["fields"]["items"]["enum"], properties["kindFields"]["items"]["enum"]
-
-
-def read_list_trees_arguments(account: Account) -> dict:
-    listed = account.mcp.rpc("tools/list", {})["tools"]
-    [list_trees] = [tool for tool in listed if tool["name"] == "roadmap_list_trees"]
-    offered = set(list_trees["inputSchema"].get("properties", {}))
-    if offered - {"limit", "cursor"}:
-        raise Refused(f"roadmap_list_trees offers arguments the fixture does not send: {sorted(offered)}")
-    return {"limit": 2} if "limit" in offered else {}
-
-
-def tool_pages(account: Account, tool: str, arguments: dict) -> list:
-    pages = [account.mcp.call(tool, arguments)]
-    while "nextCursor" in pages[-1]:
-        pages.append(account.mcp.call(tool, {**arguments, "cursor": pages[-1]["nextCursor"]}))
-    return pages
-
-
-def gallery_pages(server: Server, bearer: str | None) -> list:
-    _, _, page = server.request("GET", f"/v1/gallery?limit={GALLERY_PAGE}", bearer)
-    pages = [page]
-    while "nextCursor" in pages[-1]:
-        cursor = urllib.parse.quote(pages[-1]["nextCursor"], safe="")
-        _, _, page = server.request("GET", f"/v1/gallery?limit={GALLERY_PAGE}&cursor={cursor}", bearer)
-        pages.append(page)
-    return pages
-
-
 def owned_alive_trees(database: str, owner: Account) -> list[str]:
     return psql(database, f"select substr(key, 6) from sync_scopes where kind = 'tree' and state = 'alive' "
                           f"and owner = '{owner.id}' order by key").split()
 
 
 def capture_owner(server: Server, database: str, owner: Account, answers: Answers):
-    node_fields, kind_fields = read_get_tree_fields(owner)
-    for tree in owned_alive_trees(database, owner):
-        arguments = {"treeId": tree, "fields": node_fields, "kindFields": kind_fields, "includeEdges": True,
-                     "includeGuides": True, "limit": GET_TREE_PAGE}
-        answers.get_tree[tree] = tool_pages(owner, "roadmap_get_tree", arguments)
-        answers.get_tree_arguments[tree] = arguments
-
-        _, _, activity = server.request("GET", f"/v1/trees/{tree}/activity?since=0&limit={ACTIVITY_LIMIT}",
-                                        owner.session)
-        if len(activity["events"]) >= ACTIVITY_LIMIT:
-            raise Refused(f"the activity of {tree} holds {ACTIVITY_LIMIT} events; one page may not hold it whole")
-        answers.activity[tree] = activity
-
-    arguments = read_list_trees_arguments(owner)
-    answers.list_trees[owner.id] = tool_pages(owner, "roadmap_list_trees", arguments)
-    answers.list_trees_arguments[owner.id] = arguments
-    answers.gallery[owner.id] = gallery_pages(server, owner.session)
+    reader = Reader(owner.id, owner.session, owner.mcp)
+    capture_reader(server, reader, owned_alive_trees(database, owner), answers)
 
 
 def check_every_alive_tree_captured(database: str, answers: Answers):
@@ -814,10 +682,6 @@ def check_every_alive_tree_captured(database: str, answers: Answers):
     missed = alive - set(answers.get_tree)
     if missed:
         raise Refused(f"no owner the fixture signs in owns the alive trees {sorted(missed)}")
-
-
-def write_json(path: Path, value):
-    path.write_text(json.dumps(value, indent=2, sort_keys=True, ensure_ascii=False) + "\n")
 
 
 def dump_source(database: str, out: Path):
@@ -916,7 +780,7 @@ def seed(args) -> int:
     close_account(server, RICHARD)
     for owner in (JOHN, JANE, NAMELESS, HOUSE):
         capture_owner(server, args.database, owner, answers)
-    answers.gallery["anonymous"] = gallery_pages(server, None)
+    answers.gallery[ANONYMOUS] = gallery_pages(server, None)
     check_every_alive_tree_captured(args.database, answers)
 
     args.out.mkdir(parents=True, exist_ok=True)

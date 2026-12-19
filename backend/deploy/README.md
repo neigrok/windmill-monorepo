@@ -73,6 +73,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
 | Count the roadmaps by owner and visibility and the pointers alive with no `opens` (by hand, never during a deploy; reads only) | `/.github/workflows/ops-subtree-inventory.yml` |
 | Read the AI service's operator door: a principal, the calls that carry a callId, one call, the calls since an instant, or the shared budgets (by hand; reads only, sealed) | `/.github/workflows/ops-ai-ledger.yml` |
+| Copy roadmap's data from the C++ database into the roadmap service's, or rehearse it, or start the roadmap service a copy left stopped (by hand, from `main`, never beside a deploy; sealed) | `/.github/workflows/ops-roadmap-copy.yml`, `/services/roadmap/tools/copy/host/` |
 | Pause the site or lift the pause (by hand) | `/.github/workflows/ops-maintenance.yml` |
 | Generate image metadata, guard the cutoff and verify sync admission | `deploy/sync_compatibility.py` |
 | What each unit's images are built from, and its fingerprint at a commit, which the deploy renders | `deploy/image_inputs.py` |
@@ -537,6 +538,23 @@ definer's grant: the functions that read it fail until `analytics-db` runs again
 request that changes the column fails first; it changes `reader.sql` with it. Once the reader's block stands in
 `pg_hba.conf`, a `provision.sh` that does not know `windmill_analytics_reader` fails every ledger's one-shot on that
 block, so a revert keeps it known, or first removes the block from `pg_hba.conf` by hand.
+
+## The host's lock
+
+`~/windmill/.vps-ops.lock` keeps three operations apart. Each takes it with `flock` and holds it to its end:
+
+- `deploy-production.sh` takes it before it touches compose or any image. When it is held, the deploy says so in a
+  `NOTE` line and waits 10 minutes at most, then fails having changed nothing.
+- Ops · roadmap copy's run on the host (`services/roadmap/tools/copy/host/copy-roadmap.sh`) takes it for its whole run,
+  which goes on to its end when its connection is lost, and refuses when it is held.
+- Its action `start-roadmap` (`start-roadmap.sh`) takes it to start the service, and refuses when it is held.
+
+Two other operations on the host do not take it: Ops · VPS disk's `clean`, which prunes images no container uses, and
+Resum production sync digests, which runs a one-off server container. Only GitHub keeps them apart from a copy, and
+only while the copy is connected: Ops · VPS disk shares its group `vps-ops`, the resum the deploy lock `deploy-vps`.
+
+The deploy lock on GitHub (`deploy-vps`) keeps a deploy and a copy apart while both are connected; this lock keeps them
+apart on the host once a copy's connection is lost, its job cancelled or out of time.
 
 ## What a deploy replaces
 
@@ -1130,6 +1148,33 @@ docker compose exec -T server windmill_subtree_inventory
 
 Exit 0 means the counts were printed, 2 means `DATABASE_URL` is unset, and 1 means the read failed or
 stdout did not take the counts.
+
+## Open the roadmap copy's bundle
+
+**Ops · roadmap copy** (`ops-roadmap-copy.yml`) runs roadmap's copy on the host; what it does, its inputs and its
+refusals are in [the roadmap service's runbook](../../services/roadmap/RUNBOOK.md#copy-roadmaps-data). The copy's
+report names scopes and ids, and the copy's own lines may quote a value, so the runner seals both to
+`.github/ops/inventory-recipient.pem` as they arrive. The job log shows the host's sentences once its run has ended,
+the sealed file's sha256 and whether the run ended clean, nothing else. The bundle is padded to 4 MiB, so its size says
+nothing of how much roadmap holds; a report with differences enough to outgrow it grows it by whole MiBs. It is kept
+even when the copy stopped, since the report says where and why. Action `start-roadmap`'s bundle holds `run.log` alone.
+
+The artifact `roadmap-copy-<run id>-<attempt>` keeps `bundle.pem` for a day. Download it into a new folder, delete it at
+once and check its sha256 against the log's, as the inventory's `counts.pem` above. Then decrypt it to a file before
+reading it: `tar` stops at the archive's end, before the padding, and the pipe would cut `openssl` short.
+
+```sh
+cd "$(mktemp -d)" && gh run download <run id> -n roadmap-copy-<run id>-<attempt>
+openssl smime -decrypt -inform PEM -inkey <key> -in bundle.pem -out bundle.tar
+tar -xf bundle.tar
+```
+
+`report.json` is the copy's report: its `outcome` (`rehearsed`, `committed` or `stopped`) and each step's, the stopped
+step's `code`, the counts by scope, the audit, what verify held and compared, and every difference by read, key and
+JSON pointer. It is absent when the run stopped before the copy ran. `run.log` holds every command the host ran, in
+order, and each sentence with its time: the size of the tables restored, the memory and disk the run counted on, the
+dump and restore, the capture with the scratch C++ server's own log, the service's stop and start, and the copy's own
+line on stderr.
 
 ## Read the AI ledger
 

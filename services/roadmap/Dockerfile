@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
 #
-# The roadmap service: the binary `windmill-roadmap` on a slim Debian, run as a user of its own. The context is
+# The roadmap service: the binary `windmill-roadmap` on a slim Debian, run as a user of its own, beside `roadmap-copy`,
+# the one-off copy of roadmap's data from the C++ database that Ops · roadmap copy runs at the cut-over. The context is
 # services/roadmap; the sync-server library its crates build against comes as the named context `sync`, and the
 # contract whose rails registry the binding embeds as `contract`:
 #   docker build --build-context sync=packages/sync --build-context contract=packages/api-contract \
@@ -15,10 +16,12 @@ RUN grep -qxF "channel = \"${RUST_VERSION}\"" /pinned/rust-toolchain.toml \
  || { echo "the image's Rust ${RUST_VERSION} is not the release rust-toolchain.toml pins" >&2; exit 1; }
 
 # The service's crates name the library's by their paths in the repository, so both sit where they do there.
-# The library's crates embed its migrations at compile time, and the binding embeds the rails registry.
+# The library's crates embed its migrations at compile time, the binding embeds the rails registry, and the copy the
+# C++ server's registry it reads the source by.
 COPY --from=sync Cargo.toml /src/packages/sync/Cargo.toml
 COPY --from=sync crates /src/packages/sync/crates
 COPY --from=contract roadmap/sync/roadmap.registry.json /src/packages/api-contract/roadmap/sync/roadmap.registry.json
+COPY --from=contract sync/roadmap.registry.json /src/packages/api-contract/sync/roadmap.registry.json
 WORKDIR /src/services/roadmap
 COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
@@ -26,8 +29,8 @@ COPY tools ./tools
 COPY migrations ./migrations
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/services/roadmap/target \
-    cargo build --release --locked --bin windmill-roadmap \
- && cp target/release/windmill-roadmap /usr/local/bin/windmill-roadmap
+    cargo build --release --locked --bin windmill-roadmap --bin roadmap-copy \
+ && cp target/release/windmill-roadmap target/release/roadmap-copy /usr/local/bin/
 
 ########################  runtime  ########################
 # The builder's Debian release, so the binary finds the glibc it linked against. ca-certificates lets Sentry's
@@ -39,7 +42,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10004 --no-create-home --shell /usr/sbin/nologin windmill-roadmap
 
-COPY --from=build /usr/local/bin/windmill-roadmap /usr/local/bin/windmill-roadmap
+COPY --from=build /usr/local/bin/windmill-roadmap /usr/local/bin/roadmap-copy /usr/local/bin/
 
 ARG SENTRY_RELEASE=
 ENV SENTRY_RELEASE=${SENTRY_RELEASE} \

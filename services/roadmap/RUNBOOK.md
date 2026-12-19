@@ -140,3 +140,144 @@ Each address in `CF-Connecting-IP` may send 25 requests a second in bursts of 50
 {"code":"rate_limited","error":"rate limited"}` and a `roadmap.public.rate_limit` line. A request without the
 header is served uncounted and leaves a line with `addressed=false`: in production that means Caddy or
 Cloudflare does not write it, so no address is limited.
+
+## Copy roadmap's data
+
+At the cut-over (roadmap-service.md §11, step 4) `roadmap-copy` moves roadmap's data from the C++ server's database into
+the service's, as §9 lays out, and stops at the first check that fails. It rides in this image beside the service, and
+runs only through **Ops · roadmap copy** (`.github/workflows/ops-roadmap-copy.yml`), dispatched by hand from `main`:
+
+| Input | Holds |
+|---|---|
+| `action` | `copy` (the default): the copy, as `rehearse` and `target` say. `start-roadmap`: starts the `roadmap` service a run left stopped. |
+| `rehearse` | `true` (the default): every step runs and every check is made, then the copy rolls back, writing nothing. `false`: it commits. |
+| `target` | `scratch` (the default): a database the run makes and drops, which the service prepares as it starts on any. `service`: the database the `roadmap` service's container holds. |
+| `confirm` | For `rehearse: false` alone, exactly `copy roadmap at the cut-over`. |
+
+### What a run does
+
+Its first job refuses before anything reaches the host: from any ref but `main`; a copy into `scratch`; a copy without
+the confirmation; while a deploy runs or waits to run. Its second job takes the `deploy-vps` lock, which every deploy
+takes, and holds it until the host's run has ended, so no deploy runs beside it. It refuses again if a deploy was
+cancelled after the first job's check, and refuses a certificate that cannot seal. It then builds the capture image
+(`tools/copy/cpp_answers`) and, for `scratch`, this image from the dispatched commit, and sends them to the host with
+the host's scripts, once the host has room for them in its temporary folder.
+
+On the host, `services/roadmap/tools/copy/host/copy-roadmap.sh` runs from `~/windmill`, in this order:
+
+1. Takes the host's lock, `~/windmill/.vps-ops.lock`, for its whole life, even once its connection is lost: a second
+   run refuses while it is held, and so does a run while a deploy holds it; a deploy waits for it
+   ([backend/deploy/README.md](../../backend/deploy/README.md#the-hosts-lock)).
+2. Reads the deployment: the images the live `db` and `server` run. For `service`, it reads the `roadmap` container:
+   its image, the build that will open the store, its `ROADMAP_DATABASE_URL` and its networks. It refuses a deployment
+   whose compose has no `roadmap` service yet, as production's has none until the service is deployed, or holds no
+   `roadmap` container, a URL that names the C++ server's database, an image that does not carry `roadmap-copy`, and a
+   store that holds roadmap already or was never opened, before anything is stopped.
+3. Measures the tables it restores in production's database (`pg_total_relation_size`, indexes included), then sizes
+   the run from that M, as the table below says, and refuses when the host's `MemAvailable` falls short of the run's
+   busiest moment plus 256 MiB, or its disk of the images loaded and the run's files. The numbers go to the sealed log
+   alone.
+4. Loads the images the run brought, and starts its own Postgres from the image production's `db` runs, on an
+   internal network with no way out, its data in a tmpfs, its WAL bounded at 64 MiB.
+5. Restores production's schema into it, then the tables the copy reads and `sync_meta`, whose one row the C++ server
+   needs to start, in one snapshot: `pg_dump` in the live `db` container is the only connection to production's
+   database, and it only reads.
+6. Captures the C++ server's answers (`host/capture-cpp-answers.sh`), so the answers and the copy's source are one
+   state:
+   - clones the restore file by file, and opens the clone's closing accounts again: a close keeps an account from
+     signing in, while no roadmap read looks at it;
+   - starts the live `server` image on the clone, on the internal network alone, with no mail, Sentry or AI key, and
+     `WINDMILL_WITHHELD_PRODUCTS` empty. It signs in as a role that may connect to the clone alone, so nothing it
+     writes reaches the copy's source;
+   - mints a session in the clone for each owner of an alive roadmap, and the capture image reads through the
+     server's own doors, as `fixture/generate.py` does: an MCP key per owner, each alive roadmap's `get_tree` pages and
+     activity, each owner's `list_trees`, and the gallery for each owner and for nobody. It refuses a server whose
+     hello holds roadmap records for no owner: an image that withholds roadmap whatever the switch says;
+   - removes the server, the clone and the role, whatever the server wrote.
+7. For `scratch`, starts the service once on a new database in the run's Postgres until it answers ready, then stops
+   it, which migrates the store and creates it as a dark launch does. For `service`, stops the `roadmap` service if it
+   runs: the import takes the store's claim, and refuses `Claimed` while a service holds it. A service it finds
+   stopped it leaves stopped, and says so in the sealed log.
+8. Runs `roadmap-copy` with the restore as its source.
+9. However it ended, even with its connection lost: removes its containers, network and images, starts the `roadmap`
+   service again if it stopped it, then hands the runner its sentences and the report with every command's output,
+   which the runner seals.
+
+The run's limits, from the measured bytes M. Each container is capped, memory and swap alike, and ranked first for the
+kernel's OOM killer, so a live service that outgrows the host meanwhile costs the run, never production:
+
+| Container | Limit | Holds |
+|---|---|---|
+| the run's Postgres | tmpfs + 192 MiB | 64 MiB of shared buffers and its backends, beside its tmpfs |
+| its tmpfs | 4 M + 192 MiB | the restore, then the clone or the scratch target, about M each, WAL and four databases' catalogs |
+| the scratch C++ server | 256 MiB | |
+| the capture's reader | 128 MiB + 4 M | the answers |
+| the scratch service | 192 MiB | |
+| `roadmap-copy` | 256 MiB + 6 M | the snapshot, the answers and the rows it writes |
+
+The busiest moment is the Postgres beside the larger of the C++ server with the reader, the scratch service and the
+copy. On the host of 3.8 GB, whose live services leave about 2.4 GB with the AI service idle and about 1.1 GB with it
+at its limit, a roadmap of 65 MB needs about 1.5 GB with the margin.
+
+The run stops and starts one service, `roadmap`, and only for `target: service`; it never touches the C++ server or any
+other. The store's claim guards what the run cannot: a service started while the copy writes refuses `Maintained` once
+its wait for the claim runs out, and one that holds its share when the copy begins makes the copy refuse `Claimed`.
+The job log says whether the host's run ended clean and the sentences it wrote, all at once when it ended, so no
+stage's length shows; the report is in the sealed bundle, opened as
+[backend/deploy/README.md](../../backend/deploy/README.md#open-the-roadmap-copys-bundle) says.
+
+### Beside deploys
+
+A deploy dispatched, or a merge to `main` that deploys, while a run holds `deploy-vps` waits for the run to end, then
+deploys. Only one deploy waits: a newer one replaces the older, as it does behind any deploy, and the newest commit
+carries both. A run that waited behind a deploy would cancel any deploy already waiting, so the first job refuses while
+a deploy runs or waits: a run of any workflow whose concurrency can take `deploy-vps`, the web release's deploy job
+among them. A deploy that starts in the seconds between the first job's check and the host job makes the host job wait
+behind it, having touched nothing; a newer deploy then cancels the waiting job, and when one was cancelled since the
+check, the host job refuses as it starts.
+
+A run whose connection is lost, or whose job is cancelled or runs out of time, releases `deploy-vps` while the host's
+run goes on to its end, still holding the host's lock. A deploy that starts then waits on the host for that lock, 10
+minutes at most, before it touches compose or any image, so it never prunes or recreates under the run; past that it
+fails having changed nothing, and says to run it again once the operation holding the lock has ended. The deploy's log
+shows when a held lock was released: GitHub stamps each line with its time, and the line after the `NOTE` is the first
+the deploy writes holding the lock.
+
+### Its environment, optional hardening
+
+The host job names the environment `vps`. Nothing waits on it: GitHub creates an environment a job names on its first
+run, with no protection rule and no secret, and the job reads the repository's SSH secrets as before. As it stands,
+then, a dispatch from any branch runs that branch's YAML, without the refusals above. The owner can make the `main`
+refusal structural when they choose: limit the environment's deployment branches to `main` (Settings → Environments
+→ `vps`) and move `SSH_KEY`, `SSH_HOST`, `SSH_USER` and `SSH_PORT` into it, once every workflow that reaches the host
+names it.
+
+### When something is left
+
+- **The connection was lost** (`ssh` ended 255): the host's run goes on to its end, and a copy that commits may still
+  commit. Its bundle is lost. Dispatch a rehearsal into `service`: it refuses while the lost run holds the host's lock;
+  once that run has ended, it refuses on a store that holds roadmap, which means the copy committed, and otherwise
+  rehearses.
+- **The `roadmap` service stays stopped** (the host rebooted, or the run was killed before its cleanup): no run starts
+  it on its own. Dispatch `action: start-roadmap`, which starts the service's container and watches it for two minutes
+  at most until it runs healthy, or runs, when it has no health check. It refuses, naming what it saw, when the
+  container is not running, when its health check fails and when it is not healthy within the two minutes, and leaves
+  the container's last 50 lines in the sealed log. It refuses as well while a copy or a deploy holds the host's lock,
+  since a copy starts the service again itself, and while the deployment has no `roadmap` service yet.
+
+### At the cut-over
+
+1. Any time before: rehearse into `scratch`. Its report must read `rehearsed`, with no difference and no audit finding.
+2. Once the service is deployed dark: rehearse into `service`, which also proves its store is empty and migrated.
+3. With the window open (§11, step 3): `rehearse: false`, `target: service`, and the confirmation. A report reading
+   `committed` means every check of §9 passed in the transaction that committed. A copy that stopped wrote nothing; a
+   second copy into a store that holds one refuses before it stops the service.
+4. Smoke (§11, step 5).
+
+### What the public log still shows
+
+The repository's logs are public. Each run shows its inputs, which steps ran and how long each took, the host step's
+length among them, which is the whole run's on the host; the sentences the host wrote, which name the stage a run
+stopped at; the sealed bundle's sha256; and the artifact's size, 4 MiB unless the report and the log outgrow it.
+Roadmap's size shows only through the host step's length, which grows with the number of roadmaps, their nodes and
+their owners.
