@@ -387,9 +387,9 @@ import WindmillPlatform
   // and not a refusal (03.26P row 4). Where the subscription read offers no App Store purchase, the band says Talk is part
   // of Windmill One and nothing opens (R-13).
   @Test func aPressWithoutWindmillOneOpensTheStoreDoorWhereTheAccountMayBuyIt() async throws {
-    let offered = SubscriptionResponse(windmillOne: false, environment: "production", allowlisted: false, plan: nil, accessUntil: nil,
+    let offered = SubscriptionResponse(windmillOne: false, environment: "production", plan: nil, accessUntil: nil,
                                        governing: nil, others: [], manage: nil, purchasable: ["app_store"], offer: nil)
-    let notOffered = SubscriptionResponse(windmillOne: false, environment: "production", allowlisted: false, plan: nil, accessUntil: nil,
+    let notOffered = SubscriptionResponse(windmillOne: false, environment: "production", plan: nil, accessUntil: nil,
                                           governing: nil, others: [], manage: nil, purchasable: [], offer: nil)
     let transport = FakeSubscriptionTransport()
     transport.state.withLock { $0.fetchResults = [.success(offered), .success(notOffered)] }
@@ -426,9 +426,9 @@ import WindmillPlatform
   // A store door the app keeps shut by the lift, the subscription read having changed since the press was answered, leaves
   // the band to say Talk is part of Windmill One, felt as a refusal (R-13).
   @Test func aStoreDoorTheSubscriptionReadShutsBeforeTheLiftLeavesTheBandToSayWhy() async throws {
-    let offered = SubscriptionResponse(windmillOne: false, environment: "production", allowlisted: false, plan: nil, accessUntil: nil,
+    let offered = SubscriptionResponse(windmillOne: false, environment: "production", plan: nil, accessUntil: nil,
                                        governing: nil, others: [], manage: nil, purchasable: ["app_store"], offer: nil)
-    let notOffered = SubscriptionResponse(windmillOne: false, environment: "production", allowlisted: false, plan: nil, accessUntil: nil,
+    let notOffered = SubscriptionResponse(windmillOne: false, environment: "production", plan: nil, accessUntil: nil,
                                           governing: nil, others: [], manage: nil, purchasable: [], offer: nil)
     let transport = FakeSubscriptionTransport()
     transport.state.withLock { $0.fetchResults = [.success(offered), .success(notOffered)] }
@@ -454,7 +454,7 @@ import WindmillPlatform
   // After a press that opened the store door, a press let go while it is checked, a hold lifted or Stop, opens nothing: it
   // forgets what the last press met.
   @Test func aPressLetGoAfterTheStoreDoorOpenedOpensNothing() async throws {
-    let offered = SubscriptionResponse(windmillOne: false, environment: "production", allowlisted: false, plan: nil, accessUntil: nil,
+    let offered = SubscriptionResponse(windmillOne: false, environment: "production", plan: nil, accessUntil: nil,
                                        governing: nil, others: [], manage: nil, purchasable: ["app_store"], offer: nil)
     let transport = FakeSubscriptionTransport()
     transport.state.withLock { $0.fetchResults = [.success(offered)] }
