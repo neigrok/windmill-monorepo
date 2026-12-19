@@ -299,7 +299,7 @@ impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Locked<W::ProductStor
     }
 }
 
-// The caller's own scopes are written only under his account's lock, so what it finds stands to the commit.
+// What it finds alive moves only under his account's lock, so it stands to the commit; a dead tree the sweep may purge.
 impl<W: WriteTransaction, E: Elsewhere<W::ProductStorage>> Discovery<W::ProductStorage>
     for LockedView<'_, W, E>
 {

@@ -1143,8 +1143,8 @@ them. The stages are engine.md §6.1's steps, named the same and in the same ord
   of those reads first found beside its rows, or the one `hold_rows` found there before them, and the one a
   `head` or `readable` read alone judged by, found or absent. Of these, a head stands only where another may move
   the scope meanwhile (`KnownScopes::another_may_move`): any scope of another account, a tree absent, which
-  another may make, the caller's overlay of a tree not known to be his, which dies with it, and any dead scope,
-  which the sweep purges under no account's lock. His alive product scope, trees and overlay of his own tree are moved
+  another may make, the caller's overlay of a tree not known to be his, which dies with it, and any dead scope he
+  sees, which the sweep purges under no account's lock. His alive product scope, trees and overlay of his own tree are moved
   only under his account's lock, an advisory lock across processes in PostgreSQL, and no scope of his comes but
   by his write, so none of those stands. `readable` judges the intent's own tree as locked, or as guarded and judged
   after its lock, so a reader's mark never reads it again. Before the commit one `ScopeRepository::find`
@@ -1697,7 +1697,7 @@ pub trait IntentBuilder<T>: Send + Sync {
   them, which the engine does not attempt again: its caller plans anew. A reference there that is no declared
   product or overlay, a tree or a device among them, breaks the builder's contract, a fault
   (`FaultCause::UndeclaredOwnScope`) before it is asked, as `named_own` of one it never named is
-  (`UnconfinedRead`). It answers `Built::Initial` (the
+  (`UnnamedOwnScope`). It answers `Built::Initial` (the
   intent it opened with), `Built::Intent` (another whole intent), `Built::Deltas` (deltas and guards of its
   own), or `Built::Nothing`, which advances and publishes nothing. The last two alone may carry a `detail`, the
   output a later admit or the caller needs: an intent that calls a command answers with the command's.

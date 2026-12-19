@@ -170,7 +170,7 @@ impl KnownScopes {
         }
     }
 
-    // Whether no lock holds it and another may move it meanwhile: his own alive scopes move only under his lock.
+    // Whether no lock holds it and another may move it: only his lock moves his alive product, trees and their overlays.
     pub fn another_may_move(&self, scope: &ScopeKey) -> bool {
         let his = |owner: &AccountId| owner == &self.caller;
         let place = scope.place();
@@ -321,6 +321,9 @@ mod tests {
         let absent = KnownScopes::new(&john).with_seen(&asked, Vec::new());
         let killed = seen.map(|head| head.clone().killed(EpochMs::new(5_000).unwrap()));
         let dead = KnownScopes::new(&john).with_seen(&asked, killed.to_vec());
+        let at = EpochMs::new(9_000).unwrap();
+        let purged = seen.map(|head| head.clone().with_state(ScopeState::Purged { at }));
+        let purged = KnownScopes::new(&john).with_seen(&asked, purged.to_vec());
         let held = KnownScopes::new(&john).with_held(
             seen.iter()
                 .map(|head| HeldScope::new((*head).clone(), LockMode::NoKeyUpdate, false))
@@ -357,6 +360,14 @@ mod tests {
                 "acct:Jane Doe/probe",
                 "tree:b_00000001",
                 "acct:John Doe/overlay/b_00000001",
+                "acct:John Doe/overlay/b_00000002",
+                "acct:Jane Doe/overlay/b_00000002",
+            ]
+        );
+        assert_eq!(
+            moving(&purged),
+            [
+                "acct:Jane Doe/probe",
                 "acct:John Doe/overlay/b_00000002",
                 "acct:Jane Doe/overlay/b_00000002",
             ]

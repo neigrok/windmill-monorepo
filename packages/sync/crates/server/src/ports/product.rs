@@ -257,9 +257,9 @@ pub trait Locked<T>: OwnScope<T> {
     ) -> impl Future<Output = Result<BTreeMap<RecordId, IdState>, RuleError>> + Send;
 }
 
-// Step 8's discovery: the caller's own scopes unlocked, which only his account's lock writes, so they stand to commit.
+// Step 8's discovery: his own scopes unlocked, which only his lock moves while alive; the sweep may purge a dead tree.
 pub trait Discovery<T>: Locked<T> {
-    // A type's rows, dead ones included, in his scope of its product or every alive overlay he keeps, in one read.
+    // A type's rows, dead ones included, in his product scope or each alive overlay of his own trees, in one read.
     fn find_own_rows(
         &mut self,
         type_decl: &TypeDecl,
@@ -272,7 +272,7 @@ pub trait Discovery<T>: Locked<T> {
         ids: &BTreeMap<TreeId, BTreeSet<RecordId>>,
     ) -> impl Future<Output = Result<BTreeMap<RowAddress, Row>, RuleError>> + Send;
 
-    // An overlay type's alive rows whose field, found as `find_by_ref` finds it, names an id, in his overlays of these.
+    // An overlay type's alive rows whose field (as `find_by_ref` finds it) names an id, in his overlays of his own trees.
     fn find_own_by_ref(
         &mut self,
         trees: &[TreeId],

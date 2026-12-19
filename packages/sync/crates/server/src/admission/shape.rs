@@ -248,7 +248,7 @@ pub fn open(
         Initial::Scope { scope, trees, own } => (scope, trees, own),
     };
 
-    // His own scopes are the library's to key, each a declared product or an overlay; a builder naming another faults.
+    // His own scopes are the library's to key, each a declared product or an overlay; a tree or a device scope faults.
     let mut own_scopes = BTreeSet::new();
     for own in *own {
         let keyed = match registry.scope_kind(own) {

@@ -368,7 +368,7 @@ Rules return `Effects {byScope: Map<ScopeKey, Delta[]>}` with an explicit origin
 `check` adapter wraps its deltas at that key. `discoverEffectScopes(ctx)` is a pure, default-empty
 hook over the raw intent and stable owner reads: the caller's own alive scopes, which only his writes change, each
 under his account's lock (§6.1 step 3.2), which his admission holds from before its discovery to its commit; a sweep
-changes only dead ones, whose rows discovery never reads. It declares the complete consequence scope closure before
+changes only dead ones, whose rows discovery never reads and whose heads it answers only as not alive. It declares the complete consequence scope closure before
 commands or joined checks run. Command discovery includes the closure of checks triggered by its generated deltas.
 The engine invokes each touched rules object once on the complete joined changes; it neither reruns discovery nor
 computes a recursive fixed point.
