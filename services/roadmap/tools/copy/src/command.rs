@@ -5,7 +5,7 @@ use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use binding::binding::RoadmapBinding;
-use mcp::shapes::AppOrigin;
+use domain::addresses::AppOrigin;
 use sqlx::postgres::PgConnectOptions;
 use sync_core::clock::EpochMs;
 

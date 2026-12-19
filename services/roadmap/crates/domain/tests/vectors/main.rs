@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+mod addresses;
 mod decode;
 mod derive;
 mod encode;

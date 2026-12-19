@@ -444,6 +444,14 @@ impl GalleryAsk {
         Ok(GalleryAsk { limit, cursor })
     }
 
+    // The first page, as long as a page may be: what the gallery's own page shows.
+    pub fn first_page() -> GalleryAsk {
+        GalleryAsk {
+            limit: PageLimit::unasked(GalleryAsk::MOST),
+            cursor: None,
+        }
+    }
+
     pub fn limit(self) -> PageLimit {
         self.limit
     }
@@ -842,7 +850,8 @@ mod tests {
     }
 
     #[test]
-    fn a_gallery_asks_up_to_60_listings_past_a_cursor_that_carries_its_rank_back_whole() {
+    fn a_gallery_asks_up_to_60_listings_its_own_page_all_of_them_and_past_a_cursor_that_carries_its_rank_back_whole()
+     {
         let asked = GalleryAsk::new(Some("60"), Some("2.5000.t_000000000000000c")).unwrap();
         let largest = "9223372036854775807.9223372036854775807.t_000000000000000c";
         let at_the_columns_end = GalleryAsk::new(None, Some(largest)).unwrap();
@@ -859,6 +868,10 @@ mod tests {
 
         let cursor = asked.cursor().unwrap();
         assert_eq!(asked.limit().count(), 60);
+        assert_eq!(
+            GalleryAsk::first_page(),
+            GalleryAsk::new(Some("60"), None).unwrap()
+        );
         assert_eq!(cursor.ranking(), ranking(2, 5000));
         assert_eq!(cursor.tree(), id(12));
         assert_eq!(cursor.text(), "2.5000.t_000000000000000c");

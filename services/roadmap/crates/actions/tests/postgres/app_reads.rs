@@ -4,6 +4,7 @@ use actions::errors::ReadFailure;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
+use actions::read_shared_roadmap::ReadSharedRoadmap;
 use binding::binding::RoadmapBinding;
 use binding::codec::RecordCodec;
 use domain::account::Counts;
@@ -13,6 +14,7 @@ use domain::ids::{AccountId, StepId, TreeId, TreeSeq};
 use domain::reads::activity::ActivityAsk;
 use domain::reads::progress::ShownProgress;
 use domain::reads::reader::Reader;
+use domain::reads::share::Lineage;
 use domain::records::{Hue, Visibility};
 use domain::time::EpochMillis;
 use sqlx::PgPool;
@@ -392,6 +394,68 @@ async fn the_gallery_walks_by_cursor_in_rank_order_naming_sources_and_what_the_a
             ]
         );
         assert_eq!(anonymous.next_cursor(), None);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_shared_roadmap_is_told_as_anyone_reads_it_and_a_closed_one_in_as_many_statements_as_an_absent_one()
+ {
+    with_postgres("app_shared", async |stores, tables, _| {
+        let (store, codec) = seeded(stores).await;
+        let shared = ReadSharedRoadmap::new(Arc::clone(&store), codec, PgForks::new());
+
+        let forks = [0xb1, 0xb2].map(|copy| {
+            Fork::new(
+                TreeId::derived(copy),
+                TreeId::derived(1),
+                AccountId::new("B"),
+            )
+        });
+        let mut connection = tables.acquire().await.unwrap();
+        PgForks::new().put(&mut connection, &[&forks[0], &forks[1]]).await.unwrap();
+        drop(connection);
+
+        let mut told = Vec::new();
+        for tree in [1, 2, 0xfff, 0xffff] {
+            stores.relay().take();
+            let read = shared.run(TreeId::derived(tree)).await;
+            let statements =
+                stores.relay().take_once_idle(store.pool()).await.unwrap().statements();
+            let read = read.map(|shared| {
+                let lineage = shared.lineage().clone();
+                (
+                    shared.title().to_owned(),
+                    shared.steps(),
+                    shared.forks(),
+                    lineage,
+                )
+            });
+            told.push((read.map_err(|failure| failure.to_string()), statements));
+        }
+
+        assert_eq!(
+            told,
+            [
+                (
+                    Ok(("Learn to sail".to_owned(), 2, 2, Lineage::Original)),
+                    11
+                ),
+                (
+                    Err("no tree t_0000000000000002 the caller may read".to_owned()),
+                    4
+                ),
+                (
+                    Err("no tree t_0000000000000fff the caller may read".to_owned()),
+                    4
+                ),
+                (
+                    Err("no tree t_000000000000ffff the caller may read".to_owned()),
+                    4
+                ),
+            ]
+        );
     })
     .await;
 }
