@@ -59,9 +59,10 @@ prints only allowlisted fields, counts and labels (the repository is public):
   day; and that history kept what the door refused in the inbox. Then it opens the door and proves it
   open. The door opens however the run ends: through a trap on the host, through the job's last step
   (`if: always()`), and through a backstop on the host 85 minutes after the renewal for a runner that
-  is gone. Each takes away door-drill's own closing alone, so a door closed by `door-close` stays
-  closed. It prints counts, labels, verdicts and minute times, never an id, and its job ends within
-  three hours. The workflow's schedule runs it once, at 2026-12-21 09:05 UTC.
+  is gone. Each takes away door-drill's own closing alone, and the drill links its file in only where
+  none stands, so a door closed by `door-close` or by hand stays closed. It prints counts, labels,
+  verdicts and minute times, never an id, and its job ends within three hours. The workflow's
+  schedule runs it once, at 2026-12-21 09:05 UTC.
 - `test-notification` is §5 step 4.
 
 ## Topology & access

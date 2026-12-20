@@ -53,7 +53,8 @@ concurrency:
   group: vps-ops
   cancel-in-progress: false
 
-# door-drill's task step ends by 170 minutes, so its job's last step still has ten to open the door.
+# door-drill's task step ends by 170 minutes, so its job's last step has ten to open the door: six attempts of at most
+# 75 seconds each.
 jobs:
   host:
     runs-on: ubuntu-latest
@@ -481,6 +482,9 @@ jobs:
           # Caddy answers Apple 503 at the App Store's door while this file exists (backend/deploy/Caddyfile, store_doors),
           # and reads it on each request. Its text says who closed the door: door-drill opens only its own closing.
           DOOR=maintenance/app-store-door-closed
+          # Where the job's last step leaves door-drill's mark when it runs: a host session that never saw its runner go
+          # lives on, and must not close the door after that step looked at it.
+          DOOR_ENDED=maintenance/door-drill-ended
 
           door_close() {
             echo "== close the App Store door"
@@ -567,11 +571,22 @@ jobs:
             DOOR_CLOSED=1
             closed_ms=$(($(date +%s) * 1000))
             closed_at=$(now)
-            if ! printf '%s\n' "$DRILL_MARK" > "$DOOR"; then
-              verdict "the door's file written" false
+            # Written whole beside the door, then linked in: the door's file never stands without the mark, as after a
+            # full disk, and a closing by another hand since the check above is never written over.
+            if ! printf '%s\n' "$DRILL_MARK" > "$DOOR.drill" || ! ln "$DOOR.drill" "$DOOR"; then
+              rm -f "$DOOR.drill"
+              verdict "the door closed, by this drill alone" false
               return
             fi
+            rm -f "$DOOR.drill"
             echo "closed at $(minute $((closed_ms / 1000)))"
+            # The job's last step leaves this run's mark here before it looks at the door: a session that outlived its
+            # runner opens again what it closed after that step.
+            if grep -qxF -- "$DRILL_MARK" "$DOOR_ENDED" 2> /dev/null; then
+              reopen_door
+              verdict "the job still on when the door closed: it opens again" false
+              return
+            fi
             if ! door_answers sandbox refused; then
               echo "== the closed door did not refuse Apple: it opens again, and nothing else changed"
               reopen_door
@@ -645,6 +660,11 @@ jobs:
               if [ ! -e "$DOOR" ]; then
                 DOOR_CLOSED=
                 echo "== the door is open again, $(minute "$(date +%s)")"
+                return 0
+              fi
+              if ! grep -qxF -- "$DRILL_MARK" "$DOOR" 2> /dev/null; then
+                DOOR_CLOSED=
+                echo "== the door is closed by another hand: it stays closed"
                 return 0
               fi
               sleep 10
@@ -1007,13 +1027,17 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ vars.SSH_PORT }}
         run: |
-          set -uo pipefail
+          # The runner starts bash with -e: a failed attempt must reach the next one.
+          set +e -uo pipefail
           printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
           trap 'rm -f deploy_key' EXIT
-          for ((attempt = 1; attempt <= 10; attempt++)); do
+          for ((attempt = 1; attempt <= 6; attempt++)); do
             state=$(timeout 60 ssh -i deploy_key -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new \
               -o ConnectTimeout=20 "$SSH_USER@$SSH_HOST" "DRILL_MARK='$DRILL_MARK' bash -s" <<'REMOTE'
           door=~/windmill/maintenance/app-store-door-closed
+          # Left before the door is looked at, so a host session that outlived its runner and closes the door after this
+          # step opens it again at once.
+          printf '%s\n' "$DRILL_MARK" > ~/windmill/maintenance/door-drill-ended
           if grep -qxF -- "$DRILL_MARK" "$door" 2>/dev/null; then
             rm -f "$door"
           fi
