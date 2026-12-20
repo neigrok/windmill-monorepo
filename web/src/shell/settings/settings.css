@@ -126,12 +126,15 @@ ul.wm-settings-group { margin: 0; padding: 0; list-style: none; }
 }
 .wm-settings-count { font-weight: 400; font-variant-numeric: tabular-nums; }
 
-/* ---- A row: label and purpose left, control right ---- */
+/* ---- A row: label and purpose left, control right, or the control under them when it and the label's longest word
+   cannot share a line. The control is as wide as its content asks, so beside the label nothing is squeezed out of it;
+   alone on its line it narrows only as far as its content gives way. ---- */
 
 .wm-settings-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 8px 16px;
   width: 100%;
   min-height: 60px;
   box-sizing: border-box;
@@ -151,13 +154,13 @@ ul.wm-settings-group { margin: 0; padding: 0; list-style: none; }
 
 .wm-settings-row-text {
   flex: 1;
-  min-width: 0;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 2px;
   overflow-wrap: anywhere;
 }
-.wm-settings-label { font-size: var(--text-sm); line-height: var(--leading-sm); }
+.wm-settings-label { font-size: var(--text-sm); line-height: var(--leading-sm); overflow-wrap: break-word; }
 .wm-settings-description,
 .wm-settings-note,
 .wm-settings-fact,
@@ -173,11 +176,10 @@ ul.wm-settings-group { margin: 0; padding: 0; list-style: none; }
 .wm-settings-note.is-failed { color: var(--color-danger); }
 
 .wm-settings-control {
-  flex: none;
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
   gap: 8px;
-  max-width: 60%;
 }
 
 .wm-settings-mark {
@@ -455,7 +457,7 @@ ul.wm-settings-group { margin: 0; padding: 0; list-style: none; }
   .has-wide-description > .wm-settings-row-text { display: contents; }
   .has-wide-description .wm-settings-label { grid-area: label; }
   .has-wide-description .wm-settings-description { grid-area: description; }
-  .has-wide-description > .wm-settings-control { grid-area: control; max-width: none; }
+  .has-wide-description > .wm-settings-control { grid-area: control; }
 }
 
 @media (min-width: 744px) {
