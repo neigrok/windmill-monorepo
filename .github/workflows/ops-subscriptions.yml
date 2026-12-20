@@ -1,5 +1,5 @@
 # The subscription service's host operations (services/subscriptions/RUNBOOK.md), run over SSH because the deploy key
-# is the one way onto the host. By hand, but for the one door-drill the schedule below starts.
+# is the one way onto the host. By hand, but for the door-drill the schedule below starts.
 # - test-notification asks Apple for a test notification in one environment, through the service's own key, then shows
 #   whether the notification door took it.
 # - runbook-reads runs the runbook's read-only steps as written, for an account and a subscription nobody holds.
@@ -40,11 +40,14 @@ on:
         default: sandbox
         type: choice
         options: [sandbox, production]
-  # Once, unattended: door-drill over the sandbox renewal of 2026-12-21 09:36 UTC (m3-run-the-sweep). GitHub may start a
-  # scheduled run late, and door-drill refuses unless the renewal is 15 to 90 minutes on; in any year but 2026 the run
-  # does nothing.
+  # Once, unattended: door-drill over the sandbox renewal of 2026-12-21 09:36 UTC (m3-run-the-sweep). door-drill refuses
+  # unless the renewal is 15 to 90 minutes on and waits itself until 15 minutes before it, so 08:15 leaves GitHub 66
+  # minutes to start the run late. 08:50 stands in should GitHub drop the first: while the first runs, the second waits
+  # behind it in vps-ops, whose running run is never cancelled, and then refuses, the renewal past. In any year but 2026
+  # either does nothing.
   schedule:
-    - cron: '5 9 21 12 *'
+    - cron: '15 8 21 12 *'
+    - cron: '50 8 21 12 *'
 
 permissions:
   contents: read
