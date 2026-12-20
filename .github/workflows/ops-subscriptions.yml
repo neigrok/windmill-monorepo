@@ -6,7 +6,7 @@
 # - sandbox-subscriptions reads, without writing, what the ledger holds of each sandbox subscription and the
 #   entitlement of the account that holds it: states, counts and instants alone.
 # - each drill-* fires one alert of the runbook's §7 on purpose and puts back what it moved before it ends. drill-drift
-#   waits for the hourly pass, so it alone may run for up to 80 minutes.
+#   waits for the hourly pass, so it alone may run for up to 90 minutes.
 # The repository is public, so only allowlisted fields of the service's log lines, counts, labels and the drills' own
 # synthetic ids are printed: never a payload, account, transaction, token, key or span.
 name: Ops · subscriptions
@@ -45,7 +45,7 @@ concurrency:
 jobs:
   host:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.task == 'drill-drift' && 80 || 15 }}
+    timeout-minutes: ${{ inputs.task == 'drill-drift' && 90 || 15 }}
     steps:
       - name: Run the task on the host
         env:
@@ -287,14 +287,14 @@ jobs:
             verdict "the stall's report" stall_reported "$paused_at"
           }
 
-          # §7 alert 6 on the sandbox subscription that renews. Two minutes before the hourly pass is due, its next charge
+          # §7 alert 6 on the sandbox subscription that renews. Five minutes before the hourly pass is due, its next charge
           # moves one minute on and its verifiedAt is cleared, so the pass's drift step pulls Apple's status, finds that it
           # differs, records the difference as one `updated` entry and reports drift. That pull puts the next charge back;
           # the drill then puts verifiedAt back, and the next charge too when no pass came. The record's id and its saved
           # values stay in this session's variables. Should the session die past its trap, the next pass still puts the
           # charge back.
           drill_drift() {
-            local chosen candidates due wait_until edited_at entries_before entries_after changed
+            local chosen candidates due wait_until edited_at entries_before after changed
             echo "== choose the sandbox subscription"
             chosen=$(ledger_sql -At -F ' ' -c "select id, count(*) over () from subscriptions
               where store = 'app_store' and environment = 'sandbox' and state = 'active' and auto_renew
@@ -307,17 +307,13 @@ jobs:
               return
             fi
             echo "drilled: the one that started last"
-            read -r DRIFT_NEXT DRIFT_VERIFIED <<< "$(drift_sql "select next_charge_at, coalesce(verified_at::text, '')
-              from subscriptions where id = :'id';" -F ' ')"
-            DRIFT_BEFORE=$(drift_sql "select to_jsonb(s) from subscriptions s where id = :'id';")
-            entries_before=$(drift_sql "$DRIFT_ENTRIES")
 
             echo "== the hourly pass"
             due=$(service_lines 70m | next_hourly_pass)
             if [ -n "$due" ]; then
               wait_until=$((due + 600))
-              echo "the next is due at $(date -u -d "@$due" +%H:%M:%SZ), an hour after the last; the edit comes 2 minutes before"
-              while [ "$(date +%s)" -lt $((due - 120)) ]; do
+              echo "the next is due at $(date -u -d "@$due" +%H:%M:%SZ), an hour after the last; the edit comes 5 minutes before"
+              while [ "$(date +%s)" -lt $((due - 300)) ]; do
                 sleep 10
               done
             else
@@ -325,15 +321,29 @@ jobs:
               echo "no pass wrote a line in the last 70 minutes: the edit comes now, and the drill waits 65 minutes"
             fi
 
-            trap restore_drift EXIT
-            trap 'exit 1' HUP INT TERM
-            edited_at=$(now)
-            if [ -z "$(drift_sql "update subscriptions set next_charge_at = next_charge_at + 60000, verified_at = null
-              where id = :'id' and next_charge_at = $DRIFT_NEXT returning 1;")" ]; then
-              verdict "the edit found the record as it was read" false
+            read -r DRIFT_NEXT DRIFT_VERIFIED <<< "$(drift_sql "select next_charge_at, coalesce(verified_at::text, '')
+              from subscriptions where id = :'id';" -F ' ')"
+            DRIFT_BEFORE=$(drift_sql "select to_jsonb(s) from subscriptions s where id = :'id';")
+            entries_before=$(drift_sql "$DRIFT_ENTRIES")
+            if ! [[ $DRIFT_NEXT =~ ^[0-9]+$ && $DRIFT_VERIFIED =~ ^[0-9]*$ ]] || [ -z "$DRIFT_BEFORE" ] || [ -z "$entries_before" ]; then
+              verdict "the record read before the edit" false
               return
             fi
+
+            # Armed before the edit, so an edit that committed but whose answer was lost is put back too.
+            trap restore_drift EXIT
+            trap 'exit 1' HUP INT TERM
+            DRIFT_EDITED_MS=$(($(date +%s) * 1000))
             DRIFT_EDITED=1
+            edited_at=$(now)
+            if [ -z "$(drift_sql "update subscriptions set next_charge_at = next_charge_at + 60000, verified_at = null
+              where id = :'id' and next_charge_at = $DRIFT_NEXT
+                and verified_at is not distinct from nullif('$DRIFT_VERIFIED', '')::bigint returning 1;")" ]; then
+              echo "== the edit did not answer as made: the record changed since it was read, or the ledger failed"
+              restore_drift
+              verdict "the edit, on the record as it was read" false
+              return
+            fi
             echo "== edited at $edited_at: next_charge_at one minute on, verified_at cleared"
             echo "== wait for the drift step, until $(date -u -d "@$wait_until" +%H:%M:%SZ)"
             while [ "$(date +%s)" -lt "$wait_until" ]; do
@@ -346,26 +356,34 @@ jobs:
             restore_drift
 
             echo "== the record against its copy from before the drill"
-            changed=$(BEFORE=$DRIFT_BEFORE AFTER=$(drift_sql "select to_jsonb(s) from subscriptions s where id = :'id';") \
-              python3 -c '
+            after=$(drift_sql "select to_jsonb(s) from subscriptions s where id = :'id';")
+            changed=$(BEFORE=$DRIFT_BEFORE AFTER=$after python3 -c '
           import json, os
-          before, after = json.loads(os.environ["BEFORE"]), json.loads(os.environ["AFTER"])
-          print(" ".join(sorted(field for field in before.keys() | after.keys() if before.get(field) != after.get(field))))
+          try:
+              before, after = json.loads(os.environ["BEFORE"]), json.loads(os.environ["AFTER"])
+          except ValueError:
+              print("unread")
+              raise SystemExit
+          print(" ".join(sorted(field for field in before.keys() | after.keys() if before.get(field) != after.get(field)))
+                or "none")
           ')
-            echo "fields that differ: ${changed:-none}"
-            entries_after=$(drift_sql "$DRIFT_ENTRIES")
-            echo "ledger entries recorded since: $(BEFORE=$entries_before AFTER=$entries_after python3 -c '
+            echo "fields that differ: $changed"
+            echo "ledger entries recorded since: $(BEFORE=$entries_before AFTER=$(drift_sql "$DRIFT_ENTRIES") python3 -c '
           import json, os
-          before, after = json.loads(os.environ["BEFORE"]), json.loads(os.environ["AFTER"])
+          try:
+              before, after = json.loads(os.environ["BEFORE"]), json.loads(os.environ["AFTER"])
+          except ValueError:
+              print("unread")
+              raise SystemExit
           added = ["%s %d" % (kind, count - before.get(kind, 0)) for kind, count in sorted(after.items())
                    if count != before.get(kind, 0)]
           print(", ".join(added) or "none")
           ')"
             verdict "the drift Warning, store_environment sandbox" \
               has_line "$edited_at" operation=sweep.drift outcome=drift store_environment=sandbox level=WARN
-            verdict "the pass put the next charge back" test "$DRIFT_PUT_BACK" = "the pass"
+            verdict "the pass put the next charge back" test "${DRIFT_CHARGE_STOOD:-}" = yes
             verdict "the record as before but for the stamps of the statement the pass pulled" \
-              python3 -c 'import sys; sys.exit(set(sys.argv[1].split()) - {"observed_at", "cancellation_observed_at"} != set())' \
+              python3 -c 'import sys; sys.exit(set(sys.argv[1].split()) - {"none", "observed_at", "cancellation_observed_at"} != set())' \
               "$changed"
           }
 
@@ -373,25 +391,43 @@ jobs:
           DRIFT_ENTRIES="select coalesce(json_object_agg(type, count), '{}')
             from (select type, count(*) from events where subscription_id = :'id' group by type) kinds;"
 
-          # Puts back what drill_drift moved and the pass did not, once.
+          # Puts back what drill_drift moved and the pass did not: the next charge while it stands where the edit left it,
+          # and verifiedAt while it is the edit's or a later pull's. Tries for five minutes, and stays armed until it went
+          # through.
           restore_drift() {
-            local moved
+            local moved status tries
             trap '' PIPE
             [ -n "${DRIFT_EDITED:-}" ] || return 0
+            for ((tries = 1; tries <= 30; tries++)); do
+              moved=$(drift_sql "update subscriptions set next_charge_at = $DRIFT_NEXT
+                  where id = :'id' and next_charge_at = $DRIFT_NEXT + 60000 returning 1;
+                update subscriptions set verified_at = nullif('$DRIFT_VERIFIED', '')::bigint
+                  where id = :'id' and (verified_at is null or verified_at >= $DRIFT_EDITED_MS);" -q -1)
+              status=$?
+              [ "$status" = 0 ] && break
+              sleep 10
+            done
+            if [ "$status" != 0 ]; then
+              echo "== FAIL putting back: the ledger refused 30 times (psql exit $status); the next pass puts the charge back"
+              VERDICT_FAILED=1
+              return
+            fi
             DRIFT_EDITED=
-            moved=$(drift_sql "update subscriptions set next_charge_at = $DRIFT_NEXT
-                where id = :'id' and next_charge_at = $DRIFT_NEXT + 60000 returning 1;
-              update subscriptions set verified_at = nullif('$DRIFT_VERIFIED', '')::bigint where id = :'id';" -q -1)
-            DRIFT_PUT_BACK="the pass"
-            [ -z "$moved" ] || DRIFT_PUT_BACK="the drill"
-            echo "== put back: next_charge_at by $DRIFT_PUT_BACK, verified_at by the drill"
+            if [ -n "$moved" ]; then
+              DRIFT_CHARGE_STOOD=no
+              echo "== put back by the drill: next_charge_at and verified_at"
+            else
+              DRIFT_CHARGE_STOOD=yes
+              echo "== put back by the drill: verified_at; next_charge_at already stood as it was read"
+            fi
           }
 
-          # One statement on stdin, where psql substitutes the drilled subscription's id for :'id'.
+          # One statement on stdin, where psql substitutes the drilled subscription's id for :'id'. Terse, so an error
+          # never quotes the statement, and with it the id.
           drift_sql() {
             local statement=$1
             shift
-            printf '%s\n' "$statement" | ledger_sql -At -v id="$DRIFT_ID" "$@"
+            printf '%s\n' "$statement" | ledger_sql -At -v VERBOSITY=terse -v id="$DRIFT_ID" "$@"
           }
 
           # An hour after the newest line of an hourly pass read on stdin, in epoch seconds. Steps 2 to 4 pass once an hour
