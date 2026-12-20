@@ -126,7 +126,7 @@ for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 
         text: 'Delete Read the wind?Removes this step · 1 branch resplicesCancelDelete',
         place: viewport.width < 744 ? [0, 0, 0] : [320, 4, 0],
         cancelWidest: viewport.width < 744 ? true : shape.cancelWidest,
-        heights: viewport.width < 744 ? [51, 51] : [35, 35],
+        heights: viewport.width < 744 ? [55, 55] : [36, 36],
         inert: true,
         focus: 'Cancel',
       });
