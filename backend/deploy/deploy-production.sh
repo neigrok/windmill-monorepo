@@ -83,7 +83,8 @@ if [[ -z "$roadmap_switch" && -f .env ]]; then
 fi
 [[ -e roadmap-engine.env ]] || : > roadmap-engine.env
 # The site's pause, which Caddy mounts and only roadmap's cutover and Ops · maintenance set and lift (README.md,
-# "Pause the site"); a deploy keeps it as it is.
+# "Pause the site"), and the App Store door's switch, which Ops · subscriptions sets and lifts; a deploy keeps both as
+# they are.
 mkdir -p maintenance
 # Validate before pruning, pulling, changing HBA, or promoting any live file.
 python3 - rendered.env <<'PYAI'
