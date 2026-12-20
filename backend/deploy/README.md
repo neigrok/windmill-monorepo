@@ -127,7 +127,6 @@ there before dispatching again.
 | --- | --- |
 | `SSH_HOST` | VPS IP or hostname |
 | `SSH_USER` | deploy user (must be in the `docker` group) |
-| `SSH_PORT` | SSH port (e.g. `22`) |
 | `SSH_KEY` | CI deploy **private** key (whole PEM) |
 | `POSTGRES_PASSWORD` | Postgres password |
 | `AI_DB_PASSWORD` | AI database role password, 64 lowercase hex characters |
@@ -146,6 +145,7 @@ there before dispatching again.
 
 | Variable | Value |
 | --- | --- |
+| `SSH_PORT` | SSH port, e.g. `22`. No secret: GitHub masks a secret's value wherever it appears in a run's public log, so a secret this short hides every count equal to it, and the counts beside it give it away |
 | `DOMAIN_APP` | the single origin (SPA + path-routed backend), e.g. `example.com` |
 | `DOMAIN_API` | alias for the API host, e.g. `api.example.com` |
 | `RESEND_FROM` | verified sender address |

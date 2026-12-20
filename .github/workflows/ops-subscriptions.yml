@@ -3,6 +3,8 @@
 # - test-notification asks Apple for a test notification in one environment, through the service's own key, then shows
 #   whether the notification door took it.
 # - runbook-reads runs the runbook's read-only steps as written, for an account and a subscription nobody holds.
+# - sandbox-subscriptions reads, without writing, what the ledger holds of each sandbox subscription and the
+#   entitlement of the account that holds it: states, counts and instants alone.
 # - each drill-* fires one alert of the runbook's §7 on purpose and puts back what it moved before it ends.
 # The repository is public, so only allowlisted fields of the service's log lines, counts, labels and the drills' own
 # synthetic ids are printed: never a payload, account, transaction, token, key or span.
@@ -19,6 +21,7 @@ on:
         options:
           - test-notification
           - runbook-reads
+          - sandbox-subscriptions
           - drill-refused-rate
           - drill-inbox
           - drill-sweep-monitor
@@ -47,7 +50,7 @@ jobs:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
           TASK: ${{ inputs.task }}
           STORE_ENVIRONMENT: ${{ inputs.environment }}
         run: |
@@ -64,6 +67,7 @@ jobs:
             case "$TASK" in
               test-notification) test_notification ;;
               runbook-reads) runbook_reads ;;
+              sandbox-subscriptions) sandbox_subscriptions ;;
               drill-refused-rate) drill_refused_rate ;;
               drill-inbox) drill_inbox ;;
               drill-sweep-monitor) drill_sweep_monitor ;;
@@ -280,14 +284,92 @@ jobs:
             verdict "the stall's report" stall_reported "$paused_at"
           }
 
+          # Each sandbox subscription, numbered in the order it started: its store, environment and state, its periods,
+          # its current period and next renewal to the minute, whether it renews, its ledger entries counted by kind,
+          # and the entitlement the service folds for the account that holds it. The ledger is read in one statement
+          # in a session whose every transaction is read-only, and each account through the service's own read (§1).
+          # An account's id stays inside this script: no id of any kind is printed.
+          sandbox_subscriptions() {
+            local rows status
+            echo "== sandbox subscriptions, read in one read-only statement"
+            rows=$(PGOPTIONS='-c default_transaction_read_only=on' ledger_sql -At -c "
+                select json_build_object(
+                  'store', s.store, 'environment', s.environment, 'state', s.state,
+                  'periods', (select count(*) from periods p where p.subscription_id = s.id),
+                  'period_starts_at', s.current_period_starts_at, 'period_ends_at', s.current_period_ends_at,
+                  'next_renewal_at', s.next_charge_at, 'auto_renew', s.auto_renew,
+                  'entries', (select coalesce(json_object_agg(kinds.type, kinds.count), '{}')
+                              from (select type, count(*) from events e where e.subscription_id = s.id group by type) kinds),
+                  'account', s.account_id)
+                from subscriptions s
+                where s.environment = 'sandbox'
+                order by s.started_at, s.current_period_starts_at, s.id")
+            status=$?
+            if [ "$status" != 0 ]; then
+              echo "FAIL the ledger read (exit $status)"
+              VERDICT_FAILED=1
+              return
+            fi
+            printf '%s\n' "$rows" | python3 -c '
+          import datetime, json, subprocess, sys
+          read_account = ("curl -fsS -H \"Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN\" "
+                          "\"http://subscriptions-internal:8083/internal/v1/accounts/$1\"")
+          entitlements = {}
+          def minute(millis):
+              moment = datetime.datetime.fromtimestamp(millis / 1000, datetime.timezone.utc)
+              return moment.strftime("%Y-%m-%d %H:%M UTC")
+          # The account read answers or not; what it printed or failed with is never shown, as it may name the account.
+          def entitlement(account):
+              if account not in entitlements:
+                  read = subprocess.run(["docker", "compose", "exec", "-T", "subscriptions", "sh", "-ec", read_account, "_",
+                                         account], stdin=subprocess.DEVNULL, capture_output=True, text=True)
+                  try:
+                      entitlements[account] = json.loads(read.stdout)["entitlement"] if read.returncode == 0 else None
+                  except (ValueError, KeyError, TypeError):
+                      entitlements[account] = None
+              return entitlements[account]
+          rows = [json.loads(line) for line in sys.stdin if line.strip()]
+          if not rows:
+              print("no sandbox subscription")
+          unread = 0
+          for number, row in enumerate(rows, 1):
+              print("%d. %s, %s, %s" % (number, row["store"], row["environment"], row["state"]))
+              print("   periods: %d" % row["periods"])
+              print("   current period: %s to %s" % (minute(row["period_starts_at"]), minute(row["period_ends_at"])))
+              print("   next renewal: %s" % (minute(row["next_renewal_at"]) if row["next_renewal_at"] else "none"))
+              print("   auto-renew: %s" % ("on" if row["auto_renew"] else "off"))
+              entries = sorted(row["entries"].items())
+              print("   ledger entries: %s" % (", ".join("%s %d" % entry for entry in entries) or "none"))
+              if row["account"] is None:
+                  print("   entitlement: none, no account holds the subscription")
+                  continue
+              held = entitlement(row["account"])
+              if held is None:
+                  print("   entitlement: unread, the account read failed")
+                  unread += 1
+                  continue
+              sandbox = held["sandbox"]
+              if sandbox["governing"] is None:
+                  print("   sandbox entitlement: no")
+              elif sandbox["accessUntil"] is None:
+                  print("   sandbox entitlement: yes, granting no access")
+              else:
+                  print("   sandbox entitlement: yes, access until %s" % minute(sandbox["accessUntil"]))
+              print("   production entitlement: %s" % ("no" if held["production"]["governing"] is None else "yes"))
+          sys.exit(1 if unread else 0)
+          ' || VERDICT_FAILED=1
+          }
+
           now() {
             date -u +%Y-%m-%dT%H:%M:%SZ
           }
 
+          # The caller's PGOPTIONS reach the session: `-c default_transaction_read_only=on` makes every transaction of
+          # it read-only, so the database refuses any write.
           ledger_sql() {
-            PGPASSWORD=$(sed -n 's/^SUBSCRIPTIONS_DB_PASSWORD=//p' .env) \
-              docker compose exec -T -e PGPASSWORD db psql -U windmill_subscriptions -d windmill_subscriptions -X \
-              -v ON_ERROR_STOP=1 "$@"
+            PGPASSWORD=$(sed -n 's/^SUBSCRIPTIONS_DB_PASSWORD=//p' .env) PGOPTIONS=${PGOPTIONS:-} \
+              docker compose exec -T -e PGPASSWORD -e PGOPTIONS db psql -U windmill_subscriptions -d windmill_subscriptions \
+              -X -v ON_ERROR_STOP=1 "$@"
           }
 
           # The runbook's §1 diagnostics, as written.
@@ -358,8 +440,8 @@ jobs:
           allowlisted() {
             python3 -c '
           import json, sys
-          keep = ("timestamp", "level", "message", "operation", "store", "environment", "store_environment", "outcome",
-                  "code", "sqlstate", "variable", "send_attempt_result", "attempts", "answered", "redelivered", "events",
+          keep = ("timestamp", "level", "message", "operation", "store", "store_environment", "outcome", "code",
+                  "sqlstate", "variable", "send_attempt_result", "attempts", "answered", "redelivered", "events",
                   "duration_ms", "rows", "applied", "settled", "awaiting", "duplicate", "duplicates", "failed", "refused",
                   "without_door", "refusals", "window_s", "unsettled", "oldest_age_s", "pages", "fetched", "truncated",
                   "sentry_event_id")

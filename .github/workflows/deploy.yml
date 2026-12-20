@@ -59,7 +59,9 @@ jobs:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
+          # A variable, not a secret: the log masks a secret's value wherever it appears, so a port held as one hides
+          # every count equal to it in the public logs, and the counts beside it give it away (backend/deploy/README.md).
+          SSH_PORT: ${{ vars.SSH_PORT }}
           # Guarded (emptiness breaks the site or the DB):
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           # The password of windmill_subscriptions, the subscription service's database role: the

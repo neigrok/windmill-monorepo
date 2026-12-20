@@ -15,6 +15,33 @@ prints only allowlisted fields, counts and labels (the repository is public):
 - `runbook-reads` runs the read-only steps of §1, §2, §3 and §6 step 1 as written below, for an
   account and a subscription nobody holds (`00000000-0000-4000-8000-000000000000`), so every answer
   is one this runbook names and nothing is written.
+- `sandbox-subscriptions` shows what the ledger holds of each sandbox subscription, numbered in the
+  order it started, and prints no id of any kind: its store, environment and state; how many periods
+  it has; its current period and next renewal to the minute in UTC; whether it renews; its ledger
+  entries counted by kind; whether the account holding it has a sandbox entitlement and until when
+  it grants access; and whether that account has a production entitlement, yes or no. It reads the
+  ledger in one statement, in a session whose every transaction is read-only
+  (`default_transaction_read_only`, so the database refuses a write), and each account through §1's
+  account read inside the host. An account the read does not answer prints `entitlement: unread` and
+  fails the run.
+
+  ```text
+  1. app_store, sandbox, active
+     periods: 2
+     current period: 2026-12-10 10:27 UTC to 2027-01-09 10:27 UTC
+     next renewal: none
+     auto-renew: off
+     ledger entries: bound 1, period_recorded 2, renewal_turned_off 1, renewed 1, started 1
+     sandbox entitlement: yes, access until 2027-01-09 10:27 UTC
+     production entitlement: yes
+  2. app_store, sandbox, active
+     periods: 1
+     current period: 2026-12-20 10:27 UTC to 2027-01-19 10:27 UTC
+     next renewal: 2027-01-19 10:27 UTC
+     auto-renew: on
+     ledger entries: period_recorded 1, started 1
+     entitlement: none, no account holds the subscription
+  ```
 - each `drill-*` fires one alert of [§7](#7-alerts-reference--verification) on purpose and puts back
   what it moved before it ends.
 - `test-notification` is §5 step 4.
@@ -37,6 +64,10 @@ docker compose ps subscriptions
 docker compose exec -T subscriptions curl -fsS http://subscriptions-internal:8083/health
 docker compose logs --tail 100 subscriptions
 ```
+
+The same lines reach Sentry Logs. A line names the store's environment `store_environment`, never
+`environment`, which Sentry reads as its deployment's: find sandbox's lines with
+`store_environment:sandbox`, and the deployment's with `environment:production`.
 
 ---
 
@@ -143,9 +174,9 @@ docker compose exec -T subscriptions subscriptions replay-history production \
 
 Replace `production` with `sandbox` to replay sandbox notifications.
 
-The command emits one structured `sweep.history` JSON line with `pages`, `fetched`, `applied`,
-`settled`, `duplicates`, `awaiting`, `refused`, `failed`, `truncated` and `duration_ms` (never
-signed payloads or IDs), and exits `0` when all pages complete without failure or truncation. If
+The command emits one structured `sweep.history` JSON line with `store`, `store_environment`, `pages`,
+`fetched`, `applied`, `settled`, `duplicates`, `awaiting`, `refused`, `failed`, `truncated` and
+`duration_ms` (never signed payloads or IDs), and exits `0` when all pages complete without failure or truncation. If
 `truncated` is `true`, split the `[from-ms, to-ms]` range into smaller slices and re-run. Until the app's
 first production release Apple answers `production` with 401 whatever the key: the line carries `code`
 `api_unauthorized` at `INFO` while the ledger holds no production subscription, and the command exits `1`
@@ -317,7 +348,7 @@ or log line carries signed payloads, transaction IDs, account hints, emails or I
 | 3 | **Inbox backlog** | `subscriptions` · Sentry **Warning** (`level:warning`) | `operation:sweep.inbox`, `code:backlog` (extras: `unsettled`, `oldest_age_s`). | Checked at the end of each 1-minute `InboxSweep` pass: `unsettled >= 100` rows **or** oldest unsettled (non-failed) row age `>= 15 minutes` (`900 s`); throttled once per **10 minutes**. Accompanied by `WARN` log `sweep.inbox backlog`. | Local/CI: `cargo test --test alerts inbox_backlog_fires_warning_for_stale_and_deep_queues`. Production: `drill-inbox` also writes `drill-<stamp>-backlog`, kept 16 minutes ago and waiting an hour, so the next pass reports the backlog without applying it; the drill deletes both its rows and shows none left. Write no other rows into the production `inbox` by hand. |
 | 4 | **Missed sweep** | `subscriptions` · Sentry **Cron Monitor** | Monitor slug: **`subscriptions-hourly-sweep`**. Schedule: `Interval(60 minutes)`, `checkin_margin: 10 minutes`, `max_runtime: 30 minutes`. Emits `InProgress` → `Ok` (or `Error` on failure/truncation/panic). A production 401 met before Apple served any page of the pass, while the ledger holds no production subscription, is taken for Apple's answer before the app's first release: logged at `INFO` with `code` `api_unauthorized`, not reported, and the pass checks in `Ok`. **Active only while `SUBSCRIPTIONS_APP_STORE_API_*` is set.** | Sentry Cron Monitor alerts on missed check-in (> 70 min since last), `Error` check-in, or runtime > 30 min. | Local/CI: `cargo test --test alerts hourly_sweep_emits_cron_monitor_ok_and_error_check_ins`. Production: `subscriptions-hourly-sweep` shows green hourly `Ok` check-ins in Sentry Crons. Ops · subscriptions → `drill-sweep-monitor` sends one `error` check-in with the service's own DSN, as a failed pass does; the monitor turns failed, and the next pass's `Ok` check-in clears it. A missed check-in takes the sweep silent for 70 minutes and is not drilled. |
 | 5 | **Follower lag** | `server` (backend) · Sentry **Issue** | Issue operation: **`subscription.follow.stalled`** (log operation: `subscription.follow`, WARN line `subscription follow: the cursor has stalled (cause=…)` with `cause=behind behind=N`, `cause=failed behind=N`, or `cause=unavailable answer=…`). Related backend Issues: `subscription.follow.restored` (rebuild after restore), `subscription.follow.unknown_word`, `subscription.unbind` (`owed` > 5 min), `subscription.grant.deliver` (`owed` > 5 min / `conflict` Warning), `subscription.fund` / `subscription.refund` (`conflict` Warning). | Fires when `FeedFollower` makes no progress for **60 s** (`FollowerTiming::stallAfter`) while the ledger has newer events or the feed is unavailable; throttled once per **5 minutes**. | Backend unit/integration suite (`ctest` `FeedFollower` tests). Production: `subscription_feed_cursor.seq` stands at `windmill_subscriptions`'s `ledger.latest_seq` within 5 s. Ops · subscriptions → `drill-follower-stall` pauses `subscriptions` (its door and sweeps wait too) until `server` logs `the cursor has stalled (cause=unavailable …)`, at most 3 minutes, then unpauses it and shows the follower reading again. |
-| 6 | **Drift** | `subscriptions` · Sentry **Warning** (`level:warning`) | `operation:sweep.drift`, `code:drift`, `store_environment` of the drifted subscription (fingerprinted `[operation, code, store_environment]`). Accompanied by `WARN` log `sweep.drift` (`outcome="drift"`, `store`, `environment`, `events`). | Any non-terminal subscription whose `verified_at` is absent or `> 7 days` old and whose hourly status pull records `>= 1` event (indicating a missed notification); throttled once per **10 minutes**. Pass still finishes cron monitor `Ok` if no technical errors occurred. | Local/CI: `cargo test --test alerts drift_detection_fires_sentry_warning`. Production: needs a non-terminal subscription Apple answers for, so it is not drilled while the ledger holds none. With a sandbox subscription, a record edited by hand (its `verified_at` cleared) that differs from Apple's status is reported by the next hourly pass. |
+| 6 | **Drift** | `subscriptions` · Sentry **Warning** (`level:warning`) | `operation:sweep.drift`, `code:drift`, `store_environment` of the drifted subscription (fingerprinted `[operation, code, store_environment]`). Accompanied by `WARN` log `sweep.drift` (`outcome="drift"`, `store`, `store_environment`, `events`). | Any non-terminal subscription whose `verified_at` is absent or `> 7 days` old and whose hourly status pull records `>= 1` event (indicating a missed notification); throttled once per **10 minutes**. Pass still finishes cron monitor `Ok` if no technical errors occurred. | Local/CI: `cargo test --test alerts drift_detection_fires_sentry_warning`. Production: needs a non-terminal subscription Apple answers for, so it is not drilled while the ledger holds none. With a sandbox subscription, a record edited by hand (its `verified_at` cleared) that differs from Apple's status is reported by the next hourly pass. |
 
 ### Where an alert lands
 

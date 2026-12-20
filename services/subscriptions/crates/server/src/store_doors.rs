@@ -706,7 +706,7 @@ impl Delivery {
             ref refusal_rate,
         } = self;
         let store = Store::AppStore.name();
-        let environment = environment.map(Environment::name);
+        let store_environment = environment.map(Environment::name);
         let answered = answered.as_u16();
         let code = outcome.code();
         let sqlstate = outcome.sqlstate();
@@ -736,7 +736,7 @@ impl Delivery {
                 tracing::$level!(
                     operation = OPERATION,
                     store,
-                    environment,
+                    store_environment,
                     outcome = outcome.label(),
                     code,
                     sqlstate,

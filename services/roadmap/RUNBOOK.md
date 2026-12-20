@@ -250,8 +250,8 @@ The host job names the environment `vps`. Nothing waits on it: GitHub creates an
 run, with no protection rule and no secret, and the job reads the repository's SSH secrets as before. As it stands,
 then, a dispatch from any branch runs that branch's YAML, without the refusals above. The owner can make the `main`
 refusal structural when they choose: limit the environment's deployment branches to `main` (Settings → Environments
-→ `vps`) and move `SSH_KEY`, `SSH_HOST`, `SSH_USER` and `SSH_PORT` into it, once every workflow that reaches the host
-names it.
+→ `vps`) and move the secrets `SSH_KEY`, `SSH_HOST` and `SSH_USER` and the variable `SSH_PORT` into it, once every
+workflow that reaches the host names it.
 
 ### When something is left
 

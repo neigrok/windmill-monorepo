@@ -258,7 +258,7 @@ async fn test_notification_subcommand_calls_apple_without_database_and_redacts_s
             "message": "store.test_notification",
             "operation": "store.test_notification",
             "store": "app_store",
-            "environment": "sandbox",
+            "store_environment": "sandbox",
             "outcome": "delivered",
             "send_attempt_result": "success",
             "attempts": 1,
@@ -315,7 +315,7 @@ async fn test_notification_subcommand_reports_api_failure_without_raw_apple_erro
             "message": "store.test_notification",
             "operation": "store.test_notification",
             "store": "app_store",
-            "environment": "production",
+            "store_environment": "production",
             "outcome": "request_failed",
             "code": "api_unauthorized",
         })

@@ -1237,7 +1237,7 @@ fn transfer_binding_and_replay_history_cli_preserve_invariants_and_redact_ids() 
         assert!(!replay_stdout.contains(ACCOUNT_A));
         let replay_line: Value = serde_json::from_str(replay_stdout.trim()).unwrap();
         assert_eq!(replay_line["operation"], "sweep.history");
-        assert_eq!(replay_line["environment"], "sandbox");
+        assert_eq!(replay_line["store_environment"], "sandbox");
         assert_eq!(replay_line["fetched"], 1);
         assert_eq!(replay_line["applied"], 1);
 
@@ -1311,7 +1311,7 @@ fn transfer_binding_and_replay_history_cli_preserve_invariants_and_redact_ids() 
                 "message": "sweep.history",
                 "operation": "sweep.history",
                 "store": "app_store",
-                "environment": "production",
+                "store_environment": "production",
                 "pages": 0,
                 "fetched": 0,
                 "code": "api_unauthorized",
