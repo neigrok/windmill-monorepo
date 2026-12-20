@@ -286,7 +286,7 @@ for (const width of [760, 1024]) {
         assert.deepEqual({ ...head, seatRight: head.seatRight - (width - head.padding) }, {
           mark: true, parts: 4, apart: true, inside: true, overflow: false, seatRight: 0, padding: 16,
         });
-        assert.equal(await page.locator('.wm-head-labelled').evaluate((box) => box.getBoundingClientRect().height), 35, 'New step keeps its words on one line');
+        assert.equal(await page.locator('.wm-head-labelled').evaluate((box) => box.getBoundingClientRect().height), 36, 'New step keeps its words on one line');
       }, query);
     });
   }

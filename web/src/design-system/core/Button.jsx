@@ -4,6 +4,8 @@ import React from 'react';
 // `full` gives it the width of its column, for the one button a narrow screen puts under the thumb.
 // `ariaBusy` is for the button that stays tappable while the request it fired is in the air. `held` is a button that
 // waits on something its form says, such as a bound: it keeps its focus and its look at 45%, and a press does nothing.
+// Each size carries its own type, so it measures what the library draws wherever it sits, 36, 46 and 55 px: its line,
+// the padding around it and the 1 px border, which the library draws inside the padding.
 export function Button({
   children,
   variant = 'primary',
@@ -20,9 +22,9 @@ export function Button({
   describedBy = null,
 }) {
   const sizes = {
-    sm: { padding: '8px 14px', fontSize: 'var(--text-sm)', gap: '6px' },
-    md: { padding: '11px 20px', fontSize: 'var(--text-base)', gap: '8px' },
-    lg: { padding: '14px 26px', fontSize: 'var(--text-lg)', gap: '10px' },
+    sm: { padding: '7px 14px', fontSize: 'var(--text-sm)', lineHeight: 'var(--leading-sm)', gap: '6px' },
+    md: { padding: '10px 20px', fontSize: 'var(--text-base)', lineHeight: 'var(--leading-base)', gap: '8px' },
+    lg: { padding: '13px 26px', fontSize: 'var(--text-lg)', lineHeight: 'var(--leading-lg)', gap: '10px' },
   };
   const variants = {
     primary: {
@@ -101,6 +103,7 @@ export function Button({
         gap: s.gap,
         padding: s.padding,
         fontSize: s.fontSize,
+        lineHeight: s.lineHeight,
         fontFamily: 'var(--font-text)',
         fontWeight: 500,
         borderRadius: 'var(--radius-pill)',
