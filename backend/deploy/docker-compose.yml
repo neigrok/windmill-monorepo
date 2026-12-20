@@ -447,7 +447,8 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./web:/srv/windmill-web:ro
-      # The site's pause: while maintenance/on exists, the Caddyfile answers 503 (README.md, "Pause the site").
+      # The site's pause: while maintenance/on exists, the Caddyfile answers 503 (README.md, "Pause the site"); and
+      # the App Store's door, answered 503 while maintenance/app-store-door-closed exists (Ops · subscriptions).
       - ./maintenance:/srv/windmill-maintenance:ro
       - caddy_data:/data
       - caddy_config:/config

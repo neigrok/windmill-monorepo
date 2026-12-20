@@ -1,12 +1,15 @@
-# By hand only: the subscription service's host operations (services/subscriptions/RUNBOOK.md), run over SSH because
-# the deploy key is the one way onto the host.
+# The subscription service's host operations (services/subscriptions/RUNBOOK.md), run over SSH because the deploy key
+# is the one way onto the host. By hand, but for the one door-drill the schedule below starts.
 # - test-notification asks Apple for a test notification in one environment, through the service's own key, then shows
 #   whether the notification door took it.
 # - runbook-reads runs the runbook's read-only steps as written, for an account and a subscription nobody holds.
 # - sandbox-subscriptions reads, without writing, what the ledger holds of each sandbox subscription and the
 #   entitlement of the account that holds it: states, counts and instants alone.
 # - each drill-* fires one alert of the runbook's §7 on purpose and puts back what it moved before it ends. drill-drift
-#   waits for the hourly pass, so it alone may run for up to 90 minutes.
+#   waits for the hourly pass, so it may run for up to 90 minutes.
+# - door-close and door-open close and open the App Store's door at Caddy, from main alone, each proven by a test
+#   notification. door-drill closes it over the next sandbox renewal, waits for the hourly pass to record the renewal
+#   by pulling its status, and opens it again however the run ends, within three hours.
 # The repository is public, so only allowlisted fields of the service's log lines, counts, labels and the drills' own
 # synthetic ids are printed: never a payload, account, transaction, token, key or span.
 name: Ops · subscriptions
@@ -28,12 +31,20 @@ on:
           - drill-sweep-monitor
           - drill-follower-stall
           - drill-drift
+          - door-close
+          - door-open
+          - door-drill
       environment:
-        description: App Store environment to ask for a test notification (test-notification only)
+        description: App Store environment to ask for a test notification (test-notification, door-close, door-open)
         required: true
         default: sandbox
         type: choice
         options: [sandbox, production]
+  # Once, unattended: door-drill over the sandbox renewal of 2026-12-21 09:36 UTC (m3-run-the-sweep). GitHub may start a
+  # scheduled run late, and door-drill refuses unless the renewal is 15 to 90 minutes on; in any year but 2026 the run
+  # does nothing.
+  schedule:
+    - cron: '5 9 21 12 *'
 
 permissions:
   contents: read
@@ -42,25 +53,48 @@ concurrency:
   group: vps-ops
   cancel-in-progress: false
 
+# door-drill's task step ends by 170 minutes, so its job's last step still has ten to open the door.
 jobs:
   host:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.task == 'drill-drift' && 90 || 15 }}
+    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.task == 'door-drill') && 180 || inputs.task == 'drill-drift' && 90 || 15 }}
+    env:
+      TASK: ${{ github.event_name == 'schedule' && 'door-drill' || inputs.task }}
+      STORE_ENVIRONMENT: ${{ inputs.environment || 'sandbox' }}
+      # The text door-drill writes in the door's file: each reopen takes the door's file away only while it holds it.
+      DRILL_MARK: door-drill run ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
+      - name: Decide what runs
+        id: decide
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(date -u +%Y)" != 2026 ]; then
+            echo "The schedule fired in $(date -u +%Y): it was for 2026 alone, so nothing runs."
+            exit 0
+          fi
+          case "$TASK" in
+            door-close | door-open | door-drill)
+              if [ "$GITHUB_REF" != refs/heads/main ]; then
+                echo "Refusing: the door is switched from main alone." >&2
+                exit 1
+              fi
+              ;;
+          esac
+          echo "task=$TASK" >> "$GITHUB_OUTPUT"
+
       - name: Run the task on the host
+        if: steps.decide.outputs.task != ''
+        timeout-minutes: ${{ env.TASK == 'door-drill' && 170 || 360 }}
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ vars.SSH_PORT }}
-          TASK: ${{ inputs.task }}
-          STORE_ENVIRONMENT: ${{ inputs.environment }}
         run: |
           set -euo pipefail
           printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
           trap 'rm -f deploy_key' EXIT
           ssh -i deploy_key -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=60 \
-            "$SSH_USER@$SSH_HOST" "TASK=$TASK STORE_ENVIRONMENT=$STORE_ENVIRONMENT bash -s" <<'REMOTE'
+            "$SSH_USER@$SSH_HOST" "TASK=$TASK STORE_ENVIRONMENT=$STORE_ENVIRONMENT DRILL_MARK='$DRILL_MARK' bash -s" <<'REMOTE'
           set -u
           # The script reaches bash on stdin, and `docker compose exec` reads stdin even with -T, so main runs with
           # stdin from /dev/null, as in gym-backup.yml.
@@ -75,6 +109,9 @@ jobs:
               drill-sweep-monitor) drill_sweep_monitor ;;
               drill-follower-stall) drill_follower_stall ;;
               drill-drift) drill_drift ;;
+              door-close) door_close ;;
+              door-open) door_open ;;
+              door-drill) door_drill ;;
               *) echo "unknown task: $TASK" >&2; exit 2 ;;
             esac
           }
@@ -204,8 +241,7 @@ jobs:
             unverifiable="drill-$stamp-unverifiable"
             backlog="drill-$stamp-backlog"
             DRILL_ROWS="'$unverifiable', '$backlog'"
-            trap remove_drill_rows EXIT
-            trap 'exit 1' HUP INT TERM
+            put_back_at_exit remove_drill_rows
             since=$(now)
             echo "== write the drill's two rows"
             ledger_sql -c "insert into inbox (store, notification_id, environment, signed_payload, received_at, next_attempt_at)
@@ -263,8 +299,7 @@ jobs:
           drill_follower_stall() {
             local paused_at resumed waited
             setsid nohup sh -c 'sleep 240; cd ~/windmill && docker compose unpause subscriptions' >/dev/null 2>&1 < /dev/null &
-            trap 'docker compose unpause subscriptions >/dev/null 2>&1' EXIT
-            trap 'exit 1' HUP INT TERM
+            put_back_at_exit 'docker compose unpause subscriptions >/dev/null 2>&1'
             paused_at=$(now)
             echo "== pause the subscription service at $paused_at"
             docker compose pause subscriptions
@@ -321,22 +356,21 @@ jobs:
               echo "no pass wrote a line in the last 70 minutes: the edit comes now, and the drill waits 65 minutes"
             fi
 
-            read -r DRIFT_NEXT DRIFT_VERIFIED <<< "$(drift_sql "select next_charge_at, coalesce(verified_at::text, '')
+            read -r DRIFT_NEXT DRIFT_VERIFIED <<< "$(record_sql "$DRIFT_ID" "select next_charge_at, coalesce(verified_at::text, '')
               from subscriptions where id = :'id';" -F ' ')"
-            DRIFT_BEFORE=$(drift_sql "select to_jsonb(s) from subscriptions s where id = :'id';")
-            entries_before=$(drift_sql "$DRIFT_ENTRIES")
+            DRIFT_BEFORE=$(record_sql "$DRIFT_ID" "select to_jsonb(s) from subscriptions s where id = :'id';")
+            entries_before=$(record_sql "$DRIFT_ID" "$RECORD_ENTRIES")
             if ! [[ $DRIFT_NEXT =~ ^[0-9]+$ && $DRIFT_VERIFIED =~ ^[0-9]*$ ]] || [ -z "$DRIFT_BEFORE" ] || [ -z "$entries_before" ]; then
               verdict "the record read before the edit" false
               return
             fi
 
             # Armed before the edit, so an edit that committed but whose answer was lost is put back too.
-            trap restore_drift EXIT
-            trap 'exit 1' HUP INT TERM
+            put_back_at_exit restore_drift
             DRIFT_EDITED_MS=$(($(date +%s) * 1000))
             DRIFT_EDITED=1
             edited_at=$(now)
-            if [ -z "$(drift_sql "update subscriptions set next_charge_at = next_charge_at + 60000, verified_at = null
+            if [ -z "$(record_sql "$DRIFT_ID" "update subscriptions set next_charge_at = next_charge_at + 60000, verified_at = null
               where id = :'id' and next_charge_at = $DRIFT_NEXT
                 and verified_at is not distinct from nullif('$DRIFT_VERIFIED', '')::bigint returning 1;")" ]; then
               echo "== the edit did not answer as made: the record changed since it was read, or the ledger failed"
@@ -356,7 +390,7 @@ jobs:
             restore_drift
 
             echo "== the record against its copy from before the drill"
-            after=$(drift_sql "select to_jsonb(s) from subscriptions s where id = :'id';")
+            after=$(record_sql "$DRIFT_ID" "select to_jsonb(s) from subscriptions s where id = :'id';")
             changed=$(BEFORE=$DRIFT_BEFORE AFTER=$after python3 -c '
           import json, os
           try:
@@ -368,17 +402,7 @@ jobs:
                 or "none")
           ')
             echo "fields that differ: $changed"
-            echo "ledger entries recorded since: $(BEFORE=$entries_before AFTER=$(drift_sql "$DRIFT_ENTRIES") python3 -c '
-          import json, os
-          try:
-              before, after = json.loads(os.environ["BEFORE"]), json.loads(os.environ["AFTER"])
-          except ValueError:
-              print("unread")
-              raise SystemExit
-          added = ["%s %d" % (kind, count - before.get(kind, 0)) for kind, count in sorted(after.items())
-                   if count != before.get(kind, 0)]
-          print(", ".join(added) or "none")
-          ')"
+            echo "ledger entries recorded since: $(entries_added "$entries_before" "$(record_sql "$DRIFT_ID" "$RECORD_ENTRIES")")"
             verdict "the drift Warning, store_environment sandbox" \
               has_line "$edited_at" operation=sweep.drift outcome=drift store_environment=sandbox level=WARN
             verdict "the pass put the next charge back" test "${DRIFT_CHARGE_STOOD:-}" = yes
@@ -387,8 +411,8 @@ jobs:
               "$changed"
           }
 
-          # The drilled subscription's ledger entries, counted by kind.
-          DRIFT_ENTRIES="select coalesce(json_object_agg(type, count), '{}')
+          # The ledger entries of record_sql's subscription, counted by kind.
+          RECORD_ENTRIES="select coalesce(json_object_agg(type, count), '{}')
             from (select type, count(*) from events where subscription_id = :'id' group by type) kinds;"
 
           # Puts back what drill_drift moved and the pass did not: the next charge while it stands where the edit left it,
@@ -399,7 +423,7 @@ jobs:
             trap '' PIPE
             [ -n "${DRIFT_EDITED:-}" ] || return 0
             for ((tries = 1; tries <= 30; tries++)); do
-              moved=$(drift_sql "update subscriptions set next_charge_at = $DRIFT_NEXT
+              moved=$(record_sql "$DRIFT_ID" "update subscriptions set next_charge_at = $DRIFT_NEXT
                   where id = :'id' and next_charge_at = $DRIFT_NEXT + 60000 returning 1;
                 update subscriptions set verified_at = nullif('$DRIFT_VERIFIED', '')::bigint
                   where id = :'id' and (verified_at is null or verified_at >= $DRIFT_EDITED_MS);" -q -1)
@@ -422,12 +446,12 @@ jobs:
             fi
           }
 
-          # One statement on stdin, where psql substitutes the drilled subscription's id for :'id'. Terse, so an error
-          # never quotes the statement, and with it the id.
-          drift_sql() {
-            local statement=$1
-            shift
-            printf '%s\n' "$statement" | ledger_sql -At -v VERBOSITY=terse -v id="$DRIFT_ID" "$@"
+          # One statement on stdin about the subscription whose id is $1, which psql substitutes for :'id'. Terse, so an
+          # error never quotes the statement, and with it the id.
+          record_sql() {
+            local id=$1 statement=$2
+            shift 2
+            printf '%s\n' "$statement" | ledger_sql -At -v VERBOSITY=terse -v id="$id" "$@"
           }
 
           # An hour after the newest line of an hourly pass read on stdin, in epoch seconds. Steps 2 to 4 pass once an hour
@@ -451,6 +475,305 @@ jobs:
               newest = moment if newest is None else max(newest, moment)
           if newest is not None:
               print(int(newest.replace(tzinfo=datetime.timezone.utc).timestamp()) + 3600)
+          '
+          }
+
+          # Caddy answers Apple 503 at the App Store's door while this file exists (backend/deploy/Caddyfile, store_doors),
+          # and reads it on each request. Its text says who closed the door: door-drill opens only its own closing.
+          DOOR=maintenance/app-store-door-closed
+
+          door_close() {
+            echo "== close the App Store door"
+            mkdir -p maintenance
+            printf '%s\n' "closed by hand: Ops · subscriptions door-close" > "$DOOR"
+            verdict "the door's file stands" test -e "$DOOR"
+            verdict "a $STORE_ENVIRONMENT test notification refused at the door" door_answers "$STORE_ENVIRONMENT" refused
+          }
+
+          door_open() {
+            echo "== open the App Store door"
+            rm -f "$DOOR"
+            verdict "the door's file is gone" test ! -e "$DOOR"
+            verdict "a $STORE_ENVIRONMENT test notification delivered at the door" door_answers "$STORE_ENVIRONMENT" delivered
+          }
+
+          # door-drill's clock, in seconds: the renewal 15 to 90 minutes on when the run starts; the door closed 15 minutes
+          # before it; the hourly pass waited for until 70 minutes after it, and given two more to finish; the host's
+          # backstop 15 minutes after that.
+          DOOR_EARLIEST=900
+          DOOR_LATEST=5400
+          DOOR_LEAD=900
+          DOOR_PASS_WITHIN=4200
+          DOOR_SETTLE=120
+          DOOR_BACKSTOP=900
+
+          # m3-run-the-sweep's door check, whole and unattended: the next sandbox renewal happens while the door refuses
+          # Apple's notification of it, and the first hourly pass after it records the renewal from Apple's status. The
+          # door opens again however the run ends: through the trap here, through the job's last step, and through a
+          # backstop on the host should the runner be gone. Counts, labels, verdicts and minute times alone are printed;
+          # the subscription's and its account's ids stay in this function's variables.
+          door_drill() {
+            local chosen subscription renewal_ms candidates account renewal_s lead_s periods_before entries_before
+            local access_before backstop closed_ms closed_at refused deadline said passed periods_now periods_after
+            local entries_after access_after kept
+            echo "== the next sandbox renewal"
+            chosen=$(ledger_sql -At -F ' ' -v VERBOSITY=terse -c "select id, next_charge_at, count(*) over (),
+                coalesce(account_id::text, '')
+              from subscriptions
+              where store = 'app_store' and environment = 'sandbox' and state = 'active' and auto_renew
+                and next_charge_at > now_millis()
+              order by next_charge_at, id limit 1")
+            read -r subscription renewal_ms candidates account <<< "$chosen"
+            echo "${candidates:-0} sandbox subscriptions renew"
+            if ! [[ ${subscription:-} =~ ^[0-9A-Za-z-]+$ && ${renewal_ms:-} =~ ^[0-9]+$ && ${account:-} =~ ^[0-9A-Za-z-]+$ ]]; then
+              verdict "a sandbox renewal ahead, of a subscription an account holds" false
+              return
+            fi
+            renewal_s=$((renewal_ms / 1000))
+            lead_s=$((renewal_s - $(date +%s)))
+            echo "the next renews at $(minute "$renewal_s"), $((lead_s / 60)) minutes on"
+            if [ "$lead_s" -lt "$DOOR_EARLIEST" ] || [ "$lead_s" -gt "$DOOR_LATEST" ]; then
+              verdict "the renewal $((DOOR_EARLIEST / 60)) to $((DOOR_LATEST / 60)) minutes on: refused, nothing changed" false
+              return
+            fi
+            if [ -e "$DOOR" ]; then
+              verdict "the door open before the drill: refused, nothing changed" false
+              return
+            fi
+
+            periods_before=$(record_sql "$subscription" "$DOOR_PERIODS")
+            entries_before=$(record_sql "$subscription" "$RECORD_ENTRIES")
+            access_before=$(access_until "$account")
+            if ! [[ $periods_before =~ ^[0-9]+$ && $access_before =~ ^[0-9]+$ ]] || [ -z "$entries_before" ]; then
+              verdict "the record and its access, read before the door closes" false
+              return
+            fi
+            echo "periods: $periods_before; access until $(minute $((access_before / 1000)))"
+
+            echo "== the door closes at $(minute $((renewal_s - DOOR_LEAD))), $((DOOR_LEAD / 60)) minutes before the renewal"
+            wait_until $((renewal_s - DOOR_LEAD))
+            if [ "$(record_sql "$subscription" "select next_charge_at from subscriptions
+                where id = :'id' and state = 'active' and auto_renew;")" != "$renewal_ms" ]; then
+              verdict "the renewal still ahead as it was read: refused, nothing changed" false
+              return
+            fi
+
+            # Armed before the door closes, so a closing whose answer was lost is taken away too.
+            put_back_at_exit reopen_door
+            backstop=$((renewal_s + DOOR_PASS_WITHIN + DOOR_BACKSTOP))
+            setsid nohup sh -c 'sleep "$1"; cd ~/windmill && grep -qxF -- "$3" "$2" 2>/dev/null && rm -f "$2"' _ \
+              "$((backstop - $(date +%s)))" "$DOOR" "$DRILL_MARK" > /dev/null 2>&1 < /dev/null &
+            echo "== close the door; a backstop on the host opens it at $(minute "$backstop") should this run be gone"
+            DOOR_CLOSED=1
+            closed_ms=$(($(date +%s) * 1000))
+            closed_at=$(now)
+            if ! printf '%s\n' "$DRILL_MARK" > "$DOOR"; then
+              verdict "the door's file written" false
+              return
+            fi
+            echo "closed at $(minute $((closed_ms / 1000)))"
+            if ! door_answers sandbox refused; then
+              echo "== the closed door did not refuse Apple: it opens again, and nothing else changed"
+              reopen_door
+              verdict "a sandbox test notification refused at the closed door" false
+              return
+            fi
+            refused=yes
+
+            deadline=$((renewal_s + DOOR_PASS_WITHIN))
+            echo "== wait for the first hourly pass after the renewal, until $(minute "$deadline")"
+            said=$(date +%s)
+            passed=
+            while [ "$(date +%s)" -lt "$deadline" ]; do
+              periods_now=$(record_sql "$subscription" "$DOOR_PERIODS")
+              if has_line "$(iso "$renewal_s")" operation=sweep.due \
+                || { [[ $periods_now =~ ^[0-9]+$ ]] && [ "$periods_now" -gt "$periods_before" ]; }; then
+                passed=yes
+                break
+              fi
+              if [ $(($(date +%s) - said)) -ge 600 ]; then
+                echo "waiting, $(minute "$(date +%s)")"
+                said=$(date +%s)
+              fi
+              sleep 30
+            done
+            if [ -n "$passed" ]; then
+              sleep "$DOOR_SETTLE"
+            fi
+
+            echo "== the hourly passes since the door closed"
+            service_lines "$closed_at" | pass_summary
+            periods_after=$(record_sql "$subscription" "$DOOR_PERIODS")
+            entries_after=$(record_sql "$subscription" "$RECORD_ENTRIES")
+            access_after=$(access_until "$account")
+            kept=$(ledger_sql -At -v VERBOSITY=terse -c "select count(*) from inbox
+              where store = 'app_store' and environment = 'sandbox' and received_at >= $closed_ms")
+            echo "periods: ${periods_after:-unread}"
+            if [[ $access_after =~ ^[0-9]+$ ]]; then
+              echo "access until $(minute $((access_after / 1000)))"
+            else
+              echo "access: unread"
+            fi
+            echo "ledger entries recorded since the door closed: $(entries_added "$entries_before" "$entries_after")"
+            echo "notifications history kept in the inbox while the door was closed: ${kept:-unread}"
+
+            reopen_door
+            verdict "a sandbox test notification refused at the closed door" test "$refused" = yes
+            verdict "an hourly pass since the door closed: sweep.due updated 1" \
+              has_line "$closed_at" operation=sweep.due updated=1
+            verdict "one period more: $periods_before, then ${periods_after:-unread}" \
+              test "$periods_after" = "$((periods_before + 1))"
+            verdict "access moved to the next day" next_day "$access_before" "$access_after"
+            verdict "history kept what the door refused" test "${kept:-0}" -ge 1
+            verdict "a sandbox test notification delivered at the open door" door_answers sandbox delivered
+          }
+
+          DOOR_PERIODS="select count(*) from periods where subscription_id = :'id';"
+
+          # Takes door-drill's closing away while the door's file still holds it, and confirms the file gone. Tries for a
+          # minute and stays armed until it went through; the job's last step and the host's backstop try again. The file
+          # is matched by grep, never read into a command substitution: on the way out of a lost connection, a subshell
+          # may still flush the line that met it into its own output.
+          reopen_door() {
+            local tries
+            trap '' PIPE
+            [ -n "${DOOR_CLOSED:-}" ] || return 0
+            for ((tries = 1; tries <= 6; tries++)); do
+              if grep -qxF -- "$DRILL_MARK" "$DOOR" 2> /dev/null; then
+                rm -f "$DOOR"
+              fi
+              if [ ! -e "$DOOR" ]; then
+                DOOR_CLOSED=
+                echo "== the door is open again, $(minute "$(date +%s)")"
+                return 0
+              fi
+              sleep 10
+            done
+            echo "== FAIL opening the door: its file still stands; the job's last step and the host's backstop try again"
+            VERDICT_FAILED=1
+          }
+
+          # Asks Apple for a test notification in $1 and answers whether its delivery ended as $2 says: `delivered`, or
+          # `refused` by an answer that was not 2xx. An outcome that settles neither, as when Apple has not tried yet, is
+          # asked again, three times at most. Prints the outcome's labels alone.
+          door_answers() {
+            local environment=$1 wanted=$2 tries outcome
+            for ((tries = 1; tries <= 3; tries++)); do
+              outcome=$(docker compose exec -T subscriptions subscriptions test-notification "$environment" 2>&1 \
+                | test_notification_outcome)
+              echo "test notification $tries: $outcome"
+              case "$outcome" in
+                "delivered success")
+                  [ "$wanted" = delivered ]
+                  return
+                  ;;
+                "delivery_failed unsuccessful_http_response_code")
+                  [ "$wanted" = refused ]
+                  return
+                  ;;
+              esac
+              sleep 20
+            done
+            return 1
+          }
+
+          # The outcome and the last send attempt's result of the store.test_notification line read on stdin, or `none`.
+          test_notification_outcome() {
+            python3 -c '
+          import json, sys
+          found = "none"
+          for line in sys.stdin:
+              try:
+                  entry = json.loads(line)
+              except ValueError:
+                  continue
+              if isinstance(entry, dict) and entry.get("operation") == "store.test_notification":
+                  found = "%s %s" % (entry.get("outcome"), entry.get("send_attempt_result") or "none")
+          print(found)
+          '
+          }
+
+          # The sandbox accessUntil, in epoch milliseconds, of the account $1 by the service's own read (§1), or nothing.
+          # What the read printed or failed with is never shown, as it may name the account.
+          access_until() {
+            docker compose exec -T subscriptions sh -ec \
+              'curl -fsS -H "Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN" \
+                "http://subscriptions-internal:8083/internal/v1/accounts/$1"' _ "$1" 2> /dev/null \
+              | python3 -c '
+          import json, sys
+          try:
+              until = json.load(sys.stdin)["entitlement"]["sandbox"]["accessUntil"]
+          except (ValueError, KeyError, TypeError):
+              raise SystemExit
+          if isinstance(until, int) and not isinstance(until, bool):
+              print(until)
+          '
+          }
+
+          # Whether the instant $2 falls on the UTC day after the instant $1, both in epoch milliseconds.
+          next_day() {
+            python3 -c '
+          import datetime, sys
+          try:
+              before, after = (datetime.datetime.fromtimestamp(int(value) / 1000, datetime.timezone.utc).date()
+                               for value in sys.argv[1:3])
+          except ValueError:
+              sys.exit(1)
+          sys.exit(after - before != datetime.timedelta(days=1))
+          ' "$1" "$2"
+          }
+
+          # Each hourly pass's due line and sandbox history line read on stdin, to the minute: counts alone.
+          pass_summary() {
+            python3 -c '
+          import json, sys
+          counts = {"sweep.due": ("checked", "updated", "unchanged", "failed"),
+                    "sweep.history": ("pages", "fetched", "applied", "settled", "duplicates", "awaiting", "refused", "failed")}
+          printed = 0
+          for line in sys.stdin:
+              try:
+                  entry = json.loads(line)
+              except ValueError:
+                  continue
+              if not isinstance(entry, dict) or entry.get("operation") not in counts:
+                  continue
+              if entry["operation"] == "sweep.history" and entry.get("store_environment") != "sandbox":
+                  continue
+              said = ", ".join("%s %s" % (key, entry[key]) for key in counts[entry["operation"]] if entry.get(key) is not None)
+              label = entry["operation"] + (" sandbox" if entry["operation"] == "sweep.history" else "")
+              print("%s at %s: %s" % (label, str(entry.get("timestamp"))[11:16], said or "nothing"))
+              printed += 1
+          if printed == 0:
+              print("(no pass wrote a due line or a sandbox history line)")
+          '
+          }
+
+          # Sleeps until the epoch second $1, saying so every ten minutes: a session whose runner is gone dies at that line,
+          # of SIGPIPE, and its trap runs.
+          wait_until() {
+            local said
+            said=$(date +%s)
+            while [ "$(date +%s)" -lt "$1" ]; do
+              if [ $(($(date +%s) - said)) -ge 600 ]; then
+                echo "waiting, $(minute "$(date +%s)")"
+                said=$(date +%s)
+              fi
+              sleep 10
+            done
+          }
+
+          # The ledger entries added between two counts by kind, as RECORD_ENTRIES reads them, or `unread`.
+          entries_added() {
+            BEFORE=$1 AFTER=$2 python3 -c '
+          import json, os
+          try:
+              before, after = json.loads(os.environ["BEFORE"]), json.loads(os.environ["AFTER"])
+          except ValueError:
+              print("unread")
+              raise SystemExit
+          added = ["%s %d" % (kind, count - before.get(kind, 0)) for kind, count in sorted(after.items())
+                   if count != before.get(kind, 0)]
+          print(", ".join(added) or "none")
           '
           }
 
@@ -530,8 +853,27 @@ jobs:
           ' || VERDICT_FAILED=1
           }
 
+          # Runs $1 however this session ends: at its exit, and at a hangup, an interrupt, a termination or a lost
+          # connection, each of which ends it with 1. A lost connection shows as SIGPIPE at the next line written. The first
+          # such signal ignores every later one, so none cuts $1 short once the exit began; a write still pending from the
+          # line that met the lost connection fails again on the way out, and must not end the session a second time.
+          put_back_at_exit() {
+            trap "$1" EXIT
+            trap 'trap "" HUP INT TERM PIPE; exit 1' HUP INT TERM PIPE
+          }
+
           now() {
             date -u +%Y-%m-%dT%H:%M:%SZ
+          }
+
+          # The epoch second $1 as RFC 3339, for `docker compose logs --since`.
+          iso() {
+            date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ
+          }
+
+          # The epoch second $1 to the minute, in UTC.
+          minute() {
+            date -u -d "@$1" "+%Y-%m-%d %H:%M UTC"
           }
 
           # The caller's PGOPTIONS reach the session: `-c default_transaction_read_only=on` makes every transaction of
@@ -654,3 +996,48 @@ jobs:
           main < /dev/null
           exit "$VERDICT_FAILED"
           REMOTE
+
+      # The door opens here too, whatever ended door-drill's task step: a failure, a cancel or its timeout. It takes
+      # away door-drill's own closing alone, and fails the run while the door stays closed by it.
+      - name: Open the door door-drill closed
+        if: always() && steps.decide.outputs.task == 'door-drill'
+        env:
+          SSH_KEY: ${{ secrets.SSH_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
+        run: |
+          set -uo pipefail
+          printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
+          trap 'rm -f deploy_key' EXIT
+          for ((attempt = 1; attempt <= 10; attempt++)); do
+            state=$(timeout 60 ssh -i deploy_key -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new \
+              -o ConnectTimeout=20 "$SSH_USER@$SSH_HOST" "DRILL_MARK='$DRILL_MARK' bash -s" <<'REMOTE'
+          door=~/windmill/maintenance/app-store-door-closed
+          if grep -qxF -- "$DRILL_MARK" "$door" 2>/dev/null; then
+            rm -f "$door"
+          fi
+          if [ ! -e "$door" ]; then
+            echo open
+          elif grep -qxF -- "$DRILL_MARK" "$door"; then
+            echo "closed by this drill"
+          else
+            echo "closed by another hand"
+          fi
+          REMOTE
+            )
+            case "$state" in
+              open)
+                echo "PASS the door is open"
+                exit 0
+                ;;
+              "closed by another hand")
+                echo "NOTE the door is closed, but not by this drill: it stays closed"
+                exit 0
+                ;;
+            esac
+            echo "attempt $attempt: ${state:-the host did not answer}"
+            sleep 15
+          done
+          echo "FAIL the door may still be closed by this drill: run door-open"
+          exit 1

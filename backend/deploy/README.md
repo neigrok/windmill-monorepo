@@ -862,7 +862,10 @@ alone, and 404s every other path; no App Store Connect setting sends notificatio
   port, 8082, and nothing else; the server never sees such a path. Under `/v1/stores/app-store/` it
   answers 403 to any client whose `CF-Connecting-IP` is outside 17.0.0.0/8, the one subnet Apple documents
   for App Store Server Notifications, so a probe of the door from anywhere else is refused at the edge; to
-  probe the service itself, `docker compose exec -T subscriptions curl` it on its own port. The internal port,
+  probe the service itself, `docker compose exec -T subscriptions curl` it on its own port. Past that 403, while
+  `~/windmill/maintenance/app-store-door-closed` stands, Caddy answers Apple 503 there, reading the file on each request
+  as it reads the site's pause: the door closed by hand for a check (Ops · subscriptions `door-close`, `door-drill`,
+  in the service's [runbook](../../services/subscriptions/RUNBOOK.md)). The internal port,
   8083, is published nowhere and no Caddy route names it. The internal listener binds `subscriptions-internal`,
   the service's alias on `internal-doors`, an `internal: true` network only the server shares, so Caddy and
   the embedder cannot reach it; its doors also ask for `SUBSCRIPTIONS_INTERNAL_TOKEN`

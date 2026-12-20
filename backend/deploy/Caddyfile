@@ -107,6 +107,21 @@
 	handle @app_store_outside_apple {
 		respond 403
 	}
+	# The App Store's door, closed by hand for a check (services/subscriptions/RUNBOOK.md, Ops · subscriptions
+	# door-close and door-drill): while the host holds ~/windmill/maintenance/app-store-door-closed, read on each request
+	# as the pause's file is, Apple's deliveries are answered 503 and reach no service. Apple keeps what it could not
+	# deliver in its notification history, which the sweep reads. Caddy orders handle blocks by the length of their
+	# path, so this one shares the 403's path to stay after it.
+	@app_store_door_closed {
+		path /v1/stores/app-store/*
+		file {
+			root /srv/windmill-maintenance
+			try_files /app-store-door-closed
+		}
+	}
+	handle @app_store_door_closed {
+		respond 503
+	}
 	@stores path /v1/stores/*
 	handle @stores {
 		reverse_proxy subscriptions:8082

@@ -43,8 +43,25 @@ prints only allowlisted fields, counts and labels (the repository is public):
      entitlement: none, no account holds the subscription
   ```
 - each `drill-*` fires one alert of [§7](#7-alerts-reference--verification) on purpose and puts back
-  what it moved before it ends. `drill-drift` waits for the hourly pass, so it alone runs for up to
-  90 minutes.
+  what it moved before it ends. `drill-drift` waits for the hourly pass, so it runs for up to 90
+  minutes.
+- `door-close` and `door-open`, from `main` alone, close and open the App Store's door at Caddy. While
+  `~/windmill/maintenance/app-store-door-closed` stands, Caddy answers `/v1/stores/app-store/*` with
+  `503`, past the `403` for a client outside Apple's subnet, and reads the file on each request. Each
+  task proves itself with a test notification in the chosen environment: `delivery_failed` with
+  `unsuccessful_http_response_code` while closed, `delivered` while open. Apple keeps what the door
+  refused in its notification history, which the hourly sweep reads.
+- `door-drill` is m3-run-the-sweep's door check in one run. It reads the ledger's next sandbox
+  renewal and refuses, changing nothing, unless the renewal is 15 to 90 minutes on and the door is
+  open. Fifteen minutes before the renewal it closes the door and proves it closed. It waits for the
+  first hourly pass after the renewal, until 70 minutes after it, and checks that the pass recorded
+  the renewal from Apple's status: `sweep.due` `updated` 1, one period more, access moved to the next
+  day; and that history kept what the door refused in the inbox. Then it opens the door and proves it
+  open. The door opens however the run ends: through a trap on the host, through the job's last step
+  (`if: always()`), and through a backstop on the host 85 minutes after the renewal for a runner that
+  is gone. Each takes away door-drill's own closing alone, so a door closed by `door-close` stays
+  closed. It prints counts, labels, verdicts and minute times, never an id, and its job ends within
+  three hours. The workflow's schedule runs it once, at 2026-12-21 09:05 UTC.
 - `test-notification` is §5 step 4.
 
 ## Topology & access

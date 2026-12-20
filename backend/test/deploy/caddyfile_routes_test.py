@@ -266,6 +266,22 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.assertEqual(self.answer(port, "app.localhost", "GET", "/v1/stores/play-store/notifications", "203.0.113.9"),
                          (200, "subscriptions:8082"))
 
+    def test_a_closed_app_store_door_answers_apple_503_and_every_other_path_as_before_until_it_opens(self):
+        port = self.edge("0.0.0.0/0 ::/0")
+        routes = self.routes(port)
+        (self.maintenance / "app-store-door-closed").write_text("door-drill\n")
+
+        closed = {request: (503, "") if request[2].startswith("/v1/stores/app-store/") else answer
+                  for request, answer in routes.items()}
+        self.assertEqual(self.routes(port), closed)
+        self.assertEqual(self.answer(port, "app.localhost", "POST", "/v1/stores/app-store/notifications", "203.0.113.9"),
+                         (403, ""))
+        self.assertEqual(self.answer(port, "app.localhost", "POST", "/v1/stores/play-store/notifications"),
+                         (200, "subscriptions:8082"))
+
+        (self.maintenance / "app-store-door-closed").unlink()
+        self.assertEqual(self.routes(port), routes)
+
     def test_the_cloudflare_gate_answers_before_the_store_doors(self):
         port = self.edge("192.0.2.0/24")
 
