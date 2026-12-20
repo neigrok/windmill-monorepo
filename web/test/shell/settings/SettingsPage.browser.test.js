@@ -631,6 +631,31 @@ test('Close account asks in a dialog that names what happens and arms only on th
   ], issues: [] });
 });
 
+// Close account's field sits in its 13/18 caption, Name's and a new key's in a row: each is 44 px with 16/24 text, the
+// type its own whatever the type around it.
+test('Close account\'s confirm field is 44 px with 16/24 text inside its caption, as Name\'s and a new key\'s are, at 1440 and 390', async (t) => {
+  const page = await settings(t, account());
+  await page.getByRole('button', { name: 'Create a key' }).click();
+  await page.getByRole('button', { name: 'Close account' }).click();
+  const dialog = confirmOf(page, 'Close your account?');
+  await dialog.waitFor();
+  const field = (input) => input.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return `${element.parentElement.getBoundingClientRect().height} ${style.fontSize}/${style.lineHeight} ${style.fontWeight}`;
+  });
+  const drawn = async (width) => {
+    await page.setViewportSize({ width, height: 844 });
+    return {
+      confirm: await field(dialog.locator('input')),
+      name: await field(rowOf(page, 'Name').locator('input')),
+      key: await field(page.locator('.wm-key-form-field input')),
+    };
+  };
+
+  const fields = { confirm: '44 16px/24px 400', name: '44 16px/24px 400', key: '44 16px/24px 400' };
+  assert.deepEqual({ 1440: await drawn(1440), 390: await drawn(390) }, { 1440: fields, 390: fields });
+});
+
 for (const width of [1440, 390]) {
   test(`${width}px: Close account says first what the store goes on charging and where to cancel, then what happens on the server`, async (t) => {
     const active = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/subscriptions/subscription.json', import.meta.url), 'utf8'))

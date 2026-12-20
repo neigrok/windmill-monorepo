@@ -1,6 +1,7 @@
 import React from 'react';
 
-// Name the field through htmlFor; associate units and refusals through aria-describedby.
+// Name the field through htmlFor; associate units and refusals through aria-describedby. The field carries its own size
+// and type, 44 px tall with 16/24 text, so it reads the same in a caption, a dialog or a sheet: it inherits no font.
 export function Input({
   label,
   placeholder,
@@ -34,7 +35,9 @@ export function Input({
           display: 'flex',
           alignItems: 'center',
           gap: 8,
-          padding: '10px 14px',
+          boxSizing: 'border-box',
+          minHeight: 44,
+          padding: '0 14px',
           borderRadius: 'var(--radius-surface)',
           background: 'var(--surface-card)',
           border: `1.5px solid ${error ? 'var(--color-danger)' : focus ? 'var(--field-focus-edge)' : 'var(--border-default)'}`,
@@ -60,9 +63,9 @@ export function Input({
           style={{
             border: 'none',
             outline: 'none',
+            padding: '0 2px',
             background: 'transparent',
-            font: 'inherit',
-            fontSize: 'var(--text-base)',
+            font: '400 var(--text-base)/var(--leading-base) var(--font-text)',
             color: 'var(--text-primary)',
             width: '100%',
           }}
