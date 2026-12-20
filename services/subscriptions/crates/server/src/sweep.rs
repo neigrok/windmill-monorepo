@@ -489,7 +489,7 @@ impl HourlySweep {
                             tracing::warn!(
                                 operation = DRIFT_OPERATION,
                                 store = candidate.lineage.store.name(),
-                                environment = candidate.lineage.environment.name(),
+                                store_environment = candidate.lineage.environment.name(),
                                 outcome = "drift",
                                 events,
                                 sentry_event_id = event_id,
@@ -1184,13 +1184,13 @@ impl EnvironmentHistoryPass {
             .and_then(|reported| reported.sqlstate.as_deref());
         let duration_ms = elapsed_ms(elapsed);
         let store = Store::AppStore.name();
-        let environment = self.environment.name();
+        let store_environment = self.environment.name();
         macro_rules! history_line {
             ($level:ident) => {
                 tracing::$level!(
                     operation = HISTORY_OPERATION,
                     store,
-                    environment,
+                    store_environment,
                     pages = self.pages,
                     fetched = self.fetched,
                     applied,

@@ -1054,8 +1054,13 @@ fn sweep_drift_detects_and_reports_drift_and_advances_verified_at_on_unchanged()
     assert!(!logs.raw().contains("drifted-sub"));
     assert!(!logs.raw().contains("unchanged-stale"));
     assert!(!logs.raw().contains(ACCOUNT_ID));
-    let drift_lines = logs.lines("sweep.drift");
-    assert!(drift_lines.iter().any(|line| line["outcome"] == "drift"));
+    let drifted: Vec<(Value, Value)> = logs
+        .lines("sweep.drift")
+        .into_iter()
+        .filter(|line| line["outcome"] == "drift")
+        .map(|line| (line["store"].clone(), line["store_environment"].clone()))
+        .collect();
+    assert_eq!(drifted, [(json!("app_store"), json!("sandbox"))]);
 }
 
 #[test]
@@ -1972,7 +1977,7 @@ fn sweep_reads_sandbox_history_while_production_refuses_the_key_before_release()
                 "message": "sweep.history",
                 "operation": "sweep.history",
                 "store": "app_store",
-                "environment": "production",
+                "store_environment": "production",
                 "pages": 0,
                 "fetched": 0,
                 "code": "api_unauthorized",
@@ -1982,7 +1987,7 @@ fn sweep_reads_sandbox_history_while_production_refuses_the_key_before_release()
                 "message": "sweep.history",
                 "operation": "sweep.history",
                 "store": "app_store",
-                "environment": "sandbox",
+                "store_environment": "sandbox",
                 "pages": 1,
                 "fetched": 1,
                 "applied": 1,

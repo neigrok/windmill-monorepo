@@ -665,9 +665,10 @@ force, never with every one it has held.
 
 ## §10 Observability
 
-- Every write logs one structured line: operation, store, environment, outcome or refusal code,
-  duration. Operations: `store.notification`, `store.claim`, `store.refresh`, `store.hint`,
-  `account.unbind`, `sweep.inbox`, `sweep.due`, `sweep.drift`, `sweep.history`.
+- Every write logs one structured line: operation, store, the store's environment as `store_environment`
+  (Sentry reads a line's `environment` as its own deployment's), outcome or refusal code, duration.
+  Operations: `store.notification`, `store.claim`, `store.refresh`, `store.hint`, `account.unbind`,
+  `sweep.inbox`, `sweep.due`, `sweep.drift`, `sweep.history`.
 - The backend's two reads on the internal listener are reads, not writes, and each logs one line with
   its outcome too: `feed.read` for a page of the feed, `account.read` for an account. A read the
   ledger does not answer reports to Sentry under its name; a refused read is its request's line alone.

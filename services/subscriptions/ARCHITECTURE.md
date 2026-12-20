@@ -763,7 +763,8 @@ work through the App Store Server API — the claim, the refresh, the hint write
 Running `subscriptions test-notification <sandbox|production>` reads only the App Store API key variables
 (`AppStoreApiConfig::from_environment`), without opening the ledger or starting either listener, asks Apple for a
 test notification, polls its delivery status, writes one `store.test_notification` JSON line carrying only
-allowlisted fields (`outcome`, `code`, `send_attempt_result`, `attempts`, `duration_ms`), and exits 0 when Apple
+allowlisted fields (`store`, `store_environment`, `outcome`, `code`, `send_attempt_result`, `attempts`,
+`duration_ms`), and exits 0 when Apple
 reports `success` or 1 otherwise. It never prints the token, signed payload, key, or raw Apple error text.
 
 Two operator CLI subcommands run against the configured database (see [RUNBOOK.md](RUNBOOK.md)):
@@ -921,7 +922,7 @@ delays. Since nothing checks revocation, eight days is also how long a leaf's ke
 its certificate expires.
 
 Each delivery writes one `store.notification` line when its pipeline ends, inside its request's span:
-`operation`, `store`, `environment` once known, `outcome`, `code`, `sqlstate` from the database,
+`operation`, `store`, `store_environment` once known, `outcome`, `code`, `sqlstate` from the database,
 `answered` (the status it answered), `redelivered` once kept (true when the inbox held it already),
 `payload_differs` on a redelivery, `events` when applied, `duration_ms`, and `sentry_event_id` when
 reported. It names no notification, payload, transaction or account.
@@ -935,7 +936,7 @@ In addition, `AppStoreDoor` tracks refused deliveries in a bounded sliding windo
 refusals arrive within 5 minutes, it emits one throttled Sentry `Warning` under `store.notification` /
 `refused_rate` (with bounded `refusals` and `window_s` metadata, zero payloads, IPs or IDs) and one
 `WARN` `store.notification refused rate` line, keeping individual forged probes log-only.
-The door's own two refusals carry the `environment`; the verifier's do not, since it answers a refusal
+The door's own two refusals carry the `store_environment`; the verifier's do not, since it answers a refusal
 without its payload.
 
 | `outcome` | `code` | Level | Reported |
@@ -954,7 +955,7 @@ without its payload.
 | `apply_failed` | the `StorageError`'s | `error` | yes; the notification stays unsettled for the sweep |
 
 ```json
-{"timestamp":"2026-11-14T23:52:52.621412Z","level":"INFO","message":"store.notification","operation":"store.notification","store":"app_store","environment":"sandbox","outcome":"applied","answered":200,"redelivered":false,"events":3,"duration_ms":59.9,"span":{"listener":"public","method":"POST","request_id":"564630692fb444819f57d08ad157a5bc","route":"/v1/stores/app-store/notifications","name":"request"}}
+{"timestamp":"2026-11-14T23:52:52.621412Z","level":"INFO","message":"store.notification","operation":"store.notification","store":"app_store","store_environment":"sandbox","outcome":"applied","answered":200,"redelivered":false,"events":3,"duration_ms":59.9,"span":{"listener":"public","method":"POST","request_id":"564630692fb444819f57d08ad157a5bc","route":"/v1/stores/app-store/notifications","name":"request"}}
 ```
 
 A report is `telemetry::report` under `store.notification` and the line's `code`, carrying the request's
@@ -1010,7 +1011,7 @@ Every 503 means the same to the backend: try again later, as a phone keeps the t
 claims it again at its next launch (§5.3).
 
 Each claim writes one `store.claim` line, and each refresh one `store.refresh` line, inside its request's
-span: `operation`, `store`, `environment` once known, `outcome`, `code`, `sqlstate` from the database,
+span: `operation`, `store`, `store_environment` once known, `outcome`, `code`, `sqlstate` from the database,
 `answered`, `events` when applied, `duration_ms`, and `sentry_event_id` when reported. It names no account,
 transaction, subscription or payload.
 
@@ -1086,7 +1087,7 @@ hints: a claim answers without waiting on Apple, a write that fails is retried b
 and no hint is written twice at once. A binding that moves while a hint's write is in flight, in the
 milliseconds between its read and Apple's answer, is the one way the old account's id can still reach Apple.
 
-Each hint written writes one `store.hint` line: `operation`, `store`, `environment`, `outcome`, `code`,
+Each hint written writes one `store.hint` line: `operation`, `store`, `store_environment`, `outcome`, `code`,
 `sqlstate`, `duration_ms` and `sentry_event_id`; a pass that drops hints writes one line of `outcome`
 `forgotten` with their count, `hints`. No line names an account or a transaction.
 
@@ -1122,7 +1123,7 @@ key. Steps 2 and 3 pull only subscriptions the ledger holds, so a 401 there is a
   pagination for non-terminal (`state not in ('expired', 'revoked')`) subscriptions whose `verified_at` is absent or
   older than seven days. Pulls each through `AppStoreDoor::pull_for_sweep`. When a pull records one or more events,
   a notification was missed or the ledger drifted: it logs a `warn` line (`operation = "sweep.drift"`, `store`,
-  `environment`, `outcome = "drift"`, `events`, no identifiers) and reports `drift` to Sentry as a **Warning** under
+  `store_environment`, `outcome = "drift"`, `events`, no identifiers) and reports `drift` to Sentry as a **Warning** under
   static operation `sweep.drift` (throttled per 10 minutes in each store environment). Writes one summary `sweep.drift` line (`store`,
   `checked`, `drifted`, `unchanged`, `failed`, `code`, `sqlstate`, `duration_ms`, `sentry_event_id`); a pass that
   corrects drift without technical failures still finishes the cron check-in as `Ok`.
@@ -1145,7 +1146,7 @@ key. Steps 2 and 3 pull only subscriptions the ledger holds, so a 401 there is a
   (`!truncated && !cancelled && failed == 0 && unread.is_none()`), so live deliveries on startup, partial-page
   failures, cancellations or truncation never advance past missed notifications. Hitting the page cap logs a warning,
   reports a throttled Sentry `Warning` under `sweep.history` / `truncated`, and marks the pass not-ok so the Cron
-  Monitor finishes with `Error`. Writes one `sweep.history` line per environment (`store`, `environment`, `pages`,
+  Monitor finishes with `Error`. Writes one `sweep.history` line per environment (`store`, `store_environment`, `pages`,
   `fetched`, `applied`, `settled`, `duplicates`, `awaiting`, `refused`, `failed`, `truncated`, `code`, `sqlstate`,
   `duration_ms`, `sentry_event_id`).
 
@@ -1206,7 +1207,9 @@ and `events` it recorded; `refused` with `code` `invalid_account_id` at `info`; 
 failure's `code` and `sqlstate` at `error`, reported. No line names an account, the query or the secret.
 
 Lines from every crate of the workspace (`telemetry::SERVICE_CRATES`) also go to Sentry as Logs; a
-vendor's lines stay on stdout. A line at `error` creates no Issue. Issues come from explicit
+vendor's lines stay on stdout. A line names the store's environment `store_environment`, never `environment`:
+Sentry Logs reads an attribute named `environment` as the deployment's own, so a sandbox line logged under it
+would read `production` there. Only the `starting` line carries `environment`, and it is the deployment's. A line at `error` creates no Issue. Issues come from explicit
 reports, each logged with the event's `sentry_event_id` (absent while Sentry is off):
 
 - `telemetry::report` reports an unexpected failure of a named operation (spec §10), at `error`, or at

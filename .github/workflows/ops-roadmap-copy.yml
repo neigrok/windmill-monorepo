@@ -187,7 +187,7 @@ jobs:
           SSH_KEY: ${{ secrets.SSH_KEY }}
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PORT: ${{ vars.SSH_PORT }}
           ORIGIN: https://${{ vars.DOMAIN_APP }}
         run: |
           set -euo pipefail

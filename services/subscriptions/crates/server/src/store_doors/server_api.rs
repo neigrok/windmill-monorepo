@@ -534,7 +534,7 @@ impl Write {
             ref outcome,
         } = *self;
         let store = Store::AppStore.name();
-        let environment = environment.map(Environment::name);
+        let store_environment = environment.map(Environment::name);
         let code = outcome.code();
         let sqlstate = match outcome {
             Outcome::LedgerFailed { failure, .. } => failure.sqlstate(),
@@ -561,7 +561,7 @@ impl Write {
                 tracing::$level!(
                     operation,
                     store,
-                    environment,
+                    store_environment,
                     outcome = outcome.label(),
                     code,
                     sqlstate,
@@ -637,7 +637,7 @@ impl HintWritten {
                 tracing::$level!(
                     operation = HINT,
                     store,
-                    environment = environment.name(),
+                    store_environment = environment.name(),
                     outcome,
                     code,
                     sqlstate,
@@ -728,7 +728,7 @@ impl TestNotificationOutcome {
 
     pub fn log(self, environment: Environment, elapsed: Duration) {
         let store = Store::AppStore.name();
-        let environment = environment.name();
+        let store_environment = environment.name();
         let duration_ms = (elapsed.as_secs_f64() * 100_000.0).round() / 100.0;
         let (outcome, code, send_attempt_result, attempts) = match self {
             TestNotificationOutcome::Delivered { attempts } => (
@@ -756,7 +756,7 @@ impl TestNotificationOutcome {
                 tracing::$level!(
                     operation = TEST_NOTIFICATION,
                     store,
-                    environment,
+                    store_environment,
                     outcome,
                     code,
                     send_attempt_result,
