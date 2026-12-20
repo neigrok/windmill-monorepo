@@ -5,7 +5,8 @@
 # - runbook-reads runs the runbook's read-only steps as written, for an account and a subscription nobody holds.
 # - sandbox-subscriptions reads, without writing, what the ledger holds of each sandbox subscription and the
 #   entitlement of the account that holds it: states, counts and instants alone.
-# - each drill-* fires one alert of the runbook's §7 on purpose and puts back what it moved before it ends.
+# - each drill-* fires one alert of the runbook's §7 on purpose and puts back what it moved before it ends. drill-drift
+#   waits for the hourly pass, so it alone may run for up to 90 minutes.
 # The repository is public, so only allowlisted fields of the service's log lines, counts, labels and the drills' own
 # synthetic ids are printed: never a payload, account, transaction, token, key or span.
 name: Ops · subscriptions
@@ -26,6 +27,7 @@ on:
           - drill-inbox
           - drill-sweep-monitor
           - drill-follower-stall
+          - drill-drift
       environment:
         description: App Store environment to ask for a test notification (test-notification only)
         required: true
@@ -43,7 +45,7 @@ concurrency:
 jobs:
   host:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ inputs.task == 'drill-drift' && 90 || 15 }}
     steps:
       - name: Run the task on the host
         env:
@@ -57,8 +59,8 @@ jobs:
           set -euo pipefail
           printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
           trap 'rm -f deploy_key' EXIT
-          ssh -i deploy_key -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" \
-            "TASK=$TASK STORE_ENVIRONMENT=$STORE_ENVIRONMENT bash -s" <<'REMOTE'
+          ssh -i deploy_key -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=60 \
+            "$SSH_USER@$SSH_HOST" "TASK=$TASK STORE_ENVIRONMENT=$STORE_ENVIRONMENT bash -s" <<'REMOTE'
           set -u
           # The script reaches bash on stdin, and `docker compose exec` reads stdin even with -T, so main runs with
           # stdin from /dev/null, as in gym-backup.yml.
@@ -72,6 +74,7 @@ jobs:
               drill-inbox) drill_inbox ;;
               drill-sweep-monitor) drill_sweep_monitor ;;
               drill-follower-stall) drill_follower_stall ;;
+              drill-drift) drill_drift ;;
               *) echo "unknown task: $TASK" >&2; exit 2 ;;
             esac
           }
@@ -284,6 +287,173 @@ jobs:
             verdict "the stall's report" stall_reported "$paused_at"
           }
 
+          # §7 alert 6 on the sandbox subscription that renews. Five minutes before the hourly pass is due, its next charge
+          # moves one minute on and its verifiedAt is cleared, so the pass's drift step pulls Apple's status, finds that it
+          # differs, records the difference as one `updated` entry and reports drift. That pull puts the next charge back;
+          # the drill then puts verifiedAt back, and the next charge too when no pass came. The record's id and its saved
+          # values stay in this session's variables. Should the session die past its trap, the next pass still puts the
+          # charge back.
+          drill_drift() {
+            local chosen candidates due wait_until edited_at entries_before after changed
+            echo "== choose the sandbox subscription"
+            chosen=$(ledger_sql -At -F ' ' -c "select id, count(*) over () from subscriptions
+              where store = 'app_store' and environment = 'sandbox' and state = 'active' and auto_renew
+                and next_charge_at is not null and current_period_ends_at > now_millis() + 3 * 3600000
+              order by started_at desc, id limit 1")
+            read -r DRIFT_ID candidates <<< "$chosen"
+            echo "${candidates:-0} sandbox subscriptions are active, renew, and end their period more than three hours on"
+            if [ -z "$DRIFT_ID" ]; then
+              verdict "a subscription to drill" false
+              return
+            fi
+            echo "drilled: the one that started last"
+
+            echo "== the hourly pass"
+            due=$(service_lines 70m | next_hourly_pass)
+            if [ -n "$due" ]; then
+              wait_until=$((due + 600))
+              echo "the next is due at $(date -u -d "@$due" +%H:%M:%SZ), an hour after the last; the edit comes 5 minutes before"
+              while [ "$(date +%s)" -lt $((due - 300)) ]; do
+                sleep 10
+              done
+            else
+              wait_until=$(($(date +%s) + 3900))
+              echo "no pass wrote a line in the last 70 minutes: the edit comes now, and the drill waits 65 minutes"
+            fi
+
+            read -r DRIFT_NEXT DRIFT_VERIFIED <<< "$(drift_sql "select next_charge_at, coalesce(verified_at::text, '')
+              from subscriptions where id = :'id';" -F ' ')"
+            DRIFT_BEFORE=$(drift_sql "select to_jsonb(s) from subscriptions s where id = :'id';")
+            entries_before=$(drift_sql "$DRIFT_ENTRIES")
+            if ! [[ $DRIFT_NEXT =~ ^[0-9]+$ && $DRIFT_VERIFIED =~ ^[0-9]*$ ]] || [ -z "$DRIFT_BEFORE" ] || [ -z "$entries_before" ]; then
+              verdict "the record read before the edit" false
+              return
+            fi
+
+            # Armed before the edit, so an edit that committed but whose answer was lost is put back too.
+            trap restore_drift EXIT
+            trap 'exit 1' HUP INT TERM
+            DRIFT_EDITED_MS=$(($(date +%s) * 1000))
+            DRIFT_EDITED=1
+            edited_at=$(now)
+            if [ -z "$(drift_sql "update subscriptions set next_charge_at = next_charge_at + 60000, verified_at = null
+              where id = :'id' and next_charge_at = $DRIFT_NEXT
+                and verified_at is not distinct from nullif('$DRIFT_VERIFIED', '')::bigint returning 1;")" ]; then
+              echo "== the edit did not answer as made: the record changed since it was read, or the ledger failed"
+              restore_drift
+              verdict "the edit, on the record as it was read" false
+              return
+            fi
+            echo "== edited at $edited_at: next_charge_at one minute on, verified_at cleared"
+            echo "== wait for the drift step, until $(date -u -d "@$wait_until" +%H:%M:%SZ)"
+            while [ "$(date +%s)" -lt "$wait_until" ]; do
+              has_line "$edited_at" operation=sweep.drift outcome=drift store_environment=sandbox && break
+              sleep 10
+            done
+            sleep 5
+            echo "== the hourly pass's lines since the edit"
+            service_lines "$edited_at" | allowlisted sweep.due sweep.drift sweep.history
+            restore_drift
+
+            echo "== the record against its copy from before the drill"
+            after=$(drift_sql "select to_jsonb(s) from subscriptions s where id = :'id';")
+            changed=$(BEFORE=$DRIFT_BEFORE AFTER=$after python3 -c '
+          import json, os
+          try:
+              before, after = json.loads(os.environ["BEFORE"]), json.loads(os.environ["AFTER"])
+          except ValueError:
+              print("unread")
+              raise SystemExit
+          print(" ".join(sorted(field for field in before.keys() | after.keys() if before.get(field) != after.get(field)))
+                or "none")
+          ')
+            echo "fields that differ: $changed"
+            echo "ledger entries recorded since: $(BEFORE=$entries_before AFTER=$(drift_sql "$DRIFT_ENTRIES") python3 -c '
+          import json, os
+          try:
+              before, after = json.loads(os.environ["BEFORE"]), json.loads(os.environ["AFTER"])
+          except ValueError:
+              print("unread")
+              raise SystemExit
+          added = ["%s %d" % (kind, count - before.get(kind, 0)) for kind, count in sorted(after.items())
+                   if count != before.get(kind, 0)]
+          print(", ".join(added) or "none")
+          ')"
+            verdict "the drift Warning, store_environment sandbox" \
+              has_line "$edited_at" operation=sweep.drift outcome=drift store_environment=sandbox level=WARN
+            verdict "the pass put the next charge back" test "${DRIFT_CHARGE_STOOD:-}" = yes
+            verdict "the record as before but for the stamps of the statement the pass pulled" \
+              python3 -c 'import sys; sys.exit(set(sys.argv[1].split()) - {"none", "observed_at", "cancellation_observed_at"} != set())' \
+              "$changed"
+          }
+
+          # The drilled subscription's ledger entries, counted by kind.
+          DRIFT_ENTRIES="select coalesce(json_object_agg(type, count), '{}')
+            from (select type, count(*) from events where subscription_id = :'id' group by type) kinds;"
+
+          # Puts back what drill_drift moved and the pass did not: the next charge while it stands where the edit left it,
+          # and verifiedAt while it is the edit's or a later pull's. Tries for five minutes, and stays armed until it went
+          # through.
+          restore_drift() {
+            local moved status tries
+            trap '' PIPE
+            [ -n "${DRIFT_EDITED:-}" ] || return 0
+            for ((tries = 1; tries <= 30; tries++)); do
+              moved=$(drift_sql "update subscriptions set next_charge_at = $DRIFT_NEXT
+                  where id = :'id' and next_charge_at = $DRIFT_NEXT + 60000 returning 1;
+                update subscriptions set verified_at = nullif('$DRIFT_VERIFIED', '')::bigint
+                  where id = :'id' and (verified_at is null or verified_at >= $DRIFT_EDITED_MS);" -q -1)
+              status=$?
+              [ "$status" = 0 ] && break
+              sleep 10
+            done
+            if [ "$status" != 0 ]; then
+              echo "== FAIL putting back: the ledger refused 30 times (psql exit $status); the next pass puts the charge back"
+              VERDICT_FAILED=1
+              return
+            fi
+            DRIFT_EDITED=
+            if [ -n "$moved" ]; then
+              DRIFT_CHARGE_STOOD=no
+              echo "== put back by the drill: next_charge_at and verified_at"
+            else
+              DRIFT_CHARGE_STOOD=yes
+              echo "== put back by the drill: verified_at; next_charge_at already stood as it was read"
+            fi
+          }
+
+          # One statement on stdin, where psql substitutes the drilled subscription's id for :'id'. Terse, so an error
+          # never quotes the statement, and with it the id.
+          drift_sql() {
+            local statement=$1
+            shift
+            printf '%s\n' "$statement" | ledger_sql -At -v VERBOSITY=terse -v id="$DRIFT_ID" "$@"
+          }
+
+          # An hour after the newest line of an hourly pass read on stdin, in epoch seconds. Steps 2 to 4 pass once an hour
+          # from the service's start, and production's history step writes an INFO line at each while Apple refuses
+          # production before the app's release.
+          next_hourly_pass() {
+            python3 -c '
+          import datetime, json, sys
+          newest = None
+          for line in sys.stdin:
+              try:
+                  entry = json.loads(line)
+              except ValueError:
+                  continue
+              if not isinstance(entry, dict) or entry.get("operation") not in ("sweep.due", "sweep.drift", "sweep.history"):
+                  continue
+              try:
+                  moment = datetime.datetime.strptime(str(entry.get("timestamp"))[:19], "%Y-%m-%dT%H:%M:%S")
+              except ValueError:
+                  continue
+              newest = moment if newest is None else max(newest, moment)
+          if newest is not None:
+              print(int(newest.replace(tzinfo=datetime.timezone.utc).timestamp()) + 3600)
+          '
+          }
+
           # Each sandbox subscription, numbered in the order it started: its store, environment and state, its periods,
           # its current period and next renewal to the minute, whether it renews, its ledger entries counted by kind,
           # and the entitlement the service folds for the account that holds it. The ledger is read in one statement
@@ -444,7 +614,7 @@ jobs:
                   "sqlstate", "variable", "send_attempt_result", "attempts", "answered", "redelivered", "events",
                   "duration_ms", "rows", "applied", "settled", "awaiting", "duplicate", "duplicates", "failed", "refused",
                   "without_door", "refusals", "window_s", "unsettled", "oldest_age_s", "pages", "fetched", "truncated",
-                  "sentry_event_id")
+                  "checked", "updated", "drifted", "unchanged", "sentry_event_id")
           operations = tuple(sys.argv[1:])
           printed = 0
           for line in sys.stdin:
