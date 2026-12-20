@@ -372,6 +372,57 @@ test('Appearance sets the device\'s look from its row, the account menu\'s store
     events: await events(page) }, { theme: 'dark', stored: 'dark', events: [{ name: 'settings_appearance', props: { choice: 'dark' } }] });
 });
 
+// Each segment's icon at its drawn 14 px and its word whole, the card on the chosen one, the bar inside the row's padding,
+// and the label on one line: beside the bar while the two share a line, as the boards draw it at 1440 and 390, under it
+// at 320.
+test('Appearance keeps its icons at their drawn size and its words whole from 1440 down to 320, under its label where the two cannot share a line', async (t) => {
+  const page = await settings(t, account());
+  const appearance = rowOf(page, 'Appearance');
+  const drawn = async (width) => {
+    await page.setViewportSize({ width, height: 844 });
+    await appearance.scrollIntoViewIfNeeded();
+    if (shots) {
+      mkdirSync(shots, { recursive: true });
+      for (const colorScheme of ['dark', 'light']) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: `${shots}/appearance-${width}-${colorScheme}.png` });
+      }
+    }
+    return appearance.evaluate((row) => {
+      const box = (element) => element.getBoundingClientRect();
+      const label = row.querySelector('.wm-settings-label');
+      const bar = row.querySelector('[role="radiogroup"]');
+      const thumb = bar.querySelector('.wm-segmented-thumb');
+      const checked = bar.querySelector('[aria-checked="true"]');
+      const segments = [...bar.querySelectorAll('[role="radio"]')].map((segment) => {
+        const icon = box(segment.querySelector('svg'));
+        const text = [...segment.querySelectorAll('*'), segment].flatMap((element) => [...element.childNodes]).find((node) => node.nodeType === Node.TEXT_NODE);
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const words = range.getBoundingClientRect();
+        const holder = box(text.parentElement);
+        const whole = words.left >= holder.left - 0.5 && words.right <= holder.right + 0.5;
+        return `${text.textContent} ${Math.round(icon.width)}x${Math.round(icon.height)} ${whole ? 'whole' : 'clipped'}`;
+      });
+      const padding = parseFloat(getComputedStyle(row).paddingLeft);
+      return {
+        label: Math.round(box(label).height / parseFloat(getComputedStyle(label).lineHeight)),
+        place: box(bar).top >= box(label).bottom ? 'under' : 'beside',
+        inside: box(bar).left >= box(row).left + padding - 0.5 && box(bar).right <= box(row).right - padding + 0.5,
+        card: Math.abs(box(thumb).left - box(checked).left) < 1 && Math.abs(box(thumb).width - box(checked).width) < 1,
+        segments,
+      };
+    });
+  };
+
+  const segments = ['Light 14x14 whole', 'Dark 14x14 whole', 'System 14x14 whole'];
+  assert.deepEqual({ 1440: await drawn(1440), 390: await drawn(390), 320: await drawn(320) }, {
+    1440: { label: 1, place: 'beside', inside: true, card: true, segments },
+    390: { label: 1, place: 'beside', inside: true, card: true, segments },
+    320: { label: 1, place: 'under', inside: true, card: true, segments },
+  });
+});
+
 test('Account lists every door the server reports the account holds, by its name alone', async (t) => {
   const page = await settings(t, account({ methods: [{ kind: 'email', email: 'sam@example.com' },
     { kind: 'apple', email: 'x7@privaterelay.appleid.com', relay: true }, { kind: 'google', email: 'sam.tester@mail.example' }, { kind: 'passkey', email: '' }] }));

@@ -56,25 +56,24 @@ test('a click and an arrow both name the next choice, and the arrows wrap', asyn
   assert.deepEqual(chosen, ['light', 'light', 'system', 'light', 'system']);
 });
 
-// Three equal columns that cannot grow past their share, and a card exactly one column wide slid
-// across the columns and the gaps between them: the two rectangles coincide.
-test('the chosen segment is the card thumb, slid one column and one gap per step', async (t) => {
+// Each segment as wide as its icon and word, the room a bar is given beyond that shared out, and less than that taken
+// from the words: the icons never shrink.
+test('a segment hugs its icon and word, and a bar too narrow for its words lets them give way, never the icons', async (t) => {
   browserWith();
   const { SegmentedControl } = await loadScreen('design-system/forms/SegmentedControl.jsx');
   const view = renderHook(t, () => SegmentedControl({ label: 'Appearance', options: OPTIONS, value: 'system', onChange: () => {} }));
-  assert.equal(group(view.tree).props.style.gridTemplateColumns, 'repeat(3, minmax(0, 1fr))');
-  assert.equal(thumb(view.tree).props['aria-hidden'], 'true');
-  assert.equal(thumb(view.tree).props.style.width, 'calc((100% - 4px - 4px) / 3)');
-  assert.equal(thumb(view.tree).props.style.transform, 'translateX(calc(200% + 4px))');
-  assert.equal(thumb(view.tree).props.style.transition, 'transform var(--duration-fast) var(--ease-standard)');
+  assert.deepEqual(radios(view.tree).map((each) => elementsOf(each).find((part) => part.props.className === 'wm-segmented-word').props.children),
+    ['Light', 'Dark', 'System']);
   const sheet = elementsOf(view.tree).find((each) => each.type === 'style').props.children;
   for (const rule of [
-    '.wm-segmented { position: relative; display: grid; gap: 2px; box-sizing: border-box; height: 28px; padding: 2px; border: none;',
-    'background: var(--surface-sunken);',
-    '.wm-segmented-thumb { position: absolute; top: 2px; left: 2px; height: 24px;',
+    '.wm-segmented { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, auto); gap: 2px;',
+    'box-sizing: border-box; height: 28px; padding: 2px; border: none; border-radius: var(--radius-pill); background: var(--surface-sunken);',
+    '.wm-segmented-thumb { position: absolute; top: 2px; left: 0; height: 24px;',
     'background: var(--surface-card); border: 1px solid var(--border-subtle); box-shadow: var(--shadow-xs); }',
     'height: 24px; padding: 0 10px 0 8px;',
     'font-family: inherit; font-size: 13px; font-weight: 400; line-height: 18px;',
+    '.wm-segmented-segment svg { flex: none; }',
+    '.wm-segmented-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
     '.wm-segmented-segment:hover { background: var(--surface-hover); color: var(--text-secondary); }',
     '.wm-segmented-segment[aria-checked="true"] { color: var(--text-primary); }',
     '.wm-segmented-segment[aria-checked="true"] svg { color: var(--text-link); }',
@@ -83,11 +82,42 @@ test('the chosen segment is the card thumb, slid one column and one gap per step
   assert.equal(/#[0-9a-fA-F]{3,6}\b/.test(sheet), false, 'no hard-coded colour');
 });
 
-test('under reduced motion the thumb does not slide', async (t) => {
+// Segments of three widths, as the words make them: the card stands on the chosen one's box, measured, and slides to the
+// next one chosen.
+test('the card takes the chosen segment\'s measured box and slides to the next one chosen', async (t) => {
+  browserWith();
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  t.after(() => { delete globalThis.ResizeObserver; });
+  const { SegmentedControl } = await loadScreen('design-system/forms/SegmentedControl.jsx');
+  let value = 'light';
+  const view = renderHook(t, () => SegmentedControl({ label: 'Appearance', options: OPTIONS, value, onChange: () => {} }));
+  const boxes = [{ offsetLeft: 2, offsetWidth: 68 }, { offsetLeft: 72, offsetWidth: 66 }, { offsetLeft: 140, offsetWidth: 83 }];
+  radios(view.tree).forEach((radio, i) => radio.ref(boxes[i]));
+
+  value = 'system';
+  view.redraw();
+
+  assert.equal(thumb(view.tree).props['aria-hidden'], 'true');
+  assert.deepEqual(thumb(view.tree).props.style, {
+    width: '83px',
+    transform: 'translateX(140px)',
+    transition: 'transform var(--duration-fast) var(--ease-standard), width var(--duration-fast) var(--ease-standard)',
+  });
+});
+
+test('under reduced motion the card does not slide', async (t) => {
   browserWith();
   globalThis.window.matchMedia = () => ({ matches: true });
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+  t.after(() => { delete globalThis.ResizeObserver; });
   const { SegmentedControl } = await loadScreen('design-system/forms/SegmentedControl.jsx');
-  const view = renderHook(t, () => SegmentedControl({ label: 'Appearance', options: OPTIONS, value: 'light', onChange: () => {} }));
+  let value = 'light';
+  const view = renderHook(t, () => SegmentedControl({ label: 'Appearance', options: OPTIONS, value, onChange: () => {} }));
+  radios(view.tree).forEach((radio, i) => radio.ref({ offsetLeft: 2 + i * 70, offsetWidth: 68 }));
+
+  value = 'dark';
+  view.redraw();
+
   assert.equal(thumb(view.tree).props.style.transition, 'none');
 });
 

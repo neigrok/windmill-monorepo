@@ -1,6 +1,6 @@
 // The parts every settings section is built from, the shell's and each product's alike: a section (its title, one line of
-// purpose, then its groups), a framed group of rows, a row (label and purpose left, its control right, an inset hairline
-// under all but the last), and the small controls a row holds. Every outcome a row reports stands in the row, in view:
+// purpose, then its groups), a framed group of rows, a row (label and purpose left, its control right or, where the two
+// cannot share a line, under them, an inset hairline under all but the last), and the small controls a row holds. Every outcome a row reports stands in the row, in view:
 // the page has no toast. Styled by settings.css.
 
 import React from 'react';
