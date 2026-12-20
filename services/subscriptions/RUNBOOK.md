@@ -339,8 +339,9 @@ Replacing production ledger data requires the owner's approval. Pause deployment
 ## 7. Alerts reference & verification
 
 All subscription service alerts route to the shared Sentry project (`SENTRY_DSN`,
-`SENTRY_ENVIRONMENT=production`). Configure Sentry alert rules for all six signals below. No alert
-or log line carries signed payloads, transaction IDs, account hints, emails or IPs.
+`SENTRY_ENVIRONMENT=production`), and each of the six signals below has its Sentry alert rule
+([Where an alert lands](#where-an-alert-lands)). No alert or log line carries signed payloads,
+transaction IDs, account hints, emails or IPs.
 
 | # | Alert | Source & Sentry signal | Exact operation / slug & code | Trigger threshold & throttle | Safe verification |
 |---|---|---|---|---|---|
@@ -354,20 +355,20 @@ or log line carries signed payloads, transaction IDs, account hints, emails or I
 ### Where an alert lands
 
 Every alert above lands in the Sentry project `backend` and nowhere else: the analytics service's
-Telegram sender carries business alerts only. Until the rules below exist, the one rule that notifies
-is Sentry's default, *Send a notification for high priority issues*, which emails the project's
-members. The Errors (alert 1), the monitor's `Cron failure: subscriptions-hourly-sweep` Issue (alert 4)
-and the follower's stall (alert 5) are high priority and reach that email; the Warnings (alerts 2, 3
-and 6) are medium and reach no one. The stall's Issue is titled `St13runtime_error: unexpected
-operation failure`: find it by `operation:subscription.follow.stalled`.
+Telegram sender carries business alerts only. Each alert has a Sentry alert rule of its own, scoped
+to the `production` environment. A rule runs on every event of an Issue it matches and tells at most
+once an hour for each Issue, by email to the Issue's owners or, when it has none, to every member:
 
-### Sentry alert rules checklist
+| Rule | Matches | Sends |
+|---|---|---|
+| Windmill One · door failures | level `error` or `fatal`, `operation` one of `store.notification`, `store.claim`, `store.refresh`, `store.hint`, `account.unbind`, `feed.read`, `account.read`, `ledger.open`, `sweep.inbox`, `sweep.due`, `sweep.drift`, `sweep.history` | email, owners else all members |
+| Windmill One · refused rate | level `warning`, `operation:store.notification`, `code:refused_rate` | email, owners else all members |
+| Windmill One · inbox backlog | level `warning`, `operation:sweep.inbox`, `code:backlog` | email, owners else all members |
+| Windmill One · missed sweep | the Issues of the cron monitor `subscriptions-hourly-sweep` (a missed, failed or timed-out check-in), level `error` or `fatal` | email, owners else all members |
+| Windmill One · follower lag | `operation` one of `subscription.follow.stalled`, `subscription.follow.restored`, `subscription.follow.unknown_word`, `subscription.follow`, `subscription.unbind`, `subscription.grant.deliver` | email, owners else all members |
+| Windmill One · drift | level `warning`, `operation:sweep.drift`, `code:drift`, either `store_environment` | email, owners else all members |
 
-None of these rules exists yet. Create these six alert rules in Sentry (scoped to `environment:production`):
-
-1. **Subscriptions · Door failures**: Issue Alert — `level:error` AND `tags[operation]` in `store.notification`, `store.claim`, `store.refresh`, `account.unbind`, `feed.read`, `account.read`, `ledger.open`, `store.hint`, `sweep.inbox`, `sweep.due`, `sweep.drift`, `sweep.history`.
-2. **Subscriptions · Refused delivery rate**: Issue Alert — `level:warning` AND `tags[operation]:store.notification` AND `tags[code]:refused_rate`.
-3. **Subscriptions · Inbox backlog**: Issue Alert — `level:warning` AND `tags[operation]:sweep.inbox` AND `tags[code]:backlog`.
-4. **Subscriptions · Missed hourly sweep**: Cron Monitor Alert on slug `subscriptions-hourly-sweep` (alert on Missed, Failed/Error, or Timed Out check-in).
-5. **Subscriptions · Follower stalled / restored**: Issue Alert — `tags[operation]` in `subscription.follow.stalled`, `subscription.follow.restored`, `subscription.follow.unknown_word`, `subscription.follow`, `subscription.unbind`, `subscription.grant.deliver`.
-6. **Subscriptions · State drift**: Issue Alert — `level:warning` AND `tags[operation]:sweep.drift` AND `tags[code]:drift`.
+Sentry's default rule, *Send a notification for high priority issues*, also emails the project's
+recently active members when an Issue is new or escalates at high priority, so an Error of alert 1, 4
+or 5 can arrive twice. The stall's Issue is titled `St13runtime_error: unexpected operation failure`:
+find it by `operation:subscription.follow.stalled`.
