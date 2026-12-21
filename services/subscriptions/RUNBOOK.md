@@ -61,9 +61,9 @@ prints only allowlisted fields, counts and labels (the repository is public):
   (`if: always()`), and through a backstop on the host 85 minutes after the renewal for a runner that
   is gone. Each takes away door-drill's own closing alone, and the drill links its file in only where
   none stands, so a door closed by `door-close` or by hand stays closed. It prints counts, labels,
-  verdicts and minute times, never an id, and its job ends within three hours. The workflow's
-  schedule runs it at 2026-12-21 08:15 UTC, and again at 08:50 should GitHub drop the first; a second
-  run waits behind the first and refuses, the renewal past.
+  verdicts and minute times, never an id, and its job ends within three hours. Start it by hand, 90
+  to 15 minutes before the renewal: GitHub starts this repository's scheduled runs hours late, and
+  the two set for 2026-12-21 never started before their renewal.
 - `test-notification` is §5 step 4.
 
 ## Topology & access

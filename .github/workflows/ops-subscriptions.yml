@@ -1,5 +1,5 @@
-# The subscription service's host operations (services/subscriptions/RUNBOOK.md), run over SSH because the deploy key
-# is the one way onto the host. By hand, but for the door-drill the schedule below starts.
+# By hand only: the subscription service's host operations (services/subscriptions/RUNBOOK.md), run over SSH because
+# the deploy key is the one way onto the host.
 # - test-notification asks Apple for a test notification in one environment, through the service's own key, then shows
 #   whether the notification door took it.
 # - runbook-reads runs the runbook's read-only steps as written, for an account and a subscription nobody holds.
@@ -40,14 +40,6 @@ on:
         default: sandbox
         type: choice
         options: [sandbox, production]
-  # Once, unattended: door-drill over the sandbox renewal of 2026-12-21 09:36 UTC (m3-run-the-sweep). door-drill refuses
-  # unless the renewal is 15 to 90 minutes on and waits itself until 15 minutes before it, so 08:15 leaves GitHub 66
-  # minutes to start the run late. 08:50 stands in should GitHub drop the first: while the first runs, the second waits
-  # behind it in vps-ops, whose running run is never cancelled, and then refuses, the renewal past. In any year but 2026
-  # either does nothing.
-  schedule:
-    - cron: '15 8 21 12 *'
-    - cron: '50 8 21 12 *'
 
 permissions:
   contents: read
@@ -61,20 +53,16 @@ concurrency:
 jobs:
   host:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ (github.event_name == 'schedule' || inputs.task == 'door-drill') && 180 || inputs.task == 'drill-drift' && 90 || 15 }}
+    timeout-minutes: ${{ inputs.task == 'door-drill' && 180 || inputs.task == 'drill-drift' && 90 || 15 }}
     env:
-      TASK: ${{ github.event_name == 'schedule' && 'door-drill' || inputs.task }}
-      STORE_ENVIRONMENT: ${{ inputs.environment || 'sandbox' }}
+      TASK: ${{ inputs.task }}
+      STORE_ENVIRONMENT: ${{ inputs.environment }}
       # The text door-drill writes in the door's file: each reopen takes the door's file away only while it holds it.
       DRILL_MARK: door-drill run ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - name: Decide what runs
         id: decide
         run: |
-          if [ "$GITHUB_EVENT_NAME" = schedule ] && [ "$(date -u +%Y)" != 2026 ]; then
-            echo "The schedule fired in $(date -u +%Y): it was for 2026 alone, so nothing runs."
-            exit 0
-          fi
           case "$TASK" in
             door-close | door-open | door-drill)
               if [ "$GITHUB_REF" != refs/heads/main ]; then
@@ -86,7 +74,6 @@ jobs:
           echo "task=$TASK" >> "$GITHUB_OUTPUT"
 
       - name: Run the task on the host
-        if: steps.decide.outputs.task != ''
         timeout-minutes: ${{ env.TASK == 'door-drill' && 170 || 360 }}
         env:
           SSH_KEY: ${{ secrets.SSH_KEY }}
