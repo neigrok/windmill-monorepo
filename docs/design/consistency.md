@@ -464,9 +464,10 @@ and Android disagree.
   in every Log row's menu whatever the account state, and its sheet offers *Get a link* / *Try
   again* with no sign-in door (`SessionScreen.kt`, `LogScreen.kt`, `WorkoutSharing.kt`). Rule
   signed-out sharing and align Android.
-- **9x · Shared room-menu drawings.** The iOS app uses Roadmap, Journal and Gym in the room
-  menu, with account/settings reached once through the account button. Ink notes are onboarding
-  only. Update the Design System's `_Room capsule` variant descriptions (`117:52`, `226:4310`)
+- **9x · Shared room-menu drawings.** On iOS every room's bar leads with the room's symbol, heard by the room's name: its
+  menu lists Journal, Gym and Roadmap, then You, which carries *Syncing paused* under its name while the account must sign
+  in again or the app must be updated (Shell iOS S.11 `896:15471`, S.12 `896:15546`). No room draws an account button. Ink
+  notes are onboarding only. Update the Design System's `_Room capsule` variant descriptions (`117:52`, `226:4310`)
   and boards 21a/21b to this contract; its set description (`226:4315`) must name the three iOS rooms.
 - **iOS native specimens.** The Gym iOS boards use editable Inter
   specimens because Figma's SF Pro export returns zero-width glyphs, and local icon vectors
@@ -1755,8 +1756,6 @@ words centred beneath in balanced lines.
   and no filled accent button in the room, so the count is the same lamp-soft capsule in both states, in a
   44 pt target a stock mini capsule cannot hold, and its VoiceOver value says Open. Redraw the open count,
   or rule the exception.
-- **iOS journal bar before Search.** 05.1A–05.6P draw Search beside the account button; it is not built, so
-  the account button keeps its own capsule until it ships.
 
 - **Mood and energy entry.** [Input alternatives](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=204-1159)
   compare quiet rails, a folded picker and a number ribbon. The folded picker is the recommendation,

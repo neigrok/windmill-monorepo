@@ -902,7 +902,7 @@ word (signed in: Build, Goals, Notes, Changes; signed out: Build, Goals, Account
 right above the composer. A signed-in gym that already holds routines opens on an empty conversation. The greeting persists through typing, photo selection/cancellation, navigation,
 relaunch and failed sends until the first accepted message, and steps aside while a message is on its
 way. Goals and constraints use plain dialogue.
-Routines, empty or not, has *New routine* as the toolbar plus beside the account button, opening the
+Routines, empty or not, has *New routine* as the toolbar plus, alone at the bar's trailing end, opening the
 routine editor, a Form (`docs/design/ios/routines.md`). The editor pushes the movement picker and stacks
 the movement form over it: name, equipment and the dumbbell count beside the targets and rest the
 movement takes in this routine. Add/Save on the form changes the routine draft; the editor's Save
@@ -1181,8 +1181,11 @@ holds for it at that moment, another surface's included, and its source when it 
 is removed whole.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
-The room seat is a native menu of the three rooms (`AppModel.Room`), Journal · Gym · Roadmap, with the current room
-checked; the separate account button opens You. The last room persists across launches. The
+The room seat (`RoomMenu`) is the room's symbol, heard by the room's name: a native menu of the three rooms (`AppModel.Room`),
+Journal · Gym · Roadmap, with the current room checked, then a divider and You, which opens the account sheet. While syncing
+waits on the person, to sign in again or to update Windmill (`AppModel.syncingPaused`), You carries *Syncing paused* under its
+name. The menu waits while an account changes or finishes signing in (`AppModel.editorReadOnly`), and You also while the gym's
+replica changes hands (`GymModel.accountTransition`). The last room persists across launches. The
 introduction opens the first plain launch on which this install has not presented it, whatever the phone holds, and is
 marked `windmillIntroductionPresented` as it opens (`OnboardingLaunch`). The `windmillIntroductionShown` an
 updated install can carry does not say the introduction was presented and is not read, so that install presents once. A door
@@ -1217,8 +1220,7 @@ stays quiet. Writing or a tap lifts it, and so does a press of Talk that begins 
 that goes on to connect, which retires the placeholder as the first keystroke does (`JournalModel.liftFirstRunNotes`); a
 press refused, or one the take ends at once, retires nothing, and the sign-in sheet a signed-out press opens lifts the
 note as any sheet does. A placeholder that cannot retire is reported (`journal_choice`) and shows no line. While the note
-stands, today sits higher, clear of the bottom bar (`JournalScreen.inkClearance`). The room menu contains only the room
-switcher.
+stands, today sits higher, clear of the bottom bar (`JournalScreen.inkClearance`).
 `journal-empty-later` and `journal-history` board fixtures seed past pages through
 the journal actions; `journal-history-refused` leaves today's save refused as `JournalModel.save` does. A `-RM`
 suffix exercises the journal's Reduce Motion scroll.

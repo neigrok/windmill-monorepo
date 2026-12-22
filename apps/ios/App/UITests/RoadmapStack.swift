@@ -143,8 +143,7 @@ import XCTest
   // Sign In from the room's You, by the account's address and the code the stack made its own once the backend mailed it.
   func signIn(_ app: XCUIApplication, account: Int = 0, file: StaticString = #filePath, line: UInt = #line) throws {
     let address = accounts[account].email
-    XCTAssertTrue(app.buttons["you"].waitForHittable(timeout: 10), file: file, line: line)
-    app.buttons["you"].tap()
+    app.openYou(file: file, line: line)
     XCTAssertTrue(app.buttons["email-sign-in"].waitForExistence(timeout: 10), file: file, line: line)
     app.buttons["email-sign-in"].tap()
     let email = app.textFields["email-address"], code = app.textFields["email-code"]

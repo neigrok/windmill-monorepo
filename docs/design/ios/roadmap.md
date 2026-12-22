@@ -90,10 +90,10 @@ memory. Glass, blur and shadow are the system's and are not imitated: those grou
 
 One `NavigationStack`, no `TabView`.
 
-- **The bar.** The room capsule (`RoomMenu`, `.topBarLeading`), the roadmap's name as an inline
-  `.navigationTitle` with `.navigationSubtitle` (*3 of 8 done*; *Offline* joins it) and
-  `.toolbarTitleMenu`, and `RoomAccountButton` (`.topBarTrailing`). The title menu shows only on an inline
-  title, so the room has no large title. The bar has one trailing button because the system folds bar
+- **The bar.** The room's symbol (`RoomMenu`, `.topBarLeading`), whose menu holds the rooms and You, and the roadmap's
+  name as an inline `.navigationTitle` with `.navigationSubtitle` (*3 of 8 done*; *Offline* joins it) and
+  `.toolbarTitleMenu`. The title menu shows only on an inline
+  title, so the room has no large title. The bar has at most one trailing button because the system folds bar
   buttons into an overflow before it truncates a title: with two, any name wider than about 100 pt loses
   them. A longer name truncates in the bar and is whole in the title menu and in All Roadmaps.
 - **The title menu**, which fits every iPhone without scrolling (01.3): *N Set Aside* while changes are set

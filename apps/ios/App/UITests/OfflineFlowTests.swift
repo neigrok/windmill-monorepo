@@ -61,7 +61,6 @@ import XCTest
 
   func useLocalRooms(_ app: XCUIApplication, suffix: String, signedIn: Bool, restoringWorkout: Bool) {
     ready(app.buttons["room-menu"])
-    ready(app.buttons["you"])
     let editor = app.textViews["journal-editor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 3))
     let previous = editor.value as? String ?? ""
@@ -114,8 +113,8 @@ import XCTest
     ready(app.tabBars.buttons["Coach"])
     app.tabBars.buttons["Coach"].tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-coach"].waitForExistence(timeout: 3))
-    ready(app.buttons["you"])
-    app.buttons["you"].tap()
+    ready(app.buttons["room-menu"])
+    app.openYou()
     ready(app.buttons["settings-notes"])
     if signedIn {
       XCTAssertTrue(app.reach(app.buttons["sign-out"]).exists, "The saved account must survive an unavailable server.")

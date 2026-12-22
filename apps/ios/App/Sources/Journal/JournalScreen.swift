@@ -53,10 +53,6 @@ struct JournalScreen: View {
           ToolbarItem(placement: .topBarLeading) {
             RoomMenu(app: app, inkEnabled: inkMounted, inkFrames: $inkFrames)
           }
-          ToolbarItem(placement: .topBarTrailing) {
-            RoomAccountButton(action: app.openYou, inkEnabled: inkMounted, inkFrames: $inkFrames)
-              .disabled(app.editorReadOnly)
-          }
         }.roomBar(.journal)
     }
     // The lock rises 10 pt above the bar's capsule over Talk while a hold is down (03T.21).

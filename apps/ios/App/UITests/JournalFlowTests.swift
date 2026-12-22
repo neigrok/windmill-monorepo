@@ -38,18 +38,18 @@ import XCTest
     app.launchArguments = ["-model-server", "-board", "journal-history"]
     app.launch()
     let editor = app.textViews["journal-editor"], write = app.buttons["write-today"]
-    let rooms = app.buttons["room-menu"], account = app.buttons["you"]
+    let rooms = app.buttons["room-menu"]
     XCTAssertTrue(write.waitForHittable(timeout: 20))
-    XCTAssertTrue(rooms.isHittable && account.isHittable)
+    XCTAssertTrue(rooms.isHittable)
     let standing = editor.frame
 
     write.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-    XCTAssertTrue(rooms.waitForNonExistence(timeout: 5) && account.waitForNonExistence(timeout: 5), "While writing only Done stands")
+    XCTAssertTrue(rooms.waitForNonExistence(timeout: 5), "While writing only Done stands")
     XCTAssertTrue(app.buttons["done-writing"].isHittable)
 
     app.buttons["done-writing"].tap()
-    XCTAssertTrue(rooms.waitForHittable(timeout: 5) && account.waitForHittable(timeout: 5))
+    XCTAssertTrue(rooms.waitForHittable(timeout: 5))
     let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(editor.frame.maxY - standing.maxY) < 1 }, object: nil)
     XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed, "\(editor.frame) where \(standing) stood")
   }
@@ -160,8 +160,7 @@ import XCTest
     app.buttons["Send code"].tap()
     let code = app.textFields["email-code"]
     XCTAssertTrue(code.waitForExistence(timeout: 5)); code.tap(); code.typeText("482913")
-    XCTAssertTrue(app.buttons["you"].waitForHittable(timeout: 10))
-    app.buttons["you"].tap()
+    app.openYou()
     XCTAssertTrue(app.staticTexts["Sam"].waitForExistence(timeout: 5), "You names the account, never You")
     XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 15))
     app.reach(app.buttons["sign-out"]).tap()

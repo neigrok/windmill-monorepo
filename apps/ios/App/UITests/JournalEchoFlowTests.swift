@@ -80,7 +80,7 @@ import XCTest
     canvas.reveal(disclosure, towardTop: true); disclosure.tap()
     let sheet = app.descendants(matching: .any)["echo-sheet"]
     XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-    app.buttons["you"].tap()
+    app.openYou()
     let you = app.navigationBars["You"]
     XCTAssertTrue(you.waitForExistence(timeout: 10), "You opens over the journal")
     XCTAssertFalse(sheet.exists)

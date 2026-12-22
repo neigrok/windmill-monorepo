@@ -43,7 +43,7 @@ import XCTest
     let editor = app.textViews["journal-editor"], line = app.descendants(matching: .any)["talk-line"]
     listening(app)
     XCTAssertEqual(line.label, "Listening")
-    XCTAssertFalse(app.buttons["room-menu"].exists || app.buttons["you"].exists, "During a take only its line and Stop stand")
+    XCTAssertFalse(app.buttons["room-menu"].exists, "During a take only its line and Stop stand")
     let stop = app.buttons["talk-stop"].frame
     XCTAssertTrue(abs(line.frame.midY - stop.midY) < 4 && line.frame.maxX <= stop.minX && line.frame.width > 2 * stop.width,
                   "The Talk line stands in the bar's row before Stop: \(line.frame) beside \(stop)")

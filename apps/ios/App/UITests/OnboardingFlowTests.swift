@@ -34,7 +34,7 @@ import XCTest
     XCTAssertTrue(editor.waitForExistence(timeout: 10)); editor.tap()
     let doneWriting = app.buttons["done-writing"]
     XCTAssertTrue(doneWriting.waitForExistence(timeout: 5)); doneWriting.tap()
-    app.buttons["you"].tap()
+    app.openYou()
     let about = app.reach(app.buttons["about-windmill"])
     XCTAssertEqual(about.label, "About Windmill")
     about.tap()

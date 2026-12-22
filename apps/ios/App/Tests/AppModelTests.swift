@@ -583,7 +583,7 @@ import WindmillPlatform
     model.sheet = .code; model.email = "update@example.com"; model.code = "482913"
     await model.verifyCode()
     #expect(model.signInPending && model.updateRequired && model.sheet == .you)
-    #expect(model.identityTitle == "Not signed in" && model.identityStatus == "Syncing paused · update Windmill")
+    #expect(model.identityTitle == "Not signed in" && model.identityStatus == "Syncing paused · update Windmill" && model.syncingPaused)
     let pending = try #require(model.pendingSignIn)
     #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == pending.identity.account)
     #expect(runtime.replicas.primary.tokens.token(for: pending.identity.account) == pending.identity.token)
@@ -591,7 +591,7 @@ import WindmillPlatform
     #expect(model.sheet == .you)
     await model.cancelSignIn()
     #expect(!model.signInPending && model.sheet == .you && model.error == nil && !model.editorReadOnly)
-    #expect(model.identityStatus == nil, "Signed out with nothing finishing, the identity has no status")
+    #expect(model.identityStatus == nil && !model.syncingPaused, "Signed out with nothing finishing, the identity has no status")
     // The engine heard the server's 426 at the sign-in hello and keeps it; only the sign-in's own flag is cleared.
     #expect(!model.updateRequiredAtSignIn && model.updateTrigger == "sync")
     #expect(model.preferences.string(forKey: "pendingAuthMethod") == nil)
@@ -723,7 +723,7 @@ import WindmillPlatform
     #expect(model.identityTitle == "Sam" && model.identityStatus == "Not backed up yet")
     await model.runtime?.replicas.start()
     for _ in 0..<200 where model.identityStatus != "Backed up" { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(model.identityStatus == "Backed up")
+    #expect(model.identityStatus == "Backed up" && !model.syncingPaused)
     let relaunched = try AppModel(runner: model.runner, preferences: model.preferences, runtime: model.runtime)
     #expect(relaunched.identityTitle == "Sam" && relaunched.emailMethodValue == "named@example.com")
     model.preferences.removeObject(forKey: "accountName:\(try #require(model.account))")
@@ -733,7 +733,7 @@ import WindmillPlatform
     model.journal.type("Waiting on the sign-in"); model.journal.save(); model.journal.done()
     await model.runtime?.replicas.start()
     for _ in 0..<100 where !model.authPaused { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(model.identityTitle == "Sam" && model.identityStatus == "Syncing paused · sign in again")
+    #expect(model.identityTitle == "Sam" && model.identityStatus == "Syncing paused · sign in again" && model.syncingPaused)
   }
 
   // Signed out, You lists only the rooms that keep something on this phone.

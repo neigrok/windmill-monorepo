@@ -398,7 +398,7 @@ import XCTest
     XCTAssertEqual(editor.value as? String, "")
   }
 
-  // At AX3 the room and account buttons stay whole and apart, Write stays in reach and the body grows.
+  // At AX3 the room's symbol stays whole, its menu keeps You in reach, Write stays in reach and the body grows.
   func testAX3KeepsNativeJournalControlsReachable() {
     let app = XCUIApplication()
     app.launchArguments = ["-board", "05-journal-first-open"]
@@ -410,17 +410,14 @@ import XCTest
     app.launch()
     XCTAssertTrue(app.buttons["room-menu"].waitForExistence(timeout: 10))
     let room = app.buttons["room-menu"]
-    let account = app.buttons["you"]
     XCTAssertTrue(room.isHittable)
-    XCTAssertTrue(account.isHittable)
     XCTAssertTrue(app.frame.contains(room.frame))
-    XCTAssertTrue(app.frame.contains(account.frame))
-    XCTAssertFalse(room.frame.intersects(account.frame))
     XCTAssertTrue(app.buttons["write-today"].isHittable)
     XCTAssertTrue(app.frame.contains(app.buttons["write-today"].frame))
     XCTAssertGreaterThan(app.textViews["journal-editor"].frame.height, bodyHeight)
     XCTAssertEqual(app.buttons["room-menu"].label, "Journal")
-    XCTAssertEqual(app.buttons["you"].label, "You and settings")
+    app.openYou()
+    XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 10))
   }
 
   func journalMetrics(in editor: XCUIElement) -> [String: Any]? {
