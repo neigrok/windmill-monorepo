@@ -275,7 +275,8 @@ export class SavePage {
     if (normalized.hasText) retiring.placeholder = 'retired';
     if (normalized.isWritten) { retiring.privacyLine = 'retired'; retiring.firstPage = 'retired'; }
     if (normalized.mood !== null || normalized.energy !== null) retiring.scales = 'retired';
-    if (!normalized.isWritten && loaded.page === null && !loaded.pending.some((claim) => claim.day.text === this.day.text)
+    // A save with no words over a day this device holds none for would only write over another device's, not yet pulled.
+    if (!normalized.isWritten && loaded.held?.isWritten !== true && !loaded.pending.some((claim) => claim.day.text === this.day.text)
       && !loaded.commands.some(({ command }) => command.args.day === this.day.text)) {
       const plan = new Plan();
       if (loaded.hasEditorDraft) plan.device(EditorDraft.key, null);
@@ -408,7 +409,17 @@ export class ReconcileClaim {
   /** @param {JournalWriteState} loaded @param {IDSource} ids */
   decide(loaded, ids) {
     const pending = loaded.pending.find((claim) => claim.claimId === this.claimId && claim.day.text === this.day.text);
-    if (!pending || pending.refusal !== null || pending.claimResult === null) return Decision.unchanged(false);
+    if (!pending) return Decision.unchanged(false);
+    if (pending.refusal !== null) {
+      // A refused claim holds its day for the words this device alone keeps; emptied, it holds none, and leaves.
+      if (pending.latest.isWritten) return Decision.unchanged(false);
+      const plan = new Plan();
+      JournalWriting.retire(pending.retirements, plan, loaded.moment);
+      plan.device(pending.key, null);
+      return JournalWriting.write(plan, true);
+    }
+
+    if (pending.claimResult === null) return Decision.unchanged(false);
     const { epoch, seq } = pending.claimResult;
     if (loaded.checkpoint.epoch !== null && loaded.checkpoint.epoch !== epoch) {
       const outstanding = loaded.commands.some(({ command }) => command.name === ClaimPageCommand.command && command.args.claimId === pending.claimId);

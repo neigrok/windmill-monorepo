@@ -1056,6 +1056,26 @@ import WindmillPlatform
     #expect(room.model.talkAnswer == nil)
   }
 
+  // A failed delete's band stands in Talk's place, so it leaves for what a press answers and for writing.
+  @Test func aFailedDeletesBandLeavesAtAPressAndWithWriting() async throws {
+    let room = try room()
+    room.reads.refusing.withLock { $0 = true }
+    room.model.deletePage(room.model.today.adding(days: -1))
+    #expect(room.model.deleteFailed)
+
+    room.reads.refusing.withLock { $0 = false }
+    room.rig.subscription.windmillOne = false
+    await room.driver.press()?.value
+    try await TalkDriverTests.waitUntil { !room.model.talkHolds }
+    #expect(!room.model.deleteFailed && room.model.talkBand == TalkBand("Talk is part of Windmill One.", .dismiss))
+
+    room.reads.refusing.withLock { $0 = true }
+    room.model.deletePage(room.model.today.adding(days: -1))
+    #expect(room.model.deleteFailed)
+    room.model.editing = true
+    #expect(!room.model.deleteFailed)
+  }
+
   // Update and Open Settings lead out of Windmill: each is told as a step of Talk's band, and the band goes.
   @Test func theBandsControlsThatLeadOutAreToldAndTheBandGoes() async throws {
     let room = try room()

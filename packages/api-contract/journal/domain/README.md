@@ -14,7 +14,7 @@ value/action scene with its records reversed.
 |---|---|
 | `rules.json` | One complete rule book: two entity facts and 18 rules |
 | `values.json` | 170 cases: bound specs, both command checks, state, content stamps and clocks, pending edits, contribution reconciliation, draft adoption and Talk's mark |
-| `page-actions.json` | 72 cases: bound and anonymous saves, words over a page's ratings and source, pages deleted, retirements, supersession, retained edits, confirmation proofs and reconciliation |
+| `page-actions.json` | 74 cases: bound and anonymous saves, words over a page's ratings and source, pages deleted, retirements, supersession, retained edits, confirmation proofs and reconciliation |
 | `echo-quotes.json` | 17 cases: NFC-equivalent quotations, original-body UTF-16 anchors, occurrence selection and real edits |
 
 `rules.json` is the gym corpus's `{entities,rules}` object. The other files are arrays of
@@ -121,7 +121,7 @@ in that result's epoch. A drawn prediction alone is never a confirmed joined row
 | `SaveWords` | `{day,body,source,retiring?}` | As `SavePage`, saving the words over the day's page as the device holds it: the pending claim's latest for its day, else the drawn page, else none. The save keeps that page's ratings, and its source when it is `spoken`; otherwise it saves the source it is handed. A body with no text removes the page whole: no ratings, source `typed` |
 | `DeletePage` | `{day}` | null. Unchanged for a day that holds no page and no draft; refused with `journal.day`, `future`, for a day after today |
 | `RetireJournalInvitation` | `{field}` | null |
-| `ReconcileClaim` | `{day,claimId}` | true once reconciled or confirmed without edits; false while waiting, refusing unsafe reconciliation, or replaying an old-epoch receipt |
+| `ReconcileClaim` | `{day,claimId}` | true once reconciled, confirmed without edits, or, for a refused claim whose latest page has no text, removed; false while waiting, refusing unsafe reconciliation, or replaying an old-epoch receipt |
 
 A decision is `{decision:{write:{gesture,result}}}`, `{decision:{unchanged:{result}}}` or
 `{decision:{refuse:<JournalRefusal>}}`. Refusals use `{invalid:<violation>}`, `{tooLarge:true}`,
@@ -147,10 +147,15 @@ its companion delta into the same atomic intent.
   monotone, and anonymous replacement retains all earlier retirements even after the page is emptied.
   Repeating an already-retired value is permitted: kit §8.2 and engine §7.1 remove equal field
   writes during commit. A pure decision need not suppress that redundant plan.
+- **Nothing over nothing (A.3).** A document with no text saves nothing where the device holds none for the day, its page
+  absent or blank, with no pending claim and no queued command: the save would only write over words another device wrote
+  that this one has not pulled. Clearing real words, and `DeletePage` over them, still save the emptied page.
 - **Pending edits (C.3, A.3).** Binding or a refusal does not grant permission to enqueue a fresh
   same-day save or claim. Edits remain under their original pending receipt until safe reconciliation;
   a new claim could append the original words twice. The retained field set records byte changes,
-  including composed/decomposed Unicode and explicit nulls.
+  including composed/decomposed Unicode and explicit nulls. A refused claim holds its day for the words this device alone
+  keeps. Once its latest page has no text, deleted or typed away before the refusal or after it, `ReconcileClaim` removes the
+  row and keeps its retirements, and the account's own page shows again.
 - **Contribution replacement (A.3).** Exact frozen-body equality replaces that contribution. An
   exact `"\n\n" + ltrim(base)` suffix identifies an account prefix; deleting the contribution
   preserves it. Ambiguous concurrent rewrites preserve the complete confirmed prose and join the
@@ -177,11 +182,12 @@ its companion delta into the same atomic intent.
   with no text as the emptied page: no ratings, source `typed`.
 - **Deletion (A.3).** `DeletePage` removes a page of today or an earlier day, whole. To the account it is the save of
   an emptied page, body `""`, null scales and source `typed`, stamped past every page the device has seen, so a delete made
-  offline removes what stood before it and yields to words another device wrote after it. A page whose claim has not left the
-  device goes with its claim: the claim is superseded and nothing is sent. A claim already on its way keeps its row, edited to
-  the emptied page, and reconciliation removes this device's words alone, never prose the account held before them. A claim
-  the account refused leaves with its row, since its words were only here. The day's editor draft goes too; another day's
-  stays. A retirement a claim carried is kept, and deletion itself retires nothing.
+  offline removes what stood before it and yields to words another device wrote after it. Signed out, a page goes with
+  its claim: the claim is superseded and nothing is sent. Signed in, a claim the account has not answered keeps its row,
+  edited to the emptied page, even where it has yet to be sent: the next push still carries the claim's words, and
+  reconciliation then removes them from the account, never prose the account held before them. A claim the account refused
+  leaves with its row, since its words were only here. The day's editor draft goes too; another day's stays. A retirement a
+  claim carried is kept, and deletion itself retires nothing.
 - **Draft adoption (owner ruling).** Sign-in carries every draft into the account or retains it
   recoverably on the device. Recovery does not override current writing. Keeping an authoritative
   destination and a distinct incoming recovery preserves both documents without duplication.
@@ -199,9 +205,9 @@ and echo-quotation expectation; no surface supplies expected values.
 |---|---:|
 | `rules.json` | 1 |
 | `values.json` | 170 |
-| `page-actions.json` | 72 |
+| `page-actions.json` | 74 |
 | `echo-quotes.json` | 17 |
-| Total | 260 |
+| Total | 262 |
 
 The web domain applies the rulings throughout its commands, editor actions and reconciliation:
 

@@ -18,9 +18,10 @@ keeps the screen awake while it runs and saves through the engine; `talk/finger.
 a lock; and `talk/Talk.jsx` the rail's Talk, its lock and Stop, the Talk line in the band's place and the band.
 
 Only a body with non-whitespace text makes a journal day. Mood and energy alone never make a
-page. Blank drafts normalize before validation; a new blank draft queues no page command, and
-erasing anonymous writing cancels its claim while preserving invitation state. Clearing an account
-page keeps an invisible sync ordering marker so older offline saves cannot revive it.
+page. Blank drafts normalize before validation; one over a day the browser holds no writing for, its
+page absent or blank, queues no page command, and erasing anonymous writing cancels its claim while
+preserving invitation state. Clearing an account page's words keeps an invisible sync ordering marker
+so older offline saves cannot revive it.
 
 The canvas draws the replica this tab draws (`useSyncReplica`): while the shell has settled an account the engine's
 replica is not bound to, as when another tab signed someone else in, it draws nothing of that replica until the shell
@@ -50,7 +51,8 @@ in one transaction. Invalid writing stays in an editor draft; failed transaction
 durable state and the editor keeps newer input available for retry. Pending text takes precedence
 over older refusal notices; a save dismisses its day's earlier notices in one write through the
 runner's replica port (`dismissNotices`), which reads the journal's device rows and keeps them all while
-a refused claim of that day still speaks for its words. Not now retires only the invitation.
+a refused claim of that day still speaks for its words. A refused claim whose page has been emptied leaves, its notice
+dismissed with it, and the account's own page stands again. Not now retires only the invitation.
 
 Sign-in counts written days and preserves device-only drafts; the engine pins their bytes before
 Add or Discard. Device work without writing adopts automatically, including invitation state and

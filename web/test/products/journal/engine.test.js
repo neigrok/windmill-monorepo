@@ -265,6 +265,30 @@ test('a refused claim retains its receipt and edits through failed commits and r
   resumed.close();
 });
 
+// The account's own page stands again once its claim is refused, through a reload, with nothing left to say or to send.
+for (const emptied of ['before the refusal', 'after it']) test(`a refused claim whose page was emptied ${emptied} leaves the account's page standing`, async () => {
+  const { engine, env } = await setup();
+  env.transport.account = 'A'; await engine.signIn('A'); await converge(engine);
+  await savePage(engine, doc('account prose')); await converge(engine);
+
+  engine.setOnline(false);
+  const base = { body: 'x'.repeat(131073), mood: 0, energy: null, source: 'typed' };
+  await engine.commit(SCOPE, [], { cmd: { name: 'journal.claimPage', args: { day, ...base, claimId: 'oversized' } },
+    local: { 'pendingClaim:oversized': { day, claimId: 'oversized', base, latest: base, touched: [], retirements: { firstPage: 'retired' }, claimResult: null, refusal: null } } });
+  if (emptied === 'before the refusal') await savePage(engine, doc(''));
+  engine.setOnline(true); await converge(engine);
+  if (emptied === 'after it') await savePage(engine, doc(''));
+  await until(() => pagesOf(engine)[0]?.body === 'account prose');
+  engine.close();
+
+  const reopened = await BrowserSyncEngine.open(env.options); watchClaims(reopened);
+  await until(() => speaking(reopened).length === 0);
+  const rows = reopened.readDeviceRows('journal');
+  assert.deepEqual({ bodies: pagesOf(reopened).map((page) => page.body), unsent: pendingClaimWork('journal', rows) },
+    { bodies: ['account prose'], unsent: [] });
+  reopened.close();
+});
+
 test('a locally oversized anonymous replacement survives reload without retiring its earlier claim', async () => {
   const { engine, env } = await setup();
   await savePage(engine, doc('earlier draft'));

@@ -30,7 +30,13 @@ final class JournalModel {
   var keepInvitationShown = false
   var room: JournalRoom?
   var document = PageDocument()
-  var editing = false { didSet { if editing { answerLeft = true } } }
+  var editing = false {
+    didSet {
+      guard editing else { return }
+      answerLeft = true
+      deleteFailed = false
+    }
+  }
   var dirty = false
   var readFailed = false
   var error: String?
@@ -51,7 +57,8 @@ final class JournalModel {
   // writing, leaving the room or a new day, which keeps only the band of the take the day's end itself ended; a press
   // brings its own answer.
   private(set) var answerLeft = false
-  // The last page a person asked to delete is still on this phone, until the band that says so is sent away.
+  // The last page a person asked to delete is still on this phone. The band that says so stands in the place of Talk's, so
+  // it leaves by its control, by writing, at a press of Talk and with the room.
   private(set) var deleteFailed = false
   // A press opened the sign-in door; a sign-in from it presses again (R-4).
   @ObservationIgnored var signingInForTalk = false
@@ -164,8 +171,9 @@ final class JournalModel {
   }
 
   // The room's read of the store. Where the editor holds no typing unsaved and Talk holds the page or the editor is not
-  // editing, it takes today's page; `throughEditing` takes it while the editor is editing too, the caret keeping its place
-  // in the text, as after a recovery's write (R-16).
+  // editing, it takes today's page; an empty editor takes it while editing too, since what is typed next is saved over the
+  // whole page, and `throughEditing` whatever the editor holds, the caret keeping its place in the text, as after a
+  // recovery's write (R-16).
   func refresh(throughEditing: Bool = false) {
     do {
       if try transitionDay() { _ = save(); return }
@@ -180,7 +188,7 @@ final class JournalModel {
       let journalIsOpen = !welcome && (app == nil || app?.selectedRoom == .journal)
       if hasHistory || journalIsOpen, !preferences.bool(forKey: "journalOpened") { preferences.set(true, forKey: "journalOpened") }
       if readFailed { error = nil; readFailed = false }
-      if !dirty && (talkHolds || !editing || throughEditing) { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
+      if !dirty && (talkHolds || !editing || document.body.isEmpty || throughEditing) { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
       if talkHolds && !talkRuns { pageHold = nil }
       if value.days.contains(where: { if case .refused = $0.backup { return true }; return false }) {
         error = String(localized: "Your writing is still on this phone. This page hasn't been backed up.")
@@ -486,7 +494,7 @@ final class JournalModel {
 
     editing = false
     guard !dirty || save() else { return false }
-    (pageHold, answerLeft) = (.talk, false)
+    (pageHold, answerLeft, deleteFailed) = (.talk, false, false)
     return true
   }
 

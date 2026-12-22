@@ -569,6 +569,32 @@ import WindmillPlatform
     #expect(!model.journal.deleteFailed)
   }
 
+  // Words the account refused hold their day until the person empties the page: the account's own page then comes back under
+  // the keyboard, so the next words join it and nothing says it is not backed up.
+  @Test func emptyingAPageTheAccountRefusedGivesTheEditorTheAccountsPage() throws {
+    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
+                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+                               deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let model = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []))
+    model.type("Account words."); #expect(model.save())
+    engine.sync()
+
+    var refused = PendingClaim(day: model.today, claimId: "refused-claim", document: PageDocument(body: "Refused words."), retirements: [:])
+    refused.refusal = "too-large"
+    _ = try engine.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: refused.key, value: refused.json)]))
+    model.refresh()
+    #expect(model.document.body == "Refused words." && model.error != nil)
+
+    model.editing = true
+    model.type(""); #expect(model.save())
+    #expect(model.document.body == "Account words." && model.error == nil)
+
+    model.type(model.document.body + " More."); #expect(model.save())
+    engine.sync(); model.refresh()
+    #expect(model.room?.days.map(\.document.body) == ["Account words. More."] && model.room?.days.first?.backup == .backedUp)
+  }
+
   // Write stands over a page the person can write now, and steps aside for a read-only page and an account sheet.
   @Test func writeStandsOnlyOverAWritablePageWithNoAccountSheetInFront() throws {
     let (_, model) = try fixture()

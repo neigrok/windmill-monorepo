@@ -1266,13 +1266,15 @@ state their connection requirement.
 Journal echoes live in `Sources/Journal/Echoes`. `JournalEchoView.swift` owns their presentation, as
 Journal · iOS 02.3P–02.5P draw it: a lamp count, the stock bordered mini capsule at the end of a day's date line
 with a 44 pt target, opens one stock sheet (`JournalEchoSheet`) at `.medium`, `.large` at accessibility sizes, with
-`.height(140)`, `.medium` and `.large` detents and the page above readable and scrollable. It lists every passage
-beside its date stamp, by year at `.large`, with borderless *Useful* and *Not useful* in its foot. Useful marks
+`.height(140)`, `.medium` and `.large` detents and the page above readable and scrollable. The sheet draws no title,
+and VoiceOver hears *From your journal* on its list. Each passage stands in ink under its date stamp, with no distance
+from the page, by year at `.large`, with borderless *Useful* and *Not useful* in the sheet's foot. Useful marks
 every passage the sheet holds; Not useful retires the page's echo. Close, a swipe down, the count again or the
 keyboard closes it, and today's count does not draw while writing. A passage flies the canvas to its source with
 highlighting and lowers the sheet to `.height(140)`: the source's stamp and a regular-glass *Back to tonight*, whose
-menu holds the trail's days; back at tonight the sheet goes. The first echo an install receives heads its sheet with
-a line and *Got it*, once. Echoes ask for no Windmill One: a signed-in account past the server's page floor sees them.
+menu holds the trail's days; back at tonight the sheet goes. The first echo an install receives heads its sheet
+with one line, *Older lines that echo what you wrote today.*, once: closing the sheet ends it. Echoes ask for no
+Windmill One: a signed-in account past the server's page floor sees them.
 The model re-locates every full quotation in the phone's current pages before showing its count.
 Shared journal vectors pin NFC-equivalent matching and UTF-16 anchors into the unchanged source;
 equivalent edits retain an echo, while edits that remove its quotation retract it. The model

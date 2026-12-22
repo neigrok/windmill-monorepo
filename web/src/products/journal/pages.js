@@ -64,22 +64,19 @@ export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) 
     const updated = engine.device.activeReplica.confirmedRow(SCOPE, 'page', day)?.ru;
     return [day, { day, ...page.document.fields(), updatedAt: updated ? new Date(updated).toISOString() : undefined }];
   }));
-  // Refused commands leave the outbox, but their full document remains durable in the notice.
+  // A refused save leaves the outbox, but its full document remains durable in the notice; a claim's words live in its row.
   const replica = engine.device.activeReplica;
   const rows = engine.readDeviceRows('journal');
   for (const notice of snapshot.notices) {
     const cmd = notice.content.cmd;
-    if (notice.dismissed || !['journal.savePage', 'journal.claimPage'].includes(cmd?.name)) continue;
+    if (notice.dismissed || cmd?.name !== 'journal.savePage') continue;
     const args = cmd.args;
     if (Object.values(rows).some((row) => row?.claimId && row.day === args.day)) continue;
-    if (cmd.name === 'journal.savePage') {
-      const newer = [replica.confirmedRow(SCOPE, 'page', args.day)?.f.documentStamp?.[0],
-        ...replica.entries(SCOPE).filter((entry) => entry.intent.cmd?.name === 'journal.savePage' && entry.intent.cmd.args.day === args.day)
-          .map((entry) => entry.intent.cmd.args.stamp)].filter(Boolean);
-      if (newer.some((stamp) => compareDocumentStamps(stamp, args.stamp) >= 0)) continue;
-    }
-    const pending = args.claimId && rows[pendingClaimKey(args.claimId)];
-    pages.set(args.day, { ...normalizePage(args), ...(pending ? pending.latest : {}) });
+    const newer = [replica.confirmedRow(SCOPE, 'page', args.day)?.f.documentStamp?.[0],
+      ...replica.entries(SCOPE).filter((entry) => entry.intent.cmd?.name === 'journal.savePage' && entry.intent.cmd.args.day === args.day)
+        .map((entry) => entry.intent.cmd.args.stamp)].filter(Boolean);
+    if (newer.some((stamp) => compareDocumentStamps(stamp, args.stamp) >= 0)) continue;
+    pages.set(args.day, normalizePage(args));
   }
   const draft = rows[EditorDraft.key];
   if (draft) {
@@ -164,9 +161,11 @@ export function onSyncResult(answer) {
   });
 }
 
-// Each claim the account answered is reconciled into its day's page. A pass a sign-in or a sign-out overtakes is refused
-// (`ReplicaChanged`), which the engine told as `not-writable`, and ends quietly: the next seat's publication starts another.
+// Each claim the account answered is reconciled into its day's page, and a refusal's notice goes once its claim has left. A
+// pass a sign-in or a sign-out overtakes is refused (`ReplicaChanged`), which the engine told as `not-writable`, and ends
+// quietly: the next seat's publication starts another.
 export function watchClaims(engine, { report = (error) => captureError('journal', 'journal-claim-reconcile', error?.stack ?? '', '/journal') } = {}) {
+  const observed = engine.observe(SCOPE);
   let running = false;
   let dirty = false;
   const reconcile = async () => {
@@ -177,19 +176,23 @@ export function watchClaims(engine, { report = (error) => captureError('journal'
       while (dirty && !engine.closed) {
         dirty = false;
         if (engine.device.activeReplica.meta.state !== 'bound') continue;
-        const pending = Object.values(engine.readDeviceRows('journal')).filter((row) => row?.claimResult && !row.refusal);
-        if (!pending.length) continue;
         const runner = journalRunner(engine);
-        for (const row of pending) {
+        const answered = Object.values(engine.readDeviceRows('journal')).filter((row) => row?.claimResult || row?.refusal);
+        for (const row of answered) {
           const result = await runner.run(new ReconcileClaim({ day: row.day, claimId: row.claimId }));
           if (result.kind === 'refused') track('sync_commit', { outcome: 'failed' });
         }
+
+        const rows = engine.readDeviceRows('journal');
+        const spent = observed.getSnapshot().notices.filter(({ dismissed, content: { cmd } }) => !dismissed
+          && cmd?.name === 'journal.claimPage' && !rows[pendingClaimKey(cmd.args.claimId)]).map((notice) => notice.id);
+        if (spent.length) await runner.dismissNotices(SCOPE, spent, () => true);
       }
     } catch (error) {
       if (!(error instanceof ReplicaChanged)) report(error);
     } finally { running = false; }
   };
-  engine.observe(SCOPE).subscribe(reconcile);
+  observed.subscribe(reconcile);
   reconcile();
 }
 

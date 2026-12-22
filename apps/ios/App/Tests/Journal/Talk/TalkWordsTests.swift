@@ -106,6 +106,12 @@ import SyncCore
     #expect(TalkAnswer(refusal: nil, lift: nil, ending: nil, endedWhy: nil, stop: nil, offersUndo: false) == nil)
   }
 
+  // What VoiceOver hears as an answer stands: the take's words are in for the bar's Undo, else the band's sentence.
+  @Test func anAnswerIsSpokenWhole() {
+    let answers: [TalkAnswer] = [.added, .band("Talk stops at ten minutes. Tap Talk to go on.", .undo)]
+    #expect(answers.map(\.spoken) == ["Added to today", "Talk stops at ten minutes. Tap Talk to go on."])
+  }
+
   func expect(_ row: Row) {
     let lift = TalkLift(row.refusal, canBuyWindmillOne: row.canBuyWindmillOne)
     let answer = TalkAnswer(refusal: row.refusal, lift: lift, ending: row.ending, endedWhy: row.endedWhy, stop: row.stop,

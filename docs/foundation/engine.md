@@ -4448,8 +4448,10 @@ snapshot per day, with a CSPRNG `claimId` (at least 122 bits). The next autosave
 (§7.1) for the day's prior anonymous gestures, and carries the full current document and every
 first-run retirement it keeps. Failed commits leave the prior snapshot queued. These commands do
 not leave the device before binding. Clients normalize a blank draft to an empty document before
-validation. A new blank draft creates no page command; erasing anonymous writing cancels its
-claim and preserves the cumulative invitation retirements. Sign-in follows §7.10: an account
+validation. A blank draft creates no page command where the device holds no writing for the day, its page
+absent or blank, with no claim pending and no command queued, since that save would only write over words
+of another device not yet pulled; erasing anonymous writing cancels its claim and preserves the
+cumulative invitation retirements. Sign-in follows §7.10: an account
 with no primary pages takes Add automatically. The journal product also answers Add automatically
 when the device has no written page, editor draft or recoverable writing, retaining state-only work
 without a personal-data question. Its displayed page count includes written days only, while the
@@ -4543,9 +4545,11 @@ or refused saves keep their text and state what is unsaved.
 
 **Deletion.** A person can delete today's page or an earlier day's, whole; a later day is refused. The delete is a
 `journal.savePage` of the emptied page, minted past every page the device has observed, so a delete made offline removes what
-stood before it and gives way to words another device writes after it. A page whose claim has not left the device is
-withdrawn with its claim, and nothing is sent; one whose claim is on its way keeps its pending record, emptied, and
-reconciliation removes this device's words and no others. Deleting is not an undoable act: the emptied page is an
+stood before it and gives way to words another device writes after it. Signed out, a page is withdrawn with its claim, and
+nothing is sent. Signed in, a page whose claim the account has not answered keeps its pending record, emptied, even where the
+claim has yet to be sent: the next push still carries the deleted words, and reconciliation then removes this device's words
+from the account and no others. A refused claim whose page holds no text, deleted or typed away before the refusal or after
+it, leaves with its record, and the account's own page shows again. Deleting is not an undoable act: the emptied page is an
 invisible ordering marker, an echo quoting the page retracts with its passage, and the outgoing body stays a server-side
 revision under the bounds below.
 

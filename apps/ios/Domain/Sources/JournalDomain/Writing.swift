@@ -176,7 +176,8 @@ public struct SavePage: Action {
     if document.hasText { retiring["placeholder"] = "retired" }
     if document.isWritten { retiring["privacyLine"] = "retired"; retiring["firstPage"] = "retired" }
     if document.mood != nil || document.energy != nil { retiring["scales"] = "retired" }
-    if !document.isWritten && loaded.page == nil && !loaded.pending.contains(where: { $0.day == day }) &&
+    // A save with no words over a day this device holds none for would only write over another device's, not yet pulled.
+    if !document.isWritten && loaded.held?.isWritten != true && !loaded.pending.contains(where: { $0.day == day }) &&
       !loaded.commands.contains(where: { $0.command.args["day"] == .string(day.text) }) {
       var plan = Plan()
       if loaded.editorDraft != nil { plan.device(EditorDraft.key, nil) }
@@ -297,8 +298,17 @@ public struct ReconcileClaim: Action {
   public func load(_ read: Reader) throws -> JournalWriteState { try JournalWriteState(read, day: day) }
 
   public func decide(_ loaded: JournalWriteState, ids: IDSource) throws(Violation) -> Decision<Bool, JournalRefusal> {
-    guard var pending = loaded.pending.first(where: { $0.claimId == claimId }), pending.refusal == nil,
-          let result = pending.result, let epoch = try? result.member("epoch").asString(),
+    guard var pending = loaded.pending.first(where: { $0.claimId == claimId }) else { return .unchanged(false) }
+    if pending.refusal != nil {
+      // A refused claim holds its day for the words this device alone keeps; emptied, it holds none, and leaves.
+      guard !pending.latest.isWritten else { return .unchanged(false) }
+      var plan = Plan()
+      try JournalWriting.retire(pending.retirements, in: &plan, at: loaded.moment)
+      plan.device(pending.key, nil)
+      return .write(plan, true)
+    }
+
+    guard let result = pending.result, let epoch = try? result.member("epoch").asString(),
           let seq = try? result.member("seq").asInteger() else { return .unchanged(false) }
     if let current = loaded.checkpoint.epoch, current != epoch {
       let outstanding = loaded.commands.contains { $0.command.name == Journal.Commands.claimPage && $0.command.args["claimId"] == .string(claimId) }
