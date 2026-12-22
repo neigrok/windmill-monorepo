@@ -4,14 +4,14 @@ import DomainKit
 import RoadmapDomain
 import SyncCore
 
-// Paste Steps (Roadmap · iOS 02.16 to 02.18, 02.16b, 02.16c, F.28), in the menu of the foot's + and in Roadmap Details: the
-// copied text read into the open roadmap by the plan grammar, which binds a heading to a kind the roadmap has or adds one and renames none, and read back
-// before anything is written, each step in the state it will land in under the roadmap's starting step. Add writes them
-// as one act, `CreateKind` for each kind the plan adds and then the domain's `ImportSteps` with the marks the plan brings
-// done (R-15); Cancel writes nothing. An Add the domain refuses leaves the sheet open
-// and says why under its counts. The room looks at the clipboard before it reads it, which asks the person nothing, so a
-// clipboard with no text says so in the foot; a read the person did not allow says so with Settings. The text is read by
-// the grammar off the main actor.
+// Paste Steps (Roadmap · iOS 02.16 to 02.18, 02.16b, 02.16c, F.28), in the menu of the foot's + and in Roadmap Details:
+// the copied text read into the open roadmap by the plan grammar, which binds a heading to a kind the roadmap has or adds
+// one and renames none, and read back before anything is written, each step in the state it will land in under the
+// roadmap's starting step. Add writes them as one act, `CreateKind` for each kind the plan adds and then the domain's
+// `ImportSteps` with the marks the plan brings done (R-15); Cancel writes nothing. An Add the domain refuses leaves the
+// sheet open and says why under its counts. The room looks at the clipboard before it reads it, which asks the person
+// nothing, so a clipboard with no text says so in the foot; a read the person did not allow says so with Settings. The
+// text is read by the grammar off the main actor.
 @Observable @MainActor
 final class PastedSteps: Identifiable {
   unowned let room: RoadmapModel
@@ -32,7 +32,8 @@ final class PastedSteps: Identifiable {
     landing = graft.landing(over: open.graph)
   }
 
-  // Add: the steps as one write. Written, the sheet closes and the steps arrive washed on the Board; refused, the sheet stays open and says why; a commit that failed closes it, reported.
+  // Add: the steps as one write. Written, the sheet closes and the steps arrive washed on the Board; refused, the sheet
+  // stays open and says why; a commit that failed closes it, reported.
   func add() {
     guard let open = room.shown, open.id == tree else {
       room.pasting = nil
@@ -108,7 +109,7 @@ extension RoadmapModel {
   func pasteFromDetails() {
     guard takesSteps(at: .pastedSteps) else { return }
     pastesNext = true
-    details = nil
+    details?.close()
   }
 
   // Roadmap Details has gone: Paste Steps, where it was chosen there, reads the clipboard now.

@@ -127,4 +127,7 @@ struct RoomColors {
                                   onAccent: JournalPalette.canvas)
   static let roadmap = RoomColors(ink: RoadmapPalette.ink, inkDim: RoadmapPalette.inkDim, accent: RoadmapPalette.accent,
                                   onAccent: RoadmapPalette.onAccent)
+
+  // What takes something away for good, in every room: the system's red, as its destructive role draws words.
+  static let destructive = Color.red
 }

@@ -60,12 +60,16 @@ final class DetailsSheet: Identifiable {
   // The guide's draft holds the person's words, which nothing but Save or Discard lets go.
   var holdsWords: Bool { guide?.draft?.changed == true }
 
-  // The name's field left, or its return key: a new name is written, and an emptied field takes the old one back.
+  // The name's field left, or its return key: a new name is written as the domain takes it, and an emptied field, or a name
+  // the domain refuses, takes the old one back.
   func commitName() {
-    guard open != nil else { return }
     let typed = RoadmapModel.name(typed: name)
-    if !typed.isEmpty && typed != held { room.rename(to: typed) }
-    name = room.shown?.listed.title ?? held
+    guard let open, !typed.isEmpty, typed != held,
+          room.write(WriteRoadmap(tree: open.id, title: typed), as: "title").committed != nil else { return name = held }
+
+    held = typed
+    name = typed
+    room.telemetry.event("roadmap_sheet", properties: ["step": "rename"])
   }
 
   // The room read the phone's copy anew.

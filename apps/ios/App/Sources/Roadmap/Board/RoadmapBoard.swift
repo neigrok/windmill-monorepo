@@ -5,12 +5,13 @@ import RoadmapDomain
 // A roadmap's Board (Roadmap · iOS F.1, F.5, F.6, F.21 to F.25, 01.1, 01.12): one list of the domain's groups, as the
 // Board's reading keeps them. Up next stands first and whole, on the one card; Locked is quiet under it, its five nearest
 // steps and Show All for the rest; and Done is one line that opens its list. Find lists every group with a match whole,
-// under how many match, and before anything is looked for the kinds in use to narrow by; its field stands at the foot. With
-// no step yet, or with every step done, the Board says so. A step an act made is brought into view once the list holds it,
-// and again as it moves to another section: an Apply's step can be read before the links that lock it (11.12). A proposal's
-// goes to the top, over the conversation sheet standing at the Board's foot; while Coach's sheet stands the list keeps room
-// under its last row for the half the sheet covers, so a row behind it can be brought above it. While several steps are
-// selected the list is in the system's edit mode and holds every step. On a reader's cover the same list offers no act.
+// under how many match, and before anything is looked for the kinds in use to narrow by; its field stands at the foot.
+// With no step yet, or with every step done, the Board says so. A step an act made is brought into view once the list
+// holds it, and again as it moves to another section: an Apply's step can be read before the links that lock it (11.12).
+// A proposal's goes to the top, over the conversation sheet standing at the Board's foot; while Coach's sheet stands the
+// list keeps room under its last row for the half the sheet covers, so a row behind it can be brought above it. While
+// several steps are selected the list is in the system's edit mode, its circles in the accent, and holds every step. On a
+// reader's cover the same list offers no act.
 struct RoadmapBoard: View {
   // A step just added that the list brings into view, with the section it stands in, which the scroll follows.
   struct Made: Equatable {
@@ -65,7 +66,7 @@ struct RoadmapBoard: View {
       }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
         .contentMargins(.bottom, roadmap.root.coach.map { $0.sheet || $0.reviewing != nil } == true ? height / 2 : 0, for: .scrollContent)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        .environment(\.editMode, .constant(selection == nil ? .inactive : .active))
+        .environment(\.editMode, .constant(selection == nil ? .inactive : .active)).tint(RoadmapPalette.accent)
         .roomMotion(shown.groups.map { (group: RoadmapModel.Group) -> [String] in group.rows.map(\.id) })
         .onChange(of: kept) { _, shown in selection?.keep(shown) }
         .onAppear { roadmap.boardFrames.appeared(steps: open.board.overall.total) }
@@ -158,8 +159,9 @@ struct GroupHeader: View {
   }
 }
 
-// Every step of a group the Board keeps short (Roadmap · iOS F.7, F.23), pushed over it: Done, the last completed first, whose
-// rows slide and press for Reset; or Locked, the nearest to Up next first. It has no foot.
+// Every step of a group the Board keeps short (Roadmap · iOS F.7, F.23), pushed over it: Done, the last completed first,
+// whose rows slide and press for Reset; or Locked, the nearest to Up next first. Its bar names the group over the roadmap,
+// and it has no foot.
 struct GroupList: View {
   let roadmap: RoadmapModel
   let group: BoardRead.Column.Name
@@ -172,17 +174,20 @@ struct GroupList: View {
         }
       }
     }.listStyle(.insetGrouped).scrollContentBackground(.hidden).contentMargins(.top, RoomSpace.related, for: .scrollContent)
+      .onScrollPhaseChange { _, phase in
+        roadmap.boardFrames.scroll(moving: phase.isScrolling, steps: roadmap.shown?.board.overall.total ?? 0)
+      }
       .background { RoadmapPalette.canvas.ignoresSafeArea() }
       .tint(RoadmapPalette.accent)
-      .navigationTitle(group.title).navigationBarTitleDisplayMode(.inline)
+      .roomTitle(group.title, subtitle: roadmap.shown?.listed.name).navigationBarTitleDisplayMode(.inline)
       .roomBar(.roadmap)
   }
 }
 
-// Find (Roadmap · iOS F.21, F.22): while Find is up the Board takes the system's search, whose field stands at the foot above
-// the keyboard and keeps the bar, each kind it narrows by a token in it. Its close ends Find, and the search key tells the
-// search. The search stands on a view of its own behind the Board, so the list is not made anew, nor scrolled back to its
-// top, as Find opens and closes.
+// Find (Roadmap · iOS F.21, F.22): while Find is up the Board takes the system's search, whose field stands at the foot
+// above the keyboard and keeps the bar, each kind it narrows by a token in it. Its close ends Find, and the search key
+// tells the search. The search stands on a view of its own behind the Board, so the list is not made anew, nor scrolled
+// back to its top, as Find opens and closes.
 struct FindField: ViewModifier {
   @Bindable var reading: BoardReading
   let legend: RoadmapLegend

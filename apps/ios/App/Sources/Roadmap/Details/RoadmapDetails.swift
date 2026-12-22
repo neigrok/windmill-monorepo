@@ -64,12 +64,18 @@ struct RoadmapDetails: View {
       Section {
         Button { roadmap.pasteFromDetails() } label: { label("Paste Steps", "list.clipboard") }
           .modifier(RefusedHere(roadmap: roadmap, control: .pastedSteps)).accessibilityIdentifier("roadmap-details-paste")
-        Button { roadmap.export() } label: { label("Export", "doc.text") }.accessibilityIdentifier("roadmap-details-export")
+        Button { roadmap.export() } label: {
+          HStack {
+            label("Export", "doc.text").frame(maxWidth: .infinity, alignment: .leading)
+            DoorChevron(room: .roadmap)
+          }
+        }.accessibilityIdentifier("roadmap-details-export")
       }.listRowBackground(RoadmapPalette.card)
       if root {
         Section {
-          Button(role: .destructive) { roadmap.askDelete(open.listed, from: .details) } label: { Label("Delete Roadmap", systemImage: "trash") }
-            .tint(.red).modifier(DeleteRoadmapQuestion(roadmap: roadmap, row: nil)).accessibilityIdentifier("roadmap-details-delete")
+          Button(role: .destructive) { roadmap.askDelete(open.listed, from: .details) } label: {
+            Label { Text("Delete Roadmap") } icon: { Image(systemName: "trash").foregroundStyle(RoomColors.destructive) }
+          }.tint(RoomColors.destructive).modifier(DeleteRoadmapQuestion(roadmap: roadmap, row: nil)).accessibilityIdentifier("roadmap-details-delete")
         }.listRowBackground(RoadmapPalette.card)
       }
     }.scrollContentBackground(.hidden).contentMargins(.top, RoomSpace.related, for: .scrollContent)

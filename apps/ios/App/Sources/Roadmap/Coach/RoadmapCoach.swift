@@ -10,10 +10,10 @@ import SyncEngine
 import WindmillPlatform
 
 // Roadmap Coach in the iPhone's room (roadmap-ios.md §8; Roadmap · iOS section 11): the composer, a turn running on the
-// Coach engine, the direct writes it makes with their receipts, the conversation the sheet shows, History, and what the AI
-// service lets this phone ask. Ask Coach at the room's foot and in a Board row's menu opens the sheet. One composer is in the
-// room at a time: at the foot of a step's page, at the foot of the New step form, where Coach fills the form's draft (05.9
-// to 05.15), or at the sheet's foot while a conversation is open.
+// Coach engine, the direct writes it makes with their receipts, the conversation the sheet shows, History, and what the
+// AI service lets this phone ask. Ask Coach at the room's foot and in a Board row's menu opens the sheet. One composer is
+// in the room at a time: at the foot of a step's page, at the foot of the New step form, where Coach fills the form's
+// draft (05.9 to 05.15), or at the sheet's foot while a conversation is open.
 @Observable @MainActor final class RoadmapCoach: RoadmapTurnHost.Listener {
   // What a conversation is about: one roadmap, one step of it, or every roadmap of the person's (no roadmap); and whether
   // Coach may write there, which it does in a roadmap of the person's own alone. The sheet's subtitle, the context, the
@@ -252,8 +252,8 @@ import WindmillPlatform
 
   // MARK: - Opening
 
-  // Ask Coach, at the foot of the room a person is in or on one of its Board rows: the conversation stands over the room, with
-  // the composer ready. While a turn runs it is that turn's.
+  // Ask Coach, at the foot of the room a person is in or on one of its Board rows: the conversation stands over the room,
+  // with the composer ready. While a turn runs it is that turn's.
   func ask(in shown: RoadmapModel, about step: (id: String, label: String)? = nil, from entry: Entry) {
     if let running {
       show(running.turn.thread)
@@ -720,9 +720,10 @@ import WindmillPlatform
   }
 
   // Apply (11.12): only in the review, after the changes were shown, and under the binding the review was read under. The
-  // act lands and settles, the review gives way to the conversation, whose card says Applied, and the steps it added arrive
-  // on the Board; out of date or replaced, the card says so; refused, nothing was written, and the review says why (11.14b, 11.14d). One a sign-in or
-  // a sign-out overtook writes nothing and is no failure: the engine tells it, and the seat's change closes the review.
+  // act lands and settles, the review gives way to the conversation, whose card says Applied, and the steps it added
+  // arrive on the Board; out of date or replaced, the card says so; refused, nothing was written, and the review says why
+  // (11.14b, 11.14d). One a sign-in or a sign-out overtook writes nothing and is no failure: the engine tells it, and the
+  // seat's change closes the review.
   func apply(_ id: ID<CoachProposal>) {
     #if DEBUG && targetEnvironment(simulator)
     if let refused = PlayedAiService.refused() {

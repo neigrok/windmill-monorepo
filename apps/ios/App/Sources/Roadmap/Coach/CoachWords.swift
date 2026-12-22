@@ -69,8 +69,8 @@ enum CoachReceiptLine {
 
 // §7 A proposal's words as a person reads them (packages/api-contract/roadmap/coach/changes.json): each row of its review as
 // the card's line and the review's section, with its subtitle, the facts under it and its footer; the outcome a decided card
-// says; why an Apply wrote nothing; the steps deleted after a suggestion; and the counts the card, the review and the band
-// say. Made from the review's facts and never from the model's text.
+// says; why an Apply wrote nothing; the steps deleted after a suggestion; and the counts the card and the review say. Made
+// from the review's facts and never from the model's text.
 enum ProposalWords {
   // A row as the card lists it and the review's Changes sets it out.
   struct Section: Equatable {
@@ -85,7 +85,7 @@ enum ProposalWords {
     let footer: String?
   }
 
-  // What a decided card says, by the state the device shows it in, or Undone once its Undo took something back.
+  // What a decided card says, by the state the device shows it in, or Undone once an Undo on the web took something back.
   enum Outcome: String {
     case applied, rejected, stale, replaced, undone
   }

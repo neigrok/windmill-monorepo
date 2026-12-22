@@ -73,11 +73,11 @@ extension RoadmapModel {
       case .open, .complete:
         if namesake, let home {
           String(localized: "\(home) › \(name) · \(done) of \(total)", locale: .app,
-                 comment: "A Board row's pill: the roadmap a subtree stands in, the subtree a step opens, and how many of its steps are done, of how many")
+                 comment: "A Board row's second line: the roadmap a subtree stands in, the subtree a step opens, and how many of its steps are done, of how many")
         } else {
-          String(localized: "\(name) · \(done) of \(total)", locale: .app, comment: "A Board row's pill: the roadmap a step opens, and how many of its steps are done, of how many")
+          String(localized: "\(name) · \(done) of \(total)", locale: .app, comment: "A Board row's second line: the roadmap a step opens, and how many of its steps are done, of how many")
         }
-      case .empty: String(localized: "\(name) · No steps", comment: "A Board row's pill: the roadmap a step opens, which has no steps")
+      case .empty: String(localized: "\(name) · No steps", comment: "A Board row's second line: the roadmap a step opens, which has no steps")
       case .loop: String(localized: "Loops back", comment: "The roadmap a step opens leads back to the roadmap the step stands in")
       case .missing: name
       case .unread: title.map { RoadmapModel.Row.name(of: $0) }
@@ -207,8 +207,8 @@ extension RoadmapModel {
     account.location(of: roadmap).place?.parent == nil ? "root" : "subtree"
   }
 
-  // Attach a Roadmap or Change Roadmap (07.6, 07.6c, 07.8): the step opens the roadmap chosen, in the person's overlay. A Done
-  // mark on the step is set aside, not lost. Answers what the write came to.
+  // Attach a Roadmap or Change Roadmap (07.6, 07.6c, 07.8): the step opens the roadmap chosen, in the person's overlay. A
+  // Done mark on the step is set aside, not lost. Answers what the write came to.
   @discardableResult
   func attach(_ roadmap: String, to row: Row) -> Written<Void> {
     guard case .open(let open) = phase else { return .unchanged }

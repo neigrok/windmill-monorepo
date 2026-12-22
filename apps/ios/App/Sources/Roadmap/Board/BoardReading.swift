@@ -135,17 +135,23 @@ final class BoardReading {
     arriving = (steps, place)
   }
 
-  // The room read the open roadmap, which it shows in `lens`. Steps an act made that the copy now holds arrive on a Board
-  // at rest: Find ends, whatever it looked for.
+  // The room read the open roadmap, which it shows in `lens`. Steps an act made that the copy now holds arrive on the Board.
+  // Where one is brought into view, each part of Find's query that alone hides it is cleared, as the domain reads them
+  // (`BoardRead.revealing`), and Find left with nothing to look for ends.
   func read(_ open: RoadmapModel.OpenRoadmap, shown lens: RoadmapModel.Lens) {
     self.lens = lens
     guard let arriving, let first = arriving.steps.first(where: { open.step($0) != nil }) else { return }
     self.arriving = nil
     guard lens == .board else { return }
 
-    finds = false
     settling.settle()
-    if let place = arriving.place { brought = Brought(step: first, place: place) }
+    if let place = arriving.place {
+      let hiding = BoardRead.revealing(open.graph, BoardQuery(kinds: kinds, search: needle, reveal: first)) ?? []
+      if hiding.contains(.kinds) { kinds = [] }
+      if hiding.contains(.search) { finding = "" }
+      if !narrows { finds = false }
+      brought = Brought(step: first, place: place)
+    }
     settling.wash(arriving.steps)
   }
 

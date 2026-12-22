@@ -1,16 +1,16 @@
 import SwiftUI
 import RoadmapDomain
 
-// A step's page (Roadmap · iOS 03.1 to 03.8, 03.11, 03.14, 07.2 to 07.11): one scroll headed by the step's name, which the
-// bar takes once it has scrolled away. The status row names the state, the kind and why the step stands there, on an Up
-// next step that opens a roadmap how far that roadmap has to go, and on a Done step what Reset would do; then the
+// A step's page (Roadmap · iOS 03.1 to 03.8, 03.11, 03.14, 07.2 to 07.11): one scroll headed by the step's name, which
+// the bar takes once it has scrolled away. The status row names the state, the kind and why the step stands there, on an
+// Up next step that opens a roadmap how far that roadmap has to go, and on a Done step what Reset would do; then the
 // description and the step's shared links, the roadmap the step opens or the subtree it owns, what the step requires and
 // opens, each row opening its step, the person's workspace of it, and last the row that opens its History (03.12).
-// Complete stands at the foot of an Up next step, and Open Roadmap, Open Subtree or Choose Roadmap at the foot of one that
-// opens a roadmap, under the room's band; the foot is away while Add Subtask has the keyboard. Edit raises the step's form
-// over the page, and the … menu holds Open in Graph, Attach a Roadmap on a step that opens none, and Delete Step (03.7). On a
-// reader's cover (09.5b) the page has no Edit, no Complete or Reset, no primary and no workspace, and its menu holds Open in
-// Graph and Copy Link.
+// Complete stands at the foot of an Up next step, and Open Roadmap, Open Subtree or Choose Roadmap at the foot of one
+// that opens a roadmap, under the room's band; the foot is away while Add Subtask has the keyboard. Edit raises the
+// step's form over the page, and the … menu holds Open in Graph, Attach a Roadmap on a step that opens none, and Delete
+// Step (03.7). On a reader's cover (09.5b) the page has no Edit, no Complete or Reset, no primary and no workspace, and
+// its menu holds Open in Graph and Copy Link.
 struct RoadmapStepPage: View {
   typealias Read = (step: RoadmapModel.OpenStep, open: RoadmapModel.OpenRoadmap)
 
@@ -103,9 +103,9 @@ struct RoadmapStepPage: View {
           }
           if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
         }
-        // The menu lists what this build can do to the step: a step that opens a roadmap is offered no Attach a Roadmap, which
-        // its Roadmap row's menu changes, and the kept step no Delete. A reader's copies the step's share address. The owner's
-        // Copy Link waits for its screen.
+        // The menu lists what this build can do to the step: a step that opens a roadmap is offered no Attach a Roadmap,
+        // which its Roadmap row's menu changes, and the kept step no Delete. A reader's copies the step's share address.
+        // The owner's Copy Link waits for its screen.
         ToolbarItem(placement: .topBarTrailing) {
           Menu("More", systemImage: "ellipsis") {
             Button("Open in Graph", systemImage: "point.3.connected.trianglepath.dotted") { roadmap.openInGraph(row.id, from: .page) }

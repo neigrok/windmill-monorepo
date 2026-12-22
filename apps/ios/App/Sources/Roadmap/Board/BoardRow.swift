@@ -2,14 +2,15 @@ import SwiftUI
 import DomainKit
 import RoadmapDomain
 
-// A step's row on the Board and in its groups' lists (Roadmap · iOS F.1, F.5 to F.8, F.22 to F.25, F.27, F.31): two controls,
-// the symbol of the step's state and the link to its page. An Up next step's symbol is a ring in its kind's colour, a button
-// that completes it, and once filled takes the mark back while the row still stands in its place; its name stands over what
-// finishing it unlocks. A step that opens a roadmap wears the stack in place of the ring, over how far that roadmap is.
-// Locked and Done are quiet: a small lock and how many steps are to go, or a check and the day it was completed. At the
-// accessibility sizes the symbol leads the name alone, and the rest of the row takes its full width below. While Find looks
-// for words that the description alone holds, the row shows them there. While several steps are selected the symbol gives
-// way to a dot of the step's kind, and the row slides and presses for nothing, as it does on a reader's cover.
+// A step's row on the Board and in its groups' lists (Roadmap · iOS F.1, F.5 to F.8, F.22 to F.25, F.27, F.31): two
+// controls, the symbol of the step's state and the link to its page. An Up next step's symbol is a ring in its kind's
+// colour, a button that completes it, and once filled takes the mark back while the row still stands in its place; its
+// name, quiet once completed, stands over what finishing it unlocks. A step that opens a roadmap wears the stack in place
+// of the ring, over how far that roadmap is. Locked and Done are quiet: a small lock and how many steps are to go, or a
+// check and the day it was completed. At the accessibility sizes the symbol leads the name alone, and the rest of the row
+// takes its full width below. While Find looks for words that the description alone holds, the row shows them there. While
+// several steps are selected the symbol gives way to a dot of the step's kind, and the row slides and presses for nothing,
+// as it does on a reader's cover.
 struct BoardRow: View {
   let roadmap: RoadmapModel
   let open: RoadmapModel.OpenRoadmap
@@ -31,7 +32,7 @@ struct BoardRow: View {
         VStack(alignment: .leading, spacing: 2) {
           HStack(alignment: .firstTextBaseline, spacing: 12) {
             symbol(completed: completed, selecting: selecting)
-            link { name }
+            link { name(completed: completed) }
           }
           if let line { line.font(.subheadline).foregroundStyle(RoadmapPalette.inkDim) }
           if let trailing { Text(trailing).font(.subheadline).foregroundStyle(RoadmapPalette.inkDim) }
@@ -42,7 +43,7 @@ struct BoardRow: View {
           link {
             HStack(alignment: .firstTextBaseline, spacing: RoomSpace.related) {
               VStack(alignment: .leading, spacing: 2) {
-                name.lineLimit(1)
+                name(completed: completed).lineLimit(1)
                 if let line { line.font(.subheadline).foregroundStyle(RoadmapPalette.inkDim).lineLimit(1) }
               }.frame(maxWidth: .infinity, alignment: .leading)
               if let trailing { Text(trailing).font(.subheadline).foregroundStyle(RoadmapPalette.inkDim).layoutPriority(1) }
@@ -54,7 +55,7 @@ struct BoardRow: View {
       .listRowSeparator(row.card.column == .upNext ? .automatic : .hidden)
       .listRowBackground(ZStack {
         row.card.column == .upNext ? RoadmapPalette.card : Color.clear
-        RoadmapPalette.accentSoft.opacity(washed ? 1 : 0).animation(washed ? nil : .easeOut(duration: 1.2), value: washed)
+        Rectangle().fill(RoadmapPalette.accentSoft).opacity(washed ? 1 : 0).animation(washed ? nil : .easeOut(duration: 1.2), value: washed)
       })
       .swipeActions(edge: .leading, allowsFullSwipe: false) {
         if row.completes && acts { Button("Complete", systemImage: "checkmark") { roadmap.complete(row, by: .swipe) }.tint(RoadmapPalette.act) }
@@ -82,9 +83,9 @@ struct BoardRow: View {
       .navigationLinkIndicatorVisibility(.hidden).accessibilityElement(children: .combine).accessibilityIdentifier("roadmap-step")
   }
 
-  var name: some View {
+  func name(completed: Bool) -> some View {
     Text(row.name).fontWeight(row.card.column == .upNext ? .semibold : .regular)
-      .foregroundStyle(row.card.column == .upNext ? RoadmapPalette.ink : RoadmapPalette.inkDim)
+      .foregroundStyle(row.card.column == .upNext && !completed ? RoadmapPalette.ink : RoadmapPalette.inkDim)
       .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
   }
 

@@ -25,7 +25,7 @@ struct RoomSecondaryStyle: PrimitiveButtonStyle {
   var room: RoomColors?
 
   @ViewBuilder func makeBody(configuration: Configuration) -> some View {
-    if let room { regular(Button(configuration)).tint(configuration.role == .destructive ? .red : room.ink) }
+    if let room { regular(Button(configuration)).tint(configuration.role == .destructive ? RoomColors.destructive : room.ink) }
     else { regular(Button(configuration)) }
   }
 

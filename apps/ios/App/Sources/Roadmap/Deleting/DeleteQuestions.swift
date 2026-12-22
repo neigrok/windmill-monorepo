@@ -1,9 +1,9 @@
 import SwiftUI
 import RoadmapDomain
 
-// The question each delete asks (Roadmap · iOS F.9, F.27, F.31, 01.10): what goes by its name or its count, what goes with it,
-// that it is final, and the one red answer. It stands on the view that stays on screen once the swipe or the menu that
-// asked has closed. Closed any other way, it deletes nothing.
+// The question each delete asks (Roadmap · iOS F.9, F.27, F.31, 01.10): what goes by its name or its count, what goes
+// with it, that it is final, and the one red answer. It stands on the view that stays on screen once the swipe or the
+// menu that asked has closed. Closed any other way, it deletes nothing.
 
 // A step's, on its Board row, its page's … button or its form's Delete Step.
 struct DeleteQuestion: ViewModifier {

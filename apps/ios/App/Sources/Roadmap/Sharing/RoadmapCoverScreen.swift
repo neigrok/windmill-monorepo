@@ -2,12 +2,13 @@ import SwiftUI
 import RoadmapDomain
 
 // A shared roadmap's cover (Roadmap · iOS F.37, F.38, 09.7 to 09.11): a full-screen cover with its own stack, so another
-// person's roadmap never enters the room's. Its bar holds the close button, the roadmap's name over *Shared roadmap* and its
-// progress, whose menu finds a step and hands out the share's address, and the button for the other view; under it stand the
-// Board and the Graph in the reader's role, a group's list, a step's page and its History pushed on the cover's stack, and
-// Fork at the foot. Before the roadmap is read the cover is its close button alone, with a spinner; a roadmap the phone can
-// neither read nor hold, one it holds no copy of with no connection, and a copy it could not read, say so. A sign-in the cover
-// asks for stands over it, the shell's own sheet. Every screen on the cover's stack finds the cover in its environment.
+// person's roadmap never enters the room's. Its bar holds the close button, the roadmap's name over *Shared roadmap* and
+// its progress, whose menu finds a step and hands out the share's address, and the button for the other view; under it
+// stand the Board and the Graph in the reader's role, a group's list, a step's page and its History pushed on the cover's
+// stack, and Fork at the foot. Before the roadmap is read the cover is its close button alone, with a spinner; a roadmap
+// the phone can neither read nor hold, one it holds no copy of with no connection, and a copy it could not read, say so.
+// A sign-in the cover asks for stands over it, the shell's own sheet. Every screen on the cover's stack finds the cover
+// in its environment.
 struct RoadmapCoverScreen: View {
   let cover: RoadmapCover
   let app: AppModel

@@ -79,7 +79,7 @@ struct RoomFoot: ViewModifier {
         VStack(alignment: .leading, spacing: 0) {
           if case .landed(let line) = band {
             Text(line.heading).font(.subheadline.weight(.semibold)).foregroundStyle(RoadmapPalette.ink)
-            Text(line.detail).font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
+            Text(line.detail).font(.footnote).foregroundStyle(RoadmapPalette.inkDim).minimumScaleFactor(0.7)
           } else {
             Text(band.words).font(.subheadline.weight(.semibold)).foregroundStyle(RoadmapPalette.ink)
           }
@@ -209,9 +209,9 @@ struct FootGlass: ViewModifier {
   }
 }
 
-// Fork at a reader's foot (Roadmap · iOS 09.7, 09.9b, F.37): one glass capsule the width of the foot, its label a spinner and
-// *Forking…* while the server copies the roadmap and the copy comes, when it takes no second tap. With no connection it is
-// dimmed.
+// Fork at a reader's foot (Roadmap · iOS 09.7, 09.9b, F.37): one glass capsule the width of the foot, its label a spinner
+// and *Forking…* while the server copies the roadmap and the copy comes, when it takes no second tap. With no connection
+// it is dimmed.
 struct ForkButton: View {
   let cover: RoadmapCover
 
@@ -224,7 +224,8 @@ struct ForkButton: View {
         } else {
           Text("Fork Roadmap")
         }
-      }.fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7).foregroundStyle(RoadmapPalette.accent.opacity(cover.canFork ? 1 : 0.4))
+      }.fontWeight(.semibold).lineLimit(1).minimumScaleFactor(0.7)
+        .foregroundStyle(cover.canFork ? RoadmapPalette.accent : RoadmapPalette.inkFaint)
     }.buttonStyle(FootCapsule()).disabled(!cover.canFork)
       .accessibilityShowsLargeContentViewer { Label("Fork Roadmap", systemImage: "arrow.triangle.branch") }.accessibilityIdentifier("roadmap-fork")
   }

@@ -51,8 +51,8 @@ struct OpenedSection: View {
     }
   }
 
-  // The owner's Change Roadmap and Detach Roadmap (07.9): Detach asks nothing and is not red, since the roadmap stays and can
-  // be attached again.
+  // The owner's Change Roadmap and Detach Roadmap (07.9): Detach asks nothing and is not red, since the roadmap stays and
+  // can be attached again.
   var menu: some View {
     Menu {
       Button("Change Roadmap", systemImage: "square.stack.3d.up") { roadmap.path.append(.attach(to: row.id)) }.tint(RoadmapPalette.ink)
@@ -96,11 +96,12 @@ struct OpenedPrimary: View {
   }
 }
 
-// A roadmap gone into (Roadmap · iOS F.35), pushed on the room's stack: its Board or its Graph over the room's foot, in a room
-// of its own. Its bar has the system's Back, which names the roadmap gone in from, the roadmap's name over its progress, whose
-// menu finds a step, selects several, shares it where it is a root of the person's and opens its Details, and the one button
-// for the other view. Switching to another roadmap is the root's. One the phone has yet to read waits with a spinner, or with no
-// connection says it is not on this iPhone, as a cover does (09.11); the room's first read is the root's alone to tell.
+// A roadmap gone into (Roadmap · iOS F.35), pushed on the room's stack: its Board or its Graph over the room's foot, in a
+// room of its own. Its bar has the system's Back, which names the roadmap gone in from, the roadmap's name over its
+// progress, whose menu finds a step, selects several, shares it where it is a root of the person's and opens its Details,
+// and the one button for the other view. Switching to another roadmap is the root's. One the phone has yet to read waits
+// with a spinner, or with no connection says it is not on this iPhone, as a cover does (09.11); the room's first read is
+// the root's alone to tell.
 struct RoadmapInside: View {
   let roadmap: RoadmapModel
   let app: AppModel

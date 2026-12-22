@@ -19,11 +19,12 @@ struct RoadmapKinds: View {
   }
 }
 
-// Kinds (Roadmap · iOS 06.1 to 06.5b), a page of Roadmap Details, or the sheet over the step form: the roadmap's legend under
-// its name, each entry with its disc, name, description and how many steps wear it, pushing its page; Add Kind while a hue is
-// free, which makes a kind at once and opens it with Name focused, and the footer that says why it is gone at six. Edit is
-// the system's edit mode, whose delete control, like a row's swipe, removes a kind no step wears at once, and the footer then
-// says why the others have none. It lists the roadmap it was raised over, and nothing once the room has left it.
+// Kinds (Roadmap · iOS 06.1 to 06.5b), a page of Roadmap Details, or the sheet over the step form: the roadmap's legend
+// under its name, each entry with its disc, name, description and how many steps wear it, pushing its page; Add Kind
+// while a hue is free, which makes a kind at once and opens it with Name focused, and the footer that says why it is gone
+// at six. Edit is the system's edit mode, whose delete control, like a row's swipe, removes a kind no step wears at once,
+// and the footer then says why the others have none. It lists the roadmap it was raised over, and nothing once the room
+// has left it.
 struct KindsList<Page: Hashable>: View {
   let sheet: KindsSheet
   // The stack the list stands on, and a kind's page on it.

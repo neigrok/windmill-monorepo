@@ -179,7 +179,7 @@ final class RoadmapModel {
         entry.kind.map { (Array(entry.hue.utf8), $0) }
       }) { first, _ in first }
       let kept = EffectsRead(graph, ids: [String]()).kept
-      // The names two or more of the person's roadmaps carry, which a pill says with the roadmap a subtree stands in.
+      // The names two or more of the person's roadmaps carry, which a row says with the roadmap a subtree stands in.
       let named = openings.isEmpty ? [:] : Dictionary(account.openable(from: listed.id).map { ($0.title ?? "", 1) }, uniquingKeysWith: +)
       let shared = Set(named.filter { $0.value > 1 }.keys)
       let rows = Dictionary(board.cards.compactMap { (card: BoardRead.Card) -> ([UInt8], Row)? in
@@ -463,8 +463,9 @@ final class RoadmapModel {
   @ObservationIgnored var seat: ActiveBinding?
   // Each listed roadmap's tree scope as the domain last read it, which a change of marks alone reads the roadmap over.
   @ObservationIgnored var treeScopes = TreeScopes()
-  // A roadmap the room opens once its list holds it, and what landing on it does: one the room made, which opens; a fork's
-  // copy, which opens and closes the cover that forked it; and the person's own roadmap a link named, at the root it stands in, which opens on the step the link names (Roadmap on iOS §4).
+  // A roadmap the room opens once its list holds it, and what landing on it does: one the room made, which opens; a
+  // fork's copy, which opens and closes the cover that forked it; and the person's own roadmap a link named, at the root
+  // it stands in, which opens on the step the link names (Roadmap on iOS §4).
   enum Arrival {
     case made(String)
     case forked(String)
@@ -810,8 +811,9 @@ final class RoadmapModel {
     land(arrival, on: open)
   }
 
-  // The roadmap the room waited for is the one it shows: a fork's copy closes the cover that forked it, and a link to the person's own roadmap pushes the page of the step it names where the roadmap holds that
-  // step, its Board staying where it holds none or the link named a subtree's.
+  // The roadmap the room waited for is the one it shows: a fork's copy closes the cover that forked it, and a link to the
+  // person's own roadmap pushes the page of the step it names where the roadmap holds that step, its Board staying where
+  // it holds none or the link named a subtree's.
   func land(_ arrival: Arrival, on open: OpenRoadmap) {
     switch arrival {
     case .made:
@@ -1056,10 +1058,10 @@ final class RoadmapModel {
     telemetry.event("roadmap_board_step_action", properties: ["surface": door == .page ? "document" : "board", "action": "reset"])
   }
 
-  // New Step, at the Board's foot, on a roadmap with no step and on a Find that matched nothing, and Add Next Step in a Board
-  // row's long-press menu raise the form on a new draft, whose step takes its id now, named as Find's words where Find asked
-  // and following the step whose menu asked. A roadmap already at the steps the rule book's registry lets it hold refuses
-  // where the gesture is made, and no form opens (F.28).
+  // New Step, at the Board's foot, on a roadmap with no step and on a Find that matched nothing, and Add Next Step in a
+  // Board row's long-press menu raise the form on a new draft, whose step takes its id now, named as Find's words where
+  // Find asked and following the step whose menu asked. A roadmap already at the steps the rule book's registry lets it
+  // hold refuses where the gesture is made, and no form opens (F.28).
   func newStep(from door: StepDraft.Door, named typed: String = "", after step: String? = nil) {
     guard let open = shown, takesSteps(at: door == .find ? .foundStep : .newStep) else { return }
     let made = StepDraft(new: runner.mint(RoadmapStep.self, in: open.id.tree), after: step, of: open.id, by: door, in: self)
@@ -1068,8 +1070,8 @@ final class RoadmapModel {
     telemetry.event("roadmap_board_create", properties: ["step": "open", "door": door.rawValue, "view": view(of: open).rawValue])
   }
 
-  // Whether the open roadmap still takes a step: at its cap the control that asked says so over itself. A read of how many it
-  // holds that fails takes none either, and reports as the room's failed reads do.
+  // Whether the open roadmap still takes a step: at its cap the control that asked says so over itself. A read of how
+  // many it holds that fails takes none either, and reports as the room's failed reads do.
   func takesSteps(at control: Refusing) -> Bool {
     guard let open = shown else { return false }
     do {
@@ -1155,13 +1157,6 @@ final class RoadmapModel {
   // A name as the web's room takes one before the domain reads it (`NewTreeBirth.plant`, `ReplicaSession.renameTree`):
   // without the kit's whitespace around it, which is ECMAScript's.
   static func name(typed: String) -> String { TextSpec.trimmed(typed) }
-
-  // The name committed in Roadmap Details: the open roadmap's name as the domain takes it. A name of blanks alone is
-  // written as no name, and the roadmap then reads as one without a title.
-  func rename(to typed: String) {
-    guard let open = shown, write(WriteRoadmap(tree: open.id, title: Self.name(typed: typed)), as: "title").committed != nil else { return }
-    telemetry.event("roadmap_sheet", properties: ["step": "rename"])
-  }
 
   // An act the room shows where it stands is felt.
   func feel(_ touch: Felt.Touch) {

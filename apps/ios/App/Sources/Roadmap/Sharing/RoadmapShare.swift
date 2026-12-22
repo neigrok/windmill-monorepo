@@ -167,8 +167,8 @@ final class ShareSheet: Identifiable {
 }
 
 extension RoadmapModel {
-  // Share is offered on a root of the person's list, the open one or one gone into through a step that opens it: a subtree is
-  // reached with the root it stands in.
+  // Share is offered on a root of the person's list, the open one or one gone into through a step that opens it: a
+  // subtree is reached with the root it stands in.
   var shares: Bool {
     guard owns, let shown else { return false }
     return root.roadmaps.contains { $0.id.utf8.elementsEqual(shown.listed.id.utf8) }

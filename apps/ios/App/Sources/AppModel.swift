@@ -501,9 +501,9 @@ final class AppModel {
   // Where Talk keeps what the last check found for the account (D-7), which goes with the account.
   var talkStandings: TalkStandingPreferences { TalkStandingPreferences(preferences) }
 
-  // An account change no check of the app's can still refuse is under way: the Roadmap room's open note is saved and its band
-  // leaves, and the room keeps nothing in memory of the account before: no line, no change set aside, no roadmap's name, and Talk's
-  // standing goes.
+  // An account change no check of the app's can still refuse is under way: the Roadmap room's open note is saved and its
+  // band leaves, and the room keeps nothing in memory of the account before: no line, no change set aside, no roadmap's
+  // name, and Talk's standing goes.
   func beforeAccountChange() {
     journal.talkSeatWillChange()
     talkStandings.forget()

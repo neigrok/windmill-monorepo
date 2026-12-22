@@ -2,14 +2,14 @@ import SwiftUI
 import UIKit
 import RoadmapDomain
 
-// The Roadmap room (Roadmap · iOS F.1 to F.6, F.10, F.18, 01.5, 01.5b, 01.5c, 10.5b): one stack, the open roadmap under its
-// name, its Board or its Graph, with one button in the bar for the other, and at the foot Coach and New Step. All Roadmaps, a
-// group's list, a step's page, its note and its History, the list a roadmap is attached from, and each roadmap gone into with
-// its own screens are pushed on the stack; New Roadmap, Share, Set Aside, Paste Steps, the step form, Kinds over it and
-// Roadmap Details are its sheets, and a reader's cover of a roadmap someone else shared stands over it full screen. What the
-// band says is announced once, whichever screen stands over it, and the room offers the band a change of theirs that met one
-// made elsewhere only while it stands before them, on screen in the foreground with no sheet of the shell's over it. While
-// several steps are selected the bar and the bottom toolbar are the selection's.
+// The Roadmap room (Roadmap · iOS F.1 to F.6, F.10, F.18, 01.5, 01.5b, 01.5c, 10.5b): one stack, the open roadmap under
+// its name, its Board or its Graph, with one button in the bar for the other, and at the foot Coach and New Step. All
+// Roadmaps, a group's list, a step's page, its note and its History, the list a roadmap is attached from, and each
+// roadmap gone into with its own screens are pushed on the stack; New Roadmap, Share, Set Aside, Paste Steps, the step
+// form, Kinds over it and Roadmap Details are its sheets, and a reader's cover of a roadmap someone else shared stands
+// over it full screen. What the band says is announced once, whichever screen stands over it, and the room offers the
+// band a change of theirs that met one made elsewhere only while it stands before them, on screen in the foreground with
+// no sheet of the shell's over it. While several steps are selected the bar and the bottom toolbar are the selection's.
 struct RoadmapRoom: View {
   @Bindable var roadmap: RoadmapModel
   let app: AppModel
@@ -100,7 +100,6 @@ struct RoadmapRoom: View {
         .onDisappear { if waited { roadmap.firstReadEnded() } }
     }
   }
-
 }
 
 // One screen pushed on the room's stack, in the room it was pushed in, the root's or a roadmap's gone into, and for a
@@ -205,10 +204,10 @@ struct RoomSheets: ViewModifier {
   }
 }
 
-// The bar's title over the Board and the Graph (Roadmap · iOS F.18, F.31, F.35, F.37, 10.1, 10.5a): the roadmap's name over
-// its progress, with its menu. While several steps are selected the title counts them, with no progress and no menu. The title
-// stands on a view of its own behind the screen, which changes with it, so the screen under the title is not made anew as a
-// selection starts and ends.
+// The bar's title over the Board and the Graph (Roadmap · iOS F.18, F.31, F.35, F.37, 10.1, 10.5a): the roadmap's name
+// over its progress, with its menu. While several steps are selected the title counts them, with no progress and no menu.
+// The title stands on a view of its own behind the screen, which changes with it, so the screen under the title is not
+// made anew as a selection starts and ends.
 struct RoadmapTitle: ViewModifier {
   let roadmap: RoadmapModel
   let open: RoadmapModel.OpenRoadmap
@@ -238,20 +237,20 @@ struct RoadmapTitle: ViewModifier {
       Divider()
     }
     Group {
-      Button("Find a Step", systemImage: "magnifyingglass") { roadmap.find() }.accessibilityIdentifier("roadmap-menu-find")
+      Button("Find a Step", systemImage: "magnifyingglass") { roadmap.find() }
       if roadmap.owns {
-        Button("Select Steps", systemImage: "checkmark.circle") { roadmap.startSelecting(nil, from: .title) }.accessibilityIdentifier("roadmap-menu-select")
+        Button("Select Steps", systemImage: "checkmark.circle") { roadmap.startSelecting(nil, from: .title) }
       }
     }.tint(RoadmapPalette.ink).disabled(open.board.overall.total == 0)
     Divider()
     if let link {
-      ShareLink(item: link) { Label("Share", systemImage: "square.and.arrow.up") }.tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-cover-share")
+      ShareLink(item: link) { Label("Share", systemImage: "square.and.arrow.up") }.tint(RoadmapPalette.ink)
     }
     if roadmap.shares {
-      Button("Share", systemImage: "square.and.arrow.up") { roadmap.openShare() }.tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-menu-share")
+      Button("Share", systemImage: "square.and.arrow.up") { roadmap.openShare() }.tint(RoadmapPalette.ink)
     }
     if roadmap.owns {
-      Button("Roadmap Details", systemImage: "info.circle") { roadmap.openDetails() }.tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-menu-details")
+      Button("Roadmap Details", systemImage: "info.circle") { roadmap.openDetails() }.tint(RoadmapPalette.ink)
     }
   }
 

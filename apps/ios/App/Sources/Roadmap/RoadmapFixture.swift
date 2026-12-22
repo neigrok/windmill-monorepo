@@ -9,44 +9,43 @@ import SyncSchema
 import SyncStore
 
 // Simulator boards. An account's roadmaps arriving by sync: roadmap-learn-to-sail (three steps done), roadmap-all-done
-// (all eight), roadmap-no-steps (*Night sailing*, with no step), roadmap-several (*Learn to sail* over two more, the
-// most recent first), roadmap-workspace (*Learn to sail* with the workspace the boards draw on *Read the wind*),
+// (all eight), roadmap-no-steps (*Night sailing*, with no step), roadmap-several (*Learn to sail* over two more, the most
+// recent first), roadmap-workspace (*Learn to sail* with the workspace the boards draw on *Read the wind*),
 // roadmap-two-phones (*Learn to sail*, where the account's other phone adds a subtask to the first step whose page is
 // opened), roadmap-first-read (*Learn to sail*, each pull of the signed-in phone answered three seconds late, so the
 // room's first read runs long) and roadmap-long-name (*Learn to sail*'s steps under a name too long for a 320 pt bar,
-// 12.5). Of Share (`holdShare`): roadmap-share-pending (*Learn to sail*, whose server answers none of what the phone sends
-// once the room holds it, 09.1d), roadmap-share-pending-offline (the same, which loses its connection once Share has made it
-// public, 09.1e), roadmap-share-pending-public (the same made public on Windmill, 09.1f) and roadmap-share-unheard (the
-// same whose server takes what the phone sends but holds every pull, so the phone never hears it). Of the Guide:
-// roadmap-guide (*Learn to sail* with its guide, 08.1), roadmap-guide-long (a guide 15 characters short of the limit, 08.3 and 08.4)
-// and roadmap-guide-above (roadmap-several, with *Learn to sail*'s guide and *Become a day skipper*'s, 08.5). Of the
-// account's questions: roadmap-sign-in (*Learn to sail* on an account the phone is not signed in to, 10.7) and
-// roadmap-unconfirmed (*Learn to sail*, five of whose steps the phone completes after the server stops answering, 10.8).
-// On a phone never signed in: roadmap-many, the nine roadmaps All Roadmaps draws, in no order a server gave them;
-// roadmap-handbook, the 5,000 steps the Graph's and the Board's budget is measured at; roadmap-full, a roadmap at the
-// steps the registry lets it hold; and roadmap-empty, which holds none.
-// roadmap-unreadable cannot make its views, and roadmap-unwritable, *Learn to sail* on a phone never signed in, cannot write
-// once it is planted (`faults(_:)`). A shared roadmap's covers (`prepareCover`): roadmap-cover, signed in to an
-// account of the phone's own, and roadmap-cover-signed-out, each opening the link to another account's public *Learn to
-// sail*; roadmap-cover-offline, which opens it and has no connection; roadmap-cover-private and
-// roadmap-cover-private-signed-out, the link to a roadmap of that account's that is private; and
-// roadmap-cover-no-connection, a link with no connection and no copy on the phone. Nested roadmaps (`prepareNested`):
-// roadmap-nested, *Become a day skipper* whose *Learn to sail* opens *Learn to sail* (07.1 to 07.10), with *Spanish B1* and
-// *Coastal navigation handbook* beside them and the link to another account's public *Reefing course* copied;
-// roadmap-nested-offline, the same with no connection for its requests (07.12a); roadmap-nested-signed-out, the same planted
-// on a phone never signed in (07.12b); roadmap-nested-done, the same with every step of *Learn to sail* done (07.4);
-// roadmap-nested-unattached, the same whose *Learn to sail* opens no roadmap yet (07.8 to 07.10); roadmap-nested-link, the
-// same with You over the journal when *Read the wind*'s link to its page in *Learn to sail* is handed to the app (§4);
-// roadmap-nested-odd, the variation whose Up next steps open a roadmap that loops back, one with no steps and one that
-// cannot be found (07.5a to 07.5d); roadmap-nested-subtree, the variation whose *Night passage* owns a subtree (07.11,
-// 07.11b); and the boards of a subtree opened from steps of two other roadmaps, roadmap-nested-many and its variations
-// (14.1 to 14.13, `plantManyPlaces`). Section 10's (`prepareSync`): roadmap-sync-offline, a step made with no connection (10.1);
-// roadmap-sync-landed, one that lands following past a step deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a
-// step an edit brought back (10.4); and roadmap-sync-set-aside, two changes to a roadmap deleted elsewhere (10.5a to
-// 10.5c). A launch can also name where the Graph's measures go and past how many steps in view a pinch holds its
-// picture (`graph(telemetry:)`), where the Board's go (`boardFrames()`), how long a band and a completed row stand (`wait()`), text the
-// app copies itself before Paste Steps reads it (`clipboard()`), and the file New Roadmap's A File is handed in place
-// of the system's importer (`chosenFile()`).
+// 12.5). Of Share (`holdShare`): roadmap-share-pending (*Learn to sail*, whose server answers none of what the phone
+// sends once the room holds it, 09.1d), roadmap-share-pending-offline (the same, which loses its connection once Share
+// has made it public, 09.1e), roadmap-share-pending-public (the same made public on Windmill, 09.1f) and
+// roadmap-share-unheard (the same whose server takes what the phone sends but holds every pull, so the phone never hears
+// it). Of the Guide: roadmap-guide (*Learn to sail* with its guide, 08.1), roadmap-guide-long (a guide 15 characters
+// short of the limit, 08.3 and 08.4) and roadmap-guide-above (roadmap-several, with *Learn to sail*'s guide and *Become a
+// day skipper*'s, 08.5). Of the account's questions: roadmap-sign-in (*Learn to sail* on an account the phone is not
+// signed in to, 10.7) and roadmap-unconfirmed (*Learn to sail*, five of whose steps the phone completes after the server
+// stops answering, 10.8). On a phone never signed in: roadmap-many, the nine roadmaps All Roadmaps draws, in no order a
+// server gave them; roadmap-handbook, the 5,000 steps the Graph's and the Board's budget is measured at; roadmap-full, a
+// roadmap at the steps the registry lets it hold; and roadmap-empty, which holds none. roadmap-unreadable cannot make its
+// views, and roadmap-unwritable, *Learn to sail* on a phone never signed in, cannot write once it is planted
+// (`faults(_:)`). A shared roadmap's covers (`prepareCover`): roadmap-cover, signed in to an account of the phone's own,
+// and roadmap-cover-signed-out, each opening the link to another account's public *Learn to sail*; roadmap-cover-offline,
+// which opens it and has no connection; roadmap-cover-private and roadmap-cover-private-signed-out, the link to a roadmap
+// of that account's that is private; and roadmap-cover-no-connection, a link with no connection and no copy on the phone.
+// Nested roadmaps (`prepareNested`): roadmap-nested, *Become a day skipper* whose *Learn to sail* opens *Learn to sail*
+// (07.1 to 07.10), with *Spanish B1* and *Coastal navigation handbook* beside them and the link to another account's
+// public *Reefing course* copied; roadmap-nested-offline, the same with no connection for its requests (07.12a);
+// roadmap-nested-signed-out, the same planted on a phone never signed in (07.12b); roadmap-nested-done, the same with
+// every step of *Learn to sail* done (07.4); roadmap-nested-unattached, the same whose *Learn to sail* opens no roadmap
+// yet (07.8 to 07.10); roadmap-nested-link, the same with You over the journal when *Read the wind*'s link to its page in
+// *Learn to sail* is handed to the app (§4); roadmap-nested-odd, the variation whose Up next steps open a roadmap that
+// loops back, one with no steps and one that cannot be found (07.5a to 07.5d); roadmap-nested-subtree, the variation
+// whose *Night passage* owns a subtree (07.11, 07.11b); and the boards of a subtree opened from steps of two other
+// roadmaps, roadmap-nested-many and its variations (14.1 to 14.13, `plantManyPlaces`). Section 10's (`prepareSync`):
+// roadmap-sync-offline, a step made with no connection (10.1); roadmap-sync-landed, one that lands following past a step
+// deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a step an edit brought back (10.4); and roadmap-sync-set-aside,
+// two changes to a roadmap deleted elsewhere (10.5a to 10.5c). A launch can also name where the Graph's measures go and
+// past how many steps in view a pinch holds its picture (`graph(telemetry:)`), where the Board's go (`boardFrames()`),
+// how long a band and a completed row stand (`wait()`), text the app copies itself before Paste Steps reads it
+// (`clipboard()`), and the file New Roadmap's A File is handed in place of the system's importer (`chosenFile()`).
 enum RoadmapFixture {
   // The engine's views of every record of a type in a scope, visible or not, as the room's model takes them.
   static func records(_ runtime: AppRuntime) -> RoadmapModel.Records {
@@ -127,8 +126,9 @@ enum RoadmapFixture {
     #endif
   }
 
-  // How the room waits out a band's time and a completed row's. A simulator launch with `-band-stands` has each stand that
-  // many seconds in place of its own, so a flow that follows a band or takes a mark back cannot be outlasted by a slow runner.
+  // How the room waits out a band's time and a completed row's. A simulator launch with `-band-stands` has each stand
+  // that many seconds in place of its own, so a flow that follows a band or takes a mark back cannot be outlasted by a
+  // slow runner.
   static func wait() -> RoadmapModel.Wait {
     #if DEBUG && targetEnvironment(simulator)
     let arguments = ProcessInfo.processInfo.arguments
@@ -264,9 +264,9 @@ enum RoadmapFixture {
     let local = ["roadmap-many", "roadmap-handbook", "roadmap-full", "roadmap-unwritable", "roadmap-signed-out"]
     guard completed != nil || board == "roadmap-no-steps" || local.contains(board) else { return true }
     do {
-      // roadmap-many, roadmap-handbook, roadmap-full, roadmap-unwritable and roadmap-signed-out are made on the phone itself,
-      // signed out: the first with *Learn to sail* remembered as the roadmap last open, the others holding their one roadmap
-      // alone, roadmap-signed-out *Learn to sail* with three steps done (Roadmap · iOS 11.18, 11.19a).
+      // roadmap-many, roadmap-handbook, roadmap-full, roadmap-unwritable and roadmap-signed-out are made on the phone
+      // itself, signed out: the first with *Learn to sail* remembered as the roadmap last open, the others holding their
+      // one roadmap alone, roadmap-signed-out *Learn to sail* with three steps done (Roadmap · iOS 11.18, 11.19a).
       if local.contains(board) {
         guard let runner = model.runtime?.roadmapRunner else { throw AppFailure(message: "no runtime") }
         if board == "roadmap-handbook" {

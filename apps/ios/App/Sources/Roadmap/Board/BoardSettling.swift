@@ -2,12 +2,12 @@ import Foundation
 import Observation
 import RoadmapDomain
 
-// How the Board settles after a step is completed on it (Roadmap · iOS F.5, F.6). The row stays where it is, its ring filled,
-// and the groups stand as they stood for two seconds, in which a second tap takes the mark back; the first half second takes
-// none, so a double tap completes once. Another step completed starts the two seconds over for all of them. Then the rows
-// leave together, and the steps they unlocked climb onto the card, washed for a moment. While VoiceOver stands on a
-// completed row the rows wait for it to move on. Anything else that changes what the Board shows settles it at once, with
-// no wash. A step that arrives, made, pasted or added by a proposal, is washed the same way.
+// How the Board settles after a step is completed on it (Roadmap · iOS F.5, F.6). The row stays where it is, its ring
+// filled, and the groups stand as they stood for two seconds, in which a second tap takes the mark back; the first half
+// second takes none, so a double tap completes once. Another step completed starts the two seconds over for all of them.
+// Then the rows leave together, and the steps they unlocked climb onto the card, washed for a moment. While VoiceOver
+// stands on a completed row the rows wait for it to move on. Anything else that changes what the Board shows settles it
+// at once, with no wash. A step that arrives, made, pasted or added by a proposal, is washed the same way.
 @Observable @MainActor
 final class BoardSettling {
   static let stays = Duration.seconds(2)

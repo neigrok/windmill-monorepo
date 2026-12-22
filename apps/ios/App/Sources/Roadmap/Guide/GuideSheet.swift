@@ -5,11 +5,11 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 
-// The guide's page in Roadmap Details (Roadmap · iOS 08.1 to 08.5): the open roadmap's guide, read with the guides of the roadmaps above it,
-// which the domain reads from the phone's copy, and written on the same page from one draft. The draft is saved once,
-// by the domain's `WriteRoadmap` through the room's write door. Saving a blank draft removes the guide. A draft holding the
-// person's words keeps Details open on what it last read of a roadmap deleted meanwhile, here or by another device, until
-// Save or Discard.
+// The guide's page in Roadmap Details (Roadmap · iOS 08.1 to 08.5): the open roadmap's guide, read with the guides of the
+// roadmaps above it, which the domain reads from the phone's copy, and written on the same page from one draft. The draft
+// is saved once, by the domain's `WriteRoadmap` through the room's write door. Saving a blank draft removes the guide. A
+// draft holding the person's words keeps Details open on what it last read of a roadmap deleted meanwhile, here or by
+// another device, until Save or Discard.
 @Observable @MainActor
 final class GuideSheet: Identifiable {
   // The gesture that started a draft, as its event names it: the bar's Edit, or Add Guide on a roadmap with none.
@@ -72,9 +72,9 @@ final class GuideSheet: Identifiable {
     if fitted && !draft.fits { room.telemetry.event("roadmap_guide", properties: ["step": "tooLong"]) }
   }
 
-  // Save, offered on a changed draft that fits: the draft's one write. Written, the page reads what it wrote, and a draft begun from a guide another device has since replaced is told as a conflict, as the
-  // web tells it; refused or failed, the draft stays as it was typed, told by why, a roadmap the phone holds deleted
-  // among them.
+  // Save, offered on a changed draft that fits: the draft's one write. Written, the page reads what it wrote, and a draft
+  // begun from a guide another device has since replaced is told as a conflict, as the web tells it; refused or failed, the
+  // draft stays as it was typed, told by why, a roadmap the phone holds deleted among them.
   func save() {
     guard let draft, draft.changed, draft.fits else { return }
     let replaced = draft.base != text

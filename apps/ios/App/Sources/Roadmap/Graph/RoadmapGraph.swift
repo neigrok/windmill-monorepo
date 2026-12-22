@@ -6,11 +6,11 @@ import RoadmapDomain
 import RoadmapLayout
 import SyncEngine
 
-// The Graph of the open roadmap (Roadmap · iOS 04.1 to 04.4, F.2 to F.4): its picture, laid out off the main actor as the phone's
-// copy reads; the camera a person moves, which also glides to a step and to the whole roadmap; and the captions the
-// layout names at that camera; and what the foot offers there. The canvas draws what this holds and decides nothing. It also holds the Graph to §5's
-// budget: the first frame after the tap that showed it and the frames a gesture or a glide is given are measured, and
-// a miss is reported once a launch.
+// The Graph of the open roadmap (Roadmap · iOS 04.1 to 04.4, F.2 to F.4): its picture, laid out off the main actor as the
+// phone's copy reads; the camera a person moves, which also glides to a step and to the whole roadmap; and the captions
+// the layout names at that camera; and what the foot offers there. The canvas draws what this holds and decides nothing.
+// It also holds the Graph to §5's budget: the first frame after the tap that showed it and the frames a gesture or a
+// glide is given are measured, and a miss is reported once a launch.
 @Observable @MainActor
 final class RoadmapGraph {
   // What the Graph measures of itself against §5's budget, in milliseconds, each on a roadmap of this many steps.
