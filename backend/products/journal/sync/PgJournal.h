@@ -1,6 +1,7 @@
 #pragma once
 
 #include "products/journal/sync/JournalProduct.h"
+#include "products/journal/sync/JournalRules.h"
 
 #include <pqxx/pqxx>
 
@@ -26,7 +27,7 @@ public:
   std::optional<std::int64_t> maxSerial(sync::SyncTxn&, const sync::ScopeKey&, const std::string&, const std::map<std::string, Json::Value>&) override { return std::nullopt; }
   std::optional<std::string> revisionText(sync::SyncTxn&, const sync::ScopeKey&, const sync::RecordId&, const std::string&, Seq) override;
   void purge(sync::SyncTxn&, const sync::ScopeKey&) override;
-  void pruneRevisions(sync::SyncTxn&, const sync::ScopeKey&, const std::set<std::string>& days, sync::Ms now);
+  void pruneRevisions(sync::SyncTxn&, const sync::ScopeKey&, const RevisedDays& days, sync::Ms now);
 
 private:
   // §2.3's keyset over this type's rows of one scope, with visibility pushed down when the query asks for it.

@@ -241,6 +241,23 @@ test("audit retention boundaries have independent expected prefixes", () => {
   assert.deepEqual(vectors[3].expect.kept, [1]);
   assert.deepEqual(vectors[4].expect.kept, [2, 1]);
   assert.equal(vectors[5].expect.kept.length, 12);
+  assert.deepEqual(vectors[6].expect.kept, [13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2]);
+});
+
+test("a cleared page keeps no older version, and only an edit newer than the clearing is written after it", () => {
+  const vectors = load("admit.json");
+  const left = (name) => {
+    const { result, state } = vectors.find((item) => item.name === name).expect;
+    const row = new ServerState(state).row(key, "page", "2026-10-01");
+    return [result.s, row.x.body.text, (state.revisions[key] ?? []).map((r) => r.text)];
+  };
+
+  const others = ["Another day's words."];
+  assert.deepEqual(left("clearing erases every older version of its day and archives nothing"), ["ok", "", others]);
+  assert.deepEqual(left("clearing an empty page erases the older versions it still had"), ["ok", "", others]);
+  assert.deepEqual(left("a stale clearing erases nothing"), ["ok", "Account words.", ["First words.", "Second words.", ...others]]);
+  assert.deepEqual(left("an edit older than the clearing cannot bring the page back"), ["ok", "", others]);
+  assert.deepEqual(left("an edit newer than the clearing stands whole and archives nothing"), ["ok", "Written after the clearing.", others]);
 });
 
 test("adopted revisions prune newest rev first at one archive time, and their projection follows what is kept", () => {
@@ -261,6 +278,7 @@ test("adopted revisions prune newest rev first at one archive time, and their pr
       productState,
       revisions,
       archived: [{ t: "page", id: "2026-10-01", field: "body" }],
+      written: [],
       serverNow,
     });
     return { kept: kept.map((r) => [r.rev, r.id]), projection: productState.journalRevisionProjection[key] };

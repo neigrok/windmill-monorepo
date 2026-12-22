@@ -33,17 +33,14 @@ public:
   void apply(sync::SyncTxn& txn, const sync::ScopeKey& scope, const std::vector<sync::RowWrite>& writes) override {
     auto& db = sync::fake::dbOf(txn);
     FakeTypeStore::apply(txn, scope, writes);
-    std::set<std::string> affected;
-    if (def().name != "page") return;
+    if (def().name != "page" || writes.empty()) return;
     for (const auto& write : writes) {
       if (write.after) db.journal["journalPages"][scope.text()][write.id.column()]["updatedAt"] = Json::UInt64(write.appliedAt.value_or(write.after->ru));
       for (const auto& revision : write.revisions) {
         const auto key = std::tuple{sync::RecordRef{scope, def().name, write.id}, revision.field, revision.rev};
         db.revisionMetadata[key] = revision.metadata;
-        affected.insert(write.id.column());
       }
     }
-    if (affected.empty()) return;
     std::vector<JournalRevision> revisions;
     for (const auto& [key, text] : db.revisions) {
       const auto& ref = std::get<0>(key);
@@ -52,7 +49,7 @@ public:
     }
     std::set<Seq> kept;
     const sync::Ms now = writes.front().appliedAt.value_or(writes.front().after ? writes.front().after->ru : 0);
-    for (const auto& row : pruneJournalRevisions(std::move(revisions), affected, now)) kept.insert(row.rev);
+    for (const auto& row : pruneJournalRevisions(std::move(revisions), RevisedDays(writes), now)) kept.insert(row.rev);
     std::erase_if(db.revisions, [&](const auto& row) {
       const auto& ref = std::get<0>(row.first);
       return ref.scope == scope && ref.t == "page" && std::get<1>(row.first) == "body" && !kept.contains(std::get<2>(row.first));

@@ -61,7 +61,7 @@ DDL lives once, in `db/schema.sql` under `-- ── Journal ──`. Tables:
 | Table | Holds |
 |---|---|
 | `journal_page` | one page per `(user_id, day)` — body, mood, energy, source, the writer's document stamp, and the engine envelope (`seq`, `rc`, `ru`, a stamp per register, the body's text revision). The key is the writer's local ISO day, not a minted id |
-| `journal_page_revision` | superseded bodies, invisible, each with its outgoing document stamp, archive time and engine text revision (`engine_rev`), pruned inside the admitting transaction |
+| `journal_page_revision` | superseded bodies, invisible, each with its outgoing document stamp, archive time and engine text revision (`engine_rev`), pruned inside the admitting transaction; a day left with no writing keeps none |
 | `journal_sync_state` | the account's `journalState`: four ranked first-run fields and their stamps |
 | `journal_claim_receipts` | one row per `journal.claimPage` claim id: its arguments digest, day and the document stamp it wrote |
 | `journal_content_clock` | the account's content clock, from which a claim stamps its page |
@@ -91,15 +91,23 @@ device mints, with no CRDT. `journal.savePage` compares the incoming stamp with 
 the scope lock and replaces the page only when the incoming stamp is strictly greater; a tie keeps
 what is stored. The guard makes a replayed offline save idempotent and order-independent.
 
-Every accepted save over a non-empty body archives the outgoing body in `journal_page_revision`,
-including a save with identical words or only changed scores. The row keeps the outgoing page's
-document stamp, and `superseded_at` is the admission's server time. An empty outgoing body, an
-ignored stale save and a tie add no revision. The same transaction prunes to 10 revisions per day,
-500 rows and 8 MiB per user, 90 days; pruning runs when that admission archives a revision. Account
-deletion also removes these rows. A day exists for the writer only when its body contains writing: the
-ECMAScript whitespace set is blank, and scores alone never make a page. Clearing a saved page keeps
-an invisible sync ordering marker with an empty body, null scores and typed source, so older offline
-saves cannot resurrect it. Ordinary reads and exports omit these markers; sync and delta feeds retain them.
+Every accepted save that replaces writing with writing archives the outgoing body in
+`journal_page_revision`, including a save with identical words or only changed scores. The row keeps
+the outgoing page's document stamp, and `superseded_at` is the admission's server time. An empty
+outgoing body, an ignored stale save and a tie add no revision. The same transaction prunes to 10
+revisions per day, 500 rows and 8 MiB per user, 90 days; pruning runs when that admission archives a
+revision. Account deletion also removes these rows.
+
+An accepted save that leaves a page with no writing, a deleted page's and a cleared one's alike,
+erases every revision of that day in the same transaction and does not archive the outgoing body.
+Other days keep theirs, and a stale save erases nothing. No save reads a revision: a later save from
+a device that was offline is decided by its stamp alone, and replaces the page whole or writes
+nothing.
+
+A day exists for the writer only when its body contains writing: the ECMAScript whitespace set is
+blank, and scores alone never make a page. Clearing a saved page keeps an invisible sync ordering
+marker with an empty body, null scores and typed source, so older offline saves cannot resurrect it.
+Ordinary reads and exports omit these markers; sync and delta feeds retain them.
 
 ### The engine binding
 
@@ -111,16 +119,17 @@ stamp is separate, and no content stamp, the unset one or a future one included,
 clock. Every admitted page change writes `updated_at` from the row's `ru`, which the REST reads serve
 as `updatedAt`.
 
-`journal.savePage(day, body, mood, energy, source, stamp)` saves one full page. An absent day accepts
-even the unset stamp. A stale or equal stamp writes nothing and succeeds. A greater stamp replaces all
-page fields together at the server's envelope stamp. The command writes `body` as an internal text
-replacement that archives a non-empty outgoing head, even when its text is identical, and advances
-its text revision. It replaces the writer's words without merging a competing page, and the stored
-body is never marked as a conflict merge. A blank winning body is stored as an empty body with null
-scores and typed source. Clients normalize blank drafts before validation and do not queue new blank
-pages; clearing a pending anonymous page cancels its claim and retains invitation state. The server saves
-the `source` a save hands it: keeping a spoken page spoken under typing is the clients' rule, in the
-[journal domain corpus](../../../packages/api-contract/journal/domain/README.md).
+`journal.savePage(day, body, mood, energy, source, stamp)` saves one full page. An absent day
+accepts even the unset stamp. A stale or equal stamp writes nothing and succeeds. A greater stamp
+replaces all page fields together at the server's envelope stamp. The command writes `body` as an
+internal text replacement that archives a non-empty outgoing head, even when its text is identical,
+and advances its text revision; a page left blank keeps no revision at all. It replaces the writer's
+words without merging a competing page, and the stored body is never marked as a conflict merge. A
+blank winning body is stored as an empty body with null scores and typed source. Clients normalize
+blank drafts before validation and do not queue new blank pages; clearing a pending anonymous page
+cancels its claim and retains invitation state. The server saves the `source` a save hands it:
+keeping a spoken page spoken under typing is the clients' rule, in the [journal domain
+corpus](../../../packages/api-contract/journal/domain/README.md).
 
 `journal.claimPage(day, body, mood, energy, source, claimId)` moves a page written signed-out into
 the account at sign-in, keeping A.3's account-first concatenation: the account's text, a blank line,
