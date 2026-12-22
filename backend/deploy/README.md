@@ -263,7 +263,10 @@ must be public.
   `~/windmill/backups/` on the VPS, checks that `pg_restore --list` names each one's database, and
   records each sha256.
   Dumps made before the cutover-copy purge retain those copies. The repository defines no scheduled
-  database backup or backup rotation; this workflow keeps each dump until it is removed manually.
+  database backup. Actions → Ops · backup retention → `list` names the dumps older than 30 days, and
+  `delete` removes them; the newest dump of each database that still has its recorded sha256 always
+  stays. A file no backup job names, such as an old cutover's dump, is printed as `left` and never
+  deleted: it is a person's to judge.
   The cutover evidence purge does not touch this directory. Host-managed cron jobs and provider
   backup policies must be checked on the host and with the provider.
 - **DB shell**: `docker compose exec db psql -U windmill windmill`.
