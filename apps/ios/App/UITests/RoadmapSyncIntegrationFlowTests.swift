@@ -102,7 +102,7 @@ import XCTest
       return plan.step("Read the wind") == nil && plan.step("Reefing basics")?.follows == ["Name the boat parts"] && plan.step("Tie a reef knot") != nil
     }
     XCTAssertTrue(app.roadmapStep("Tie a reef knot").exists && !app.roadmapStep("Read the wind").exists)
-    XCTAssertFalse(app.staticTexts["Tie a reef knot is back"].exists)
+    XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Tie a reef knot is back")).firstMatch.exists)
     try stack.end(words: ["E2E Plan", "Tie a reef knot", "Reefing basics", "Name the boat parts", "Practise it on the dock"],
                   events: ["roadmap_board_step_action", "roadmap_board_create", "roadmap_step_edit", "roadmap_board_edit", "roadmap_landing"])
   }
@@ -131,8 +131,7 @@ import XCTest
     XCTAssertTrue((description.value as? String)?.contains("Tied with eyes closed.") == true, "the form keeps the words")
     app.buttons["roadmap-form-commit"].tap()
     XCTAssertTrue(app.navigationBars["Edit Step"].waitForNonExistence(timeout: 10))
-    stack.kick(app)
-    XCTAssertTrue(app.staticTexts["Tie a bowline is back · you edited it while it was removed elsewhere"].waitForExistence(timeout: 90))
+    XCTAssertTrue(app.roadmapBand.waitForLabel("Tie a bowline is back, You edited it while it was removed elsewhere", timeout: 90))
     stack.wait("the browser reads Tie a bowline back") { $0.roadmap("E2E Plan")?.step("Tie a bowline") != nil }
     try stack.end(words: ["E2E Plan", "Tie a bowline", "Tied with eyes closed"],
                   events: ["roadmap_step_edit", "roadmap_board_edit", "roadmap_landing"])
