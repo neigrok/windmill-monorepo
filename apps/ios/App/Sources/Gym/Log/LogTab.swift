@@ -11,7 +11,6 @@ struct LogTab: View {
   let gym: GymModel
   // iOS 26 brings a hidden workout back from the tab bar's accessory (GymRoom); iOS 18 from the Hidden row at the head.
   var tabBarAccessory = LogTab.hasTabBarAccessory
-  @Environment(\.coachOpenAccount) private var openAccount
   @Environment(\.gymShareSession) private var share
   @Namespace private var moments
   @State var limit = 30
@@ -70,9 +69,7 @@ struct LogTab: View {
       }
     }.listStyle(.plain).modifier(GymPage(titleDisplayMode: .large))
       .navigationTitle("The log").accessibilityIdentifier("gym-log")
-      .toolbar {
-        ToolbarItem(placement: .topBarTrailing) { RoomAccountButton(action: { openAccount?() }).disabled(gym.accountTransition) }
-      }.roomBar(.gym)
+      .roomBar(.gym)
       .safeAreaInset(edge: .bottom, spacing: 0) {
         VStack(spacing: RoomSpace.related) {
           GymTransient(gym: gym, message: historyNotice, dismiss: { historyNoticeDismissed = true },

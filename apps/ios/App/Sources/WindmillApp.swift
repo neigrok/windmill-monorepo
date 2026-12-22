@@ -266,6 +266,8 @@ struct UpdateFailure: View {
   }
 }
 
+// The room in front, drawn as its symbol and heard by its name: its menu holds every room, then You, which says under its
+// name that syncing is paused while it waits on the person. It stays at the bar's size at every text size.
 struct RoomMenu: View {
   @Bindable var app: AppModel
   var inkEnabled = false
@@ -277,12 +279,16 @@ struct RoomMenu: View {
           Label(room.title, systemImage: room.symbol).tag(room).accessibilityIdentifier("room-" + room.rawValue)
         }
       }.pickerStyle(.inline)
+      Divider()
+      Button(action: app.openYou) {
+        Text("You")
+        if app.syncingPaused { Text("Syncing paused") }
+        Image(systemName: "person.crop.circle")
+      }.disabled(app.gym.accountTransition).accessibilityIdentifier("you")
     } label: {
-      HStack(spacing: 6) {
-        Text(app.selectedRoom.title).font(.body.weight(.semibold))
-        Image(systemName: "chevron.down").font(.caption.weight(.semibold))
-      }.inkAnchor("title", enabled: inkEnabled, frames: inkFrames)
+      Image(systemName: app.selectedRoom.symbol).inkAnchor("you", enabled: inkEnabled, frames: inkFrames)
     }.accessibilityLabel(app.selectedRoom.title).accessibilityIdentifier("room-menu")
+      .heldAtBarSize(Label(app.selectedRoom.title, systemImage: app.selectedRoom.symbol))
       .disabled(app.editorReadOnly)
   }
 }
@@ -295,17 +301,5 @@ extension View {
     } action: { frame in
       if enabled { frames.wrappedValue[name] = frame }
     }
-  }
-}
-
-struct RoomAccountButton: View {
-  let action: () -> Void
-  var inkEnabled = false
-  var inkFrames: Binding<[String: CGRect]> = .constant([:])
-  var body: some View {
-    Button(action: action) {
-      Image(systemName: "person.crop.circle")
-        .inkAnchor("you", enabled: inkEnabled, frames: inkFrames)
-    }.accessibilityLabel("You and settings").accessibilityIdentifier("you")
   }
 }

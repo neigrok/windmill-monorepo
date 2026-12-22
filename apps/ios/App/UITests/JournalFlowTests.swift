@@ -74,8 +74,7 @@ import XCTest
     app.buttons["Send code"].tap()
     let code = app.textFields["email-code"]
     XCTAssertTrue(code.waitForExistence(timeout: 5)); code.tap(); code.typeText("482913")
-    XCTAssertTrue(app.buttons["you"].waitForHittable(timeout: 10))
-    app.buttons["you"].tap()
+    app.openYou()
     XCTAssertTrue(app.staticTexts["Sam"].waitForExistence(timeout: 5), "You names the account, never You")
     XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 15))
     app.reach(app.buttons["sign-out"]).tap()

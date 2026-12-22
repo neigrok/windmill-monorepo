@@ -71,7 +71,7 @@ final class AiConsentCaptures: DesignCapture {
     captureBoard("38e-you-signed-out-ai-services-row") { look in
       let app = launch("shell-last-room", look)
       XCTAssertTrue(app.textViews["journal-editor"].waitForExistence(timeout: 10))
-      app.buttons["you"].tap()
+      app.openYou()
       app.reach(app.buttons["settings-ai-services"])
       return app
     }

@@ -365,6 +365,13 @@ final class AppModel {
     Task { await subscription.refresh() }
   }
 
+  // Syncing waits on the person: the account to sign in again, or the app to be updated, for the account or for the
+  // sign-in that is finishing.
+  var syncingPaused: Bool {
+    if updateRequired { return account != nil || signInPending }
+    return account != nil && authPaused
+  }
+
   // You's identity: the name, or the email when no name is set, and the account's one status.
   var identityTitle: String { account == nil ? String(localized: "Not signed in") : accountName.nilIfEmpty ?? accountEmail }
   var identityStatus: String? {
