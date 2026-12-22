@@ -204,9 +204,9 @@ Copy is read through a translator from catalogs, in eight languages: English (`e
   brand marks only. It reads JSX and those dialogs, not strings held in plain modules.
 - A sentence one owner renders around another owner's words takes them as an argument: the shell's sync
   question shows a product's `sync.signedOutWork.counted(n)` ("3 pages"), and each owner keeps its nouns.
-- Landing heads, their no-JS bodies and the legal shelf are read from catalogs at build time, in English, and escaped
-  for the HTML text, attribute or JSON-LD they land in. `index.html` carries the brand root's English head
-  and no-JS body, which the build pins to `shell/marketing/landingHeads.js` byte for byte. A visitor in another
+- Landing heads are read from catalogs at build time, in English, and escaped for the HTML text, attribute or JSON-LD
+  they land in, and each landing's first HTML is drawn in English. `index.html` carries the brand root's English head,
+  which the build pins to `shell/marketing/landingHeads.js` byte for byte. A visitor in another
   language preloads the copy the page awaits with its code (`scripts/appBoot.js`): every page's (the entry's and that of
   the product sessions mounted over every route, which a registry's `session.modules` names), and the room's, the
   landing's, the app home's or the settings page's. A landing's English first HTML stays hidden until the page draws in
@@ -308,12 +308,14 @@ are never logged. This local verification tool sends no product events or Sentry
 `scripts/build-landing-shells.mjs` builds `/`, `/roadmap`, `/journal` and `/gym` from
 `shell/marketing/landingHeads.js`, each product's `marketing/landingHead.js` and the page its registry entry supplies
 (`landing.page`, the product's `marketing/landingPage.js`). These modules must be plain Node-readable data: no top-level
-JSX imports or browser globals. Each landing has its own head; a product's landing's no-JS body is its whole page, written
-by `scripts/productLandingBody.mjs` from the page `shell/marketing/ProductLanding.jsx` draws, with its questions as
-`FAQPage` beside its `SoftwareApplication`, and `test/shell/marketing/ProductLanding.browser.test.js` fails the build when the
-two say different things. A landing stands on the first HTML the document arrived with while its code loads, and keeps it, links
-and all, when that code cannot load (`shell/arrival.jsx`); that HTML is English, and a visitor in another language waits
-for the page unseen, up to 2.5 seconds (Localization). Shelf pages live in `public/`.
+JSX imports or browser globals. Each landing has its own head, a product's with its questions as `FAQPage` beside its
+`SoftwareApplication`. A landing's first HTML is its whole page, drawn at build time by the component that draws it in the
+browser (`shell/marketing/firstHtml.jsx`) before any account has answered, so there is no second copy to keep: what a page
+shows by theme or by width is decided in its stylesheet, never by code alone, and `test/scripts/appBoot.browser.test.mjs`
+holds that nothing moves, resizes or changes colour as the code draws over it. A landing stands on the first HTML the
+document arrived with while its code loads, and keeps it, links and all, when that code cannot
+load (`shell/arrival.jsx`); that HTML is English, and a visitor in another language waits for the page unseen, up to 2.5
+seconds (Localization). Shelf pages live in `public/`.
 
 The build generates `sitemap.xml` from canonical URLs, excluding `noindex` pages; there is no
 source sitemap to edit. `staticPageAssets.js` checks canonical, Open Graph and Twitter metadata
@@ -327,7 +329,7 @@ family look, links `/events.js` too. The build fails a page that misses its look
 fills, and one in the instrument look or linking `/events.js` that lacks the file or a page it knows.
 `test/scripts/staticInstrument.test.mjs` holds the static header, footer and switch to `shell/marketing/site.css`'s
 measures and colours. Both look sheets open on the app's `styles/tokens/radius.css`, so a static page draws the app's
-corners. Missing landing modules or fallback bodies fail the build.
+corners. Missing landing modules fail the build.
 
 Caddy serves real 404s, redirects extensionless static paths to their canonicals, serves the
 association file as JSON at its own address and forwards `/gallery` and `/t/:id` to the backend.
@@ -335,9 +337,8 @@ Shared-tree pages receive tree-specific metadata; a page of any tree but a publi
 excluded from indexing. Cloudflare may add managed rules to `public/robots.txt`; inspect the live
 response when checking crawler access.
 
-Remaining search work: product-specific social cards, a public-tree sitemap, font preloads and
-the brand root's whole page in its first HTML. Hash routes cannot be independently indexed. Organization social links
-and per-quest landing pages have no implementation here.
+Remaining search work: product-specific social cards and a public-tree sitemap. Hash routes cannot be independently
+indexed. Organization social links and per-quest landing pages have no implementation here.
 
 ## Appearance and boot
 
@@ -347,10 +348,11 @@ the same three as Auto, Light and Dark. A static page's switch offers what its b
 look's header, Auto, Light and Dark in the pricing page's footer. Browser chrome metadata follows the active room or landing and is restored on unmount.
 
 `scripts/appBoot.js` stamps theme and ground colour before the bundle arrives. It reads rooms from
-`shell/products.js` and colours from shared tokens, failing when declarations drift. App rooms hide
-the no-JS fallback; landings and static pages retain theirs. For a visitor in a language other than English it
-preloads the catalog chunks the page awaits and keeps a landing's English body hidden, at most 2.5 seconds, until the
-page draws in that language (Localization). `test/boot.test.mjs` exercises the emitted script.
+`shell/products.js` and colours from shared tokens, failing when declarations drift. It names the landing an address
+draws, and a first HTML shows only at the landing it was drawn for: an app room, a shared tree's `/t/:id` and a `#/…` door
+get the same `index.html` and show their ground until they draw. It preloads Inter's latin subset. For a visitor in a
+language other than English it preloads the catalog chunks the page awaits and keeps a landing's English body hidden, at
+most 2.5 seconds, until the page draws in that language (Localization). `test/boot.test.mjs` exercises the emitted script.
 
 ## Production
 

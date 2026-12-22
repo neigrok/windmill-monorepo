@@ -22,8 +22,9 @@ const WAIT_MS = 30000;
 const EXPECTED_REFUSALS = [
   { path: /^\/v1\/me$/, status: 401 },
 ];
-const ROOT_LANDING_APP = '.front-heading';
-const ROADMAP_LANDING_APP = '.product-heading';
+// A landing's heading as the app drew it, never the first HTML the document arrived with.
+const ROOT_LANDING_APP = '.front-heading:not([data-first-html] *)';
+const ROADMAP_LANDING_APP = '.product-heading:not([data-first-html] *)';
 // Every element but the canvas hides for the Graph's shot, so its pixels are what WebGL drew and no caption or chrome.
 const CANVAS_ONLY = '* { visibility: hidden !important; } canvas.st-canvas { visibility: visible !important; }';
 const GROUND_DISTANCE = 24;
@@ -153,7 +154,7 @@ async function graphPainted(page) {
 
 async function appMounted(page, selector) {
   await page.locator(selector).first().waitFor({ state: 'attached' })
-    .catch(() => { throw new Error('the app never mounted over the no-JS body'); });
+    .catch(() => { throw new Error('the app never drew over the first HTML'); });
 }
 
 async function switchToBoard(page, role) {

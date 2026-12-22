@@ -28,7 +28,7 @@ function bouncedReason(value) {
   }
 }
 
-const DoorContext = createContext(null);
+export const DoorContext = createContext(null);
 
 // open() shows the door, open({ resume }) reopens it on its wait panel, open({ onSent }) tells the
 // caller a link went out, open({ onDismissed }) tells it the person closed the door without signing in, and

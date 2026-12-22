@@ -1,5 +1,5 @@
 // Gym's landing at /gym, as words, links and pictures: the shell draws it (shell/marketing/ProductLanding.jsx) and
-// scripts/build-landing-shells.mjs writes the same words into the first HTML, so this module stays plain Node-readable
+// scripts/build-landing-shells.mjs marks up its questions for search, so this module stays plain Node-readable
 // data. A heading breaks where its words hold a newline; `to` names what a link opens in its event.
 
 import { lazy } from 'react';

@@ -36,7 +36,7 @@ function App() {
   const [route, setRoute] = useState('shell');
   window.showRoute = setRoute;
   const children = route === 'shell' ? React.createElement(Shell, { location: { pathname: '/app', hash: '', search: '' }, neutral: { Component: Fixed } })
-    : route === 'landing' ? React.createElement(SiteFrame, { path: '/', header: React.createElement(SiteHeader, { page: 'front', night: false }) }, React.createElement('h1', { id: 'page-content' }, 'Current route'))
+    : route === 'landing' ? React.createElement(SiteFrame, { path: '/', header: React.createElement(SiteHeader, { page: 'front' }) }, React.createElement('h1', { id: 'page-content' }, 'Current route'))
     : route === 'fallback' ? React.createElement(Suspense, { fallback: React.createElement(PageFrame, null, React.createElement(Fixed)) }, React.createElement(Pending))
     : React.createElement(PageFrame, null, React.createElement(Fixed));
   return React.createElement(ProductSessions, { dataScope: scope.read, products: [{ session: { Provider: StepDraftProvider, Notice: StepDraftNotice } }] }, children);

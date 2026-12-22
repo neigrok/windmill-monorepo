@@ -41,7 +41,7 @@ async function landing(t, id, { status = 'ghost', user = null } = {}) {
     page,
     frame,
     main,
-    links: elements.filter((element) => element.type === 'a'),
+    links: elements.filter((element) => element.type === 'a' && element.props.className !== 'front-signin'),
     buttons: elements.filter((element) => element.type === 'button'),
     headings: main.filter((element) => ['h1', 'h2', 'h3'].includes(element.type)),
     frames: main.filter((element) => element.type?.name === 'PictureFrame'),
