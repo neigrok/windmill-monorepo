@@ -24,7 +24,7 @@
          tree's own title, description and url when it serves /t/:id; they must survive the Vite build,
          which scripts/check-shell-markers.mjs checks. -->
 
-    <!-- These tags, the JSON-LD below and the no-JS body are the brand root's; /roadmap,
+    <!-- These tags and the JSON-LD below are the brand root's; /roadmap,
          /journal and /gym get copies swapped by scripts/build-landing-shells.mjs, which
          asserts on these exact strings — edit this file and
          src/shell/marketing/landingHeads.js together. -->
@@ -119,40 +119,8 @@
          src/styles/tokens/fonts.css. -->
   </head>
   <body>
-    <!-- Static first paint for crawlers and no-JS visitors; createRoot().render() replaces it
-         on mount. Rendered from landingHeads.js — paste, don't hand-edit. Inline-styled so it
-         reads correctly before the CSS bundle loads. -->
-    <div id="root">
-      <main style="max-width: 720px; margin: 0 auto; padding: 72px 24px; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; color: #211B13;">
-        <h1 style="font-weight: 500; font-size: 40px; line-height: 42px; letter-spacing: -0.022em; margin: 0 0 16px;">Windmill is where a person keeps growing in body, skill and&nbsp;mind.</h1>
-        <p style="font-size: 22px; line-height: 30px; margin: 0 0 6px;">An AI-native workout log, skill tree and&nbsp;journal.</p>
-        <p style="font-size: 16px; line-height: 24px; color: #5C5246; margin: 0 0 40px;">The AI guides. The work stays yours. Use your own AI or&nbsp;ours.</p>
-        <h2 style="font-weight: 500; font-size: 22px; line-height: 28px; margin: 0;">Windmill Roadmap</h2>
-        <p style="font-size: 14px; line-height: 20px; color: #766C5E; margin: 2px 0 8px;">skill-tree planner</p>
-        <p style="font-size: 17px; line-height: 26px; margin: 0 0 28px;">Tell an AI your goal, get a skill tree. <a href="#/app/start" style="color: #211B13; font-weight: 500;">Start a tree</a></p>
-        <h2 style="font-weight: 500; font-size: 22px; line-height: 28px; margin: 0;">Windmill Journal</h2>
-        <p style="font-size: 14px; line-height: 20px; color: #766C5E; margin: 2px 0 8px;">daily journal</p>
-        <p style="font-size: 17px; line-height: 26px; margin: 0 0 28px;">Your own words, echoed back. <a href="#/journal" style="color: #211B13; font-weight: 500;">Write tonight</a></p>
-        <h2 style="font-weight: 500; font-size: 22px; line-height: 28px; margin: 0;">Windmill Gym</h2>
-        <p style="font-size: 14px; line-height: 20px; color: #766C5E; margin: 2px 0 8px;">workout log</p>
-        <p style="font-size: 17px; line-height: 26px; margin: 0 0 28px;">A coach that answers from your log. <a href="#/gym" style="color: #211B13; font-weight: 500;">Open the log</a></p>
-        <nav aria-label="Legal and pricing" style="font-size: 14px; color: #6B5D4A; margin: 0 -10px;">
-          <a href="/pricing.html" style="color: #6B5D4A; margin: 0 10px;">Pricing</a>
-          <a href="/privacy.html" style="color: #6B5D4A; margin: 0 10px;">Privacy</a>
-          <a href="/terms.html" style="color: #6B5D4A; margin: 0 10px;">Terms</a>
-          <a href="/refunds.html" style="color: #6B5D4A; margin: 0 10px;">Refunds</a>
-          <a href="/changelog.html" style="color: #6B5D4A; margin: 0 10px;">Changelog</a>
-          <a href="/support.html" style="color: #6B5D4A; margin: 0 10px;">Support</a>
-        </nav>
-        <nav aria-label="Windmill products" style="font-size: 14px; color: #6B5D4A; margin: 8px -10px 0;">
-          <a href="/roadmap" style="color: #6B5D4A; margin: 0 10px;">Roadmap</a>
-          <a href="/journal" style="color: #6B5D4A; margin: 0 10px;">Journal</a>
-          <a href="/gym" style="color: #6B5D4A; margin: 0 10px;">Gym</a>
-          <a href="/gallery" style="color: #6B5D4A; margin: 0 10px;">Gallery</a>
-          <a href="/connect.html" style="color: #6B5D4A; margin: 0 10px;">Connect</a>
-        </nav>
-      </main>
-    </div>
+    <!-- scripts/build-landing-shells.mjs writes each landing's first HTML here, drawn by the landing itself. -->
+    <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

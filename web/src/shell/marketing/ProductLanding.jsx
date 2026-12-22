@@ -1,7 +1,6 @@
 // A product's landing in the site's look, drawn from the page its product supplies (`landing.page` in the
-// registry, read in plain Node by scripts/build-landing-shells.mjs for the first HTML): the first screen, the
-// sections with their pictures and features, two text sections sharing a row, where it runs, the questions and
-// the closing. The page says nothing the product did not write, so the first HTML and this page say the same.
+// registry): the first screen, the sections with their pictures and features, two text sections sharing a row,
+// where it runs, the questions and the closing. The build draws the first HTML from this page too (firstHtml.jsx).
 // Every link and control tells one event under the product's id.
 
 import React, { useEffect } from 'react';
@@ -11,7 +10,7 @@ import { track } from '../../telemetry/beacon.js';
 import { ArrowLink, PictureFrame, SiteFooter, SiteFrame, SiteHeader, followed } from './SiteChrome.jsx';
 import './productLanding.css';
 
-// A heading's break is a newline in the product's words; the first HTML draws the same <br>.
+// A heading's break is a newline in the product's words.
 const lines = (text) => text.split('\n').map((line, index) => (index ? <React.Fragment key={index}><br />{line}</React.Fragment> : line));
 
 function Features({ section, onFollow }) {
@@ -84,14 +83,13 @@ function LeadLink({ link, onFollow, area }) {
 
 export function ProductLanding({ product, page }) {
   const { resolved: theme } = useAppearance();
-  const night = theme === 'dark';
   const { first, sections, runs, questions, closing } = page;
   const onFollow = (area, link) => followed(product.id, area, link.to, link.product);
 
   useEffect(() => { track('front_open', { page: product.id }); }, [product.id]);
 
   return (
-    <SiteFrame path={product.landing.href} header={<SiteHeader page={product.id} night={night} />} footer={<SiteFooter page={product.id} night={night} />}>
+    <SiteFrame path={product.landing.href} header={<SiteHeader page={product.id} />} footer={<SiteFooter page={product.id} />}>
       <section className="product-first">
         <div className="front-wrap">
           <h1 className="product-heading" data-breaks={first.headingBreaks}>{lines(first.heading)}</h1>

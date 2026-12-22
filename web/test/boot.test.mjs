@@ -7,7 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import { readGrounds, readLandings, bootScript, staticBootScript, BOOT_STYLE } from '../scripts/appBoot.js';
+import { readGrounds, readLandings, bootScript, bootStyle, staticBootScript } from '../scripts/appBoot.js';
 import { PRODUCTS } from '../src/shell/products.js';
 import { KEY } from '../src/shell/appearance.js';
 import { AVAILABLE_LOCALES, resolveLocale } from '../src/platform/i18n/index.js';
@@ -33,11 +33,12 @@ const CATALOGS = {
   'pt-BR': { '': ['entry-pt-BR'] },
 };
 const SCRIPT = bootScript(ROOMS, readLandings(PRODUCTS), grounds, ['/assets/Shell.js'], KEY, CATALOGS);
+const BOOT_STYLE = bootStyle(readLandings(PRODUCTS));
 const STATIC = staticBootScript(readGrounds(read('colors.css'), read('palettes.css'), ['clay']), KEY);
 
 // A document just real enough for the boot: the two metas it rewrites, an element that remembers
 // its attributes and inline custom properties, and a head that collects appended links.
-function boot(pathname, { stored = null, prefersDark = false, storageThrows = false, script = SCRIPT, languages = ['en-US'] } = {}) {
+function boot(pathname, { hash = '', stored = null, prefersDark = false, storageThrows = false, script = SCRIPT, languages = ['en-US'] } = {}) {
   const tag = (content) => ({
     content,
     was: null,
@@ -52,7 +53,7 @@ function boot(pathname, { stored = null, prefersDark = false, storageThrows = fa
   };
   const links = [];
   const context = {
-    location: { pathname },
+    location: { pathname, hash },
     document: {
       documentElement: html,
       head: { appendChild: (link) => links.push(link) },
@@ -121,37 +122,39 @@ test('all product rooms follow the chosen appearance', () => {
   assert.deepEqual(PRODUCTS.map((product) => [product.id, product.shell.scope.theme ?? null]), [['roadmap', null], ['journal', null], ['gym', null]]);
 });
 
-// index.html is not only the app's document. It is every /t/:id share page — the backend splices a
-// shared tree's meta into these very bytes — and every path the router answers with something that
-// is neither a room nor a landing. On those the boot has exactly one job: nothing at all.
-test('the boot leaves every page that is neither a room nor a landing alone', () => {
-  for (const pathname of ['/t/t_abc', '/gallery', '/appfoo', '/apple-touch-icon.png', '/application', '/journal/2026-07-20', '/journalism', '/pricing']) {
-    const { attributes, ground, meta, links } = boot(pathname, { prefersDark: true });
-    assert.deepEqual(attributes, {}, `${pathname} was stamped`);
-    assert.equal(ground, undefined, `${pathname} was given a boot ground`);
-    assert.equal(meta['theme-color'].content, '#F9F5EB', `${pathname} had its theme-color rewritten`);
-    assert.equal(meta['color-scheme'].content, 'light', `${pathname} had its color-scheme rewritten`);
-    assert.deepEqual(links, [], `${pathname} was given preloads`);
+// index.html is not only the app's document and the brand root's. It is every /t/:id share page, a `#/…` door on a
+// landing's path, and what a server or the offline shell answers for an address it holds nothing of. Each of those draws
+// a screen of its own on the family's ground, by day untouched, and names no landing, so no first HTML shows there.
+test('an address that draws another screen names no landing, and wears the family clay at night', () => {
+  const addresses = [['/t/t_abc'], ['/journal/2026-07-20'], ['/journalism'], ['/appfoo'], ['/', '#/gym'], ['/', '#/auth/verify'], ['/gym', '#/journal']];
+  for (const [pathname, hash] of addresses) {
+    const day = boot(pathname, { hash });
+    assert.deepEqual([day.attributes, day.ground, day.links], [{ 'data-wm-boot': 'screen' }, undefined, []], `${pathname}${hash ?? ''} by day`);
+
+    const night = boot(pathname, { hash, prefersDark: true });
+    assert.deepEqual(night.attributes, { 'data-wm-boot': 'screen', 'data-theme': 'dark', 'data-brand': 'clay' }, `${pathname}${hash ?? ''} at night`);
+    assert.equal(night.ground, grounds['dark|clay']);
   }
 });
 
-// The landings follow the same choice the rooms do — a visitor who chose dark must not be shown a
-// cream hero on the way back to the brand root. The brand root is clay; a product's landing wears
-// the product, as its room does. Nothing is preloaded: the landing shells name their own chunks.
-test('the brand root and every open landing boot dark on their own ground when dark was chosen', () => {
+test('a hash that names a section, or nothing, still stands on its landing', () => {
+  for (const [pathname, hash] of [['/gym', '#where'], ['/', '#/'], ['/', '#']]) {
+    assert.equal(boot(pathname, { hash }).attributes['data-wm-landing'], pathname, `${pathname}${hash}`);
+  }
+});
+
+// The landings follow the same choice the rooms do — a visitor who chose dark must not be shown a cream hero on the way
+// back to the brand root. Every landing wears clay, as the site's frame does once it draws. Nothing is preloaded: the
+// landing shells name their own chunks.
+test('every open landing boots dark on the ground its frame draws when dark was chosen', () => {
   const landings = readLandings(PRODUCTS);
-  assert.deepEqual(landings, [
-    { path: '/', brand: 'clay' },
-    { path: '/roadmap', brand: 'roadmap' },
-    { path: '/journal', brand: 'journal' },
-    { path: '/gym', brand: 'gym' },
-  ]);
-  for (const { path, brand } of landings) {
+  assert.deepEqual(landings, ['/', '/roadmap', '/journal', '/gym']);
+  for (const path of landings) {
     for (const pathname of [path, path === '/' ? '/' : `${path}/`]) {
       const night = boot(pathname, { stored: 'dark' });
-      assert.deepEqual(night.attributes, { 'data-wm-boot': 'landing', 'data-theme': 'dark', 'data-brand': brand }, pathname);
-      assert.equal(night.ground, grounds[`dark|${brand}`], `${pathname} did not boot on its dark ground`);
-      assert.equal(night.meta['theme-color'].content, grounds[`dark|${brand}`]);
+      assert.deepEqual(night.attributes, { 'data-wm-landing': path, 'data-wm-boot': 'landing', 'data-theme': 'dark', 'data-brand': 'clay' }, pathname);
+      assert.equal(night.ground, grounds['dark|clay'], `${pathname} did not boot on its dark ground`);
+      assert.equal(night.meta['theme-color'].content, grounds['dark|clay']);
       assert.equal(night.meta['color-scheme'].content, 'dark');
       assert.deepEqual(night.links, [], `${pathname} was given preloads`);
     }
@@ -161,12 +164,12 @@ test('the brand root and every open landing boot dark on their own ground when d
 
 // A landing by day is the landing as it was before the boot existed: its root stamps nothing by
 // day, and neither may <html> — a product brand on <html> in the light would fire that room's
-// light ground (paper, pietra) across the whole page. The boot flag alone is stamped.
-test('a landing by day is flagged as booting and nothing else', () => {
-  for (const { path, brand } of readLandings(PRODUCTS)) {
+// light ground (paper, pietra) across the whole page. The boot flag and the landing's name alone are stamped.
+test('a landing by day is flagged as booting, named and nothing else', () => {
+  for (const path of readLandings(PRODUCTS)) {
     for (const options of [{ stored: 'light', prefersDark: true }, { stored: 'system', prefersDark: false }, { stored: null }]) {
       const day = boot(path, options);
-      assert.deepEqual(day.attributes, { 'data-wm-boot': 'landing' }, `${path} (${brand}) was stamped by day`);
+      assert.deepEqual(day.attributes, { 'data-wm-landing': path, 'data-wm-boot': 'landing' }, `${path} was stamped by day`);
       assert.equal(day.ground, undefined, `${path} was given a ground by day`);
       assert.equal(day.meta['theme-color'].content, '#F9F5EB');
       assert.equal(day.meta['color-scheme'].content, 'light');
@@ -306,12 +309,14 @@ test('the pre-CSS ground yields to the token the moment the stylesheet lands', (
     'the boot sets an inline background again, which no stylesheet can take back');
 });
 
-// Only an app room has a bundle coming to mount over the fallback body. A landing shell carries that
-// landing's own body for a crawler without JavaScript, and a static page IS its body; the boot flags
-// both, and must not hide either.
-test('the boot hides the no-JS body in an app room and nowhere else', () => {
-  const hides = [...BOOT_STYLE.matchAll(/([^{}]+)\{[^}]*display:none[^}]*\}/g)].map((hit) => hit[1].trim());
-  assert.deepEqual(hides, ['html[data-wm-boot="app"] #root>main']);
+// A document the boot marked shows a first HTML only at the landing it was drawn for; one no script marked, a crawler's or
+// a visitor's without JavaScript, shows whatever it holds.
+test('a first HTML is hidden in every document the boot marks but the one standing on its own landing', () => {
+  const rules = [...BOOT_STYLE.matchAll(/([^{}]+)\{(display:[a-z]+)\}/g)].map(([, selector, shown]) => [selector.trim(), shown]);
+  assert.deepEqual(rules, [
+    ['html[data-wm-boot] [data-first-html]', 'display:none'],
+    [['/', '/roadmap', '/journal', '/gym'].map((path) => `html[data-wm-landing="${path}"] [data-first-html="${path}"]`).join(','), 'display:block'],
+  ]);
 });
 
 // The boot reads the app language as the page will: a script that disagreed would preload one language and hide a
@@ -338,7 +343,7 @@ test('a visitor in another language preloads the catalogs the page awaits, and a
     { awaits: null, preloads: ['/assets/journal.js', '/assets/journal.css'] },
     { awaits: null, preloads: [] },
     { awaits: 'pt-BR', preloads: ['/assets/i18n-entry-pt-BR.js'] },
-    { awaits: null, preloads: [] },
+    { awaits: null, preloads: ['/assets/i18n-entry-de.js'] },
   ]);
   assert.ok(BOOT_STYLE.includes('html[data-wm-awaits-language] #root{visibility:hidden;animation:wm-awaits-language 0s 2.5s forwards}'));
   assert.ok(BOOT_STYLE.includes('@keyframes wm-awaits-language{to{visibility:visible}}'), 'a page whose code never comes shows its first HTML after the bounded wait');

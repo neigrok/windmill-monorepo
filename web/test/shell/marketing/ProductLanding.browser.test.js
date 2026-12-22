@@ -6,7 +6,6 @@ import { build } from 'vite';
 import { chromium } from 'playwright';
 import { beacon } from '../../products/roadmap/browserFixture.js';
 import { PRODUCTS } from '../../../src/shell/products.js';
-import { productLandingMain } from '../../../scripts/productLandingBody.mjs';
 import { BUILD_TARGET, catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -67,7 +66,7 @@ after(async () => { try { await ready; } finally { await browser?.close(); serve
 
 const PICTURE_SELECTOR = '.front-picture-stage > :first-child';
 
-async function visit(product, width, { waitFor, noJs = null }) {
+async function visit(product, width, { waitFor }) {
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' });
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
@@ -78,26 +77,19 @@ async function visit(product, width, { waitFor, noJs = null }) {
     await page.waitForFunction(() => [...document.querySelectorAll('.front-picture-stage')].every((stage) => stage.firstElementChild !== null), null, { timeout: 30000 });
   }
   await page.evaluate(() => document.fonts.ready);
-  const seen = await page.evaluate((html) => {
-    const outline = (rootElement) => [...rootElement.querySelectorAll('h1, h2, h3, p, a, dt, dd')].filter((element) => !element.closest('figure'))
-      .map((element) => [element.tagName, element.textContent.replace(/\s+/g, ' ').trim(), element.getAttribute('href')]);
-    const first = html ? Object.assign(document.createElement('div'), { innerHTML: html }) : null;
-    return {
-      height: document.documentElement.scrollHeight,
-      scrollWidth: document.documentElement.scrollWidth,
-      frames: [...document.querySelectorAll('.front-picture-body')].map((body) => {
-        const stage = body.querySelector('.front-picture-stage');
-        const picture = stage?.firstElementChild ?? null;
-        return { body: body.getBoundingClientRect().height, bodyWidth: body.clientWidth, stage: stage && [stage.offsetWidth, stage.offsetHeight],
-          drawn: picture && [picture.dataset.stage, picture.offsetHeight, picture.scrollHeight, picture.scrollWidth] };
-      }),
-      targets: [...document.querySelectorAll('main a')].map((element) => [element.textContent.trim(), Math.round(element.getBoundingClientRect().height)]),
-      outline: outline(document.querySelector('main')),
-      firstHtml: first && outline(first),
-      captured: window.captured ?? [],
-      alert: document.querySelector('[role="alert"]')?.textContent ?? null,
-    };
-  }, noJs);
+  const seen = await page.evaluate(() => ({
+    height: document.documentElement.scrollHeight,
+    scrollWidth: document.documentElement.scrollWidth,
+    frames: [...document.querySelectorAll('.front-picture-body')].map((body) => {
+      const stage = body.querySelector('.front-picture-stage');
+      const picture = stage?.firstElementChild ?? null;
+      return { body: body.getBoundingClientRect().height, bodyWidth: body.clientWidth, stage: stage && [stage.offsetWidth, stage.offsetHeight],
+        drawn: picture && [picture.dataset.stage, picture.offsetHeight, picture.scrollHeight, picture.scrollWidth] };
+    }),
+    targets: [...document.querySelectorAll('main a')].map((element) => [element.textContent.trim(), Math.round(element.getBoundingClientRect().height)]),
+    captured: window.captured ?? [],
+    alert: document.querySelector('[role="alert"]')?.textContent ?? null,
+  }));
   await page.close();
   return { ...seen, errors };
 }
@@ -127,14 +119,6 @@ for (const product of PRODUCTS.map((each) => each.id)) {
       }
     });
   }
-
-  test(`${product}: the first HTML says what the running page says, in the same order and elements`, { timeout: 120000 }, async () => {
-    await ready;
-    mode = 'open';
-    const page = await PRODUCTS.find((each) => each.id === product).landing.page();
-    const seen = await visit(product, 1440, { waitFor: PICTURE_SELECTOR, noJs: productLandingMain(page) });
-    assert.deepEqual(seen.firstHtml, seen.outline);
-  });
 }
 
 test('a picture whose chunk fails leaves the landing whole, its frames at their height, and reports which product it was', { timeout: 120000 }, async () => {

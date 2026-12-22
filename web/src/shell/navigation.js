@@ -1,5 +1,8 @@
 import { captureError } from '../telemetry/sentry.js';
 
+// A hash that names a screen (`#/gym`) draws that screen whatever path it stands on; a page's own section (`#where`) does not.
+export const SCREEN_HASH = /^#\/./;
+
 const CANCELLED = Object.freeze({ status: 'cancelled' });
 const NAVIGATION_CONTEXT = Object.freeze({ kind: 'navigation' });
 const coordinators = new WeakMap();

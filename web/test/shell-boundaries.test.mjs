@@ -359,30 +359,13 @@ test('every open product names a room module that exists', () => {
   assert.deepEqual(roomModulesMissing, []);
 });
 
-// The front door is said twice: by the crawlable shell in web/index.html, which the build pins byte for
-// byte to landingHeads.js, and by the running page. These pin both to the catalog's one sentence each.
 const SHELL = fs.readFileSync(path.resolve(SRC, '..', 'index.html'), 'utf8');
 const ROOT_HEAD = LANDING_HEADS.find((head) => head.path === '/');
 
-test('the shell and the page carry the same one <h1>, above everything they compose', () => {
-  assert.equal(ROOT_HEAD.fallback.h1, 'Windmill is where a person keeps growing in body, skill and\u00A0mind.');
-  assert.equal(SHELL.includes('>Windmill is where a person keeps growing in body, skill and&nbsp;mind.</h1>'), true, 'web/index.html says something else in its <h1>');
+test('the front page says its one <h1> above everything it composes', () => {
   assert.match(BRAND_LANDING, /<h1 className="front-heading">\{t\('shell\.landingHead\.heading', \{ break: <br \/> \}\)\}<\/h1>/);
   assert.equal((BRAND_LANDING.match(/<h1[ >]/g) ?? []).length, 1, 'the page draws more than one <h1>');
   assert.ok(BRAND_LANDING.indexOf('<h1 ') < BRAND_LANDING.indexOf('{open.map('), 'a tool or a section is composed above the heading');
-});
-
-test('the shell names the open products\' tools as the page does, in registry order', () => {
-  assert.deepEqual(ROOT_HEAD.fallback.tools, OPEN.map((product) => ({
-    name: `Windmill ${product.label}`,
-    kind: product.landing.root.kind,
-    line: product.landing.root.line,
-    link: { href: product.landing.root.link.href, label: product.landing.root.link.label },
-  })));
-  for (const tool of ROOT_HEAD.fallback.tools) {
-    assert.equal(SHELL.includes(`>${tool.name}</h2>`), true, `web/index.html does not name ${tool.name}`);
-    assert.equal(SHELL.includes(`<a href="${tool.link.href}" style="color: #211B13; font-weight: 500;">${tool.link.label}</a>`), true, `web/index.html sends ${tool.name} somewhere else`);
-  }
 });
 
 test('the brand root says one title and one description everywhere, and marks up no FAQ', () => {

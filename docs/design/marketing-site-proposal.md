@@ -108,9 +108,9 @@ events are in [web/OBSERVABILITY.md](../../web/OBSERVABILITY.md#front-page-produ
 A room page is plain page data, `web/src/products/<product>/marketing/landingPage.js`, in the words of
 `web/src/products/<product>/i18n/landing/en.json`, drawn by `web/src/shell/marketing/ProductLanding.jsx`.
 Its pictures are `marketing/LandingPictures.jsx`, composed from the room's own components and labelled.
-The build writes the same page data into the first HTML (`web/scripts/productLandingBody.mjs`), and a
-browser test holds the first HTML and the running page alike. If the page's code fails to load, the
-first HTML stays on screen.
+The build draws the first HTML with the same component (`web/src/shell/marketing/firstHtml.jsx`), and a
+browser test holds that nothing moves when the running page takes over. If the page's code fails to
+load, the first HTML stays on screen.
 
 ### Windmill Roadmap `/roadmap`
 

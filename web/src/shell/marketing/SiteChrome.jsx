@@ -168,13 +168,13 @@ function usePendingMagicLink(status) {
   return [pendingLink, () => setPendingLink(pendingMagicLink())];
 }
 
-// The night mark that does not load gives way to the day mark, so the word never stands beside an empty box.
-function Brand({ night }) {
+// site.css shows the hour's mark. The night mark that does not load gives way to the day mark, so the word never stands beside an empty box.
+function Brand() {
   const [nightMissing, setNightMissing] = useState(false);
-  const mark = night && !nightMissing ? '/brand-mark-night.svg' : '/brand-mark.svg';
   return (
     <>
-      <img src={mark} alt="" width={24} height={24} onError={night ? () => setNightMissing(true) : undefined} />
+      <img className={nightMissing ? undefined : 'front-mark-day'} src="/brand-mark.svg" alt="" width={24} height={24} />
+      {!nightMissing && <img className="front-mark-night" src="/brand-mark-night.svg" alt="" width={24} height={24} onError={() => setNightMissing(true)} />}
       <span>Windmill</span>
     </>
   );
@@ -189,17 +189,23 @@ export function ArrowLink({ href, onFollow, className, children }) {
   );
 }
 
-export function SiteHeader({ page, night }) {
+export function SiteHeader({ page }) {
   const { user, status, signOut } = useAuth();
   const openSignInDoor = useSignInDoor();
   const [pendingLink, noteLinkSent] = usePendingMagicLink(status);
   // Sign in and the pill stand from the first paint; the seat takes Sign in's place once auth answers for an account.
   const signedIn = status === 'signed-in' && Boolean(user);
+  // The link's address opens the door by itself while the page's code is on its way.
+  const signIn = (event) => {
+    event.preventDefault();
+    used(page, 'sign_in');
+    openSignInDoor({ onSent: noteLinkSent });
+  };
 
   return (
     <header className="front-header">
       <div className="front-wrap front-header-row">
-        <a className="front-brand" href="/" aria-label={t('shell.brandLanding.home')} onClick={followed(page, 'header', 'home')}><Brand night={night} /></a>
+        <a className="front-brand" href="/" aria-label={t('shell.brandLanding.home')} onClick={followed(page, 'header', 'home')}><Brand /></a>
         <nav className="front-nav" aria-label={t('shell.landing.primaryNav')}>
           {ROOMS.map((product) => (
             <a key={product.id} href={product.landing.href} aria-current={product.id === page ? 'page' : undefined}
@@ -226,9 +232,7 @@ export function SiteHeader({ page, night }) {
               <span className="front-signin-short">{t('shell.brandLanding.linkSentShort')}</span>
             </button>
           ) : (
-            <button type="button" className="front-signin" onClick={() => { used(page, 'sign_in'); openSignInDoor({ onSent: noteLinkSent }); }}>
-              {t('shell.auth.signIn')}
-            </button>
+            <a className="front-signin" href="?signin" onClick={signIn}>{t('shell.auth.signIn')}</a>
           )}
           <a className="front-pill" href={signedIn ? homeHash() : '/app'} onClick={followed(page, 'header', 'app')}>{t('shell.brandLanding.open')}</a>
         </div>
@@ -237,7 +241,7 @@ export function SiteHeader({ page, night }) {
   );
 }
 
-export function SiteFooter({ page, night }) {
+export function SiteFooter({ page }) {
   const { choice, set } = useAppearance();
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const choose = (next) => {
@@ -250,7 +254,7 @@ export function SiteFooter({ page, night }) {
     <>
       <footer>
         <div className="front-wrap front-sitemap front-rule">
-          <div className="front-brand"><Brand night={night} /></div>
+          <div className="front-brand"><Brand /></div>
           <nav className="front-sitemap-columns" aria-label={t('shell.brandLanding.footerNav')}>
             {SITEMAP.map((column) => (
               <div key={column.title}>
@@ -280,11 +284,21 @@ function stageFor(stages, width) {
   return { stage, width, scale: width ? Math.min(1, width / stage.width) : 1 };
 }
 
+// The same heights in CSS, which hold the frame before the code can measure it.
+function frameHeights(frame, [narrowest, ...wider]) {
+  const { width, height } = narrowest;
+  return [
+    `[data-frame=${frame}]{height:min(${height}px,100cqw*${height / width})}`,
+    ...wider.map((stage) => `@container (min-width:${stage.width}px){[data-frame=${frame}]{height:${stage.height}px}}`),
+  ].join('');
+}
+
 // `id` is the product the picture belongs to, `page` the page it stands on as its events name it, and `route` that
 // page's path, for the report a crash sends.
 export function PictureFrame({ id, picture, theme, page, route, className }) {
   const body = useRef(null);
   const [fit, setFit] = useState(null);
+  const frame = `${id}-${picture.name}`;
   const drawn = usePictureMotion(body, { page, product: id, picture: picture.name, route });
 
   useLayoutEffect(() => {
@@ -300,9 +314,10 @@ export function PictureFrame({ id, picture, theme, page, route, className }) {
 
   return (
     <figure className={className ? `front-picture ${className}` : 'front-picture'}>
+      <style>{frameHeights(frame, picture.stages)}</style>
       <figcaption className="front-picture-bar">{picture.label}</figcaption>
       {/* The composed picture is spared a screen reader and holds nothing to focus; its label above is what is said of it. */}
-      <div ref={body} className="front-picture-body" aria-hidden="true" data-brand={id} data-theme={theme}
+      <div ref={body} className="front-picture-body" aria-hidden="true" data-frame={frame} data-brand={id} data-theme={theme}
         style={fit ? { height: fit.stage.height * fit.scale } : undefined}>
         {fit && (
           <div className="front-picture-stage"

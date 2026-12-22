@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import { AVAILABLE_LOCALES, SOURCE_LOCALE } from '../src/platform/i18n/index.js';
+import { SCREEN_HASH } from '../src/shell/navigation.js';
 import { catalogLocale } from './catalogs.js';
 
-// Paints a page's ground before the bundle arrives: an app room's own, or the family's on the brand
-// root and the product landings. Every other path is left alone — /t/:id share pages included.
+// Paints a page's ground before the bundle arrives: an app room's own, or the family's on a landing and on any other
+// screen index.html is served for (a shared tree's /t/:id, a `#/…` door), and shows a landing's first HTML at its address alone.
 const GROUND = '--neutral-50';
 const THEMES = ['light', 'dark'];
 // 'clay' is the neutral rooms' brand.
@@ -122,14 +123,9 @@ function readRooms(products) {
     }));
 }
 
-// The brand root wears clay; an open product's landing wears that product, as its room does.
+// Every landing wears clay, as the site's frame does.
 export function readLandings(products) {
-  return [
-    { path: '/', brand: 'clay' },
-    ...products
-      .filter((product) => product.shell.status === 'open')
-      .map((product) => ({ path: product.shell.landingHref, brand: product.shell.scope.brand })),
-  ];
+  return ['/', ...products.filter((product) => product.shell.status === 'open').map((product) => product.shell.landingHref)];
 }
 
 // The ladder appearance.js states, in ES5: an explicit choice, else the device, else light. Shared with
@@ -159,14 +155,12 @@ find:for(var y=0;y<q.length;y++){for(var z=0;z<A.length;z++){if(lg(A[z])===lg(q[
 // language, stays hidden until the page draws in the visitor's language (BOOT_STYLE bounds the wait).
 export function bootScript(rooms, landings, grounds, neutral, storageKey, catalogs = {}) {
   const table = rooms.map((room) => [room.path, room.brand, room.theme, room.assets]);
-  const openPages = landings.map((landing) => [landing.path, landing.brand]);
   return `(function(){var d=document.documentElement,p=location.pathname,k=null,b='clay',t=null,a=[],w=null;
-var R=${JSON.stringify(table)},L=${JSON.stringify(openPages)},G=${JSON.stringify(grounds)},C=${JSON.stringify(catalogs)};
+var R=${JSON.stringify(table)},L=${JSON.stringify(landings)},G=${JSON.stringify(grounds)},C=${JSON.stringify(catalogs)};
 if(p==='/app'||p.slice(0,5)==='/app/'){k='app';a=${JSON.stringify(neutral)};
 w=p.slice(0,${APP_SETTINGS.length})==='${APP_SETTINGS}'?'${APP_SETTINGS}':'${APP_HOME}';
 for(var i=0;i<R.length;i++){if(p===R[i][0]||p.slice(0,R[i][0].length+1)===R[i][0]+'/'){b=R[i][1];t=R[i][2];a=R[i][3];w=R[i][0];break}}}
-else{for(var j=0;j<L.length;j++){if(p===L[j][0]||p===L[j][0]+'/'){k='landing';b=L[j][1];w=L[j][0];break}}}
-if(!k)return;
+else{k='screen';if(!${SCREEN_HASH}.test(location.hash)){for(var j=0;j<L.length;j++){if(p===L[j]||p===L[j]+'/'){k='landing';w=L[j];d.setAttribute('data-wm-landing',w);break}}}}
 ${resolveTheme(storageKey)}
 ${resolveLanguage}
 if(x!=='${SOURCE_LOCALE}'){var c=C[x]||{},e=(c['']||[]).concat(c[w]||[]);for(var f=0;f<e.length;f++)a=a.concat('/assets/i18n-'+e[f]+'.js');if(k==='landing'){d.setAttribute('data-wm-awaits-language',x);d.setAttribute('data-wm-awaits-until',String(Math.round((window.performance&&performance.now?performance.now():0)+${LANGUAGE_WAIT_MS})))}}
@@ -184,17 +178,27 @@ ${resolveTheme(storageKey)}
 ${STAMP}})();`;
 }
 
-// The ground is a custom-property FALLBACK: an inline background would outlive the room. The no-JS
-// fallback body is hidden in an app room only, where the script that mounts over it is coming; a
-// landing shell or a static page keeps its body on screen, but for a visitor in another language a landing's
-// stays hidden until the page draws in that language (SiteFrame lifts the mark), or for LANGUAGE_WAIT_MS at most.
 // How long a landing's English first HTML waits unseen for the page in the visitor's language.
 export const LANGUAGE_WAIT_MS = 2500;
 
-export const BOOT_STYLE = `html[data-wm-boot]{background:var(--surface-canvas,var(--wm-boot-ground))}
-html[data-wm-boot="app"] #root>main{display:none}
+// The ground is a custom-property FALLBACK: an inline background would outlive the room. A first HTML shows only at the
+// landing it was drawn for, since the server and the offline shell answer other addresses with the brand root's document;
+// with no script to mark the document, it shows. For a visitor in another language it stays hidden until the page draws
+// in that language (SiteFrame lifts the mark), or for LANGUAGE_WAIT_MS at most.
+export const bootStyle = (landings) => `html[data-wm-boot]{background:var(--surface-canvas,var(--wm-boot-ground))}
+html[data-wm-boot] [data-first-html]{display:none}
+${landings.map((path) => `html[data-wm-landing="${path}"] [data-first-html="${path}"]`).join(',')}{display:block}
 html[data-wm-awaits-language] #root{visibility:hidden;animation:wm-awaits-language 0s ${LANGUAGE_WAIT_MS / 1000}s forwards}
 @keyframes wm-awaits-language{to{visibility:visible}}`;
+
+// Every page's first text is in Inter's latin subset, which a browser would otherwise ask for only once the text is laid out.
+const FIRST_FACE = /^assets\/inter-latin-wght-normal-[^/]+\.woff2$/;
+function facePreloads(bundle) {
+  if (!bundle) return [];
+  const face = Object.keys(bundle).find((name) => FIRST_FACE.test(name));
+  if (!face) throw new Error('appBoot: the build holds no latin subset of Inter to preload — styles/tokens/fonts.css names another file');
+  return [{ tag: 'link', attrs: { rel: 'preload', as: 'font', type: 'font/woff2', crossorigin: '', href: `/${face}` }, injectTo: 'head' }];
+}
 
 export function appBoot() {
   return {
@@ -229,7 +233,8 @@ export function appBoot() {
           html,
           tags: [
             // End of <head>: the script rewrites metas that do not exist at head-prepend.
-            { tag: 'style', children: BOOT_STYLE, injectTo: 'head' },
+            { tag: 'style', children: bootStyle(landings), injectTo: 'head' },
+            ...facePreloads(ctx.bundle),
             { tag: 'script', children: bootScript(rooms, landings, grounds, neutral, KEY, catalogs), injectTo: 'head' },
           ],
         };
