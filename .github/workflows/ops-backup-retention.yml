@@ -1,16 +1,21 @@
 # By hand: lists the production backups in ~/windmill/backups older than 30 days, and with `delete`, removes them. The newest
-# verified backup of each database always stays (.github/ops/backup-retention.sh). Names and sizes are all it prints.
+# verified backup of each database always stays (.github/ops/backup-retention.sh). `delete-left` removes one file the list
+# calls `left`, a dump named exactly (.github/ops/left-dump-delete.sh). Names and sizes are all it prints.
 name: Ops · backup retention
 
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: list (read-only) or delete
+        description: list (read-only), delete, or delete-left
         required: true
         default: list
         type: choice
-        options: [list, delete]
+        options: [list, delete, delete-left]
+      file:
+        description: with delete-left, the dump to remove, as the list prints it
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -41,12 +46,30 @@ jobs:
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ vars.SSH_PORT }}
           MODE: ${{ inputs.mode }}
+          FILE: ${{ inputs.file }}
         run: |
           set -euo pipefail
+          if [[ $MODE != delete-left && -n $FILE ]]; then
+            printf 'FAIL backup retention: a file goes with delete-left, not with %s\n' "$MODE" >&2
+            exit 2
+          fi
+
           key=$(mktemp)
           trap 'rm -f "$key"' EXIT
           printf '%s\n' "$SSH_KEY" > "$key"
           chmod 600 "$key"
+          # The arguments travel inside the script: only bash reads what bash quoted, whatever the login shell is.
+          on_host() {
+            local script=$1
+            shift
+            { printf 'set --'; printf ' %q' "$@"; printf '\n'; cat "$script"; } |
+              ssh -i "$key" -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" 'bash -s'
+          }
+
+          if [[ $MODE == delete-left ]]; then
+            on_host .github/ops/left-dump-delete.sh "$FILE" windmill/backups
+            exit
+          fi
+
           cutoff=$(date -u -d '30 days ago' +%Y%m%dT%H%M%SZ)
-          ssh -i "$key" -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" \
-            "bash -s -- $MODE $cutoff windmill/backups" < .github/ops/backup-retention.sh
+          on_host .github/ops/backup-retention.sh "$MODE" "$cutoff" windmill/backups
