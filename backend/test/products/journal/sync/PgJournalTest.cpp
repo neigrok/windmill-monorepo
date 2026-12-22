@@ -98,7 +98,8 @@ Json::Value retentionVector(const Json::Value& input) {
   std::set<std::string> emptied;
   for (const auto& name : input["days"]) archived.insert(day(name.asString()));
   for (const auto& name : input["emptied"]) emptied.insert(day(name.asString()));
-  journal::engine::PgJournalType page(*journal::engine::registry().type("page"));
+  PgPageEchoes echoes;
+  journal::engine::PgJournalType page(*journal::engine::registry().type("page"), echoes);
   page.pruneRevisions(*txn, scope, journal::engine::RevisedDays(archived, emptied), input["serverNow"].asUInt64());
   Json::Value answer(Json::objectValue);
   answer["kept"] = Json::Value(Json::arrayValue);

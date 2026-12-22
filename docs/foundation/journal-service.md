@@ -402,7 +402,8 @@ Each step is an action, and none holds a database connection while a model is as
    `cut` in one transaction. The cut is paid for, so a judgement that fails later does not buy it again, as today. Where
    only the embedder's version moved, the stored passages are embedded again and no cut is bought.
 3. **`JudgePage`** loads the page's passages and the account's newest 20,000, retrieves, selects and asks the curator, and
-   stores the echoes and the page's new state in one transaction.
+   stores the echoes and the page's new state in one transaction. An echo that names a passage cleared meanwhile is left
+   out: the echo page of each day it points at is locked first, and the span must still stand.
 
 If the page was saved meanwhile, its row has moved on, either write is refused, and the page is due already. So **INV-3: no
 passage and no echo is stored from a body the page no longer has.**

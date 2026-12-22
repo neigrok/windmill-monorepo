@@ -24,8 +24,16 @@ const std::string kMayLine = "i like kotlin now and the work is fun.";
 
 // Two derived pages behind storage: the May page is planted first, so insertion order would be caught by the first assertion.
 void plantTwoPages(FakeEchoRepository& storage, FakeEmbedder& embedder) {
+  storage.plantPage(uid("u1"), ld(kMay), kMayLine);
+  storage.plantPage(uid("u1"), ld(kJanuary), kJanuaryLine);
   storage.plantSpan(uid("u1"), ld(kMay), 22, kMayLine, embedder.embed({kMayLine})[0]);
   storage.plantSpan(uid("u1"), ld(kJanuary), 11, kJanuaryLine, embedder.embed({kJanuaryLine})[0]);
+}
+
+// A clearing save as storage meets it: the passages go in the save's own transaction, which the warm copy never hears of.
+void clearPage(FakeEchoRepository& storage, const std::string& day) {
+  storage.plantPage(uid("u1"), ld(day), "");
+  storage.replaceSpans(uid("u1"), ld(day), {}, "fake-embedder-v1", "", 7);
 }
 
 void checkSame(const std::vector<Vectored>& got, const std::vector<Vectored>& want) {
@@ -68,6 +76,7 @@ TEST(a_re_derived_page_moves_the_warm_corpus_rather_than_emptying_it) {
   warm.corpusOf(uid("u1"), "fake-embedder-v1");
 
   const std::string rewritten = "i like kotlin now, and the work is finally fun.";
+  storage.plantPage(uid("u1"), ld(kMay), rewritten);
   warm.replaceSpans(uid("u1"), ld(kMay),
                     {SpanWrite{22, Passage{0, 0, static_cast<int>(rewritten.size()), rewritten},
                                embedder.embed({rewritten})[0]}},
@@ -89,6 +98,7 @@ TEST(a_page_emptied_of_passages_leaves_the_warm_corpus) {
   WarmEchoRepository warm{storage, clock, kTtlMs};
   warm.corpusOf(uid("u1"), "fake-embedder-v1");
 
+  storage.plantPage(uid("u1"), ld(kMay), "");
   warm.replaceSpans(uid("u1"), ld(kMay), {}, "fake-embedder-v1", "", 7);
 
   const std::vector<Vectored> after = warm.corpusOf(uid("u1"), "fake-embedder-v1");
@@ -97,7 +107,6 @@ TEST(a_page_emptied_of_passages_leaves_the_warm_corpus) {
   CHECK_EQ(storage.corpusLoads, 1);
 }
 
-// A clearing save deletes the page's passages in its own transaction, which the warm copy never hears of.
 TEST(passages_deleted_in_storage_by_another_hand_are_not_served_from_the_warm_corpus) {
   FakeEchoRepository storage;
   FakeEmbedder embedder;
@@ -106,11 +115,33 @@ TEST(passages_deleted_in_storage_by_another_hand_are_not_served_from_the_warm_co
   WarmEchoRepository warm{storage, clock, kTtlMs};
   warm.corpusOf(uid("u1"), "fake-embedder-v1");
 
-  storage.replaceSpans(uid("u1"), ld(kMay), {}, "fake-embedder-v1", "", 7);
+  clearPage(storage, kMay);
 
   const std::vector<Vectored> after = warm.corpusOf(uid("u1"), "fake-embedder-v1");
   REQUIRE_EQ(after.size(), std::size_t{1});
   CHECK_EQ(after[0].text, kJanuaryLine);
+}
+
+// The other page's write must not vouch for a copy that was already behind storage when it came.
+TEST(another_pages_write_does_not_keep_a_cleared_pages_passages_warm) {
+  FakeEchoRepository storage;
+  FakeEmbedder embedder;
+  FakeClock clock;
+  plantTwoPages(storage, embedder);
+  WarmEchoRepository warm{storage, clock, kTtlMs};
+  warm.corpusOf(uid("u1"), "fake-embedder-v1");
+
+  clearPage(storage, kMay);
+  const std::string june = "june was quiet.";
+  storage.plantPage(uid("u1"), ld("2026-06-01"), june);
+  warm.replaceSpans(uid("u1"), ld("2026-06-01"),
+                    {SpanWrite{0, Passage{0, 0, static_cast<int>(june.size()), june}, embedder.embed({june})[0]}},
+                    "fake-embedder-v1", june, 8);
+
+  std::vector<std::string> texts;
+  for (const Vectored& span : warm.corpusOf(uid("u1"), "fake-embedder-v1")) texts.push_back(span.text);
+  CHECK_EQ(texts, (std::vector<std::string>{kJanuaryLine, june}));
+  CHECK_EQ(storage.corpusLoads, 2);
 }
 
 // Cosine across two embedding spaces is meaningless, so a write in another space drops the warm copy outright.
@@ -140,7 +171,7 @@ TEST(a_read_of_another_embedding_version_is_never_answered_from_the_warm_copy) {
   CHECK_EQ(storage.corpusLoads, 2);
 }
 
-// The TTL is the bound on a span written by somebody else — a staleness guarantee, not a performance knob.
+// Storage's corpus stamp says whether the copy is current; the TTL bounds how long any copy is kept in use.
 TEST(a_warm_corpus_older_than_its_ttl_is_loaded_again) {
   FakeEchoRepository storage;
   FakeEmbedder embedder;

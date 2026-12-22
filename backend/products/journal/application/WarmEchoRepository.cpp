@@ -55,23 +55,26 @@ std::vector<Vectored> WarmEchoRepository::replaceSpans(const UserId& user, const
                                                        const std::string& embedVersion,
                                                        const std::string& body,
                                                        std::uint64_t bodyStampMs) {
+  const std::uint64_t stampBefore = storage_.corpusStamp(user);
   std::vector<Vectored> stored =
       storage_.replaceSpans(user, day, spans, embedVersion, body, bodyStampMs);
-  const std::uint64_t corpusStamp = storage_.corpusStamp(user);
+  const std::uint64_t stampAfter = storage_.corpusStamp(user);
 
   std::lock_guard<std::mutex> guard{lock_};
   ++writes_[user.str()];
   auto held = warm_.find(user.str());
   if (held == warm_.end()) return stored;
-  // A write in another embedding space drops the held one rather than mixing the two.
-  if (held->second.embedVersion != embedVersion) {
+  // The splice adds this write alone, so it holds only over the copy storage stood at before it: one that another
+  // hand moved, or that is in another embedding space, is dropped.
+  if (held->second.embedVersion != embedVersion || held->second.corpusStamp != stampBefore) {
     warm_.erase(held);
     return stored;
   }
+  if (stampAfter == stampBefore) return stored;
   // An empty write is a page with nothing on it, so the day leaves the corpus.
   if (stored.empty()) held->second.byDay.erase(day.iso());
   else held->second.byDay[day.iso()] = stored;
-  held->second.corpusStamp = corpusStamp;
+  held->second.corpusStamp = stampAfter;
   return stored;
 }
 

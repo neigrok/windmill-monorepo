@@ -15,8 +15,9 @@ namespace wm {
 // The same EchoRepository with the user's vector corpus held warm, per (user, embedding version),
 // for `ttlMs`. Every other call forwards untouched.
 //
-//   - replaceSpans hands back what it stored, so the warm copy is spliced rather than dropped.
-//   - A corpus that moved in storage by any other hand, as when a page is emptied, is loaded again.
+//   - A copy is served only while storage's corpus stamp is the one it was taken at, so passages deleted by any other
+//     hand, as when a page is emptied, are not served from it. ECHOES.md, Known limits, names the one gap.
+//   - replaceSpans splices what it stored into a copy that stood at storage's stamp before the write, and drops any other.
 //   - A write under a different embedding version drops the entry: retrieval reads one version only.
 class WarmEchoRepository : public EchoRepository {
 public:

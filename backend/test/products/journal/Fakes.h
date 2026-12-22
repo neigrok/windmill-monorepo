@@ -477,6 +477,8 @@ public:
                                      std::uint64_t bodyStampMs) override {
     // The ORDER pages were worked in, whether or not a page proposed anything.
     derived.push_back(pageKey(user, day));
+    const auto page = bodies.find(pageKey(user, day));
+    if (page == bodies.end() || page->second != body) return {};
     std::vector<SpanRow>& all = spans[user.str()];
     all.erase(std::remove_if(all.begin(), all.end(),
                              [&](const SpanRow& row) { return row.day == day; }),
@@ -626,7 +628,8 @@ public:
           replaced = true;
       if (!replaced) kept.rows.push_back(row);
     }
-    for (const EchoRow& row : curated.rows) kept.rows.push_back(row);
+    for (const EchoRow& row : curated.rows)
+      if (lives(row.triggerSpanId) && lives(row.matchSpanId)) kept.rows.push_back(row);
     echoesByPage[pageKey(user, day)] = kept;
   }
   void clearEchoes(const UserId& user, const LocalDate& day) override {

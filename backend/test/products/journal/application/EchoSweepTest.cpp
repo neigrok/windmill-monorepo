@@ -914,6 +914,31 @@ TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_
   CHECK_EQ(table(false), expected);
 }
 
+TEST(a_page_cleared_while_its_pass_cuts_it_stores_nothing_and_reaches_no_curator) {
+  FakeEchoRepository echoes;
+  FakeEmbedder embedder;
+  FakeCurator curator;
+  FakeClock clock;
+  armReachingBack(echoes, embedder);
+  struct ClearedMeanwhile final : FakeSegmenter {
+    explicit ClearedMeanwhile(FakeEchoRepository& echoes) : echoes(echoes) {}
+    Segmentation unitsOf(const UserId& user, const std::string& body) override {
+      const Segmentation cut = FakeSegmenter::unitsOf(user, body);
+      echoes.plantPage(user, ld(kNewDay), "");
+      return cut;
+    }
+    FakeEchoRepository& echoes;
+  } segmenter(echoes);
+
+  EveryAccountOn consent;
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
+  sweep.derivePage(uid("u1"), ld(kNewDay));
+
+  CHECK(echoes.spansOf(uid("u1"), ld(kNewDay)).empty());
+  CHECK(echoes.rowsOn(uid("u1"), ld(kNewDay)).empty());
+  CHECK_EQ(curator.calls, 0);
+}
+
 namespace {
 
 // Storage as Postgres meets the line: every span it replaces is a write the page's line counts.

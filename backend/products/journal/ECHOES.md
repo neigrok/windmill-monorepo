@@ -198,10 +198,11 @@ A spent budget, a second call in flight or the service being down defers the pag
 counted, and nothing is shown to the writer. The AI service's call rows under the label `echoes` hold
 what Echoes costs.
 
-`WarmEchoRepository` caches a corpus per account and embedding version for 15 minutes. Span writes
-update the cache; a different embedding version evicts it, a corpus that has moved in storage since is
-loaded again, and a load that races a write is not cached. The repository returns at most the newest
-20,000 passages. Older passages remain stored but cannot be retrieved by this projection.
+`WarmEchoRepository` caches a corpus per account and embedding version for 15 minutes, and serves it
+only while storage's corpus fingerprint is the one it was taken at, so passages deleted since are not
+served. A span write is spliced into a copy that stood at the fingerprint storage had before the write;
+any other copy, or one of another embedding version, is dropped. The repository returns at most the
+newest 20,000 passages. Older passages remain stored but cannot be retrieved by this projection.
 
 ## Persistence
 
@@ -217,11 +218,14 @@ loaded again, and a load that races a write is not cached. The repository return
 | `journal_page_curation` | body/corpus stamps, pipeline versions, outcome and attempts |
 
 An accepted save that leaves a page with no writing deletes the day's passages with their vectors, and
-every echo from that day or into it, in the transaction that stores the page (`PgJournalType::apply`).
+every echo from that day or into it, in the transaction that stores the page (`PgPageEchoes`).
 It calls no model and does not read the account's answer. The pages that quoted it are looked at again by
-the repair pass, since the corpus moved. A pass that was already reading the old body can store its
-passages after the save; with Echoes on, the emptied page's own next pass takes them away. The read never
-serves an echo with either side on a page that holds no writing.
+the repair pass, since the corpus moved. The read never serves an echo with either side on a page that
+holds no writing.
+
+A pass that comes late brings nothing back. Passages are stored only while the page holds the text they
+were cut from, and an echo only while both its passages stand. Both writes take the page's row before
+their own, as the save does, so a save and a pass wait for each other and do not deadlock.
 
 Vectors are little-endian float32 `bytea`. There is no thread table or inferred lifecycle. Relations
 are recomputed from the passages.
@@ -266,7 +270,8 @@ show depth and provide a route home. There is no pending-state endpoint or progr
   requires an embedding version change; there is no per-passage repair command.
 - The corpus fingerprint includes body stamps, so a mood-only save can reopen other pages for
   curation even when their candidates did not change. Candidate-set comparison is not implemented.
-- Cache coherence is local to one process; another replica's writes may remain unseen for 15 minutes.
+- A page emptied in the moment between a span write and the fingerprint read after it stays in the warm
+  corpus until the corpus next moves, 15 minutes at most.
 - Atom boundaries cannot split short unpunctuated thoughts. Browser search still uses an English
   embedding model even when the archive contains another language.
 - Human quality evaluation is pending: retrieval recall@40 on at least 100 labeled pairs should
