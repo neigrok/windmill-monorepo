@@ -264,7 +264,7 @@ final class AppModel {
       accountName = preferences.string(forKey: "accountName:\(account)") ?? ""
     }
     if account != nil || journal.room?.stance == .holding || gym.hasData { welcome = false }
-    if let runtime, let pending = try runtime.replicas.primary.store.read({ try $0.deviceMeta()?.meta.pendingSignIn }), let token = runtime.replicas.primary.tokens.token(for: pending) {
+    if let runtime, let pending = try runtime.replicas.primary.pendingSignIn(), let token = runtime.replicas.primary.tokens.token(for: pending) {
       let identity = AuthIdentity(account: pending, token: token, name: preferences.string(forKey: "accountName:\(pending)") ?? "",
                                 email: preferences.string(forKey: "accountEmail:\(pending)") ?? "")
       pendingSignIn = PendingSignIn(identity: identity, method: preferences.string(forKey: "pendingAuthMethod") ?? "email", linked: preferences.bool(forKey: "pendingAuthLinked"), needsAppleAttachment: false, receiptPending: false)
@@ -977,8 +977,9 @@ final class AppModel {
     }
   }
 
-  // The pending sign-in given up: the phone is left as it was before it, signed out with its work, every replica the
-  // sign-in bound signed out again, the verified session is revoked, and nothing resumes at the next launch. Where no
+  // The pending sign-in given up: the phone is left as it was before it, its work kept, every replica the sign-in bound
+  // signed out again, and nothing resumes at the next launch. The verified session is revoked, but where the account was
+  // signed in before and stays: its replicas took that session when the sign-in reached them, and use it. Where no
   // replica holds the sign-in any longer, it completed or was given up first: the question closes, and its session stays.
   func cancelSignIn() async {
     guard signInPending, !working, !accountTransition, let runtime,
@@ -995,7 +996,8 @@ final class AppModel {
     do {
       let revocation = try runtime.prepareRevocation(account: account)
       cancelled = if let session { try await runtime.replicas.cancel(session) } else { try await runtime.replicas.cancelSignIn(account: account) }
-      if !cancelled, let revocation { try? runtime.revocations.delete(for: revocation) }
+      let staysSignedIn = try runtime.account() == account
+      if !cancelled || staysSignedIn, let revocation { try? runtime.revocations.delete(for: revocation) }
     } catch { reportBoundary("auth_sign_in", error: error); self.error = String(localized: "Couldn't cancel the sign-in. Try again."); return }
 
     pendingSignIn = nil; signInSession = nil; appleAuthorization = nil

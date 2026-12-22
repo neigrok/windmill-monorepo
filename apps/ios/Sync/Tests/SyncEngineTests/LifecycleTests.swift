@@ -77,7 +77,7 @@ struct LifecycleTests {
     await rig.engine.start()
     #expect(try rig.meta().account == nil)
     #expect(try rig.outbox() == ["g1/0 ready"])
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == "A")
     #expect(rig.transport.calls.isEmpty)
   }
 
@@ -93,7 +93,7 @@ struct LifecycleTests {
     gate.open()
     #expect(try rig.meta().account == nil)
     #expect(try rig.outbox() == ["g1/0 ready"])
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == "A")
   }
 
   @Test(.timeLimit(.minutes(1)), arguments: [false, true])
@@ -115,7 +115,7 @@ struct LifecycleTests {
     #expect(try rig.meta().account == nil)
     #expect(try rig.engine.activeReplica() == replica)
     #expect(try rig.outbox() == ["g1/0 ready"])
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == "A")
     #expect(seats.finished == seats.count)
     seats.gate.withLock { $0 = nil }
     if let session { try await session.complete(["probe": .add]) }
@@ -136,7 +136,7 @@ struct LifecycleTests {
     await #expect(throws: CancellationError.self) { try await signingIn.value }
     #expect(try rig.meta().account == nil)
     #expect(rig.tokens.accounts().isEmpty)
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == nil)
     #expect(rig.transport.calls.isEmpty)
   }
 
@@ -229,7 +229,7 @@ struct LifecycleTests {
           connectivity.set(online: true)
           defer { connectivity.set(online: false) }
           transport.willAnswerHello(200, Self.hello(holds: holds, as: account, serverTime: clock.nowMs()))
-          let pending = try store.read { try $0.deviceMeta()?.meta.pendingSignIn }
+          let pending = try store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account }
           return try await pending == account ? engine.resumeSignIn()! : engine.signIn(account: account, token: SessionToken("t"))
         }
         let answers = try JSON.map(step["decisions"]) { LineageAnswer(rawValue: try $0.asString())! }
@@ -328,18 +328,18 @@ struct LifecycleTests {
     session.cancel()
     await #expect(throws: EngineError.signInEnded) { try await session.complete(["probe": .add]) }
     #expect(try rig.replicas() == ["anon active entries: 1 new id"])
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == "A")
 
     let relaunched = try rig.relaunch()
     rig.transport.willAnswerHello(200, Self.hello(holds: ["probe": true], as: "A"))
     await relaunched.start()
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == "A")
     rig.transport.willAnswerHello(200, Self.hello(holds: ["probe": false], as: "A"))
     let resumed = try #require(try await relaunched.resumeSignIn())
     #expect(resumed.isComplete)
     #expect(resumed.decisions == [])
     #expect(try rig.replicas() == ["bound(A) active entries: 1 new id"])
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == nil)
     #expect(try await relaunched.resumeSignIn() == nil)
     #expect(rig.transport.calls.filter { if case .hello = $0 { true } else { false } }.count == 3)
   }
@@ -352,7 +352,7 @@ struct LifecycleTests {
     let session = try await rig.signIn("A", holds: ["probe": true])
     #expect(!session.isComplete && rig.tokens.accounts() == ["A"])
     try rig.engine.cancelSignIn()
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == nil)
     #expect(rig.tokens.accounts().isEmpty)
     #expect(try rig.replicas() == ["anon active entries: 1 new id"])
     await #expect(throws: EngineError.signInEnded) { try await session.complete(["probe": .add]) }
@@ -489,7 +489,7 @@ struct LifecycleTests {
     try rig.commit(Gesture(changes: [Rig.card("card0002", "Also new")], gestureId: "g3"))
     await #expect(throws: EngineError.signInChanged) { try await session.complete(["probe": .discard]) }
     #expect(try rig.replicas() == ["anon active entries: 3 new id"])
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == "A")
 
     rig.transport.willAnswerHello(200, Self.hello(holds: ["probe": true], as: "A"))
     let asked = try #require(try await rig.engine.resumeSignIn())
@@ -526,7 +526,7 @@ struct LifecycleTests {
     rig.transport.willAnswerHello(status, body)
     await #expect(throws: EngineError.unauthenticated) { try await rig.engine.signIn(account: "A", token: SessionToken("token-A")) }
     #expect(try rig.replicas() == ["anon active entries: 1 new id"])
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == "A")
   }
 
   // §9.1, §9.2: engine start's hello of a bound replica, served as anyone but its account, is handled as a 401: the replica
@@ -821,7 +821,7 @@ struct LifecycleTests {
     #expect(try rig.engine.activeReplica() == replica)
     #expect(try rig.meta().account == nil)
     #expect(try rig.outbox() == ["g1/0 ready"])
-    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+    #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == "A")
 
     second.failing.withLock { $0 = false }
     failingCommit.withLock { $0 = false }

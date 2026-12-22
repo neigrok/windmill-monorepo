@@ -279,7 +279,7 @@ public struct ReplicaLifecycle: Sendable {
     }
     let unsettled: [InverseRequest] = device.activeReplica.journal.inverses.filter { $0.state != .settled }
     return EngineStart(
-      actor: instance.actor, reidentified: reidentified, forkGuard: device.meta.forkGuard, pendingSignIn: device.meta.pendingSignIn,
+      actor: instance.actor, reidentified: reidentified, forkGuard: device.meta.forkGuard, pendingSignIn: device.meta.pendingSignIn?.account,
       unsettledInverses: unsettled.count, oldestInverseRequestedAt: unsettled.map(\.requestedAt).min())
   }
 
@@ -298,11 +298,20 @@ public struct ReplicaLifecycle: Sendable {
   // MARK: Sign-in
 
   // Before the hello: Undo does not survive sign-in, and the incomplete sign-in is recorded, to resume at the next
-  // engine start. A sign-in pending for another account is replaced.
-  public func beginSignIn(_ device: inout LoadedDevice, account: String) throws {
+  // engine start, with the replicas a Cancel of it leaves bound. A sign-in pending already is replaced.
+  public func beginSignIn(_ device: inout LoadedDevice, account: String, boundBefore: [String]) throws {
     try requireSignedOut(device)
     if let anon = device.anon { try device.modify(anon.id) { try hold.releaseAll(in: &$0) } }
-    device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard, pendingSignIn: account), active: device.active)
+    let pending = PendingSignIn(account: account, boundBefore: boundBefore)
+    device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard, pendingSignIn: pending), active: device.active)
+  }
+
+  // The replicas a Cancel of the sign-in pending as `account` leaves bound, recorded anew: the account was signed in
+  // again beside it since it began. Nothing when none is pending as `account`.
+  public func recordBoundBefore(_ device: inout LoadedDevice, account: String, boundBefore: [String]) {
+    guard device.meta.pendingSignIn?.names(account) == true else { return }
+    let pending = PendingSignIn(account: account, boundBefore: boundBefore)
+    device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard, pendingSignIn: pending), active: device.active)
   }
 
   // The sign-in as `account` given up: the device records none pending for it, another account's is left as it was, and
@@ -310,7 +319,7 @@ public struct ReplicaLifecycle: Sendable {
   // nothing to cancel, and refuses.
   public func cancelSignIn(_ device: inout LoadedDevice, account: String) throws -> String {
     guard device.activeReplica.meta.state == .anon else { throw TransitionError(description: "no sign-in is pending") }
-    if device.meta.pendingSignIn?.utf8.elementsEqual(account.utf8) == true {
+    if device.meta.pendingSignIn?.names(account) == true {
       device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard), active: device.active)
     }
     return account
@@ -330,7 +339,9 @@ public struct ReplicaLifecycle: Sendable {
       decisions[decision.product] != nil && counted[decision.product].map { sameCounted($0, decision.counted) } ?? true
     }
     guard due.allSatisfy(answered) else {
-      device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard, pendingSignIn: account), active: device.active)
+      if device.meta.pendingSignIn?.names(account) != true {
+        device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard, pendingSignIn: PendingSignIn(account: account)), active: device.active)
+      }
       return SignIn(complete: false, due: due)
     }
 
@@ -409,7 +420,7 @@ public struct ReplicaLifecycle: Sendable {
   public func continueSignIn(_ device: inout LoadedDevice, account: String, holdsRecords: [String: Bool],
                              answers: [String: LineageAnswer], counted: [String: [String]],
                              identities: IdentitySource) throws -> SignIn? {
-    guard device.meta.pendingSignIn?.utf8.elementsEqual(account.utf8) == true else { return nil }
+    guard device.meta.pendingSignIn?.names(account) == true else { return nil }
     return try signIn(&device, account: account, holdsRecords: holdsRecords, decisions: answers, counted: counted, identities: identities)
   }
 

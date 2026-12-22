@@ -150,7 +150,7 @@ struct TransactionsTests {
     let runs = try [0, 40].map(Self.readsOfACommitAndAResult)
     #expect(runs[0].reads == runs[1].reads)
     #expect(runs.flatMap(\.scans) == Array(repeating: "SCAN device", count: 6))
-    let device = "SELECT fork_guard, pending_sign_in, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica"
+    let device = "SELECT fork_guard, pending_sign_in, pending_bound_before, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica"
     let replica = #"SELECT * FROM replica WHERE id = 'rp_1'"#
     let active = "SELECT active_replica FROM device WHERE id = 1"
     let handle = #"SELECT handle FROM replica WHERE id = 'rp_1'"#
@@ -254,7 +254,7 @@ struct TransactionsTests {
   @Test func releasingEveryHoldReadsTheHeldEntriesAlone() throws {
     let runs = try [0, 10_000].map(Self.readsOfReleasingEveryHold)
     #expect(runs[0] == runs[1])
-    let device = "SELECT fork_guard, pending_sign_in, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica"
+    let device = "SELECT fork_guard, pending_sign_in, pending_bound_before, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica"
     let load = [device, #"SELECT * FROM replica WHERE id = 'rp_1'"#, "SELECT * FROM cursor WHERE replica = 1",
                 "SELECT gesture.local_id FROM outbox AS held JOIN outbox AS gesture USING (gesture_id)\n"
                   + "WHERE held.replica = 1 AND held.state = 'held' AND gesture.replica = 1"]
@@ -332,7 +332,7 @@ struct TransactionsTests {
       """,
     ]
     let load = [replica, cursors, confirmed, created, anyRow, bound, spent, touchingCreated, above(1), known]
-    let withinCap = ["SELECT fork_guard, pending_sign_in, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica",
+    let withinCap = ["SELECT fork_guard, pending_sign_in, pending_bound_before, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica",
                      replica] + carried + load + ["SELECT product, key, value FROM device_row WHERE replica = 1", active,
                      #"SELECT handle FROM replica WHERE id = 'rp_1'"#]
     #expect(runs.map(\.reads) == [withinCap, withinCap])
@@ -560,10 +560,10 @@ struct TransactionsTests {
     #expect(try bound.read { try $0.device(rows: true).activeReplica.outbox.count } == 2 + unsent)
 
     _ = try anon.beginSignIn(account: "A")
-    #expect(try anon.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+    #expect(try anon.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == "A")
     reads.append(ofTheOutbox(fromAnon))
     #expect(try anon.cancelSignIn(account: "A").value == "A")
-    #expect(try anon.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    #expect(try anon.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == nil)
     reads.append(ofTheOutbox(fromAnon))
     return reads
   }

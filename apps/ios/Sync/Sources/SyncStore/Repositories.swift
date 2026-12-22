@@ -69,9 +69,11 @@ public struct StoreTransaction {
 
   public func deviceMeta() throws -> (meta: DeviceMeta, active: String)? {
     guard let device = try GRDB.Row.fetchOne(db, sql: """
-      SELECT fork_guard, pending_sign_in, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica
+      SELECT fork_guard, pending_sign_in, pending_bound_before, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica
       """) else { return nil }
-    return (DeviceMeta(forkGuard: device["fork_guard"], pendingSignIn: device["pending_sign_in"]), device["active"])
+    let boundBefore = try (device["pending_bound_before"] as Data?).map { try Blob.json($0).asArray().map { try $0.asString() } } ?? []
+    let pending = (device["pending_sign_in"] as String?).map { PendingSignIn(account: $0, boundBefore: boundBefore) }
+    return (DeviceMeta(forkGuard: device["fork_guard"], pendingSignIn: pending), device["active"])
   }
 
   public func activeReplica() throws -> String {

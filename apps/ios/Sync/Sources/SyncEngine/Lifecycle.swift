@@ -57,6 +57,11 @@ extension SyncEngine {
   // that is another account, the sign-in throws `signedIn` naming it, and the token it saved goes. One bound no longer by
   // then throws the refusal, and the token goes too, unless a sign-in as the account is pending by then.
   public func signIn(account: String, token: SessionToken) async throws -> SignInSession {
+    try await signIn(account: account, token: token, boundBefore: [])
+  }
+
+  // As one of the app's replicas (`SyncReplicas`): the pending sign-in keeps `boundBefore`, those a Cancel leaves bound.
+  func signIn(account: String, token: SessionToken, boundBefore: [String]) async throws -> SignInSession {
     try Task.checkCancellation()
     let held = try heldAccount()
     switch held {
@@ -70,7 +75,7 @@ extension SyncEngine {
 
     try core.tokens.save(token, for: account)
     do {
-      try core.write { store, _ in try store.beginSignIn(account: account) }
+      try core.write { store, _ in try store.beginSignIn(account: account, boundBefore: boundBefore) }
     } catch let refusal as TransitionError {
       let now = try heldAccount()
       guard case .bound = now else {
@@ -78,7 +83,7 @@ extension SyncEngine {
         throw refusal
       }
       do {
-        return try await signIn(account: account, token: token)
+        return try await signIn(account: account, token: token, boundBefore: boundBefore)
       } catch EngineError.signedIn(let current) {
         try? core.tokens.delete(for: account)
         throw EngineError.signedIn(account: current)
@@ -97,14 +102,14 @@ extension SyncEngine {
   // The pending sign-in, with a new hello and every decision still due; nil when no sign-in is pending. A hello that stops
   // the store throws the stop and leaves the sign-in pending, still under way, to resume once the stop clears.
   public func resumeSignIn() async throws -> SignInSession? {
-    guard let account = try core.storageRead({ try $0.deviceMeta()?.meta.pendingSignIn }) else { return nil }
+    guard let account = try pendingSignIn() else { return nil }
     return try await continueSignIn(as: account)
   }
 
   // The pending sign-in given up: the device stays signed out, its account's token goes, and nothing resumes at the
   // next engine start. Nothing to give up is nothing to do.
   public func cancelSignIn() throws {
-    guard let account = try core.storageRead({ try $0.deviceMeta()?.meta.pendingSignIn }) else { return }
+    guard let account = try pendingSignIn() else { return }
     try cancelSignIn(account: account)
   }
 
@@ -217,13 +222,15 @@ extension SyncEngine {
   // The seat's session credential for the account this replica holds (`SyncReplicas`), decided from one read of it: a
   // bound replica takes it as `reauthenticate` does, lifting its pause (§8.2), and a pending sign-in resumes under it. A
   // bind landing after the read binds unpaused, under the token saved before or after it. One holding none by then, its
-  // sign-in given up since the list read it, already keeps the seat's rule, and takes nothing.
-  func takeToken(_ token: SessionToken) throws {
+  // sign-in given up since the list read it, already keeps the seat's rule, and takes nothing. A pending sign-in first
+  // keeps `boundBefore`, the replicas a Cancel of what is left of it leaves bound; nil leaves its own.
+  func takeToken(_ token: SessionToken, boundBefore: [String]?) throws {
     switch try heldAccount() {
     case .bound:
       try reauthenticate(token: token)
     case .signingIn(let pending):
-      try core.tokens.save(token, for: pending)
+      if let boundBefore { _ = try core.write { store, _ in try store.recordBoundBefore(signingInAs: pending.account, boundBefore) } }
+      try core.tokens.save(token, for: pending.account)
     case nil:
       return
     }

@@ -717,7 +717,7 @@ import SyncTesting
     model.refresh(); workout.reconcile()
     #expect(model.account == nil && model.gym.isAnonymous)
     #expect(try runtime.gymEngine.activeReplica() == originalReplica)
-    #expect(try runtime.storageRead { try $0.device().meta.pendingSignIn } == identity.account)
+    #expect(try runtime.storageRead { try $0.device().meta.pendingSignIn?.account } == identity.account)
     #expect(!model.gym.accountTransition && !model.gym.replicaChanging && runtime.gymBinding.seatChanges == 0)
     #expect(workout.sets == retained && workout.logSet())
     let failures = telemetry.entries.withLock { $0.filter { $0.name == "client_error" && $0.properties["operation"] == "gym_action" } }

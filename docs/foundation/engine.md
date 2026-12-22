@@ -601,7 +601,7 @@ replicas, door base and live socket, and each store speaks its rails' compositio
 The store MUST provide atomic, durable transactions spanning every table below.
 
 ```ts
-type DeviceMeta  = { forkGuard?: string, pendingSignIn?: { account: string } }  // one per local database
+type DeviceMeta  = { forkGuard?: string, pendingSignIn?: { account: string, boundBefore?: string[] } }  // one per local database
 type ReplicaMeta = { replica: string, state: 'anon'|'bound'|'dormant', account?: string,
                      nextN: number, hlc: {ms: number, counter: number}, hlcHigh: Stamp, admittedHigh: Stamp,
                      serverOffsetMs: number, offsetSamples: {offset: number, rtt: number}[],
@@ -693,7 +693,9 @@ type VersionReference = { kind: 'accepted', epoch: string | null, version: E7Ver
   re-identify replaced, a removed replica's), which with its replicas' ids are every id a session can still name, and
   `storeCleared`, its mark of a clear the backend reported, naming the account it was told for ([the web as a
   device](web-device-parity.md) §7 Cleared).
-- `DeviceMeta.pendingSignIn`: an incomplete sign-in, resumed at the next engine start (§7.10).
+- `DeviceMeta.pendingSignIn`: an incomplete sign-in, resumed at the next engine start (§7.10). `boundBefore` names, by
+  composition, the stores beside this one (§2.4 Product rails) bound to the account before the sign-in began, which its
+  Cancel leaves bound. The Swift store keeps it, since v9; one written before reads as none.
 - `DeviceRow`: a product's own device work, which only its product reads and writes. The browser
   engine answers the active replica's rows of a product (`readDeviceRows(product)`, frozen, the same
   object while they stand), and drops one kind of them, the registry's device row `row` matched by
@@ -3214,6 +3216,12 @@ incomplete, `DeviceMeta.pendingSignIn` holds A.
   `dropPendingSignIn(A)` in its own transaction for the attempt whose credential is still A's) clears `pendingSignIn` when it names A, leaves another account's as it was, and deletes A's
   credential: the `anon` replica stays active and nothing resumes. Once a sign-in completed, there is
   none to cancel, and a cancel refuses.
+  On the iPhone (`SyncReplicas`), where one sign-in runs on a store for each rails (§2.4 Product rails) together,
+  cancelling it leaves the device as it was before that sign-in began: every store whose `pendingSignIn` names A clears
+  it, and every store bound to A by then signs out with Keep, but those a cleared `pendingSignIn` names in
+  `boundBefore`. A sign-in records there the stores bound to A as it begins; one that goes on with a `pendingSignIn`
+  keeps what it says, in whichever launch. A pending sign-in whose token is not the bound seat's has been overtaken by a
+  sign-in again that left it out: as it takes the seat's token, it records the stores bound to A by then.
 - **Adoption boundary:** entries of another account's lineage are never adopted. A `dormant(B)`
   replica stays dormant.
 

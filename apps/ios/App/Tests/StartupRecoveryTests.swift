@@ -19,7 +19,7 @@ import Synchronization
     var initial: AppRuntime? = try AppRuntime(settings: settings, directory: directory, service: service, transports: GivenTransports(shared: transport))
     let identity = transport.base.identity(email: "startup@example.com")
     await #expect(throws: EngineError.unreachable) { try await initial!.replicas.signIn(account: identity.account, token: identity.token) }
-    #expect(try initial!.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == identity.account)
+    #expect(try initial!.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == identity.account)
     initial = nil
     return (try AppRuntime(settings: settings, directory: directory, service: service, transports: GivenTransports(shared: transport)), identity)
   }
@@ -92,7 +92,7 @@ import Synchronization
       model.closeSheet()
       await start.value
       #expect(model.signInDeferred && !model.editorReadOnly && !model.accountTransition)
-      #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == identity.account)
+      #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == identity.account)
       model.journal.type("Writing while recovery is deferred"); model.journal.done()
       await transport.release()
       model.sheet = .you
@@ -107,7 +107,7 @@ import Synchronization
     }
     #expect(model.syncStarted && model.account == identity.account && !model.accountTransition)
     #expect(!model.restoringSignIn && !model.signInDeferred && !model.editorReadOnly && model.pendingSignIn == nil && model.sheet == nil)
-    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == nil)
   }
 
   @Test func upgradedPreviouslyOpenedInstallDoesNotShowInkDuringRealStartup() async throws {
@@ -167,7 +167,7 @@ import Synchronization
     #expect(model.account == identity.account && !model.accountTransition)
     #expect(!model.restoringSignIn && model.pendingSignIn == nil && model.sheet == nil)
     #expect(!model.journal.inkVisible && !preferences.bool(forKey: "inkShown"))
-    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == nil)
     #expect(transport.state.withLock { $0.maximumActive } == 1)
     #expect(recorder.entries.withLock { $0.map(\.properties) } == [["outcome": "signed_in"]])
     #expect(await transport.gate.cancelled == 0)
@@ -198,7 +198,7 @@ import Synchronization
     #expect(model.restoringSignIn && model.pendingSignIn != nil && model.sheet == .you)
     #expect(!model.journal.inkVisible && !preferences.bool(forKey: "inkShown"))
     #expect(model.recoveryDue == nil && model.recoveryDelayMs == Constants.backoffBaseMs)
-    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == identity.account)
+    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == identity.account)
     #expect(recorder.entries.withLock { $0.isEmpty })
     #expect(await transport.gate.cancelled == 1)
     await transport.release()
@@ -207,7 +207,7 @@ import Synchronization
     #expect(model.account == identity.account && !model.accountTransition)
     #expect(!model.restoringSignIn && model.pendingSignIn == nil && model.sheet == nil)
     #expect(!model.journal.inkVisible && !preferences.bool(forKey: "inkShown"))
-    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == nil)
     #expect(transport.state.withLock { $0.maximumActive } == 1)
     #expect(recorder.entries.withLock { $0.map(\.properties) } == [["outcome": "signed_in"]])
   }
@@ -227,7 +227,7 @@ import Synchronization
     #expect(!model.syncStarted && !model.accountTransition)
     #expect(model.restoringSignIn && model.pendingSignIn != nil && model.sheet == .you)
     #expect(!model.journal.inkVisible && !preferences.bool(forKey: "inkShown"))
-    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == identity.account)
+    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == identity.account)
     #expect(recorder.entries.withLock { $0.map(\.name) } == ["auth_restore"])
     #expect(recorder.entries.withLock { $0.map(\.properties) } == [["outcome": "failed"]])
     let calls = transport.state.withLock { $0.calls }
@@ -245,7 +245,7 @@ import Synchronization
     #expect(model.account == identity.account && !model.accountTransition)
     #expect(!model.restoringSignIn && model.pendingSignIn == nil && model.sheet == nil)
     #expect(!model.journal.inkVisible && !preferences.bool(forKey: "inkShown"))
-    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == nil)
     #expect(transport.state.withLock { $0.maximumActive } == 1)
     #expect(model.recoveryDue == nil && model.recoveryDelayMs == Constants.backoffBaseMs)
     #expect(recorder.entries.withLock { $0.map(\.properties) } == [["outcome": "failed"], ["outcome": "signed_in"]])

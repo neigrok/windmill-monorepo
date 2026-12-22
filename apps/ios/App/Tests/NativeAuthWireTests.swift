@@ -169,7 +169,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     await model.authenticateApple { token in try await wire.apple(identityToken: "identity-secret", nonce: "nonce", authorizationCode: nil, name: "Sam", token: token) }
     #expect(model.account == nil && model.pendingSignIn == nil && model.signInSession == nil && model.sheet == .keep)
     #expect(model.appleTicket == nil && model.journal.document.body == "Keep this local page" && model.error != nil)
-    #expect(try model.runtime!.replicas.primary.store.read { try $0.device().meta.pendingSignIn } == nil)
+    #expect(try model.runtime!.replicas.primary.store.read { try $0.device().meta.pendingSignIn?.account } == nil)
     #expect(server.state.withLock { $0.server.state == before && $0.sessions.isEmpty && $0.appleDoors.isEmpty })
     #expect(recorder.entries.withLock { !$0.isEmpty && !$0.contains { $0.properties.values.contains { $0.contains("secret") } } })
   }

@@ -115,7 +115,7 @@ public final class SyncEngine: Replica {
   // the loops stay for the caller to step.
   public func start() async {
     loops.withLock { $0.startRan = true }
-    if let pending = try? core.storageRead({ try $0.deviceMeta()?.meta.pendingSignIn }) {
+    if let pending = try? pendingSignIn() {
       _ = try? await continueSignIn(as: pending)
     } else {
       _ = try? await hello(token: core.seatToken())
@@ -329,7 +329,7 @@ public final class SyncEngine: Replica {
 
   // The account a sign-in waits to bind; nil when none is pending (§7.10).
   public func pendingSignIn() throws -> String? {
-    try core.storageRead { try $0.deviceMeta()?.meta.pendingSignIn }
+    try core.storageRead { try $0.deviceMeta()?.meta.pendingSignIn?.account }
   }
 
   // The account this replica holds, bound or signing in, in one read; nil when it holds none.

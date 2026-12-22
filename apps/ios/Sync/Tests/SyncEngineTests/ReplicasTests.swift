@@ -163,8 +163,7 @@ struct ReplicasTests {
     #expect(bound.tokens.token(for: "A") == SessionToken("token-1"))
   }
 
-  // A sign-in that threw part way leaves the app no `JoinedSignIn`: its Cancel reads the replicas bound to the account as
-  // bound by it, as a resumed sign-in does, and signs them out again.
+  // A sign-in that threw part way leaves the app no `JoinedSignIn`: its Cancel signs out the replica it bound all the same.
   @Test func aCancelOfASignInThatThrewPartWaySignsOutWhatItBound() async throws {
     let shelf = try Rig(registry: Rig.shelf, freshHelloFallback: false)
     shelf.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf))
@@ -177,6 +176,208 @@ struct ReplicasTests {
 
     #expect(try [shelf.engine.signedInAccount(), probe.engine.pendingSignIn()] == [nil, nil])
     #expect([shelf.tokens.accounts(), probe.tokens.accounts()] == [[], []])
+  }
+
+  // What must stand after a Cancel, for each way the seat and rails can stand before a sign-in as A, in the launch the
+  // sign-in began in and in the next one. A pending sign-in says what was bound before it began, `beside seat` or nothing,
+  // and under which token it was begun. The sign-in ends part way: rails' server is out of reach, or the seat's where
+  // rails is bound already.
+  @Test func aCancelLeavesEveryReplicaAsItStoodBeforeTheSignIn() async throws {
+    enum Before {
+      case bound, absent
+      case pending(boundBefore: [String], token: String)
+
+      func rig(_ registry: Registry) throws -> Rig {
+        switch self {
+        case .bound: return try Rig(account: "A", registry: registry, freshHelloFallback: false)
+        case .absent: return try Rig(registry: registry, freshHelloFallback: false)
+        case .pending(let boundBefore, let token):
+          let rig = try Rig(registry: registry, freshHelloFallback: false)
+          _ = try rig.store.beginSignIn(account: "A", boundBefore: boundBefore)
+          rig.tokens.save(SessionToken(token), for: "A")
+          return rig
+        }
+      }
+    }
+    let first = Before.pending(boundBefore: [], token: "token-1")
+    let cases: [(name: String, seat: Before, rails: Before, seatAnswers: Bool)] = [
+      ("bound, bound", .bound, .bound, true),
+      ("bound, pending beside the seat", .bound, .pending(boundBefore: ["shelf"], token: "token-1"), true),
+      ("bound, pending from the sign-in that bound the seat", .bound, first, true),
+      ("bound, pending from before the seat signed in again", .bound, .pending(boundBefore: [], token: "token-0"), true),
+      ("bound, absent", .bound, .absent, true),
+      ("pending, bound", first, .bound, false),
+      ("pending, pending", first, first, true),
+      ("pending, absent", first, .absent, true),
+      ("absent, bound", .absent, .bound, true),
+      ("absent, pending", .absent, first, true),
+      ("absent, absent", .absent, .absent, true),
+    ]
+
+    var stands: [String] = []
+    for restarts in [false, true] {
+      for before in cases {
+        let seat = try before.seat.rig(Rig.shelf)
+        let rails = try before.rails.rig(Rig.probe)
+        var replicas = try SyncReplicas([seat.engine, rails.engine])
+        if before.seatAnswers {
+          seat.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf))
+        } else {
+          seat.transport.willAnswerHello(502)
+        }
+        rails.transport.willAnswerHello(502)
+        _ = try? await replicas.signIn(account: "A", token: SessionToken("token-2"))
+
+        if restarts { replicas = try SyncReplicas([seat.relaunch(), rails.relaunch()]) }
+        let cancelled = try await replicas.cancelSignIn(account: "A")
+
+        let held = try replicas.engines.map { try $0.heldAccount().map { "\($0)" } ?? "none" }
+        let tokens = [seat, rails].map { $0.tokens.token(for: "A")?.value ?? "none" }
+        stands.append("\(before.name): \(cancelled ? "cancelled" : "nothing pending") · \(held.joined(separator: " ")) · \(tokens.joined(separator: " "))")
+      }
+    }
+
+    let out = "cancelled · none none · none none"
+    let seatStays = #"cancelled · bound("A") none · token-2 none"#
+    let expected = [
+      #"bound, bound: nothing pending · bound("A") bound("A") · token-2 token-2"#,
+      "bound, pending beside the seat: \(seatStays)",
+      "bound, pending from the sign-in that bound the seat: \(out)",
+      "bound, pending from before the seat signed in again: \(seatStays)",
+      "bound, absent: \(seatStays)",
+      "pending, bound: \(out)",
+      "pending, pending: \(out)",
+      "pending, absent: \(out)",
+      "absent, bound: \(out)",
+      "absent, pending: \(out)",
+      "absent, absent: \(out)",
+    ]
+    #expect(stands == expected + expected)
+  }
+
+  // A catch-up's question asked again by a resume, as a recount asks it, in the launch it began in and in the next one: the
+  // Cancel gives up rails' sign-in alone, for its store still says the seat was bound before it.
+  @Test func aCancelOfAResumedCatchUpLeavesTheSeatBound() async throws {
+    let seat = try Rig(account: "A", registry: Rig.shelf)
+    let rails = try Rig(freshHelloFallback: false)
+    try rails.commit(Self.card)
+    let asks = Self.signedIn(as: "A", registry: Rig.probe, holds: true)
+
+    for restarts in [false, true] {
+      var replicas = try SyncReplicas([seat.engine, rails.engine])
+      rails.transport.willAnswerHello(200, asks)
+      let caughtUp = try #require(try await replicas.catchUp())
+      #expect(!caughtUp.isComplete)
+
+      if restarts { replicas = try SyncReplicas([seat.relaunch(), rails.relaunch()]) }
+      rails.transport.willAnswerHello(200, asks)
+      let resumed = try #require(try await replicas.resumeSignIn())
+      #expect(!resumed.isComplete)
+
+      #expect(try await replicas.cancel(resumed))
+      #expect(try [seat.engine.signedInAccount(), rails.engine.pendingSignIn()] == ["A", nil])
+      #expect([seat.tokens.accounts(), rails.tokens.accounts()] == [["A"], []])
+    }
+  }
+
+  // A true first sign-in: the seat bound, rails asks, and the app closes. The next launch asks again by its catch-up, which
+  // goes on with that sign-in, or by a resume, and the Cancel signs the seat out with it.
+  @Test func aCancelOfAFirstSignInAskedAgainAtTheNextLaunchSignsBothOut() async throws {
+    let catchesUp = { (replicas: SyncReplicas) in try await replicas.catchUp() }
+    let resumes = { (replicas: SyncReplicas) in try await replicas.resumeSignIn() }
+    for asksAgain in [catchesUp, resumes] {
+      let seat = try Rig(registry: Rig.shelf, freshHelloFallback: false)
+      let rails = try Rig(freshHelloFallback: false)
+      try rails.commit(Self.card)
+      seat.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf))
+      rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.probe, holds: true))
+      let signIn = try await SyncReplicas([seat.engine, rails.engine]).signIn(account: "A", token: SessionToken("token-1"))
+      #expect(!signIn.isComplete)
+
+      let relaunched = try SyncReplicas([seat.relaunch(), rails.relaunch()])
+      rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.probe, holds: true))
+      let asked = try #require(try await asksAgain(relaunched))
+      #expect(!asked.isComplete)
+
+      #expect(try await relaunched.cancel(asked))
+      #expect(try relaunched.engines.map { try $0.heldAccount()?.account } == [nil, nil])
+      #expect([seat.tokens.accounts(), rails.tokens.accounts()] == [[], []])
+    }
+  }
+
+  // A third replica catches up beside two bound long before: its Cancel, in this launch or the next, leaves both. The same
+  // question in a first sign-in, one of three replicas bound by it and one failing, signs out what that sign-in bound.
+  @Test func aCancelOfAThirdReplicasSignInLeavesTheTwoBoundBeforeIt() async throws {
+    let attic = try Registry(json: JSON(parsing: Array(String(decoding: Rig.shelf.json.jcs, as: UTF8.self).replacing("shelf", with: "attic").utf8)))
+    for restarts in [false, true] {
+      let seat = try Rig(account: "A", registry: Rig.shelf)
+      let rails = try Rig(account: "A")
+      let third = try Rig(registry: attic, freshHelloFallback: false)
+      third.transport.willAnswerHello(502)
+      var replicas = try SyncReplicas([seat.engine, rails.engine, third.engine])
+      await #expect(throws: EngineError.unreachable) { try await replicas.catchUp() }
+
+      if restarts { replicas = try SyncReplicas([seat.relaunch(), rails.relaunch(), third.relaunch()]) }
+      #expect(try await replicas.cancelSignIn(account: "A"))
+      #expect(try replicas.engines.map { try $0.heldAccount()?.account } == ["A", "A", nil])
+    }
+
+    let seat = try Rig(registry: Rig.shelf, freshHelloFallback: false)
+    let rails = try Rig(freshHelloFallback: false)
+    let third = try Rig(registry: attic, freshHelloFallback: false)
+    seat.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf))
+    rails.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) {
+      try await SyncReplicas([seat.engine, rails.engine, third.engine]).signIn(account: "A", token: SessionToken("token-1"))
+    }
+
+    let relaunched = try SyncReplicas([seat.relaunch(), rails.relaunch(), third.relaunch()])
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.probe))
+    third.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await relaunched.catchUp() }
+    #expect(try relaunched.engines.map { try $0.signedInAccount() } == ["A", "A", nil])
+
+    #expect(try await relaunched.cancelSignIn(account: "A"))
+    #expect(try relaunched.engines.map { try $0.heldAccount()?.account } == [nil, nil, nil])
+  }
+
+  // A sign-in again that leaves out a replica a stop holds, its first sign-in still pending there, does not go on with that
+  // one: a third replica it signs in begins beside the seat, bound by then, so its Cancel leaves the seat bound.
+  @Test func aSignInAgainBesideAStoppedPendingSignInBeginsAnew() async throws {
+    let attic = try Registry(json: JSON(parsing: Array(String(decoding: Rig.shelf.json.jcs, as: UTF8.self).replacing("shelf", with: "attic").utf8)))
+    let seat = try Rig(account: "A", registry: Rig.shelf)
+    let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+    _ = try rails.store.beginSignIn(account: "A")
+    rails.tokens.save(SessionToken("token-1"), for: "A")
+    rails.transport.willAnswerHello(200, HelloTests.hello(composition: "roadmap", as: "A"))
+    await rails.engine.start()
+
+    let third = try Rig(registry: attic, freshHelloFallback: false)
+    third.transport.willAnswerHello(502)
+    let replicas = try SyncReplicas([seat.engine, rails.engine, third.engine])
+    await #expect(throws: EngineError.unreachable) { try await replicas.signIn(account: "A", token: SessionToken("token-2")) }
+
+    #expect(try await replicas.cancelSignIn(account: "A"))
+    #expect(try replicas.engines.map { try $0.heldAccount()?.account } == ["A", nil, nil])
+  }
+
+  // A seat still signing in tells nothing of what was bound before: rails, pending under an older token, takes the seat's
+  // and keeps what its store says, so the Cancel signs out the third replica too, bound by its own engine start since.
+  @Test func aSignInReKeyedBesideASeatSigningInKeepsWhatItsStoreSays() async throws {
+    let attic = try Registry(json: JSON(parsing: Array(String(decoding: Rig.shelf.json.jcs, as: UTF8.self).replacing("shelf", with: "attic").utf8)))
+    let seat = try Rig(registry: Rig.shelf)
+    _ = try seat.store.beginSignIn(account: "A")
+    seat.tokens.save(SessionToken("token-2"), for: "A")
+    let rails = try Rig()
+    _ = try rails.store.beginSignIn(account: "A")
+    rails.tokens.save(SessionToken("token-1"), for: "A")
+    let third = try Rig(account: "A", token: SessionToken("token-2"), registry: attic)
+
+    let replicas = try SyncReplicas([seat.engine, rails.engine, third.engine])
+    #expect(rails.tokens.token(for: "A") == SessionToken("token-2"))
+
+    #expect(try await replicas.cancelSignIn(account: "A"))
+    #expect(try replicas.engines.map { try $0.heldAccount()?.account } == [nil, nil, nil])
   }
 
   // A stop the sign-in's own hello finds (the store at 17 still waits for its first named hello) gives that replica's
@@ -746,7 +947,8 @@ struct ReplicasTests {
 
   // A sign-in still pending when a hello stops its replica (one asked at the engine start, not by the sign-in) goes on at
   // the catch-up under the token the bound replicas hold by then, never the one it was begun under, which a sign-in again
-  // has since replaced.
+  // has since replaced. That sign-in again completed on the seat without this replica, so a Cancel of the catch-up leaves
+  // the seat bound.
   @Test func aCatchUpGoesOnWithAPendingSignInUnderTheTokenHeldNow() async throws {
     let shelf = try Rig(registry: Rig.shelf, freshHelloFallback: false)
     shelf.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf))
@@ -775,6 +977,9 @@ struct ReplicasTests {
     #expect(caughtUp?.isComplete == false)
     #expect(rails.tokens.token(for: "A") == SessionToken("token-2"))
     #expect(rails.transport.calls.last == .hello(token: SessionToken("token-2")))
+
+    #expect(try await replicas.cancelSignIn(account: "A"))
+    #expect(try [shelf.engine.signedInAccount(), rails.engine.pendingSignIn()] == ["A", nil])
   }
 
   // A sign-out that cannot begin on one replica begins on none: the one that began is let go, and sends again.

@@ -499,6 +499,57 @@ import struct SyncModelServer.ServerState
     try await stores.closed()
   }
 
+  // Roadmap's cut-over on a phone signed in to A already: the person signs in as A again, roadmap's service refuses the
+  // part it has, and Cancel sign-in leaves A signed in as it was, on the session every replica now holds, which is not
+  // logged out. A first sign-in refused the same way and cancelled signs the phone out and its session with it.
+  @Test func cancellingASignInAgainLeavesTheAccountSignedIn() async throws {
+    let server = JournalModelTransport(), service = RailsModelTransport(platform: server)
+    let settings = AppSettings(arguments: ["app", "-server", "http://127.0.0.1:1"], bundle: .tests)
+    let identity = server.identity(email: "john.doe@example.com")
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let suite = "rails-tests-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    let keychain = "works.windmill.rails-tests.\(UUID())"
+    defer {
+      preferences.removePersistentDomain(forName: suite)
+      for name in ["again", "first"] {
+        for service in ["\(keychain).\(name)", "\(keychain).\(name).rails.roadmap"] {
+          try? KeychainTokenStore(service: service).delete(for: identity.account)
+        }
+        let owed = KeychainTokenStore(service: "\(keychain).\(name).signed-out-sessions")
+        for key in owed.accounts() { try? owed.delete(for: key) }
+      }
+    }
+    SyncDoors.requests.withLock { $0 = [] }
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [SyncDoors.self]
+
+    var stands: [String] = []
+    for name in ["again", "first"] {
+      let runtime = try AppRuntime(settings: settings, rails: .own, directory: directory.appending(path: name), service: "\(keychain).\(name)",
+                                   transports: GivenTransports(shared: server, rails: ["roadmap": service]),
+                                   authSession: URLSession(configuration: configuration))
+      let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+      if name == "again" { _ = try await runtime.replicas.primary.signIn(account: identity.account, token: identity.token) }
+      model.refresh()
+
+      service.needsUpdate.withLock { $0 = true }
+      let verified = server.identity(email: "john.doe@example.com")
+      try await model.acceptAuthenticatedSignIn(verified, method: "email")
+      #expect(model.signInPending)
+      await model.cancelSignIn()
+
+      let held = runtime.replicas.primary.tokens.token(for: identity.account)
+      stands.append("\(name): \(model.account == identity.account) \(held == verified.token) \(runtime.replicas.engines[1].tokens.accounts().count)")
+      #expect(!model.signInPending && model.error == nil)
+      #expect(try runtime.roadmapEngine.signedInAccount() == nil)
+      if name == "again" { #expect(runtime.revocations.accounts() == []) }
+      runtime.replicas.leave()
+    }
+    #expect(stands == ["again: true true 0", "first: false false 0"])
+    for _ in 0..<200 where SyncDoors.requests.withLock({ !$0.contains { $0.contains("logout") } }) { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(SyncDoors.requests.withLock { $0.filter { $0.contains("logout") } } == ["http://127.0.0.1:1/v1/auth/logout "])
+  }
+
   // Only the signed-in account's sessions wait on the replicas: once the account signs out, its session is logged out even
   // while roadmap's store still holds the token, as a Keychain delete that failed at the sign-out leaves it.
   @Test func aSignedOutAccountsSessionIsRevokedThoughAStoreStillHoldsItsToken() async throws {

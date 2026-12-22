@@ -585,7 +585,7 @@ import WindmillPlatform
     #expect(model.signInPending && model.updateRequired && model.sheet == .you)
     #expect(model.identityTitle == "Not signed in" && model.identityStatus == "Syncing paused · update Windmill")
     let pending = try #require(model.pendingSignIn)
-    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == pending.identity.account)
+    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == pending.identity.account)
     #expect(runtime.replicas.primary.tokens.token(for: pending.identity.account) == pending.identity.token)
     model.openYou()
     #expect(model.sheet == .you)
@@ -595,7 +595,7 @@ import WindmillPlatform
     // The engine heard the server's 426 at the sign-in hello and keeps it; only the sign-in's own flag is cleared.
     #expect(!model.updateRequiredAtSignIn && model.updateTrigger == "sync")
     #expect(model.preferences.string(forKey: "pendingAuthMethod") == nil)
-    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == nil)
+    #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn?.account } == nil)
     #expect(runtime.replicas.primary.tokens.token(for: pending.identity.account) == nil)
     for _ in 0..<100 where server.state.withLock({ $0.sessions[pending.identity.token.value] != nil }) { try await Task.sleep(for: .milliseconds(20)) }
     #expect(server.state.withLock { $0.sessions[pending.identity.token.value] } == nil, "the verified session is revoked")

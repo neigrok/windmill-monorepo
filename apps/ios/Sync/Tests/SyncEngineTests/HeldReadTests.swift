@@ -180,6 +180,36 @@ import Testing
     #expect([shelf.tokens.accounts(), probe.tokens.accounts()] == [[], []])
   }
 
+  // The same bind beside the Cancel of a sign-in begun beside a seat bound before it: rails, which this sign-in started, is
+  // signed out, and the seat stays, for the read that found rails signing in said the seat was bound before.
+  @Test(.timeLimit(.minutes(1))) func aCancelSignsOutAReplicaBoundBesideItAndLeavesTheSeatBoundBefore() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "replicas-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let reads = ReadPoint()
+    let seat = try Rig(account: "A", registry: Rig.shelf)
+    let rails = try Rig(crashPoints: reads.crashPoints, path: directory.appending(path: "rails.sqlite").path, freshHelloFallback: false)
+    rails.transport.willAnswerHello(502)
+    let replicas = try SyncReplicas([seat.engine, rails.engine])
+    await #expect(throws: EngineError.unreachable) { try await replicas.signIn(account: "A", token: SessionToken("token-2")) }
+
+    let gate = Gate()
+    rails.transport.willAnswerHello(200, ReplicasTests.signedIn(as: "A", registry: Rig.probe), after: gate)
+    let starting = Task { await rails.engine.start() }
+    await gate.arrival()
+
+    reads.holdNext()
+    let cancelling = Task { try await replicas.cancelSignIn(account: "A") }
+    await reads.held()
+    gate.open()
+    await starting.value
+    reads.release()
+
+    #expect(try await cancelling.value)
+    #expect(try [seat.engine.signedInAccount(), rails.engine.signedInAccount()] == ["A", nil])
+    #expect([seat.tokens.accounts(), rails.tokens.accounts()] == [["A"], []])
+  }
+
   // A sign-in decides from one read of what the replica holds. A pending sign-in as the same account, bound by engine
   // start while that read is held, makes the store refuse the sign-in as one from bound; it is decided again from what
   // the replica holds then, so it re-authenticates under the new token rather than throwing the store's refusal.

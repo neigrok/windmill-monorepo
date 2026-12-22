@@ -24,7 +24,7 @@ private struct ReplicaList: View {
     List {
       Section("Device") {
         LabeledContent("Active replica", value: device.active)
-        LabeledContent("Pending sign-in", value: device.meta.pendingSignIn ?? "none")
+        LabeledContent("Pending sign-in", value: device.meta.pendingSignIn?.account ?? "none")
       }
       ForEach(device.replicas, id: \.id) { replica in
         Section(replica.id == device.active ? "\(replica.id) · active" : replica.id) {

@@ -6,25 +6,50 @@ import SyncCore
 
 // MARK: - Device and replica meta
 
+// An incomplete sign-in, resumed at the next engine start (§7.10): the account it waits to bind, and the replicas beside
+// this one, each by its composition, bound to that account before the sign-in began, which its Cancel leaves bound
+// (§2.4 Product rails). None for a store no other stands beside, or one written before stores recorded them.
+public struct PendingSignIn: Sendable, Hashable {
+  public let account: String
+  public let boundBefore: [String]
+
+  public init(account: String, boundBefore: [String] = []) {
+    self.account = account
+    self.boundBefore = boundBefore
+  }
+
+  public init(json: JSON) throws {
+    account = try json.member("account").asString()
+    boundBefore = try json["boundBefore"]?.asArray().map { try $0.asString() } ?? []
+  }
+
+  public var json: JSON {
+    var object: JSON.Object = ["account": .string(account)]
+    if !boundBefore.isEmpty { object["boundBefore"] = .array(boundBefore.map { .string($0) }) }
+    return .object(object)
+  }
+
+  public func names(_ account: String) -> Bool { self.account.utf8.elementsEqual(account.utf8) }
+}
+
 public struct DeviceMeta: Sendable, Hashable {
   public var forkGuard: String?
-  public var pendingSignIn: String?
+  public var pendingSignIn: PendingSignIn?
 
-  // `pendingSignIn`: the account of an incomplete sign-in, resumed at the next engine start (§7.10).
-  public init(forkGuard: String? = nil, pendingSignIn: String? = nil) {
+  public init(forkGuard: String? = nil, pendingSignIn: PendingSignIn? = nil) {
     self.forkGuard = forkGuard
     self.pendingSignIn = pendingSignIn
   }
 
   public init(json: JSON?) throws {
     forkGuard = try json?["forkGuard"]?.asString()
-    pendingSignIn = try json?["pendingSignIn"]?.member("account").asString()
+    pendingSignIn = try json?["pendingSignIn"].map(PendingSignIn.init(json:))
   }
 
   public var json: JSON {
     var object = JSON.Object()
     object["forkGuard"] = forkGuard.map { .string($0) }
-    object["pendingSignIn"] = pendingSignIn.map { ["account": .string($0)] }
+    object["pendingSignIn"] = pendingSignIn?.json
     return .object(object)
   }
 

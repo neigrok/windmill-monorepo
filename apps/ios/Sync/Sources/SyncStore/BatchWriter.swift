@@ -35,11 +35,13 @@ struct BatchWriter {
   func apply(_ write: StoreWrite, handles: inout Handles) throws {
     switch write {
     case .device(let meta, let active):
+      let boundBefore = meta.pendingSignIn.flatMap { $0.boundBefore.isEmpty ? nil : Blob.of(.array($0.boundBefore.map { .string($0) })) }
       try db.execute(sql: """
-        INSERT INTO device (id, fork_guard, pending_sign_in, active_replica, ref_index_version) VALUES (1, ?, ?, ?, ?)
+        INSERT INTO device (id, fork_guard, pending_sign_in, pending_bound_before, active_replica, ref_index_version)
+        VALUES (1, ?, ?, ?, ?, ?)
         ON CONFLICT (id) DO UPDATE SET fork_guard = excluded.fork_guard, pending_sign_in = excluded.pending_sign_in,
-          active_replica = excluded.active_replica
-        """, arguments: [meta.forkGuard, meta.pendingSignIn, try handles.of(active).value, registry.version])
+          pending_bound_before = excluded.pending_bound_before, active_replica = excluded.active_replica
+        """, arguments: [meta.forkGuard, meta.pendingSignIn?.account, boundBefore, try handles.of(active).value, registry.version])
     case .createReplica(let meta):
       try db.execute(sql: "INSERT INTO replica (id, state, account) VALUES (?, ?, ?)", arguments: [meta.replica, meta.state.rawValue, meta.account])
       let handle = try handles.of(meta.replica)

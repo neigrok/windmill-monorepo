@@ -415,7 +415,7 @@ struct ReadersTests {
     let touching: String = "SELECT outbox.local_id FROM outbox_touch JOIN outbox USING (local_id)\n"
       + #"WHERE outbox_touch.scope = 'self/probe' AND outbox_touch.type = 'day' AND outbox_touch.id = '"2026-01-01"' AND outbox.replica = 1"#
     let byId: [String] = [
-      "SELECT fork_guard, pending_sign_in, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica",
+      "SELECT fork_guard, pending_sign_in, pending_bound_before, replica.id AS active FROM device JOIN replica ON replica.handle = device.active_replica",
       replica, replica, "SELECT * FROM cursor WHERE replica = 1",
       "SELECT id FROM row_set WHERE replica = 1 AND scope = 'self/probe' AND role = 'confirmed'",
       "SELECT type, id, born, seq FROM spent WHERE replica = 1 AND scope = 'self/probe'", touching,

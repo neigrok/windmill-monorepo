@@ -96,11 +96,12 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
 // neither, so whatever decides a replica's part in an account change decides from this one read.
 enum HeldAccount {
   case bound(String)
-  case signingIn(String)
+  case signingIn(PendingSignIn)
 
   var account: String {
     switch self {
-    case .bound(let account), .signingIn(let account): account
+    case .bound(let account): account
+    case .signingIn(let pending): pending.account
     }
   }
 }

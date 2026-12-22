@@ -427,7 +427,7 @@ final class ViewHub {
     let snapshot = SyncStatus.Snapshot(
       account: meta.state == .bound ? meta.account : nil, authPaused: meta.authPaused,
       upgradeRequired: core.upgradeRequired, compositionStop: core.compositionStop, online: core.connectivity.isOnline,
-      unreachable: core.unreachable.load(ordering: .relaxed), pendingSignIn: device.meta.pendingSignIn,
+      unreachable: core.unreachable.load(ordering: .relaxed), pendingSignIn: device.meta.pendingSignIn?.account,
       ready: tally.ready, sent: tally.sent, failedPushes: failedPushes, unansweredPushes: unansweredPushes)
     return StatusRead(snapshot: snapshot, keptWork: Result {
       try tx.isolatingUnloadedReads { try DormantWork.all(in: $0, store: core.store) }.contains(where: \.keepsWork)

@@ -16,7 +16,7 @@ import Testing
 struct MigrationTests {
   static let probe = try! Corpus.probeRegistry()
   static let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("Fixtures")
-  static let migrations = ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8"]
+  static let migrations = ["v1", "v2", "v3", "v4", "v5", "v6", "v7", "v8", "v9"]
 
   static func fixtures() throws -> [String] {
     try ["v2", "v6"].flatMap { schema in
@@ -61,7 +61,7 @@ struct MigrationTests {
 
   // A migration killed before it commits leaves the store at the schema before it, killed in v7 with its acts still
   // whole in journal_act; the next open runs it again.
-  @Test(arguments: ["v6/redo-of-a-cancellation", "v6/capture-guards", "v6/unsent-acts-in-two-replicas", "v2/held-back-edit"], ["v7", "v8"])
+  @Test(arguments: ["v6/redo-of-a-cancellation", "v6/capture-guards", "v6/unsent-acts-in-two-replicas", "v2/held-back-edit"], ["v7", "v8", "v9"])
   func aMigrationKilledBeforeItCommitsRunsAgainAtTheNextOpen(_ fixture: String, _ killed: String) throws {
     try StoreTests.inFreshDirectory { path in
       let read = try Self.restore(fixture, to: path)

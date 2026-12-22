@@ -103,6 +103,13 @@ enum Schema {
       try db.execute(sql: v8)
       try crashPoints.hit(.open("v8"))
     }
+    // §2.4 Product rails, §7.10: the replicas bound to the account before the pending sign-in began, each by its
+    // composition, which its Cancel leaves bound. A sign-in pending from before holds none, and its Cancel signs out every
+    // replica bound to the account, as the build that began it did.
+    migrator.registerMigration("v9") { db in
+      try db.execute(sql: "ALTER TABLE device ADD COLUMN pending_bound_before BLOB NULL")
+      try crashPoints.hit(.open("v9"))
+    }
     return migrator
   }
 

@@ -143,6 +143,32 @@ struct SchemaTests {
     }
   }
 
+  // §7.10's v9 on a store with a sign-in pending from before: it reads as one with nothing bound before it, so its Cancel
+  // signs out every replica bound to the account; one begun since keeps what it names through a reopen.
+  @Test func aSignInPendingFromBeforeItNamedWhatWasBoundMigratesInPlace() throws {
+    let pending = { (store: Store) throws -> PendingSignIn? in try store.read { try $0.deviceMeta()?.meta.pendingSignIn } }
+    try StoreTests.inFreshDirectory { path in
+      do {
+        let store = try Store(path: path, registry: Self.probe)
+        _ = try store.firstLaunch(identities: try QueuedIdentities(["ids": ["rp_1"]]))
+        _ = try store.beginSignIn(account: "A")
+        try store.writer.write { db in
+          try db.execute(sql: "ALTER TABLE device DROP COLUMN pending_bound_before")
+          try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v9'")
+        }
+      }
+      let migrated = try Store(path: path, registry: Self.probe)
+      #expect(try pending(migrated) == PendingSignIn(account: "A"))
+
+      let named = PendingSignIn(account: "A", boundBefore: ["probe", "shelf"])
+      _ = try migrated.beginSignIn(account: "A", boundBefore: named.boundBefore)
+      let reopened = try Store(path: path, registry: Self.probe)
+      #expect(try pending(reopened) == named)
+      let device = try reopened.read { try $0.device(rows: true).json }
+      #expect(try LoadedDevice(json: device, registry: Self.probe).meta.pendingSignIn == named)
+    }
+  }
+
   @Test(arguments: [false, true], [false, true])
   func aLegacyJoinedCommandMigratesAndRecoversAcrossDiskFailures(predicted: Bool, committed: Bool) throws {
     let file = try #require(try Corpus.files().first { $0.path == "refusal/transport.json" })

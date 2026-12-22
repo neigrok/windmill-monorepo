@@ -513,8 +513,16 @@ extension Store {
   }
 
   // It reads of each outbox the held gestures it releases.
-  public func beginSignIn(account: String) throws -> Written<Void> {
-    try onDevice(.signInBegin, entries: EntrySelection(heldGestures: true)) { device in try planners.lifecycle.beginSignIn(&device, account: account) }
+  public func beginSignIn(account: String, boundBefore: [String] = []) throws -> Written<Void> {
+    try onDevice(.signInBegin, entries: EntrySelection(heldGestures: true)) { device in
+      try planners.lifecycle.beginSignIn(&device, account: account, boundBefore: boundBefore)
+    }
+  }
+
+  public func recordBoundBefore(signingInAs account: String, _ boundBefore: [String]) throws -> Written<Void> {
+    try onDevice(.signInBegin, entries: EntrySelection()) { device in
+      planners.lifecycle.recordBoundBefore(&device, account: account, boundBefore: boundBefore)
+    }
   }
 
   public func cancelSignIn(account: String) throws -> Written<String> {
