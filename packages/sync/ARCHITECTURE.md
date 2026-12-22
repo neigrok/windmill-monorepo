@@ -167,7 +167,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
     `ReplicaRepository::bind` answers `Bound`, with the replica `seen` at the push's time: dated again once its date is a day old
     (`Replica::seen`), and only locked otherwise. Every other write goes into the `Batch` `commit`
     applies: one uniform write per table, a replica's results and their prune as one `ResultWrite`,
-    and each text field's revision prune to its latest n. `drop_replica` prunes the replica's results
+    and the one `RevisionPrune` its binding's policy asks for. `drop_replica` prunes the replica's results
     with it, and `purge` is the one way a scope loses its rows: it takes a `PurgedScope`, a head with how
     its purge ends, `PurgeEnd::Stays` as `ScopeState::Purged`, which only a dead scope's head makes, or
     `PurgeEnd::Goes`, deleted with its rows, which only an erasure makes of a scope no reader follows
@@ -213,7 +213,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     from its dump reads it; or a spent id's thin form holding none, not visible and naming no
     parent, so a
     row read back cannot be written back without its record; only the corpus dump decodes a row read
-    back into one), `Revision`, `Replica`, `StoredResult`,
+    back into one), `Revision` (a superseded text with its archive metadata and `archived_at`, the server time
+    of the admission that replaced it), `Replica`, `StoredResult`,
     `Request`, and `FeedPage`, the stored wire bytes of one page in feed order up to a byte budget,
     with the mark of its last row and the seq the scan stopped at. A store fills a `FeedPageBuilder`
     row by row and `finish`es it with the last row's key, so a page cannot exist without its mark.
@@ -429,6 +430,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
     state, its kept fence and its footprint in the one write that holds its gate and lock, so no push lands
     between and a release in another process is seen, and `actions::release_fence` decides under the same
     lock.
+  - `revisions`: what a scope keeps of its replaced texts, pure (sync-server.md §6.4). `RevisionBudget` is the
+    policy a binding states in `RevisionsKept::Within`; `RevisionsKept::prune` makes of it, and of the texts an
+    admission replaced, the `RevisionPrune` its batch carries; `WeighedRevision` is a kept text as a budget weighs
+    it, whose order is the one order, newest first; and `BudgetPrune::find_past` says what goes, which the memory
+    store runs and PostgreSQL's statement answers as.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
     the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
@@ -507,8 +513,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `rows_boot` and `rows_visible` hold: a boot's
   page and `count_boot_rows` walk `rows_boot`, `holds_visible` probes `rows_visible` once per type
   inside one `exists`, and `tally_visible` counts a type's entries and probes its greatest `ru`, so
-  no read walks a dead or spent row it does not answer with; the revisions statement cuts each
-  pruned field to its latest n, counting the batch's own puts and drops. `find_by_type` is a range of
+  no read walks a dead or spent row it does not answer with; the revisions statement drops, puts and prunes at
+  once, over the histories as its own puts and drops leave them: `PgRevisions::PAST_LATEST` reads each pruned
+  field's range of the key, `PAST_BUDGET` each pruned scope's, whose index carries the time and the length a
+  budget weighs, so no kept text is read, and `RevisionColumns::write` is the statement around either.
+  `find_by_type` is a range of
   the primary key, and `find_in_overlays` finds an owner's overlays and their trees through
   `scopes_owned`, then reads one range of the primary key per overlay; `find_owned_rows` finds the alive scopes of
   that range, and `find_rows_in_scopes` the alive ones of the keys asked, each key probed in a fenced lateral of its
@@ -557,8 +566,11 @@ links it yet: the C++ server in `backend/platform` serves every product.
   `sync.account_fences`, each account's fence by its mark with its order and whether it stands, which
   `PgAccountFences` writes and reads, `sync.account_state`, which says once that an erasure comes before a
   fence, `sync.refuse_closed`, raising `SYE01` for an erased account and `SYE04` for a fenced one by it in
-  place of `sync.refuse_erased`, and `sync.accounts.name_order`. An import refuses the line of an account
-  `sync.account_state` closes, erased or fenced (`PgRead::find_closed_accounts`). `PgStore::write(account, epoch)` and
+  place of `sync.refuse_erased`, and `sync.accounts.name_order`. `0013_revision_budget.sql` gives a kept text
+  `archived_at`, when it was replaced (one stored before it at the migration's own time), and `text_bytes`, its
+  length, which PostgreSQL keeps itself, and has the table's key carry both in its index. An import refuses
+  the line of an account `sync.account_state` closes, erased or fenced (`PgRead::find_closed_accounts`).
+  `PgStore::write(account, epoch)` and
   `maintain()` write the one BEGIN query, so its
   bounds live in one place; a write's then takes its account's key whole (`AccountMark::lock_key`), as its
   erasure's first statement does, so an account's writes take turns in the database as its admissions do at
@@ -624,7 +636,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
   the state held, and say how many statements were sent. `InMemory` is the memory store; `postgres` holds
   `InPostgres`, one database emptied for each state, whose engine runs on one connection through a
   `relay` while the seeding and the dump go past it. It seeds each dump again and compares every column
-  of every table its catalog names with what the engine left, but a scope's clock floor: it keeps the
+  of every table its catalog names with what the engine left, but the times no state tells, a replica's
+  `last_seen` and a revision's `archived_at`, and a scope's clock floor: it keeps the
   server stamps of rows overwritten since, which no dump holds, so it only has to stay at or above the
   server stamps the scope's rows hold. `Relay` reads the protocol between the two: it counts
   statements and trips, and breaks the k-th statement as told (`Break`), failing it with an SQLSTATE,
@@ -740,7 +753,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
 | Crate | State |
 |---|---|
 | `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `composition`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
-| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `fence`, `threads`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`, `erase_account`, `put_account`, `fence_account`, `release_fence`), `refusal`, `errors` |
+| `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `fence`, `threads`, `revisions`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`, `erase_account`, `put_account`, `fence_account`, `release_fence`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |

@@ -23,6 +23,7 @@ use sync_server::ports::store::{
     RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, ScopeState, SerialGroup,
     StoredResult, StoredRow, TableWrite, Tally, TextField,
 };
+use sync_server::revisions::{RevisionPrune, WeighedRevision};
 
 // Every table at one commit, each behind its own `Arc`; the product's is opaque to the store.
 #[derive(Clone)]
@@ -93,8 +94,8 @@ impl<P: Clone> Tables<P> {
         if !batch.purges().is_empty() || !batch.rows().is_empty() {
             Arc::make_mut(&mut self.rows).apply(batch);
         }
-        let puts_revisions = !batch.revisions().is_empty() || !batch.revision_prunes().is_empty();
-        if !batch.purges().is_empty() || puts_revisions {
+        let writes_revisions = !batch.revisions().is_empty() || batch.revision_prune().is_some();
+        if !batch.purges().is_empty() || writes_revisions {
             Arc::make_mut(&mut self.revisions).apply(batch);
         }
         if !batch.replicas().is_empty() {
@@ -1111,14 +1112,19 @@ impl RevisionTable {
             .take_while(move |revision| revision.key().field() == field)
     }
 
+    // Every revision kept of the scope's texts.
+    pub fn find_by_scope<'t>(&'t self, scope: &'t ScopeKey) -> impl Iterator<Item = &'t Revision> {
+        self.revisions
+            .values()
+            .filter(move |revision| revision.key().field().row().scope() == scope)
+    }
+
     pub fn all(&self) -> impl Iterator<Item = &Revision> {
         self.revisions.values()
     }
 
-    // Every revision kept of the scope's texts.
     pub fn count(&self, scope: &ScopeKey) -> u64 {
-        let kept = self.revisions.keys().filter(|key| key.field().row().scope() == scope);
-        kept.fold(0, |count, _| count + 1)
+        self.find_by_scope(scope).fold(0, |count, _| count + 1)
     }
 
     pub fn apply(&mut self, batch: &Batch) {
@@ -1133,14 +1139,35 @@ impl RevisionTable {
             }
         }
 
-        for (field, latest) in batch.revision_prunes() {
-            let kept: Vec<RevisionKey> =
-                self.find_by_field(field).map(|revision| revision.key().clone()).collect();
-            let past_latest = kept.len().saturating_sub(*latest);
-            for key in kept.into_iter().take(past_latest) {
-                self.revisions.remove(&key);
+        let past = match batch.revision_prune() {
+            Some(prune) => self.find_past(prune),
+            None => Vec::new(),
+        };
+        for key in past {
+            self.revisions.remove(&key);
+        }
+    }
+
+    // What a prune removes of the revisions as they stand, its batch's own among them.
+    pub fn find_past(&self, prune: &RevisionPrune) -> Vec<RevisionKey> {
+        let mut past = Vec::new();
+        match prune {
+            RevisionPrune::Latest(latest_by_field) => {
+                for (field, latest) in latest_by_field {
+                    let kept: Vec<&Revision> = self.find_by_field(field).collect();
+                    let past_latest = kept.len().saturating_sub(*latest);
+                    let oldest = kept.into_iter().take(past_latest);
+                    past.extend(oldest.map(|revision| revision.key().clone()));
+                }
+            }
+            RevisionPrune::Within(prune) => {
+                for scope in prune.scopes() {
+                    let kept = self.find_by_scope(scope).map(WeighedRevision::new).collect();
+                    past.extend(prune.find_past(&kept));
+                }
             }
         }
+        past
     }
 }
 
