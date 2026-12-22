@@ -218,7 +218,7 @@ The pipeline's parts move one to one, each a file under one name:
   are the shared registry's at version 16, unchanged, but for one new device row, `unsentPage:<day>` (§10.2), which is
   never sent.
 - The shared composition drops journal in the same release (gym-service.md §3).
-- `corpus/` holds journal's vectors: `admit.json` (71 cases) and `revisions.json` (6), claimed by the service through
+- `corpus/` holds journal's vectors: `admit.json` (75 cases) and `revisions.json` (7), claimed by the service through
   `sync_conformance`. The three client files (`claim-edit`, `client`, `content-clock`) are the apps'.
 
 ### §6.2 Rules and commands
@@ -263,6 +263,9 @@ A.3 keeps every replaced body within a budget: the newest 10 of a day, then acro
 - **L-2.** The import's `revision` entry carries `archived_at`, so a copied revision keeps its age.
 
 Both are one pull request in `packages/sync`, where changes go one at a time (§16). L-3 (§9) waits on the census.
+
+A save or claim that leaves a page with no writing drops every revision of its day in the same batch and archives
+nothing (the owner, 2026-12-23). A budget cannot say this, so the binding does.
 
 No door reads a revision: it is the operator's way to give someone back a page that was overwritten.
 R-9 offers a simpler rule.

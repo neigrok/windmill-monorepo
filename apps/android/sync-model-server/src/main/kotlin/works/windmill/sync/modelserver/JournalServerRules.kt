@@ -43,9 +43,10 @@ class JournalServerRules : ServerRules {
         if (context.deltas.any { it.key.type == "page" }) throw Refusal("invalid")
         return emptyList()
     }
-    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, now: Long, scope: ScopeKey, context: ServerState): List<Json> {
-        val days = archived.filter { it.recordKey.type == "page" && it.member("field").str() == "body" }.map { it.recordKey.id }.toSet()
-        val kept = prune(revisions, days, now)
+    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, written: List<Row>, now: Long, scope: ScopeKey, context: ServerState): List<Json> {
+        val emptied = written.filter { it.key.type == "page" && TextWhitespace.isBlank(it.texts["body"]?.text ?: "") }.map { it.key.id }.toSet()
+        val days = archived.filter { it.recordKey.type == "page" && it.member("field").str() == "body" }.map { it.recordKey.id }.toSet() - emptied
+        val kept = prune(revisions, days, emptied, now)
         val projection = context.product["journalRevisionProjection"]?.get(scope.text)
         if (projection != null) {
             val revs = kept.map { it.member("rev").long().toString() }.toSet()
@@ -65,8 +66,10 @@ class JournalServerRules : ServerRules {
             val a = TextMerge.trimmed(TextMerge.trimmed(account, true), false); val h = TextMerge.trimmed(TextMerge.trimmed(here, true), false)
             return when { a.isEmpty() -> here; h.isEmpty() -> account; here.contains(a) -> here; else -> TextMerge.trimmed(account, false) + "\n\n" + TextMerge.trimmed(here, true) }
         }
-        fun prune(revisions: List<Json>, days: Set<RecordID>, now: Long): List<Json> {
-            val newest = revisions.sortedWith(compareByDescending<Json> { it["archivedAt"]?.long() ?: 0 }.thenByDescending { it.member("rev").long() })
+        // An emptied day keeps no revision; the bounds run only where `days` had writing replaced by writing.
+        fun prune(revisions: List<Json>, days: Set<RecordID>, emptied: Set<RecordID>, now: Long): List<Json> {
+            val newest = revisions.filter { it.recordKey.id !in emptied }.sortedWith(compareByDescending<Json> { it["archivedAt"]?.long() ?: 0 }.thenByDescending { it.member("rev").long() })
+            if (days.isEmpty()) return newest
             val daily = mutableMapOf<RecordID, Int>(); var bytes = 0L
             val candidates = newest.filter { row -> if (row.recordKey.id !in days) true else { val count = (daily[row.recordKey.id] ?: 0) + 1; daily[row.recordKey.id] = count; count <= 10 } }
             return candidates.filterIndexed { index, row -> bytes += row.member("text").str().encodeToByteArray().size; index < 500 && bytes <= 8_388_608 && (row["archivedAt"]?.long() ?: 0) >= now - 90 * 86_400_000L }

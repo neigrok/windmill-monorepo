@@ -4422,6 +4422,7 @@ with the command. Its replica lifecycle is §7.10; it is distinct from the insta
    `archiveNonempty = true`. Even a scale-only save over nonempty body
    archives that body's head and gives the replacement a new rev. The replacement uses
    `archiveNonempty = true` and metadata holding the outgoing content stamp and `superseded_at`.
+   A save that leaves the page with no writing keeps no revision of its day (**Revisions**, below).
    The write map names the new
    lattice stamps. `apply` sets the legacy stamp columns to the content stamp and `updated_at` to
    server time, in the same transaction as the row and digest; those columns are projections, not
@@ -4552,6 +4553,13 @@ remove rows older than 90 days (`superseded_at < serverNow − 90 days`). Equal 
 stable retention ordinal of D.3, newest first. Saves over empty bodies, stale saves and pulls do
 not prune. No sweep changes this table. Revision bytes exclude metadata; revisions never enter
 the scope digest.
+
+One save keeps nothing. An accepted save or claim that leaves a page with no writing erases every
+revision of its day in that same admission, and the outgoing body is not kept either. A person's
+delete and a page cleared by typing are this one save. Other days keep theirs, and the bounds do not
+run for it. A stale or refused save erases nothing. No later save needs an erased text: page bodies
+are replaced, never merged (step 3), so an edit older than the clearing writes nothing, and a newer
+one stands whole.
 
 **Writers and reads.** Pages are written only through replicas; no server-origin door writes one.
 The REST reads in [journal ARCHITECTURE](../../backend/products/journal/ARCHITECTURE.md) (a page,

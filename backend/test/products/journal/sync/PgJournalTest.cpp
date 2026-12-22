@@ -93,10 +93,12 @@ Json::Value retentionVector(const Json::Value& input) {
   };
   for (const auto& row : input["revisions"])
     sql.exec("insert into journal_page_revision(user_id,day,body,superseded_at,engine_rev) values($1::uuid,$2::date,$3,to_timestamp($4::numeric/1000),$5)", pqxx::params{scope.account().str(), day(row["day"].asString()), std::string(row["bytes"].asUInt64(), 'x'), row["archivedAt"].asInt64(), row["rev"].asInt64()});
-  std::set<std::string> affected;
-  for (const auto& name : input["days"]) affected.insert(day(name.asString()));
+  std::set<std::string> archived;
+  std::set<std::string> emptied;
+  for (const auto& name : input["days"]) archived.insert(day(name.asString()));
+  for (const auto& name : input["emptied"]) emptied.insert(day(name.asString()));
   journal::engine::PgJournalType page(*journal::engine::registry().type("page"));
-  page.pruneRevisions(*txn, scope, affected, input["serverNow"].asUInt64());
+  page.pruneRevisions(*txn, scope, journal::engine::RevisedDays(archived, emptied), input["serverNow"].asUInt64());
   Json::Value answer(Json::objectValue);
   answer["kept"] = Json::Value(Json::arrayValue);
   for (const auto& row : sql.exec("select engine_rev from journal_page_revision where user_id=$1::uuid order by superseded_at desc,engine_rev desc", pqxx::params{scope.account().str()})) answer["kept"].append(Json::UInt64(row[0].template as<Seq>()));
@@ -243,22 +245,24 @@ TEST(journal_admitted_pages_read_back_through_the_rest_reads_with_their_notices_
   CHECK_EQ(jcs(world.dump()), jcs(before));
   CHECK_EQ(jcs(wm::toJson(*rest.load(user, day))), jcs(winner));
   CHECK_EQ(watcher.pages.size(), notices);
+
+  const auto scope = ScopeKey::product(user, "journal");
+  auto& pages = world.catalog().store("page");
+  const auto audit = [&](Seq rev) { return pages.revisionText(*world.store().begin(TxnMode::snapshot), scope, RecordId(day.iso()), "body", rev); };
+  CHECK_EQ(audit(firstRev), std::optional<std::string>("  café\n"));
+  CHECK_FALSE(audit(secondRev).has_value());
+
   accepted(savePage("2026-10-01", "", Json::nullValue, Json::nullValue, "typed", 9'000'000'000'000, 9, "writer:phone"), now + 3);
+  CHECK_FALSE(audit(firstRev).has_value());
+  CHECK_FALSE(audit(secondRev).has_value());
+
   CHECK_EQ(watcher.pages.size(), 4u);
   CHECK_EQ(world.feed.published.size(), 4u);
   CHECK(world.clock().state().ms <= now + 3);
   CHECK(world.failures.reports.empty());
   auto txn = world.store().begin(TxnMode::snapshot);
-  const auto scope = ScopeKey::product(user, "journal");
-  CHECK_EQ(world.catalog().store("page").count(*txn, scope, FeedQuery{.visibleOnly = true}), 0u);
-  CHECK_EQ(world.catalog().store("page").count(*txn, scope, FeedQuery{}), 1u);
-  auto& pages = world.catalog().store("page");
-  const auto firstAudit = pages.revisionText(*txn, scope, RecordId(day.iso()), "body", firstRev);
-  const auto secondAudit = pages.revisionText(*txn, scope, RecordId(day.iso()), "body", secondRev);
-  REQUIRE(firstAudit.has_value());
-  REQUIRE(secondAudit.has_value());
-  CHECK_EQ(*firstAudit, "  café\n");
-  CHECK_EQ(*secondAudit, "Kept");
+  CHECK_EQ(pages.count(*txn, scope, FeedQuery{.visibleOnly = true}), 0u);
+  CHECK_EQ(pages.count(*txn, scope, FeedQuery{}), 1u);
 }
 
 // §2.4 visibleWhen [body] where the rows sit: a page counts while its body holds a code point outside ECMAScript's

@@ -46,7 +46,7 @@ class ComposedServerRulesTests {
             assertEquals(emptyList<LiveEvent>(), result.events)
             assertEquals(after.json, repeated.json)
             val revisions = (1..3).map { Json.parse("""{"t":"gamma","id":"gamma","field":"text","rev":$it,"text":"$it"}""") }
-            for ((index, name) in names.withIndex()) assertEquals(revisions.takeLast(index + 1), rules.pruneRevisions(revisions, emptyList(), 2_000, ScopeKey("acct:A/$name"), after))
+            for ((index, name) in names.withIndex()) assertEquals(revisions.takeLast(index + 1), rules.pruneRevisions(revisions, emptyList(), emptyList(), 2_000, ScopeKey("acct:A/$name"), after))
         }
     }
 
@@ -79,6 +79,6 @@ class ComposedServerRulesTests {
             context.product = context.product.with(name to Json.of(true))
             return listOf(PlannedDelta.update(RecordKey(name, RecordID(name)), null, mapOf("value" to Json.of("checked"))))
         }
-        override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, now: Long, scope: ScopeKey, context: ServerState) = revisions.takeLast(mapOf("alpha" to 1, "beta" to 2, "gamma" to 3).getValue(name))
+        override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, written: List<Row>, now: Long, scope: ScopeKey, context: ServerState) = revisions.takeLast(mapOf("alpha" to 1, "beta" to 2, "gamma" to 3).getValue(name))
     }
 }
