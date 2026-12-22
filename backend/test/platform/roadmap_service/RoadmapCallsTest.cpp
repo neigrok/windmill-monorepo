@@ -393,7 +393,7 @@ TEST(roadmap_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_
   CHECK(third == LockedFootprint::superseded);
   CHECK_EQ(failures, (std::vector<std::string>{
                          "the roadmap service's fence door answered 409, not 200",
-                         "unanswered: the roadmap service is busy and did not answer the fence",
+                         "unanswered: the roadmap service is busy or stopping and did not answer the fence",
                          "the roadmap service's fence door answered 404, not 200",
                          "the roadmap service's fence door answered 200 with no boolean holds",
                          "unanswered: the roadmap service did not answer the fence: timeout"}));

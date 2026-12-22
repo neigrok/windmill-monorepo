@@ -286,8 +286,8 @@ arrives here or never; it seeds a NEW account and never renames an existing one.
 | No subject binding or account at the verified address | `200` | `{ "appleTicket": "<secret>", "expiresAt": <epoch ms> }`; no session or cookie |
 | Already signed in — the door was bound to the caller | `200` | `{ "user": {…}, "attached": true }` |
 | Signed in, that Apple ID opens another account with data | `409` | `{ "error": …, "code": "identity-taken" }` |
-| Signed in, the takeover's fence release moved: it outlasted its 30 s hold, a later link of the account that Apple ID opens took it over, or a release of it was answered | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; nothing moves |
-| Signed in, the roadmap service gave no answer to its footprint or fence, or was busy | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }`, or `"the roadmap service is busy and did not answer the <footprint\|fence>"` for its own `503`, + `Retry-After: 1`; nothing moves |
+| Signed in, the takeover's fence release moved: it outlasted its 30 s hold, a later link of the account that Apple ID opens took it over, a release of it was answered, or that account's erasure is owed | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; nothing moves |
+| Signed in, the roadmap service gave no answer to its footprint or fence, or was busy or stopping | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }`, or `"the roadmap service is busy or stopping and did not answer the <footprint\|fence>"` for its own `503`, + `Retry-After: 1`; nothing moves |
 | Apple refused or did not answer within 3 s, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
 | Not configured (any of the four env vars missing) | `404` | `{ "error": "apple sign-in is not configured" }` |
 
@@ -421,8 +421,8 @@ Request `{ "token": "<the secret from an emailed URL>" }`, sent **while holding 
 | Expired / used / unknown link | `410` | `{ "error": "That link has expired", "code": "expired" }` |
 | No caller | `401` | `{ "error": "sign in to link this account" }` |
 | The link's account still being erased | `503` | `{ "error": …, "code": "account-erasing" }` + `Retry-After: 1`; the link stays unspent |
-| The fold's fence release moved: it outlasted its 30 s hold, a later link of the caller's account took it over, or a release of it was answered | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; the link stays unspent |
-| The roadmap service gave no answer to the caller's footprint or fence, or was busy | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }`, or `"the roadmap service is busy and did not answer the <footprint\|fence>"` for its own `503`, + `Retry-After: 1`; the link stays unspent |
+| The fold's fence release moved: it outlasted its 30 s hold, a later link of the caller's account took it over, a release of it was answered, or that account's erasure is owed | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; the link stays unspent |
+| The roadmap service gave no answer to the caller's footprint or fence, or was busy or stopping | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }`, or `"the roadmap service is busy or stopping and did not answer the <footprint\|fence>"` for its own `503`, + `Retry-After: 1`; the link stays unspent |
 
 Whether the caller's account holds data is asked twice: before anything is written, and again in the one transaction
 that spends the link and folds the account, holding both accounts' rows, so data written in between refuses the fold
@@ -617,11 +617,13 @@ nothing is owed: the link asks no fence and ends by the rows it locks. Then one 
   as an upsert that makes the row again where a sweep finished it meanwhile and that leaves a row owing a greater order,
   a later link's, as it is; `owed=now` is logged only where it wrote.
 
-Every owing of an account's release or erasure takes the account's release lock first, so it reads what the one before
-it committed: no release is ever owed beside an owed erasure, which a release landing first would undo by reopening the
-fence. A link that finds the erasure owed when it owes its release answers by the rows it locks: `401` "sign in to link
+Every owing of an account's release or erasure, and the removal of its release, takes the account's release lock before
+it touches the account's owed rows. So it reads what the one before it committed: no release is ever owed beside an owed
+erasure, which a release landing first would undo by reopening the fence. And none holds a row that another holds the
+lock to reach, so a fold and a later link of its account never deadlock. A link that finds the erasure owed when it owes its release answers by the rows it locks: `401` "sign in to link
 this account" where an earlier link folded its account, `409` `identity-taken` where an earlier takeover moved the
-Apple ID, and `503` "… is being erased" while a final close's erasure is owed.
+Apple ID, and `503` "… is being erased" while a final close's erasure is owed. An erasure the service answers before
+the link holds those rows leaves none, so the link answers `401` and the takeover `409` then too.
 
 A footprint or fence that gave no answer at all (a timeout, no connection) answers `503 unavailable` worded from the
 door and the fault, with Retry-After 1 s, and is no unexpected failure; any other answer that is no footprint fails the

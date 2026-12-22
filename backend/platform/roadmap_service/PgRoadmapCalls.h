@@ -25,8 +25,10 @@ public:
   // drawn anew from roadmap_name_orders each time a name is owed, so every later name of the account outranks it at the
   // service, whichever lands first.
   void owePut(pqxx::work& txn, const UserId& account, const std::string& name);
-  // Each owing of an account's release or erasure below takes the account's release lock first, so it reads what the
-  // one before it committed: no release is ever owed beside an owed erasure.
+  // Each owing of an account's release or erasure below, and the removal of its release, takes the account's release
+  // lock before it touches the account's rows here. So each reads what the one before it committed, and no release is
+  // ever owed beside an owed erasure; and none holds a row another holds the lock to reach, so a fold and a later link
+  // of its account never wait for each other.
 
   // The account's erasure owed in `txn`, once however often it is owed; a PUT of its name, every plant into it and its
   // fence's release not yet acknowledged go.

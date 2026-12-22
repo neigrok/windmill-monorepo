@@ -134,7 +134,8 @@ LockedFootprint RoadmapDoorsClient::fenceUnlessHolding(const UserId& account, Fe
 bool RoadmapDoorsClient::holdsIn(const DoorAnswer& answer, const std::string& door) {
   if (!answer.status)
     throw FootprintUnanswered("the roadmap service did not answer the " + door + ": " + answer.fault);
-  if (answer.status == 503) throw FootprintUnanswered("the roadmap service is busy and did not answer the " + door);
+  if (answer.status == 503)
+    throw FootprintUnanswered("the roadmap service is busy or stopping and did not answer the " + door);
   if (answer.status != 200)
     throw std::runtime_error("the roadmap service's " + door + " door answered " + answer.word() + ", not 200");
 

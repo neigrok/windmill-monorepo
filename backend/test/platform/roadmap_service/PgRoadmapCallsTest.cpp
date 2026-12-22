@@ -774,6 +774,59 @@ TEST(pg_roadmap_calls_a_release_owed_while_an_erasure_is_owed_in_flight_waits_fo
   fresh();
 }
 
+// A release owed again at a link's end waits for the erasure in flight as a held one does, and then writes nothing.
+TEST(pg_roadmap_calls_a_release_owed_again_while_an_erasure_is_owed_in_flight_waits_for_it_and_owes_nothing) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  PgRoadmapCalls calls{pgTestPool()};
+  const UserId account{"00000000-0000-4000-8000-000000000001"};
+
+  PgLease lease{*pgTestPool()};
+  pqxx::work erasing{*lease};
+  calls.oweErasure(erasing, account);
+  auto owing = std::async(std::launch::async, [&] { return calls.oweReleaseNow(account, FenceOrder{1}); });
+  const bool waitsOnTheErasure = blockedOn("SELECT pg_advisory_xact_lock(hashtext(");
+  erasing.commit();
+  const bool owed = owing.get();
+
+  CHECK(waitsOnTheErasure);
+  CHECK(!owed);
+  CHECK_EQ(owedAsText({{account.str(), "account"}}), (std::vector<std::string>{"erase-account account attempts=0"}));
+  fresh();
+}
+
+// A fold waits for the later link's owing in flight before it touches the release's row, which that owing is about to
+// take over: holding the row while it waited would deadlock the two.
+TEST(pg_roadmap_calls_a_fold_beside_a_later_links_owing_in_flight_holds_no_row_it_needs_and_finds_it_overtaken) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  PgRoadmapCalls calls{pgTestPool()};
+  const UserId account{"00000000-0000-4000-8000-000000000001"};
+  const OwedRoadmapCall held = calls.oweHeldRelease(account, 0).value();
+
+  PgLease lease{*pgTestPool()};
+  pqxx::work laterLink{*lease};
+  laterLink.exec("SELECT pg_advisory_xact_lock(hashtext('release-fence'), hashtext($1))", pqxx::params{account.str()});
+  auto folding = std::async(std::launch::async, [&] {
+    PgLease foldLease{*pgTestPool()};
+    pqxx::work fold{*foldLease};
+    return owing()->accountDropped(fold, account, RoadmapOwing::FenceRelease{held.id, held.version, held.fenceOrder()});
+  });
+  const bool waitsOnTheLaterLink = blockedOn("SELECT pg_advisory_xact_lock(hashtext(");
+
+  laterLink.exec("UPDATE owed_roadmap_calls SET body = $1, version = version + 1 WHERE id = $2",
+                 pqxx::params{OwedRoadmapCall::fenceBody(FenceOrder{2}), held.id});
+  laterLink.commit();
+  const std::optional<AuthRepository::ReleaseMoved> moved = folding.get();
+
+  CHECK(waitsOnTheLaterLink);
+  REQUIRE(moved.has_value());
+  CHECK_EQ(movedText(*moved), std::string("overtaken by 2"));
+  CHECK_EQ(owedAsText({{account.str(), "account"}}),
+           (std::vector<std::string>{R"(release-fence account {"order":2} attempts=0)"}));
+  fresh();
+}
+
 // A refusal under the locks leaves the link unspent, so the same link folds once the account is found empty. Each link
 // fences and releases under one order of its own, and a later link draws a greater one.
 TEST(pg_roadmap_calls_the_email_links_fold_asks_the_services_footprint_under_the_accounts_locks) {

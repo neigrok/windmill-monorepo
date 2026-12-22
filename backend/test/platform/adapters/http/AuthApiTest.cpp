@@ -466,14 +466,14 @@ TEST(auth_a_link_whose_fence_release_moved_or_whose_footprint_gave_no_answer_ans
     return std::to_string(response->getStatusCode()) + " retry=" + response->getHeader("Retry-After") + " " +
            (*response->getJsonObject())["code"].asString() + ": " + (*response->getJsonObject())["error"].asString();
   };
-  CHECK_EQ(answer(outlasted), std::string("503 retry=1 unavailable: this link of this account took longer than 30 s "
-                                          "and was rolled back; try again"));
-  CHECK_EQ(answer(overtaken), std::string("503 retry=1 unavailable: a later link of this account is under way, so this "
-                                          "one was rolled back; try again in a moment"));
+  CHECK_EQ(answer(outlasted), std::string("503 retry=1 unavailable: this request held this account for longer than "
+                                          "30 s and was rolled back; try again"));
+  CHECK_EQ(answer(overtaken), std::string("503 retry=1 unavailable: a later request for this account overtook this "
+                                          "one, so this one was rolled back; try again in a moment"));
   CHECK_EQ(answer(answered), std::string("503 retry=1 unavailable: the roadmap service let this account go before this "
-                                         "link finished, so it was rolled back; try again"));
-  CHECK_EQ(answer(erasing), std::string("503 retry=1 unavailable: this account is being erased, so this link was "
-                                        "rolled back; try again in a moment"));
+                                         "request finished, so it was rolled back; try again"));
+  CHECK_EQ(answer(erasing), std::string("503 retry=1 unavailable: this account is being erased, so this request "
+                                        "was rolled back; try again in a moment"));
   CHECK_EQ(answer(unanswered),
            std::string("503 retry=1 unavailable: the roadmap service did not answer the footprint: timeout"));
   CHECK_EQ(linked->getStatusCode(), drogon::k200OK);
@@ -1016,8 +1016,8 @@ TEST(auth_native_apple_a_takeover_whose_fence_release_moved_answers_503_and_move
   const auto busy = call(h, &AuthApi::appleNative, takeover);
 
   Json::Value expected(Json::objectValue);
-  expected["error"] = "a later link of the account that Apple ID opens is under way, so this one was rolled back; try "
-                      "again in a moment";
+  expected["error"] = "a later request for the account that Apple ID opens overtook this one, so this one was rolled "
+                      "back; try again in a moment";
   expected["code"] = "unavailable";
   CHECK_EQ(busy->getStatusCode(), drogon::k503ServiceUnavailable);
   CHECK_EQ(busy->getHeader("Retry-After"), std::string("1"));
