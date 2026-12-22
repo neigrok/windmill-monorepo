@@ -369,3 +369,48 @@ impl<F: fmt::Display> fmt::Display for CallRefusal<F> {
 }
 
 impl<F: fmt::Debug + fmt::Display> Error for CallRefusal<F> {}
+
+// Why the founding command refused a roadmap its plan allowed: the id the call proposes was taken since the read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoadmapRefusal {
+    IdTaken,
+}
+
+// Why the planting command refused a subtree, by the code it answered: its step opens a tree, sits too deep, or is gone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubtreeRefusal {
+    StepOpensATree,
+    DepthLimit,
+    StepGone,
+}
+
+impl SubtreeRefusal {
+    pub const STEP_OPENS_A_TREE: &str = "step-opens-a-tree";
+    pub const DEPTH_LIMIT: &str = "depth-limit";
+    pub const STEP_GONE: &str = "step-gone";
+
+    // The code the refusal is counted under, the command's own where it answered one.
+    pub fn code(self) -> &'static str {
+        match self {
+            SubtreeRefusal::StepOpensATree => SubtreeRefusal::STEP_OPENS_A_TREE,
+            SubtreeRefusal::DepthLimit => SubtreeRefusal::DEPTH_LIMIT,
+            SubtreeRefusal::StepGone => SubtreeRefusal::STEP_GONE,
+        }
+    }
+}
+
+impl fmt::Display for SubtreeRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            SubtreeRefusal::StepOpensATree => {
+                formatter.write_str("the step opens a tree, so it takes no subtree")
+            }
+            SubtreeRefusal::DepthLimit => {
+                formatter.write_str("a subtree under the step would sit past the depth limit")
+            }
+            SubtreeRefusal::StepGone => formatter.write_str("the holder holds no such step"),
+        }
+    }
+}
+
+impl Error for SubtreeRefusal {}

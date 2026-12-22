@@ -301,7 +301,7 @@ enum RoadmapFixture {
       let identity = server.identity(email: "roadmap-fixture@example.com")
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       let clock = SteppingBoardClock()
-      let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board]),
+      let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board], bundle: .main),
                                   directory: directory, service: UUID().uuidString, transports: GivenTransports(shared: server), wall: clock)
       // The other phone goes once the board is planted; roadmap-two-phones keeps it until it has written.
       let retire = {
@@ -467,7 +467,7 @@ enum RoadmapFixture {
       let clock = SteppingBoardClock()
       let phone = { (email: String) async throws -> AppRuntime in
         let identity = server.identity(email: email)
-        let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board]),
+        let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board], bundle: .main),
                                     directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
                                     service: UUID().uuidString, transports: GivenTransports(shared: server), wall: clock)
         _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
@@ -523,7 +523,7 @@ enum RoadmapFixture {
       let clock = SteppingBoardClock()
       let phone = { (email: String) async throws -> AppRuntime in
         let identity = server.identity(email: email)
-        let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board]),
+        let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board], bundle: .main),
                                     directory: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
                                     service: UUID().uuidString, transports: GivenTransports(shared: server), wall: clock)
         _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
@@ -644,7 +644,7 @@ enum RoadmapFixture {
       let identity = server.identity(email: "roadmap-fixture@example.com")
       let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
       let clock = SteppingBoardClock()
-      let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board]),
+      let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board], bundle: .main),
                                   directory: directory, service: UUID().uuidString, transports: GivenTransports(shared: server), wall: clock)
       // The other phone goes once the board is played out.
       let retire = {

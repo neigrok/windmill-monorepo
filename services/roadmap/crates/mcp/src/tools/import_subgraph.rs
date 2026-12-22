@@ -6,9 +6,9 @@ use domain::errors::{LinksMode, PlanError};
 use domain::ids::{FracKey, KindId, StepId, TreeId};
 use domain::plans::import_subgraph::{Graft, GraftNode, Grafted, PrerequisiteMode};
 use domain::plans::marks::MarkRequest;
-use domain::plans::planned::{HueChoice, SentKind};
+use domain::plans::planned::HueChoice;
 use domain::records::{Hue, MarkStatus};
-use domain::values::{KindDescription, KindLabel, Links, StepDescription, StepIcon, StepLabel};
+use domain::values::{Links, StepDescription, StepIcon, StepLabel};
 use serde_json::{Value, json};
 
 use crate::arguments::{Arguments, Refusal, SentText};
@@ -52,7 +52,7 @@ impl ImportSubgraph {
         let kind_rows = arguments.objects("kinds", usize::MAX)?.unwrap_or_default();
         let mut kinds = Vec::with_capacity(kind_rows.len());
         for row in &kind_rows {
-            kinds.push(ImportSubgraph::sent_kind(row)?);
+            kinds.push(row.sent_kind()?);
         }
 
         let mark_rows = arguments.objects("progress", Graft::MAX_MARKS)?.unwrap_or_default();
@@ -172,42 +172,6 @@ impl ImportSubgraph {
             },
         })?;
         Ok(node.with_links(links))
-    }
-
-    // One row of `kinds`: a legend kind upserted by id, its texts within their caps.
-    pub fn sent_kind(row: &Arguments<'_>) -> Result<SentKind, Refusal> {
-        let kind = row.required_string("id", Some(Arguments::ID_CHARS))?;
-        let hues: Vec<(&'static str, Hue)> =
-            Hue::palette().into_iter().map(|hue| (hue.name(), hue)).collect();
-        let Some(hue) = row.optional_one_of("hue", &hues)? else {
-            return Err(Refusal::MissingArgument {
-                path: row.path("hue"),
-            });
-        };
-        let label = row.optional_string("label", Some(KindLabel::MAX_CHARS))?;
-        let description = row.optional_string("description", Some(KindDescription::MAX_CHARS))?;
-
-        let Ok(kind) = KindId::new(kind) else {
-            unreachable!(
-                "a sent id of 1 to {} characters is a kind id",
-                Arguments::ID_CHARS
-            );
-        };
-        let mut sent = SentKind::new(kind, hue);
-        if let Some(label) = label {
-            let label = KindLabel::new(label).map_err(|error| Refusal::TextsTooLong {
-                texts: vec![SentText::new(row.path("label"), error)],
-            })?;
-            sent = sent.with_label(label);
-        }
-        if let Some(description) = description {
-            let description =
-                KindDescription::new(description).map_err(|error| Refusal::TextsTooLong {
-                    texts: vec![SentText::new(row.path("description"), error)],
-                })?;
-            sent = sent.with_description(description);
-        }
-        Ok(sent)
     }
 
     // One row of `progress`: the caller's own mark on a step, named by `nodeId` or the old `id`.

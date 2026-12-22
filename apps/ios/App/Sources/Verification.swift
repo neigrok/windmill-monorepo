@@ -224,7 +224,7 @@ enum ReturningFixture {
                    board: String) async throws {
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board]),
+    let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server", "-board", board], bundle: .main),
       directory: directory, service: UUID().uuidString, transports: GivenTransports(shared: server))
     defer { for engine in remote.replicas.engines { try? engine.tokens.delete(for: identity.account) } }
     _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
@@ -374,7 +374,7 @@ enum GymConflictFixture {
     let now = server.now, startedAt = Instant(ms: now - 60_000), completedAt = Instant(ms: now - 30_000)
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
-    let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server"]),
+    let remote = try AppRuntime(settings: AppSettings(arguments: ["fixture", "-model-server"], bundle: .main),
       directory: directory, service: UUID().uuidString, transports: GivenTransports(shared: server))
     let identity = server.identity(email: email)
     defer { for engine in remote.replicas.engines { try? engine.tokens.delete(for: identity.account) } }

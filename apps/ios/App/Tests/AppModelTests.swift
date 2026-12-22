@@ -23,7 +23,7 @@ import WindmillPlatform
     let suite = "roadmap-room-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]),
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests),
                                  directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: "works.windmill.roadmap-tests.\(UUID())")
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime, telemetry: telemetry)
     #expect(model.roadmap != nil && model.welcome)
@@ -843,7 +843,7 @@ import WindmillPlatform
     model.switchRoom(.journal)
     model.openYou()
     model.accountTransition = true
-    model.open(try #require(URL(string: "https://windmill.works/#/app/\(sail.tree)?step=\(wind)")))
+    model.open(try #require(URL(string: "http://127.0.0.1:1/#/app/\(sail.tree)?step=\(wind)")))
     #expect(model.selectedRoom == .journal && model.sheet == .you && room.path == [])
 
     model.accountTransition = false
@@ -870,7 +870,7 @@ import WindmillPlatform
     model.open(try #require(URL(string: "windmill://workout")))
     #expect(model.selectedRoom == .gym)
 
-    model.open(try #require(URL(string: "https://windmill.works/#/app/t_00000000000000aa")))
+    model.open(try #require(URL(string: "http://127.0.0.1:1/#/app/t_00000000000000aa")))
     for _ in 0..<300 where links.pending != nil {
       try await Task.sleep(for: .milliseconds(10))
       roadmap.observe()
@@ -889,7 +889,7 @@ import WindmillPlatform
     defer { model.gym.stop() }
     let roadmap = try #require(model.roadmap)
     let links = try #require(roadmap.links)
-    let link = try #require(URL(string: "https://windmill.works/t/t_00000000000000aa"))
+    let link = try #require(URL(string: "http://127.0.0.1:1/t/t_00000000000000aa"))
     model.switchRoom(.gym)
 
     model.restore = SignInRestore(method: "email", holdings: ["journal": .init(count: 1, lastWrittenAt: 1)], at: Date())
@@ -928,7 +928,7 @@ import WindmillPlatform
     let roadmap = try #require(model.roadmap)
     let links = try #require(roadmap.links)
 
-    model.open(try #require(URL(string: "https://windmill.works/t/t_00000000000000aa")))
+    model.open(try #require(URL(string: "http://127.0.0.1:1/t/t_00000000000000aa")))
     #expect(model.selectedRoom == .roadmap && links.pending != nil)
 
     model.open(.quickAction(.write))

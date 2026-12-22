@@ -20,7 +20,7 @@ test('roadmap shares the seat\'s store at shared, and at own syncs a store of it
         base: 'https://cpp.test', seat: true }],
       [{ composition: 'windmill', version: 16, speaks: ['gym', 'journal', 'roadmap'], serves: ['journal', 'gym'], database: 'wm-sync',
         base: 'https://cpp.test', seat: true },
-      { composition: 'roadmap', version: 17, speaks: ['roadmap'], serves: ['roadmap'], database: 'wm-sync/roadmap',
+      { composition: 'roadmap', version: 18, speaks: ['roadmap'], serves: ['roadmap'], database: 'wm-sync/roadmap',
         base: 'https://roadmap.test/roadmap', seat: false }],
     ],
     sharedRegistry: [true, true],

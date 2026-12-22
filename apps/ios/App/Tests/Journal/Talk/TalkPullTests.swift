@@ -64,7 +64,7 @@ nonisolated final class HeldPulls: SyncTransport {
     try await Self.laptopWrites(today, to: server, as: identity)
     let pulls = HeldPulls(server)
     await pulls.gate.setBlocked()
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: keychain, transports: GivenTransports(shared: pulls),
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: directory, service: keychain, transports: GivenTransports(shared: pulls),
                                  connectivity: SwitchedConnectivity())
     await runtime.journalEngine.start()
     try await Self.eventually("the phone asks for the journal") { await pulls.gate.waiting }
@@ -97,7 +97,7 @@ nonisolated final class HeldPulls: SyncTransport {
     let today: LocalDay
     do {
       let network = SwitchedConnectivity()
-      let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: keychain,
+      let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: directory, service: keychain,
                                    transports: GivenTransports(shared: HeldPulls(server)), connectivity: network)
       _ = try await runtime.journalEngine.signIn(account: identity.account, token: identity.token)
       await runtime.journalEngine.start()

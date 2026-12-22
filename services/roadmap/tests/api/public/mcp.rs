@@ -5,6 +5,8 @@ use axum::http::StatusCode;
 use axum::routing::{post, put};
 use serde_json::{Value, json};
 use server::clock::WallClock;
+use sync_core::clock::EpochMs;
+use sync_memory::clock::MemoryClock;
 use tokio::net::TcpListener;
 
 use crate::support::{Push, Served, roadmap, with_database};
@@ -490,6 +492,215 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
                 },
             }))
         );
+
+        served.stop().await.unwrap();
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_write_key_makes_files_branches_and_deletes_a_roadmap_through_the_tools() {
+    with_database("mcp_tree_writes", async |database_url| {
+        let platform = axum::Router::new().route(
+            "/internal/credentials/resolve",
+            post(async |Json(body): Json<Value>| match body["token"].as_str() {
+                Some("john-doe-key") => Json(json!({
+                    "kind": "mcpKey",
+                    "id": "k-john",
+                    "account": "john-doe",
+                    "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"],
+                })),
+                Some(_) | None => Json(json!({"kind": "unknown"})),
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let platform_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, platform).await });
+        let clock = Arc::new(MemoryClock::new(EpochMs::new(1_800_000_000_000).unwrap()));
+        let served = Served::serve(&Served::config_with_platform(database_url, &platform_url), clock).await;
+
+        let endpoint = served.public_url("/roadmap/mcp");
+        let client = reqwest::Client::new();
+        let initialized = client
+            .post(&endpoint)
+            .bearer_auth("john-doe-key")
+            .body(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
+            .send()
+            .await
+            .unwrap();
+        let session = initialized.headers()["mcp-session-id"].to_str().unwrap().to_owned();
+        let call = async |id: u64, name: &str, arguments: Value| -> Value {
+            let body = json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            });
+            let answer: Value = client
+                .post(&endpoint)
+                .bearer_auth("john-doe-key")
+                .header("mcp-session-id", &session)
+                .header("mcp-protocol-version", "2025-06-18")
+                .json(&body)
+                .send()
+                .await
+                .unwrap()
+                .json()
+                .await
+                .unwrap();
+            match answer["result"].get("structuredContent") {
+                Some(content) => content.clone(),
+                None => answer,
+            }
+        };
+
+        let created = call(2, "roadmap_create_tree", json!({"title": "Big roadmap", "requestId": "req-tree"})).await;
+        let tree = created["treeId"].as_str().unwrap().to_owned();
+
+        let added = call(3, "roadmap_add_kind", json!({"treeId": tree, "id": "draw", "hue": "plum", "label": "Draw"})).await;
+        let updated = call(4, "roadmap_update_kind", json!({"treeId": tree, "id": "draw", "hue": "sky"})).await;
+
+        let foldered = call(
+            5,
+            "roadmap_update_folders",
+            json!({"rows": [{"op": "create", "name": "Big folder"}], "requestId": "req-folder"}),
+        )
+        .await;
+        let folder = foldered["rows"][0]["folderId"].as_str().unwrap().to_owned();
+        let filed = call(6, "roadmap_update_tree", json!({"treeId": tree, "folder": folder})).await;
+
+        let stepped = call(7, "roadmap_create_node", json!({"treeId": tree, "id": "big-task", "label": "Big task"})).await;
+        let branched = call(
+            8,
+            "roadmap_create_subtree",
+            json!({"treeId": tree, "nodeId": "big-task", "requestId": "req-subtree"}),
+        )
+        .await;
+        let subtree = branched["subtree"]["id"].as_str().unwrap().to_owned();
+
+        let removed = call(9, "roadmap_remove_kind", json!({"treeId": tree, "id": "draw"})).await;
+        let listed = call(10, "roadmap_list_trees", json!({"folder": folder})).await;
+        let read = call(11, "roadmap_get_tree", json!({"treeId": tree, "fields": ["id", "label"]})).await;
+
+        let deleted = call(12, "roadmap_delete_tree", json!({"treeId": tree})).await;
+        let listed_after = call(13, "roadmap_list_trees", json!({})).await;
+
+        assert_eq!(
+            [&tree, &folder, &subtree],
+            ["t_26169b071c0c23ac", "f_5b478358dc5409b1", "t_773a882435338629"]
+        );
+        assert_eq!(
+            created,
+            json!({
+                "treeId": "t_26169b071c0c23ac",
+                "url": "https://windmill.works/#/app/t_26169b071c0c23ac",
+                "kinds": [
+                    {"id": "build", "hue": "terracotta", "label": "Build"},
+                    {"id": "learn", "hue": "olive", "label": "Learn"},
+                    {"id": "milestone", "hue": "gold", "label": "Milestone"},
+                ],
+            })
+        );
+        assert_eq!(
+            [added, updated],
+            [
+                json!({"applied": true, "seq": 2, "id": "draw", "diagnosticsClean": true, "introducedDiagnostics": []}),
+                json!({
+                    "applied": true,
+                    "seq": 3,
+                    "id": "draw",
+                    "diagnosticsClean": true,
+                    "introducedDiagnostics": [],
+                    "repaintedNodes": 0,
+                }),
+            ]
+        );
+        assert_eq!(
+            [foldered, filed],
+            [
+                json!({"applied": true, "rows": [{"op": "create", "folderId": "f_5b478358dc5409b1"}]}),
+                json!({"applied": true, "seq": 3}),
+            ]
+        );
+        assert_eq!(
+            stepped,
+            json!({
+                "applied": true,
+                "seq": 4,
+                "id": "big-task",
+                "kind": "build",
+                "diagnosticsClean": true,
+                "introducedDiagnostics": [],
+            })
+        );
+        assert_eq!(
+            branched,
+            json!({
+                "created": true,
+                "subtree": {
+                    "id": "t_773a882435338629",
+                    "root": "t_26169b071c0c23ac",
+                    "parent": {"tree": "t_26169b071c0c23ac", "step": "big-task"},
+                    "depth": 1,
+                },
+                "parentSeq": 5,
+            })
+        );
+        assert_eq!(
+            removed,
+            json!({"applied": true, "seq": 6, "id": "draw", "diagnosticsClean": true, "introducedDiagnostics": []})
+        );
+
+        assert_eq!(
+            listed,
+            json!({"trees": [{
+                "id": "t_26169b071c0c23ac",
+                "title": "Big roadmap",
+                "url": "https://windmill.works/#/app/t_26169b071c0c23ac",
+                "folder": {"id": "f_5b478358dc5409b1", "name": "Big folder"},
+                "dominantKind": "terracotta",
+                "done": 0,
+                "total": 1,
+                "createdAt": 1_800_000_000_000_u64,
+                "updatedAt": 1_800_000_000_000_u64,
+            }]})
+        );
+        assert_eq!(
+            read,
+            json!({
+                "count": 1,
+                "seq": 6,
+                "tree": {
+                    "depth": 0,
+                    "guide": {"text": "", "yours": true},
+                    "guides": [],
+                    "id": "t_26169b071c0c23ac",
+                    "kinds": [
+                        {"hue": "terracotta", "id": "build", "label": "Build"},
+                        {"hue": "olive", "id": "learn", "label": "Learn"},
+                        {"hue": "gold", "id": "milestone", "label": "Milestone"},
+                    ],
+                    "nodes": [{"id": "big-task", "label": "Big task"}],
+                    "parent": null,
+                    "path": [],
+                    "root": "t_26169b071c0c23ac",
+                    "title": "Big roadmap",
+                    "url": "https://windmill.works/#/app/t_26169b071c0c23ac",
+                },
+            })
+        );
+
+        assert_eq!(
+            deleted,
+            json!({
+                "deleted": true,
+                "id": "t_26169b071c0c23ac",
+                "branch": {"subtrees": 1, "steps": 1},
+                "removed": [],
+            })
+        );
+        assert_eq!(listed_after, json!({"trees": []}));
 
         served.stop().await.unwrap();
     })

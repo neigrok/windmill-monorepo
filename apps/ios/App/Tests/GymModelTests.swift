@@ -33,8 +33,8 @@ import WindmillPlatform
                                 transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
                                 clock: .system, random: SeededRandomSource(seed: 17), connectivity: connectivity, telemetry: telemetry)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine,
-                      auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore(), telemetry: telemetry, installation: installation ?? AiInstallation(baseURL: URL(string: "https://gym.invalid"), credentials: InstallationMemoryStore(), telemetry: telemetry))
+    return AppRuntime(settings: AppSettings(arguments: ["app", "-server", "http://127.0.0.1:1"], bundle: .tests), engine: engine,
+                      auth: NativeAuth(baseURL: URL(string: "http://127.0.0.1:1")), runner: runner, revocations: InMemoryTokenStore(), telemetry: telemetry, installation: installation ?? AiInstallation(baseURL: URL(string: "http://127.0.0.1:1"), credentials: InstallationMemoryStore(), telemetry: telemetry))
   }
 
   @Test func anonymousGymUsesEngineAndNeverPushes() throws {

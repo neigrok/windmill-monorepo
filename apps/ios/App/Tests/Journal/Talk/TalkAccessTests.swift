@@ -110,7 +110,7 @@ extension Contract {
                                 transport: server, tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system,
                                 random: SeededRandomSource(seed: 17), connectivity: network)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", origin ?? "https://" + host]), engine: engine,
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", origin ?? "https://" + host], bundle: .tests), engine: engine,
                              auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore())
     if signedIn {
       let identity = server.identity(email: "talk-access@example.com")

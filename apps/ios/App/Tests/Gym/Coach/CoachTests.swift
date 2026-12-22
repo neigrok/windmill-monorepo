@@ -440,7 +440,7 @@ import SyncTesting
     let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     let service = "works.windmill.test-removal." + UUID().uuidString
     let transport = WorkoutFaultTransport()
-    let settings = AppSettings(arguments: ["app", "-server", "https://gym.invalid"])
+    let settings = AppSettings(arguments: ["app", "-server", "https://gym.invalid"], bundle: .tests)
     let owner = transport.model.identity(email: "durable-removal@example.com")
     var runtime: AppRuntime? = try AppRuntime(settings: settings, directory: directory, service: service, transports: GivenTransports(shared: transport))
     #expect(try await runtime!.gymEngine.signIn(account: owner.account, token: owner.token).isComplete)

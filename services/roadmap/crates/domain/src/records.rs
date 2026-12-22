@@ -141,19 +141,26 @@ impl Parent {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Tree {
     id: TreeId,
+    born: RecordStamp,
     parent: Option<Parent>,
     present: bool,
     folder: Option<FolderId>,
 }
 
 impl Tree {
+    // A tree to be born; one read from its row carries the born it was stamped with.
     pub fn new(id: TreeId, parent: Option<Parent>) -> Tree {
         Tree {
             id,
+            born: RecordStamp::Unstamped,
             parent,
             present: true,
             folder: None,
         }
+    }
+
+    pub fn with_born(self, born: RecordStamp) -> Tree {
+        Tree { born, ..self }
     }
 
     pub fn with_present(self, present: bool) -> Tree {
@@ -170,6 +177,10 @@ impl Tree {
 
     pub fn id(&self) -> TreeId {
         self.id
+    }
+
+    pub fn born(&self) -> &RecordStamp {
+        &self.born
     }
 
     pub fn parent(&self) -> Option<&Parent> {

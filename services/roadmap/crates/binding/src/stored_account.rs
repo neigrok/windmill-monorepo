@@ -100,6 +100,26 @@ impl StoredAccount {
         })
     }
 
+    // The owner's living folders alone, for an edit that files a roadmap without reading his whole account.
+    pub async fn find_folders<R: ReadTransaction>(
+        codec: &Arc<RecordCodec>,
+        read: &mut R,
+        owner: &AccountId,
+    ) -> Result<Folders, StoredAccountError> {
+        let account_scope = codec.account_scope(owner);
+        let folder_type = codec.type_decl(RoadmapType::Folder);
+        let rows = read.find_rows(&account_scope, folder_type).await?;
+
+        let mut folders = Vec::new();
+        for row in rows.iter().filter(|row| row.record().is_alive()) {
+            let key = RecordKey::new(folder_type.id(), row.id().clone());
+            let address = RowAddress::new(account_scope.clone(), key);
+            folders.push(codec.folder(&address, row.record())?);
+        }
+
+        Ok(Folders::new(folders)?)
+    }
+
     pub fn account(&self) -> &Account {
         &self.account
     }

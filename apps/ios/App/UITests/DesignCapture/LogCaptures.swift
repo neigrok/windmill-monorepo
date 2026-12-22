@@ -349,7 +349,7 @@ final class LogCaptures: DesignCapture {
       app.launch()
       XCTAssertTrue(app.textViews["journal-editor"].waitForExistence(timeout: 15))
       app.terminate()
-      app.launchArguments = ["-scenario", "capture-log-unsent", "-restore-board", "-server", "https://offline.invalid",
+      app.launchArguments = ["-scenario", "capture-log-unsent", "-restore-board", "-server", "http://127.0.0.1:9",
                              "-offline-fixture", "no-network", "-gym-log-fixture"] + look.launchArguments
       app.launch()
       openGymFromJournal(app, opensOn: .coach)

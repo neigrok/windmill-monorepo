@@ -45,7 +45,7 @@ impl ServerCalls for RacedCalls<'_, '_> {
     async fn call<C: BuiltCall + 'static>(
         &self,
         caller: &AccountId,
-        request: &RequestId,
+        request: Option<&RequestId>,
         call: Arc<C>,
         place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
@@ -69,7 +69,7 @@ impl ServerCalls for CutCalls<'_, '_> {
     async fn call<C: BuiltCall + 'static>(
         &self,
         caller: &AccountId,
-        request: &RequestId,
+        request: Option<&RequestId>,
         call: Arc<C>,
         _place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
@@ -78,7 +78,7 @@ impl ServerCalls for CutCalls<'_, '_> {
             admits: BuiltAdmits::new(self.calls.codec(), &*call),
             cut_at: self.cut_at,
         };
-        let request = Some(request.as_str());
+        let request = request.map(RequestId::as_str);
         let args = call.args();
 
         let called =
@@ -147,7 +147,7 @@ impl ServerCalls for HeldCalls<'_, '_, '_> {
     async fn call<C: BuiltCall + 'static>(
         &self,
         caller: &AccountId,
-        request: &RequestId,
+        request: Option<&RequestId>,
         call: Arc<C>,
         place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
@@ -1005,7 +1005,8 @@ async fn a_sleeper_waking_after_a_resend_stored_the_deaths_of_its_copies_ends_so
 
         let sleeper = held.lock().unwrap().take().unwrap();
         let place = Arc::new(CallCeiling::new(8)).take().unwrap();
-        let woke = EngineCalls::new(&engine).call(&bob, &request, sleeper, place).await.unwrap();
+        let woke =
+            EngineCalls::new(&engine).call(&bob, Some(&request), sleeper, place).await.unwrap();
 
         let forks = fork_tree(stores, EngineCalls::new(&engine));
         let resent = forks.run(&bob, &[Grant::Write], &request, &fork).await;

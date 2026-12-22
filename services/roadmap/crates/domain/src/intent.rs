@@ -596,6 +596,22 @@ pub enum MetaRegister {
     ForkedFrom,
 }
 
+impl MetaRegister {
+    pub fn all() -> [MetaRegister; 9] {
+        [
+            MetaRegister::Title,
+            MetaRegister::Guide,
+            MetaRegister::GuideInherited,
+            MetaRegister::Visibility,
+            MetaRegister::Reach,
+            MetaRegister::Root,
+            MetaRegister::Parent,
+            MetaRegister::Depth,
+            MetaRegister::ForkedFrom,
+        ]
+    }
+}
+
 impl Record for Meta {
     type Key = ();
     type Register = MetaRegister;

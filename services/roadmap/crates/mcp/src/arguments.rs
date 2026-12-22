@@ -1,19 +1,23 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use actions::errors::Resend;
+use actions::errors::{EditPart, PartList, Resend, SubtreeRefused};
 use domain::errors::{
-    Capacity, EdgeList, LinksError, LinksMode, PlanError, PlanRefusal, RowList, TextError, Unnamed,
+    Capacity, EdgeList, LinksError, LinksMode, PlanError, PlanRefusal, Refusal as RuleRefusal,
+    RootWrite, RowList, TextError, Unnamed,
 };
-use domain::ids::{KindId, RequestId, StepId, TreeId, TreeSeq};
+use domain::ids::{FolderId, KindId, RequestId, StepId, TreeId, TreeSeq};
+use domain::intent::MetaRegister;
 use domain::plans::delete_node::Deletion;
-use domain::plans::planned::Grant;
+use domain::plans::planned::{BornLegend, Filing, Grant, SentKind};
 use domain::plans::pointers::Opens;
 use domain::records::{Hue, Link};
-use domain::values::Links;
+use domain::roadmap::Roadmap;
+use domain::values::{KindDescription, KindLabel, Links};
 use serde_json::{Map, Value};
 
 use crate::catalogue::Tool;
+use crate::tools::list_trees::ListTrees;
 
 // Every refusal a call meets, worded here alone from the values that decided it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,15 +161,35 @@ pub enum Refusal {
         code: String,
     },
     EngineRefusedPartly {
+        tool: Tool,
         code: String,
+        written: Vec<EditPart>,
+        refused: Vec<EditPart>,
     },
     EngineRefusedEarlier {
+        tool: Tool,
         code: String,
     },
     OpensGone {
         tree: String,
     },
-    Busy(Resend),
+    MissingHandle {
+        name: &'static str,
+        hint: &'static str,
+    },
+    StepGone {
+        step: String,
+    },
+    StepOpensATree {
+        step: String,
+    },
+    DepthLimit {
+        limit: usize,
+    },
+    Busy {
+        tool: Tool,
+        resend: Resend,
+    },
     Failed,
 }
 
@@ -200,6 +224,20 @@ impl fmt::Display for SentText {
 impl Refusal {
     pub const NODE_HINT: &str =
         "Call get_tree with fields [\"id\",\"label\"] to list the ids this tree has.";
+    pub const KIND_HINT: &str = "Call get_tree and read `kinds` to list this legend's ids.";
+
+    // A planting the engine refused once its plan passed, in the words a plan's refusal of it takes.
+    pub fn subtree(refused: &SubtreeRefused) -> Refusal {
+        match refused {
+            SubtreeRefused::StepOpensATree { step } => Refusal::StepOpensATree {
+                step: step.as_str().to_owned(),
+            },
+            SubtreeRefused::DepthLimit { limit } => Refusal::DepthLimit { limit: *limit },
+            SubtreeRefused::StepGone { step } => Refusal::StepGone {
+                step: step.as_str().to_owned(),
+            },
+        }
+    }
 
     // Every refusal is named by the tool's public name, the name the call sent.
     pub fn sentence(&self, tool: Tool) -> String {
@@ -218,12 +256,15 @@ impl Refusal {
             Refusal::NotGranted { .. } => "not-granted",
             Refusal::UnknownArgument { .. } => "invalid-arguments",
             Refusal::Failed => "failed",
-            Refusal::Busy(_) => "busy",
+            Refusal::Busy { .. } => "busy",
             Refusal::RequestConflict => "request-conflict",
             Refusal::Plan {
                 error: PlanError::Refused(refusal),
                 ..
             } => refusal.code(),
+            Refusal::StepGone { .. } => "step-gone",
+            Refusal::StepOpensATree { .. } => "step-opens-a-tree",
+            Refusal::DepthLimit { .. } => "depth-limit",
             Refusal::NotAnObject { .. }
             | Refusal::MissingTreeId
             | Refusal::WrongType { .. }
@@ -266,7 +307,8 @@ impl Refusal {
             | Refusal::EngineRefused { .. }
             | Refusal::EngineRefusedPartly { .. }
             | Refusal::EngineRefusedEarlier { .. }
-            | Refusal::OpensGone { .. } => "refused",
+            | Refusal::OpensGone { .. }
+            | Refusal::MissingHandle { .. } => "refused",
         }
     }
 }
@@ -490,15 +532,29 @@ impl fmt::Display for Refusal {
                 formatter,
                 "the roadmap refused this write ({code}); nothing was written."
             ),
-            Refusal::EngineRefusedPartly { code } => write!(
-                formatter,
-                "the roadmap wrote this call's tree, then refused your own marks or pointers ({code}); they were \
-                 not written. Read the tree with get_tree before sending them again."
-            ),
-            Refusal::EngineRefusedEarlier { code } => write!(
+            Refusal::EngineRefusedPartly {
+                tool,
+                code,
+                written,
+                refused,
+            } => {
+                let unwritten = match refused.len() {
+                    1 => "that part was",
+                    _ => "those parts were",
+                };
+                write!(
+                    formatter,
+                    "the roadmap wrote {}, then refused {} ({code}): {unwritten} not written. {}",
+                    CallParts::new(*tool, written),
+                    CallParts::new(*tool, refused),
+                    CallParts::reread(*tool)
+                )
+            }
+            Refusal::EngineRefusedEarlier { tool, code } => write!(
                 formatter,
                 "this requestId was answered before: the roadmap refused that send ({code}), which may have written \
-                 the tree. Read the tree with get_tree before sending any new edit."
+                 part of it, and each send under it answers so. {}",
+                CallParts::reread(*tool)
             ),
             Refusal::OpensGone { tree } => write!(
                 formatter,
@@ -506,36 +562,194 @@ impl fmt::Display for Refusal {
                  the tree, and none of your own marks or pointers. Read the tree with get_tree before sending them \
                  again."
             ),
-            Refusal::Busy(Resend::Same) => write!(
+            Refusal::MissingHandle { name, hint } => {
+                write!(formatter, "missing required argument \"{name}\". {hint}")
+            }
+            Refusal::StepGone { step } => write!(
+                formatter,
+                "no node in this tree is named \"{step}\". {}",
+                Refusal::NODE_HINT
+            ),
+            Refusal::StepOpensATree { step } => write!(
+                formatter,
+                "step \"{step}\" opens a roadmap of yours: clear its opens with update_nodes before it holds a \
+                 subtree"
+            ),
+            Refusal::DepthLimit { limit } => write!(
+                formatter,
+                "subtrees go at most {limit} levels below their roadmap, and this tree sits {limit} levels below it \
+                 already"
+            ),
+            Refusal::Busy {
+                resend: Resend::Same,
+                ..
+            } => write!(
                 formatter,
                 "the roadmap is busy just now and nothing was written. Send the same call again in a moment."
             ),
-            Refusal::Busy(Resend::Finish) => write!(
+            Refusal::Busy {
+                tool,
+                resend: Resend::Finish(writing),
+            } => write!(
                 formatter,
-                "the roadmap is busy just now, and this call may have written the tree but not your own marks or \
-                 pointers. Send the same call again with the same requestId in a moment and it finishes what began."
+                "the roadmap is busy just now, and this call may have written {}. Send the same call again with \
+                 the same requestId in a moment and it finishes what began.",
+                CallParts::cut(*tool, writing)
             ),
-            Refusal::Busy(Resend::Running) => write!(
+            Refusal::Busy {
+                resend: Resend::Running,
+                ..
+            } => write!(
                 formatter,
                 "another send of this requestId is still running, and it may have written. Send the same call again \
                  with the same requestId in a moment and it answers what that send wrote."
             ),
-            Refusal::Busy(Resend::Uncertain) => write!(
+            Refusal::Busy {
+                tool,
+                resend: Resend::Uncertain,
+            } => write!(
                 formatter,
-                "the roadmap failed while writing this call, so it may have been written. Read the tree with \
-                 get_tree before sending it again."
+                "the roadmap failed while writing this call, so it may have been written. {}",
+                CallParts::reread(*tool)
             ),
-            Refusal::Busy(Resend::AfterReading) => write!(
+            Refusal::Busy {
+                tool,
+                resend: Resend::AfterReading(writing),
+            } => write!(
                 formatter,
-                "the roadmap is busy just now, and this call, sent without a requestId, may have written the tree \
-                 but not your own marks or pointers. Read it with get_tree before sending the call again, or send \
-                 it with a requestId so a resend finishes it."
+                "the roadmap is busy just now, and this call, sent without a requestId, may have written {}. {} \
+                 Send it with a requestId, and a resend finishes what began.",
+                CallParts::cut(*tool, writing),
+                CallParts::reread(*tool)
             ),
             Refusal::Failed => write!(
                 formatter,
                 "that call failed inside the server. The outcome may be uncertain; read the affected records \
                  before retrying. The detail is in the server log."
             ),
+        }
+    }
+}
+
+// The parts of a call, in the order they land, as its tool names them: `a`, `a and b`, `a, b and c`.
+pub struct CallParts<'a> {
+    tool: Tool,
+    parts: &'a [EditPart],
+}
+
+impl<'a> CallParts<'a> {
+    pub fn new(tool: Tool, parts: &'a [EditPart]) -> CallParts<'a> {
+        CallParts { tool, parts }
+    }
+
+    // `a and b, and perhaps c`: what a call cut at or before its last part may have written, parts landing in order.
+    pub fn cut(tool: Tool, parts: &'a [EditPart]) -> String {
+        let Some((last, before)) = parts.split_last() else {
+            return String::new();
+        };
+
+        let last = CallPart { tool, part: last };
+        format!("{}, and perhaps {last}", CallParts::new(tool, before))
+    }
+
+    // Where the caller reads what a call that stopped part way left, before he sends it again.
+    pub fn reread(tool: Tool) -> &'static str {
+        match tool {
+            Tool::CreateTree | Tool::UpdateFolders | Tool::DeleteTree => {
+                "Read your roadmaps and folders with list_trees before sending it again."
+            }
+            Tool::GetNodes
+            | Tool::UpdateNodes
+            | Tool::ChangeEdges
+            | Tool::CreateSubtree
+            | Tool::ListTrees
+            | Tool::GetTree
+            | Tool::UpdateTree
+            | Tool::GetDiagnostics
+            | Tool::GetProgress
+            | Tool::FindNodes
+            | Tool::CreateNode
+            | Tool::DeleteNode
+            | Tool::AddKind
+            | Tool::RemoveKind
+            | Tool::UpdateKind
+            | Tool::ImportSubgraph => "Read the tree with get_tree before sending it again.",
+        }
+    }
+}
+
+impl fmt::Display for CallParts<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let named: Vec<CallPart<'_>> = self
+            .parts
+            .iter()
+            .map(|part| CallPart {
+                tool: self.tool,
+                part,
+            })
+            .collect();
+        write!(formatter, "{}", PartList(&named))
+    }
+}
+
+// One part of a call as its tool names it.
+struct CallPart<'a> {
+    tool: Tool,
+    part: &'a EditPart,
+}
+
+impl fmt::Display for CallPart<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match (self.tool, self.part) {
+            (Tool::CreateSubtree, EditPart::Account) => {
+                formatter.write_str("the subtree on its step")
+            }
+            (Tool::CreateSubtree, EditPart::Edited(_) | EditPart::Reached(_)) => {
+                formatter.write_str("the subtree's legend")
+            }
+            (Tool::UpdateTree, EditPart::Account) => formatter.write_str("its folder"),
+            // A subtree's title is its holding step's label, so its own page writes its guide alone.
+            (Tool::UpdateTree, EditPart::Edited(meta)) => {
+                let title = meta.contains(&MetaRegister::Title);
+                let guide = meta.contains(&MetaRegister::Guide);
+                match (title, guide) {
+                    (true, true) => formatter.write_str("its title and guide"),
+                    (true, false) => formatter.write_str("its title"),
+                    (false, true) => formatter.write_str("its guide"),
+                    (false, false) => formatter.write_str("the tree"),
+                }
+            }
+            (Tool::UpdateTree, EditPart::Reached(_)) => {
+                formatter.write_str("its title on the step that holds it")
+            }
+            (Tool::CreateSubtree | Tool::UpdateTree, EditPart::Own) => {
+                formatter.write_str("your own marks or pointers")
+            }
+            (
+                Tool::GetNodes
+                | Tool::UpdateNodes
+                | Tool::ChangeEdges
+                | Tool::CreateTree
+                | Tool::ListTrees
+                | Tool::DeleteTree
+                | Tool::GetTree
+                | Tool::UpdateFolders
+                | Tool::GetDiagnostics
+                | Tool::GetProgress
+                | Tool::FindNodes
+                | Tool::CreateNode
+                | Tool::DeleteNode
+                | Tool::AddKind
+                | Tool::RemoveKind
+                | Tool::UpdateKind
+                | Tool::ImportSubgraph,
+                part,
+            ) => match part {
+                EditPart::Account => formatter.write_str("your list of roadmaps"),
+                EditPart::Edited(_) => formatter.write_str("the tree"),
+                EditPart::Reached(tree) => write!(formatter, "the tree \"{}\"", tree.text()),
+                EditPart::Own => formatter.write_str("your own marks or pointers"),
+            },
         }
     }
 }
@@ -604,13 +818,49 @@ impl fmt::Display for PlanSentence<'_> {
                     PlanSentence::quoted(&subtrees)
                 )
             }
-            PlanError::Refused(PlanRefusal::StepGone { step, .. }) => write!(
+            PlanError::Refused(PlanRefusal::StepGone { step, .. }) => {
+                let step = step.as_str().to_owned();
+                write!(formatter, "{}", Refusal::StepGone { step })
+            }
+            PlanError::Refused(PlanRefusal::Rule(RuleRefusal::StepOpensATree { step, .. })) => {
+                let step = step.as_str().to_owned();
+                write!(formatter, "{}", Refusal::StepOpensATree { step })
+            }
+            PlanError::Refused(PlanRefusal::Rule(RuleRefusal::DepthLimit { limit, .. })) => {
+                write!(formatter, "{}", Refusal::DepthLimit { limit: *limit })
+            }
+            PlanError::Refused(PlanRefusal::Rule(RuleRefusal::NotARoot {
+                tree: _,
+                place,
+                root,
+                write: RootWrite::Deletion,
+            })) => write!(
                 formatter,
-                "no node in this tree is named \"{}\". {}",
-                step.as_str(),
-                Refusal::NODE_HINT
+                "this tree is a subtree: it hangs from step \"{}\" of \"{}\" under the roadmap \"{}\", and goes and \
+                 comes back with that step. Delete the step with delete_node, naming this tree in its branches, and \
+                 revive the step to bring it back.",
+                place.step().as_str(),
+                place.tree().text(),
+                root.text()
+            ),
+            PlanError::Refused(PlanRefusal::Rule(RuleRefusal::NotARoot {
+                tree,
+                place,
+                root,
+                write: RootWrite::Folder,
+            })) => write!(
+                formatter,
+                "\"{}\" is a subtree: it hangs from step \"{}\" of \"{}\" and sits in the folder of its roadmap \
+                 \"{}\" — file that roadmap instead",
+                tree.text(),
+                place.step().as_str(),
+                place.tree().text(),
+                root.text()
             ),
             PlanError::Refused(refusal) => write!(formatter, "{refusal}"),
+            PlanError::EmptyLegend => formatter.write_str(
+                "kinds, when sent, names at least one kind — leave it out for the default legend",
+            ),
             PlanError::RowCount {
                 list: RowList::EdgeChanges,
                 rows: 0,
@@ -641,7 +891,8 @@ impl fmt::Display for PlanSentence<'_> {
                     RowList::Tombstones => "tombstone",
                     RowList::Branches => "branches",
                     RowList::Kinds => "kinds",
-                    RowList::EdgeChanges | RowList::FolderRows => list.noun(),
+                    RowList::FolderRows => "rows",
+                    RowList::EdgeChanges => list.noun(),
                 };
                 write!(formatter, "{list} has {rows} items, max {max_rows}")
             }
@@ -749,12 +1000,20 @@ impl fmt::Display for PlanSentence<'_> {
                 ),
                 Tool::GetNodes
                 | Tool::UpdateNodes
+                | Tool::CreateTree
+                | Tool::CreateSubtree
                 | Tool::ListTrees
+                | Tool::DeleteTree
                 | Tool::GetTree
+                | Tool::UpdateTree
+                | Tool::UpdateFolders
                 | Tool::GetDiagnostics
                 | Tool::GetProgress
                 | Tool::FindNodes
-                | Tool::CreateNode => write!(
+                | Tool::CreateNode
+                | Tool::AddKind
+                | Tool::RemoveKind
+                | Tool::UpdateKind => write!(
                     formatter,
                     "no node in this tree is named {}. {}",
                     steps_named(steps),
@@ -897,13 +1156,21 @@ impl fmt::Display for PlanSentence<'_> {
                 ),
                 Tool::GetNodes
                 | Tool::UpdateNodes
+                | Tool::CreateTree
+                | Tool::CreateSubtree
                 | Tool::ListTrees
+                | Tool::DeleteTree
                 | Tool::GetTree
+                | Tool::UpdateTree
+                | Tool::UpdateFolders
                 | Tool::GetDiagnostics
                 | Tool::GetProgress
                 | Tool::FindNodes
                 | Tool::ChangeEdges
                 | Tool::DeleteNode
+                | Tool::AddKind
+                | Tool::RemoveKind
+                | Tool::UpdateKind
                 | Tool::ImportSubgraph => write!(
                     formatter,
                     "this tree would hold {after} nodes, max {max} — split it across roadmaps, or delete what it \
@@ -924,35 +1191,115 @@ impl fmt::Display for PlanSentence<'_> {
                 after,
                 max,
                 ..
+            } => match self.tool {
+                Tool::AddKind => write!(
+                    formatter,
+                    "the legend is full ({} of {max} kinds) — remove a kind before adding another",
+                    after - 1
+                ),
+                Tool::GetNodes
+                | Tool::UpdateNodes
+                | Tool::ChangeEdges
+                | Tool::CreateTree
+                | Tool::CreateSubtree
+                | Tool::ListTrees
+                | Tool::DeleteTree
+                | Tool::GetTree
+                | Tool::UpdateTree
+                | Tool::UpdateFolders
+                | Tool::GetDiagnostics
+                | Tool::GetProgress
+                | Tool::FindNodes
+                | Tool::CreateNode
+                | Tool::DeleteNode
+                | Tool::RemoveKind
+                | Tool::UpdateKind
+                | Tool::ImportSubgraph => write!(
+                    formatter,
+                    "this import would leave {after} kinds in the legend, max {max}"
+                ),
+            },
+            PlanError::HueTaken {
+                row: Some(row),
+                hue,
+                owner,
             } => write!(
                 formatter,
-                "this import would leave {after} kinds in the legend, max {max}"
-            ),
-            PlanError::HueTaken { row, hue, owner } => write!(
-                formatter,
-                "kinds[{}].hue \"{}\" already belongs to kind \"{}\" — a hue names one kind, so pick a free one",
-                row.unwrap_or_default(),
+                "kinds[{row}].hue \"{}\" already belongs to kind \"{}\" — a hue names one kind, so pick a free one",
                 hue.name(),
                 owner.as_str()
             ),
-            PlanError::KindExists { .. }
-            | PlanError::NoSuchKind { .. }
-            | PlanError::KindInUse { .. }
-            | PlanError::NothingToSet { .. }
-            | PlanError::TreeIdTaken { .. }
-            | PlanError::TreeEditEmpty
-            | PlanError::BlankTitle
-            | PlanError::NoSuchFolder { .. }
-            | PlanError::FolderIdTaken { .. }
-            | PlanError::FolderNameTaken { .. }
-            | PlanError::FolderCapacity { .. }
-            | PlanError::FolderRowSetsNothing { .. }
-            | PlanError::NotInFolder { .. } => {
-                unreachable!(
-                    "a graph write plans no kind, tree or folder edit: {}",
-                    self.error
-                )
+            PlanError::HueTaken {
+                row: None,
+                hue,
+                owner,
+            } => write!(
+                formatter,
+                "hue \"{}\" already belongs to kind \"{}\" — a hue names one kind, so pick a free one",
+                hue.name(),
+                owner.as_str()
+            ),
+            PlanError::KindExists { kind } => write!(
+                formatter,
+                "kind \"{}\" already exists in this legend",
+                kind.as_str()
+            ),
+            PlanError::NoSuchKind { kind } => {
+                write!(formatter, "no kind \"{}\" in this legend", kind.as_str())
             }
+            PlanError::KindInUse { kind, hue, steps } => write!(
+                formatter,
+                "kind \"{}\" is in use — {steps} node(s) still wear hue \"{}\"; recolor them first",
+                kind.as_str(),
+                hue.name()
+            ),
+            PlanError::NothingToSet { .. } => write!(
+                formatter,
+                "nothing to set — pass at least one of \"label\", \"description\", \"hue\"."
+            ),
+            PlanError::TreeIdTaken { tree } => write!(
+                formatter,
+                "the roadmap id \"{}\" is taken already. Send the call again with another requestId.",
+                tree.text()
+            ),
+            PlanError::TreeEditEmpty => write!(
+                formatter,
+                "nothing to set — pass at least one of \"title\", \"guide\", \"folder\"."
+            ),
+            PlanError::BlankTitle => write!(formatter, "title must not be blank"),
+            PlanError::NoSuchFolder { folder } => {
+                let folder = folder.text();
+                write!(formatter, "{}", Refusal::NoSuchFolder { folder })
+            }
+            PlanError::FolderIdTaken { folder } => write!(
+                formatter,
+                "the folder id \"{}\" is taken already. Send the call again with another requestId.",
+                folder.text()
+            ),
+            PlanError::FolderNameTaken {
+                name,
+                holder,
+                holder_name,
+            } => write!(
+                formatter,
+                "a folder name is one per account, and \"{name}\" is taken by your folder \"{}\" (\"{holder_name}\")",
+                holder.text()
+            ),
+            PlanError::FolderCapacity { after, max } => write!(
+                formatter,
+                "you would hold {after} folders, max {max} — delete or ungroup a folder first"
+            ),
+            PlanError::FolderRowSetsNothing { row, .. } => write!(
+                formatter,
+                "rows[{row}] sets nothing — pass at least one of name, guide."
+            ),
+            PlanError::NotInFolder { tree, folder } => write!(
+                formatter,
+                "roadmap \"{}\" is not in the folder \"{}\" — roadmaps names the roadmaps a deleted folder takes \
+                 with it, as list_trees with \"folder\" lists them",
+                tree.text(),
+                folder.text()
+            ),
         }
     }
 }
@@ -1391,6 +1738,89 @@ impl<'a> Arguments<'a> {
         Ok(Some(kind))
     }
 
+    // A kind the tool names by `id` or its alias `kindId`, the refusal naming the spelling sent.
+    pub fn kind_handle(&self) -> Result<KindId, Refusal> {
+        let name = match (self.value("id"), self.value("kindId")) {
+            (Some(_), _) => "id",
+            (None, Some(_)) => "kindId",
+            (None, None) => {
+                return Err(Refusal::MissingHandle {
+                    name: "id",
+                    hint: Refusal::KIND_HINT,
+                });
+            }
+        };
+        let Some(kind) = self.optional_kind(name)? else {
+            unreachable!("a kind handle sent is read");
+        };
+
+        Ok(kind)
+    }
+
+    // A legend kind as a row or a tool sends it: its id and hue required, its texts within their caps.
+    pub fn sent_kind(&self) -> Result<SentKind, Refusal> {
+        let kind = self.required_string("id", Some(Arguments::ID_CHARS))?;
+        let hues: Vec<(&'static str, Hue)> =
+            Hue::palette().into_iter().map(|hue| (hue.name(), hue)).collect();
+        let Some(hue) = self.optional_one_of("hue", &hues)? else {
+            return Err(Refusal::MissingArgument {
+                path: self.path("hue"),
+            });
+        };
+        let label = self.optional_string("label", Some(KindLabel::MAX_CHARS))?;
+        let description = self.optional_string("description", Some(KindDescription::MAX_CHARS))?;
+
+        let Ok(kind) = KindId::new(kind) else {
+            unreachable!(
+                "a sent id of 1 to {} characters is a kind id",
+                Arguments::ID_CHARS
+            );
+        };
+        let mut sent = SentKind::new(kind, hue);
+        if let Some(label) = label {
+            let label = KindLabel::new(label).map_err(|error| Refusal::TextsTooLong {
+                texts: vec![SentText::new(self.path("label"), error)],
+            })?;
+            sent = sent.with_label(label);
+        }
+        if let Some(description) = description {
+            let description =
+                KindDescription::new(description).map_err(|error| Refusal::TextsTooLong {
+                    texts: vec![SentText::new(self.path("description"), error)],
+                })?;
+            sent = sent.with_description(description);
+        }
+        Ok(sent)
+    }
+
+    // `kinds`: the legend a new roadmap is born with, none where none is sent.
+    pub fn born_legend(&self, tool: Tool) -> Result<Option<BornLegend>, Refusal> {
+        let Some(rows) = self.objects("kinds", Roadmap::MAX_KINDS)? else {
+            return Ok(None);
+        };
+
+        let mut kinds = Vec::with_capacity(rows.len());
+        for row in &rows {
+            kinds.push(row.sent_kind()?);
+        }
+        BornLegend::new(kinds).map(Some).map_err(|error| Refusal::Plan { tool, error })
+    }
+
+    // A folder of the caller's to file a roadmap in, `""` for out of every folder.
+    pub fn filing(&self, name: &str) -> Result<Option<Filing>, Refusal> {
+        let Some(sent) = self.optional_string(name, Some(ListTrees::FOLDER_CHARS))? else {
+            return Ok(None);
+        };
+        if sent.is_empty() {
+            return Ok(Some(Filing::Out));
+        }
+
+        let folder = FolderId::new(sent).map_err(|_| Refusal::NoSuchFolder {
+            folder: sent.to_owned(),
+        })?;
+        Ok(Some(Filing::Into(folder)))
+    }
+
     pub fn step_ids(&self, name: &str, max: usize) -> Result<Option<Vec<StepId>>, Refusal> {
         let Some(ids) = self.ids(name, max)? else {
             return Ok(None);
@@ -1751,6 +2181,10 @@ mod tests {
     #[test]
     fn a_write_refusal_names_what_the_caller_sends_next() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
+        let guide = EditPart::Edited(BTreeSet::from([MetaRegister::Guide]));
+        let title_and_guide =
+            EditPart::Edited(BTreeSet::from([MetaRegister::Title, MetaRegister::Guide]));
+
         let refusals = [
             (
                 Tool::ChangeEdges,
@@ -1771,12 +2205,25 @@ mod tests {
             (
                 Tool::UpdateNodes,
                 Refusal::EngineRefusedPartly {
+                    tool: Tool::UpdateNodes,
                     code: "too-large".to_owned(),
+                    written: vec![EditPart::Edited(BTreeSet::new())],
+                    refused: vec![EditPart::Own],
+                },
+            ),
+            (
+                Tool::UpdateTree,
+                Refusal::EngineRefusedPartly {
+                    tool: Tool::UpdateTree,
+                    code: "stale".to_owned(),
+                    written: vec![EditPart::Account],
+                    refused: vec![EditPart::Reached(tree), guide.clone()],
                 },
             ),
             (
                 Tool::CreateNode,
                 Refusal::EngineRefusedEarlier {
+                    tool: Tool::CreateNode,
                     code: "too-large".to_owned(),
                 },
             ),
@@ -1786,11 +2233,79 @@ mod tests {
                     tree: "t_0000000000000002".to_owned(),
                 },
             ),
-            (Tool::ChangeEdges, Refusal::Busy(Resend::Same)),
-            (Tool::DeleteNode, Refusal::Busy(Resend::Finish)),
-            (Tool::DeleteNode, Refusal::Busy(Resend::AfterReading)),
-            (Tool::ChangeEdges, Refusal::Busy(Resend::Uncertain)),
-            (Tool::UpdateNodes, Refusal::Busy(Resend::Running)),
+            (
+                Tool::ChangeEdges,
+                Refusal::Busy {
+                    tool: Tool::ChangeEdges,
+                    resend: Resend::Same,
+                },
+            ),
+            (
+                Tool::DeleteNode,
+                Refusal::Busy {
+                    tool: Tool::DeleteNode,
+                    resend: Resend::Finish(vec![EditPart::Edited(BTreeSet::new()), EditPart::Own]),
+                },
+            ),
+            (
+                Tool::CreateSubtree,
+                Refusal::Busy {
+                    tool: Tool::CreateSubtree,
+                    resend: Resend::Finish(vec![EditPart::Account, EditPart::Reached(tree)]),
+                },
+            ),
+            (
+                Tool::DeleteNode,
+                Refusal::Busy {
+                    tool: Tool::DeleteNode,
+                    resend: Resend::AfterReading(vec![
+                        EditPart::Edited(BTreeSet::new()),
+                        EditPart::Own,
+                    ]),
+                },
+            ),
+            (
+                Tool::UpdateTree,
+                Refusal::Busy {
+                    tool: Tool::UpdateTree,
+                    resend: Resend::AfterReading(vec![guide, EditPart::Reached(tree)]),
+                },
+            ),
+            (
+                Tool::UpdateTree,
+                Refusal::Busy {
+                    tool: Tool::UpdateTree,
+                    resend: Resend::Finish(vec![EditPart::Account, title_and_guide]),
+                },
+            ),
+            (
+                Tool::CreateTree,
+                Refusal::Busy {
+                    tool: Tool::CreateTree,
+                    resend: Resend::Uncertain,
+                },
+            ),
+            (
+                Tool::ChangeEdges,
+                Refusal::Busy {
+                    tool: Tool::ChangeEdges,
+                    resend: Resend::Uncertain,
+                },
+            ),
+            (
+                Tool::UpdateFolders,
+                Refusal::Busy {
+                    tool: Tool::UpdateFolders,
+                    resend: Resend::Uncertain,
+                },
+            ),
+            (
+                Tool::UpdateNodes,
+                Refusal::Busy {
+                    tool: Tool::UpdateNodes,
+                    resend: Resend::Running,
+                },
+            ),
             (
                 Tool::ImportSubgraph,
                 Refusal::DescriptionBytes {
@@ -1855,23 +2370,40 @@ mod tests {
                  a new requestId for a new call.",
                 "roadmap_create_node: requestId must not contain \"#\" — send any other id of your choosing",
                 "roadmap_delete_node: the roadmap refused this write (too-large); nothing was written.",
-                "roadmap_update_nodes: the roadmap wrote this call's tree, then refused your own marks or pointers \
-                 (too-large); they were not written. Read the tree with get_tree before sending them again.",
+                "roadmap_update_nodes: the roadmap wrote the tree, then refused your own marks or pointers \
+                 (too-large): that part was not written. Read the tree with get_tree before sending it again.",
+                "roadmap_update_tree: the roadmap wrote its folder, then refused its title on the step that holds it \
+                 and its guide (stale): those parts were not written. Read the tree with get_tree before sending it \
+                 again.",
                 "roadmap_create_node: this requestId was answered before: the roadmap refused that send (too-large), \
-                 which may have written the tree. Read the tree with get_tree before sending any new edit.",
+                 which may have written part of it, and each send under it answers so. Read the tree with get_tree \
+                 before sending it again.",
                 "roadmap_create_node: the tree \"t_0000000000000002\" this call opens was deleted before its pointers \
                  were written: the call wrote the tree, and none of your own marks or pointers. Read the tree with \
                  get_tree before sending them again.",
                 "roadmap_change_edges: the roadmap is busy just now and nothing was written. Send the same call again \
                  in a moment.",
-                "roadmap_delete_node: the roadmap is busy just now, and this call may have written the tree but not \
-                 your own marks or pointers. Send the same call again with the same requestId in a moment and it \
-                 finishes what began.",
+                "roadmap_delete_node: the roadmap is busy just now, and this call may have written the tree, and \
+                 perhaps your own marks or pointers. Send the same call again with the same requestId in a moment and \
+                 it finishes what began.",
+                "roadmap_create_subtree: the roadmap is busy just now, and this call may have written the subtree on \
+                 its step, and perhaps the subtree's legend. Send the same call again with the same requestId in a \
+                 moment and it finishes what began.",
                 "roadmap_delete_node: the roadmap is busy just now, and this call, sent without a requestId, may have \
-                 written the tree but not your own marks or pointers. Read it with get_tree before sending the call \
-                 again, or send it with a requestId so a resend finishes it.",
+                 written the tree, and perhaps your own marks or pointers. Read the tree with get_tree before sending \
+                 it again. Send it with a requestId, and a resend finishes what began.",
+                "roadmap_update_tree: the roadmap is busy just now, and this call, sent without a requestId, may have \
+                 written its guide, and perhaps its title on the step that holds it. Read the tree with get_tree \
+                 before sending it again. Send it with a requestId, and a resend finishes what began.",
+                "roadmap_update_tree: the roadmap is busy just now, and this call may have written its folder, and \
+                 perhaps its title and guide. Send the same call again with the same requestId in a moment and it \
+                 finishes what began.",
+                "roadmap_create_tree: the roadmap failed while writing this call, so it may have been written. Read \
+                 your roadmaps and folders with list_trees before sending it again.",
                 "roadmap_change_edges: the roadmap failed while writing this call, so it may have been written. Read \
                  the tree with get_tree before sending it again.",
+                "roadmap_update_folders: the roadmap failed while writing this call, so it may have been written. \
+                 Read your roadmaps and folders with list_trees before sending it again.",
                 "roadmap_update_nodes: another send of this requestId is still running, and it may have written. Send \
                  the same call again with the same requestId in a moment and it answers what that send wrote.",
                 "roadmap_import_subgraph: nodes carries 6291556 bytes of description text, 100 over the 6291456-byte \
@@ -1900,6 +2432,12 @@ mod tests {
                 "refused",
                 "refused",
                 "refused",
+                "refused",
+                "busy",
+                "busy",
+                "busy",
+                "busy",
+                "busy",
                 "busy",
                 "busy",
                 "busy",

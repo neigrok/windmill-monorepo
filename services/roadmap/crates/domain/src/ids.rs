@@ -49,6 +49,13 @@ impl TreeId {
     }
 }
 
+// Whether the id a call proposes for a new tree names no record yet, alive, dead or spent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProposedId {
+    Free,
+    Taken,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FolderId(HexDigits);
 

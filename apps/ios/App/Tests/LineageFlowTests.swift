@@ -22,7 +22,7 @@ import Synchronization
                                 transport: syncTransport ?? transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
                                 clock: .system, random: SeededRandomSource(seed: seed), connectivity: connectivity, telemetry: telemetry)
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), engine: engine, auth: auth ?? NativeAuth(baseURL: nil, fake: transport), runner: runner, revocations: revocations, telemetry: telemetry, gymBinding: binding)
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-model-server", "-server", "http://127.0.0.1:1"], bundle: .tests), engine: engine, auth: auth ?? NativeAuth(baseURL: nil, fake: transport), runner: runner, revocations: revocations, telemetry: telemetry, gymBinding: binding)
     return try AppModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, runtime: runtime, telemetry: telemetry, authRetryNow: authRetryNow)
   }
 

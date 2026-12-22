@@ -14,15 +14,25 @@ use crate::roadmap::Roadmap;
 use crate::time::RecordStamp;
 use crate::values::{KindDescription, KindLabel};
 
+// A plan's writes and its receipt, with the trees whose rows the receipt counts, which its call pins as it read them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Planned<R> {
     writes: Writes,
     receipt: R,
+    counted: BTreeSet<TreeId>,
 }
 
 impl<R> Planned<R> {
     pub fn new(writes: Writes, receipt: R) -> Planned<R> {
-        Planned { writes, receipt }
+        Planned {
+            writes,
+            receipt,
+            counted: BTreeSet::new(),
+        }
+    }
+
+    pub fn with_counted(self, counted: BTreeSet<TreeId>) -> Planned<R> {
+        Planned { counted, ..self }
     }
 
     pub fn writes(&self) -> &Writes {
@@ -31,6 +41,10 @@ impl<R> Planned<R> {
 
     pub fn receipt(&self) -> &R {
         &self.receipt
+    }
+
+    pub fn counted(&self) -> &BTreeSet<TreeId> {
+        &self.counted
     }
 }
 
@@ -355,7 +369,10 @@ pub struct BornLegend {
 
 impl BornLegend {
     pub fn new(kinds: Vec<SentKind>) -> Result<BornLegend, PlanError> {
-        if kinds.is_empty() || kinds.len() > Roadmap::MAX_KINDS {
+        if kinds.is_empty() {
+            return Err(PlanError::EmptyLegend);
+        }
+        if kinds.len() > Roadmap::MAX_KINDS {
             return Err(PlanError::RowCount {
                 list: RowList::Kinds,
                 rows: kinds.len(),
@@ -412,15 +429,22 @@ impl BornLegend {
         &self.kinds
     }
 
+    // The legend a new roadmap is born with: every sent kind whole, over nothing held.
     pub fn kind_writes(&self) -> RoadmapWrites {
+        self.replanted(&[])
+    }
+
+    // The writes that make a held legend this one: each sent kind whole, in order, keeping its born; the rest dead.
+    pub fn replanted(&self, held: &[Kind]) -> RoadmapWrites {
         let ords = iter::successors(Some(FracKey::after(None)), |last| {
             Some(FracKey::after(Some(last)))
         });
 
         let mut writes = RoadmapWrites::default();
         for (sent, ord) in self.kinds.iter().zip(ords) {
-            let planted = sent
-                .landed_on(Kind::new(sent.kind().clone(), RecordStamp::Unstamped).with_ord(ord));
+            let held_kind = held.iter().find(|kind| kind.id() == sent.kind());
+            let born = held_kind.map_or(RecordStamp::Unstamped, |kind| kind.born().clone());
+            let planted = sent.landed_on(Kind::new(sent.kind().clone(), born).with_ord(ord));
             writes.add_kind(Write::new(
                 planted,
                 &[
@@ -430,6 +454,15 @@ impl BornLegend {
                     KindRegister::Description,
                     KindRegister::Ord,
                 ],
+            ));
+        }
+
+        let sent: BTreeSet<&KindId> = self.kinds.iter().map(SentKind::kind).collect();
+        let unsent = held.iter().filter(|kind| kind.present() && !sent.contains(kind.id()));
+        for kind in unsent {
+            writes.add_kind(Write::new(
+                kind.clone().with_present(false),
+                &[KindRegister::Life],
             ));
         }
 
@@ -451,6 +484,16 @@ impl Filing {
         }
     }
 
+    // The folder the filing names, refused where the account holds no such folder.
+    pub fn held_folder(self, account: &Account) -> Result<Option<FolderId>, PlanError> {
+        match self {
+            Filing::Into(folder) if account.folders().read_as(folder).is_none() => {
+                Err(PlanError::NoSuchFolder { folder })
+            }
+            Filing::Into(_) | Filing::Out => Ok(self.folder()),
+        }
+    }
+
     pub fn tree_write(
         self,
         account: &Account,
@@ -458,18 +501,12 @@ impl Filing {
     ) -> Result<Option<Write<Tree>>, PlanError> {
         account.branches().refuse_subtree(tree, RootWrite::Folder).map_err(PlanError::from)?;
 
-        match self {
-            Filing::Into(folder) if account.folders().read_as(folder).is_none() => {
-                return Err(PlanError::NoSuchFolder { folder });
-            }
-            Filing::Into(_) | Filing::Out => {}
-        }
-
-        if tree.folder() == self.folder() {
+        let folder = self.held_folder(account)?;
+        if tree.folder() == folder {
             return Ok(None);
         }
 
-        let filed = tree.clone().with_folder(self.folder());
+        let filed = tree.clone().with_folder(folder);
         Ok(Some(Write::new(filed, &[TreeRegister::Folder])))
     }
 }
@@ -604,7 +641,7 @@ mod tests {
     use crate::plans::update_tree::{self, TreeEdit};
     use crate::plans::{add_kind, delete_tree, remove_kind};
     use crate::records::{Meta, Tree};
-    use crate::time::RecordStamp;
+    use crate::time::{RecordStamp, Stamp};
     use crate::values::{StepLabel, TreeTitle};
 
     use super::*;
@@ -686,7 +723,7 @@ mod tests {
             delete_node::plan(account(), caller, tree, &deletion).map(|_| ()),
             remove_kind::plan(account(), caller, tree, &build).map(|_| ()),
             create_subtree::plan(
-                account(),
+                &account(),
                 caller,
                 &seed,
                 tree,
@@ -821,5 +858,77 @@ mod tests {
         let introduced = GraphProblems::new(&after).introduced_since(&GraphProblems::new(&before));
 
         assert_eq!(introduced.cycles(), [vec![step("C task"), step("D task")]]);
+    }
+
+    #[test]
+    fn a_sent_legend_replants_each_kind_it_names_whole_keeping_its_born_and_kills_the_rest() {
+        let planted = RecordStamp::Minted(Stamp::new(1000, 0, "srv"));
+        let held: Vec<Kind> = BornLegend::genesis()
+            .kind_writes()
+            .kinds()
+            .writes()
+            .into_iter()
+            .map(|write| {
+                let kind = write.record();
+                Kind::new(kind.id().clone(), planted.clone())
+                    .with_ord(FracKey::new("a0"))
+                    .with_hue(kind.hue())
+                    .with_label(kind.label().to_owned())
+                    .with_description(kind.description().to_owned())
+            })
+            .collect();
+        let make = KindLabel::new("Make").unwrap();
+        let sent = BornLegend::new(vec![
+            SentKind::new(KindId::new("build").unwrap(), Hue::Terracotta).with_label(make),
+            SentKind::new(KindId::new("draw").unwrap(), Hue::Plum),
+        ])
+        .unwrap();
+
+        let replanted = sent.replanted(&held);
+
+        let written: Vec<(&str, bool, Hue, &str, &str, bool, usize)> = replanted
+            .kinds()
+            .writes()
+            .into_iter()
+            .map(|write| {
+                let kind = write.record();
+                let born = kind.born() == &planted;
+                let registers = write.registers().len();
+                (
+                    kind.id().as_str(),
+                    kind.present(),
+                    kind.hue(),
+                    kind.label(),
+                    kind.description(),
+                    born,
+                    registers,
+                )
+            })
+            .collect();
+        assert_eq!(
+            written,
+            [
+                ("build", true, Hue::Terracotta, "Make", "", true, 5),
+                ("draw", true, Hue::Plum, "", "", false, 5),
+                (
+                    "learn",
+                    false,
+                    Hue::Olive,
+                    "Learn",
+                    "Things you figure out",
+                    true,
+                    1
+                ),
+                (
+                    "milestone",
+                    false,
+                    Hue::Gold,
+                    "Milestone",
+                    "Moments that matter",
+                    true,
+                    1
+                ),
+            ]
+        );
     }
 }

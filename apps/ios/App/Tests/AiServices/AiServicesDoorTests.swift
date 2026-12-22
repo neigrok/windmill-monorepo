@@ -79,7 +79,7 @@ nonisolated final class AiServicesWireProtocol: URLProtocol, @unchecked Sendable
                                 transport: server, tokens: InMemoryTokenStore(), forkGuard: InMemoryForkGuardStore(), clock: .system,
                                 random: SeededRandomSource(seed: 17), connectivity: SwitchedConnectivity())
     let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://answers.invalid"]),
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://answers.invalid"], bundle: .tests),
                              engine: engine, auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore())
     let identity = server.identity(email: "ai-services-door@example.com")
     _ = try await engine.signIn(account: identity.account, token: identity.token)

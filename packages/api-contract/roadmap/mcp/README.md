@@ -86,7 +86,9 @@ is retired.
 - **A refusal opens with the tool's public name**, reads and writes alike: `roadmap_get_tree: no such tree …`,
   `roadmap_update_nodes: …`, not `get_tree: …`. An agent calls `roadmap_<tool>`, so the sentence names what it called.
 - **The write tools declare an `outputSchema`** and answer `structuredContent`: `roadmap_update_nodes`,
-  `roadmap_change_edges`, `roadmap_create_node`, `roadmap_delete_node` and `roadmap_import_subgraph`.
+  `roadmap_change_edges`, `roadmap_create_node`, `roadmap_delete_node`, `roadmap_import_subgraph`,
+  `roadmap_create_tree`, `roadmap_create_subtree`, `roadmap_delete_tree`, `roadmap_update_tree`,
+  `roadmap_update_folders`, `roadmap_add_kind`, `roadmap_remove_kind` and `roadmap_update_kind`.
 - **A refusal for an unconfirmed subtree names its step and subtree without counting them**: `step "s" owns the
   subtree "t_…"` where the transcript adds `, holding 3 steps across it and the 1 subtree under it`. A write reads
   the tree it writes and the trees its pointers open, not every subtree under a branch it would hide, so it names only
@@ -96,39 +98,79 @@ is retired.
   argument's path.
 - **A resend under the same `requestId` answers the first send's reply whole**, byte for byte, with no `resumed`
   field.
-- **Busy has five sentences, each naming the caller's next move** (new; the transcript has no busy step):
+- **Busy has five sentences, each naming the caller's next move** (new; the transcript has no busy step). A call
+  writes in parts, one after another, and each tool names its parts in its own terms: a graph edit writes `the tree`,
+  then `your own marks or pointers`; `roadmap_create_subtree` writes `the subtree on its step`, then `the subtree's
+  legend`; `roadmap_update_tree` writes `its folder`, `its title on the step that holds it` and its own page, named
+  by what that page's part writes: `its title and guide`, `its title`, or `its guide` (a subtree's title is its
+  holding step's label, so a subtree's page writes its guide alone). `roadmap_create_tree` writes in one part. Where
+  the caller reads what a call left, written `<reread>` below, is the tool's too: `Read the tree with get_tree before
+  sending it again.`, and `Read your roadmaps and folders with list_trees before sending it again.` for
+  `roadmap_create_tree`, `roadmap_update_folders` and `roadmap_delete_tree`.
   - nothing was written: `<tool>: the roadmap is busy just now and nothing was written. Send the same call again in a
-    moment.` It also answers a call whose tree moved under each of its three plans.
-  - the tree may have landed without the caller's marks or pointers, sent with a `requestId`: `<tool>: the roadmap is
-    busy just now, and this call may have written the tree but not your own marks or pointers. Send the same call
-    again with the same requestId in a moment and it finishes what began.`
+    moment.` It answers a call sent without a `requestId` that wrote nothing, and a call whose tree moved under each
+    of its three plans.
+  - a part may have landed, sent with a `requestId`: `<tool>: the roadmap is busy just now, and this call may have
+    written <parts>, and perhaps <its last part>. Send the same call again with the same requestId in a moment and it
+    finishes what began.` The last part's commit may have landed with its answer lost.
   - the same, sent without one: `<tool>: the roadmap is busy just now, and this call, sent without a requestId, may
-    have written the tree but not your own marks or pointers. Read it with get_tree before sending the call again, or
-    send it with a requestId so a resend finishes it.`
+    have written <parts>, and perhaps <its last part>. <reread> Send it with a requestId, and a resend finishes what
+    began.`
   - another send of the same `requestId` still holds it: `<tool>: another send of this requestId is still running,
     and it may have written. Send the same call again with the same requestId in a moment and it answers what that
     send wrote.`
   - a call of one step whose answer was lost, a connection dropped after its commit among them: `<tool>: the roadmap
-    failed while writing this call, so it may have been written. Read the tree with get_tree before sending it
-    again.`
-- **A write lands its tree and the caller's own marks and pointers in two steps, not together** (the C++ door wrote
-  them together, or not at all). Between the two, a reader may see the tree's edit without the caller's marks or
-  pointers; nothing reads the marks or pointers without the tree. Each path that stops between them says so:
-  - the roadmap refused the second step: `<tool>: the roadmap wrote this call's tree, then refused your own marks or
-    pointers (<code>); they were not written. Read the tree with get_tree before sending them again.`
+    failed while writing this call, so it may have been written. <reread>` It also answers a send under a
+    `requestId` that wrote nothing of its own, its plan finding nothing left to write or the roadmap turning it away,
+    as an earlier send may have written it all.
+- **A write lands its parts one after another, not together** (the C++ door wrote them together, or not at all).
+  Between two, a reader may see the first without the rest: a graph edit's tree without the caller's marks or
+  pointers, or a subtree on its step without its legend. Each path that stops between them says so:
+  - the roadmap refused a later part: `<tool>: the roadmap wrote <parts>, then refused <parts> (<code>): that part
+    was not written. <reread>`, `those parts were` where it refused more than one.
   - a tree the call's pointers open was deleted between the two: `<tool>: the tree "<id>" this call opens was deleted
     before its pointers were written: the call wrote the tree, and none of your own marks or pointers. Read the tree
     with get_tree before sending them again.`
-  - the second step was cut off: the busy sentences above that say the tree may have been written.
-  - the second step's own scope moved since the call read it (the caller's marks or pointers changed elsewhere): the
+  - a later part was cut off: the busy sentences above that say a part may have been written.
+  - a later part's own scope moved since the call read it (the caller's marks or pointers changed elsewhere): the
     refusal above, with code `stale`.
   - a resend under a `requestId` already answered with a refusal, which cannot tell how far that send got: `<tool>:
-    this requestId was answered before: the roadmap refused that send (<code>), which may have written the tree.
-    Read the tree with get_tree before sending any new edit.` A deleted opened tree still answers its own sentence.
+    this requestId was answered before: the roadmap refused that send (<code>), which may have written part of it,
+    and each send under it answers so. <reread>` A deleted opened tree still answers its own sentence.
+
+  `roadmap_create_tree` lands whole or not at all: one admit of `roadmap.createRoadmap`, a command only the server
+  sends, writes the roadmap's entry in the caller's account, its title and its legend together. A call cut before it
+  lands leaves nothing, so an account that held nothing still holds nothing.
 - **A dry run's `opensError` says it applied nothing**: `Some steps own a subtree, which each opens whatever its
   opens holds: their opens would be left as it is — those ids are listed in opensRefused. This dry run applied
   nothing. To open another roadmap from this tree, set opens on a step that owns no subtree.` A landed call answers
   the transcript's sentence.
+- **Folders are new**: `roadmap_update_folders` (write; a `delete` or `ungroup` row also needs `roadmap:delete`)
+  makes, renames, re-guides, fills, deletes and ungroups folders in rows applied in order, `{rows: [{op, …}],
+  requestId?}`, and answers `{applied: true, rows}`, one answer per row. `roadmap_create_tree` takes `folder` (a
+  folder's id) and `roadmap_update_tree` takes `folder` (`""` files the roadmap out); its description names it, "file
+  it in a folder with `folder`, or any of them" where the transcript's reads "or both". An unknown argument's
+  sentence lists `folder` among what `update_tree` takes; nothing to set reads `nothing to set — pass at least one of
+  "title", "guide", "folder".`
+- **A call without a `requestId` spends one id per call, whatever it answers.** `roadmap_create_tree`,
+  `roadmap_create_subtree` and `roadmap_update_folders` draw their seed once, when the call starts, after its arguments
+  pass; every plan the call makes again reuses it. The C++ door drew it only once the subtree's step was found, so a
+  `roadmap_create_subtree` refused before that (no such tree, not yours, step gone, a missing grant) now spends one id
+  where it spent none. A call refused by its arguments draws nothing, and a call with a `requestId` none: its ids come
+  from the request.
+- **`roadmap_create_subtree`'s step refusals are worded from the plan**, before any write: a step that opens a tree,
+  sits too deep or is gone answers the transcript's sentences, and the same sentences when the engine refuses the
+  planting because the step changed between the read and the call.
+- **`roadmap_delete_tree` answers `{deleted, id, branch: {subtrees, steps}, removed}`** without `resumed`: a resend
+  under its `requestId` answers the first reply whole, and a call without one that lands after a cut answers
+  `no such tree`, as a delete of a deleted roadmap does.
+
+Kept as the C++ door has it, though it reads like a defect:
+
+- **`roadmap_create_subtree`'s legend is the whole legend.** Sent with `kinds`, the call plants the subtree, then
+  writes each sent kind whole (its hue, label, description and order, a text left out written empty) and kills every
+  other kind the subtree holds, one a phone added between the planting and the legend among them. The legend the
+  caller sent is the legend the subtree is born with.
 
 What no call can express stays with the C++ tests (`ToolErrorContractTest.cpp`): rules over the catalogue's
 declarations, the quickstart resource, a string that is not UTF-8, which no JSON text carries, and what the tool host

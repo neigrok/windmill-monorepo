@@ -36,6 +36,9 @@ pub trait BuiltCall: Send + Sync {
         locked: &mut L,
     ) -> impl Future<Output = Result<Opened<Self::Receipt>, RuleError>> + Send;
 
+    // The receipt the opening's answer holds: the one its detail stored, or what its command answered.
+    fn opened(&self, answer: &Json) -> Option<Self::Receipt>;
+
     // The stages after the opening that stored `receipt`, by those its parts `finished`: a resend takes the first left.
     fn stages(&self, receipt: &Self::Receipt, finished: &[Self::Stage]) -> Vec<Self::Stage>;
 
@@ -61,24 +64,15 @@ pub trait CallPart: Sized + Clone + Send + Sync {
     fn decode(part: &Json) -> Option<Self>;
 }
 
-// The opening admit's deltas and the receipt the whole call answers.
-pub struct Opened<R> {
-    deltas: Vec<ServerDelta>,
-    receipt: R,
-}
-
-impl<R> Opened<R> {
-    pub fn new(deltas: Vec<ServerDelta>, receipt: R) -> Self {
-        Self { deltas, receipt }
-    }
-
-    pub fn deltas(&self) -> &[ServerDelta] {
-        &self.deltas
-    }
-
-    pub fn receipt(&self) -> &R {
-        &self.receipt
-    }
+// What the opening admits: deltas it planted with the receipt they store, or one command, whose answer is its receipt.
+pub enum Opened<R> {
+    Planted {
+        deltas: Vec<ServerDelta>,
+        receipt: R,
+    },
+    Commanded {
+        intent: Json,
+    },
 }
 
 // What a call answered: its receipt, a refusal, or an answer no call of its kind gives, named by its code alone.
@@ -122,8 +116,13 @@ impl<'c, C: BuiltCall> BuiltAdmits<'c, C> {
             };
         }
 
-        let receipt = answered.get("detail").and_then(|detail| detail.get("receipt"));
-        match receipt.and_then(C::Receipt::decode) {
+        // A stage's answer carries the receipt in its detail; the opening's is read as the call reads it.
+        let detail = answered.get("detail");
+        let receipt = match detail.and_then(|detail| detail.get("stage")) {
+            Some(_) => detail.and_then(|detail| detail.get("receipt")).and_then(C::Receipt::decode),
+            None => self.call.opened(&answered),
+        };
+        match receipt {
             Some(receipt) => CallAnswer::Done(receipt),
             None => CallAnswer::Undecoded { code: None },
         }
@@ -141,8 +140,7 @@ impl<'c, T, C: BuiltCall> CallAdmits<T> for BuiltAdmits<'c, C> {
     }
 
     fn next(&self, results: &[Json]) -> Option<BuiltAdmit<'c, C>> {
-        let opening = results.first()?.get("detail")?.get("receipt")?;
-        let receipt = C::Receipt::decode(opening)?;
+        let receipt = self.call.opened(results.first()?)?;
 
         let finished: Vec<C::Stage> = results
             .iter()
@@ -202,11 +200,14 @@ impl<T, C: BuiltCall> IntentBuilder<T> for BuiltAdmit<'_, C> {
     ) -> Result<Built, RuleError> {
         match self {
             Self::Opening { codec, call } => {
-                let opened = call.open(codec, locked).await?;
+                let (deltas, receipt) = match call.open(codec, locked).await? {
+                    Opened::Planted { deltas, receipt } => (deltas, receipt),
+                    Opened::Commanded { intent } => return Ok(Built::Intent(intent)),
+                };
 
-                let receipt = BTreeMap::from([(Box::from("receipt"), opened.receipt().to_json())]);
+                let receipt = BTreeMap::from([(Box::from("receipt"), receipt.to_json())]);
                 let detail = Json::Object(Object::new(receipt));
-                let deltas: Vec<Json> = opened.deltas().iter().map(ServerDelta::to_json).collect();
+                let deltas: Vec<Json> = deltas.iter().map(ServerDelta::to_json).collect();
                 if deltas.is_empty() {
                     return Ok(Built::Nothing {
                         detail: Some(detail),

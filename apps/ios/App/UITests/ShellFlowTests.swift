@@ -191,7 +191,7 @@ import XCTest
     // Done is newest completed first, and the list draws only the rows on screen: the step completed last leads it.
     XCTAssertTrue(app.roadmapStep("Rig the boat").waitForExistence(timeout: 5))
     app.terminate()
-    app.launchArguments = ["-board", "roadmap-learn-to-sail", "-restore-board", "-server", "https://offline.invalid", "-offline-fixture", "no-network"]
+    app.launchArguments = ["-board", "roadmap-learn-to-sail", "-restore-board", "-server", "http://127.0.0.1:9", "-offline-fixture", "no-network"]
     app.launch()
     // Roadmap · iOS 10.1: with no connection the subtitle joins Offline to the progress.
     assertLearnToSailBoard(app, subtitle: "3 of 8 done · Offline")

@@ -249,10 +249,10 @@ test('the composed registries declare one version, and no product registry decla
   }
 });
 
-// Roadmap's rails compose roadmap's registry alone. It continues the shared numbering at version 17, minimum 17, so every
-// behaviour a client gates by version holds, and it is the shared roadmap registry with folders added: the `folder` type,
-// `tree.folder` and the restore of a folder.
-test('roadmap\'s rails compose their registry alone at version 17, minimum 17: the shared roadmap registry with folders', () => {
+// Roadmap's rails compose roadmap's registry alone. It continues the shared numbering, at version 18 and minimum 17, so
+// every behaviour a client gates by version holds, and it is the shared roadmap registry with folders added (the `folder`
+// type, `tree.folder` and the restore of a folder) and the server's `roadmap.createRoadmap`, which no replica sends.
+test('roadmap\'s rails compose their registry alone at version 18, minimum 17: the shared roadmap registry with folders and the server\'s createRoadmap', () => {
   const composition = readRails('composition.json');
   assert.deepEqual(composition, { composition: 'roadmap', registries: ['roadmap.registry.json'] });
   const rails = readRails('roadmap.registry.json');
@@ -264,8 +264,9 @@ test('roadmap\'s rails compose their registry alone at version 17, minimum 17: t
   delete unfoldered.types.find((type) => type.type === 'tree').fields.folder;
   const restore = unfoldered.commands.find((command) => command.name === 'roadmap.restore');
   restore.predicts = restore.predicts.filter((type) => type !== 'folder');
+  unfoldered.commands = unfoldered.commands.filter((command) => command.name !== 'roadmap.createRoadmap');
   const shared = PRODUCTS.find((registry) => registry.registry === 'roadmap');
-  assert.deepEqual(unfoldered, { ...shared, $schema: '../../sync/registry.schema.json', version: 17, minVersion: 17 });
+  assert.deepEqual(unfoldered, { ...shared, $schema: '../../sync/registry.schema.json', version: 18, minVersion: 17 });
 
   assert.deepEqual(rails.types.find((type) => type.type === 'folder'), {
     type: 'folder', scope: 'product:roadmap', identity: 'minted', idSpace: 'scope', idPattern: '^f_[0-9a-f]{16}$',
@@ -277,6 +278,9 @@ test('roadmap\'s rails compose their registry alone at version 17, minimum 17: t
   });
   assert.deepEqual(rails.types.find((type) => type.type === 'tree').fields.folder,
     { kind: 'lww', writer: 'client', ref: 'folder', domain: { type: 'string', nullable: true }, default: null });
+  const created = rails.commands.find((command) => command.name === 'roadmap.createRoadmap');
+  assert.deepEqual([created.origins, Object.keys(created.args), created.predicts],
+    [['server'], ['tree', 'title', 'folder', 'kinds'], ['tree', 'meta', 'kind']]);
 });
 
 test('gym authoritative metadata preserves server writers, frozen values and unknown creation counts', () => {

@@ -144,7 +144,7 @@ impl<T: ToolCalls> ServerCalls for EngineCalls<T> {
     async fn call<B: BuiltCall + 'static>(
         &self,
         caller: &AccountId,
-        request: &RequestId,
+        request: Option<&RequestId>,
         call: Arc<B>,
         place: Arc<CallPlace>,
     ) -> Result<CallAnswer<B::Receipt, B::Refusal>, CallFailure> {
@@ -152,7 +152,7 @@ impl<T: ToolCalls> ServerCalls for EngineCalls<T> {
             return Err(CallFailure::Caller(caller.clone()));
         };
 
-        let request = request.as_str().to_owned();
+        let request = request.map(|request| request.as_str().to_owned());
         let engine = Arc::clone(&self.engine);
         let codec = Arc::clone(&self.codec);
         let admitting = engine_caller.clone();
@@ -161,7 +161,7 @@ impl<T: ToolCalls> ServerCalls for EngineCalls<T> {
             let _place = place;
             let admits = BuiltAdmits::new(&codec, &*call);
             let args = call.args();
-            let admitted = engine.call(&admitting, Some(&request), call.tool(), &args, &admits);
+            let admitted = engine.call(&admitting, request.as_deref(), call.tool(), &args, &admits);
             let admitted = admitted.await.map_err(CallFailure::Call)?;
             Ok(admits.answer(&admitted))
         });
@@ -184,11 +184,12 @@ impl<T: ToolCalls> PlannedCalls for EngineCalls<T> {
 
         let request = request.map(|request| request.as_str().to_owned());
         let engine = Arc::clone(&self.engine);
+        let codec = Arc::clone(&self.codec);
         let admitting = engine_caller.clone();
         // Boxed, as the engine's call state is large.
         let work = Box::pin(async move {
             let progress = CallProgress::new();
-            let admits = PlannedAdmits::new(&*call, &progress);
+            let admits = PlannedAdmits::new(&codec, &*call, &progress);
             let tool = call.tool();
             let admitted = engine.call(&admitting, request.as_deref(), tool, call.args(), &admits);
             admits.answer(admitted.await).map_err(CallFailure::from)
@@ -273,7 +274,7 @@ mod tests {
 
         let ceiling = Arc::new(CallCeiling::new(4));
         let place = ceiling.take().unwrap();
-        let called = ServerCalls::call(&calls, &john, &request, call, place);
+        let called = ServerCalls::call(&calls, &john, Some(&request), call, place);
         let hung_up_while_its_work_ran = tokio::select! {
             _answered = called => false,
             began = engine.began.acquire() => {
@@ -349,7 +350,10 @@ mod tests {
             second,
             CallAnswer::Refused(CallRefusal::Own(PlannedRefusal::new(
                 StoredRefusal::new("internal", None),
-                LandedAdmits::Counted(0)
+                LandedAdmits::Counted {
+                    written: Vec::new(),
+                    unwritten: Vec::new()
+                }
             )))
         );
     }

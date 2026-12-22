@@ -3,8 +3,8 @@ use std::slice;
 use std::sync::Arc;
 
 use domain::branches::Branches;
-use domain::commands::create_subtree::{Planting, ProposedId};
-use domain::ids::{StepId, TreeId};
+use domain::commands::create_subtree::Planting;
+use domain::ids::{ProposedId, StepId, TreeId};
 use domain::roadmap::Roadmap;
 use sync_core::id::{RecordId, ScopeKey};
 use sync_core::json::Json;

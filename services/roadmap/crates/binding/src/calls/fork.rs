@@ -138,7 +138,14 @@ impl BuiltCall for ForkCall {
             }
         }
 
-        Ok(Opened::new(self.planted.clone(), plan.receipt().clone()))
+        Ok(Opened::Planted {
+            deltas: self.planted.clone(),
+            receipt: plan.receipt().clone(),
+        })
+    }
+
+    fn opened(&self, answer: &Json) -> Option<Forked> {
+        Forked::decode(answer.get("detail")?.get("receipt")?)
     }
 
     fn stages(&self, receipt: &Forked, finished: &[ForkStage]) -> Vec<ForkStage> {

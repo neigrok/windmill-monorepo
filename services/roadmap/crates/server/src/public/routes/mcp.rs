@@ -180,8 +180,9 @@ impl IntoResponse for Refused {
 mod tests {
     use std::collections::BTreeMap;
 
-    use actions::edits::{Replies, Sending, TreeEdit};
-    use actions::errors::{EditFailure, ReadFailure};
+    use actions::create_subtree::SubtreeAnswer;
+    use actions::edits::{AccountEdit, AccountReplies, Replies, Sending, TreeEdit};
+    use actions::errors::{EditFailure, ReadFailure, Resend};
     use axum::body::to_bytes;
     use binding::binding::RoadmapBinding;
     use binding::codec::RoadmapType;
@@ -189,6 +190,8 @@ mod tests {
     use domain::account::Account;
     use domain::addresses::AppOrigin;
     use domain::ids::{AccountId, FracKey, StepId, TreeId, TreeSeq};
+    use domain::plans::create_subtree::NewSubtree;
+    use domain::plans::create_tree::{NewTree, TreeCreated};
     use domain::plans::planned::{Caller, Grant};
     use domain::reads::head::Around;
     use domain::reads::reading::TreeRead;
@@ -242,6 +245,35 @@ mod tests {
             _replies: &P,
         ) -> Result<String, EditFailure> {
             Err(EditFailure::NoSuchTree(edit.tree()))
+        }
+
+        async fn edit_account<E: AccountEdit, P: AccountReplies<E::Receipt>>(
+            &self,
+            _caller: &Caller,
+            _sending: &Sending,
+            _edit: &E,
+            _replies: &P,
+        ) -> Result<String, EditFailure> {
+            Err(EditFailure::Busy(Resend::Same))
+        }
+
+        async fn create_tree(
+            &self,
+            _caller: &Caller,
+            _sending: &Sending,
+            _tree: &NewTree,
+        ) -> Result<TreeCreated, EditFailure> {
+            Err(EditFailure::Busy(Resend::Same))
+        }
+
+        async fn create_subtree(
+            &self,
+            _caller: &Caller,
+            _sending: &Sending,
+            holder: TreeId,
+            _subtree: &NewSubtree,
+        ) -> Result<SubtreeAnswer, EditFailure> {
+            Err(EditFailure::NoSuchTree(holder))
         }
     }
 

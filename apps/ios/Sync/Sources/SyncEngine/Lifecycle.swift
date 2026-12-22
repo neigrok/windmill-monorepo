@@ -52,18 +52,39 @@ extension SyncEngine {
   // Product rails) ends this sign-in there: it is given up as a Cancel gives it up, so no pending record outlives a
   // sign-in the person was told failed, and the stop is thrown. A sign-in pending for another account is replaced, and
   // that account's token deleted. Signing in as the account already signed in re-authenticates it; as another, it throws
-  // `signedIn`, and that account signs out first.
+  // `signedIn`, and that account signs out first. All of it is decided from one read of what the replica holds; a pending
+  // sign-in that binds before the sign-in begins, which the store refuses, is decided again from what it holds then; when
+  // that is another account, the sign-in throws `signedIn` naming it, and the token it saved goes. One bound no longer by
+  // then throws the refusal, and the token goes too, unless a sign-in as the account is pending by then.
   public func signIn(account: String, token: SessionToken) async throws -> SignInSession {
     try Task.checkCancellation()
-    if let seat = try core.seat(), seat.state == .bound, let current = seat.account {
+    let held = try heldAccount()
+    switch held {
+    case .bound(let current):
       guard current.utf8.elementsEqual(account.utf8) else { throw EngineError.signedIn(account: current) }
       try reauthenticate(token: token)
       return SignInSession(engine: self, account: account, holdsRecords: [:], decisions: nil)
+    case .signingIn, nil:
+      break
     }
-    let replaced = try core.storageRead { try $0.deviceMeta()?.meta.pendingSignIn }
+
     try core.tokens.save(token, for: account)
-    try core.write { store, _ in try store.beginSignIn(account: account) }
-    if let replaced, !replaced.utf8.elementsEqual(account.utf8) { try? core.tokens.delete(for: replaced) }
+    do {
+      try core.write { store, _ in try store.beginSignIn(account: account) }
+    } catch let refusal as TransitionError {
+      let now = try heldAccount()
+      guard case .bound = now else {
+        if now?.account.utf8.elementsEqual(account.utf8) != true { try? core.tokens.delete(for: account) }
+        throw refusal
+      }
+      do {
+        return try await signIn(account: account, token: token)
+      } catch EngineError.signedIn(let current) {
+        try? core.tokens.delete(for: account)
+        throw EngineError.signedIn(account: current)
+      }
+    }
+    if let replaced = held?.account, !replaced.utf8.elementsEqual(account.utf8) { try? core.tokens.delete(for: replaced) }
 
     do {
       return try await continueSignIn(as: account)
@@ -96,7 +117,9 @@ extension SyncEngine {
     core.wakes.prober.kick()
   }
 
-  // The hello as `account`, then the lineage rule before any answer: complete when no decision is due.
+  // The hello as `account`, then the lineage rule before any answer: complete when no decision is due, and complete too
+  // when the replica is bound to the account by then, the same sign-in completed beside this one (engine start's, or a
+  // resume's); `signInEnded` when it was given up or replaced instead.
   func continueSignIn(as account: String) async throws -> SignInSession {
     let holdsRecords = try await holdsRecords(of: account)
     try Task.checkCancellation()
@@ -105,7 +128,10 @@ extension SyncEngine {
         try store.continueSignIn(account: account, holdsRecords: holdsRecords, answers: [:], counted: [:], identities: core.identities)
       }
     }
-    guard let signIn else { throw EngineError.signInEnded }
+    guard let signIn else {
+      guard case .bound(let bound) = try heldAccount(), bound.utf8.elementsEqual(account.utf8) else { throw EngineError.signInEnded }
+      return SignInSession(engine: self, account: account, holdsRecords: holdsRecords, decisions: nil)
+    }
     if signIn.complete { core.wakes.kickAll() }
     return SignInSession(engine: self, account: account, holdsRecords: holdsRecords, decisions: signIn.complete ? nil : signIn.due)
   }
@@ -188,11 +214,27 @@ extension SyncEngine {
     }
   }
 
+  // The seat's session credential for the account this replica holds (`SyncReplicas`), decided from one read of it: a
+  // bound replica takes it as `reauthenticate` does, lifting its pause (§8.2), and a pending sign-in resumes under it. A
+  // bind landing after the read binds unpaused, under the token saved before or after it. One holding none by then, its
+  // sign-in given up since the list read it, already keeps the seat's rule, and takes nothing.
+  func takeToken(_ token: SessionToken) throws {
+    switch try heldAccount() {
+    case .bound:
+      try reauthenticate(token: token)
+    case .signingIn(let pending):
+      try core.tokens.save(token, for: pending)
+    case nil:
+      return
+    }
+  }
+
   // A sign-out with Keep at the store alone, for a replica its replica list opens bound to an account the seat does not
-  // hold (`SyncReplicas.init`): the list opens before engine start, so no push is in flight to wait for, and before any
-  // product reads, so no product holds anything of the account. Every unsent entry stays dormant for the account, held
-  // entries released first, and its token goes, as a sign-out finished with Keep leaves them.
+  // hold (`SyncReplicas.init`), before any product reads. Refused once engine start has run, when a push may be in flight
+  // and products may hold the account, which only `signOut()` waits for and tells. Every unsent entry stays dormant for
+  // the account, held entries released first, and its token goes, as a sign-out finished with Keep leaves them.
   func setAside() throws {
+    guard !loops.withLock(\.startRan) else { throw ReplicasError.setAsideAfterStart(composition: registry.name) }
     guard let seat = try core.seat(), seat.state == .bound, let account = seat.account else { throw EngineError.notSignedIn }
 
     _ = try core.write { store, _ in try store.releaseAll(.signOutRelease) }
@@ -287,7 +329,10 @@ public final class SignInSession: Sendable {
   // Every answer in one transaction: the discards, the bind and the add; then the replica now bound sends, boots its
   // scopes and follows live. Throws `decisionMissing` for a due decision with no answer, `signInChanged` when the entries
   // a decision counted changed since the question was asked (nothing changes: ask again from `resumeSignIn()`), and
-  // `signInEnded` once the sign-in was cancelled or another replaced it. Completing a complete sign-in does nothing.
+  // `signInEnded` once the sign-in was cancelled or another replaced it. Completing a complete sign-in does nothing, and
+  // one completed beside the question, the replica bound to the account by then (by engine start, or a resume), is
+  // complete, as `continueSignIn(as:)` reads it, when no answer is a Discard: that completion added the work, so a Discard
+  // it never applied throws `signInEnded`.
   public func complete(_ answers: [String: LineageAnswer]) async throws {
     switch state.withLock({ $0 }) {
     case .complete: return
@@ -305,7 +350,14 @@ public final class SignInSession: Sendable {
           counted: Dictionary(uniqueKeysWithValues: decisions.map { ($0.product, $0.counted) }), identities: core.identities)
       }
     }
-    guard let signIn else { throw EngineError.signInEnded }
+    guard let signIn else {
+      let discards = decisions.contains { answers[$0.product] == .discard }
+      guard !discards, case .bound(let bound) = try engine.heldAccount(), bound.utf8.elementsEqual(account.utf8) else {
+        throw EngineError.signInEnded
+      }
+      state.withLock { $0 = .complete }
+      return
+    }
     guard signIn.complete else { throw EngineError.signInChanged }
     state.withLock { $0 = .complete }
     core.wakes.kickAll()
