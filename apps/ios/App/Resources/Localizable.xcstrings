@@ -2938,48 +2938,48 @@
         }
       }
     },
-    "%@ of AI each month for Coach and Talk" : {
+    "%@ of AI each month" : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "প্রতি মাসে %@ মূল্যের AI, Coach আর Talk-এর জন্য"
+            "value" : "প্রতি মাসে %@ মূল্যের AI"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jeden Monat KI im Wert von %@ für Coach und Talk"
+            "value" : "KI im Wert von %@ pro Monat"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ de IA cada mes para Coach y Talk"
+            "value" : "%@ de IA al mes"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ d’IA chaque mois pour Coach et Talk"
+            "value" : "%@ d’IA par mois"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AI senilai %@ setiap bulan untuk Coach dan Talk"
+            "value" : "AI senilai %@ setiap bulan"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ de IA todo mês para o Coach e o Talk"
+            "value" : "%@ de IA por mês"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ИИ на %@ каждый месяц для Coach и Talk"
+            "value" : "ИИ на %@ в месяц"
           }
         }
       }
@@ -28881,48 +28881,48 @@
         }
       }
     },
-    "By hand or with your own AI, Windmill stays free" : {
+    "By hand or with your own AI, Windmill stays free. Windmill One keeps it independent." : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "নিজের হাতে বা নিজের AI দিয়ে, Windmill বিনামূল্যেই থাকে"
+            "value" : "নিজের হাতে বা নিজের AI দিয়ে, Windmill বিনামূল্যেই থাকে। Windmill One একে স্বাধীন রাখে।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Von Hand oder mit deiner eigenen KI bleibt Windmill kostenlos"
+            "value" : "Von Hand oder mit deiner eigenen KI bleibt Windmill kostenlos. Windmill One hält es unabhängig."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A mano o con tu propia IA, Windmill sigue siendo gratis"
+            "value" : "A mano o con tu propia IA, Windmill sigue siendo gratis. Windmill One lo mantiene independiente."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "À la main ou avec ta propre IA, Windmill reste gratuit"
+            "value" : "À la main ou avec ta propre IA, Windmill reste gratuit. Windmill One le garde indépendant."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Secara manual atau dengan AI milikmu sendiri, Windmill tetap gratis"
+            "value" : "Secara manual atau dengan AI milikmu sendiri, Windmill tetap gratis. Windmill One menjaganya tetap independen."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "À mão ou com sua própria IA, o Windmill continua grátis"
+            "value" : "À mão ou com sua própria IA, o Windmill continua grátis. O Windmill One o mantém independente."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вручную или со своим ИИ — Windmill остаётся бесплатным"
+            "value" : "Вручную или со своим ИИ — Windmill остаётся бесплатным. Windmill One помогает ему оставаться независимым."
           }
         }
       }
@@ -30769,6 +30769,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Coach"
+          }
+        }
+      }
+    },
+    "Coach and Talk share it. Each use costs what the AI provider charges." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach আর Talk এটি ভাগ করে নেয়। AI সরবরাহকারী যা নেয়, প্রতিটি ব্যবহারের খরচ ততটাই।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Für Coach und Talk zusammen. Jede Nutzung kostet, was der KI-Anbieter berechnet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach y Talk lo comparten. Cada uso cuesta lo que cobra el proveedor de IA."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À partager entre Coach et Talk. Chaque utilisation coûte ce que facture le fournisseur d’IA."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dipakai bersama oleh Coach dan Talk. Biaya tiap pemakaian sama dengan yang ditagih penyedia AI."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vale para o Coach e o Talk juntos. Cada uso custa o que o provedor de IA cobra."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На Coach и Talk вместе. Каждое обращение стоит столько, сколько берёт поставщик ИИ."
           }
         }
       }
@@ -48281,6 +48327,52 @@
         }
       }
     },
+    "More answers from Coach" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach-এর কাছ থেকে আরও উত্তর"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mehr Antworten von Coach"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Más respuestas de Coach"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plus de réponses de Coach"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lebih banyak jawaban dari Coach"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mais respostas do Coach"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Больше ответов от Coach"
+          }
+        }
+      }
+    },
     "More of Windmill’s AI" : {
       "localizations" : {
         "bn" : {
@@ -53136,48 +53228,48 @@
         }
       }
     },
-    "On every device you sign in to" : {
+    "On all your devices" : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "আপনার সাইন ইন করা প্রতিটি ডিভাইসে"
+            "value" : "আপনার সব ডিভাইসে"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Auf jedem Gerät, auf dem du dich anmeldest"
+            "value" : "Auf all deinen Geräten"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "En todos los dispositivos donde inicies sesión"
+            "value" : "En todos tus dispositivos"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sur chaque appareil où tu te connectes"
+            "value" : "Sur tous tes appareils"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Di setiap perangkat tempat kamu masuk"
+            "value" : "Di semua perangkatmu"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Em todo dispositivo em que você entrar na conta"
+            "value" : "Em todos os seus dispositivos"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "На каждом устройстве, где ты входишь в аккаунт"
+            "value" : "На всех твоих устройствах"
           }
         }
       }
@@ -62638,6 +62730,52 @@
         }
       }
     },
+    "Say how the day went, and your words land on the page as you speak." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "দিনটা কেমন গেল বলুন, আর আপনি বলতে বলতেই কথাগুলো পাতায় লেখা হয়ে যায়।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erzähl, wie der Tag war, und deine Worte stehen auf der Seite, während du sprichst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuenta cómo te fue el día y tus palabras aparecen en la página mientras hablas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Raconte ta journée, et tes mots s’écrivent sur la page pendant que tu parles."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ceritakan harimu, dan kata-katamu muncul di halaman selagi kamu berbicara."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conte como foi o dia, e suas palavras aparecem na página enquanto você fala."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Расскажи, как прошёл день, и слова появятся на странице, пока ты говоришь."
+          }
+        }
+      }
+    },
     "Search movements" : {
       "localizations" : {
         "bn" : {
@@ -64964,6 +65102,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Войди снова, чтобы удалить аккаунт."
+          }
+        }
+      }
+    },
+    "Sign in anywhere, and Windmill One is on." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "যেখানেই সাইন ইন করুন, Windmill One চালু থাকে।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich an, wo du willst, und Windmill One ist aktiv."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión donde quieras y Windmill One estará activo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecte-toi où tu veux, et Windmill One est actif."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masuk di mana saja, dan Windmill One sudah aktif."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entre na sua conta em qualquer lugar, e o Windmill One está ativo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войди в аккаунт где угодно, и Windmill One уже включён."
           }
         }
       }
@@ -69144,48 +69328,48 @@
         }
       }
     },
-    "Talk, which writes what you say into Journal" : {
+    "Talk to your journal" : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Talk, যা আপনার বলা কথা জার্নালে লিখে দেয়"
+            "value" : "আপনার জার্নালের জন্য Talk"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Talk schreibt, was du sagst, ins Tagebuch"
+            "value" : "Talk für dein Tagebuch"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Talk, que escribe en el Diario lo que dices"
+            "value" : "Talk para tu diario"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Talk, qui écrit dans Journal ce que tu dis"
+            "value" : "Talk pour ton journal"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Talk, yang menuliskan ucapanmu ke Jurnal"
+            "value" : "Talk untuk jurnalmu"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Talk, que escreve no Diário o que você fala"
+            "value" : "Talk para o seu diário"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Talk записывает сказанное в Дневник"
+            "value" : "Talk для твоего дневника"
           }
         }
       }
@@ -72182,6 +72366,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Всё это будет удалено с этого телефона. Отменить нельзя."
+          }
+        }
+      }
+    },
+    "They come from your own roadmaps and workouts, and what changes is up to you." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "উত্তরগুলো আসে আপনার নিজের রোডম্যাপ আর ওয়ার্কআউট থেকে, আর কী বদলাবে তা আপনিই ঠিক করেন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sie stützen sich auf deine eigenen Roadmaps und Trainings, und was sich ändert, entscheidest du."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salen de tus propias hojas de ruta y entrenamientos, y tú decides qué cambia."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elles partent de tes propres parcours et séances, et c’est toi qui décides de ce qui change."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jawabannya berasal dari roadmap dan latihanmu sendiri, dan kamu yang menentukan apa yang berubah."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elas partem dos seus próprios roteiros e treinos, e você decide o que muda."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Они опираются на твои карты и тренировки, а что менять, решаешь ты."
           }
         }
       }
@@ -76017,52 +76247,6 @@
         }
       }
     },
-    "Unavailable" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "পাওয়া যাচ্ছে না"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nicht verfügbar"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No disponible"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Indisponible"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tidak tersedia"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Indisponível"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Недоступно"
-          }
-        }
-      }
-    },
     "Undo" : {
       "localizations" : {
         "bn" : {
@@ -76713,52 +76897,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Нужно обновление"
-          }
-        }
-      }
-    },
-    "Updating…" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আপডেট হচ্ছে…"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wird aktualisiert…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Actualizando…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mise à jour…"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Memperbarui…"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Atualizando…"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Обновление…"
           }
         }
       }
@@ -78811,6 +78949,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Что он открывает"
+          }
+        }
+      }
+    },
+    "What’s included" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "যা যা থাকছে"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das ist enthalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué incluye"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce qui est inclus"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yang kamu dapatkan"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que está incluído"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Что входит"
           }
         }
       }

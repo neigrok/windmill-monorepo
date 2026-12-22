@@ -76,14 +76,7 @@ struct AiFeatureLabel: View {
   let feature: AiFeature
 
   var body: some View {
-    Label {
-      VStack(alignment: .leading, spacing: 2) {
-        Text(feature.title).foregroundStyle(ShellPalette.ink)
-        Text(feature.shares).font(.subheadline).foregroundStyle(ShellPalette.inkDim)
-      }
-    } icon: {
-      Image(systemName: feature.symbol).foregroundStyle(ShellPalette.ink)
-    }
+    FeatureLabel(symbol: feature.symbol, title: feature.title, detail: feature.shares, room: .shell)
   }
 }
 

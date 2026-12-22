@@ -40,7 +40,7 @@ final class AppModel {
   var account: String? {
     didSet {
       if oldValue != account {
-        buyWindmillOneSheet = false
+        windmillOneOpen = false
         subscription.accountChanged(to: account)
         aiServices.accountChanged(to: account)
       }
@@ -87,8 +87,8 @@ final class AppModel {
   var restore: SignInRestore?
   // Delete account's page, from You (27a–27g).
   var deletion: AccountDeletion?
-  // Windmill One buy sheet (31a–31j) presented directly from rooms such as Coach (30c).
-  var buyWindmillOneSheet = false
+  // Windmill One opened over a room, from Coach's Get Windmill One or Talk's press.
+  var windmillOneOpen = false
   // The sign-out under way, and what its question counts: each act the account has not confirmed once, however many scopes
   // it wrote (a roadmap made writes its entry and its steps apart), and each piece of device work.
   var signOutSession: JoinedSignOut? {
@@ -351,10 +351,10 @@ final class AppModel {
 
   func openJournal() { openRoom(.journal) }
   func openYou() { journal.done(); sheet = .you }
-  func openWindmillOneBuySheet() {
+  func openWindmillOne() {
     guard account != nil, !authPaused, sheet == nil, !roomSheetUp, subscription.canBuyAppStore else { return }
     journal.done()
-    buyWindmillOneSheet = true
+    windmillOneOpen = true
   }
 
   func refreshSubscriptionIfNeeded() {
@@ -409,7 +409,7 @@ final class AppModel {
 
   func refresh() {
     poll(); gym.refresh(); advanceRestore()
-    if buyWindmillOneSheet, account == nil || authPaused { buyWindmillOneSheet = false }
+    if windmillOneOpen, account == nil || authPaused { windmillOneOpen = false }
   }
 
   // 02c: SignInRestore's rule opens the room and ends the arrival; a phone out of reach opens it at once and stops.
@@ -503,7 +503,7 @@ final class AppModel {
     talkStandings.forget()
     roadmap?.flush()
     roadmap?.forgetAccount()
-    buyWindmillOneSheet = false
+    windmillOneOpen = false
     subscription.resetForAccountChange()
   }
 
@@ -707,7 +707,7 @@ final class AppModel {
   }
 
   // The pending door opens if it can; otherwise what keeps it waiting is watched, once however many doors wait on it, and
-  // it is asked again when that changes. A roadmap's link: what stands in front gives way, Where to start?, the buy sheet
+  // it is asked again when that changes. A roadmap's link: what stands in front gives way, Where to start?, Windmill One
   // and the shell's sheet as their Close closes them, and the room the person was in; the Roadmap room comes to the front
   // and follows it.
   func openPendingDoor() {
@@ -734,7 +734,7 @@ final class AppModel {
     case .roadmapLink(let url):
       guard let roadmap, let links = roadmap.links else { return }
       welcome = false
-      buyWindmillOneSheet = false
+      windmillOneOpen = false
       if sheet != nil { closeSheet() }
       switchRoom(.roadmap)
       links.follow(ClaimedLink(url, on: links.sources.site), in: roadmap)
@@ -1122,7 +1122,7 @@ final class AppModel {
 
   // The account has left this phone: none of it stays in the model or preferences, and Where to start? opens again.
   func forgetAccount(_ account: String) {
-    signOutSession = nil; signInSession = nil; restore = nil; buyWindmillOneSheet = false
+    signOutSession = nil; signInSession = nil; restore = nil; windmillOneOpen = false
     preferences.removeObject(forKey: "accountName:\(account)"); preferences.removeObject(forKey: "accountEmail:\(account)")
     talkStandings.forget()
     journal.liftInk()

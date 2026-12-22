@@ -223,7 +223,7 @@ struct RootScreen: View {
       #endif
     }
     .sheet(isPresented: Binding(get: { model.sheet != nil && !model.roomSheetUp }, set: { if !$0 { model.closeSheet() } }), onDismiss: { model.dismissSheet() }) { AccountSheet(model: model) }
-      .sheet(isPresented: Binding(get: { model.buyWindmillOneSheet && model.account != nil && !model.authPaused && model.sheet == nil && !model.roomSheetUp }, set: { if !$0 { model.buyWindmillOneSheet = false } })) { WindmillOneBuySheet(subscription: model.subscription) }
+      .sheet(isPresented: Binding(get: { model.windmillOneOpen && model.account != nil && !model.authPaused && model.sheet == nil && !model.roomSheetUp }, set: { if !$0 { model.windmillOneOpen = false } })) { WindmillOneSheet(subscription: model.subscription) }
       .environment(\.dynamicTypeSize, model.runtime?.settings.board?.contains("AX3") == true ? .accessibility3 : typeSize)
   }
 }

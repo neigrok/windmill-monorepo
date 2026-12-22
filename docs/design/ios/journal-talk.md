@@ -57,7 +57,7 @@ Talk draws four things and no sheet of its own.
 Doors are sheets and are not Talk's. Signed out, a press opens the Shell's sign-in door when the
 finger lifts, which says first that Talk is part of Windmill One (03T.02), and Talk goes on to the
 checks after sign-in. Without Windmill One a press opens the store door when the finger lifts, the
-Windmill One buy sheet that Coach's *Get Windmill One* opens, wherever the account may buy it on this
+Windmill One screen that Coach's *Get Windmill One* opens, wherever the account may buy it on this
 phone ([subscriptions](../../foundation/subscriptions.md) INV-12); no band (03.26P). Where it may not,
 or no longer may by the time the finger lifts, the band says Talk is part of Windmill One. Talk has no Live Activity and nothing in the Dynamic
 Island, since a take ends when the app leaves the foreground.
@@ -219,7 +219,7 @@ page, and a finger still holding Talk does nothing more when it lifts.
 | 1 | Signed out | none: the sign-in door opens | |
 | 2 | Offline | *Talk needs a connection. Typing works offline.* | dismiss |
 | 3 | This build is retired | *Update Windmill to use Talk.* | *Update* |
-| 4 | No Windmill One | none where the account may buy it on this phone: the store door, the buy sheet, opens when the finger lifts (03.26P); otherwise *Talk is part of Windmill One.* | dismiss |
+| 4 | No Windmill One | none where the account may buy it on this phone: the store door, the Windmill One screen, opens when the finger lifts (03.26P); otherwise *Talk is part of Windmill One.* | dismiss |
 | 5 | Windmill One with no funded period | *Talk returns when your Windmill One period is paid.* | dismiss |
 | 6 | Allowance used | *Your AI allowance is used. Talk returns on 1 October.* The day is the allowance's `budgetResetsAt`; with no day, the first sentence alone. | dismiss |
 | 7 | The microphone | asked by the system the first time; refused, *The microphone is off for Windmill.* | *Open Settings* |

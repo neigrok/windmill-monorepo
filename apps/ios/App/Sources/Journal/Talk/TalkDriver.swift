@@ -17,7 +17,7 @@ import WindmillPlatform
 // to read the page into its editor at once, whatever the editor's focus, after a recovery's write committed; and told
 // that a press began a take that goes on to connect, which a press refused, or one the take ends at once, never does; on a
 // quick open, once §4's check has passed. It also says whether it can open the store door for the account signed in, so a
-// press refused for want of Windmill One opens the buy sheet in the band's place (03.26P row 4).
+// press refused for want of Windmill One opens Windmill One in the band's place (03.26P row 4).
 @MainActor protocol TalkRoom: AnyObject {
   var canBuyWindmillOne: Bool { get }
 
