@@ -20,7 +20,7 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `FracKey::after` the order key after the last valid one, the key a created step or kind takes. `IdSeed` is the
   one place a plan's minted ids derive (§5.4): from the caller and the call's `RequestId`, or from injected
   `Entropy`; it answers the tree a create plants, a fork's copy of each source tree and a folder per row, each
-  the first 16 hex digits of a SHA-256. `time.rs` holds
+  the first 16 hex digits of a SHA-256, but for the tree of a drawn seed, which is the draw's last eight bytes. `time.rs` holds
   the hybrid-clock `Stamp`; `RecordStamp`, a record's stamp, `Minted` or `Unstamped` (a record a plan builds, or
   one read without a stamp, which sorts first as an unset clock does and which the action stamps when it writes
   it); the wall-clock `EpochMillis`; and a stamp dated by one, `DatedStamp`.
@@ -418,8 +418,8 @@ the `Sessions` (`sessions.rs`), each bound to the credential that opened it and 
 `catalogue.rs` declares the tools and their schemas, `gate.rs` checks a tool's grant before its arguments,
 `arguments.rs` reads them and words each refusal from what was sent, `shapes.rs` shapes the domain's answers (its
 links by the domain's `AppOrigin`), and
-`tools/` holds one file per tool. `resources.rs` serves `quickstart.md`, which the crate embeds. Its tests
-replay the C++ transcript's read steps byte for byte.
+`tools/` holds one file per tool. `resources.rs` serves `quickstart.md`, which the crate embeds. Its answers are
+held to the MCP transcript by the functional tests, which replay it whole.
 
 ### `rest`
 

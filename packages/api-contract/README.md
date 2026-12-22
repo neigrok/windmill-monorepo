@@ -146,7 +146,8 @@ composition `roadmap` in `composition.json`; and `corpus/`, the vectors the sync
 
 Roadmap's MCP contract ([roadmap-service.md](../../docs/foundation/roadmap-service.md) §7.4): `transcript.jsonl`, one
 session of calls through the server and the bytes the server answers each, with the world it starts from. The C++
-backend replays it byte for byte (`WireCorpusTest.cpp`), as the Rust roadmap service's endpoint will.
+backend replays it byte for byte (`WireCorpusTest.cpp`), and so does the Rust roadmap service, whose own answers, where
+they differ on purpose, are `service-answers.jsonl`.
 [roadmap/mcp/README.md](roadmap/mcp/README.md) has the line format, the fixture and how to regenerate.
 
 ## `roadmap/layout/`
