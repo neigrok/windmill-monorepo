@@ -2,33 +2,28 @@ import SwiftUI
 import UIKit
 import RoadmapDomain
 
-// The Guide sheet (Roadmap · iOS 08.1 to 08.5), raised by the title menu's Guide: a large sheet with its own bar. Read,
-// it is the open roadmap's guide as one column, then who else reads it where the phone is signed in, then each guide of a
-// roadmap above under that roadmap's name, nearest first and read-only; a roadmap with no guide of its own stands as the
-// room's empty view with Add Guide. Edit and Add Guide turn the same sheet into the editor: one field over the draft with
-// the keyboard up, Cancel and Save in the bar, and the footer counting from 4,500 characters, in ink past 5,000, where
-// Save is dimmed. Cancel asks once on a changed draft, which a swipe down does not send away. The room's band stands at
-// the sheet's foot, away while the field has the keyboard.
+// The guide's page (Roadmap · iOS 08.1 to 08.5), pushed inside Roadmap Details. Read, it is the open roadmap's guide as one
+// column, then who else reads it where the phone is signed in, then each guide of a roadmap above under that roadmap's name,
+// nearest first and read-only; a roadmap with no guide of its own stands as the room's empty view with Add Guide. Edit and
+// Add Guide turn the same page into the editor: one field over the draft with the keyboard up, Cancel and Save in the bar in
+// place of Back, and the footer counting from 4,500 characters, in ink past 5,000, where Save is dimmed. Cancel asks once on
+// a changed draft, which a swipe down does not send away.
 struct RoadmapGuide: View {
-  let roadmap: RoadmapModel
   @Bindable var sheet: GuideSheet
   // Signed out the guide is the phone's alone, so no footer says who else reads it.
   let signedIn: Bool
   @FocusState private var writing: Bool
 
   var body: some View {
-    NavigationStack {
-      Group {
-        if let draft = sheet.draft { editor(draft) }
-        else if sheet.written || !sheet.above.isEmpty { reading }
-        else { empty.frame(maxHeight: .infinity) }
-      }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { RoadmapPalette.canvas.ignoresSafeArea() }
-        .navigationTitle("Guide").navigationBarTitleDisplayMode(.inline)
-        .toolbar { bar }.roomBar(.roadmap)
-        .roadmapFoot(roadmap, away: writing, inSheet: true) {}
-    }.tint(RoadmapPalette.accent).presentationDetents([.large]).presentationDragIndicator(.visible)
-      .interactiveDismissDisabled(sheet.draft?.changed ?? false)
+    Group {
+      if let draft = sheet.draft { editor(draft) }
+      else if sheet.written || !sheet.above.isEmpty { reading }
+      else { empty.frame(maxHeight: .infinity) }
+    }.frame(maxWidth: .infinity, maxHeight: .infinity)
+      .background { RoadmapPalette.canvas.ignoresSafeArea() }
+      .navigationTitle("Guide").navigationBarTitleDisplayMode(.inline)
+      .navigationBarBackButtonHidden(sheet.draft != nil)
+      .toolbar { bar }.roomBar(.roadmap)
   }
 
   @ToolbarContentBuilder var bar: some ToolbarContent {
@@ -45,13 +40,8 @@ struct RoadmapGuide: View {
           sheet.save()
         }.fontWeight(.semibold).disabled(!draft.changed || !draft.fits).accessibilityIdentifier("roadmap-guide-save")
       }
-    } else {
-      ToolbarItem(placement: .cancellationAction) {
-        SheetClose(word: "Done") { roadmap.closeGuide() }.accessibilityIdentifier("roadmap-guide-close")
-      }
-      if sheet.written {
-        ToolbarItem(placement: .primaryAction) { Button("Edit") { sheet.edit(via: .edit) }.accessibilityIdentifier("roadmap-guide-edit") }
-      }
+    } else if sheet.written {
+      ToolbarItem(placement: .primaryAction) { Button("Edit") { sheet.edit(via: .edit) }.accessibilityIdentifier("roadmap-guide-edit") }
     }
   }
 

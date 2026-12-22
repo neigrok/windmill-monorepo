@@ -1,57 +1,64 @@
 import SwiftUI
 import RoadmapDomain
 
-// Kinds (Roadmap · iOS 06.1 to 06.5b): a large sheet with its own stack, raised by the title menu over the Board or by
-// Edit Kinds over the step form. The roadmap's legend under its name, each entry with its disc, name, description and
-// how many steps wear it, pushing its page; Add Kind while a hue is free, which makes a kind at once and opens it with
-// Name focused, and the footer that says why it is gone at six. Edit is the system's edit mode, whose delete control,
-// like a row's swipe, removes a kind no step wears at once, and the footer then says why the others have none. The
-// band stands at the sheet's foot. It lists the roadmap it was raised over, and nothing once the room has left it.
+// Kinds over the step form (Roadmap · iOS 05.2, 06.1), raised by Edit Kinds: a large sheet with its own stack.
 struct RoadmapKinds: View {
   let sheet: KindsSheet
   @State private var path: [RoadmapLegend.Subject] = []
-  @State private var editing = EditMode.inactive
-  // The kind Add Kind made, whose page opens once the phone's copy holds it, and that page, which opens with Name
-  // focused.
-  @State private var added: RoadmapLegend.Subject?
-  @State private var naming: RoadmapLegend.Subject?
-  @ScaledMetric(relativeTo: .body) private var disc = 22.0
 
   var body: some View {
     NavigationStack(path: $path) {
-      Group {
-        if let open = sheet.open { list(open) }
-      }.background { RoadmapPalette.canvas.ignoresSafeArea() }
-        .navigationTitle("Kinds").navigationBarTitleDisplayMode(.inline)
+      KindsList(sheet: sheet, path: $path) { $0 }
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             SheetClose(word: "Done") { sheet.room.closeKinds() }.accessibilityIdentifier("roadmap-kinds-close")
           }
-          // Edit in the bar's ink; active, the system's checkmark in the room's accent, as 06.5 draws it.
-          ToolbarItem(placement: .topBarTrailing) {
-            EditButton().tint(editing.isEditing ? RoadmapPalette.accent : RoadmapPalette.ink).accessibilityIdentifier("roadmap-kinds-edit")
-          }
-        }.roomBar(.roadmap)
-        .environment(\.editMode, $editing)
-        .navigationDestination(for: RoadmapLegend.Subject.self) { subject in
-          RoadmapKindPage(sheet: sheet, subject: subject, focusesName: subject == naming)
         }
-        .roadmapFoot(sheet.room, inSheet: true) {}
-        .onChange(of: added.flatMap { sheet.open?.legend.entry($0) } != nil) { _, held in
-          guard held, let added else { return }
-          (naming, self.added) = (added, nil)
-          path.append(added)
-        }
-        .onChange(of: path.isEmpty) { _, back in if back { naming = nil } }
+        .navigationDestination(for: RoadmapLegend.Subject.self) { subject in RoadmapKindPage(sheet: sheet, subject: subject) }
     }.tint(RoadmapPalette.accent).presentationDetents([.large]).presentationDragIndicator(.visible)
+  }
+}
+
+// Kinds (Roadmap · iOS 06.1 to 06.5b), a page of Roadmap Details, or the sheet over the step form: the roadmap's legend under
+// its name, each entry with its disc, name, description and how many steps wear it, pushing its page; Add Kind while a hue is
+// free, which makes a kind at once and opens it with Name focused, and the footer that says why it is gone at six. Edit is
+// the system's edit mode, whose delete control, like a row's swipe, removes a kind no step wears at once, and the footer then
+// says why the others have none. It lists the roadmap it was raised over, and nothing once the room has left it.
+struct KindsList<Page: Hashable>: View {
+  let sheet: KindsSheet
+  // The stack the list stands on, and a kind's page on it.
+  @Binding var path: [Page]
+  let page: (RoadmapLegend.Subject) -> Page
+  @State private var editing = EditMode.inactive
+  // The kind Add Kind made, whose page opens once the phone's copy holds it.
+  @State private var added: RoadmapLegend.Subject?
+  @ScaledMetric(relativeTo: .body) private var disc = 22.0
+
+  var body: some View {
+    Group {
+      if let open = sheet.open { list(open) }
+    }.frame(maxWidth: .infinity, maxHeight: .infinity).background { RoadmapPalette.canvas.ignoresSafeArea() }
+      .navigationTitle("Kinds").navigationBarTitleDisplayMode(.inline)
+      .toolbar {
+        // Edit in the bar's ink; active, the system's checkmark in the room's accent, as 06.5 draws it.
+        ToolbarItem(placement: .topBarTrailing) {
+          EditButton().tint(editing.isEditing ? RoadmapPalette.accent : RoadmapPalette.ink).accessibilityIdentifier("roadmap-kinds-edit")
+        }
+      }.roomBar(.roadmap)
+      .environment(\.editMode, $editing)
+      .onChange(of: added.flatMap { sheet.open?.legend.entry($0) } != nil) { _, held in
+        guard held, let added else { return }
+        (sheet.naming, self.added) = (added, nil)
+        path.append(page(added))
+      }
   }
 
   func list(_ open: RoadmapModel.OpenRoadmap) -> some View {
-    let entries = open.legend.entries.filter { sheet.room.removedKinds[$0.id] == nil }
+    let entries = open.legend.entries.filter { !sheet.room.removedKinds.contains($0.id) }
     return List {
       Section {
         ForEach(entries) { entry in
-          NavigationLink(value: entry.id) { row(entry) }.deleteDisabled(!entry.removable)
+          NavigationLink(value: page(entry.id)) { row(entry) }.deleteDisabled(!entry.removable)
             .accessibilityIdentifier("roadmap-kinds-row")
         }.onDelete { places in
           for place in places where entries.indices.contains(place) { sheet.remove(entries[place].id) }
@@ -88,7 +95,7 @@ struct RoadmapKinds: View {
   }
 }
 
-// A kind (Roadmap · iOS 06.2, 06.3, 06.6, 10.6b), pushed inside the Kinds sheet: a settings-style form with no Save, where
+// A kind (Roadmap · iOS 06.2, 06.3, 06.6, 10.6b), pushed over the list of kinds: a settings-style form with no Save, where
 // each change applies as it is made. Its name and its description, each stopping at the domain's limit, are written as
 // their field leaves them; a hue no kind names takes a name or a description by becoming a kind. Color lists the six
 // hues, the entry's checked: a hue another entry has is dimmed and says whose it is, and a free one recolors the kind
@@ -121,13 +128,13 @@ struct RoadmapKindPage: View {
   @FocusState private var focused: Field?
   @ScaledMetric(relativeTo: .body) private var disc = 22.0
 
-  init(sheet: KindsSheet, subject: RoadmapLegend.Subject, focusesName: Bool) {
+  init(sheet: KindsSheet, subject: RoadmapLegend.Subject) {
     self.sheet = sheet
     let entry = sheet.open?.legend.entry(subject)
     _subject = State(initialValue: subject)
     _name = State(initialValue: entry?.kind?.label ?? "")
     _description = State(initialValue: entry?.description ?? "")
-    _focusesName = State(initialValue: focusesName)
+    _focusesName = State(initialValue: sheet.naming == subject)
   }
 
   var body: some View {
@@ -165,7 +172,7 @@ struct RoadmapKindPage: View {
           sheet.kindOpened()
           // A kind Add Kind made opens with Name focused.
           if focusesName {
-            focusesName = false
+            (focusesName, sheet.naming) = (false, nil)
             focused = .name
           }
         }

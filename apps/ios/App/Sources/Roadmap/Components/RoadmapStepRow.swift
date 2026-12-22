@@ -1,18 +1,16 @@
 import SwiftUI
 import RoadmapDomain
 
-// A step's row wherever the room lists steps (Roadmap · iOS 01.1, 03.1, 07.1, 12.1): a link to the step's page, with its
-// state's symbol on its first line, in its kind's colour and said by the kind's name, or by the hue's where no kind names
-// it; the step's name; the line its list says under it; and on the Board the pill of the roadmap it opens and its
-// excerpt. At the accessibility sizes the symbol leads the name alone, and what the row says under it takes the row's
-// full width.
+// The row of a step on another step's page (Roadmap · iOS 03.1, 12.1): a link to the step's page, with its state's symbol on
+// its first line, in its kind's colour and said by the kind's name, or by the hue's where no kind names it; the step's name;
+// and the line its list says under it. At the accessibility sizes the symbol leads the name alone, and what the row says
+// under it takes the row's full width.
 struct RoadmapStepRow: View {
   let roadmap: RoadmapModel
   let row: RoadmapModel.Row
   let door: RoadmapModel.Visit.Door
-  // On the Board, why the step stands in its group; on a step's page, the step's state.
+  // The step's state.
   let line: String?
-  var excerpt = false
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
@@ -48,13 +46,8 @@ struct RoadmapStepRow: View {
     Text(row.name).foregroundStyle(row.card.column == .locked ? RoadmapPalette.inkDim : RoadmapPalette.ink)
   }
 
-  // What the row says under the step's name: its list's line, and on the Board the pill and the two-line excerpt.
   @ViewBuilder var under: some View {
     if let line { Text(line).font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim) }
-    if excerpt, let opening = row.opening { OpeningPill(opening: opening) }
-    if excerpt && !row.step.description.isEmpty {
-      Text(row.step.description).font(.subheadline).foregroundStyle(RoadmapPalette.inkDim).lineLimit(2)
-    }
   }
 }
 

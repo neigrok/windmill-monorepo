@@ -273,14 +273,12 @@ import WindmillPlatform
     }.jpegData(compressionQuality: 0.8)
   }
 
-  // Why a Debug launch has every Apply in a review refused (`-coach-refuse arriving`, `heldDelete` or `gone`), for the boards
-  // of a refused Apply (11.14b to 11.14d), which the model server cannot bring about: a roadmap still arriving, a cap held by
-  // deletes, a roadmap deleted elsewhere.
+  // Why a Debug launch has every Apply in a review refused (`-coach-refuse arriving` or `gone`), for the boards of a refused
+  // Apply (11.14b, 11.14d), which the model server cannot bring about: a roadmap still arriving, or one deleted elsewhere.
   static func refused(_ arguments: [String] = ProcessInfo.processInfo.arguments) -> ProposalWords.Refused? {
     let named = arguments.firstIndex(of: "-coach-refuse").flatMap { $0 + 1 < arguments.count ? arguments[$0 + 1] : nil }
     return switch named {
     case "arriving": .arriving
-    case "heldDelete": .heldDelete
     case "gone": .gone
     default: nil
     }

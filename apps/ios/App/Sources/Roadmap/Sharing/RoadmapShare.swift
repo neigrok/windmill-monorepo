@@ -90,13 +90,13 @@ final class ShareSheet: Identifiable {
   // A step of the roadmap owns a subtree, which goes public with it (09.1c).
   var subtrees: Bool { open?.rows.values.contains { $0.opening?.owned == true } ?? false }
 
-  var signedIn: Bool { room.links?.sources.signedIn() ?? false }
-  var online: Bool { room.links?.sources.online() ?? false }
+  var signedIn: Bool { room.root.links?.sources.signedIn() ?? false }
+  var online: Bool { room.root.links?.sources.online() ?? false }
 
   // The roadmap's share address, while it is public.
   var address: URL? {
     guard isPublic else { return nil }
-    return room.links?.sources.address(of: tree.description)
+    return room.root.links?.sources.address(of: tree.description)
   }
 
   // The sentence under the switch that is true now: signed out, why the switch waits (09.2a); while the visibility it shows
@@ -122,15 +122,14 @@ final class ShareSheet: Identifiable {
     return String(localized: "Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.")
   }
 
-  // The switch turned: the roadmap's visibility written as any change, with no Undo and nothing to confirm (09.1b), and
+  // The switch turned: the roadmap's visibility written as any change, with nothing to confirm (09.1b), and
   // shown at once. A write that changes nothing tells nothing; what the domain refuses, or a commit that fails, leaves the
   // switch where the copy holds it.
   func turn(public wanted: Bool) {
     guard signedIn, online, open != nil, wanted != isPublic else { return }
     let step = wanted ? "publish" : "private"
     switch room.write(SetVisibility(tree: tree, visibility: wanted ? "public" : "private"), as: "visibility") {
-    case .committed(_, let receipt):
-      room.forget(receipt.gestureId)
+    case .committed:
       turned = wanted
       follow()
       room.telemetry.event("roadmap_verb", properties: ["verb": "share", "step": step, "outcome": "ok"])
@@ -168,10 +167,17 @@ final class ShareSheet: Identifiable {
 }
 
 extension RoadmapModel {
-  // Share, in the title menu of the person's own room, whose roadmap is a root; a roadmap gone into has none.
+  // Share is offered on a root of the person's list, the open one or one gone into through a step that opens it: a subtree is
+  // reached with the root it stands in.
+  var shares: Bool {
+    guard owns, let shown else { return false }
+    return root.roadmaps.contains { $0.id.utf8.elementsEqual(shown.listed.id.utf8) }
+  }
+
+  // Share, in the title menu. The sheet is the stack's, raised by the root's room.
   func openShare() {
-    guard case .owner = role, let shown else { return }
-    share = ShareSheet(of: shown.id, room: self)
+    guard shares, let shown else { return }
+    root.share = ShareSheet(of: shown.id, room: self)
     telemetry.event("roadmap_verb", properties: ["verb": "share", "step": "open"])
   }
 }

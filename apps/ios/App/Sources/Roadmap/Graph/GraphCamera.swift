@@ -143,6 +143,13 @@ nonisolated struct GraphCamera: Equatable {
     return Rect(minX: frame.x - halfWidth, maxX: frame.x + halfWidth, minY: frame.y - halfHeight, maxY: frame.y + halfHeight)
   }
 
+  // The world rectangle the room's bars leave in sight.
+  var leaves: Rect {
+    let seen = holds()
+    return Rect(minX: seen.minX + insets.left / frame.zoom, maxX: seen.maxX - insets.right / frame.zoom,
+                minY: seen.minY + insets.top / frame.zoom, maxY: seen.maxY - insets.bottom / frame.zoom)
+  }
+
   // The transform that carries what the canvas drew under `drawn` to where this camera sees it.
   func carries(from drawn: GraphCamera) -> CGAffineTransform {
     let scale = frame.zoom / drawn.frame.zoom

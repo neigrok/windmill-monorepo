@@ -8,12 +8,12 @@ import SyncEngine
 import SyncStore
 
 // The Roadmap room's model reads the engine's views of the person's roadmaps through the domain and writes the domain's
-// acts through roadmap's runner. What an act may do, what it refuses and what its Undo restores are the domain's and the kit's.
+// acts through roadmap's runner. What an act may do and what it refuses are the domain's and the kit's.
 @Observable @MainActor
 final class RoadmapModel {
   // The engine's live view of every record of one type in one scope as `drawn` folds it, visible or not.
   typealias Records = @MainActor (ScopeRef, String) throws -> RecordsView
-  // How the room waits out a band's time.
+  // How the room waits out a band's time, and the Board the time a completed step stays where it is.
   typealias Wait = @Sendable (Duration) async throws -> Void
 
   // What the room reads of sync beside the records: whether Windmill can be reached, the network up and the server
@@ -55,10 +55,17 @@ final class RoadmapModel {
     var id: String { step.id }
   }
 
-  // One of the Board's groups that holds a step, with its rows in the domain's order.
+  // One of the Board's groups that holds a step, with its rows in the domain's order, and how many steps it counts.
   struct Group: Identifiable {
     let id: BoardRead.Column.Name
     let rows: [Row]
+    let count: Int
+
+    init(id: BoardRead.Column.Name, rows: [Row], count: Int? = nil) {
+      self.id = id
+      self.rows = rows
+      self.count = count ?? rows.count
+    }
   }
 
   // A step on its own page: its row, the rows of the steps it requires and of the steps it opens, each in the
@@ -77,18 +84,18 @@ final class RoadmapModel {
     case board, graph
   }
 
-  // A screen on the room's stack over the Board: All Roadmaps; a roadmap's Activity; a step's page with what opened it as
-  // its event names it, a Board row, the web's card, a row of another step's page, the Graph's bar of the selected step,
-  // a row of Activity, or the band's Show of a line told once; a step's note over its page; a step's History; the list a
-  // roadmap is attached to a step from; or the roadmap a step opens, gone into through that step by a Board row's swipe,
-  // the step page's Roadmap row or its foot's button.
+  // A screen on the room's stack over the Board: All Roadmaps; every step of one of the Board's groups, Locked's or
+  // Done's; a step's page with what opened it as its event names it, a Board row, the web's card, a row of another step's
+  // page, the Graph's capsule of the selected step, a row of Activity, or the line the foot tells once; a step's note over
+  // its page; a step's History; the list a roadmap is attached to a step from; or the roadmap a step opens, gone into
+  // through that step by a Board row's swipe, the step page's Roadmap row or its foot's button.
   enum Visit: Hashable {
     enum Door: String {
       case card, step, graph, activity, link, swipe, foot, band
     }
 
     case roadmaps
-    case activity(of: String)
+    case group(BoardRead.Column.Name)
     case step(String, by: Door)
     case note(of: String)
     case history(of: String)
@@ -98,7 +105,7 @@ final class RoadmapModel {
     // The step whose page, note, History or attach list the screen is.
     var step: String? {
       switch self {
-      case .roadmaps, .activity, .roadmap: nil
+      case .roadmaps, .group, .roadmap: nil
       case .step(let step, _), .note(let step), .history(let step), .attach(let step): step
       }
     }
@@ -109,12 +116,12 @@ final class RoadmapModel {
       return roadmap
     }
 
-    // Whether the screen still has what it shows in the roadmap the room has open: Activity its roadmap, a step's screens
-    // their step, and a roadmap gone into the step gone through, while it still leads into it.
+    // Whether the screen still has what it shows in the roadmap the room has open: a group's list a step in it, a step's
+    // screens their step, and a roadmap gone into the step gone through, while it still leads into it.
     func stands(in open: OpenRoadmap) -> Bool {
       switch self {
       case .roadmaps: true
-      case .activity(let roadmap): open.listed.id.utf8.elementsEqual(roadmap.utf8)
+      case .group(let group): open.groups.contains { $0.id == group }
       case .step(let step, _), .note(let step), .history(let step), .attach(let step): open.step(step) != nil
       case .roadmap(let roadmap, let step, _): open.step(step)?.opening.map { $0.leads && $0.tree.utf8.elementsEqual(roadmap.utf8) } == true
       }
@@ -245,197 +252,71 @@ final class RoadmapModel {
     case reader(SharedRead)
   }
 
-  // A limit the room refuses a gesture at, said where the gesture is made. Any other refusal shows nothing.
+  // A limit the room refuses a gesture at. Any other refusal shows nothing.
   enum Limit: Equatable {
     case keepsStartingStep, full
   }
 
-  // The gesture a write to a step came by, as its event names it: a Board row's swipe or its long-press menu, the
-  // step's page, or the form that edits the step.
-  enum Door: String {
-    case swipe, menu, page, form
+  // A control that refused a gesture at a limit, which says so over itself (F.28, F.29): the foot's +, Find's New Step,
+  // Roadmap Details' Paste Steps, or Delete N Steps.
+  enum Refusing {
+    case newStep, foundStep, pastedSteps, deletedSteps
+
+    var limit: Limit {
+      switch self {
+      case .newStep, .foundStep, .pastedSteps: .full
+      case .deletedSteps: .keepsStartingStep
+      }
+    }
   }
 
-  // What the write door answers: what an act wrote with its receipt, nothing where it changed nothing, the domain's
-  // refusal, a commit that failed, or a write a sign-in or a sign-out overtook, which wrote nothing either.
+  // The gesture a write to a step came by, as its event names it: the ring that leads a Board row, the row's swipe or its
+  // long-press menu, the step's page, or the form that edits the step.
+  enum Door: String {
+    case ring, swipe, menu, page, form
+  }
+
+  // What the write door answers: what an act wrote, nothing where it changed nothing, the domain's refusal, a commit that
+  // failed, or a write a sign-in or a sign-out overtook, which wrote nothing either.
   enum Written<Result> {
-    case committed(Result, Receipt<ActReceipt>)
+    case committed(Result)
     case unchanged
     case refused(RoadmapRefusal)
     case failed
     case overtaken
 
-    var committed: (result: Result, receipt: Receipt<ActReceipt>)? {
-      guard case .committed(let result, let receipt) = self else { return nil }
-      return (result, receipt)
+    var committed: Result? {
+      guard case .committed(let result) = self else { return nil }
+      return result
     }
   }
 
-  // Where a gesture on a roadmap is made, as its event names it: the title menu, All Roadmaps, the room that holds no
-  // roadmap, or a Coach proposal's Review.
+  // Where a gesture on a roadmap is made, as its event names it: the title menu, Roadmap Details, All Roadmaps, the room
+  // that holds no roadmap, or a Coach proposal's Review.
   enum Place: String {
-    case menu, list, empty, card
+    case menu, details, list, empty, card
   }
 
-  // The steps of the person's other roadmaps whose pointer opens a roadmap or one under it, as the domain reads them
-  // (`RoadmapAccount.openers`, C-5′): what the server deletes with a roadmap that dies, and what shows Not found once the
-  // step that owns a subtree goes. The steps are counted, the roadmaps that hold them named in the order Attach a Roadmap
-  // lists them, a subtree by its step, and a hidden one last and by no name, as it is counted and never named; and whether
-  // one of the steps opens a roadmap under it rather than it.
-  struct Openers: Equatable {
-    let steps: Int
-    let roadmaps: [String?]
-    let subtrees: Bool
+  // What the room's foot tells for six seconds, in place of what stands there: a change of the person's that met one made
+  // elsewhere, told once (F.10), a write refused at a limit that no control of the screen can say on itself, and a paste
+  // that read nothing.
+  enum Band: Equatable {
+    case landed(Landed.Line)
+    case refused(Limit)
+    // Paste Steps found no text to read back on the clipboard, or the system was not allowed to hand it over.
+    case noText
+    case pasteRefused
   }
 
-  // The question a delete asks before anything is written, standing where it was asked.
-  enum Question {
-    // A step's, on its Board row or on its page: the step, the gesture that asked, and how many steps follow the step,
-    // which is what the delete costs. The steps elsewhere that open a subtree it owns are read as the question is shown
-    // (`openers(of:)`).
-    case step(Row, by: Door, followers: Int)
-    // Several steps', on the bottom toolbar's Delete N Steps: the steps chosen, and how many steps outside them follow
-    // one of them.
-    case steps([Row], followers: Int)
-    // A roadmap's, under the title whose menu asked or on its row in All Roadmaps: the roadmap. What else goes is read as
-    // the question is shown, and again as it is answered (`openers(of:)`).
-    case roadmap(ListedRoadmap, from: Place)
-  }
-
-  // The one band at the room's foot: a receipt with its Undo, a limit that refused a gesture, or what the room tells once.
-  struct Band: Equatable {
-    enum Says: Equatable {
-      // A step completed, the labels of the steps it brought up next, and whether it was completed in place, on its
-      // own page, which names it already.
-      case completed(step: String, upNext: [String], inPlace: Bool)
-      // A step reset, and how many steps it returned to Locked.
-      case reset(step: String, locked: Int)
-      case deleted(step: String)
-      // Several steps deleted at once, or recolored at once, by how many.
-      case deletedSteps(count: Int)
-      case recolored(count: Int)
-      // A kind removed in the Kinds sheet, by its name.
-      case removedKind(String)
-      // A step the form made, and the group it landed in.
-      case created(step: String, in: BoardRead.Column.Name)
-      // A step the form saved a change to.
-      case saved(step: String)
-      // The roadmap's guide saved, or saved blank and so removed.
-      case savedGuide(cleared: Bool)
-      // A roadmap deleted, by its title.
-      case deletedRoadmap(String?)
-      // The copy a fork made, opened once it arrived, by how many steps it planted.
-      case forked(steps: Int)
-      // A subtask checked, by its words.
-      case checked(ID<Subtask>, label: String)
-      // A subtask or a link of a step's workspace deleted, by its words or its title.
-      case deletedFromWorkspace(String)
-      // A roadmap attached to a step, or changed for another, and one detached, with whether the step's Done mark is back.
-      case attached
-      case detached(markBack: Bool)
-      case refused(Limit)
-      // An Undo that brought back nothing of what its receipt said.
-      indirect case unrestored(Says)
-      // A roadmap planted from a plan, by how many steps it holds and how many of them the plan brought done.
-      case planted(steps: Int, done: Int)
-      // Steps pasted into the open roadmap, by how many.
-      case added(steps: Int)
-      // Paste Steps found no text to read back on the clipboard.
-      case noText
-      // The system was not allowed to hand Paste Steps the copied text.
-      case pasteRefused
-      // A change of the person's that met one made elsewhere, told once with Show (10.2, 10.4).
-      case landed(Landed.Line)
-      // A direct write of Coach's, by its receipt (11.3), and its Undo taken (11.4).
-      case coachWrote(CoachReceipt)
-      case coachUndone
-      // A Coach conversation deleted in History (11.7b), named as what went, not by its title.
-      case deletedConversation
-      // A Coach proposal applied (11.12), by the changes a person counts in it.
-      case applied(changes: Int)
-      // Coach's fill of the New step form's draft, whose Undo puts back the fields it wrote (05.9), and that Undo taken (05.9b).
-      case draftUpdated
-      case draftUndone
+  // What the hand feels of an act the room shows where it stands, with how many it has felt, so the same act done twice is
+  // felt twice.
+  struct Felt: Equatable {
+    enum Touch {
+      case success, impact
     }
 
-    // A receipt's Undo: the gesture its act wrote, whether the engine holds that act, the act it takes back, and the kit's
-    // Undo of that act, with the checks it is asked with.
-    struct Undo: Equatable {
-      // An act on a roadmap's steps, kinds or guide, or on a workspace, by its name in the room's events, a roadmap's
-      // delete, with the roadmap where the room had it open, which its Undo opens again, a Coach conversation's delete, or a
-      // Coach proposal's Apply, whose Undo also marks its record.
-      enum Act: Equatable {
-        case step(String)
-        case workspace(String)
-        case roadmapDelete(reopens: String?)
-        case conversation
-        case proposal(ID<CoachProposal>)
-
-        // An act on steps or kinds keeps the kit's Undo of it past the engine's hold, so a step's delete is restored once
-        // its hold has ended too; a roadmap's delete and a removal from a workspace are undone by their hold alone.
-        var outlivesHold: Bool {
-          guard case .step = self else { return false }
-          return true
-        }
-      }
-
-      let gesture: String
-      let held: Bool
-      let act: Act
-      let handle: UndoHandle
-    }
-
-    let says: Says
-    let undo: Undo?
-    // A direct write of Coach's, whose Undo the tool host that wrote it takes (11.3).
-    var coach: CoachWrite?
-    // The steps the act brought to where they stand, washed while the band stands: those a completion brought up next,
-    // and a step the form made.
-    let arrived: [String]
-    let lasts: Duration
-
-    // Whether the band offers Undo: of an act the engine holds, of Coach's direct write, or of Coach's fill of the form.
-    var offersUndo: Bool { undo != nil || coach != nil || says == .draftUpdated }
-
-    // A receipt: a removal the engine holds offers its Undo for the engine's hold, any other act for six seconds.
-    init(_ says: Says, of receipt: Receipt<ActReceipt>, act: Undo.Act, arrived: [String] = []) {
-      let held = receipt.releaseAt != nil
-      self.says = says
-      undo = Undo(gesture: receipt.gestureId, held: held, act: act, handle: receipt.undo)
-      self.arrived = arrived
-      lasts = held ? .milliseconds(Constants.holdMs) : RoadmapModel.bandLasts
-    }
-
-    // A gesture refused at a limit.
-    init(refused limit: Limit) {
-      self.init(told: .refused(limit))
-    }
-
-    // What the band tells once with no Undo, for six seconds.
-    init(told says: Says) {
-      self.says = says; undo = nil; arrived = []; lasts = RoadmapModel.bandLasts
-    }
-
-    // An Undo that brought nothing back: the receipt's words give way to what could not come back, with no Undo, for six
-    // seconds.
-    init(unrestored receipt: Says) {
-      self.init(told: .unrestored(receipt))
-    }
-
-    // A fork's copy opened: said once, with no Undo, since the copy is the person's own and Delete Roadmap removes it.
-    init(forked steps: Int) {
-      says = .forked(steps: steps); undo = nil; arrived = []; lasts = RoadmapModel.bandLasts
-    }
-
-    // Coach's direct write: its receipt, or the Board's own sentence of a completion (11.18), with Undo for six seconds.
-    init(_ says: Says, coach write: CoachWrite, arrived: [String] = []) {
-      self.says = says; undo = nil; coach = write; self.arrived = arrived; lasts = RoadmapModel.bandLasts
-    }
-
-    // A landing line offered, its step washed while the band stands, with no Undo, for six seconds once it is seen.
-    init(landed line: Landed.Line) {
-      says = .landed(line); undo = nil; arrived = [line.step]; lasts = RoadmapModel.bandLasts
-    }
+    let touch: Touch
+    let count: Int
   }
 
   // The types the domain reads one roadmap from, in its tree scope and in its owner's overlay.
@@ -447,7 +328,7 @@ final class RoadmapModel {
   static let bandLasts = Duration.seconds(6)
 
   let records: Records
-  // Roadmap's runner, which holds a removal for the engine's hold.
+  // Roadmap's runner, which holds no removal: a delete is released as it is written.
   let runner: ActionRunner
   // What this phone remembers under any account or none.
   let phone: UserDefaults
@@ -464,29 +345,31 @@ final class RoadmapModel {
   // What the Board measures of itself, where a launch asks for it.
   let boardFrames: BoardFrames
   // A step that goes while its page, its note or its History is open, deleted here or by another device, takes the stack
-  // back to the Board, and so does the roadmap whose Activity is open no longer being the open one, or the last roadmap
-  // going while All Roadmaps is open. The form and the Guide sheet follow the copy: once their roadmap is not the open
-  // one, or the step the form edits is gone, one holding the person's words stays on what it last read and one holding
-  // none closes. A selected step that is gone is selected no longer. A note open on its screen follows what the phone's
-  // copy now holds of it, and the Board's reading what the room shows.
+  // back to the Board, and so does a group's list left with no step, or the last roadmap going while All Roadmaps is
+  // open. The form and Roadmap Details follow the copy: once their roadmap is not the open one, or the step the form edits
+  // is gone, one holding the person's words stays on what it last read and one holding none closes. A selected step that
+  // is gone is selected no longer. A note open on its screen follows what the phone's copy now holds of it, and the
+  // Board's reading what the room shows.
   private(set) var phase = Phase.unread {
     didSet {
       draft?.follow()
-      guide?.follow()
-      if share?.gone == true { share = nil }
-      share?.follow()
+      details?.follow()
+      if let share = root.share, share.room === self {
+        if share.gone { root.share = nil } else { share.follow() }
+      }
       if let selected, shown?.step(selected) == nil { self.selected = nil }
       note?.follow()
       if let shown { reading.read(shown, shown: view(of: shown)) }
-      if !removedKinds.isEmpty { removedKinds = removedKinds.filter { shown?.legend.entry($0.key) != nil } }
+      if !removedKinds.isEmpty { removedKinds = removedKinds.filter { shown?.legend.entry($0) != nil } }
       activities = [:]
+      completions = nil
       guard !path.isEmpty else { return }
       if case .open(let open) = phase, path.allSatisfy({ $0.stands(in: open) }) { return }
       path = []
     }
   }
-  // The screens open over the Board, the one on screen last. A screen pushed is told once: All Roadmaps, a step's page
-  // with the group its step stands in, a step's note, which opens on a draft, and Activity or a step's History with what
+  // The screens open over the Board, the one on screen last. A screen pushed is told once: All Roadmaps, a group's list, a
+  // step's page with the group its step stands in, a step's note, which opens on a draft, and a step's History with what
   // its read came to. A note's screen that leaves the stack, by Done, by Back or with its step, saves its draft.
   var path: [Visit] = [] {
     didSet {
@@ -500,6 +383,7 @@ final class RoadmapModel {
       case .roadmap(let tree, let step, let door): wentIn(tree, through: step, by: door)
       case .attach: telemetry.event("roadmap_tree_attach", properties: ["step": "open", "door": "page"])
       case .roadmaps: telemetry.event("roadmap_sheet", properties: ["step": "open"])
+      case .group(let group): telemetry.event("roadmap_board_group", properties: ["column": group.rawValue])
       case .step(let step, let door):
         guard case .open(let open) = phase, let row = open.step(step) else { return }
         telemetry.event("roadmap_board_step_open", properties: ["surface": "document", "column": row.card.column.rawValue, "door": door.rawValue])
@@ -507,22 +391,25 @@ final class RoadmapModel {
         guard case .open(let open) = phase, open.step(step) != nil else { return }
         note = StepNoteDraft(of: ID(RecordID(step)), in: open.id, room: self)
         telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "editNote"])
-      case .activity, .history:
-        guard let shown, pushed.stands(in: shown), let read = activity(of: pushed.step) else { return }
-        telemetry.event("roadmap_activity", properties: ["step": "open", "surface": pushed.step == nil ? "activity" : "history",
-                                                         "read": read.rows.isEmpty ? "empty" : "loaded"])
+      case .history(let step):
+        guard let shown, pushed.stands(in: shown) else { return }
+        activityOpened(of: step)
       }
     }
   }
   // The person's own roadmaps, the most recent first.
   private(set) var roadmaps: [ListedRoadmap] = []
   // The band every screen on the stack stands on: one for the stack, kept by the root's room, which a roadmap gone into
-  // shows, ends and undoes as its own, so going in or back takes no Undo away while it stands.
+  // shows and ends as its own.
   var band: Band? { root.stackBand }
   private(set) var stackBand: Band?
+  // The last act the hand felt: one for the stack too.
+  private(set) var felt: Felt?
   // The delete question standing where it was asked.
   var question: Question?
-  // The view the switch row chose of the open roadmap: its own on this phone, the Board until it is switched (the
+  // The control that refused a gesture at a limit, while its words stand over it.
+  var refusing: Refusing?
+  // The view the bar's button chose of the open roadmap: its own on this phone, the Board until it is switched (the
   // web's `ViewPrefs`). The Board's reading follows the view the room then shows.
   private(set) var lens = Lens.board {
     didSet { if let shown { reading.read(shown, shown: view(of: shown)) } }
@@ -544,23 +431,22 @@ final class RoadmapModel {
   }
   // The draft the note's screen stands open on.
   private(set) var note: StepNoteDraft?
-  // The Guide sheet stands open over the open roadmap, reading its guide or writing a draft of it.
-  var guide: GuideSheet?
+  // Roadmap Details stands open over the open roadmap, with its guide, its kinds and its Activity.
+  var details: DetailsSheet?
+  // Paste Steps was chosen in Roadmap Details, and reads the clipboard once Details has gone.
+  @ObservationIgnored var pastesNext = false
   // The Share sheet stands open over the open root, and the system's exporter over the open roadmap with its file.
   var share: ShareSheet?
   var exporting: RoadmapMarkdown?
-  // The Board's groups that stand folded: Done at rest, until every step is done.
-  var folded: Set<BoardRead.Column.Name> = [.done]
-  // What the Board asks of the open roadmap: its order, the kinds it shows, a branch and Find's words.
+  // What the Board shows of the open roadmap: its order, what Find looks for, and the steps just completed or arrived.
   let reading: BoardReading
   // The steps chosen while the Board selects several.
   var selection: BoardSelection?
-  // The Kinds sheet stands open, over the roadmap it was raised on.
+  // The Kinds sheet stands open over the step form, whose roadmap's kinds it changes.
   var kinds: KindsSheet?
-  // The kinds removed that the phone's copy is still read with, each by the gesture of its delete: the sheet lets a row
-  // go as its delete is written, as the system's edit mode asks, and the copy follows a moment later. A read without the
-  // kind ends it, and so does the delete's Undo, which may come before that read.
-  var removedKinds: [RoadmapLegend.Subject: String] = [:]
+  // The kinds removed that the phone's copy is still read with: the list lets a row go as its delete is written, as the
+  // system's edit mode asks, and the copy follows a moment later. A read without the kind ends it.
+  var removedKinds: Set<RoadmapLegend.Subject> = []
   // What the root's room tells once of a change that met one made elsewhere, and keeps of what could not land
   // (`Landing/`).
   let landed = Landed()
@@ -577,9 +463,8 @@ final class RoadmapModel {
   @ObservationIgnored var seat: ActiveBinding?
   // Each listed roadmap's tree scope as the domain last read it, which a change of marks alone reads the roadmap over.
   @ObservationIgnored var treeScopes = TreeScopes()
-  // A roadmap the room opens once its list holds it, and what landing on it does: one the room made or Undo brought back,
-  // which opens; a fork's copy, which opens with the band and closes the cover that forked it; and the person's own
-  // roadmap a link named, at the root it stands in, which opens on the step the link names (Roadmap on iOS §4).
+  // A roadmap the room opens once its list holds it, and what landing on it does: one the room made, which opens; a fork's
+  // copy, which opens and closes the cover that forked it; and the person's own roadmap a link named, at the root it stands in, which opens on the step the link names (Roadmap on iOS §4).
   enum Arrival {
     case made(String)
     case forked(String)
@@ -597,7 +482,7 @@ final class RoadmapModel {
   enum Raised {
     case newRoadmap, share, setAside, cover, coach, review
     case aiAsk(RoadmapCoach.AskPlace)
-    case paste(RoadmapModel), stepForm(RoadmapModel), kinds(RoadmapModel), guide(RoadmapModel), exporter(RoadmapModel)
+    case paste(RoadmapModel), stepForm(RoadmapModel), kinds(RoadmapModel), details(RoadmapModel), exporter(RoadmapModel)
   }
 
   // The roadmap the room waits for its list to hold, the one it opens next.
@@ -605,6 +490,8 @@ final class RoadmapModel {
   // The open roadmap's Activity, and each step's History, by the step, as the domain read them from the phone's copy:
   // read once for each read of the copy, however often the screens that show them are drawn.
   @ObservationIgnored var activities: [String?: ActivityRead] = [:]
+  // When each Done step was completed, read from the roadmap's Activity once for each read of the copy.
+  @ObservationIgnored var completions: [String: Instant]?
   // The phone's midnights while the room stands, which whatever reads `moment` is drawn again at.
   private(set) var midnights = 0
   // The observer that counts them, which ends with the room, a cover's when the cover goes.
@@ -644,7 +531,7 @@ final class RoadmapModel {
     self.role = role; self.sync = sync; self.clipboard = clipboard; self.handedFile = handedFile; self.exportFile = exportFile
     self.graph = graph ?? RoadmapGraph(telemetry: telemetry)
     self.boardFrames = boardFrames
-    reading = BoardReading(telemetry: telemetry)
+    reading = BoardReading(telemetry: telemetry, wait: wait)
     dayChanges = NotificationWatch(.NSCalendarDayChanged) { [weak self] in self?.midnights += 1 }
   }
 
@@ -664,10 +551,26 @@ final class RoadmapModel {
     return read
   }
 
-  // Activity, from the title menu: the open roadmap's, pushed over its Board.
-  func showActivity() {
-    guard let shown else { return }
-    path = [.activity(of: shown.listed.id)]
+  // Activity or a step's History opened, told with what its read came to.
+  func activityOpened(of step: String? = nil) {
+    guard let read = activity(of: step) else { return }
+    telemetry.event("roadmap_activity", properties: ["step": "open", "surface": step == nil ? "activity" : "history",
+                                                     "read": read.rows.isEmpty ? "empty" : "loaded"])
+  }
+
+  // A row of Activity: Roadmap Details gives way to the page of its step.
+  func openFromActivity(_ step: String) {
+    details = nil
+    path.append(.step(step, by: .activity))
+  }
+
+  // When a Done step was completed; none for a step whose mark names no moment.
+  func completed(_ step: String) -> Instant? {
+    if let completions { return completions[step] }
+    let done = (activity()?.rows ?? []).filter { $0.kind == .completed }
+    let read = Dictionary(done.map { ($0.step, $0.at) }) { latest, _ in latest }
+    completions = read
+    return read[step]
   }
 
   // 01.13b: a fold of steps added at once opened in place, told with how many it holds as a bucket.
@@ -708,7 +611,7 @@ final class RoadmapModel {
     return open
   }
 
-  // What the room shows of a roadmap: the view the switch row chose, and of a roadmap with no step the Board, which
+  // What the room shows of a roadmap: the view the bar's button chose, and of a roadmap with no step the Board, which
   // asks for the first, under either choice.
   func view(of open: OpenRoadmap) -> Lens {
     open.board.overall.total == 0 ? .board : lens
@@ -721,7 +624,8 @@ final class RoadmapModel {
   }
 
   // What the room raises over its screens: New Roadmap, Share, Set Aside, a shared roadmap's cover, the ask to turn Coach on,
-  // Coach's conversation or review, and of any room on the stack Paste Steps, the step form, Kinds, the Guide or the system's exporter.
+  // Coach's conversation or review, and of any room on the stack Paste Steps, the step form, its Kinds, Roadmap Details or
+  // the system's exporter.
   var raised: [Raised] {
     var raised: [Raised] = []
     if let place = coach?.raisedAsk?.over { raised.append(.aiAsk(place)) }
@@ -735,7 +639,7 @@ final class RoadmapModel {
       if room.pasting != nil { raised.append(.paste(room)) }
       if room.draft != nil { raised.append(.stepForm(room)) }
       if room.kinds != nil { raised.append(.kinds(room)) }
-      if room.guide != nil { raised.append(.guide(room)) }
+      if room.details != nil { raised.append(.details(room)) }
       if room.exporting != nil { raised.append(.exporter(room)) }
     }
     return raised
@@ -743,20 +647,20 @@ final class RoadmapModel {
 
   var raisesSheet: Bool { !raised.isEmpty }
 
-  // A sheet the room raised holds the person's words: the step form's changes, or the Guide's.
+  // A sheet the room raised holds the person's words: the step form's changes, or a guide being written in Roadmap Details.
   var holdsWords: Bool {
     raised.contains { sheet in
       switch sheet {
       case .stepForm(let room): room.draft?.isChanged == true
-      case .guide(let room): room.guide?.draft?.changed == true
+      case .details(let room): room.details?.holdsWords == true
       case .newRoadmap, .share, .setAside, .cover, .aiAsk, .coach, .review, .paste, .kinds, .exporter: false
       }
     }
   }
 
   // A link followed (Roadmap on iOS §4): what the room raised goes as its own Cancel or Close sends it away, an ask to turn
-  // Coach on unanswered and a delete question with it, so the step form or the Guide holding the person's words asks before it lets them go and stays
-  // until they answer. The cover is the link's to close or keep.
+  // Coach on unanswered and a delete question with it, so the step form or a guide holding the person's words asks before it
+  // lets them go and stays until they answer. The cover is the link's to close or keep.
   func sendSheetsAway() {
     for room in rooms { room.answer(delete: false) }
     for sheet in raised {
@@ -771,8 +675,7 @@ final class RoadmapModel {
       case .paste(let room): room.pasting?.cancel()
       case .stepForm(let room): room.draft?.cancel()
       case .kinds(let room): room.closeKinds()
-      case .guide(let room) where room.guide?.draft?.changed == true: room.guide?.cancel()
-      case .guide(let room): room.closeGuide()
+      case .details(let room): room.details?.close()
       case .exporter(let room): room.exported(nil)
       }
     }
@@ -791,10 +694,12 @@ final class RoadmapModel {
     arrival = nil
   }
 
-  // The bar's subtitle: the roadmap's progress, and Offline joined to it while Windmill cannot be reached (10.1), the
+  // The bar's subtitle: on a reader's cover *Shared roadmap* before how far its owner is; in the person's own room the
+  // roadmap's progress, and Offline joined to it while Windmill cannot be reached (10.1), the
   // one sign of it, since every change is written on the phone first.
   func subtitle(of open: OpenRoadmap) -> String {
     let progress = open.board.overall.progress
+    guard owns else { return String(localized: "Shared roadmap · \(progress)", comment: "A shared roadmap's cover: under its name, how far its owner is") }
     guard !root.sync.online() else { return progress }
     return String(localized: "\(progress) · Offline", comment: "The bar's subtitle while the phone has no connection: the roadmap's progress")
   }
@@ -822,7 +727,6 @@ final class RoadmapModel {
       // Coach's records are read with the room's, so a conversation shows what the copy holds of it as it changes.
       for type in [CoachThread.type, CoachMessage.type, CoachProposal.type, CoachWriteFate.type] { _ = try? snapshot(CoachThread.scope, type) }
       coach.revision += 1
-      coach.follow()
       coach.reviewAgain()
     }
     inside?.observe()
@@ -877,9 +781,9 @@ final class RoadmapModel {
     let listed = roadmaps
     roadmaps = account.list()
     // §6 The landing note of a roadmap gone from the person's list goes whole, so a roadmap that never opens again keeps
-    // no name of its steps on the phone, and no Undo of letting it go.
+    // no name of its steps on the phone.
     for gone in listed where !roadmaps.contains(where: { $0.id.utf8.elementsEqual(gone.id.utf8) }) {
-      if let written = write(ClearLanding(tree: ID(RecordID(gone.id))), as: "clearLanding").committed { forget(written.receipt.gestureId) }
+      _ = write(ClearLanding(tree: ID(RecordID(gone.id))), as: "clearLanding")
     }
     if let arrival, roadmaps.contains(where: { $0.id.utf8.elementsEqual(arrival.tree.utf8) }) {
       phone.set(arrival.tree, forKey: Self.lastOpen)
@@ -906,8 +810,7 @@ final class RoadmapModel {
     land(arrival, on: open)
   }
 
-  // The roadmap the room waited for is the one it shows: a fork's copy opens with the band and closes the cover that
-  // forked it, and a link to the person's own roadmap pushes the page of the step it names where the roadmap holds that
+  // The roadmap the room waited for is the one it shows: a fork's copy closes the cover that forked it, and a link to the person's own roadmap pushes the page of the step it names where the roadmap holds that
   // step, its Board staying where it holds none or the link named a subtree's.
   func land(_ arrival: Arrival, on open: OpenRoadmap) {
     switch arrival {
@@ -916,7 +819,6 @@ final class RoadmapModel {
     case .forked:
       links?.cover?.close(.forked)
       path = []
-      show(Band(forked: open.board.overall.total))
     case .link(let link):
       guard let step = link.address.step, link.address.tree.utf8.elementsEqual(link.root.utf8) else { return link.tell(.ok, in: telemetry) }
       guard let row = open.step(step) else { return link.tell(.unknownStep, in: telemetry) }
@@ -939,18 +841,14 @@ final class RoadmapModel {
     present(open, in: (phone.dictionary(forKey: Self.lastLens)?[tree] as? String).flatMap { Lens(rawValue: $0) } ?? .board)
   }
 
-  // A roadmap read to be shown. Another opens with its Board at rest, Done folded unless every step is done, asking nothing
-  // and choosing no steps, in the view it lands on, and with no step selected; one that opens on its Graph is told. On the
-  // one shown, Done opens by itself once every step is done, and rests folded again once one is not.
+  // A roadmap read to be shown. Another opens with its Board at rest, asking nothing and choosing no steps, in the view it
+  // lands on, and with no step selected; one that opens on its Graph is told.
   func present(_ open: OpenRoadmap, in lens: Lens) {
     let again = shown.map { $0.listed.id.utf8.elementsEqual(open.listed.id.utf8) } ?? false
-    if let shown, again {
-      if open.everyStepDone && !shown.everyStepDone { folded.remove(.done) }
-      if !open.everyStepDone && shown.everyStepDone { folded.insert(.done) }
-    } else {
-      folded = open.everyStepDone ? [] : [.done]
+    if !again {
       self.lens = lens
       selected = nil
+      refusing = nil
       reading.forget()
       selection = nil
       kinds = nil
@@ -963,10 +861,12 @@ final class RoadmapModel {
     graph.follow(open.graph, of: open.listed.id, opened: open.graphLines)
   }
 
-  // The switch row's choice: the open roadmap's view, kept for it on this phone. The Graph then follows the roadmap as
-  // the phone's copy reads it, and the time to its first frame runs from the tap.
+  // The bar's button: the open roadmap's other view, kept for it on this phone. A step completed a moment before leaves its
+  // place on the Board at once. The Graph then follows the roadmap as the phone's copy reads it, and the time to its first
+  // frame runs from the tap.
   func show(_ lens: Lens) {
     guard let shown, lens != self.lens else { return }
+    reading.settling.settle()
     self.lens = lens
     if owns {
       phone.set((phone.dictionary(forKey: Self.lastLens) ?? [:]).merging([shown.listed.id: lens.rawValue]) { _, chosen in chosen }, forKey: Self.lastLens)
@@ -977,7 +877,7 @@ final class RoadmapModel {
     graph.follow(shown.graph, of: shown.listed.id, opened: shown.graphLines)
   }
 
-  // The view the open roadmap came to, told as the web tells its switch (§11): the switch row's choice, and a roadmap
+  // The view the open roadmap came to, told as the web tells its switch (§11): the bar button's choice, and a roadmap
   // opening on its Graph, which comes up with the roadmap's size as a bucket.
   func viewOpened(_ open: OpenRoadmap) {
     guard view(of: open) == .graph else {
@@ -998,9 +898,9 @@ final class RoadmapModel {
     selected = row?.id
   }
 
-  // Roadmap · iOS 04.3: *Next*'s menu opened over the Up next steps, and a step picked from it while it stands, which
-  // is selected and brought to the centre of the canvas. Each is told as the web's What's next is, with the steps Up
-  // next as a bucket.
+  // Roadmap · iOS F.4: the list of the Up next steps, which a long press on Next opens, and the step picked from it, or by
+  // a tap on Next, which is selected and brought to the centre of the canvas. Each is told as the web's What's next is,
+  // with the steps Up next as a bucket.
   func nextOpened() {
     telemetry.event("roadmap_whats_next", properties: ["step": "open", "count": Self.bucket(shown?.upNext.count ?? 0)])
   }
@@ -1012,15 +912,10 @@ final class RoadmapModel {
     graph.bring(row.id)
   }
 
-  // Roadmap · iOS 04.5: Fit shows the whole roadmap and nothing else, until a tap on the canvas brings the bars back.
+  // Roadmap · iOS F.4: Fit brings the whole roadmap into view.
   func fit() {
     telemetry.event("roadmap_graph_fit", properties: ["step": "open"])
     graph.fit()
-  }
-
-  func unfit() {
-    telemetry.event("roadmap_graph_fit", properties: ["step": "close"])
-    graph.unfit()
   }
 
   // A count as an event carries it, in the web's buckets (`countBucket`).
@@ -1063,35 +958,42 @@ final class RoadmapModel {
     telemetry.failure("roadmap_read", kind: kind)
   }
 
-  // The room's write door: one act of the domain, run on roadmap's runner, answering what it came to.
+  // The room's write door: one act of the domain, run on roadmap's runner, answering what it came to. The room takes no act
+  // back, so the engine keeps nothing of one once it is written.
   func write<A: ActAction>(_ act: A, as name: String) -> Written<A.Result> where A.Refusal == RoadmapRefusal {
     told(as: name) {
       switch try runner.runAct(act, binding: root.seat) {
-      case .committed(let result, let receipt): .committed(result, receipt)
-      case .unchanged: .unchanged
-      case .refused(let refusal): .refused(refusal)
+      case .committed(let result, let receipt):
+        forget(receipt.gestureId)
+        return .committed(result)
+      case .unchanged: return .unchanged
+      case .refused(let refusal): return .refused(refusal)
       }
     }
   }
 
-  // The same door for a gesture that is several acts, each reading what the ones before it wrote: one write, one
-  // receipt and one Undo, or nothing written where the domain refuses any of them.
+  // The same door for a gesture that is several acts, each reading what the ones before it wrote: one write, or nothing
+  // written where the domain refuses any of them.
   func write(_ acts: [AnyActAction<RoadmapRefusal>], as name: String) -> Written<[any Sendable]> {
     told(as: name) {
       switch try runner.runComposed(acts, binding: root.seat) {
-      case .committed(let results, let receipt): .committed(results, receipt)
-      case .unchanged: .unchanged
-      case .refused(_, let refusal): .refused(refusal)
+      case .committed(let results, let receipt):
+        forget(receipt.gestureId)
+        return .committed(results)
+      case .unchanged: return .unchanged
+      case .refused(_, let refusal): return .refused(refusal)
       }
     }
   }
 
-  // The same door for a draft's one save. The kit saves a draft that keeps an Undo as an act of one segment and answers
-  // that segment's receipt, which the door answers as the act's again.
+  // The same door for a draft's one save. The kit saves a draft as an act of one segment and answers that segment's
+  // receipt, which names the act's gesture.
   func write<E: Draftable>(_ draft: inout Draft<E>, as name: String) -> Written<Void> {
     told(as: name) {
       switch runner.save(&draft, SaveDraft<E, RoadmapRefusal>.self) {
-      case .saved(let receipt?): return .committed((), receipt.act(in: draft.scope))
+      case .saved(let receipt?):
+        forget(receipt.gestureId)
+        return .committed(())
       case .saved(nil): return .unchanged
       case .refused(let refusal): return .refused(refusal)
       case .failed(let error): throw error
@@ -1109,7 +1011,7 @@ final class RoadmapModel {
       let written = try run()
       if case .refused(let refusal) = written {
         telemetry.event("roadmap_write_refused", properties: ["write": name, "refusal": refusal.label])
-        if case .full = refusal { show(Band(refused: .full)) }
+        if case .full = refusal { show(.refused(.full)) }
       }
       return written
     } catch is ReplicaChanged {
@@ -1120,88 +1022,66 @@ final class RoadmapModel {
     }
   }
 
-  // Complete: the step's mark in the person's overlay. Its receipt names the steps it brought up next. The step's
-  // page tells its acts as the web's step page does.
+  // Complete: the step's mark in the person's overlay. On the Board its row stays where it is for a moment, its ring filled
+  // (F.5), and the steps it brings up next then climb onto the card. The step's page tells its acts as the web's step page
+  // does.
   func complete(_ row: Row, by door: Door) {
-    guard case .open(let open) = phase else { return }
-    let mark = MarkStep.complete(tree: open.id, step: ID(RecordID(row.id)))
-    guard let written = write(mark, as: "mark").committed else { return }
-    if door == .page { telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "complete"]) }
-    else { telemetry.event("roadmap_board_complete", properties: ["door": door.rawValue]) }
-    let upNext = open.graph.unlocks(row.id)
-    show(Band(.completed(step: row.step.label, upNext: upNext.compactMap { open.tree.step($0)?.label }, inPlace: door == .page),
-              of: written.receipt, act: .step("complete"), arrived: upNext))
+    guard let open = shown else { return }
+    let stood = door == .page ? nil : reading.shown(in: open).groups
+    guard write(MarkStep.complete(tree: open.id, step: ID(RecordID(row.id))), as: "mark").committed != nil else { return }
+
+    feel(.success)
+    guard let stood else { return telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "complete"]) }
+    telemetry.event("roadmap_board_complete", properties: ["door": door.rawValue])
+    reading.settling.completed(row.id, among: stood, unlocks: open.graph.unlocks(row.id))
   }
 
-  // Reset, on a Done step's page: the mark comes off and nothing is asked. Its receipt counts the steps it locked again.
-  func reset(_ step: OpenStep) {
-    guard case .open(let open) = phase else { return }
-    guard let written = write(MarkStep.reset(tree: open.id, step: ID(RecordID(step.row.id))), as: "mark").committed else { return }
-    telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "reset"])
-    show(Band(.reset(step: step.row.step.label, locked: step.relocks), of: written.receipt, act: .step("reset")))
+  // A second tap on the ring of a step completed a moment before takes its mark back (F.6). The first half second takes
+  // none, so a double tap completes once.
+  func takeBack(_ row: Row) {
+    guard let open = shown, reading.settling.takesBack(row.id) else { return }
+    guard write(MarkStep.reset(tree: open.id, step: ID(RecordID(row.id))), as: "mark").committed != nil else { return }
+
+    reading.settling.tookBack(row.id)
+    feel(.impact)
+    telemetry.event("roadmap_board_step_action", properties: ["surface": "board", "action": "reset"])
   }
 
-  // Delete asks once, on the step.
-  func askDelete(_ row: Row, by door: Door) {
-    guard case .open(let open) = phase else { return }
-    if door == .page { telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "delete"]) }
-    question = .step(row, by: door, followers: open.effects(of: [row.id]).follow.count)
+  // Reset, on a Done step's page or its row in Done's list: the mark comes off and nothing is asked.
+  func reset(_ row: Row, by door: Door) {
+    guard let open = shown else { return }
+    guard write(MarkStep.reset(tree: open.id, step: ID(RecordID(row.id))), as: "mark").committed != nil else { return }
+
+    feel(.impact)
+    telemetry.event("roadmap_board_step_action", properties: ["surface": door == .page ? "document" : "board", "action": "reset"])
   }
 
-  // The question's answer: Delete Step or Delete Roadmap deletes what was asked of; closed any other way, nothing is
-  // written.
-  func answer(delete confirmed: Bool) {
-    guard let asked = question else { return }
-    question = nil
-    switch asked {
-    case .step(let row, let door, _):
-      telemetry.event("roadmap_board_delete", properties: ["step": confirmed ? "confirm" : "cancel", "view": "board"])
-      if confirmed { delete(row, by: door) }
-    case .steps(let rows, _):
-      telemetry.event("roadmap_board_delete", properties: ["step": confirmed ? "confirm" : "cancel", "view": "board"])
-      if confirmed { selection?.delete(rows) }
-    case .roadmap(let roadmap, let place):
-      telemetry.event("roadmap_deletion", properties: ["step": confirmed ? "confirm" : "cancel"])
-      if confirmed { delete(roadmap, from: place) }
-    }
-  }
-
-  // Delete: the step alone goes, held by the engine, and its receipt keeps Undo for the hold. The room stands on the
-  // Board once it is written, the form that asked closed.
-  func delete(_ row: Row, by door: Door) {
-    guard case .open(let open) = phase else { return }
-    if open.effects(of: [row.id]).takesEveryStart {
-      telemetry.event("roadmap_write_refused", properties: ["write": "DeleteNode", "refusal": "startingStep"])
-      show(Band(refused: .keepsStartingStep))
-      return
-    }
-    guard let written = write(DeleteStep(tree: open.id, step: ID(RecordID(row.id))), as: "DeleteNode").committed else { return }
-    path = []
-    draft = nil
-    telemetry.event("roadmap_board_delete", properties: ["step": "held", "door": door.rawValue, "view": "board"])
-    show(Band(.deleted(step: row.step.label), of: written.receipt, act: .step("delete")))
-  }
-
-  // New Step, at the Board's foot, on a roadmap with no step and on a Find that matched nothing, raises the form on a
-  // new draft, whose step takes its id now, named as Find's words where Find asked. A roadmap already at the steps the
-  // rule book's registry lets it hold refuses where the gesture is made, in the band, and no form opens (10.6a). A read of
-  // how many it holds that fails opens none either, and reports as the room's failed reads do.
-  func newStep(from door: StepDraft.Door, named typed: String = "") {
-    guard case .open(let open) = phase else { return }
-    do {
-      if try runner.read(open.id.tree, { (scope: Reader) throws -> Capacity in try scope.repository(RoadmapStep.self).capacity() }).isFull {
-        telemetry.event("roadmap_write_refused", properties: ["write": "CreateNode", "refusal": "full"])
-        show(Band(refused: .full))
-        return
-      }
-    } catch {
-      report(read: error)
-      return
-    }
-    let made = StepDraft(new: runner.mint(RoadmapStep.self, in: open.id.tree), of: open.id, by: door, in: self)
+  // New Step, at the Board's foot, on a roadmap with no step and on a Find that matched nothing, and Add Next Step in a Board
+  // row's long-press menu raise the form on a new draft, whose step takes its id now, named as Find's words where Find asked
+  // and following the step whose menu asked. A roadmap already at the steps the rule book's registry lets it hold refuses
+  // where the gesture is made, and no form opens (F.28).
+  func newStep(from door: StepDraft.Door, named typed: String = "", after step: String? = nil) {
+    guard let open = shown, takesSteps(at: door == .find ? .foundStep : .newStep) else { return }
+    let made = StepDraft(new: runner.mint(RoadmapStep.self, in: open.id.tree), after: step, of: open.id, by: door, in: self)
     if !typed.isEmpty { made.name = typed }
     draft = made
     telemetry.event("roadmap_board_create", properties: ["step": "open", "door": door.rawValue, "view": view(of: open).rawValue])
+  }
+
+  // Whether the open roadmap still takes a step: at its cap the control that asked says so over itself. A read of how many it
+  // holds that fails takes none either, and reports as the room's failed reads do.
+  func takesSteps(at control: Refusing) -> Bool {
+    guard let open = shown else { return false }
+    do {
+      guard try runner.read(open.id.tree, { (scope: Reader) throws -> Capacity in try scope.repository(RoadmapStep.self).capacity() }).isFull else {
+        return true
+      }
+      telemetry.event("roadmap_write_refused", properties: ["write": "CreateNode", "refusal": "full"])
+      refusing = control
+    } catch {
+      report(read: error)
+    }
+    return false
   }
 
   // Edit, in a step page's bar or a Board row's long-press menu, raises the form over the screen on a draft of the step.
@@ -1222,23 +1102,21 @@ final class RoadmapModel {
     graph.bring(row.id)
   }
 
-  // View Branch, in a step page's … menu: the room returns to the Board, which stays in the step's branch (02.9, 03.7).
-  func viewBranch(of step: String) {
-    guard shown?.step(step) != nil else { return }
-    path = []
-    telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "viewBranch"])
-    reading.view(branch: step)
-    show(.board)
-  }
-
-  // Select in a row's long-press menu, with that row chosen, or Select Steps in the Board's tool, with none: the Board
-  // selects several (02.10). A choice that starts on every starting step says at once why Delete is dimmed (02.12).
+  // Select in a row's long-press menu, with that row chosen, or Select Steps in the title menu, with none: the Board selects
+  // several (F.31), in place of the Graph where that is the view.
   func startSelecting(_ step: String?, from door: BoardSelection.Door) {
     guard let shown, selection == nil else { return }
-    let started = BoardSelection(Set(step.map { [$0] } ?? []), of: shown.id, in: self)
-    selection = started
+    show(.board)
+    reading.settling.settle()
+    selection = BoardSelection(Set(step.map { [$0] } ?? []), of: shown.id, in: self)
     telemetry.event("roadmap_board_select", properties: ["step": "start", "door": door.rawValue])
-    if started.takesEveryStart { started.refuseDelete() }
+  }
+
+  // Find a Step in the title menu, or the foot's Find: the Board looks for a step, in place of the Graph where that is the
+  // view.
+  func find() {
+    show(.board)
+    reading.finds = true
   }
 
   // The checkmark, or an act on the steps chosen, ends the selection.
@@ -1268,8 +1146,7 @@ final class RoadmapModel {
     telemetry.event("roadmap_sheet", properties: ["step": "search"])
   }
 
-  // New Roadmap, in the title menu, on All Roadmaps and in the room that holds no roadmap, opens the one sheet that
-  // names it, on a new draft.
+  // New Roadmap, on All Roadmaps and in the room that holds no roadmap, opens the one sheet that names it, on a new draft.
   func nameRoadmap(from place: Place) {
     newRoadmap = NewRoadmapDraft(in: self)
     telemetry.event("roadmap_sheet", properties: ["step": "new", "door": place.rawValue])
@@ -1279,170 +1156,51 @@ final class RoadmapModel {
   // without the kit's whitespace around it, which is ECMAScript's.
   static func name(typed: String) -> String { TextSpec.trimmed(typed) }
 
-  // Rename, committed in the bar's field: the open roadmap's name as the domain takes it. A name of blanks alone is
-  // written as no name, and the roadmap then reads as one without a title. The room offers no Undo of a rename.
+  // The name committed in Roadmap Details: the open roadmap's name as the domain takes it. A name of blanks alone is
+  // written as no name, and the roadmap then reads as one without a title.
   func rename(to typed: String) {
-    guard case .open(let open) = phase, let written = write(WriteRoadmap(tree: open.id, title: Self.name(typed: typed)), as: "title").committed else { return }
-    forget(written.receipt.gestureId)
+    guard let open = shown, write(WriteRoadmap(tree: open.id, title: Self.name(typed: typed)), as: "title").committed != nil else { return }
     telemetry.event("roadmap_sheet", properties: ["step": "rename"])
   }
 
-  // The steps elsewhere that open the roadmap `roadmap` or one under it. None until the phone has read every roadmap of the
-  // person's, standing or hidden: a step that opens it may stand in any of them, and a count from fewer says less than
-  // goes.
-  func openers(of roadmap: String) -> Openers? {
-    let account = self.account
-    guard account.trees.allSatisfy({ !$0.own || !$0.present || $0.read == .loaded }) else { return nil }
-    let order = account.openable(from: roadmap).map(\.id)
-    let place = { (tree: String) in order.firstIndex { $0.utf8.elementsEqual(tree.utf8) } ?? order.count }
-    let holders = account.openers(of: roadmap).enumerated().sorted { a, b in
-      (place(a.element.tree), a.offset) < (place(b.element.tree), b.offset)
-    }.map(\.element)
-    let opensUnder = { (holder: PointingSteps) in
-      let tree = account.trees.first { $0.id.utf8.elementsEqual(holder.tree.utf8) }
-      return holder.steps.contains { step in tree?.pointer(on: step).map { !$0.opens.utf8.elementsEqual(roadmap.utf8) } ?? false }
-    }
-    return Openers(steps: holders.reduce(0) { $0 + $1.steps.count }, roadmaps: holders.map { holder in
-      let location = account.location(of: holder.tree)
-      return location.standing == .standing ? ListedRoadmap.name(of: location.title) : nil
-    }, subtrees: holders.contains(where: opensUnder))
+  // An act the room shows where it stands is felt.
+  func feel(_ touch: Felt.Touch) {
+    root.felt = Felt(touch: touch, count: (root.felt?.count ?? 0) + 1)
   }
 
-  // Delete Roadmap asks once, with what else goes.
-  func askDelete(_ roadmap: ListedRoadmap, from place: Place) {
-    telemetry.event("roadmap_deletion", properties: ["step": "ask", "door": place.rawValue])
-    question = .roadmap(roadmap, from: place)
-  }
-
-  // Delete Roadmap: the roadmap's entry goes, held by the engine, and its receipt keeps Undo for the hold. Once the
-  // list is read without it the room opens the most recent other roadmap, or holds none.
-  func delete(_ roadmap: ListedRoadmap, from place: Place) {
-    let openers = openers(of: roadmap.id)
-    guard let written = write(DeleteRoadmap(tree: ID(RecordID(roadmap.id))), as: "deleteRoadmap").committed else { return }
-    telemetry.event("roadmap_deletion", properties: ["step": "held", "door": place.rawValue,
-                                                     "openers": openers.map { $0.steps == 0 ? "none" : "some" } ?? "unknown"])
-    var wasOpen = false
-    if case .open(let shown) = phase { wasOpen = shown.listed.id.utf8.elementsEqual(roadmap.id.utf8) }
-    show(Band(.deletedRoadmap(roadmap.title), of: written.receipt, act: .roadmapDelete(reopens: wasOpen ? roadmap.id : nil)))
-  }
-
-  // The band's Undo: Coach's fill of the form's draft is taken back by the form; a removal the engine holds is cancelled
-  // while it is held, and any other act, or a step's delete whose hold has ended, is taken back by the kit's Undo of it. The engine then keeps nothing more of the act, nor of its Undo,
-  // which the room never redoes. A roadmap brought back is the open one again where it was. An Undo that brought nothing
-  // back, a roadmap's delete or a workspace removal past its hold, an act the engine keeps no Undo of, one whose every
-  // restore a write elsewhere stood in the way of, or one the domain refuses where it is asked, as a kind's removal whose
-  // hue another kind has come to wear, says so in the band's place, with a warning (02.10d, 06.5c).
-  func undo() {
-    guard root === self else { return root.undo() }
-    if band?.says == .draftUpdated {
-      bandTime?.cancel()
-      stackBand = nil
-      return coach?.undoFill() ?? ()
-    }
-    if let write = band?.coach {
-      bandTime?.cancel()
-      stackBand = nil
-      return coach?.undo(write) ?? ()
-    }
-    guard let receipt = band, let undo = receipt.undo else { return }
-    bandTime?.cancel()
-    stackBand = nil
-    // §7 step 5: an Apply's Undo is the kit's Undo of its act, which cancels a held one in place; what it came to marks the
-    // proposal's record.
-    if case .proposal(let id) = undo.act, case .applied(let changes) = receipt.says {
-      do {
-        let result = try runner.undo(undo.handle)
-        switch result {
-        case .cancelled(_, let inverse, _), .pending(_, let inverse, _), .settled(_, let inverse, _, _, _): try runner.release(inverse)
-        case .unavailable: break
-        }
-        try runner.release(undo.gesture)
-        coach?.undid(id, result, changes: changes)
-      } catch {
-        report(error, write: "coachUndo")
-      }
-      return offerLanding()
-    }
-    do {
-      var taken = false
-      if undo.held { taken = try runner.cancelHeld(undo.gesture) }
-      if !taken && (!undo.held || undo.act.outlivesHold) {
-        switch try runner.undo(undo.handle) {
-        case .cancelled(_, let inverse, let changed), .pending(_, let inverse, let changed), .settled(_, let inverse, let changed, _, _):
-          taken = changed
-          try runner.release(inverse)
-        case .unavailable: break
-        }
-      }
-      try runner.release(undo.gesture)
-      if taken { for room in rooms { room.removedKinds = room.removedKinds.filter { $0.value != undo.gesture } } }
-      switch undo.act {
-      case .step(let act): telemetry.event("roadmap_board_undo", properties: ["act": act, "outcome": taken ? "ok" : "unavailable"])
-      case .workspace(let act):
-        telemetry.event("roadmap_board_workspace", properties: ["action": "undo", "act": act, "outcome": taken ? "ok" : "unavailable"])
-      case .roadmapDelete(let reopens):
-        telemetry.event("roadmap_deletion", properties: ["step": "undo", "outcome": taken ? "cancelled" : "released"])
-        if taken, let reopens { expect(.made(reopens)) }
-      // Roadmap Coach §13 names no event of a conversation's delete or its Undo; an Apply's Undo is told above.
-      case .conversation, .proposal: break
-      }
-      if !taken { show(Band(unrestored: receipt.says)) }
-    } catch {
-      report(error, write: "undo")
-    }
-    offerLanding()
-  }
-
-  // A band stands in place of the one showing, until its time is over. A landing line's time runs once its band is drawn
-  // (`seen`).
+  // A band stands in place of the one showing, for six seconds. A landing line's time runs once it is drawn (`seen`).
   func show(_ band: Band) {
     guard root === self else { return root.show(band) }
     letBandGo()
     stackBand = band
-    if case .landed = band.says { return }
-    time(band)
+    if case .landed = band { return }
+    timeBand()
   }
 
   // The band's time: it leaves once its time is over.
-  func time(_ band: Band) {
+  func timeBand() {
     bandTime?.cancel()
     bandTime = Task { [weak self, wait] in
-      guard (try? await wait(band.lasts)) != nil, !Task.isCancelled else { return }
+      guard (try? await wait(Self.bandLasts)) != nil, !Task.isCancelled else { return }
       self?.endBand()
     }
   }
 
-  // The band leaves with its Undo untaken: its time is over, the person sent it away, or the screen took it, and a line
-  // waiting takes its place.
+  // The band leaves: its time is over, the person sent it away, or the screen took it, and a line waiting takes its place.
   func endBand() {
     guard root === self else { return root.endBand() }
     letBandGo()
     offerLanding()
   }
 
-  // The band leaves, as a newer one replaces it or the app leaves the front: the engine keeps nothing more for an Undo no
-  // one can ask.
+  // The band leaves, as a newer one replaces it or the app leaves the front.
   func letBandGo() {
     bandTime?.cancel()
-    let undo = stackBand?.undo
-    let write = stackBand?.coach
     stackBand = nil
-    if let undo { forget(undo.gesture) }
-    if let write { coach?.forget(write) }
   }
 
-  // Coach's direct write (11.3, 11.18): the band is its receipt, a completion in the Board's own words, with its Undo.
-  func offer(_ write: CoachWrite) {
-    guard root === self else { return root.offer(write) }
-    guard write.facts.change == .completed, case .open(let open) = phase, open.id.description == write.receipt.treeId else {
-      return show(Band(.coachWrote(write.facts), coach: write))
-    }
-    let upNext = open.graph.unlocks(write.receipt.nodeId)
-    show(Band(.completed(step: write.facts.label, upNext: upNext.compactMap { open.tree.step($0)?.label }, inPlace: false), coach: write, arrived: upNext))
-  }
-
-  // The engine lets go of every delete it holds, as the app leaves the front or the account changes: a note open on the
-  // screen of any room on the stack is saved as it stands, the deepest first, and the band goes with its Undo.
+  // The app leaves the front or the account changes: a note open on the screen of any room on the stack is saved as it
+  // stands, the deepest first, and the band goes.
   func flush() {
     for room in rooms.reversed() { room.note?.save() }
     root.letBandGo()
@@ -1453,10 +1211,10 @@ final class RoadmapModel {
   // again.
   func forgetAccount() {
     landed.forget()
-    if let written = write(ForgetMade(), as: "forgetMade").committed { forget(written.receipt.gestureId) }
+    _ = write(ForgetMade(), as: "forgetMade")
   }
 
-  // The engine keeps nothing more of an act the room offers no Undo of, or offers one of no longer.
+  // The engine keeps nothing more of an act once it is written.
   func forget(_ gesture: String) {
     do { try runner.release(gesture) }
     catch { report(error, write: "release") }
@@ -1479,7 +1237,7 @@ extension TextSpec {
 }
 
 extension RoadmapRefusal {
-  // A roadmap at its cap, the one limit a write meets that the band words.
+  // A roadmap at its cap, the one limit a write meets that the room words.
   var isFull: Bool {
     guard case .full = self else { return false }
     return true

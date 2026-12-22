@@ -4,8 +4,8 @@ import RoadmapDomain
 import SyncCore
 
 // A step that opens a roadmap (Roadmap on iOS §6; Roadmap · iOS 04.6, 07.1 to 07.12b): the roadmap its pointer opens or the
-// subtree it owns, as the room shows it wherever the step stands, and a roadmap attached to a step, changed and detached,
-// each with Undo. Going into a roadmap and back is the room stack's (`RoomStack.swift`).
+// subtree it owns, as the room shows it wherever the step stands, and a roadmap attached to a step, changed and detached.
+// Going into a roadmap and back is the room stack's (`RoomStack.swift`).
 extension RoadmapModel {
   // The roadmap a step opens as the room shows it: which roadmap, whether the step owns it as its subtree, the one of the
   // web's faces (`Opening.face`) the domain's read of it comes to, its name, where a subtree a pointer opens lives, and how
@@ -25,7 +25,7 @@ extension RoadmapModel {
     // The name of the roadmap a subtree a pointer opens stands in, its home (14.5, 14.6); none for a root, or for the
     // subtree a step owns, which stands in the roadmap the step does.
     let home: String?
-    // Another of the person's roadmaps carries its name, so the pill names its home too (14.5, 14.8).
+    // Another of the person's roadmaps carries its name, so the Board's row names its home too (14.5, 14.8).
     let namesake: Bool
     let done: Int
     let total: Int
@@ -64,10 +64,12 @@ extension RoadmapModel {
       return owned ? RoadmapModel.Row.name(of: title ?? "") : title.map { ListedRoadmap.name(of: $0) } ?? ""
     }
 
-    // The Board row's pill (07.1, 07.5d, 14.5): the roadmap's name and its count, after its home where another of the
-    // person's roadmaps carries its name, or the one thing in its way.
-    var pill: String? {
+    // The Board row's second line (F.27, 07.1, 07.5d, 14.5): how far the subtree the step owns is, which the row already
+    // names; for a roadmap its pointer opens, that roadmap's name and its count, after its home where another of the
+    // person's roadmaps carries its name; or the one thing in its way.
+    var boardLine: String? {
       switch face {
+      case .open where owned, .complete where owned, .empty where owned: Counts(done: done, total: total).progress
       case .open, .complete:
         if namesake, let home {
           String(localized: "\(home) › \(name) · \(done) of \(total)", locale: .app,
@@ -80,12 +82,6 @@ extension RoadmapModel {
       case .missing: name
       case .unread: title.map { RoadmapModel.Row.name(of: $0) }
       }
-    }
-
-    // How much of the roadmap is done, where a bar says it: on a roadmap that has steps and is on its way or done.
-    var gauge: Double? {
-      guard face == .open || face == .complete, total > 0 else { return nil }
-      return Double(done) / Double(total)
     }
 
     // The Graph's line under the step's caption (04.6).
@@ -211,28 +207,26 @@ extension RoadmapModel {
     account.location(of: roadmap).place?.parent == nil ? "root" : "subtree"
   }
 
-  // Attach a Roadmap or Change Roadmap (07.6, 07.6c, 07.8): the step opens the roadmap chosen, in the person's overlay, with
-  // Undo for six seconds. A Done mark on the step is set aside, not lost. Answers what the write came to.
+  // Attach a Roadmap or Change Roadmap (07.6, 07.6c, 07.8): the step opens the roadmap chosen, in the person's overlay. A Done
+  // mark on the step is set aside, not lost. Answers what the write came to.
   @discardableResult
   func attach(_ roadmap: String, to row: Row) -> Written<Void> {
     guard case .open(let open) = phase else { return .unchanged }
     let changing = row.opening != nil
     let written = write(PointStep.set(tree: open.id, step: ID(RecordID(row.id)), opens: ID(RecordID(roadmap))), as: "pointer")
-    guard let receipt = written.committed?.receipt else { return written }
+    guard written.committed != nil else { return written }
     let marked = open.tree.mark(on: row.id)?.isComplete == true
     telemetry.event("roadmap_tree_attach", properties: ["step": changing ? "change" : "attach", "mark": marked ? "kept" : "none",
                                                         "target": target(of: roadmap)])
-    show(Band(.attached, of: receipt, act: .step(changing ? "change" : "attach")))
     return written
   }
 
   // Detach Roadmap, or None in the attach list (07.9, 07.10): the step opens no roadmap and is ordinary again, a Done mark
-  // set aside back in force. It asks nothing, as the band offers Undo for six seconds.
+  // set aside back in force. It asks nothing, as attaching the roadmap again puts it back.
   func detach(_ row: Row) {
     guard case .open(let open) = phase, row.opening?.owned == false else { return }
-    guard let written = write(PointStep.clear(tree: open.id, step: ID(RecordID(row.id))), as: "pointer").committed else { return }
+    guard write(PointStep.clear(tree: open.id, step: ID(RecordID(row.id))), as: "pointer").committed != nil else { return }
     let marked = open.tree.mark(on: row.id)?.isComplete == true
     telemetry.event("roadmap_tree_attach", properties: ["step": "detach", "mark": marked ? "kept" : "none"])
-    show(Band(.detached(markBack: marked), of: written.receipt, act: .step("detach")))
   }
 }

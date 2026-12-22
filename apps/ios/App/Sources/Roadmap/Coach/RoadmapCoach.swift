@@ -10,10 +10,10 @@ import SyncEngine
 import WindmillPlatform
 
 // Roadmap Coach in the iPhone's room (roadmap-ios.md §8; Roadmap · iOS section 11): the composer, a turn running on the
-// Coach engine, the direct writes it makes with their receipts and Undo, the conversation the sheet shows, History, and what
-// the AI service lets this phone ask. One composer is in the room at a time: at the foot of the Board, the Graph and a step's
-// page, at the foot of the New step form, where Coach fills the form's draft (05.9 to 05.15), or at the sheet's foot while
-// a conversation is open.
+// Coach engine, the direct writes it makes with their receipts, the conversation the sheet shows, History, and what the AI
+// service lets this phone ask. Ask Coach at the room's foot and in a Board row's menu opens the sheet. One composer is in the
+// room at a time: at the foot of a step's page, at the foot of the New step form, where Coach fills the form's draft (05.9
+// to 05.15), or at the sheet's foot while a conversation is open.
 @Observable @MainActor final class RoadmapCoach: RoadmapTurnHost.Listener {
   // What a conversation is about: one roadmap, one step of it, or every roadmap of the person's (no roadmap); and whether
   // Coach may write there, which it does in a roadmap of the person's own alone. The sheet's subtitle, the context, the
@@ -25,8 +25,8 @@ import WindmillPlatform
     let writes: Bool
   }
 
-  // Where a person opened Coach, as `roadmap_coach_opened` names it: the foot of the Board or the Graph, a step's page,
-  // Ask Coach on a Board row, the sheet, or the New step form.
+  // Where a person opened Coach, as `roadmap_coach_opened` names it: Ask Coach at the foot of the Board or the Graph, a
+  // step's page, Ask Coach on a Board row, the sheet, or the New step form.
   enum Entry: String {
     case foot, step, row, sheet, form
   }
@@ -137,7 +137,7 @@ import WindmillPlatform
   }
 
   // The review sheet (11.10), in the conversation's place: the proposal it reviews, the engine's binding it was read under,
-  // which its Apply runs under, and why its opening or its last Apply wrote nothing (11.14b to 11.14d).
+  // which its Apply runs under, and why its opening or its last Apply wrote nothing (11.14b, 11.14d).
   struct Review: Equatable {
     let proposal: ID<CoachProposal>
     let seat: ActiveBinding?
@@ -172,14 +172,6 @@ import WindmillPlatform
     let turn: RoadmapDomain.OpenTurn.Turn
     var line: String
     var drafting = false
-  }
-
-  // Each turn's tool host while a write of it may still be undone: the writes the band offers the Undo of, and those whose
-  // Undo the engine still settles. A host closes once neither holds a write and its turn has ended.
-  struct Host {
-    let tools: RoadmapToolHost
-    var offered: [CoachWrite] = []
-    var undoing: [CoachWrite] = []
   }
 
   // The engine and its ports: the AI client keeps the failure a turn's last request ended in, with the allowance that came
@@ -225,9 +217,9 @@ import WindmillPlatform
     didSet { standingRead = nil }
   }
   // The standing roadmaps as the copy stood at the last revision, which every card and the review read, and each proposal read
-  // at that revision with the holds it was read with, so a streamed word folds nothing again.
+  // at that revision, so a streamed word folds nothing again.
   @ObservationIgnored var standingRead: StandingRoadmaps?
-  @ObservationIgnored var proposalsRead: [ID<CoachProposal>: (revision: Int, released: Bool, proposal: Proposal?)] = [:]
+  @ObservationIgnored var proposalsRead: [ID<CoachProposal>: (revision: Int, proposal: Proposal?)] = [:]
   // Each photo this phone keeps, decoded once, by its id.
   @ObservationIgnored var images: [String: UIImage] = [:]
   // The kinds of failure a read of Coach's records has reported, once each while the room lives.
@@ -238,14 +230,13 @@ import WindmillPlatform
   // The New step form the composer stands in, none in the room, and the room's composer, held while it does.
   private(set) var form: StepDraft?
   @ObservationIgnored var held: Composing?
-  @ObservationIgnored var hosts: [ID<CoachMessage>: Host] = [:]
+  // The tool host of the turn that runs, which closes as the turn ends.
+  @ObservationIgnored var tools: RoadmapToolHost?
   @ObservationIgnored var sweep: Task<Void, Never>?
   // While a turn this replica marked is read back, or the seat changes, Coach holds: a question waits in the field and
   // nothing is written. A seat change may be announced more than once before it finishes.
   @ObservationIgnored var recovering = false
   @ObservationIgnored var seatChanges = 0
-  // The kinds of failure a settling Undo's read has reported, once each while the room lives.
-  @ObservationIgnored var followFailures: Set<String> = []
   #if DEBUG && targetEnvironment(simulator)
   // The service a Debug launch plays (`-coach-play`), told of each Stop, since a round it holds runs until then.
   @ObservationIgnored var played: PlayedAiService?
@@ -260,6 +251,17 @@ import WindmillPlatform
   }
 
   // MARK: - Opening
+
+  // Ask Coach, at the foot of the room a person is in or on one of its Board rows: the conversation stands over the room, with
+  // the composer ready. While a turn runs it is that turn's.
+  func ask(in shown: RoadmapModel, about step: (id: String, label: String)? = nil, from entry: Entry) {
+    if let running {
+      show(running.turn.thread)
+      return opened(from: entry)
+    }
+    open(in: shown, about: step, from: entry)
+    sheet = true
+  }
 
   // A person opens the composer, from the foot, a step's page or a Board row's Ask Coach of the room they are in, a roadmap
   // gone into among them: about the roadmap that room shows, or one of its steps. A conversation goes on while it is about
@@ -299,12 +301,11 @@ import WindmillPlatform
   }
 
   // The form closes, by Create, Cancel, Discard or a swipe: a turn it asked is stopped, and a call that still reaches the
-  // host finds no form and fills nothing (`no-draft`); its band and its ask go with it. The room's composer comes back as it was.
+  // host finds no form and fills nothing (`no-draft`); its ask goes with it. The room's composer comes back as it was.
   func leave(_ form: StepDraft) {
     guard self.form === form else { return }
     if running?.drafting == true { stop(.formClosed) }
     withdrawAsk(over: .form)
-    if room?.band?.says == .draftUpdated { room?.endBand() }
     self.form = nil
     composing = held ?? Composing()
     held = nil
@@ -364,7 +365,7 @@ import WindmillPlatform
     }
     guard online() else { return refuse(.offline) }
     // An anonymous seat asks on the installation's credential, taken first. The seat is read again after it: a sign-in while
-    // it was taken changes the copy the turn writes to, and whether a server settles its Undos.
+    // it was taken changes the copy the turn writes to.
     let seat: Agent.Seat
     do {
       if try self.seat().kind == .anon {
@@ -406,13 +407,9 @@ import WindmillPlatform
       telemetry.failure("roadmap-coach-turn", kind: "storage")
       return
     }
-    // A server settles the Undos of an account's copy. The phone's own copy signed out sends nothing until a sign-in adds its
-    // work, so its Undos are told as the phone draws them, though the server may still skip one once that work reaches it. A
-    // seat change closes every host, so the turn's seat holds for its host's life.
-    let tools = RoadmapToolHost(runner: runner, about: about.treeId, settles: seat.kind == .bound) { [weak self] receipt, undo in
-      self?.told(receipt, undo, of: turn.coach)
-    }
-    hosts[turn.coach] = Host(tools: tools)
+    // The room takes none of Coach's writes back, so it hears nothing of the host's receipts.
+    let tools = RoadmapToolHost(runner: runner, about: about.treeId, settles: seat.kind == .bound) { _, _ in }
+    self.tools = tools
     engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools, draftStep: form?.step.description)
     asked = (question, picture, self.about, form)
     field = ""
@@ -422,10 +419,9 @@ import WindmillPlatform
     self.about = about
     running = Running(turn: turn, line: Self.line(of: form == nil ? nil : DraftStep.name), drafting: form != nil)
     if let form {
-      // 05.12: Send lowers the keyboard, Draft updated and Coach's last words leave, and the turn fills the draft afresh.
+      // 05.12: Send lowers the keyboard, Coach's last words leave, and the turn fills the draft afresh.
       focused = false
-      if room?.band?.says == .draftUpdated { room?.endBand() }
-      form.asked(question, answeredBy: turn.coach)
+      form.asked(answeredBy: turn.coach)
       telemetry.event("roadmap_coach_draft", properties: ["step": "requested", "via": words == nil ? "typed" : "suggestion"])
     }
     let input = TurnInput(turnId: turn.coach.description, seat: seat, question: question,
@@ -466,10 +462,10 @@ import WindmillPlatform
   }
 
   // A turn ended: given back to the field where it never began, its refusal said where a cap or a door stopped it, with the
-  // allowance that refusal came with, its sheet left as it was, and its tool host kept while a receipt of it may still be
-  // undone.
+  // allowance that refusal came with, its sheet left as it was, and its tool host closed.
   func finished(_ turn: RoadmapDomain.OpenTurn.Turn, end: TurnEnd?) {
     running = nil
+    closeTools()
     if live?.message == turn.coach { live = nil }
     let withdrawn = (try? runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(turn.coach, in: .drawn) }) == nil
     let asked = self.asked
@@ -491,7 +487,6 @@ import WindmillPlatform
       giveBack(to: asker) { $0.notice = refused }
       if withdrawn { telemetry.event("roadmap_coach_ask_refused", properties: ["reason": refused.reason, "door": asker == nil ? "room" : "form"]) }
     }
-    closeIfSettled(turn.coach)
   }
 
   // What a turn gives back goes to the composer it was asked from: the one standing, or the room's, held behind the New step
@@ -504,12 +499,12 @@ import WindmillPlatform
   }
 
   // A turn of the New step form ended (05.9, 05.11, 05.12): Stop gives its sentence back to the field, its words stand over the
-  // composer, unless the sheet already shows them, and a fill is Draft updated in the band, with Undo.
+  // composer, unless the sheet already shows them, and VoiceOver hears that a fill changed the draft, whose fields show it.
   func ended(_ turn: RoadmapDomain.OpenTurn.Turn, _ end: TurnEnd, in form: StepDraft, question: String) {
     if end.state == .stopped, field.isEmpty { field = question }
     if !end.text.isEmpty, !sheet { form.answer = turn.coach }
     guard let fill = form.coachFill, fill.message == turn.coach, !fill.written.isEmpty else { return }
-    room?.show(.init(told: .draftUpdated))
+    UIAccessibility.post(notification: .announcement, argument: String(localized: "Draft updated", comment: "VoiceOver, once Coach filled the New step form's draft"))
     telemetry.event("roadmap_coach_draft", properties: ["step": "filled", "fields": String(fill.written.count)])
   }
 
@@ -558,12 +553,12 @@ import WindmillPlatform
     if !sheet { sheet = true }
   }
 
-  // A direct write landed: the band is its receipt, with Undo for six seconds (11.3); a completion is said in the Board's
-  // own words (11.18).
-  func wrote(_ write: CoachWrite) {
-    running?.line = Self.line(of: write.receipt.ability)
-    hosts[write.message]?.offered.append(write)
-    room?.offer(write)
+  // A direct write landed: the conversation rises to show its receipt, as an answer in words does, and the engine keeps
+  // nothing more of the act.
+  func wrote(_ receipt: WriteReceipt) {
+    running?.line = Self.line(of: receipt.ability)
+    if !sheet { sheet = true }
+    do { try tools?.forget(receipt) } catch { room?.report(error, write: "coachWrite") }
   }
 
   // The step line the field shows while a turn runs: the catalog's phrase of what it does now, never the model's words.
@@ -584,91 +579,10 @@ import WindmillPlatform
     }
   }
 
-  // MARK: - Receipts and their Undo
-
-  // The band's Undo of a receipt: the tool host takes the write back, and what it came to is told as the engine settles it,
-  // or at once, as the phone draws it, on its own copy signed out, which sends nothing until a sign-in adds its work. An Undo
-  // asked again of a write it is taking back asks nothing; one whose host has closed brought nothing back. An Undo that
-  // throws reports under the room's own write failure (§13).
-  func undo(_ write: CoachWrite) {
-    guard let host = hosts[write.message] else {
-      room?.show(.init(unrestored: .coachWrote(write.facts)))
-      return
-    }
-    guard let offered = host.offered.firstIndex(of: write) else { return }
-    hosts[write.message]?.offered.remove(at: offered)
-    hosts[write.message]?.undoing.append(write)
-    do { try host.tools.undo(write.receipt) } catch {
-      room?.report(error, write: "coachUndo")
-    }
-  }
-
-  // The band of a receipt ended: the engine keeps nothing more of its act.
-  func forget(_ write: CoachWrite) {
-    guard let host = hosts[write.message], let offered = host.offered.firstIndex(of: write) else { return }
-    hosts[write.message]?.offered.remove(at: offered)
-    do { try host.tools.forget(write.receipt) } catch { room?.report(error, write: "coachUndo") }
-    closeIfSettled(write.message)
-  }
-
-  // The tool host of a turn told what an Undo of one of its writes came to: the band says so, and an Undo that took the write
-  // back is the receipt's fate, so it reads Undone on every device.
-  func told(_ receipt: WriteReceipt, _ undo: UndoOutcome, of message: ID<CoachMessage>) {
-    telemetry.event("roadmap_coach_write_undone", properties: ["ability": receipt.ability, "outcome": undo.rawValue])
-    guard let index = hosts[message]?.undoing.firstIndex(where: { $0.receipt == receipt }), let write = hosts[message]?.undoing.remove(at: index) else {
-      return
-    }
-    defer { closeIfSettled(message) }
-    guard undo == .undone else {
-      room?.show(.init(unrestored: .coachWrote(write.facts)))
-      return
-    }
-    do { _ = try runner.runAct(RecordWriteFate(write.message, receipt: write.index, fate: .undone)) } catch {
-      room?.report(error, write: "coachUndo")
-    }
-    room?.show(.init(told: .coachUndone))
-  }
-
-  // The copy changed: each Undo the engine has settled since it was asked is told. A read that throws reports once for each
-  // kind of failure while the room lives, not on every read.
-  func follow() {
-    for host in hosts.values where !host.undoing.isEmpty {
-      do { try host.tools.follow() } catch {
-        guard followFailures.insert((error as? CommitFailure)?.kind == .storeFailure ? "storage" : "unexpected").inserted else { continue }
-        room?.report(error, write: "coachUndo")
-      }
-    }
-  }
-
-  // A turn's host closes once its turn has ended and it holds no write the band offers or the engine still settles.
-  func closeIfSettled(_ message: ID<CoachMessage>) {
-    guard let host = hosts[message], host.offered.isEmpty, host.undoing.isEmpty, running?.turn.coach != message else { return }
-    close(message)
-  }
-
-  func close(_ message: ID<CoachMessage>) {
-    guard let host = hosts.removeValue(forKey: message) else { return }
-    try? host.tools.close()
-  }
-
-  // Undo in the form's band (05.9b): the fields Coach wrote go back to their values just before it wrote them, the sentence
-  // is back in the field with the keyboard down, the band says Undone, and the fill's receipt reads Undone in the form's
-  // conversation on every device.
-  // A band that offers an Undo with no fill under it, or a fill whose receipt cannot be marked, is this phone's fault.
-  func undoFill() {
-    let unrecorded = { self.telemetry.failure("roadmap_write", kind: "unexpected", properties: ["write": "coachUndo"]) }
-    guard let form, let undone = form.undoFill() else { return unrecorded() }
-    field = undone.sentence
-    focused = false
-    room?.show(.init(told: .draftUndone))
-    telemetry.event("roadmap_coach_draft", properties: ["step": "undone"])
-    let message = reported { try runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).find(undone.message, in: .drawn) } } ?? nil
-    guard let index = message?.receipts?.firstIndex(where: { $0.receipt?.change == .drafted }) else { return unrecorded() }
-    do {
-      if case .refused = try runner.runAct(RecordWriteFate(undone.message, receipt: index, fate: .undone)) { unrecorded() }
-    } catch {
-      room?.report(error, write: "coachUndo")
-    }
+  // The turn's tool host closes: the engine keeps nothing more of what it wrote.
+  func closeTools() {
+    do { try tools?.close() } catch { room?.report(error, write: "coachWrite") }
+    tools = nil
   }
 
   // MARK: - A photo
@@ -742,18 +656,18 @@ import WindmillPlatform
   // MARK: - Proposals
 
   // The card and the review of one proposal, as the copy stands at this revision, read once a revision: its rows from the
-  // review where its changes fold, else from the record without opening the copy (a roadmap still arriving or gone among
-  // them), and, where only the person's held deletes keep it from folding, its review with those holds gone (11.14c).
-  func proposal(_ shown: Conversation.Shown, released: Bool = false) -> Proposal? {
+  // review where its changes fold, else from the record without opening the copy, a roadmap still arriving or gone among
+  // them.
+  func proposal(_ shown: Conversation.Shown) -> Proposal? {
     let record = shown.proposal
-    if let read = proposalsRead[record.id], read.revision == revision, read.released == released, read.proposal?.state == shown.state { return read.proposal }
+    if let read = proposalsRead[record.id], read.revision == revision, read.proposal?.state == shown.state { return read.proposal }
     guard let treeId = record.treeId, let standing = standingRead ?? reported({ try StandingRoadmaps(reading: runner) }) else { return nil }
     standingRead = standing
-    let review = try? ProposalReview.over(released ? standing.releasingHolds : standing, treeId: treeId, changes: record.changes).get()
+    let review = try? ProposalReview.over(standing, treeId: treeId, changes: record.changes).get()
     let rows = review?.rows ?? ProposalReview.recorded(standing, treeId: treeId, changes: record.changes)
     let deleted = review == nil ? ProposalReview.deleted(standing, treeId: treeId, changes: record.changes) : []
     let proposal = Proposal(record: record, state: shown.state, review: review, rows: rows, deleted: deleted)
-    proposalsRead[record.id] = (revision, released, proposal)
+    proposalsRead[record.id] = (revision, proposal)
     return proposal
   }
 
@@ -765,12 +679,12 @@ import WindmillPlatform
         try read.repository(CoachProposal.self).find(reviewing.proposal, in: .drawn).map { try Conversation.Shown($0, in: read) }
       }
     } ?? nil
-    return shown.flatMap { proposal($0, released: reviewing.refused == .heldDelete) }
+    return shown.flatMap { proposal($0) }
   }
 
   // Review (11.10): the review sheet in the conversation's place, over the proposal's roadmap, which the room brings up first
   // where its deepest room shows another (§10). Opening it marks out of date a proposal whose changes no longer fold (11.11c,
-  // R-17), and one it cannot open yet says why, as an Apply would (11.14b to 11.14d).
+  // R-17), and one it cannot open yet says why, as an Apply would (11.14b, 11.14d).
   func review(_ proposal: CoachProposal) {
     guard let treeId = proposal.treeId else { return }
     room?.bringUp(treeId)
@@ -806,8 +720,8 @@ import WindmillPlatform
   }
 
   // Apply (11.12): only in the review, after the changes were shown, and under the binding the review was read under. The
-  // act lands and settles, the review gives way to the conversation, and the room's band offers Undo; out of date or
-  // replaced, the card says so; refused, nothing was written, and the review says why (11.14b to 11.14d). One a sign-in or
+  // act lands and settles, the review gives way to the conversation, whose card says Applied, and the steps it added arrive
+  // on the Board; out of date or replaced, the card says so; refused, nothing was written, and the review says why (11.14b, 11.14d). One a sign-in or
   // a sign-out overtook writes nothing and is no failure: the engine tells it, and the seat's change closes the review.
   func apply(_ id: ID<CoachProposal>) {
     #if DEBUG && targetEnvironment(simulator)
@@ -827,9 +741,9 @@ import WindmillPlatform
     case .committed(.applied, let receipt):
       decided(.applied, door: .review)
       reviewing = nil
-      let arrived = read?.review?.steps.filter { $0.mark == .added }.map(\.id) ?? []
-      room?.show(RoadmapModel.Band(.applied(changes: read?.rows.count ?? 0), of: receipt, act: .proposal(id), arrived: arrived))
-      // The device's applying row is settled once the band offers Undo; a row a failure leaves is settled as Coach starts.
+      room?.forget(receipt.gestureId)
+      room?.deepest.reading.bring(read?.review?.steps.filter { $0.mark == .added }.map(\.id) ?? [], to: .top)
+      // The device's applying row is settled at once; a row a failure leaves is settled as Coach starts.
       do { _ = try runner.runAct(SettleApplying()) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
     case .committed(let state, _):
       decided(state, door: .review)
@@ -853,22 +767,6 @@ import WindmillPlatform
       telemetry.failure("roadmap-coach-apply", kind: Self.kind(error))
     }
     if reviewing?.proposal == id { reviewing = nil }
-  }
-
-  // The band's Undo of an Apply took what it could back (11.24): the record takes `undone` where it took something, so the card
-  // reads Undone on every device, and the band says what the Undo came to.
-  func undid(_ id: ID<CoachProposal>, _ result: InverseResult, changes: Int) {
-    do {
-      switch try runner.runAct(ProposalUndone(id, undo: result)) {
-      case .committed(let outcome, _), .unchanged(let outcome):
-        telemetry.event("roadmap_proposal_undone", properties: ["outcome": outcome.rawValue])
-        room?.show(outcome == .undone ? .init(told: .coachUndone) : .init(unrestored: .applied(changes: changes)))
-      case .refused:
-        telemetry.event("roadmap_proposal_undone", properties: ["outcome": UndoOutcome(result).rawValue])
-      }
-    } catch {
-      telemetry.failure("roadmap-coach-apply", kind: Self.kind(error))
-    }
   }
 
   // Where a decision was made: the card or the review.
@@ -908,14 +806,11 @@ import WindmillPlatform
     reported { try runner.read(CoachThread.scope) { try CoachHistory.read($0, current: room?.shown?.id.description) } }
   }
 
-  // History's swipe (11.7b): the conversation and its proposals, held as any roadmap delete is, with the room's band, which
-  // names what went, and its Undo for the hold.
+  // Delete, once History has asked (11.7b): the conversation goes with its proposals, and is final.
   func delete(_ thread: ID<CoachThread>) {
     guard running?.turn.thread != thread else { return }
     do {
-      if case .committed(_, let receipt) = try runner.runAct(DeleteConversation(thread)) {
-        room?.show(.init(.deletedConversation, of: receipt, act: .conversation))
-      }
+      if case .committed(_, let receipt) = try runner.runAct(DeleteConversation(thread)) { room?.forget(receipt.gestureId) }
     } catch { room?.report(error, write: "coachDelete") }
     if self.thread == thread { self.thread = nil }
   }
@@ -970,7 +865,7 @@ import WindmillPlatform
     seatChanges += 1
     await engine.turn.seatWillChange()
     engine.host.seatDidChange()
-    for message in Array(hosts.keys) { close(message) }
+    closeTools()
     notice = nil
     // The draft is the seat's: its words, its photo, the question a turn took, the conversation and the review open go with it,
     // and the room's composer held behind the New step form's.

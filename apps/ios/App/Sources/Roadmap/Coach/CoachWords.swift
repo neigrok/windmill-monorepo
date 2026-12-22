@@ -1,7 +1,7 @@
 import Foundation
 import RoadmapDomain
 
-// D-4 A direct write's receipt as the band and the conversation show it (design, Receipts; packages/api-contract/roadmap/
+// D-4 A direct write's receipt as the conversation shows it (design, Receipts; packages/api-contract/roadmap/
 // coach/receipts.json): one line of at most eight words that states what Coach wrote, made from the receipt's facts and never
 // from the model's text. A name too long for the line is cut a word at a time, the part with the most words first and the
 // later of two, never to nothing, an ellipsis where it was cut. A receipt whose write was undone reads Undone.
@@ -90,10 +90,9 @@ enum ProposalWords {
     case applied, rejected, stale, replaced, undone
   }
 
-  // Why an Apply wrote nothing (11.14b to 11.14d).
+  // Why an Apply wrote nothing (11.14b, 11.14d).
   enum Refused: String {
     case arriving = "roadmap-unavailable"
-    case heldDelete = "roadmap-not-ready"
     case gone
   }
 
@@ -212,7 +211,6 @@ enum ProposalWords {
   static func refused(_ refused: Refused) -> String {
     switch refused {
     case .arriving: String(localized: "Your roadmap is still arriving on this phone. Apply again in a moment.")
-    case .heldDelete: String(localized: "There’s room for these changes once your delete is final. Apply again in a moment.")
     case .gone: String(localized: "The roadmap was deleted elsewhere. Nothing was applied.")
     }
   }
@@ -230,9 +228,5 @@ enum ProposalWords {
 
   static func more(_ count: Int) -> String {
     String(localized: "and \(count) more", locale: .app, comment: "A proposal's card: how many of its changes it lists no line of")
-  }
-
-  static func applied(_ count: Int) -> String {
-    count == 1 ? String(localized: "Applied · 1 change") : String(localized: "Applied · \(count) changes", locale: .app, comment: "The band once a proposal is applied: how many changes it made")
   }
 }

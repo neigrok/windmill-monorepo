@@ -7,7 +7,6 @@ import SyncCore
 // The note's draft (Roadmap · iOS 03.10): the kit's one draft of a step's note, opened as the note's screen is pushed
 // on what the person's overlay draws, or new where the step has no note, and saved once as the screen leaves, through
 // the room's write door. What a note may hold is the domain's; the draft keeps no more of a text than the domain takes.
-// The web's room keeps no Undo of a note's save (`ReplicaWorkspace.setNote`), and neither does the band.
 @Observable @MainActor
 final class StepNoteDraft {
   unowned let room: RoadmapModel
@@ -36,8 +35,7 @@ final class StepNoteDraft {
   // The draft's one save: nothing where its words stand as they were opened. A save the domain refuses or a commit that
   // fails is the door's to tell.
   func save() {
-    guard draft.isDirty, let written = room.write(&draft, as: "note").committed else { return }
-    room.forget(written.receipt.gestureId)
+    guard draft.isDirty, room.write(&draft, as: "note").committed != nil else { return }
     room.telemetry.event("roadmap_board_workspace", properties: ["action": "noteSave"])
   }
 }

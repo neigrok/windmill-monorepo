@@ -183,8 +183,8 @@ final class AppRuntime {
   let rails: RoadmapRails
   // Gym's and Journal's actions remove at once, over the one replica that serves both.
   let runner: ActionRunner
-  // Roadmap's actions hold a removal for the engine's nine seconds, while Undo can take it back.
-  lazy var roadmapRunner = ActionRunner(replica: roadmapEngine, registry: roadmapEngine.registry, zone: DeviceZone(), holdRemovals: true)
+  // Roadmap's removals leave as they are written: the iPhone's room asks before a delete and takes none back.
+  lazy var roadmapRunner = ActionRunner(replica: roadmapEngine, registry: roadmapEngine.registry, zone: DeviceZone(), holdRemovals: false)
   let auth: NativeAuth
   let lifecycle: AppLifecycle
   // The background time a Coach turn keeps the process alive within (Coach §4.5).

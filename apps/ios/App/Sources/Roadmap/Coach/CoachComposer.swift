@@ -7,15 +7,15 @@ import RoadmapDomain
 // The composer (Roadmap · iOS 11T, 11.16a, 11.16b, 11.17, 11.19a to 11.21): one glass capsule of attach, the field and Send,
 // with up to three suggestions as small glass buttons above it while it is focused, and the draft's photo in it over the
 // words; while a turn runs, Stop in Send's place, and the turn's step line in the field's where no transcript shows it. A notice of what the AI service lets this phone ask stands in the band slot right above it, until the question is
-// sent, the field is cleared or the state changes. It stands at the foot of the Board, the Graph and a step's page, at the
-// foot of the New step form while it stands (05.10b), and at the sheet's foot while a conversation is open: one place at a time.
+// sent, the field is cleared or the state changes. It stands at the foot of a step's page, at the foot of the New step form
+// while it stands (05.10b), and at the sheet's foot while a conversation is open: one place at a time.
 struct CoachComposer: View {
   @Bindable var coach: RoadmapCoach
   let entry: RoadmapCoach.Entry
   // The room the composer stands in, a roadmap gone into among them, whose roadmap it asks about; none in the sheet, which
   // goes on with its conversation.
   var room: RoadmapModel?
-  // The step a step's page asks about; none at the foot of the Board and the Graph, which ask about the roadmap.
+  // The step a step's page asks about.
   var step: (id: String, label: String)?
   @Environment(AppModel.self) private var app
   @FocusState private var focus: Bool

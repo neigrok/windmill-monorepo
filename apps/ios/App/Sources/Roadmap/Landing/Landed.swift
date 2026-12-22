@@ -7,10 +7,10 @@ import SyncCore
 // What the room tells of the person's own changes that met another device's, and keeps of what could not land (Roadmap on
 // the sync engine §6; Roadmap · iOS 10.2 to 10.5c), kept by the root's room. A line is a step they made or linked that now
 // follows something else, through a step deleted elsewhere before their change landed, or a step their change brought
-// back: the domain's `LandingRead` of the roadmap a room shows, in the boards' words. The band offers it, and it is told
-// once the band is drawn on screen (`seen`), whose Show opens the step's page, or once that page's footer shows it,
+// back: the domain's `LandingRead` of the roadmap a room shows, in the boards' words. The foot offers it (F.10), and it is
+// told once it is drawn there (`seen`), whose tap opens the step's page, or once that page's footer shows it,
 // whichever the person meets first. A line told stays under its step's status row while its roadmap stands on the stack,
-// and the phone clears it from its note, out of the Undo stack, so a later visit is quiet. A line no board words, of a
+// and the phone clears it from its note, so a later visit is quiet. A line no board words, of a
 // step that follows nothing past the deleted one or of a link from a step whose name the note never kept, stays in the
 // note untold. Set Aside's list, its sheet and its question stand here too (`SetAside.swift`).
 extension RoadmapModel {
@@ -71,7 +71,23 @@ extension RoadmapModel {
         return follows + back
       }
 
-      // The band's words (10.2, 10.4).
+      // The line in the two parts the foot of the Board and the Graph says it in (F.10).
+      var heading: String {
+        let step = Row.name(of: name)
+        guard rule == .follows else {
+          return String(localized: "\(step) is back", comment: "The foot's line, over You edited it while it was removed elsewhere: the step's name")
+        }
+        return String(localized: "\(step) synced", comment: "The foot's line, over the steps the step follows now: the step's name")
+      }
+
+      var detail: String {
+        guard rule == .follows else {
+          return String(localized: "You edited it while it was removed elsewhere", comment: "The foot's line under a step's name that is back")
+        }
+        return String(localized: "Now follows \(followed.formatted(.list(type: .and).locale(.app)))", comment: "The foot's line under the name of a step that synced: the steps it follows now")
+      }
+
+      // The band's words on the other screens, and what VoiceOver hears of the line (10.2, 10.4).
       var band: String {
         let step = Row.name(of: name)
         guard rule == .follows else {
@@ -136,9 +152,9 @@ extension RoadmapModel {
   func offerLanding() {
     guard root === self else { return root.offerLanding() }
     let shown = deepest.shown
-    if case .landed(let line)? = stackBand?.says, line.tree != shown?.id { return endBand() }
+    if case .landed(let line)? = stackBand, line.tree != shown?.id { return endBand() }
     guard faces, stackBand == nil, let shown, let next = landed.waiting.first(where: { $0.tree == shown.id }) else { return }
-    show(Band(landed: next))
+    show(.landed(next))
   }
 
   // The band of a line was drawn on screen: the line is told, and its time starts. Answers whether this telling was the
@@ -146,24 +162,24 @@ extension RoadmapModel {
   @discardableResult
   func seen(_ line: Landed.Line) -> Bool {
     guard root === self else { return root.seen(line) }
-    guard case .landed(let standing)? = stackBand?.says, standing == line, landed.waiting.contains(line) else { return false }
+    guard case .landed(let standing)? = stackBand, standing == line, landed.waiting.contains(line) else { return false }
     tell(line, at: "band")
-    if let band = stackBand { time(band) }
+    timeBand()
     return true
   }
 
-  // A line said, by its band or on its step's page: it stands while its roadmap does, and the phone clears it from its note,
-  // keeping no Undo of that. A band still offering the line a page told leaves.
+  // A line said, by its band or on its step's page: it stands while its roadmap does, and the phone clears it from its note.
+  // A band still offering the line a page told leaves.
   func tell(_ line: Landed.Line, at place: String) {
     guard root === self else { return root.tell(line, at: place) }
     landed.waiting.removeAll { $0 == line }
     landed.told.append(line)
     telemetry.event("roadmap_landing", properties: ["rule": line.rule.rawValue, "place": place])
-    if let written = write(line.clears, as: "clearLanding").committed { forget(written.receipt.gestureId) }
-    if case .landed(let standing)? = stackBand?.says, standing == line, place != "band" { endBand() }
+    _ = write(line.clears, as: "clearLanding")
+    if case .landed(let standing)? = stackBand, standing == line, place != "band" { endBand() }
   }
 
-  // The band's Show: the line's step's page, pushed on the room on top of the stack, which shows the step.
+  // The band's line followed: its step's page, pushed on the room on top of the stack, which shows the step.
   func showLanded(_ line: Landed.Line) {
     guard root === self else { return root.showLanded(line) }
     endBand()

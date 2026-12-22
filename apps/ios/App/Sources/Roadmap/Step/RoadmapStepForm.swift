@@ -96,7 +96,7 @@ struct RoadmapStepForm: View {
             }.fontWeight(.semibold).disabled(!draft.commits).accessibilityIdentifier("roadmap-form-commit")
           }
         }.roomBar(.roadmap)
-        .roadmapFoot(roadmap, away: focused != nil || addingLink || roadmap.kinds?.door == .form, inSheet: true,
+        .roadmapFoot(roadmap, away: focused != nil || addingLink || roadmap.kinds != nil, inSheet: true,
                      holdsComposer: draft.isNew && roadmap.coach != nil) {
           if draft.isNew, let coach = roadmap.coach, coach.form === draft, !coach.sheet {
             VStack(alignment: .leading, spacing: RoomSpace.related) {
@@ -111,7 +111,7 @@ struct RoadmapStepForm: View {
             addingLink = false
           }
         }
-        .sheet(item: Binding(get: { roadmap.kinds?.door == .form ? roadmap.kinds : nil }, set: { if $0 == nil { roadmap.closeKinds() } })) {
+        .sheet(item: Binding(get: { roadmap.kinds }, set: { if $0 == nil { roadmap.closeKinds() } })) {
           RoadmapKinds(sheet: $0)
         }
         .sheet(isPresented: Binding(get: { roadmap.coach.map { $0.form === draft && $0.sheet } ?? false }, set: { if !$0 { roadmap.coach?.sheet = false } })) {
@@ -127,7 +127,7 @@ struct RoadmapStepForm: View {
       .onDisappear { roadmap.coach?.leave(draft) }
       // One owner of the keyboard at a time (R18): a field of the form takes it from the composer.
       .onChange(of: focused) { _, field in if field != nil { roadmap.coach?.focused = false } }
-      // What Coach wrote, or its Undo put back, shows in the two fields.
+      // What Coach wrote shows in the two fields.
       .onChange(of: draft.name) { _, held in if name != held { name = held } }
       .onChange(of: draft.description) { _, held in if description != held { description = held } }
       .onChange(of: name) { _, typed in
@@ -217,7 +217,7 @@ struct StepKinds: View {
       }
       if draft.standing != nil {
         Section {
-          Button("Edit Kinds") { draft.room.openKinds(from: .form) }.foregroundStyle(RoadmapPalette.accent).accessibilityIdentifier("roadmap-edit-kinds")
+          Button("Edit Kinds") { draft.room.editKinds() }.foregroundStyle(RoadmapPalette.accent).accessibilityIdentifier("roadmap-edit-kinds")
         }.listRowBackground(RoadmapPalette.card)
       }
     }.listStyle(.insetGrouped).scrollContentBackground(.hidden).contentMargins(.top, RoomSpace.related, for: .scrollContent)

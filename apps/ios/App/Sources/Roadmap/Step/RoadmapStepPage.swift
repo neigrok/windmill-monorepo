@@ -8,9 +8,9 @@ import RoadmapDomain
 // opens, each row opening its step, the person's workspace of it, and last the row that opens its History (03.12).
 // Complete stands at the foot of an Up next step, and Open Roadmap, Open Subtree or Choose Roadmap at the foot of one that
 // opens a roadmap, under the room's band; the foot is away while Add Subtask has the keyboard. Edit raises the step's form
-// over the page, and the … menu holds Open in Graph, View Branch, Attach a Roadmap on a step that opens none, and Delete
-// Step (03.7). On a reader's cover (09.5b) the page has no Edit, no Complete or Reset, no primary and no workspace, and its
-// menu holds Open in Graph, View Branch and Copy Link.
+// over the page, and the … menu holds Open in Graph, Attach a Roadmap on a step that opens none, and Delete Step (03.7). On a
+// reader's cover (09.5b) the page has no Edit, no Complete or Reset, no primary and no workspace, and its menu holds Open in
+// Graph and Copy Link.
 struct RoadmapStepPage: View {
   typealias Read = (step: RoadmapModel.OpenStep, open: RoadmapModel.OpenRoadmap)
 
@@ -103,15 +103,12 @@ struct RoadmapStepPage: View {
           }
           if #available(iOS 26.0, *) { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
         }
-        // The menu lists what this build can do to the step: a Locked step is offered no View Branch, as the web offers
-        // none, a step that opens a roadmap no Attach a Roadmap, which its Roadmap row's menu changes, and the kept step no
-        // Delete. A reader's copies the step's share address. The owner's Copy Link waits for its screen.
+        // The menu lists what this build can do to the step: a step that opens a roadmap is offered no Attach a Roadmap, which
+        // its Roadmap row's menu changes, and the kept step no Delete. A reader's copies the step's share address. The owner's
+        // Copy Link waits for its screen.
         ToolbarItem(placement: .topBarTrailing) {
           Menu("More", systemImage: "ellipsis") {
             Button("Open in Graph", systemImage: "point.3.connected.trianglepath.dotted") { roadmap.openInGraph(row.id, from: .page) }
-            if row.card.column != .locked {
-              Button("View Branch", systemImage: "arrow.triangle.branch") { roadmap.viewBranch(of: row.id) }
-            }
             if roadmap.owns && row.opening == nil {
               Button("Attach a Roadmap", systemImage: "square.stack.3d.up") { roadmap.path.append(.attach(to: row.id)) }
             }
@@ -209,7 +206,7 @@ struct RoadmapStepPage: View {
       }.frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine).accessibilityIdentifier("roadmap-step-status")
       if row.resets {
-        Button { roadmap.reset(page) } label: {
+        Button { roadmap.reset(row, by: .page) } label: {
           Text("Reset").foregroundStyle(RoadmapPalette.accent).frame(minWidth: RoomSpace.minimumTarget, minHeight: RoomSpace.minimumTarget)
             .contentShape(Rectangle())
         }.buttonStyle(.plain).accessibilityIdentifier("roadmap-reset")

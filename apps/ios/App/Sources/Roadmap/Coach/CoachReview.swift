@@ -80,9 +80,9 @@ struct CoachProposalCard: View {
   }
 }
 
-// The review sheet (11.10, 11.11, 11.11b, 11.11c, 11.14b to 11.14d): the roadmap's name over how many changes, Graph and
+// The review sheet (11.10, 11.11, 11.11b, 11.11c, 11.14b, 11.14d): the roadmap's name over how many changes, Graph and
 // Changes one segment apart, a band saying why nothing was written where it says so, and Reject and Apply in the room's foot,
-// never in a toolbar, under the room's own band, so a receipt's Undo stands while the review is up.
+// never in a toolbar, under the room's own band.
 struct CoachReviewSheet: View {
   enum Segment: Hashable {
     case graph, changes
@@ -127,7 +127,7 @@ struct CoachReviewSheet: View {
   // The band's reason, where there is one, over Reject and Apply: over changes that no longer fold, out of date, the steps that
   // went or that the roadmap changed, with nothing offered (11.11c); a proposal decided otherwise meanwhile says how, and
   // nothing is offered; one the review's opening or its last Apply could not write says why, with Apply on but where the
-  // roadmap is gone (11.14b to 11.14d).
+  // roadmap is gone (11.14b, 11.14d).
   @ViewBuilder func foot(_ proposal: RoadmapCoach.Proposal) -> some View {
     let refused = coach.reviewing?.refused
     let changed = proposal.deleted.isEmpty ? ProposalWords.outcome(.stale) : ProposalWords.deleted(proposal.deleted)

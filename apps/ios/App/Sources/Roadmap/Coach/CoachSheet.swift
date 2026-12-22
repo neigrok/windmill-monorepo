@@ -44,7 +44,7 @@ struct CoachSheet: View {
           case .read(let message): WhatCoachRead(coach: coach, roadmap: roadmap, message: message)
           }
         }
-        // The room's band stands in the sheet's foot over the composer while the sheet is up (11.12, 11.7b).
+        // The room's band stands in the sheet's foot over the composer while the sheet is up.
         .roadmapFoot(roadmap, inSheet: true, holdsComposer: true) {
           CoachComposer(coach: coach, entry: .sheet).padding(.horizontal, CapsuleLayout.margin(isTyping: coach.focused)).padding(.vertical, 6)
         }
@@ -52,7 +52,7 @@ struct CoachSheet: View {
     .tint(RoadmapPalette.accent)
     .presentationDetents([.medium, .large], selection: $detent)
     .presentationBackgroundInteraction(.enabled(upThrough: .medium))
-    .onChange(of: coach.focused) { _, focused in if focused { detent = .large } }
+    .onChange(of: coach.focused, initial: true) { _, focused in if focused { detent = .large } }
     // A send from the sheet's composer asks to turn Coach on over the sheet itself; the sheet gone, a review in its place included, takes the ask.
     .aiServicesAsk(coach.ask(over: .sheet), services: coach.services) { ask, answer in coach.answered(ask, answer) }
     .onDisappear { coach.withdrawAsk(over: .sheet) }
@@ -254,12 +254,14 @@ struct CoachThreadView: View {
 
 // History (11.7): one list of every conversation, the open roadmap's first, each tagged with its roadmap, All roadmaps or the
 // step it is about, with the proposal it minted, and its day by the phone's clock; the title menu filters by roadmap, and a
-// swipe deletes, held with the room's band and its Undo at the foot. No composer.
+// swipe deletes, which asks once on the row and is final. No composer.
 struct CoachHistoryView: View {
   let coach: RoadmapCoach
   let roadmap: RoadmapModel
   let opened: () -> Void
   @State private var only: String?
+  // The conversation whose delete is asked.
+  @State private var asked: ID<CoachThread>?
 
   var body: some View {
     let _ = coach.revision
@@ -298,7 +300,13 @@ struct CoachHistoryView: View {
       }
     }.listRowBackground(RoadmapPalette.card).accessibilityIdentifier("roadmap-coach-history-row")
       .swipeActions(edge: .trailing) {
-        Button("Delete", role: .destructive) { coach.delete(row.thread.id) }
+        Button("Delete", role: .destructive) { asked = row.thread.id }
+      }
+      .confirmationDialog("Delete this conversation?", isPresented: Binding(get: { asked == row.thread.id }, set: { if !$0 { asked = nil } }),
+                          titleVisibility: .visible) {
+        Button("Delete conversation", role: .destructive) { coach.delete(row.thread.id) }
+      } message: {
+        Text("You can’t undo this.")
       }
   }
 

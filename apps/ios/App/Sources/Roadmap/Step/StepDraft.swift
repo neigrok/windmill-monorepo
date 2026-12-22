@@ -12,8 +12,7 @@ import SyncCore
 // the domain's (`StepDraftFields`), with the loops its lists refuse, so the form and Coach's `draft_step` keep one set
 // of rules; what a name, a description, a link between steps and a link the step shares may be is the domain's too, and
 // so is every refusal of the save. In a new step's form Coach fills the draft too (05.9 to 05.12): a fill writes the
-// fields it changed onto the draft as it stands, and its Undo puts back what they held just before; nothing is written
-// until Create.
+// fields it changed onto the draft as it stands, and nothing is written until Create.
 @Observable @MainActor
 final class StepDraft: Identifiable {
   // A step's id as the domain's acts take it. The draft is itself identified, as the sheet it stands in asks, so inside
@@ -21,7 +20,7 @@ final class StepDraft: Identifiable {
   typealias StepID = DomainKit.ID<RoadmapStep>
 
   // The gesture that raised the form, as its events name it: the foot's +, New Step on a roadmap with no step or on a
-  // Find that matched nothing, Edit on a step's page, or Edit in a Board row's long-press menu.
+  // Find that matched nothing, Edit on a step's page, or Add Next Step or Edit in a Board row's long-press menu.
   enum Door: String {
     case foot, empty, find, page, menu
   }
@@ -51,13 +50,11 @@ final class StepDraft: Identifiable {
     let blocked: [RoadmapModel.Row]
   }
 
-  // Coach's fill of the draft in one turn (05.9, 05.9b, 05.12): the sentence the person sent, Coach's message that answers it,
-  // the fields Coach wrote, in the form's order, and the value each held just before Coach first wrote it.
+  // Coach's fill of the draft in one turn (05.9, 05.12): Coach's message that answers it, and the fields Coach wrote, in the
+  // form's order.
   struct CoachFill {
-    let sentence: String
     let message: DomainKit.ID<CoachMessage>
     var written: [DraftStep.Field] = []
-    var before: StepDraftFields
   }
 
   // A new draft starts on Sky, as the web's does (`DEFAULT_DRAFT_COLOR`).
@@ -83,7 +80,7 @@ final class StepDraft: Identifiable {
   // Discard draft? stands over Cancel.
   var asksDiscard = false
   // Coach's fill in the turn it fills the draft in now or last did; the fields of the draft that hold what Coach wrote, in
-  // any turn, until a hand edit or an Undo takes them back; and Coach's message whose words stand over the form's composer
+  // any turn, until a hand edit takes them back; and Coach's message whose words stand over the form's composer
   // (05.11), until the next send or the first hand edit.
   private(set) var coachFill: CoachFill?
   private(set) var coachHolds: Set<DraftStep.Field> = []
@@ -92,14 +89,15 @@ final class StepDraft: Identifiable {
   // Whether Create writes a field Coach filled, as Create's event tells.
   var coached: Bool { !coachHolds.isEmpty }
 
-  init(new step: StepID, of tree: DomainKit.ID<RoadmapEntry>, by door: Door, in room: RoadmapModel) {
+  // A new step's draft holds nothing, or the step it follows, the one whose menu asked for the next.
+  init(new step: StepID, after followed: String? = nil, of tree: DomainKit.ID<RoadmapEntry>, by door: Door, in room: RoadmapModel) {
     self.room = room
     self.tree = tree
     self.step = step
     self.door = door
     isNew = true
     seat = room.root.seat
-    base = Fields(step: StepDraftFields(color: Self.newKind))
+    base = Fields(step: StepDraftFields(color: Self.newKind, requires: followed.map { [$0] } ?? []))
     fields = base
     open = standing
   }
@@ -349,17 +347,15 @@ final class StepDraft: Identifiable {
     return acts + [AnyActAction(pointer)]
   }
 
-  // Create or Save: the draft's one write. Written, the form closes and the band holds its Undo; a new step's group
-  // opens on the Board, which shows the step washed, clearing what of its query hides it once the phone's copy holds
-  // the step. A save of a step deleted elsewhere brings it back, as the band then says. A save the roadmap already holds
-  // closes the form too. Refused, the form stays: a loop the domain found is named in the footer by the first step chosen
-  // that closes one, and any other refusal is the door's to tell, a roadmap the phone holds deleted among them. A commit
-  // that failed leaves the form as it was.
+  // Create or Save: the draft's one write. Written, the form closes, and the Board shows a new step once the phone's copy
+  // holds it, washed for a moment. A save the roadmap already holds closes the form too. Refused, the form stays: a loop
+  // the domain found is named in the footer by the first step chosen that closes one, and any other refusal is the door's
+  // to tell, a roadmap the phone holds deleted among them. A commit that failed leaves the form as it was.
   func save() {
     guard commits, let open else { return }
     let lands = self.lands?.column ?? .upNext
     switch room.write(acts, as: write) {
-    case .committed(_, let receipt):
+    case .committed:
       room.draft = nil
       if fields.roadmap != base.roadmap {
         let step = fields.roadmap == nil ? "detach" : base.roadmap == nil ? "attach" : "change"
@@ -367,10 +363,9 @@ final class StepDraft: Identifiable {
         room.telemetry.event("roadmap_tree_attach", properties: target.merging(["step": step, "door": "form"]) { _, told in told })
       }
       if isNew {
-        room.folded.remove(lands)
-        room.reading.reveal(step.description)
+        room.reading.bring([step.description], to: .centre)
+        room.feel(.success)
         room.telemetry.event("roadmap_board_create", properties: ["step": "saved", "column": lands.rawValue, "coached": String(coached)])
-        room.show(RoadmapModel.Band(.created(step: label, in: lands), of: receipt, act: .step("create"), arrived: [step.description]))
       } else {
         let (now, was) = (fields.step, base.step)
         room.telemetry.event("roadmap_board_edit", properties: [
@@ -379,7 +374,6 @@ final class StepDraft: Identifiable {
           "opens": String(Set(now.opens) != Set(was.opens)), "links": String(now.links != was.links),
           "roadmap": String(fields.roadmap != base.roadmap),
         ])
-        room.show(RoadmapModel.Band(.saved(step: label), of: receipt, act: .step("edit")))
       }
     case .unchanged: room.draft = nil
     case .refused(.invalid(let violation)) where violation.rule == RoadmapChecks.cycle:
@@ -395,51 +389,27 @@ final class StepDraft: Identifiable {
 
   // A sentence sent from the form's composer (05.12): Coach's turn fills the draft afresh, and the words of its last answer
   // leave the form.
-  func asked(_ sentence: String, answeredBy message: DomainKit.ID<CoachMessage>) {
-    coachFill = CoachFill(sentence: sentence, message: message, before: fields.step)
+  func asked(answeredBy message: DomainKit.ID<CoachMessage>) {
+    coachFill = CoachFill(message: message)
     answer = nil
   }
 
   // A call of the turn took (05.9, 05.12): only the fields it changed are written, onto the draft as it stands, so what the
-  // person types elsewhere meanwhile stays; each keeps the value it held just before Coach first wrote it this turn.
+  // person types elsewhere meanwhile stays.
   func fill(_ fill: DraftStep.Fill) {
-    guard var held = coachFill else { return }
-    for field in fill.filled {
-      if !held.written.contains(field) {
-        held.before.take(field, from: fields.step)
-        held.written.append(field)
-      }
-      fields.step.take(field, from: fill.fields)
-    }
-    held.written = DraftStep.Field.allCases.filter(held.written.contains)
-    coachFill = held
+    guard let filled = coachFill?.written else { return }
+    for field in fill.filled { fields.step.take(field, from: fill.fields) }
+    coachFill?.written = DraftStep.Field.allCases.filter { filled.contains($0) || fill.filled.contains($0) }
     coachHolds.formUnion(fill.filled)
     if !label.isEmpty && refusal == .name { refusal = nil }
   }
 
-  // Undo of the fill (05.9b): each field Coach wrote goes back to its value just before, and the fill is over. What it took
-  // back is answered, with the sentence that asked it; nothing where the draft holds no fill.
-  func undoFill() -> CoachFill? {
-    guard let held = coachFill, !held.written.isEmpty else { return nil }
-    for field in held.written { fields.step.take(field, from: held.before) }
-    coachHolds.subtract(held.written)
-    coachFill = nil
-    answer = nil
-    return held
-  }
-
   // A hand edit (05.10, 05.11): Coach's words leave the form, and an edit of a field Coach wrote makes that field the
-  // person's own again: the band and its Undo go, and the field leaves the fill, so no Undo takes back what they typed. A
-  // later call of the same turn still fills the draft, and its band comes back as the turn ends.
+  // person's own again.
   func handEdited(_ field: DraftStep.Field) {
     answer = nil
     coachHolds.remove(field)
-    guard let written = coachFill?.written, written.contains(field) else { return }
-    coachFill?.written = written.filter { $0 != field }
-    if room.band?.says == .draftUpdated {
-      room.endBand()
-      room.telemetry.event("roadmap_coach_draft", properties: ["step": "retired"])
-    }
+    coachFill?.written.removeAll { $0 == field }
   }
 
   // Cancel, or the sheet sent away: a changed draft asks once, and an unchanged one closes with nothing written.

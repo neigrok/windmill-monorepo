@@ -51,7 +51,7 @@ import WindmillPlatform
   // now, none once the form has closed.
   @MainActor protocol Listener: AnyObject {
     func answering(_ message: ID<CoachMessage>, text: String)
-    func wrote(_ write: CoachWrite)
+    func wrote(_ receipt: WriteReceipt)
     func proposed(_ message: ID<CoachMessage>)
     func drafted(_ fill: DraftStep.Fill, of message: ID<CoachMessage>)
     var draft: DraftedStep? { get }
@@ -354,9 +354,8 @@ import WindmillPlatform
     case .success(let result):
       writing.calls.append(Self.call(call, outcome: "ok", answer: result))
       if let receipt, writing.receipts.count < CoachWrite.cap {
-        let facts = try CoachWrite.facts(of: call, receipt: receipt, over: runner)
-        writing.receipts.append(facts)
-        listener?.wrote(CoachWrite(message: writing.opened.turn.coach, index: writing.receipts.count - 1, receipt: receipt, facts: facts))
+        writing.receipts.append(try CoachWrite.facts(of: call, receipt: receipt, over: runner))
+        listener?.wrote(receipt)
       }
       return .success(result.jcsText)
     }
@@ -375,16 +374,10 @@ import WindmillPlatform
   }
 }
 
-// One direct write of a turn, as the room offers its Undo and its conversation shows its receipt: Coach's message, the
-// receipt's place among the message's receipts, the tool host's receipt that undoes it, and its facts.
-struct CoachWrite: Equatable {
+// One direct write of a turn, as its conversation shows its receipt.
+enum CoachWrite {
   // A message keeps at most `MAX_WRITES` receipts, the indexes a write fate can name.
   static let cap = 6
-
-  let message: ID<CoachMessage>
-  let index: Int
-  let receipt: WriteReceipt
-  let facts: CoachReceipt
 
   // D-4: the facts of a write that landed, read over the copy as the write left it: the step's label, and what changed.
   static func facts(of call: ToolCall, receipt: WriteReceipt, over runner: ActionRunner) throws -> CoachReceipt {

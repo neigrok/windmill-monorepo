@@ -73,9 +73,8 @@ struct LinkAddress: Equatable {
   }
 }
 
-// The workspace's acts, each one act of the domain in the person's overlay, through the room's write door. The band
-// offers an Undo where the web's page does, on a subtask checked, and for the engine's hold of a removal; of every other
-// act the engine keeps none, as the web's room keeps none (`ReplicaWorkspace`). An act is told as the web tells it.
+// The workspace's acts, each one act of the domain in the person's overlay, through the room's write door, told as the web
+// tells it.
 extension RoadmapModel {
   // Return in Add Subtask adds the words typed, without the blanks around them, at the bottom of the step's list, and
   // answers whether they were taken: blanks alone add nothing.
@@ -83,32 +82,23 @@ extension RoadmapModel {
     let label = Self.name(typed: typed)
     guard let shown, !label.isEmpty else { return false }
     let add = AddSubtask(tree: shown.id, step: ID(RecordID(step)), item: Subtask.Changes(label: label))
-    guard let written = write(add, as: "workspace").committed else { return false }
-    forget(written.receipt.gestureId)
+    guard write(add, as: "workspace").committed != nil else { return false }
     telemetry.event("roadmap_board_workspace", properties: ["action": "subtaskAdd"])
     return true
   }
 
-  // A tap on a subtask checks it or unchecks it in place. Checked, the band says so and holds Undo for six seconds, as
-  // the web's page does; unchecked, the band that said it was checked leaves.
+  // A tap on a subtask checks it or unchecks it in place.
   func toggle(_ subtask: Subtask) {
     guard let shown else { return }
     let change = ChangeSubtask(tree: shown.id, id: subtask.id, changes: Subtask.Changes(done: !subtask.done))
-    guard let written = write(change, as: "workspace").committed else { return }
+    guard write(change, as: "workspace").committed != nil else { return }
     telemetry.event("roadmap_board_workspace", properties: ["action": "subtaskToggle"])
-    guard subtask.done else {
-      show(Band(.checked(subtask.id, label: subtask.label), of: written.receipt, act: .workspace("subtaskToggle")))
-      return
-    }
-    forget(written.receipt.gestureId)
-    if case .checked(subtask.id, _) = band?.says { endBand() }
   }
 
-  // A subtask's swipe: it goes, held by the engine, and the band keeps Undo for the hold.
+  // A subtask's swipe: it goes at once.
   func remove(_ subtask: Subtask) {
-    guard let shown, let written = write(DeleteSubtask(tree: shown.id, id: subtask.id), as: "workspace").committed else { return }
+    guard let shown, write(DeleteSubtask(tree: shown.id, id: subtask.id), as: "workspace").committed != nil else { return }
     telemetry.event("roadmap_board_workspace", properties: ["action": "subtaskDelete"])
-    show(Band(.deletedFromWorkspace(subtask.label), of: written.receipt, act: .workspace("subtaskDelete")))
   }
 
   // Add Link raised the form, and the form left with no link added.
@@ -125,16 +115,14 @@ extension RoadmapModel {
   func addLink(_ address: LinkAddress, titled typed: String, to step: String) -> Bool {
     guard let shown else { return false }
     let link = WorkspaceLink.Changes(url: address.url.absoluteString, title: Self.name(typed: typed))
-    guard let written = write(AddStepLink(tree: shown.id, step: ID(RecordID(step)), item: link), as: "workspace").committed else { return false }
-    forget(written.receipt.gestureId)
+    guard write(AddStepLink(tree: shown.id, step: ID(RecordID(step)), item: link), as: "workspace").committed != nil else { return false }
     telemetry.event("roadmap_board_workspace", properties: ["action": "linkAdd"])
     return true
   }
 
-  // A link's swipe: it goes, held by the engine, and the band keeps Undo for the hold.
+  // A link's swipe: it goes at once.
   func remove(_ link: StepWorkspace.Link) {
-    guard let shown, let written = write(DeleteStepLink(tree: shown.id, id: link.id), as: "workspace").committed else { return }
+    guard let shown, write(DeleteStepLink(tree: shown.id, id: link.id), as: "workspace").committed != nil else { return }
     telemetry.event("roadmap_board_workspace", properties: ["action": "linkDelete"])
-    show(Band(.deletedFromWorkspace(link.title), of: written.receipt, act: .workspace("linkDelete")))
   }
 }

@@ -6,9 +6,9 @@ import RoadmapDomain
 import RoadmapLayout
 import SyncEngine
 
-// The Graph of the open roadmap (Roadmap · iOS 04.1 to 04.5): its picture, laid out off the main actor as the phone's
+// The Graph of the open roadmap (Roadmap · iOS 04.1 to 04.4, F.2 to F.4): its picture, laid out off the main actor as the phone's
 // copy reads; the camera a person moves, which also glides to a step and to the whole roadmap; and the captions the
-// layout names at that camera. The canvas draws what this holds and decides nothing. It also holds the Graph to §5's
+// layout names at that camera; and what the foot offers there. The canvas draws what this holds and decides nothing. It also holds the Graph to §5's
 // budget: the first frame after the tap that showed it and the frames a gesture or a glide is given are measured, and
 // a miss is reported once a launch.
 @Observable @MainActor
@@ -24,6 +24,12 @@ final class RoadmapGraph {
   }
 
   typealias Wait = @Sendable (Duration) async throws -> Void
+
+  // What the foot offers where the camera rests (F.4): the way to the next step while none of the steps Up next is in view,
+  // then the whole roadmap while part of it is outside.
+  enum Offer {
+    case next, fit
+  }
 
   // What the layout seats: a roadmap as the domain reads it, or the steps a proposal's review draws, made whole already.
   nonisolated enum Read: Sendable {
@@ -62,12 +68,10 @@ final class RoadmapGraph {
   private(set) var picture: GraphPicture?
   private(set) var unseated = false
   // None until both the picture and the canvas's size are known.
-  private(set) var camera: GraphCamera? {
-    didSet { if (camera == nil) != (oldValue == nil) { framed = camera != nil } }
-  }
-  // Whether there is a camera, which changes only as one comes or goes: what the room reads, where the camera itself
-  // changes every frame.
-  private(set) var framed = false
+  private(set) var camera: GraphCamera?
+  // What the foot offers, read again only as the camera comes to rest or the picture changes: the camera itself changes
+  // every frame.
+  private(set) var offer: Offer?
   private(set) var captions: [Caption] = []
   // The steps that open a roadmap, each with the line the canvas draws under its caption, empty where it draws none
   // (04.6).
@@ -75,9 +79,6 @@ final class RoadmapGraph {
   // The pinch under way, from its first report to the fingers' leaving or the first drag after it; and the pinch a
   // glide is, while it moves the camera.
   private(set) var pinched: GraphCamera.Pinched?
-  // Fit stands (04.5): the room shows the whole roadmap and nothing else, and the camera frames it anew whenever the
-  // canvas or what covers it changes.
-  private(set) var fitted = false
   // The roadmap this Graph shows, and its latest read still waiting for the layout: the copy's, or the steps a proposal's
   // review draws.
   @ObservationIgnored var roadmap: String?
@@ -112,11 +113,10 @@ final class RoadmapGraph {
     opening = now()
   }
 
-  // The canvas left the screen: a first frame still to come is not that tap's, no gesture or glide is under way, and
-  // Fit, which only a tap on the canvas ends, stands no longer.
+  // The canvas left the screen: a first frame still to come is not that tap's, and no gesture or glide is under way.
   func closed() {
     opening = nil
-    (glide, pinched, fitted) = (nil, nil, false)
+    (glide, pinched) = (nil, nil)
     _ = frames.end()
   }
 
@@ -134,7 +134,7 @@ final class RoadmapGraph {
     if self.roadmap.map({ !$0.utf8.elementsEqual(roadmap.utf8) }) ?? true {
       self.roadmap = roadmap
       (picture, unseated, camera, captions, placer) = (nil, false, nil, [], CaptionPlacer())
-      (glide, pinched, fitted, bringing) = (nil, nil, false, nil)
+      (glide, pinched, bringing, offer) = (nil, nil, nil, nil)
       placer.setInsets(insets, blocks: [])
       naming?.cancel()
     }
@@ -170,7 +170,7 @@ final class RoadmapGraph {
           frame()
         case .failure:
           (picture, unseated, camera, captions) = (nil, true, nil, [])
-          (glide, pinched, fitted) = (nil, nil, false)
+          (glide, pinched, offer) = (nil, nil, nil)
           if reported.insert("unseated").inserted { telemetry.failure("roadmap_layout", kind: "unseated") }
         }
       }
@@ -187,14 +187,14 @@ final class RoadmapGraph {
   }
 
   // The camera over the picture and the canvas as they now are: where the layout frames the roadmap the first time,
-  // and afterwards where the person left it, held to what the new picture and canvas allow. While Fit stands it goes
-  // to the whole roadmap as the layout now frames it, and a glide under way goes on to where it was going.
+  // and afterwards where the person left it, held to what the new picture and canvas allow. A glide under way goes on to
+  // where it was going.
   func frame() {
     guard let picture, let viewport else { return }
     let whole = GraphCamera(framing: picture.model.bounds, in: viewport, under: insets)
-    let bound = fitted ? whole : glide.map { GraphCamera($0.course.to, over: picture.model.bounds, in: viewport, under: insets) }
+    let bound = glide.map { GraphCamera($0.course.to, over: picture.model.bounds, in: viewport, under: insets) }
     camera = camera.map { GraphCamera($0, over: picture.model.bounds, in: viewport, under: insets) } ?? whole
-    if let step = bringing, !fitted, picture.placeOf[UTF16Text(step)] != nil { return bring(step) }
+    if let step = bringing, picture.placeOf[UTF16Text(step)] != nil { return bring(step) }
     move(to: bound ?? camera)
   }
 
@@ -206,7 +206,7 @@ final class RoadmapGraph {
       self.camera = place
       name()
       halt()
-      return
+      return look()
     }
     let course = GraphCamera.Glide(from: camera, to: place)
     (glide, pinched) = ((course, now()), course.pinched)
@@ -234,17 +234,26 @@ final class RoadmapGraph {
     move(to: camera.centred(on: Point(x: picture.model.nodes[place].x, y: picture.model.nodes[place].y)))
   }
 
-  // Fit (04.5): the whole roadmap as the layout frames it, kept so while Fit stands.
+  // Fit (F.4): the whole roadmap as the layout frames it.
   func fit() {
     guard let picture, let viewport else { return }
-    (fitted, bringing) = (true, nil)
+    bringing = nil
     move(to: GraphCamera(framing: picture.model.bounds, in: viewport, under: insets))
   }
 
-  // Fit ends, and the camera stays where it left it.
-  func unfit() {
-    fitted = false
-    halt()
+  // What the foot offers at the camera as it rests. A roadmap whose framing is where the camera stands is as whole as Fit
+  // would show it.
+  func look() {
+    guard let picture, let camera, let viewport else { return offer = nil }
+    let seen = camera.leaves
+    let holds = { (node: RenderModel.Node) -> Bool in
+      node.x >= seen.minX && node.x <= seen.maxX && node.y >= seen.minY && node.y <= seen.maxY
+    }
+    let upNext = picture.model.nodes.filter { $0.tier == .available }
+    if !upNext.isEmpty && !upNext.contains(where: holds) { return offer = .next }
+
+    let whole = camera.frame == GraphCamera(framing: picture.model.bounds, in: viewport, under: insets).frame
+    offer = whole || picture.model.nodes.allSatisfy(holds) ? nil : .fit
   }
 
   // A glide under way stops where it has got to, and its frames are measured as a gesture's are.
@@ -294,6 +303,7 @@ final class RoadmapGraph {
   // The fingers left, or a glide ended: the frames the camera's move was given are measured against the budget.
   func rest() {
     (glide, pinched) = (nil, nil)
+    look()
     let (gaps, work) = frames.end()
     guard let steps = picture?.steps.done.count, let camera, !gaps.isEmpty else { return }
     measured?(.frames(gapsMs: gaps, workMs: work, zoom: camera.frame.zoom, steps: steps))

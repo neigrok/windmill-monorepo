@@ -114,7 +114,7 @@ extension RoadmapModel {
   }
 
   // Back from a roadmap gone into, however many rooms it passes: each room leaves with its screens, the deepest first, a
-  // note open on one saved and its Back told once. The band is the root's, so it stands on with its Undo for its time; the
+  // note open on one saved and its Back told once. The band is the root's, so it stands on for its time; the
   // lines of the roadmap left go with it, and one of the roadmap now on top is offered.
   func cameBack(from room: RoadmapModel) {
     room.path = []

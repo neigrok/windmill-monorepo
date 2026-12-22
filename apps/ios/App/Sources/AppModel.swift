@@ -481,8 +481,8 @@ final class AppModel {
     }
   }
 
-  // Leaving ends a Talk take with the words it has (journal-talk.md R-5), and releases every delete the engine holds, so the
-  // Roadmap room's band goes with its Undo, and a note open on its screen is saved.
+  // Leaving ends a Talk take with the words it has (journal-talk.md R-5), saves a note open on the Roadmap room's screen and
+  // sends its band away.
   func background() { journal.talk?.background(); journal.background(); gym.background(); roadmap?.flush() }
 
   @discardableResult func flushRooms() -> Bool {
@@ -494,9 +494,8 @@ final class AppModel {
   // Where Talk keeps what the last check found for the account (D-7), which goes with the account.
   var talkStandings: TalkStandingPreferences { TalkStandingPreferences(preferences) }
 
-  // An account change no check of the app's can still refuse is under way: the engine releases every delete it holds, so
-  // the Roadmap room's open note is saved and its band leaves with its Undo, which would name a replica that goes, and the
-  // room keeps nothing in memory of the account before: no line, no change set aside, no roadmap's name, and Talk's
+  // An account change no check of the app's can still refuse is under way: the Roadmap room's open note is saved and its band
+  // leaves, and the room keeps nothing in memory of the account before: no line, no change set aside, no roadmap's name, and Talk's
   // standing goes.
   func beforeAccountChange() {
     journal.talkSeatWillChange()

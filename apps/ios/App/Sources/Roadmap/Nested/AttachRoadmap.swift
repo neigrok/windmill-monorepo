@@ -10,8 +10,8 @@ import SyncEngine
 // its Roadmap row's Change Roadmap, or Choose Roadmap where its roadmap cannot be found, and from the step form's Roadmap
 // row: the person's own roadmaps, each holding the roadmaps under it in a disclosure of its own, found by name at every
 // depth in the bar's drawer, the one the step opens checked, and every one a step here would close a loop with dimmed and
-// saying why, its disclosure still open to the roadmaps under it. A choice on the page is written at once and pops, with
-// Undo in the band, and one the room refuses says why under the list; in the form it sets the draft, which the form's save
+// saying why, its disclosure still open to the roadmaps under it. A choice on the page is written at once and pops, and one
+// the room refuses says why under the list; in the form it sets the draft, which the form's save
 // writes. None, first where the step opens one, makes it ordinary again, and its footer says what stays. A copied link can
 // be pasted: to one of the person's roadmaps it chooses that one, and to one that would close a loop it chooses nothing,
 // discloses that roadmap's row and says why where it was pasted; to one they can only read, that roadmap stands above
@@ -130,7 +130,7 @@ struct AttachRoadmap: View {
     guard let row = roadmap.shown?.step(step) else { return }
     switch roadmap.attach(tree, to: row) {
     case .committed, .unchanged: dismiss()
-    case .refused(.full): refused = RoadmapModel.Band.Says.refused(.full).words
+    case .refused(.full): refused = RoadmapModel.Limit.full.words
     case .refused: refused = String(localized: "Your choice couldn’t be saved. Try again.")
     case .failed, .overtaken: break
     }

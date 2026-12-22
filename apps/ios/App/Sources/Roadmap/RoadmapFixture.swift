@@ -24,8 +24,7 @@ import SyncStore
 // roadmap-unconfirmed (*Learn to sail*, five of whose steps the phone completes after the server stops answering, 10.8).
 // On a phone never signed in: roadmap-many, the nine roadmaps All Roadmaps draws, in no order a server gave them;
 // roadmap-handbook, the 5,000 steps the Graph's and the Board's budget is measured at; roadmap-full, a roadmap at the
-// steps the registry lets it hold; roadmap-undo-finds-nothing, *Learn to sail*, where the engine keeps no Undo of a band's
-// act by the time it is tapped (`undoFindsNothing(in:)`); and roadmap-empty, which holds none.
+// steps the registry lets it hold; and roadmap-empty, which holds none.
 // roadmap-unreadable cannot make its views, and roadmap-unwritable, *Learn to sail* on a phone never signed in, cannot write
 // once it is planted (`faults(_:)`). A shared roadmap's covers (`prepareCover`): roadmap-cover, signed in to an
 // account of the phone's own, and roadmap-cover-signed-out, each opening the link to another account's public *Learn to
@@ -45,7 +44,7 @@ import SyncStore
 // roadmap-sync-landed, one that lands following past a step deleted elsewhere (10.2, 10.3); roadmap-sync-came-back, a
 // step an edit brought back (10.4); and roadmap-sync-set-aside, two changes to a roadmap deleted elsewhere (10.5a to
 // 10.5c). A launch can also name where the Graph's measures go and past how many steps in view a pinch holds its
-// picture (`graph(telemetry:)`), where the Board's go (`boardFrames()`), how long a band stands (`wait()`), text the
+// picture (`graph(telemetry:)`), where the Board's go (`boardFrames()`), how long a band and a completed row stand (`wait()`), text the
 // app copies itself before Paste Steps reads it (`clipboard()`), and the file New Roadmap's A File is handed in place
 // of the system's importer (`chosenFile()`).
 enum RoadmapFixture {
@@ -128,13 +127,13 @@ enum RoadmapFixture {
     #endif
   }
 
-  // How the room waits out a band's time. A simulator launch with `-band-stands` has every band stand that many seconds
-  // in place of its six or the hold's nine, so a flow that takes a band's Undo cannot be outlasted by a slow runner.
+  // How the room waits out a band's time and a completed row's. A simulator launch with `-band-stands` has each stand that
+  // many seconds in place of its own, so a flow that follows a band or takes a mark back cannot be outlasted by a slow runner.
   static func wait() -> RoadmapModel.Wait {
     #if DEBUG && targetEnvironment(simulator)
     let arguments = ProcessInfo.processInfo.arguments
     if let named = arguments.firstIndex(of: "-band-stands"), named + 1 < arguments.count, let seconds = Int(arguments[named + 1]) {
-      return { _ in try await Task.sleep(for: .seconds(seconds)) }
+      return { try await Task.sleep(for: [RoadmapModel.bandLasts, BoardSettling.stays].contains($0) ? .seconds(seconds) : $0) }
     }
     #endif
     return { try await Task.sleep(for: $0) }
@@ -262,12 +261,12 @@ enum RoadmapFixture {
     let guide = ["roadmap-guide": Guides.sail, "roadmap-guide-above": Guides.sail, "roadmap-guide-long": Guides.long][board]
     // The name *Learn to sail*'s steps stand under where a board names them otherwise.
     let title = ["roadmap-long-name": "Coastal navigation for weekend sailors"][board] ?? "Learn to sail"
-    let local = ["roadmap-many", "roadmap-handbook", "roadmap-full", "roadmap-undo-finds-nothing", "roadmap-unwritable", "roadmap-signed-out"]
+    let local = ["roadmap-many", "roadmap-handbook", "roadmap-full", "roadmap-unwritable", "roadmap-signed-out"]
     guard completed != nil || board == "roadmap-no-steps" || local.contains(board) else { return true }
     do {
-      // roadmap-many, roadmap-handbook, roadmap-full, roadmap-undo-finds-nothing, roadmap-unwritable and roadmap-signed-out are
-      // made on the phone itself, signed out: the first with *Learn to sail* remembered as the roadmap last open, the others
-      // holding their one roadmap alone, roadmap-signed-out *Learn to sail* with three steps done (Roadmap · iOS 11.18, 11.19a).
+      // roadmap-many, roadmap-handbook, roadmap-full, roadmap-unwritable and roadmap-signed-out are made on the phone itself,
+      // signed out: the first with *Learn to sail* remembered as the roadmap last open, the others holding their one roadmap
+      // alone, roadmap-signed-out *Learn to sail* with three steps done (Roadmap · iOS 11.18, 11.19a).
       if local.contains(board) {
         guard let runner = model.runtime?.roadmapRunner else { throw AppFailure(message: "no runtime") }
         if board == "roadmap-handbook" {
@@ -276,11 +275,6 @@ enum RoadmapFixture {
         }
         if board == "roadmap-full" {
           try plantFull(runner)
-          return true
-        }
-        if board == "roadmap-undo-finds-nothing" {
-          try plantLearnToSail(runner)
-          Task { @MainActor in await undoFindsNothing(in: model) }
           return true
         }
         if board == "roadmap-signed-out" {
@@ -726,7 +720,7 @@ enum RoadmapFixture {
               }
               try await sent()
             }
-            // *Reefing basics* made in the room's own form, as a person makes it, with its receipt in the band.
+            // *Reefing basics* made in the room's own form, as a person makes it.
             room.newStep(from: .foot)
             guard let draft = room.draft, let open = room.shown, let wind = open.step(try step("read").description),
                   let leave = open.step(try step("leave").description) else { throw AppFailure(message: "The form did not open over Learn to sail.") }
@@ -737,7 +731,6 @@ enum RoadmapFixture {
             draft.toggle(leave, in: .opens)
             draft.save()
             guard board == "roadmap-sync-landed" else { return }
-            room.endBand()
             connection.set(online: true)
           case "roadmap-sync-came-back":
             guard let reefing else { return }
@@ -887,25 +880,6 @@ enum RoadmapFixture {
       if let step = model.roadmap?.path.compactMap(\.step).first { return step }
       await withCheckedContinuation { (changed: CheckedContinuation<Void, Never>) in
         withObservationTracking { _ = model.roadmap?.path } onChange: { changed.resume() }
-      }
-    }
-  }
-
-  // roadmap-undo-finds-nothing (02.10d, 06.5c): once a band stands with its Undo, the engine keeps no Undo of its act, as
-  // when the act's Undo is gone by the time it is tapped, so the Undo truly restores nothing: a held removal is let go into
-  // the queue, as leaving the app lets it go, and the act's Undo is released. The band is read again after each change.
-  static func undoFindsNothing(in model: AppModel) async {
-    guard let room = model.roadmap, let runtime = model.runtime else { return }
-    while true {
-      if let undo = room.band?.undo {
-        if undo.held {
-          try? runtime.roadmapEngine.leave()
-          runtime.roadmapEngine.foreground()
-        }
-        try? runtime.roadmapRunner.release(undo.gesture)
-      }
-      await withCheckedContinuation { (changed: CheckedContinuation<Void, Never>) in
-        withObservationTracking { _ = room.band } onChange: { changed.resume() }
       }
     }
   }

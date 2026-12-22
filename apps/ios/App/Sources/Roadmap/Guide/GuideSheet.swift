@@ -5,11 +5,11 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 
-// The Guide sheet (Roadmap · iOS 08.1 to 08.5): the open roadmap's guide, read with the guides of the roadmaps above it,
-// which the domain reads from the phone's copy, and written in the same sheet from one draft. The draft is saved once,
-// by the domain's `WriteRoadmap` through the room's write door, and the band then holds its Undo. Saving a blank draft
-// removes the guide. A draft holding the person's words keeps the sheet open on what it last read of a roadmap deleted
-// meanwhile, here or by another device, until Save or Discard.
+// The guide's page in Roadmap Details (Roadmap · iOS 08.1 to 08.5): the open roadmap's guide, read with the guides of the roadmaps above it,
+// which the domain reads from the phone's copy, and written on the same page from one draft. The draft is saved once,
+// by the domain's `WriteRoadmap` through the room's write door. Saving a blank draft removes the guide. A draft holding the
+// person's words keeps Details open on what it last read of a roadmap deleted meanwhile, here or by another device, until
+// Save or Discard.
 @Observable @MainActor
 final class GuideSheet: Identifiable {
   // The gesture that started a draft, as its event names it: the bar's Edit, or Add Guide on a roadmap with none.
@@ -18,20 +18,18 @@ final class GuideSheet: Identifiable {
   }
 
   unowned let room: RoadmapModel
-  // The roadmap whose guide the sheet shows.
+  // The roadmap whose guide the page shows.
   let tree: DomainKit.ID<RoadmapEntry>
-  // The engine's binding the room read the roadmap under as the sheet opened, the only one the sheet stays under.
-  let seat: ActiveBinding?
-  // The roadmap as the sheet last read it: the open one while it stands, and what it held once it is not the open one.
+  // The roadmap as the page last read it: the open one while it stands, and what it held once it is not the open one.
   private(set) var open: RoadmapModel.OpenRoadmap
-  // The draft while the sheet writes; none while it reads.
+  // The draft while the page writes; none while it reads.
   private(set) var draft: GuideDraft? {
     didSet {
       // The words went, saved or let go: a link that waited on them is followed.
       if draft == nil, oldValue != nil { room.root.links?.followPending(in: room.root) }
     }
   }
-  // The guide this sheet has just written, which it reads until the phone's copy is read again and holds it (the note's
+  // The guide this page has just written, which it reads until the phone's copy is read again and holds it (the note's
   // screen keeps what it opened on the same way while it leaves).
   private var lastWrite: String?
   // Discard draft? stands over Cancel.
@@ -40,7 +38,6 @@ final class GuideSheet: Identifiable {
   init(of open: RoadmapModel.OpenRoadmap, room: RoadmapModel) {
     self.room = room
     tree = open.id
-    seat = room.root.seat
     self.open = open
   }
 
@@ -50,7 +47,7 @@ final class GuideSheet: Identifiable {
     return shown
   }
 
-  // The roadmap's own guide, as the phone's copy holds it or as this sheet has just written it.
+  // The roadmap's own guide, as the phone's copy holds it or as this page has just written it.
   var text: String { lastWrite ?? open.tree.meta?.guide ?? "" }
 
   // A guide of blanks alone is no guide.
@@ -58,7 +55,7 @@ final class GuideSheet: Identifiable {
 
   var above: [Guide] { open.guidesAbove }
 
-  // Edit, or Add Guide: the sheet writes, from the guide as it stands.
+  // Edit, or Add Guide: the page writes, from the guide as it stands.
   func edit(via gesture: Via) {
     guard standing != nil, draft == nil else { return }
     draft = GuideDraft(text)
@@ -75,20 +72,18 @@ final class GuideSheet: Identifiable {
     if fitted && !draft.fits { room.telemetry.event("roadmap_guide", properties: ["step": "tooLong"]) }
   }
 
-  // Save, offered on a changed draft that fits: the draft's one write. Written, the sheet reads what it wrote and the
-  // band holds its Undo, and a draft begun from a guide another device has since replaced is told as a conflict, as the
+  // Save, offered on a changed draft that fits: the draft's one write. Written, the page reads what it wrote, and a draft begun from a guide another device has since replaced is told as a conflict, as the
   // web tells it; refused or failed, the draft stays as it was typed, told by why, a roadmap the phone holds deleted
   // among them.
   func save() {
     guard let draft, draft.changed, draft.fits else { return }
     let replaced = draft.base != text
     switch room.write(WriteRoadmap(tree: tree, guide: draft.saved), as: "guide") {
-    case .committed(_, let receipt):
+    case .committed:
       (self.draft, lastWrite) = (nil, draft.saved)
-      let cleared = draft.saved.isEmpty
-      room.telemetry.event("roadmap_guide", properties: ["step": "save", "outcome": cleared ? "cleared" : "saved", "length": draft.lengthBucket])
+      room.feel(.success)
+      room.telemetry.event("roadmap_guide", properties: ["step": "save", "outcome": draft.saved.isEmpty ? "cleared" : "saved", "length": draft.lengthBucket])
       if replaced { room.telemetry.event("roadmap_guide", properties: ["step": "conflict"]) }
-      room.show(RoadmapModel.Band(.savedGuide(cleared: cleared), of: receipt, act: .step("guide")))
     case .unchanged: self.draft = nil
     case .refused:
       room.telemetry.event("roadmap_guide", properties: ["step": "save", "outcome": "failed", "length": draft.lengthBucket, "reason": "refused"])
@@ -108,42 +103,32 @@ final class GuideSheet: Identifiable {
     }
     self.draft = nil
     room.telemetry.event("roadmap_guide", properties: ["step": "cancel"])
-    if standing == nil { room.guide = nil }
   }
 
-  // Discard, the question's one answer: the draft goes with nothing written, and the sheet with it where its roadmap is
-  // not the open one.
+  // Discard, the question's one answer: the draft goes with nothing written, and Details with it where its roadmap is not
+  // the open one.
   func discard() {
     draft = nil
     room.telemetry.event("roadmap_guide", properties: ["step": "discard"])
-    if standing == nil { room.guide = nil }
+    if standing == nil { room.details = nil }
   }
 
-  // The room read the phone's copy anew (Roadmap on the sync engine §6), a guide this sheet wrote included. While the
-  // roadmap stands the sheet reads it as it is now, and a draft holding no change starts again from its guide, so the
+  // The room read the phone's copy anew (Roadmap on the sync engine §6), a guide this page wrote included. While the
+  // roadmap stands the page reads it as it is now, and a draft holding no change starts again from its guide, so the
   // field shows what another device wrote; one that holds a change keeps the person's words, which its save writes over
-  // the guide. Once the roadmap is not the open one, a sheet whose draft holds the person's words stays on what it last
-  // read, and any other closes. Read under another binding, the account changed, the sheet closes whatever it holds.
+  // the guide. Once the roadmap is not the open one the page stays on what it last read.
   func follow() {
-    guard room.root.seat == seat else {
-      room.guide = nil
-      return
-    }
-    guard let standing else {
-      if draft?.changed != true { room.guide = nil }
-      return
-    }
+    guard let standing else { return }
     open = standing
     lastWrite = nil
     guard let draft, !draft.changed, draft.base != text else { return }
     self.draft = GuideDraft(text)
   }
 
-  // The title menu's item: the guide, and how many guides of the roadmaps above it apply here too.
-  // What VoiceOver reads of the title menu's Guides tile: how many guides of the roadmaps above apply too.
+  // What VoiceOver reads of Guides in Roadmap Details: how many guides of the roadmaps above apply too.
   static func spoken(above count: Int) -> String {
     String(localized: "Guides, +\(count) from above", locale: .app,
-           comment: "VoiceOver's label of the title menu's Guides tile: how many guides of the roadmaps above the roadmap apply too")
+           comment: "VoiceOver's label of Guides in Roadmap Details: how many guides of the roadmaps above the roadmap apply too")
   }
 }
 
@@ -189,23 +174,6 @@ struct GuideDraft: Equatable {
     if saved <= 500 { return "1-500" }
     if saved <= 2_000 { return "501-2000" }
     return saved <= Self.countedFrom ? "2001-4500" : "4501-5000"
-  }
-}
-
-extension RoadmapModel {
-  // Guide, in the title menu: the sheet reads the open roadmap's guide, told with the view it rose over and whether guides
-  // of the roadmaps above apply here too.
-  func openGuide() {
-    guard let shown else { return }
-    guide = GuideSheet(of: shown, room: self)
-    telemetry.event("roadmap_guide", properties: ["step": "open", "door": "menu", "view": view(of: shown).rawValue,
-                                                  "above": shown.guidesAbove.isEmpty ? "none" : "some"])
-  }
-
-  // The close button, or the sheet sent away, which an unchanged draft lets it be: the draft goes with nothing written.
-  func closeGuide() {
-    guide?.cancel()
-    guide = nil
   }
 }
 
