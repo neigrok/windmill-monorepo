@@ -35,7 +35,7 @@ import XCTest
     // The answer streams in word by word, so it is read once it has all come.
     XCTAssertTrue(answer(in: app).waitForLabel("Read the wind. It’s open now, and Tie a bowline can wait.", timeout: 30))
     XCTAssertTrue(element("roadmap-coach-read", in: app).waitForExistence(timeout: 10))
-    XCTAssertTrue(app.staticTexts["roadmap-coach-question"].exists)
+    XCTAssertTrue(app.staticTexts["roadmap-coach-asked"].exists)
     element("roadmap-coach-close", in: app).tap()
     XCTAssertTrue(element("roadmap-coach-field", in: app).waitForHittable(timeout: 10), "the composer is back at the room's foot")
   }
@@ -59,7 +59,7 @@ import XCTest
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     field.typeText("Is this realistic?")
     app.keyboards.buttons["send"].tap()
-    let asked = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-coach-question", "Is this realistic?")).firstMatch
+    let asked = app.staticTexts.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-coach-asked", "Is this realistic?")).firstMatch
     XCTAssertTrue(asked.waitForExistence(timeout: 30), "the keyboard's return sent the question")
   }
 

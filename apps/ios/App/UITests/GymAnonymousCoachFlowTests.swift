@@ -11,7 +11,7 @@ import XCTest
   }
 
   func reveal(_ element: XCUIElement, in app: XCUIApplication) {
-    let scroll = app.scrollViews.firstMatch
+    let scroll = app.coachTranscript
     for _ in 0..<16 {
       let frame = element.frame
       let top = app.buttons["you"].frame.maxY + 8
@@ -40,20 +40,17 @@ import XCTest
     try capture(app, "anonymous-greeting")
     let question = app.descendants(matching: .any)["coach-question"]
     question.tap(); question.typeText("Build a short full body routine for three days each week")
-    let done = app.buttons["coach-keyboard-done"], keyboard = app.keyboards.firstMatch, tab = app.tabBars.buttons["Coach"]
+    let keyboard = app.keyboards.firstMatch, tab = app.tabBars.buttons["Coach"]
     XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-    XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: false, timeout: 5))
-    XCTAssertFalse(done.frame.intersects(app.buttons["coach-send"].frame))
-    done.tap()
-    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+    app.putCoachKeyboardAway()
     XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(question.value as? String, "Build a short full body routine for three days each week")
     app.buttons["coach-send"].tap()
     let created = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "coach-created-")).firstMatch
     XCTAssertTrue(created.waitForExistence(timeout: 60))
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 30))
-    let receipt = app.descendants(matching: .any)["coach-read-receipt"]
+    let receipt = app.descendants(matching: .any)["coach-read"]
     XCTAssertTrue(receipt.waitForExistence(timeout: 10))
     reveal(receipt, in: app); try capture(app, "anonymous-transcript")
     reveal(created, in: app); try capture(app, "anonymous-created")
@@ -96,11 +93,11 @@ import XCTest
     let question = app.descendants(matching: .any)["coach-question"]
     XCTAssertTrue(question.waitForExistence(timeout: 25))
     question.tap(); question.typeText("A program for my next trip")
-    app.buttons["coach-keyboard-done"].tap()
+    app.putCoachKeyboardAway()
     XCTAssertTrue(app.tabBars.buttons["Routines"].wait(for: \.isHittable, toEqual: true, timeout: 5))
     app.tabBars.buttons["Routines"].tap()
     app.tabBars.buttons["Coach"].tap()
-    XCTAssertTrue(app.buttons["coach-send"].waitForNonExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["coach-send"].wait(for: \.isEnabled, toEqual: false, timeout: 5))
     XCTAssertNotEqual(question.value as? String, "A program for my next trip")
     app.buttons["coach-history"].tap()
     let draft = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "A program for my next trip")).firstMatch

@@ -136,7 +136,7 @@ Everything else is a proposal card. That covers whatever Coach suggests on its o
 
 - The Windmill One teaser appears in one place and says only true things: when the allowance renews, and what Windmill One adds. It is drawn live and opens the store sheet. There is no countdown, and it doesn't repeat within the same allowance period.
 - Coach's copy never claims an action it did not take.
-- The turn's step line uses fixed catalog phrases, never model text.
+- The line under an answer on its way says what Coach did last. It uses fixed catalog phrases, never model text.
 
 **Offline.**
 

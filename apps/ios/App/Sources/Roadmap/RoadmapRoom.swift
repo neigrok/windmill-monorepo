@@ -182,12 +182,12 @@ struct RoadmapViews: View {
             HStack(alignment: .bottom, spacing: RoomSpace.related) {
               CoachComposer(coach: coach, entry: .foot, room: roadmap)
               if !coach.focused && coach.running == nil { newStep }
-            }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
+            }.padding(.horizontal, CapsuleLayout.margin(isTyping: coach.focused)).padding(.vertical, 6)
           } else {
             HStack {
               Spacer()
               newStep
-            }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
+            }.padding(.horizontal, CapsuleLayout.margin(isTyping: false)).padding(.vertical, 6)
           }
         }
       }
@@ -200,7 +200,7 @@ extension RoadmapViews {
   // text size, so the circle shows no Large Content Viewer, which would take that press.
   var newStep: some View {
     Button("New Step", systemImage: "plus") { roadmap.newStep(from: .foot) }
-      .modifier(GlassCircle(largeContent: nil))
+      .buttonStyle(CapsuleCircle(ink: RoadmapPalette.ink)).heldAtBarSize()
       .contextMenu {
         Button("New Step", systemImage: "plus") { roadmap.newStep(from: .foot) }
         Button("Paste Steps", systemImage: "list.clipboard") { Task { await roadmap.pasteSteps() } }.accessibilityIdentifier("roadmap-paste-steps")
@@ -300,13 +300,11 @@ extension View {
 // One symbol in a circle of the system's glass, bordered before iOS 26, in the room's ink: the switch row's tools, New step,
 // the Coach circle and the composer's attach. It keeps the bar's size at every text size.
 struct GlassCircle: ViewModifier {
-  // What the Large Content Viewer shows of the circle: its title and symbol. None where the long press is the control's
-  // own, as the foot's + keeps it for its menu.
-  let largeContent: Label<Text, Image>?
+  // What the Large Content Viewer shows of the circle: its title and symbol.
+  let largeContent: Label<Text, Image>
 
-  @ViewBuilder func body(content: Content) -> some View {
-    let circle = shaped(content.labelStyle(.iconOnly)).buttonBorderShape(.circle).controlSize(.large).tint(RoadmapPalette.ink)
-    if let largeContent { circle.heldAtBarSize(largeContent) } else { circle.heldAtBarSize() }
+  func body(content: Content) -> some View {
+    shaped(content.labelStyle(.iconOnly)).buttonBorderShape(.circle).controlSize(.large).tint(RoadmapPalette.ink).heldAtBarSize(largeContent)
   }
 
   @ViewBuilder func shaped(_ control: some View) -> some View {

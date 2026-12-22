@@ -60,6 +60,8 @@ nonisolated struct CoachOnboardingRecord: Codable, Equatable, Identifiable {
   var refusalCode: String?
   var id: String { request.requestId }
   var finished: Bool { refusalCode != nil || !results.isEmpty || response?.status == "completed" || response?.status == "failed" || response?.status == "expired" }
+  // Refused by an allowance, so the question never reached Coach.
+  var wasRefused: Bool { response.map { $0.status == "failed" && AiAllowance.refusalCodes.contains($0.errorCode ?? "") } ?? false }
 }
 
 extension CoachConversation {

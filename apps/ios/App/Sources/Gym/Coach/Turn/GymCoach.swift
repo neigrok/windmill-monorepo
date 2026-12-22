@@ -122,7 +122,7 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
   }
 }
 
-@Observable @MainActor final class GymCoach {
+@Observable @MainActor final class GymCoach: GymTurnHost.Listener {
   // The turn this phone runs, from its admission until it ends: one it sent, or one it recovered after the process ended,
   // under a seat signed in or signed out.
   struct Running: Equatable {
@@ -154,6 +154,8 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
   // The server's clock as the live sync connection measures it, which a turn nobody ends is judged by.
   let freshness: @MainActor () -> SyncFreshness
   var running: Running?
+  // The last answer's words as the engine handed them over, ahead of its record until the record ends.
+  var live: (message: ID<CoachMessage>, text: String)?
   var stopping = false
   // A round whose stream broke before its end, until the service answers again (08.52).
   var reconnecting = false
@@ -182,7 +184,10 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
     self.online = online
     self.services = services
     self.freshness = freshness
+    engine.host.listener = self
   }
+
+  func answering(_ message: ID<CoachMessage>, text: String) { live = (message, text) }
 
   var offline: Bool { CoachFixture.offline || !online() }
   var logArriving: Bool {
@@ -411,7 +416,7 @@ nonisolated enum CoachRecovery: Equatable, Sendable {
     seatChanges += 1
     await engine.turn.seatWillChange()
     engine.host.seatDidChange()
-    running = nil; stopping = false; reconnecting = false; refusal = nil; error = nil
+    running = nil; live = nil; stopping = false; reconnecting = false; refusal = nil; error = nil
   }
 
   func seatChangeFinished() {

@@ -1,0 +1,119 @@
+import Foundation
+import Testing
+@testable import Windmill
+
+@Suite struct StreamedAnswerTests {
+  static func lines(_ blocks: [AnswerBlock.Kind]) -> [String] {
+    blocks.map { block in
+      switch block {
+      case .paragraph(let text): "p \(String(text.characters))"
+      case .heading(let level, let text): "h\(level) \(String(text.characters))"
+      case .item(let marker, let level, let text): "\(level)\(marker) \(String(text.characters))"
+      case .quote(let text): "> \(String(text.characters))"
+      case .code(let text): "code \(text)"
+      case .table(let header, let rows): "table " + ([header] + rows).map { $0.map { String($0.characters) }.joined(separator: ",") }.joined(separator: ";")
+      case .divider: "---"
+      }
+    }
+  }
+
+  @Test func answerReadsIntoItsBlocks() {
+    let text = """
+    ## Big plan
+    Start **light**.
+    Then add.
+
+    1. First step
+       still the first
+      - Small step
+    2. Second step
+
+    > A quiet word
+
+    | Day | Load |
+    | --- | ---: |
+    | Mon | 60 \\| 70 |
+
+    ```swift
+    let a = 1
+
+    let b = 2
+    ```
+    ---
+    #114 stays prose
+    """
+
+    let blocks = AnswerMarkdown().blocks(in: text, growing: false)
+
+    #expect(Self.lines(blocks) == [
+      "h2 Big plan", "p Start light.\nThen add.", "01. First step\nstill the first", "1• Small step", "02. Second step", "> A quiet word",
+      "table Day,Load;Mon,60 | 70", "code let a = 1\n\nlet b = 2", "---", "p #114 stays prose",
+    ])
+  }
+
+  // Whatever the pieces it comes in, an answer ends as it reads whole.
+  @Test func answerStreamedByCharacterEndsAsItReadsWhole() {
+    let text = "# Plan\n\nLift **heavy** and `rest`.\n\n- One\n\n- Two\n  - Deep\n\n```\na\n\nb\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nDone, [see](https://example.com)."
+    var answer = StreamedAnswer()
+
+    for end in text.indices { answer.update(String(text[..<end]), growing: true, at: 0) }
+    answer.update(text, growing: false, at: 0)
+
+    #expect(answer.blocks.map(\.kind) == AnswerMarkdown().blocks(in: text, growing: false))
+  }
+
+  @Test func halfWrittenMarksNeverShow() {
+    let drawn = ["**bol", "a **", "a *it", "`co", "a [the plan](https://exa", "**bold *both", "~5 kg", "2 * 3", "snake_case", "**done** and", "**a** `b"].map {
+      Self.lines(AnswerMarkdown().blocks(in: $0, growing: true)).joined()
+    }
+
+    #expect(drawn == ["p bol", "p a", "p a it", "p co", "p a the plan", "p bold both", "p ~5 kg", "p 2 * 3", "p snake_case", "p done and", "p a b"])
+  }
+
+  @Test func linesThatCannotBeToldYetWait() {
+    let drawn = ["Hi\n-", "Hi\n##", "Hi\n1.", "Hi\n``", "Hi\n\n| Day | Load |", "Hi\n\n| Day | Load |\n| --", "Hi\n\n- **"].map {
+      Self.lines(AnswerMarkdown().blocks(in: $0, growing: true))
+    }
+
+    #expect(drawn == Array(repeating: ["p Hi"], count: 7))
+  }
+
+  @Test func onlyWhatJustArrivedFades() {
+    var answer = StreamedAnswer()
+
+    answer.update("One.", growing: true, at: 10)
+    answer.update("One. Two.", growing: true, at: 10.1)
+    #expect(answer.arrivals == [0: [TextArrival(offset: 0, time: 10), TextArrival(offset: 4, time: 10.1)]])
+
+    answer.update("One. Two.\n\nThree.", growing: true, at: 10.25)
+    #expect(answer.arrivals == [0: [TextArrival(offset: 4, time: 10.1)], 1: [TextArrival(offset: 0, time: 10.25)]])
+
+    answer.update("One. Two.\n\nThree.", growing: false, at: 11)
+    #expect(answer.arrivals.isEmpty)
+  }
+
+  @Test func wordStillArrivingWaitsForItsEnd() {
+    let shown = ["Lift hea", "Lift heavy ", "Lift heavy.", "https://example.com/a/long/address"].map(StreamedAnswer.wholeWords)
+
+    #expect(shown == ["Lift ", "Lift heavy ", "Lift heavy.", "https://example.com/a/long/address"])
+  }
+
+  @Test func answerFirstSeenWholeNeverFades() {
+    var answer = StreamedAnswer()
+
+    answer.update("An old answer", growing: false, at: 10)
+
+    #expect(answer.arrivals.isEmpty)
+  }
+
+  @Test func longestNameLinksOnce() {
+    let short = URL(string: "windmill-step://a")!
+    let long = URL(string: "windmill-step://b")!
+    let links = AnswerLinks([.init(name: "Sail", url: short), .init(name: "Sail at night", url: long)])
+
+    let linked = links.linked(AttributedString("Sail at night, then Sail."))
+
+    #expect(linked.runs.compactMap { run in run.link.map { "\(String(linked[run.range].characters)) \($0.absoluteString)" } }
+      == ["Sail at night windmill-step://b", "Sail windmill-step://a"])
+  }
+}

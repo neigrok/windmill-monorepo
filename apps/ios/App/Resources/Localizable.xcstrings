@@ -10,9 +10,6 @@
     " · %@" : {
       "shouldTranslate" : false
     },
-    " ›" : {
-      "shouldTranslate" : false
-    },
     "%@" : {
       "comment" : "Siri's words, already in the app's language",
       "shouldTranslate" : false
@@ -87205,9 +87202,6 @@
           }
         }
       }
-    },
-    "•" : {
-      "shouldTranslate" : false
     },
     "👑 Share with Coach" : {
       "localizations" : {

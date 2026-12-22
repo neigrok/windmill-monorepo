@@ -87,12 +87,11 @@ import XCTest
     ask("Plan a supervised sail", in: app)
     XCTAssertTrue(card(in: app).waitForExistence(timeout: 30))
     ask("Add a night sail too", in: app)
-    XCTAssertTrue(app.staticTexts["A newer suggestion replaced this one. Nothing was applied."].waitForExistence(timeout: 30))
-    XCTAssertTrue(app.staticTexts["Sail solo follows both"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Sail solo follows both"].waitForExistence(timeout: 30))
     XCTAssertTrue(app.staticTexts["and 1 more"].waitForExistence(timeout: 10))
     settleThread(in: app)
-    XCTAssertTrue(app.buttons["roadmap-coach-reject"].firstMatch.waitForHittable(timeout: 10))
-    app.buttons["roadmap-coach-reject"].firstMatch.tap()
+    app.scrollBack(to: app.staticTexts["A newer suggestion replaced this one. Nothing was applied."], in: app.roadmapCoachTranscript)
+    app.reach(app.buttons["roadmap-coach-reject"].firstMatch).tap()
     XCTAssertTrue(app.staticTexts["Rejected"].waitForExistence(timeout: 30))
     XCTAssertFalse(app.buttons["roadmap-coach-review"].exists, "no card is left to review")
   }
@@ -111,7 +110,7 @@ import XCTest
     field.typeText("Turn this into steps\n")
     XCTAssertTrue(card(in: app).waitForExistence(timeout: 30))
     XCTAssertTrue(app.staticTexts["Add Capsize drill"].waitForExistence(timeout: 10))
-    XCTAssertTrue(element("roadmap-coach-question-photo", in: app).waitForExistence(timeout: 10))
+    app.scrollBack(to: element("roadmap-coach-question-photo", in: app), in: app.roadmapCoachTranscript)
   }
 
   // A proposal made on the account's other device, as a browser would make it, opens from History and applies here.

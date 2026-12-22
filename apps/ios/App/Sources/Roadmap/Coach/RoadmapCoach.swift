@@ -276,6 +276,12 @@ import WindmillPlatform
     opened(from: entry)
   }
 
+  // Whether the composer already asks about this room's roadmap or, where one is named, this step of it.
+  func asks(about step: (id: String, label: String)?, in shown: RoadmapModel) -> Bool {
+    guard let about, about.treeId == shown.shown?.id.description else { return false }
+    return step == nil || about.step == step?.id
+  }
+
   // Coach opened: told by where, and the allowance read before anything is asked.
   func opened(from entry: Entry) {
     telemetry.event("roadmap_coach_opened", properties: ["entry": entry.rawValue])
@@ -472,7 +478,9 @@ import WindmillPlatform
     if withdrawn, let asked {
       let gone = (try? runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).find(turn.thread, in: .drawn) }) == nil
       giveBack(to: asker) {
-        ($0.field, $0.picture, $0.about) = (asked.question, asked.picture, asked.about)
+        // Words typed since the question left stay after it.
+        $0.field = TextSpec.isBlank($0.field) ? asked.question : "\(asked.question) \($0.field)"
+        ($0.picture, $0.about) = (asked.picture, asked.about)
         if gone { $0.thread = nil }
       }
     }

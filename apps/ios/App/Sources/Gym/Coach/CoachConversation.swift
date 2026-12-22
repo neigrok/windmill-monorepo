@@ -22,8 +22,18 @@ import WindmillPlatform
   var saved = CoachSaved()
   var error: String?
   var draftReadable = true
+  // A question on its way to its record, drawn at its place in the conversation until the record is there.
+  struct Pending {
+    let place: Int
+    let text: String
+    let photo: (CoachAttachment, Data)?
+  }
+
   // A send between its admission and its record, while the composer holds still.
   var sending = false
+  private var asked: Pending?
+  // Which conversation is on screen; its first turn gives it the engine's id and leaves it the same one.
+  private(set) var canvas = 0
   // The ask to turn Coach on a send raised while Coach is not on, over the place it came from; the question waits in the field.
   private(set) var raisedAsk: (ask: AiAsk, over: AskPlace)?
   @ObservationIgnored var messagesView: RecordsView?
@@ -65,6 +75,13 @@ import WindmillPlatform
     guard case .loaded(let snapshot)? = messagesView?.state else { return [] }
     return snapshot.records.compactMap { try? CoachMessage(Fields($0)) }.inOrder
   }
+  // The conversation on screen is still being read from this phone.
+  var isReading: Bool { messagesView?.state == .loading }
+  // Only while the send or its turn runs: a conversation emptied later, on another phone, brings no question back.
+  var pending: Pending? {
+    guard asking, let asked, messages.count <= asked.place else { return nil }
+    return asked
+  }
   var threads: [CoachThread] {
     guard case .loaded(let snapshot)? = threadsView?.state else { return [] }
     return snapshot.records.compactMap { try? CoachThread(Fields($0)) }
@@ -97,12 +114,19 @@ import WindmillPlatform
     let next = seat
     if next != owner {
       owner = next; error = nil; sending = false
+      turnedTo()
       guard let next else { observe(); return }
       saved = CoachSaved(); draftReadable = true
       do { saved = try store.read(next) }
       catch { draftReadable = false; self.error = CoachCopy.unreadableDraft; gym.report("gym_read", error) }
     }
     observe()
+  }
+
+  // Another conversation takes the screen.
+  func turnedTo() {
+    canvas += 1
+    asked = nil
   }
 
   // The views the room reads: this conversation's messages, and every thread and message for History.
@@ -142,6 +166,18 @@ import WindmillPlatform
     var next = saved; next.photo = nil; next.photoData = nil
     if keep(next, failure: String(localized: "Your draft couldn’t be saved. Try again.")) { gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "photo_removed"]) }
   }
+  // A draft an earlier version kept takes the field, and what the field held is kept in its place.
+  func continueDraft(_ index: Int) {
+    guard let drafts = saved.phoneDrafts, drafts.indices.contains(index) else { return }
+    let draft = drafts[index]
+    let previous = CoachPhoneDraft(text: saved.text, photo: saved.photo, photoData: saved.photoData, setupChoice: saved.setupChoice)
+
+    var next = saved
+    next.text = draft.text; next.photo = draft.photo; next.photoData = draft.photoData; next.setupChoice = draft.setupChoice
+    next.phoneDrafts?.remove(at: index)
+    if !previous.text.isEmpty || previous.photo != nil { next.phoneDrafts?.append(previous) }
+    keep(next, failure: String(localized: "Your draft couldn’t be opened. Try again."))
+  }
   @discardableResult func chooseSetup(_ choice: CoachSetupChoice) -> Bool {
     guard allowed, draftReadable, !asking else { return false }
     var next = saved; next.setupChoice = choice
@@ -164,13 +200,17 @@ import WindmillPlatform
   func send(from place: AskPlace) {
     guard allowed, draftReadable, !asking, !answeringElsewhere, let coach, tooLongBy == 0, CoachCopy.sendable(saved.text, photo: saved.photo != nil) else { return }
     if closed { return }
+    let question = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let photo = saved.photo.flatMap { attachment in saved.photoData.map { (attachment, $0) } }
 
     // A read of the account's answers in flight may still change Coach's: the send holds still until it lands, then goes on as pressed.
     if gym.aiServices.readInFlight {
       sending = true
+      asked = Pending(place: messages.count, text: question, photo: photo)
       Task {
         await gym.aiServices.settle()
         sending = false
+        asked = nil
         send(from: place)
       }
       return
@@ -180,13 +220,12 @@ import WindmillPlatform
       raisedAsk = (ask, place)
       return
     }
-    let question = saved.text.trimmingCharacters(in: .whitespacesAndNewlines)
-    let photo = saved.photo.flatMap { attachment in saved.photoData.map { (attachment, $0) } }
     let picture: CoachPictureRow?
     do { picture = try saved.photo.flatMap { photo in try saved.photoData.map { try CoachPhotoPreparation.modelCopy(of: $0, attachment: photo) } } }
     catch { self.error = (error as? AppFailure)?.message ?? String(localized: "That photo is unavailable. Remove it and choose it again."); return }
     let owner = owner, before = saved.threadId
     sending = true; error = nil
+    asked = Pending(place: messages.count, text: question, photo: photo)
     Task {
       defer { sending = false }
       let turn = await coach.send(question, picture: picture, thread: thread) { turn in
@@ -194,6 +233,7 @@ import WindmillPlatform
       }
       guard self.owner == owner, allowed else { return }
       guard let turn else {
+        asked = nil
         error = coach.error
         if coach.refusal == .absent { gym.coachUnavailable = true }
         return
@@ -225,6 +265,7 @@ import WindmillPlatform
   // A turn the AI service refused before it started never happened: the question and its photo return to the field, and a
   // conversation the turn had opened for them is gone with it.
   func restore(_ turn: OpenTurn.Turn, question: String, photo: (CoachAttachment, Data)?) {
+    asked = nil
     guard let owner, saved.conversation == turn.thread.description else { return }
     var next = saved
     next.text = question; next.photo = photo?.0; next.photoData = photo?.1
@@ -275,6 +316,7 @@ import WindmillPlatform
       return false
     }
     saved = next
+    turnedTo()
     if !closed { error = nil }
     observe()
     gym.telemetry.event("gym_action", properties: ["screen": "coach", "action": "new_chat", "door": door, "outcome": "ok"])
@@ -297,6 +339,7 @@ import WindmillPlatform
       if try holds(id) { next.conversation = id }
       try store.open(next, account: owner)
       saved = next; error = nil
+      turnedTo()
       observe()
       gym.telemetry.event("gym_action", properties: ["screen": "history", "action": "open_conversation", "outcome": "ok"])
       return true
@@ -337,6 +380,7 @@ import WindmillPlatform
         var next = saved.carried; next.text = saved.text; next.photo = saved.photo; next.photoData = saved.photoData
         try store.remove(id, account: owner, replacement: next)
         saved = next
+        turnedTo()
         observe()
       } else { try store.remove(id, account: owner) }
     } catch {

@@ -87,7 +87,7 @@ final class CoachCaptures: DesignCapture {
       XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
       let photo = app.buttons["Enlarge photo"].firstMatch
-      for _ in 0..<4 where !photo.isHittable { app.scrollViews.firstMatch.swipeDown() }
+      for _ in 0..<4 where !photo.isHittable { app.coachTranscript.swipeDown() }
       capture("gym-coach-conversation-top", look, app)
       XCTAssertTrue(photo.waitForExistence(timeout: 5)); photo.tap()
       let cover = app.descendants(matching: .any)["coach-photo-cover"]
@@ -95,7 +95,7 @@ final class CoachCaptures: DesignCapture {
       capture("gym-coach-photo", look, app)
       cover.swipeDown(velocity: .fast)
       XCTAssertTrue(cover.waitForNonExistence(timeout: 5))
-      let sources = app.buttons["coach-read-receipt"]
+      let sources = app.buttons["coach-read"]
       XCTAssertTrue(sources.wait(for: \.isHittable, toEqual: true, timeout: 5)); sources.tap()
       XCTAssertTrue(app.navigationBars["What Coach read"].waitForExistence(timeout: 5))
       capture("08.5-coach-what-coach-read", look, app)
@@ -135,7 +135,7 @@ final class CoachCaptures: DesignCapture {
     XCTAssertTrue(expand.waitForExistence(timeout: 5)); expand.tap()
     XCTAssertTrue(expand.waitForLabel("Show less", timeout: 5))
     let apply = app.buttons["coach-apply-proposal"], reject = app.buttons["coach-reject-proposal"]
-    for _ in 0..<10 where !(apply.isHittable && reject.isHittable) { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+    for _ in 0..<10 where !(apply.isHittable && reject.isHittable) { app.coachTranscript.swipeUp(velocity: .slow) }
     XCTAssertTrue(apply.isHittable && reject.isHittable, "Apply and Reject both stand in reach")
   }
 
@@ -152,7 +152,7 @@ final class CoachCaptures: DesignCapture {
     captureBoard("08.10-coach-markdown") { look in
       let app = launchSignedInCoach(look, arguments: ["-coach-markdown"])
       ask("What should Thursday look like?", app)
-      XCTAssertTrue(app.descendants(matching: .any)["coach-read-receipt"].waitForExistence(timeout: 10))
+      XCTAssertTrue(app.descendants(matching: .any)["coach-read"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
       return app
     }
@@ -180,7 +180,7 @@ final class CoachCaptures: DesignCapture {
       let field = app.descendants(matching: .any)["coach-question"]
       field.tap(); field.typeText("How was my week?")
       XCTAssertFalse(app.buttons["coach-send"].isEnabled)
-      app.buttons["coach-keyboard-done"].tap()
+      app.putCoachKeyboardAway()
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
       capture("08.33-coach-fresh-pending", look, app)
       app.buttons["coach-history"].tap()
@@ -194,7 +194,7 @@ final class CoachCaptures: DesignCapture {
       let app = launchSignedInCoach(look, arguments: ["-coach-thinking", "-coach-draft-photo"])
       ask("My program, 3 days a week", app)
       XCTAssertTrue(app.buttons["Enlarge photo"].waitForExistence(timeout: 10))
-      XCTAssertTrue(app.descendants(matching: .any)["coach-typing"].exists)
+      XCTAssertTrue(app.descendants(matching: .any)["coach-line"].exists)
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
       return app
     }
@@ -236,7 +236,7 @@ final class CoachCaptures: DesignCapture {
       XCTAssertTrue(app.buttons["coach-apply-proposal"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-      for _ in 0..<4 where !app.buttons["coach-reject-proposal"].isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+      for _ in 0..<4 where !app.buttons["coach-reject-proposal"].isHittable { app.coachTranscript.swipeUp(velocity: .slow) }
       return app
     }
   }
@@ -302,8 +302,8 @@ final class CoachCaptures: DesignCapture {
     }
     captureBoard("08.32-copy-menu", settle: 1) { look in
       let app = askWrite("note", "My left shoulder hurts on wide-grip bench.", "coach-saved-note", look)
-      app.descendants(matching: .any)["coach-answer"].firstMatch.press(forDuration: 1)
-      XCTAssertTrue(app.buttons["Copy answer"].waitForExistence(timeout: 5))
+      app.descendants(matching: .any)["coach-asked"].firstMatch.press(forDuration: 1)
+      XCTAssertTrue(app.buttons["Copy question"].waitForExistence(timeout: 5))
       return app
     }
   }
@@ -323,7 +323,7 @@ final class CoachCaptures: DesignCapture {
     captureBoard("08.8-coach-daily-cap") { look in
       let app = launchSignedInCoach(look, arguments: ["-coach-board", "stalled", "-coach-daily-cap"])
       ask("Bench has stalled for three weeks. Is Push A still doing anything?", app)
-      XCTAssertTrue(app.descendants(matching: .any)["coach-read-receipt"].waitForExistence(timeout: 10))
+      XCTAssertTrue(app.descendants(matching: .any)["coach-read"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
       ask("What should Thursday look like?", app)
       XCTAssertTrue(app.descendants(matching: .any)["coach-daily-cap"].waitForExistence(timeout: 10))
@@ -399,7 +399,7 @@ final class CoachCaptures: DesignCapture {
     let apply = app.buttons["coach-save-routines"]
     XCTAssertTrue(apply.waitForExistence(timeout: 15))
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-    for _ in 0..<4 where !apply.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+    for _ in 0..<4 where !apply.isHittable { app.coachTranscript.swipeUp(velocity: .slow) }
     return app
   }
 
@@ -452,7 +452,7 @@ final class CoachCaptures: DesignCapture {
       XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
       let reject = app.buttons["coach-reject-proposal"]
-      for _ in 0..<4 where !reject.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+      for _ in 0..<4 where !reject.isHittable { app.coachTranscript.swipeUp(velocity: .slow) }
       return app
     }
   }
@@ -460,7 +460,7 @@ final class CoachCaptures: DesignCapture {
   // The card's Apply, dragged into reach.
   func reachDecision(_ app: XCUIApplication) -> XCUIElement {
     let apply = app.buttons["coach-apply-proposal"]
-    for _ in 0..<4 where !apply.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+    for _ in 0..<4 where !apply.isHittable { app.coachTranscript.swipeUp(velocity: .slow) }
     return apply
   }
 
@@ -480,7 +480,7 @@ final class CoachCaptures: DesignCapture {
       ask("Remove Push A.", app)
       let apply = app.buttons["coach-apply-proposal"]
       XCTAssertTrue(apply.waitForExistence(timeout: 10))
-      for _ in 0..<4 where !apply.isHittable { app.scrollViews.firstMatch.swipeUp() }
+      for _ in 0..<4 where !apply.isHittable { app.coachTranscript.swipeUp() }
       apply.tap()
       XCTAssertTrue(apply.waitForLabel("Removing…", timeout: 5))
       capture("gym-coach-removal-waiting", look, app)
@@ -505,7 +505,7 @@ final class CoachCaptures: DesignCapture {
   // The question's answer settles: the receipt row stands and Stop is gone.
   func askSettled(_ question: String, _ app: XCUIApplication) {
     ask(question, app)
-    XCTAssertTrue(app.descendants(matching: .any)["coach-read-receipt"].waitForExistence(timeout: 15))
+    XCTAssertTrue(app.descendants(matching: .any)["coach-read"].waitForExistence(timeout: 15))
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
   }
@@ -516,7 +516,7 @@ final class CoachCaptures: DesignCapture {
     app.buttons["coach-send"].tap()
     XCTAssertTrue(app.descendants(matching: .any)["coach-notice"].waitForExistence(timeout: 15))
     if let door { XCTAssertTrue(app.buttons[door].exists) }
-    if app.keyboards.firstMatch.exists { app.buttons["coach-keyboard-done"].tap() }
+    if app.keyboards.firstMatch.exists { app.putCoachKeyboardAway() }
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     XCTAssertEqual(field.value as? String, question, "The refused question stays in the field")
   }
@@ -525,7 +525,7 @@ final class CoachCaptures: DesignCapture {
     captureBoard("01.19-coach-signed-out-reads", in: Look.dark) { look in
       let app = launchSignedOutCoach(look, board: "signed-out-reads")
       askSettled("How heavy should I start squats?", app)
-      XCTAssertEqual(app.descendants(matching: .any)["coach-read-receipt"].label, "Read 2 workouts · 1 week")
+      XCTAssertEqual(app.descendants(matching: .any)["coach-read"].label, "Read 2 workouts · 1 week")
       return app
     }
   }
@@ -534,7 +534,7 @@ final class CoachCaptures: DesignCapture {
     captureBoard("08.35-coach-step-line", in: Look.dark) { look in
       let app = launchSignedInCoach(look, arguments: ["-coach-board", "steps"])
       ask("What should Thursday look like?", app)
-      XCTAssertTrue(app.descendants(matching: .any)["coach-step-line"].waitForExistence(timeout: 10))
+      XCTAssertTrue(app.descendants(matching: .any)["coach-line"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.buttons["coach-stop"].exists)
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
       return app
@@ -544,8 +544,8 @@ final class CoachCaptures: DesignCapture {
   func testWhatCoachUsed() {
     captureBoard("08.36-coach-what-coach-used", in: Look.dark) { look in
       let app = askBoard("change", "Is Push A still doing anything?", look)
-      let sources = app.buttons["coach-read-receipt"]
-      for _ in 0..<4 where !sources.isHittable { app.scrollViews.firstMatch.swipeDown(velocity: .slow) }
+      let sources = app.buttons["coach-read"]
+      for _ in 0..<4 where !sources.isHittable { app.coachTranscript.swipeDown(velocity: .slow) }
       XCTAssertTrue(sources.wait(for: \.isHittable, toEqual: true, timeout: 5)); sources.tap()
       XCTAssertTrue(app.navigationBars["What Coach read"].waitForExistence(timeout: 5))
       XCTAssertTrue(app.staticTexts["What Coach used, in order"].exists && app.staticTexts["Read 1 workout"].exists)
@@ -682,7 +682,7 @@ final class CoachCaptures: DesignCapture {
       ask("What should Thursday look like?", app)
       XCTAssertTrue(app.staticTexts["Reconnecting…"].waitForExistence(timeout: 15))
       XCTAssertTrue(app.staticTexts["Reconnecting…"].waitForNonExistence(timeout: 15))
-      XCTAssertTrue(app.descendants(matching: .any)["coach-step-line"].exists && app.buttons["coach-stop"].exists)
+      XCTAssertTrue(app.descendants(matching: .any)["coach-line"].exists && app.buttons["coach-stop"].exists)
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
       return app
     }
@@ -720,13 +720,13 @@ final class CoachCaptures: DesignCapture {
       XCTAssertTrue(header.waitForExistence(timeout: 15))
       XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
       XCTAssertTrue(header.label.hasPrefix("Push A, ") && header.label.hasSuffix("suggested changes · next time"), header.label)
-      if app.keyboards.firstMatch.exists { app.buttons["coach-keyboard-done"].tap() }
+      if app.keyboards.firstMatch.exists { app.putCoachKeyboardAway() }
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
       let bar = app.navigationBars["Coach"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
       bar.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
       RunLoop.current.run(until: Date().addingTimeInterval(1))
       XCTAssertLessThan(app.navigationBars["Coach"].frame.minY, app.frame.height / 4, "The sheet stands at its large detent")
-      for _ in 0..<6 where header.frame.minY < app.navigationBars["Coach"].frame.maxY { app.scrollViews.firstMatch.swipeDown(velocity: .slow) }
+      for _ in 0..<6 where header.frame.minY < app.navigationBars["Coach"].frame.maxY { app.coachTranscript.swipeDown(velocity: .slow) }
       return app
     }
   }
@@ -747,7 +747,7 @@ final class CoachCaptures: DesignCapture {
     ask("Shoulder feels off on bench. What should I change today?", app)
     XCTAssertTrue(app.descendants(matching: .any)["coach-workout-proposal-header"].waitForExistence(timeout: 15))
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
-    if app.keyboards.firstMatch.exists { app.buttons["coach-keyboard-done"].tap() }
+    if app.keyboards.firstMatch.exists { app.putCoachKeyboardAway() }
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     return app
   }
@@ -757,7 +757,7 @@ final class CoachCaptures: DesignCapture {
     bar.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
     RunLoop.current.run(until: Date().addingTimeInterval(1))
     XCTAssertLessThan(app.navigationBars["Coach"].frame.minY, app.frame.height / 4, "The sheet stands at its large detent")
-    for _ in 0..<6 where element.frame.minY < app.navigationBars["Coach"].frame.maxY { app.scrollViews.firstMatch.swipeDown(velocity: .slow) }
+    for _ in 0..<6 where element.frame.minY < app.navigationBars["Coach"].frame.maxY { app.coachTranscript.swipeDown(velocity: .slow) }
   }
 
   func testWorkoutProposals() {

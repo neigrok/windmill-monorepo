@@ -13,6 +13,11 @@ import SyncSchema
 // check of the turn's lease, so a write that comes after the seat changed or the record went lands nowhere (Coach engine
 // §5, The seat changes). Records the engine never took are ended or withdrawn here, so none is left running.
 @MainActor final class GymTurnHost: Agent.ToolHost {
+  // Who reads the words as they come, ahead of their record.
+  @MainActor protocol Listener: AnyObject {
+    func answering(_ message: ID<CoachMessage>, text: String)
+  }
+
   // A send's records, written under the lease the engine's open takes them with.
   struct Admitted {
     let turn: GymDomain.OpenTurn.Turn
@@ -47,6 +52,7 @@ import SyncSchema
   // An id of the AI service's form, 22 random characters, for each picture a turn uploads.
   let pictureId: @MainActor () throws -> String
   let textEvery: Duration
+  weak var listener: (any Listener)?
   var generation: UInt64 = 0
   var admitted: Admitted?
   var writing: Writing?
@@ -175,12 +181,13 @@ import SyncSchema
 
   // MARK: - The record
 
-  // The room reads the answer from its record, so the record takes the words at the pace a person reads them, and the
-  // words a pause leaves once that pace comes round.
+  // The room draws the words as they come; the record takes them at its own pace, and the words a pause leaves once that
+  // pace comes round.
   func text(_ text: String, lease: HostLease) async throws {
     try check(lease)
     guard let writing else { return }
     writing.latest = text
+    listener?.answering(writing.turn.coach, text: text)
     if let at = writing.committedAt, at.duration(to: .now) < textEvery {
       guard writing.trailing == nil else { return }
       let message = writing.turn.coach

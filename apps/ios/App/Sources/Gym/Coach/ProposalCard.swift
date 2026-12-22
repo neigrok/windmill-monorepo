@@ -26,8 +26,6 @@ struct ProposalCard: View {
   init(gym: GymModel, id: String, in presentation: Presentation = .conversation, stallAfter: Duration = .seconds(15)) {
     self.gym = gym; self.id = id; self.presentation = presentation; self.stallAfter = stallAfter
   }
-  // Where the conversation scrolls to show this card.
-  static func anchor(_ id: String) -> String { "coach-proposal-" + id }
 
   var proposal: Proposal? { gym.proposals.first { $0.id.record.string == id } }
   // The routine as the proposal found it, so an applied rename still reads *Applied · Push A*.

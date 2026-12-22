@@ -528,24 +528,27 @@ and Android disagree.
     `chevron.up.chevron.down`, the two `figure.strengthtraining.*` symbols, `wifi` and
     `battery.100percent`. The boards draw local `sf/…` vectors. Moving them into the library is a
     Design System change, which then needs a library publish from the Figma UI.
-- **10q · Coach chat in the Messages language (owner decision, 2026-10-22).** The owner asked for
-  the Coach chat to read like iOS Messages, drawn as targets over every Coach chat board in
-  journeys 01 and 08, with local components on the Gym Components page: `_Coach / Bubble · Messages`
-  (`1167:185`: sender × tail × text, image, typing) and `_Coach / Composer · Messages` (`1168:212`:
-  empty, typed, photo). Boards: 01.1 `1173:3783`, 01.2 `1173:3860`, 01.4 `1173:3934`,
-  01.5 `1589:39166`, 01.6 `1173:4264`, 01.7 `1173:4370`, 01.8 `1173:4471`, 01.9 `1182:4650`,
-  01.10 `1173:4600`, 01.11 `1173:4678`, 01.12 `1173:4754`, 01.13 `1173:4833`; 08.1 `1170:2943`,
-  08.2 `1203:6633`, 08.3 `1203:6896`, 08.4 `1172:3561`, 08.5 `1172:3621`, 08.8 `1170:3105`, 08.9
-  `1170:3192`, 08.10 `1170:3266`,
-  08.11 `1170:3364`, 08.12–08.14 `1203:7214`, `1203:7452`, `1203:7628`. Owner rulings since:
-  proposals and drafts are decided inline on their cards (no review sheet), and the greeting is two
-  bubbles of anchored capabilities. The iOS build draws the targets (`Coach/CoachMessages.swift`,
-  `CoachTab.swift`): bubbles with tails, the lifter's in `gym/accent` set in `on-accent`, a sent photo
-  as a 200 pt image bubble, timestamps, the typing bubble, Markdown in a full-width bubble, and the
-  round + outside the field with the send arrow that appears with text. Android draws its own Material form of
-  them (`coach/CoachBubble.kt`). The web's target is 08W (12u), not the Messages language: the lifter's message a
-  right-aligned bubble with no tail, Coach's answer full-width prose with no bubble, and the send button inside the
-  field; its build still draws the older chat.
+- **10q · Coach chat in prose on the iPhone (owner decision, 2026-12-22).** Both rooms' Coach read as one chat, after
+  opencode's iPhone app: Coach's answer is prose the full width of the room, and only the person's words stand in a bubble.
+  It replaces the Messages language the owner chose on 2026-10-22, whose boards (01.1–01.13 and 08.1–08.14 on the Gym
+  iOS page) keep their flows and words but no longer say how the chat is drawn. Boards: Gym · iOS
+  [08T](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2351-22812), Roadmap · iOS
+  [11T](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1980-42340). The rules:
+  - An answer is body type with 4.5 pt of leading and 16 pt between paragraphs, at the room's own margin. The person's words
+    are an 18 pt bubble with no tail, at most 78 % of the width. Each room keeps its colours.
+  - Words arrive whole, in the order they came, each fading in where it will stay; nothing already on screen moves. A row grows
+    smoothly to its new height.
+  - One line under the answer says what Coach did last while the turn runs. When it ends, *Copy* and the receipt take that
+    line's place. Cards stand under it.
+  - The conversation follows the answer while the reader is at its end. A reader who scrolls back, by hand or with
+    VoiceOver, or whom VoiceOver reads an earlier row to, is left where they are, and a round *Jump to latest* takes them
+    to the end.
+  - The composer is one glass capsule: attach, the field, and Send, with Stop in Send's place. While the person types, the
+    words stand over the controls. Sending moves the words from the field into their bubble.
+  - A tap on the conversation, or a drag, puts the keyboard away. There is no *Done*.
+  - With Reduce Motion, rows, jumps and a sent message are set in place. Words keep their short fade.
+  - Gym's greeting is prose at the top of an empty chat, and its two buttons stand right above the composer, in thumb reach.
+  Android draws its own Material form of the Messages language (`coach/CoachBubble.kt`), and the web's target is 08W (12u).
 - **10s · Library swap (closed 2026-10-22).** The owner published the Design System additions; the Gym
   iOS and Components pages now use library symbols, the library keyboard (`delete.left`, and
   `Type=Decimal` on the weigh-in) and Theme `ios/system/red` for every destructive paint. The local

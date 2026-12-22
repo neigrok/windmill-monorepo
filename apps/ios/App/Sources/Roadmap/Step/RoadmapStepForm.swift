@@ -102,7 +102,7 @@ struct RoadmapStepForm: View {
             VStack(alignment: .leading, spacing: RoomSpace.related) {
               if let words = coachWords(coach) { CoachWordsSlot(words: words) { coach.sheet = true; draft.answer = nil } }
               CoachComposer(coach: coach, entry: .form)
-            }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
+            }.padding(.horizontal, CapsuleLayout.margin(isTyping: coach.focused)).padding(.vertical, 6)
           }
         }
         .sheet(isPresented: $addingLink) {

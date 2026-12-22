@@ -13,12 +13,10 @@ nonisolated enum CoachSetupEligibility {
   }
 }
 
-// Coach's first word, local and no model turn: two bubbles — who it is, then what it can do, each line led by its anchor
-// word — and under them Add screenshot and Build my own. Signed out, the account is the third thing it offers.
-struct CoachSetupView: View {
+// Coach's first word, local and no model turn, in its own prose: who it is, then what it can do, each line led by its anchor
+// word. Signed out, the account is the third thing it offers.
+struct CoachGreeting: View {
   let signedIn: Bool
-  let choose: (CoachSetupChoice) -> Void
-  @Environment(\.dynamicTypeSize) var typeSize
   // What Coach offers, a line each: its term set semibold, a dash, and what the term means.
   enum Capability {
     case build, goals, notes, changes, account
@@ -46,26 +44,31 @@ struct CoachSetupView: View {
   }
   var capabilities: [Capability] { [.build, .goals] + (signedIn ? [.notes, .changes] : [.account]) }
   var body: some View {
-    VStack(alignment: .leading, spacing: RoomSpace.small) {
-      CoachBubble(speaker: .coach, tail: false) { Text("Hi, I’m Coach. I can help you with:").accessibilityIdentifier("coach-greeting") }
-      CoachBubble(speaker: .coach) {
-        VStack(alignment: .leading, spacing: 2) {
-          ForEach(capabilities, id: \.self) { $0.line }
-        }
+    VStack(alignment: .leading, spacing: TranscriptSpace.paragraph) {
+      Text("Hi, I’m Coach. I can help you with:").accessibilityIdentifier("coach-greeting")
+      VStack(alignment: .leading, spacing: TranscriptSpace.paragraph) {
+        ForEach(capabilities, id: \.self) { $0.line }
       }.accessibilityElement(children: .combine).accessibilityIdentifier("coach-capabilities")
-      Group {
-        if typeSize.isAccessibilitySize {
-          VStack(alignment: .leading, spacing: RoomSpace.related) { actions }
-        } else {
-          ViewThatFits(in: .horizontal) {
-            HStack(spacing: RoomSpace.related) { actions }
-            VStack(alignment: .leading, spacing: RoomSpace.related) { actions }
-          }
-        }
-      }.padding(.top, RoomSpace.related)
+    }.lineSpacing(TranscriptSpace.leading).foregroundStyle(GymPalette.prose).frame(maxWidth: .infinity, alignment: .leading)
+  }
+}
+
+// What the greeting offers, right above the composer: Add screenshot and Build my own.
+struct CoachSetupChoices: View {
+  let choose: (CoachSetupChoice) -> Void
+  @Environment(\.dynamicTypeSize) var typeSize
+
+  var body: some View {
+    if typeSize.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: RoomSpace.related) { actions }
+    } else {
+      ViewThatFits(in: .horizontal) {
+        HStack(spacing: RoomSpace.related) { actions }
+        VStack(alignment: .leading, spacing: RoomSpace.related) { actions }
+      }
     }
   }
-  // What the greeting offers under its bubbles, in order; a goal or just logging is never one of them.
+  // In order; a goal or just logging is never one of them.
   static let choices: [(choice: CoachSetupChoice, title: String, symbol: String)] = [
     (.screenshot, String(localized: "Add screenshot"), "photo.badge.plus"), (.buildManually, String(localized: "Build my own"), "plus"),
   ]

@@ -32,6 +32,21 @@ extension XCUIElement {
 }
 
 extension XCUIApplication {
+  // Coach's conversation in Gym.
+  var coachTranscript: XCUIElement { collectionViews["coach-transcript"] }
+  // Coach's conversation in Roadmap's sheet.
+  var roadmapCoachTranscript: XCUIElement { collectionViews["roadmap-coach-transcript"] }
+  // The conversation builds only the rows near the screen, so an earlier one is scrolled back to before it is read.
+  func scrollBack(to element: XCUIElement, in transcript: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    for _ in 0..<6 where !(element.exists && element.isHittable) { transcript.swipeDown(velocity: .slow) }
+    XCTAssertTrue(element.exists && element.isHittable, "\(element) is out of reach", file: file, line: line)
+  }
+
+  // A tap on the conversation, in the margin beside its words, puts the keyboard away.
+  func putCoachKeyboardAway(file: StaticString = #filePath, line: UInt = #line) {
+    coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 6, dy: navigationBars["Coach"].frame.maxY + 30)).tap()
+    XCTAssertTrue(keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard is away", file: file, line: line)
+  }
   // A row below the fold, which a lazy list has not built yet, scrolls into reach: on a narrow phone, at an accessibility
   // text size, under a floating band, or at the foot of a list that grew.
   @discardableResult
