@@ -37,7 +37,7 @@ backend/products/journal/
   ports/         JournalRepository · PageWatcher · NudgeRepository · NudgeMailSender
                  EchoRepository · Segmenter (+ RuleSegmenter) · Embedder · Curator
   application/   NudgeSweep
-                 EchoSweep · EchoDerivations · WarmEchoRepository · EchoExplainer
+                 EchoSweep · EchoDerivations · EchoExplainer
   adapters/
     http/        JournalApi · NudgeApi · EchoApi
     json/        PageJson — the REST page read shape
@@ -302,7 +302,7 @@ refused while nudges are enabled`; a nonzero admitted `asOfMs` forces a dry run.
 `{ran,due,claimed,sent,failed,held,wouldSend,skipped,errors}`. Echo sweep preserves 400 `sinceMs must
 be a millisecond timestamp`, its `sinceMs` account window and `rejudge=1|true`; its 200 report is
 `{usersScanned,pagesDerived,triggersSkippedRefrain,passagesEmbedded,echoesWritten,pagesFailed,pagesDeferred,
-inboundEnqueued,pagesOverBudget,pagesRefused,pagesWithheld,unitsDiscarded,accountsStopped,accountsWithheld,passStoppedBy}`. Echo explain
+pagesMoved,inboundEnqueued,pagesOverBudget,pagesRefused,pagesWithheld,unitsDiscarded,accountsStopped,accountsWithheld,passStoppedBy}`. Echo explain
 additionally requires the caller's owner session (401 `sign in as the owner of the page`), rejects
 invalid dates with 400 `bad date`, and keeps the diagnostic 200 response described in `ECHOES.md`.
 

@@ -166,6 +166,11 @@ Sentry hears at most its first told page; so is one account's catch-up when it t
 Sentry nothing. Calls the AI service has given no answer to for 15 minutes are reported as
 `ai_service.unreachable`.
 
+A save that changes a page's text while a pass cuts it makes storage refuse that pass's passages. The
+pass ends the page there, `budget_limited` under the word `page_moved`: the curator is not asked, no
+version is claimed, no attempt is counted and the page stays due. The cut was bought, so it counts toward
+the daily limits below.
+
 A refusal reopens only on a body edit or pipeline version change, not corpus movement. Version claims
 are recorded after the corresponding spans are stored. `attempts` counts unsettled passes in a row,
 and a deferral counts none. Six of them stop only a page whose stamps and versions already matched; a
@@ -198,11 +203,8 @@ A spent budget, a second call in flight or the service being down defers the pag
 counted, and nothing is shown to the writer. The AI service's call rows under the label `echoes` hold
 what Echoes costs.
 
-`WarmEchoRepository` caches a corpus per account and embedding version for 15 minutes, under the corpus
-fingerprint storage had before the load, and serves it only while storage still has that fingerprint, so
-passages deleted since are not served. A span write drops the copy, so a changed page costs one load, and
-a load that a span write overlaps is not kept. The repository returns at most the newest 20,000 passages.
-Older passages remain stored but cannot be retrieved by this projection.
+Each derivation reads the account's passages from storage, at most the newest 20,000. Older passages
+remain stored but cannot be retrieved by this projection.
 
 ## Persistence
 

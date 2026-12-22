@@ -70,7 +70,6 @@ Three things make its move harder than roadmap's:
 | `POST /v1/journal/echoes/{day}/offer/dismiss`, `journal_echo_offer_dismissal`, and the fields `entitled`, `offerRetired` and `withheldWords` | burned: neither app reads or calls them |
 | Nudges: domain, sweep, API, repository, mail, webhook stream, `journal_nudge`, `journal_nudge_day`, the web's nudge panel | burned (R-3): off in production, where the repository sets no `JOURNAL_NUDGE_*` value, so the panel never shows |
 | `EchoDerivations` (the in-memory queue), `PageWatcher`, `JournalFeed`, the six-hour repair pass, the catch-up queue and its 24-hour scan | one owed row a page, and one worker (§7) |
-| `WarmEchoRepository`, a 15-minute cache of an account's passages | gone: a derivation reads the passages once and drops them (§7.3) |
 | `corpusStamp`, an md5 over the account's passages and body stamps | gone: a page is reopened by what changed (§7.2) |
 | `POST /v1/admin/journal/echo/sweep` | gone: with owed rows there is nothing to sweep. A rejudge is a version change |
 | `journal_page`'s stamp columns and `updated_at`, `journal_sync_state`, `journal_page_revision` | the library's own rows and revisions |
@@ -403,7 +402,8 @@ Each step is an action, and none holds a database connection while a model is as
    only the embedder's version moved, the stored passages are embedded again and no cut is bought.
 3. **`JudgePage`** loads the page's passages and the account's newest 20,000, retrieves, selects and asks the curator, and
    stores the echoes and the page's new state in one transaction. An echo that names a passage cleared meanwhile is left
-   out: the echo page of each day it points at is locked first, and the span must still stand.
+   out: the echo page of each day it points at is locked first, in day order, its own included, and the span must still
+   stand.
 
 If the page was saved meanwhile, its row has moved on, either write is refused, and the page is due already. So **INV-3: no
 passage and no echo is stored from a body the page no longer has.**

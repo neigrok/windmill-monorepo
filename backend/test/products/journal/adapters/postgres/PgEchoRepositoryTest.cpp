@@ -556,10 +556,10 @@ TEST(pg_echo_replacing_a_pages_spans_hands_back_the_identities_it_minted) {
   CHECK_EQ(stored[1].spanId, std::int64_t{4242});
   CHECK_EQ(stored[1].text, kTrigger);
 
-  const std::vector<Vectored> cold = repo.corpusOf(UserId{kMine}, "v1");
-  REQUIRE_EQ(cold.size(), std::size_t{2});
-  CHECK_EQ(cold[0].spanId, stored[0].spanId);
-  CHECK_EQ(cold[1].spanId, stored[1].spanId);
+  const std::vector<Vectored> corpus = repo.corpusOf(UserId{kMine}, "v1");
+  REQUIRE_EQ(corpus.size(), std::size_t{2});
+  CHECK_EQ(corpus[0].spanId, stored[0].spanId);
+  CHECK_EQ(corpus[1].spanId, stored[1].spanId);
 }
 
 TEST(pg_echo_dismissing_a_page_retires_every_pairing_and_repeats_harmlessly) {

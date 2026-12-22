@@ -351,7 +351,6 @@ public:
   std::map<std::string, std::vector<LocalDate>> inbound;
   std::uint64_t stamp = 1;
   std::int64_t nextSpanId = 100;
-  int corpusLoads = 0;   // how many times the whole corpus was actually read off storage
 
   static std::string pageKey(const UserId& user, const LocalDate& day) {
     return user.str() + "|" + day.iso();
@@ -494,7 +493,6 @@ public:
   }
 
   std::vector<Vectored> corpusOf(const UserId& user, const std::string& embedVersion) override {
-    ++corpusLoads;
     std::vector<Vectored> corpus;
     auto it = spans.find(user.str());
     if (it == spans.end()) return corpus;

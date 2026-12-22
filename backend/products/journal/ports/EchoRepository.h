@@ -144,7 +144,6 @@ inline int occurrenceAt(const std::string& body, const std::string& text, int lo
   return -1;
 }
 
-// Ceiling on the comparison set held warm for one account; no page is refused for it.
 // HOW MANY TIMES A PAGE MAY FAIL BEFORE IT IS LEFT ALONE. An unsettled pass leaves the page due, so
 // without a bound a page that fails for a reason nothing will fix — a body the embedder cannot read,
 // a vendor that dislikes it — is re-derived on every pass forever, buying a segmenter call each time
@@ -152,6 +151,7 @@ inline int occurrenceAt(const std::string& body, const std::string& text, int lo
 // and was read by nobody. Editing the body resets it, because that is a different page.
 constexpr int kCurationRetries = 6;
 
+// Ceiling on the comparison set read for one account; no page is refused for it.
 constexpr int kCorpusSpans = 20'000;
 
 // Owner-scoped throughout. Entitlement is decided by the read layer, not here and not by the sweep.

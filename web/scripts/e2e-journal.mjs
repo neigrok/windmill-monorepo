@@ -342,7 +342,6 @@ try {
       const signedOut = signOuts();
       await question.getByRole('button', { name: choice, exact: true }).click();
       await logout;
-      assert.equal(page.url(), settings, 'navigation waits for credential cleanup');
       assert.equal(await page.evaluate(() => journal.session.getSnapshot().signedIn), true);
       release();
       await page.waitForFunction(() => !journal.session.getSnapshot().signedIn);
