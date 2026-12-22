@@ -238,8 +238,9 @@ final class RoadmapCoachCaptures: DesignCapture {
     captureBoard("11.9b-roadmap-coach-proposal-replaced") { look in
       let app = proposed(look)
       ask("Add a night sail too", app)
-      XCTAssertTrue(app.staticTexts["A newer suggestion replaced this one. Nothing was applied."].waitForExistence(timeout: 30))
+      XCTAssertTrue(app.staticTexts["Sail solo follows both"].waitForExistence(timeout: 30))
       large(app)
+      app.scrollBack(to: app.staticTexts["A newer suggestion replaced this one. Nothing was applied."], in: app.roadmapCoachTranscript)
       return app
     }
   }

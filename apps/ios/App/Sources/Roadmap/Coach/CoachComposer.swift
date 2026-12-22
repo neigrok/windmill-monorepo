@@ -95,7 +95,7 @@ struct CoachComposer: View {
       Image(systemName: "paperclip").font(.body.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(RoadmapPalette.ink)
         .frame(width: RoomSpace.minimumTarget, height: RoomSpace.minimumTarget).contentShape(Rectangle()).accessibilityLabel(Text("Attach"))
     }
-    .menuOrder(.fixed).accessibilityShowsLargeContentViewer { Label("Attach", systemImage: "paperclip") }
+    .menuOrder(.fixed).tint(RoadmapPalette.ink).accessibilityShowsLargeContentViewer { Label("Attach", systemImage: "paperclip") }
     .disabled(coach.running != nil).accessibilityIdentifier("roadmap-coach-attach")
   }
 

@@ -60,7 +60,7 @@ import XCTest
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     let review = app.buttons["coach-reject-proposal"]
-    for _ in 0..<4 { app.scrollViews.firstMatch.swipeUp(velocity: .fast) }
+    for _ in 0..<4 { app.coachTranscript.swipeUp(velocity: .fast) }
     XCTAssertTrue(review.waitForExistence(timeout: 5))
     XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 5))
     let atEnd = settledFrame(review)
@@ -82,7 +82,7 @@ import XCTest
     app.buttons["coach-history"].tap()
     let previous = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Is Push A still doing anything?")).firstMatch
     XCTAssertTrue(previous.waitForExistence(timeout: 5)); previous.tap()
-    for _ in 0..<4 { app.scrollViews.firstMatch.swipeUp(velocity: .fast) }
+    for _ in 0..<4 { app.coachTranscript.swipeUp(velocity: .fast) }
     XCTAssertTrue(review.waitForExistence(timeout: 5))
     XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 5))
     let reopened = settledFrame(review)

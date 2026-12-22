@@ -120,18 +120,22 @@ struct GymCoachThread: View {
     stamps.starts(at.ms) ? [.lead(.stamp(row(place), day: gym.dates.day(at), time: gym.dates.time(at)))] : []
   }
 
+  // What Coach proposed and wrote stands under its answer from the moment it is written, while the turn still runs.
   func answer(_ message: CoachMessage, at place: Int, isLast: Bool, replica: String?) -> [TranscriptRow<Piece>] {
     let row = row(place)
     let reading = CoachReading(calls: message.calls, gym: gym)
     let hasEnded = message.state.isTerminal
-    var rows: [TranscriptRow<Piece>] = [.answer(id: "answer-\(row)", text: message.text, growing: !hasEnded, links: .none)]
+    let isElsewhere = message.replica != replica
+    let working: TranscriptRow<Piece> = isElsewhere ? .piece(.elsewhere(row)) : .footer(id: "footer-\(row)", .working(reading.latestStep))
 
-    guard hasEnded else {
-      let isElsewhere = message.replica != replica
-      return rows + [isElsewhere ? .piece(.elsewhere(row)) : .footer(id: "footer-\(row)", .working(reading.latestStep))]
-    }
+    let words: TranscriptRow<Piece> = .answer(id: "answer-\(row)", text: message.text, growing: !hasEnded, links: .none)
+    let standing = hasEnded ? outcome(message, row: row, isLast: isLast, reading: reading) : [working]
+    return [words] + standing + cards(message, row: row)
+  }
 
-    // How the turn ended and what it read stand under the answer, above what it proposed and wrote (08.2P).
+  // How the turn ended and what it read stand under the answer, above what it proposed and wrote (08.2P).
+  func outcome(_ message: CoachMessage, row: String, isLast: Bool, reading: CoachReading) -> [TranscriptRow<Piece>] {
+    var rows: [TranscriptRow<Piece>] = []
     if let ending = Self.ending(message) { rows.append(.piece(.ending(row, words: ending))) }
     let receipt = reading.line.map { AnswerFooter.Receipt(words: $0, symbol: "book.closed", opens: !reading.steps.isEmpty) }
     if receipt != nil || !message.text.isEmpty { rows.append(.footer(id: "footer-\(row)", .done(copies: message.text, receipt: receipt))) }
@@ -139,10 +143,13 @@ struct GymCoachThread: View {
     // Signed out, the newest answer whose call needed the account offers Sign in under it.
     let neededAccount = message.calls.contains { $0.outcome == .refused(.seatRequired) }
     if coach.anonymous, isLast, neededAccount { rows.append(.piece(.signIn(row))) }
+    return rows
+  }
 
-    // One answer may carry a change to this workout and one to a routine, each decided on its own card (08.56).
+  // One answer may carry a change to this workout and one to a routine, each decided on its own card (08.56).
+  func cards(_ message: CoachMessage, row: String) -> [TranscriptRow<Piece>] {
     let writes = CoachWrites(calls: message.calls, gym: gym)
-    rows += writes.workoutProposals.map { .piece(.workoutProposal($0)) }
+    var rows: [TranscriptRow<Piece>] = writes.workoutProposals.map { .piece(.workoutProposal($0)) }
     rows += writes.proposals.map { .piece(.proposal($0)) }
     if !writes.routines.isEmpty { rows.append(.piece(.routines(row, ids: writes.routines.map(\.id.description)))) }
     rows += writes.notes.map { .piece(.note($0.id.description)) }

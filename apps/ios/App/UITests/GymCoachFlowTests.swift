@@ -242,10 +242,11 @@ import XCTest
   }
 
   func testFreshCanvasKeepsThePendingAnswerAndDraftInHistory() {
-    let app = launch(arguments: ["-coach-streaming"])
+    let app = launch(arguments: ["-coach-board", "stopped"])
     let question = app.descendants(matching: .any)["coach-question"]
     question.tap(); question.typeText("What should Thursday look like?")
     app.buttons["coach-send"].tap()
+    XCTAssertTrue(app.descendants(matching: .any)["coach-made-movement"].waitForExistence(timeout: 15), "what Coach made stands before its turn ends")
     XCTAssertTrue(app.buttons["coach-stop"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     app.coachTranscript.swipeUp()
