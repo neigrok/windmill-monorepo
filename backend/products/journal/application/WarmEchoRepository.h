@@ -16,8 +16,8 @@ namespace wm {
 // for `ttlMs`. Every other call forwards untouched.
 //
 //   - replaceSpans hands back what it stored, so the warm copy is spliced rather than dropped.
+//   - A corpus that moved in storage by any other hand, as when a page is emptied, is loaded again.
 //   - A write under a different embedding version drops the entry: retrieval reads one version only.
-//   - Across processes the copy is not exact, and the TTL is the whole bound.
 class WarmEchoRepository : public EchoRepository {
 public:
   WarmEchoRepository(EchoRepository& storage, Clock& clock, std::uint64_t ttlMs = 15 * 60 * 1000);
@@ -69,6 +69,7 @@ private:
   // come out ordered (day, ord), the order corpusOf serves, without a sort.
   struct Warm {
     std::string embedVersion;
+    std::uint64_t corpusStamp = 0;
     std::uint64_t loadedAtMs = 0;
     std::map<std::string, std::vector<Vectored>> byDay;
   };

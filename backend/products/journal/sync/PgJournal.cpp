@@ -155,6 +155,12 @@ void PgJournalType::apply(SyncTxn& txn, const ScopeKey& scope, const std::vector
     sql.exec("insert into " + table_ + "(" + columns + ") values(" + slots + ") on conflict(user_id" + (type_.name == "page" ? std::string(",day") : std::string()) + ") do update set " + updates, params);
   }
   pruneRevisions(txn, scope, days, archiveNow);
+
+  // ECHOES.md, Persistence: a page left with no writing keeps no passage, and no echo from it or into it.
+  for (const std::string& day : days.emptied) {
+    sql.exec("delete from journal_echo where user_id=$1::uuid and (trigger_day=$2::date or match_day=$2::date)", pqxx::params{owner, day});
+    sql.exec("delete from journal_span where user_id=$1::uuid and day=$2::date", pqxx::params{owner, day});
+  }
 }
 
 void PgJournalType::pruneRevisions(SyncTxn& txn, const ScopeKey& scope, const RevisedDays& days, Ms now) {

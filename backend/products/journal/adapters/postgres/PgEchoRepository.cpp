@@ -592,8 +592,8 @@ std::vector<LocalDate> PgEchoRepository::inboundPages(const UserId& user,
 
 std::vector<EchoView> PgEchoRepository::echoesFor(const UserId& user, const LocalDate& from,
                                                   const LocalDate& to) {
-  // Both spans join INNER, so an echo whose passage is gone is not here. The dismissal check runs on
-  // content hashes rather than ids. Ordered trigger day, then position on the page, then match day.
+  // Both spans join INNER, so an echo whose passage is gone is not here, and both pages must hold writing. The dismissal
+  // check runs on content hashes rather than ids. Ordered trigger day, then position on the page, then match day.
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
 
@@ -621,13 +621,15 @@ std::vector<EchoView> PgEchoRepository::echoesFor(const UserId& user, const Loca
       "FROM journal_echo e "
       "JOIN journal_span st ON st.user_id = e.user_id AND st.span_id = e.trigger_span_id "
       "JOIN journal_span sm ON sm.user_id = e.user_id AND sm.span_id = e.match_span_id "
+      "JOIN journal_page tp ON tp.user_id = e.user_id AND tp.day = e.trigger_day "
       "JOIN journal_page mp ON mp.user_id = e.user_id AND mp.day = e.match_day "
       "WHERE e.user_id = $1::uuid AND e.trigger_day BETWEEN $2::date AND $3::date "
+      "AND btrim(tp.body, $4) <> '' AND btrim(mp.body, $4) <> '' "
       "AND NOT EXISTS (SELECT 1 FROM journal_echo_dismissal d "
       "WHERE d.user_id = e.user_id AND d.trigger_hash = st.text_sha256 "
       "AND d.match_hash = sm.text_sha256) "
       "ORDER BY e.trigger_day, st.ord, e.match_day",
-      user.str(), from.iso(), to.iso());
+      user.str(), from.iso(), to.iso(), std::string(Page::whitespace));
 
   std::vector<EchoView> echoes;
   echoes.reserve(rows.size());

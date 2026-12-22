@@ -285,6 +285,10 @@ R-9 offers a simpler rule.
 whether it holds writing, its source, the hash of its body, and, where the body changed, that a derivation is owed
 (§7.2). A save that changed the mood alone moves no body, so it owes nothing.
 
+A save that leaves a page with no writing owes nothing either: the same transaction deletes the day's spans and every
+echo from it or into it, whether Echoes is on or off, and settles the page. The pages that quoted it are looked at again
+with the account's other later days (§7.2). No echo is served with either side on a page that holds no writing.
+
 `scopes_purged` and `account_erased` delete the account's rows from every table below.
 
 | Table of schema `journal` | One row for each | Replaces |
@@ -358,13 +362,14 @@ what it spent in the last day, and how many pages of a backlog it cut this month
 
 | What happened | Which pages | When |
 |---|---|---|
-| A save changed the body | that page | after a quiet that grows with the judgements the page has had in the last day: 8 s, then 1 min, 10 min and 1 h. Before the first, at once where the body has grown or shrunk by 400 bytes since the wait opened |
+| A save changed the body and left writing | that page | after a quiet that grows with the judgements the page has had in the last day: 8 s, then 1 min, 10 min and 1 h. Before the first, at once where the body has grown or shrunk by 400 bytes since the wait opened |
 | A page's passages changed | the pages whose echoes point at it, the newest 20 | at once |
 | A page's passages changed | the account's settled pages of later days | after 6 h of quiet, so a day of edits is one new look |
 | A model, prompt or knob changed its version | the account's settled and resting pages, if it wrote in the last 24 h | when nothing else can be claimed, and after every other page |
 | The person turned Echoes on | none is marked: they have been due since they were saved | now that the account may be served |
 
-- **A save while Echoes is off still marks the page due.** So turning Echoes on needs no scan and no catch-up queue.
+- **A save while Echoes is off still marks the page due**, unless it leaves no writing (§6.4). So turning Echoes on needs
+  no scan and no catch-up queue.
 - **Why the quiet grows.** A page has four judgements a day (§7.5), and a save meanwhile refuses the answer of the one under
   way (INV-3). At 8 s each time, somebody who pauses and types on would spend all four before they stopped, and see no echo
   until the next day. Growing, the last look comes after the writing.

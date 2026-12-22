@@ -959,6 +959,28 @@ TEST(pg_echo_a_passage_the_writer_deletes_takes_its_echo_with_it) {
   CHECK_EQ(repo.inboundPages(UserId{kMine}, LocalDate{older}).empty(), true);
 }
 
+// The passages still stand here, as they do for a page emptied before the clearing save took them along.
+TEST(pg_echo_a_page_with_no_writing_is_neither_quoted_nor_carries_a_quote) {
+  if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
+  reset();
+  PgEchoRepository repo{pgTestPool()};
+  const std::string day = "2026-05-01";
+  plantPanel(repo, kMine, day, 100);
+  const auto quotedDays = [&] {
+    std::vector<std::string> days;
+    for (const EchoView& echo : echoesOn(repo, kMine, day)) days.push_back(echo.matchDay.iso());
+    return days;
+  };
+  CHECK(quotedDays() == (std::vector<std::string>{"2024-01-01", "2024-02-01", "2024-03-01"}));
+
+  writePage(kMine, "2024-01-01", "");
+  writePage(kMine, "2024-02-01", " \n\t");
+  CHECK(quotedDays() == (std::vector<std::string>{"2024-03-01"}));
+
+  writePage(kMine, day, "");
+  CHECK(quotedDays().empty());
+}
+
 TEST(pg_echo_budget_deferrals_preserve_retries_and_reopen_exhausted_unchanged_pages) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — requires Postgres");
   reset();

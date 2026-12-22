@@ -97,6 +97,22 @@ TEST(a_page_emptied_of_passages_leaves_the_warm_corpus) {
   CHECK_EQ(storage.corpusLoads, 1);
 }
 
+// A clearing save deletes the page's passages in its own transaction, which the warm copy never hears of.
+TEST(passages_deleted_in_storage_by_another_hand_are_not_served_from_the_warm_corpus) {
+  FakeEchoRepository storage;
+  FakeEmbedder embedder;
+  FakeClock clock;
+  plantTwoPages(storage, embedder);
+  WarmEchoRepository warm{storage, clock, kTtlMs};
+  warm.corpusOf(uid("u1"), "fake-embedder-v1");
+
+  storage.replaceSpans(uid("u1"), ld(kMay), {}, "fake-embedder-v1", "", 7);
+
+  const std::vector<Vectored> after = warm.corpusOf(uid("u1"), "fake-embedder-v1");
+  REQUIRE_EQ(after.size(), std::size_t{1});
+  CHECK_EQ(after[0].text, kJanuaryLine);
+}
+
 // Cosine across two embedding spaces is meaningless, so a write in another space drops the warm copy outright.
 TEST(a_write_in_another_embedding_version_drops_the_warm_corpus) {
   FakeEchoRepository storage;

@@ -145,7 +145,8 @@ calendar day `invalid`.
 sockets, then hands every changed page to the `PageWatcher`, `EchoDerivations`, with its body's byte
 length. A failure of either is reported under `sync.publish` and leaves the admission committed.
 Pages and their text revisions cross the engine; the remaining journal tables keep their own
-writers and REST routes.
+writers and REST routes. One write crosses over: the save that leaves a page with no writing also deletes
+its passages and every echo that touches it ([ECHOES.md](ECHOES.md#persistence)).
 
 ### First-run and claim rules
 

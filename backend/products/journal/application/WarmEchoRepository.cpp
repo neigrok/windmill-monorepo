@@ -10,12 +10,14 @@ WarmEchoRepository::WarmEchoRepository(EchoRepository& storage, Clock& clock, st
 std::vector<Vectored> WarmEchoRepository::corpusOf(const UserId& user,
                                                    const std::string& embedVersion) {
   const std::uint64_t nowMs = clock_.nowMs();
+  const std::uint64_t corpusStamp = storage_.corpusStamp(user);
   std::uint64_t writesBefore = 0;
   {
     std::lock_guard<std::mutex> guard{lock_};
     writesBefore = writes_[user.str()];
     auto held = warm_.find(user.str());
     if (held != warm_.end() && held->second.embedVersion == embedVersion &&
+        held->second.corpusStamp == corpusStamp &&
         nowMs - held->second.loadedAtMs < ttlMs_) {
       std::vector<Vectored> corpus;
       for (const auto& [day, passages] : held->second.byDay)
@@ -29,6 +31,7 @@ std::vector<Vectored> WarmEchoRepository::corpusOf(const UserId& user,
 
   Warm fresh;
   fresh.embedVersion = embedVersion;
+  fresh.corpusStamp = corpusStamp;
   fresh.loadedAtMs = nowMs;
   for (const Vectored& span : corpus) fresh.byDay[span.day.iso()].push_back(span);
 
@@ -54,6 +57,7 @@ std::vector<Vectored> WarmEchoRepository::replaceSpans(const UserId& user, const
                                                        std::uint64_t bodyStampMs) {
   std::vector<Vectored> stored =
       storage_.replaceSpans(user, day, spans, embedVersion, body, bodyStampMs);
+  const std::uint64_t corpusStamp = storage_.corpusStamp(user);
 
   std::lock_guard<std::mutex> guard{lock_};
   ++writes_[user.str()];
@@ -67,6 +71,7 @@ std::vector<Vectored> WarmEchoRepository::replaceSpans(const UserId& user, const
   // An empty write is a page with nothing on it, so the day leaves the corpus.
   if (stored.empty()) held->second.byDay.erase(day.iso());
   else held->second.byDay[day.iso()] = stored;
+  held->second.corpusStamp = corpusStamp;
   return stored;
 }
 

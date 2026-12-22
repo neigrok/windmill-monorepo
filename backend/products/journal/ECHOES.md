@@ -71,7 +71,8 @@ catch-up the AI service stops, at the live derivation's call in flight (`concurr
 spent budget, ends there, and one a restart drops never runs; either way its pages stay due for that
 pass. Turning Echoes off stops every
 question asked after it; a call already with the service finishes and its page lands as usual. Echoes
-found before stay stored and are read as before.
+found before stay stored and are read as before, except those of a page since emptied
+([Persistence](#persistence)), which go whatever the answer is.
 
 ### Segmentation and identity
 
@@ -198,9 +199,9 @@ counted, and nothing is shown to the writer. The AI service's call rows under th
 what Echoes costs.
 
 `WarmEchoRepository` caches a corpus per account and embedding version for 15 minutes. Span writes
-update the cache; a different embedding version evicts it, and a load that races a write is not
-cached. The repository returns at most the newest 20,000 passages. Older passages remain stored but
-cannot be retrieved by this projection.
+update the cache; a different embedding version evicts it, a corpus that has moved in storage since is
+loaded again, and a load that races a write is not cached. The repository returns at most the newest
+20,000 passages. Older passages remain stored but cannot be retrieved by this projection.
 
 ## Persistence
 
@@ -214,6 +215,13 @@ cannot be retrieved by this projection.
 | `journal_echo_signal` | opened/useful/not-useful feedback with the judged model version |
 | `journal_echo_offer_dismissal` | a page's retired offer |
 | `journal_page_curation` | body/corpus stamps, pipeline versions, outcome and attempts |
+
+An accepted save that leaves a page with no writing deletes the day's passages with their vectors, and
+every echo from that day or into it, in the transaction that stores the page (`PgJournalType::apply`).
+It calls no model and does not read the account's answer. The pages that quoted it are looked at again by
+the repair pass, since the corpus moved. A pass that was already reading the old body can store its
+passages after the save; with Echoes on, the emptied page's own next pass takes them away. The read never
+serves an echo with either side on a page that holds no writing.
 
 Vectors are little-endian float32 `bytea`. There is no thread table or inferred lifecycle. Relations
 are recomputed from the passages.
