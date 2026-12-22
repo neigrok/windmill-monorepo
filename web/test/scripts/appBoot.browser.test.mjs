@@ -117,7 +117,7 @@ const layout = (page) => page.evaluate(async () => {
     });
 });
 
-// A page whose code waits until `release`, so what it shows until then is its first HTML alone.
+// A page whose code waits until `release`, so what it shows until then is its first HTML alone, arrived whole.
 async function heldPage(path, options = {}) {
   const context = await browser.newContext({ locale: 'en-US', serviceWorkers: 'block', reducedMotion: 'reduce', ...options });
   let release;
@@ -129,6 +129,7 @@ async function heldPage(path, options = {}) {
   const page = await context.newPage();
   await page.goto(`${origin}${path}`, { waitUntil: 'commit' });
   await page.locator('#root > [data-first-html]').waitFor({ state: 'attached' });
+  await page.waitForFunction(() => document.readyState !== 'loading');
   return { context, page, release };
 }
 
