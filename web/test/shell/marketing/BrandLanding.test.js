@@ -41,7 +41,8 @@ async function frontPage(t, { status, user }) {
     doors,
     elements,
     frame,
-    links: elements.filter((element) => element.type === 'a'),
+    links: elements.filter((element) => element.type === 'a' && element.props.className !== 'front-signin'),
+    signIn: elements.find((element) => element.type === 'a' && element.props.className === 'front-signin'),
     buttons: elements.filter((element) => element.type === 'button'),
     headings: elements.filter((element) => ['h1', 'h2', 'h3'].includes(element.type)),
     named: (name) => elements.find((element) => element.type?.name === name),
@@ -165,7 +166,7 @@ test('each room hands the frame its picture, labelled as composed, under the nam
 test('while auth is unanswered a stranger already sees Sign in and the pill, and the page has told its opening', async (t) => {
   const page = await frontPage(t, { status: 'loading', user: null });
   assert.deepEqual(told(), [{ name: 'front_open', props: { page: 'front' } }]);
-  assert.deepEqual(page.buttons.map(textOf), ['Sign in', 'Feedback']);
+  assert.equal(textOf(page.signIn), 'Sign in');
   assert.equal(page.named('AccountSeat'), undefined);
   assert.equal(page.links.find((link) => textOf(link) === 'Open Windmill').props.href, '/app');
   assert.equal(page.elements.some((element) => element.props?.style?.visibility === 'hidden'), false);
@@ -186,12 +187,14 @@ test('a link already sent is a reminder that reopens the door on its wait, and t
 test('signed out, Sign in opens the door in place, and each control tells one front_control', async (t) => {
   const page = await frontPage(t, { status: 'ghost', user: null });
   told();
-  assert.deepEqual(page.buttons.map(textOf), ['Sign in', 'Feedback']);
+  assert.deepEqual([textOf(page.signIn), page.signIn.props.href], ['Sign in', '?signin'], 'before the code runs the address opens the door');
   assert.equal(page.named('AccountSeat'), undefined);
 
-  page.buttons[0].props.onClick();
-  assert.equal(page.doors.length, 1);
-  page.buttons[1].props.onClick();
+  let stayed = false;
+  page.signIn.props.onClick({ preventDefault() { stayed = true; } });
+  assert.deepEqual([page.doors.length, stayed], [1, true]);
+
+  page.buttons.find((button) => textOf(button) === 'Feedback').props.onClick();
   assert.deepEqual(told(), [
     { name: 'front_control', props: { page: 'front', control: 'sign_in' } },
     { name: 'front_control', props: { page: 'front', control: 'feedback' } },

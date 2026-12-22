@@ -8,7 +8,7 @@ nonisolated enum TalkPress: String, CaseIterable, Equatable, Sendable {
 }
 
 // What opens at a press's lift in the band's place: the sign-in door signed out, the ask to turn Talk on while it is not on,
-// and without Windmill One the store door, the buy sheet, where the account may buy it on this phone (03.26P row 4, INV-12);
+// and without Windmill One the store door, Windmill One, where the account may buy it on this phone (03.26P row 4, INV-12);
 // none otherwise, and the band says why.
 nonisolated enum TalkLift: Equatable, Sendable {
   case signIn, ask, windmillOne

@@ -14,13 +14,12 @@ import './brandLanding.css';
 
 export function BrandLanding() {
   const { resolved: theme } = useAppearance();
-  const night = theme === 'dark';
   const open = PRODUCTS.filter((product) => product.shell.status === 'open');
 
   useEffect(() => { track('front_open', { page: 'front' }); }, []);
 
   return (
-    <SiteFrame path="/" header={<SiteHeader page="front" night={night} />} footer={<SiteFooter page="front" night={night} />}>
+    <SiteFrame path="/" header={<SiteHeader page="front" />} footer={<SiteFooter page="front" />}>
       <section className="front-first">
         <div className="front-wrap">
           <h1 className="front-heading">{t('shell.landingHead.heading', { break: <br /> })}</h1>

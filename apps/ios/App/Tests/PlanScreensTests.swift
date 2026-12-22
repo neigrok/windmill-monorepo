@@ -183,87 +183,99 @@ import WindmillPlatform
     #expect(PlanFormat.allowanceLeft(try allowance("free"), locale: usLocale) == "$0.47 of $0.50")
   }
 
-  @Test func planPagePresentationCoversEverySpecStateAndRenewalSlack() {
-    #expect(PlanPagePresentation.resolve(readState: .loading, activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .loading)
-    #expect(PlanPagePresentation.resolve(readState: .unavailable, activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .unavailable)
-    #expect(PlanPagePresentation.resolve(readState: .unavailable, activityState: .confirming, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .confirming)
-    #expect(PlanPagePresentation.resolve(readState: .loading, activityState: .claimUnavailable, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms) == .confirming)
-    #expect(PlanPagePresentation.resolve(readState: .loading, activityState: .claimStopped, allowance: nil, canBuyAppStore: true, nowMs: nov14Ms) == .notAdded)
-
-    let active = makeRecord(state: .active, autoRenew: true, accessUntil: dec14Ms, nextChargeAt: dec14Ms)
-    let activeResp = makeResponse(windmillOne: true, governing: active)
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
-        == .activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: false, funded: false)
-    )
-    // 33a': renewal slack once the clock passes nextChargeAt, and never before it.
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(activeResp), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: dec14Ms + 1)
-        == .activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false, renewalSlack: true, funded: false)
-    )
-
-    let cancelled = makeRecord(state: .active, autoRenew: false, accessUntil: dec14Ms)
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: true, governing: cancelled)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
-        == .activeEnds(endsOn: dec14Ms, store: "app_store", sandbox: false)
-    )
-
-    let grace = makeRecord(state: .grace, autoRenew: true, accessUntil: dec30Ms, graceEndsAt: dec30Ms)
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: true, governing: grace)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
-        == .grace(store: "app_store", sandbox: false, funded: false)
-    )
-
-    let onHold = makeRecord(state: .onHold, autoRenew: true)
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: onHold)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
-        == .onHold(store: "app_store", sandbox: false, accessOff: true)
-    )
-
-    let paused = makeRecord(store: "play_store", state: .paused, autoRenew: true)
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: paused)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
-        == .paused(store: "play_store", sandbox: false)
-    )
-
-    let expired = makeRecord(state: .expired, autoRenew: false, endedAt: dec14Ms, endReason: "cancelled")
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: expired, purchasable: ["app_store"])), activityState: .idle, allowance: nil, canBuyAppStore: true, nowMs: dec30Ms)
-        == .ended(endedOn: dec14Ms, reason: "cancelled", store: "app_store", canSubscribeAgain: true)
-    )
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: expired)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: dec30Ms)
-        == .ended(endedOn: dec14Ms, reason: "cancelled", store: "app_store", canSubscribeAgain: false)
-    )
-
-    let revoked = makeRecord(state: .revoked, autoRenew: false, endedAt: dec3Ms)
-    let refunded = PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false, governing: revoked, purchasable: ["app_store"])), activityState: .idle, allowance: nil, canBuyAppStore: true, nowMs: dec14Ms)
-    #expect(refunded == .refunded(refundedOn: dec3Ms, canSubscribeAgain: true))
-    #expect(refunded.statusLines == ["Windmill One and the AI that was left ended then."])
-
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: true)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
-        == .ownerActive(withoutSubscription: true)
-    )
-    #expect(
-      PlanPagePresentation.resolve(readState: .loaded(makeResponse(windmillOne: false)), activityState: .idle, allowance: nil, canBuyAppStore: false, nowMs: nov14Ms)
-        == .free(canSubscribe: false)
-    )
+  private func standing(_ response: SubscriptionResponse, allowance: AiAllowance? = nil, nowMs: Int64? = nil) -> PlanStanding {
+    PlanStanding(readState: .loaded(response), allowance: allowance, nowMs: nowMs ?? nov14Ms)
   }
 
-  @Test func theBuySheetSaysWhereEveryPurchaseAndRestoreStands() {
+  @Test func theStandingCoversEverySpecStateAndRenewalSlack() {
+    #expect(PlanStanding(readState: .loading, allowance: nil, nowMs: nov14Ms) == .loading)
+    #expect(PlanStanding(readState: .unavailable, allowance: nil, nowMs: nov14Ms) == .unavailable)
+
+    let active = makeRecord(state: .active, autoRenew: true, accessUntil: dec14Ms, nextChargeAt: dec14Ms)
+    let renewing = { (slack: Bool) in
+      PlanStanding.activeRenewing(renewsOn: self.dec14Ms, periodEnd: self.dec14Ms, nextCharge: active.nextCharge, store: "app_store", sandbox: false,
+                                  renewalSlack: slack, funded: false)
+    }
+    #expect(standing(makeResponse(windmillOne: true, governing: active)) == renewing(false))
+    // Renewal slack once the clock passes nextChargeAt, and never before it.
+    #expect(standing(makeResponse(windmillOne: true, governing: active), nowMs: dec14Ms + 1) == renewing(true))
+
+    let cancelled = makeRecord(state: .active, autoRenew: false, accessUntil: dec14Ms)
+    #expect(standing(makeResponse(windmillOne: true, governing: cancelled)) == .activeEnds(endsOn: dec14Ms, store: "app_store", sandbox: false))
+
+    let grace = makeRecord(state: .grace, autoRenew: true, accessUntil: dec30Ms, graceEndsAt: dec30Ms)
+    let onHold = makeRecord(state: .onHold, autoRenew: true)
+    let paused = makeRecord(store: "play_store", state: .paused, autoRenew: true)
+    #expect(standing(makeResponse(windmillOne: true, governing: grace)) == .grace(store: "app_store", sandbox: false, funded: false))
+    #expect(standing(makeResponse(governing: onHold)) == .onHold(store: "app_store", sandbox: false, accessOff: true))
+    #expect(standing(makeResponse(governing: paused)) == .paused(store: "play_store", sandbox: false))
+
+    let expired = makeRecord(state: .expired, autoRenew: false, endedAt: dec14Ms, endReason: "cancelled")
+    let revoked = makeRecord(state: .revoked, autoRenew: false, endedAt: dec3Ms)
+    #expect(standing(makeResponse(governing: expired)) == .ended(endedOn: dec14Ms, reason: "cancelled", store: "app_store"))
+    #expect(standing(makeResponse(governing: revoked)) == .refunded(refundedOn: dec3Ms))
+
+    #expect(standing(makeResponse(windmillOne: true)) == .ownerActive(withoutSubscription: true))
+    #expect(standing(makeResponse()) == .free)
+  }
+
+  // The one screen, whichever door opened it: its headline, whether it says what Windmill One gives, and the act in reach.
+  @Test func theOneScreenSaysWhatWindmillOneGivesToWhoeverHasItOrMayBuyIt() {
+    struct Shown: Equatable {
+      let headline: String?
+      let describes: Bool
+      let band: WindmillOneState.Band
+
+      init(_ headline: String?, describes: Bool, _ band: WindmillOneState.Band) {
+        self.headline = headline
+        self.describes = describes
+        self.band = band
+      }
+
+      @MainActor init(_ state: WindmillOneState) {
+        self.init(state.headline, describes: state.describes, state.band)
+      }
+    }
+    let shown = { (standing: PlanStanding, progress: PurchaseProgress, canBuy: Bool) in
+      Shown(WindmillOneState(standing: standing, progress: progress, canBuy: canBuy))
+    }
+    let ends = PlanStanding.activeEnds(endsOn: dec14Ms, store: "app_store", sandbox: false)
+    let ended = PlanStanding.ended(endedOn: dec14Ms, reason: "cancelled", store: "app_store")
+    let grace = PlanStanding.grace(store: "app_store", sandbox: false, funded: false)
+    let offer = "More of Windmill’s AI"
+
+    #expect(shown(.free, .idle, true) == Shown(offer, describes: true, .offer))
+    #expect(shown(.free, .nothingToRestore, true) == Shown(offer, describes: true, .offer))
+    #expect(shown(.free, .adding, true) == Shown(offer, describes: true, .progress))
+    #expect(shown(.free, .received, false) == Shown(offer, describes: true, .progress))
+    #expect(shown(.unavailable, .notAdded, false) == Shown(offer, describes: true, .progress))
+    #expect(shown(.free, .idle, false) == Shown("Free", describes: false, .none))
+
+    #expect(shown(ended, .idle, true) == Shown(ended.title, describes: true, .offer))
+    #expect(shown(ended, .idle, false) == Shown(ended.title, describes: false, .none))
+
+    #expect(shown(ends, .on, false) == Shown(ends.title, describes: true, .progress))
+    #expect(shown(ends, .idle, false) == Shown(ends.title, describes: true, .none))
+    #expect(shown(.ownerActive(withoutSubscription: true), .idle, false) == Shown("Active", describes: true, .none))
+    #expect(shown(grace, .idle, false) == Shown("Payment problem", describes: true, .updatePayment(store: "app_store")))
+
+    #expect(shown(.loading, .idle, false) == Shown(nil, describes: false, .none))
+    #expect(shown(.unavailable, .idle, false) == Shown("Couldn’t load your plan", describes: false, .readAgain))
+  }
+
+  @Test func theScreenSaysWhereEveryPurchaseAndRestoreStands() {
     typealias Said = [String?]
     let said = { (activity: SubscriptionModel.ActivityState) -> Said in
-      let presentation = BuySheetPresentation(activity)
-      return [presentation.title, presentation.sentence]
+      let progress = PurchaseProgress(activity)
+      return [progress.title, progress.sentence]
     }
-    let offer: Said = [nil, nil]
+    let atRest: Said = [nil, nil]
     let adding: Said = [nil, "Adding Windmill One to your account…"]
     let received: Said = ["Purchase received", "Windmill is still adding it to your account. You won’t pay twice."]
     let on: Said = ["Windmill One is on", "Manage or cancel it anytime in You › Plan."]
-    #expect(said(.idle) == offer)
-    #expect(said(.cancelled) == offer)
-    #expect(said(.signedOut) == offer)
+    #expect(said(.idle) == atRest)
+    #expect(said(.cancelled) == atRest)
+    #expect(said(.signedOut) == atRest)
     #expect(said(.purchaseFailed) == ["Purchase failed", "The purchase didn’t go through."])
     #expect(said(.restoreFailed(.nothingFound)) == ["Nothing to restore", "No Windmill One purchase was found for this Apple Account."])
     #expect(said(.restoreFailed(.storeUnreachable)) == ["Couldn’t restore your purchase", "Windmill couldn’t reach the App Store."])
@@ -291,83 +303,66 @@ import WindmillPlatform
     let failures: [SubscriptionModel.ActivityState] = [
       .purchaseFailed, .restoreFailed(.storeUnreachable), .restoreFailed(.nothingFound), .restoreFailed(.notEntitled), .claimStopped,
     ]
-    let retries = failures.map { BuySheetPresentation($0).retry }
+    let retries = failures.map { PurchaseProgress($0).retry }
     #expect(retries == [.purchase, .restore, nil, nil, .claim])
 
     let offering: [SubscriptionModel.ActivityState] = [
       .idle, .purchaseFailed, .restoreFailed(.nothingFound), .restoreFailed(.storeUnreachable), .restoreFailed(.notEntitled), .restoring,
       .claimUnavailable, .claimStopped, .claimFailed, .bought,
     ]
-    #expect(offering.map { BuySheetPresentation($0).offersBuying } == [true, true, true, true, true, false, false, false, false, false])
+    #expect(offering.map { PurchaseProgress($0).leavesTheOffer } == [true, true, true, true, true, true, false, false, false, false])
   }
 
-  // 31a, 31h: the offer's picture stands over the offer alone, at its first sight and on its return after a cancelled purchase.
-  @Test func onlyTheOfferItselfShowsThePicture() {
-    let activities: [SubscriptionModel.ActivityState] = [
-      .idle, .cancelled, .signedOut, .purchaseFailed, .restoreFailed(.nothingFound), .restoreFailed(.storeUnreachable),
-      .restoreFailed(.notEntitled), .restoring, .purchasing, .claiming, .pending, .confirming, .confirmingDelayed, .claimUnavailable,
-      .claimStopped, .claimFailed, .bought, .restored, .boundToAnotherAccount,
-    ]
+  // The picture is drawn clipped to its inscribed circle, so whatever replaces it is a square that holds it at three pixels a point.
+  @Test func thePictureIsASquareLargeEnoughForItsRoundelAndGivesWayOnAShortScreen() throws {
+    let picture = try #require(UIImage(named: WindmillOneScreen.picture))
+    let sizes = [CGFloat.infinity, 720, 600, 500].map { WindmillOneScreen.pictureSize(screenHeight: $0) }
 
-    #expect(activities.filter { BuySheetPresentation($0).showsPicture } == [.idle, .cancelled, .signedOut])
+    #expect(sizes == [208, 208, 144, 120])
+    #expect(picture.size.width == picture.size.height)
+    #expect(picture.size.width * picture.scale >= sizes[0] * 3)
   }
 
-  // 31a: the picture takes only the room F the sheet leaves free under the offer's words, 16 pt of it over the heading, in whole
-  // points: 240 pt at most and never wider than the column. Under 86 pt it is left out, as on an iPhone SE, whose words
-  // already fill the sheet. An iPhone 17 leaves 170.67 pt in English, 126.67 in German, 108.67 in Russian and 103.67 in
-  // Bengali, which still holds an 87 pt picture.
-  @Test func theOfferPictureTakesOnlyTheRoomTheSheetLeavesFree() {
-    let rooms: [(free: CGFloat, width: CGFloat)] = [
-      (600, 370), (600, 200), (170.67, 370), (126.67, 370), (108.67, 370), (104, 370), (103.67, 370), (101.67, 370), (0, 343),
-      (-8, 343),
-    ]
-
-    #expect(rooms.map { OfferColumn.pictureDiameter(free: $0.free, width: $0.width) } == [240, 200, 154, 110, 92, 88, 87, nil, nil, nil])
-    #expect(UIImage(named: OfferColumn.picture)?.size == CGSize(width: 934, height: 934))
-  }
-
-  @Test func thePlanPageSaysEachStateUnderItsTitleAndNamesAppleOnlyForTheAppStore() {
+  @Test func eachStandingIsSaidUnderItsTitleAndNamesAppleOnlyForTheAppStore() {
     let sandboxLine = "Test purchase. No money is taken."
     let keeps = "Everything you made stays, and AI is back on the free allowance."
     let charge = SubscriptionMoney(amount: "12.00", currency: "USD")
     let renewing = { (store: String, sandbox: Bool, slack: Bool) in
-      PlanPagePresentation.activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: charge, store: store, sandbox: sandbox, renewalSlack: slack, funded: false)
+      PlanStanding.activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: charge, store: store, sandbox: sandbox, renewalSlack: slack, funded: false)
     }
     let ended = { (reason: String?, store: String) in
-      PlanPagePresentation.ended(endedOn: dec14Ms, reason: reason, store: store, canSubscribeAgain: true).statusLines
+      PlanStanding.ended(endedOn: dec14Ms, reason: reason, store: store).lines
     }
-    let footer = { (presentation: PlanPagePresentation) in presentation.manageFooter(locale: usLocale, timeZone: utc) }
+    let footer = { (standing: PlanStanding) in standing.manageFooter(locale: usLocale, timeZone: utc) }
 
-    #expect(PlanPagePresentation.loading.statusLines == [])
-    #expect(PlanPagePresentation.unavailable.statusLines == [])
-    #expect(PlanPagePresentation.ownerActive(withoutSubscription: true).statusLines == [])
-    #expect(PlanPagePresentation.free(canSubscribe: true).statusLines == [])
-    #expect(PlanPagePresentation.confirming.statusLines == ["Windmill is still adding it to your account. You won’t pay twice."])
-    #expect(PlanPagePresentation.notAdded.statusLines == ["It isn’t on your account yet. You won’t pay twice."])
+    #expect(PlanStanding.loading.lines == [])
+    #expect(PlanStanding.unavailable.lines == [])
+    #expect(PlanStanding.ownerActive(withoutSubscription: true).lines == ["This account has Windmill One without a subscription. Nothing is charged."])
+    #expect(PlanStanding.free.lines == [])
 
-    #expect(renewing("app_store", false, false).statusLines == [])
+    #expect(renewing("app_store", false, false).lines == [])
     #expect(footer(renewing("app_store", false, false)) == "Cancel anytime in the App Store. Windmill One stays on until Dec 14.")
-    #expect(renewing("app_store", true, false).statusLines == [sandboxLine])
-    #expect(renewing("app_store", false, true).statusLines == ["Waiting for Apple to confirm the renewal. Until then, AI runs on the free allowance."])
+    #expect(renewing("app_store", true, false).lines == [sandboxLine])
+    #expect(renewing("app_store", false, true).lines == ["Waiting for Apple to confirm the renewal. Until then, AI runs on the free allowance."])
     #expect(footer(renewing("app_store", false, true)) == nil)
-    #expect(renewing("play_store", false, true).statusLines == [])
+    #expect(renewing("play_store", false, true).lines == [])
     #expect(footer(renewing("play_store", false, false)) == nil)
 
-    let ends = PlanPagePresentation.activeEnds(endsOn: dec14Ms, store: "app_store", sandbox: true)
-    #expect(ends.statusLines == [sandboxLine, "Renewal is off, so Apple won’t charge again."])
+    let ends = PlanStanding.activeEnds(endsOn: dec14Ms, store: "app_store", sandbox: true)
+    #expect(ends.lines == [sandboxLine, "Renewal is off, so Apple won’t charge again."])
     #expect(footer(ends) == "To keep Windmill One, turn renewal back on in the App Store.")
-    let endsElsewhere = PlanPagePresentation.activeEnds(endsOn: dec14Ms, store: "paddle", sandbox: false)
-    #expect(endsElsewhere.statusLines == [])
+    let endsElsewhere = PlanStanding.activeEnds(endsOn: dec14Ms, store: "paddle", sandbox: false)
+    #expect(endsElsewhere.lines == [])
     #expect(footer(endsElsewhere) == nil)
 
-    #expect(PlanPagePresentation.grace(store: "app_store", sandbox: false, funded: false).statusLines
+    #expect(PlanStanding.grace(store: "app_store", sandbox: false, funded: false).lines
             == ["Apple is retrying the payment. Until it goes through, AI runs on the free allowance and Talk waits."])
-    #expect(PlanPagePresentation.grace(store: "play_store", sandbox: false, funded: false).statusLines == [])
+    #expect(PlanStanding.grace(store: "play_store", sandbox: false, funded: false).lines == [])
     #expect(footer(.grace(store: "app_store", sandbox: false, funded: false)) == nil)
-    #expect(PlanPagePresentation.onHold(store: "app_store", sandbox: true, accessOff: true).statusLines
+    #expect(PlanStanding.onHold(store: "app_store", sandbox: true, accessOff: true).lines
             == [sandboxLine, "Apple couldn’t charge your payment method. Windmill One comes back when a charge goes through."])
-    #expect(PlanPagePresentation.onHold(store: "play_store", sandbox: false, accessOff: true).statusLines == [])
-    #expect(PlanPagePresentation.paused(store: "play_store", sandbox: true).statusLines == [sandboxLine])
+    #expect(PlanStanding.onHold(store: "play_store", sandbox: false, accessOff: true).lines == [])
+    #expect(PlanStanding.paused(store: "play_store", sandbox: true).lines == [sandboxLine])
 
     #expect(ended("cancelled", "app_store") == ["Renewal was turned off. \(keeps)"])
     #expect(ended("cancelled", "play_store") == ["Renewal was turned off. \(keeps)"])
@@ -376,19 +371,18 @@ import WindmillPlatform
     for reason in ["price_change_declined", "product_unavailable", "replaced", "sharing_removed", "unknown", nil] {
       #expect(ended(reason, "app_store") == [keeps])
     }
-    #expect(PlanPagePresentation.refunded(refundedOn: dec3Ms, canSubscribeAgain: true).statusLines
+    #expect(PlanStanding.refunded(refundedOn: dec3Ms).lines
             == ["Windmill One and the AI that was left ended then."])
   }
 
   @Test func theFreeAllowanceIsSaidOnlyOfAProductionSubscriptionTheAllowanceDoesNotFund() throws {
     let page = { (environment: String, governing: SubscriptionRecord, allowance: AiAllowance?, nowMs: Int64) in
-      PlanPagePresentation.resolve(readState: .loaded(self.makeResponse(windmillOne: true, environment: environment, governing: governing)),
-                                   activityState: .idle, allowance: allowance, canBuyAppStore: false, nowMs: nowMs)
+      self.standing(self.makeResponse(windmillOne: true, environment: environment, governing: governing), allowance: allowance, nowMs: nowMs)
     }
     let one = try allowance("one_subscription"), free = try allowance("free")
     let grace = makeRecord(state: .grace, autoRenew: true, graceEndsAt: dec30Ms), renewing = makeRecord(state: .active, autoRenew: true, nextChargeAt: dec14Ms)
     let slack = { (sandbox: Bool, funded: Bool) in
-      PlanPagePresentation.activeRenewing(renewsOn: self.dec14Ms, periodEnd: self.dec14Ms, nextCharge: renewing.nextCharge, store: "app_store",
+      PlanStanding.activeRenewing(renewsOn: self.dec14Ms, periodEnd: self.dec14Ms, nextCharge: renewing.nextCharge, store: "app_store",
                                           sandbox: sandbox, renewalSlack: true, funded: funded)
     }
     let sandboxLine = "Test purchase. No money is taken."
@@ -398,26 +392,44 @@ import WindmillPlatform
 
     #expect(page("sandbox", grace, one, nov14Ms) == .grace(store: "app_store", sandbox: true, funded: true))
     #expect(page("sandbox", grace, nil, nov14Ms) == .grace(store: "app_store", sandbox: true, funded: true))
-    #expect(PlanPagePresentation.grace(store: "app_store", sandbox: true, funded: true).statusLines == [sandboxLine])
+    #expect(PlanStanding.grace(store: "app_store", sandbox: true, funded: true).lines == [sandboxLine])
     #expect(page("sandbox", renewing, nil, dec14Ms + 1) == slack(true, true))
-    #expect(slack(true, true).statusLines == [sandboxLine])
+    #expect(slack(true, true).lines == [sandboxLine])
 
     #expect(page("production", grace, one, nov14Ms) == .grace(store: "app_store", sandbox: false, funded: true))
-    #expect(PlanPagePresentation.grace(store: "app_store", sandbox: false, funded: true).statusLines == [])
+    #expect(PlanStanding.grace(store: "app_store", sandbox: false, funded: true).lines == [])
     #expect(page("production", grace, free, nov14Ms) == .grace(store: "app_store", sandbox: false, funded: false))
     #expect(page("production", grace, nil, nov14Ms) == .grace(store: "app_store", sandbox: false, funded: false))
-    #expect(PlanPagePresentation.grace(store: "app_store", sandbox: false, funded: false).statusLines == [retrying])
+    #expect(PlanStanding.grace(store: "app_store", sandbox: false, funded: false).lines == [retrying])
 
     #expect(page("production", renewing, one, dec14Ms + 1) == slack(false, true))
-    #expect(slack(false, true).statusLines == [])
+    #expect(slack(false, true).lines == [])
     #expect(page("production", renewing, free, dec14Ms + 1) == slack(false, false))
-    #expect(slack(false, false).statusLines == [awaited])
+    #expect(slack(false, false).lines == [awaited])
+  }
+
+  @Test func theFactsShowTheAIThatIsLeftOnlyWhereThePeriodFundsIt() throws {
+    let one = try allowance("one_subscription")
+    let renewing = { (slack: Bool, funded: Bool) in
+      PlanStanding.activeRenewing(renewsOn: self.dec14Ms, periodEnd: self.dec14Ms, nextCharge: SubscriptionMoney(amount: "12.00", currency: "USD"),
+                                  store: "app_store", sandbox: false, renewalSlack: slack, funded: funded)
+    }
+    let labels = { (standing: PlanStanding) in standing.facts(allowance: one).map(\.label) }
+    let ai = { (standing: PlanStanding) in standing.facts(allowance: one).filter { $0.label == "AI allowance" }.map(\.value) }
+
+    #expect(labels(renewing(false, true)) == ["Renews", "Next charge", "AI left", "Billed by"])
+    #expect(labels(renewing(true, false)) == ["Renews", "Next charge", "AI allowance", "Billed by"])
+    #expect(ai(renewing(true, false)) == ["Free until renewed"])
+    #expect(labels(.grace(store: "app_store", sandbox: false, funded: true)) == ["AI left", "Billed by"])
+    #expect(ai(.grace(store: "app_store", sandbox: false, funded: false)) == ["Free until paid"])
+    #expect(labels(.onHold(store: "app_store", sandbox: false, accessOff: true)) == ["Billed by"])
+    #expect(labels(.ownerActive(withoutSubscription: true)) == ["AI left"])
+    #expect(PlanStanding.free.facts(allowance: nil) == [])
   }
 
   @Test func anAccountThatHoldsWindmillOneByItselfReadsActiveBesideASubscriptionThatGrantsNothing() {
     let page = { (windmillOne: Bool, governing: SubscriptionRecord?) in
-      PlanPagePresentation.resolve(readState: .loaded(self.makeResponse(windmillOne: windmillOne, governing: governing)), activityState: .idle,
-                                   allowance: nil, canBuyAppStore: true, nowMs: self.dec30Ms)
+      self.standing(self.makeResponse(windmillOne: windmillOne, governing: governing), nowMs: self.dec30Ms)
     }
     let expired = makeRecord(state: .expired, autoRenew: false, endedAt: dec14Ms, endReason: "cancelled")
     let revoked = makeRecord(state: .revoked, autoRenew: false, endedAt: dec3Ms)
@@ -428,12 +440,12 @@ import WindmillPlatform
     #expect(page(true, revoked) == .ownerActive(withoutSubscription: true))
     #expect(page(true, unknown) == .ownerActive(withoutSubscription: false))
     #expect(page(true, onHold) == .onHold(store: "app_store", sandbox: false, accessOff: false))
-    #expect(PlanPagePresentation.onHold(store: "app_store", sandbox: false, accessOff: false).statusLines == [])
-    #expect(PlanPagePresentation.ownerActive(withoutSubscription: false).statusLines == [])
+    #expect(PlanStanding.onHold(store: "app_store", sandbox: false, accessOff: false).lines == [])
+    #expect(PlanStanding.ownerActive(withoutSubscription: false).lines == [])
 
-    #expect(page(false, expired) == .ended(endedOn: dec14Ms, reason: "cancelled", store: "app_store", canSubscribeAgain: true))
-    #expect(page(false, revoked) == .refunded(refundedOn: dec3Ms, canSubscribeAgain: true))
-    #expect(page(false, unknown) == .free(canSubscribe: true))
+    #expect(page(false, expired) == .ended(endedOn: dec14Ms, reason: "cancelled", store: "app_store"))
+    #expect(page(false, revoked) == .refunded(refundedOn: dec3Ms))
+    #expect(page(false, unknown) == .free)
     #expect(page(false, onHold) == .onHold(store: "app_store", sandbox: false, accessOff: true))
   }
 
@@ -546,7 +558,7 @@ import WindmillPlatform
     #expect(read == [])
     #expect(closedByTheDate.isSuperset(of: ["en_HU", "en_CZ", "en_SA", "es_PE", "es_CL", "es_CO", "id_CZ"]))
 
-    let renewing = PlanPagePresentation.activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: nil, store: "app_store", sandbox: false,
+    let renewing = PlanStanding.activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: nil, store: "app_store", sandbox: false,
                                                        renewalSlack: false, funded: true)
     let hungary = Locale(app: "en", preferred: ["en"], current: Locale(identifier: "en_HU"))
     #expect(PlanFormat.shortDate(dec14Ms, locale: hungary, timeZone: utc) == "Dec 14.")
@@ -554,18 +566,15 @@ import WindmillPlatform
     #expect(renewing.manageFooter(locale: usLocale, timeZone: utc) == "Cancel anytime in the App Store. Windmill One stays on until Dec 14.")
   }
 
-  @Test func youPlanRowValueAndBuySheetRoutingRespectInv12() async {
+  @Test func thePlanRowOfYouNamesWhatTheAccountHolds() async {
     let freeClosed = await makeModel(response: makeResponse(windmillOne: false, purchasable: []))
     #expect(freeClosed.youPlanRowValue(locale: usLocale) == "Free")
-    #expect(!freeClosed.opensBuySheetFromYou)
 
     let freeOpen = await makeModel(response: makeResponse(windmillOne: false, purchasable: ["app_store"]))
     #expect(freeOpen.youPlanRowValue(locale: usLocale) == "Free")
-    #expect(freeOpen.opensBuySheetFromYou)
 
     let active = await makeModel(response: makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: true)))
     #expect(active.youPlanRowValue(locale: usLocale) == "Windmill One")
-    #expect(!active.opensBuySheetFromYou)
 
     let grace = await makeModel(response: makeResponse(windmillOne: true, governing: makeRecord(state: .grace, autoRenew: true)))
     #expect(grace.youPlanRowValue(locale: usLocale) == "Payment issue")
@@ -575,7 +584,6 @@ import WindmillPlatform
 
     let owner = await makeModel(response: makeResponse(windmillOne: true))
     #expect(owner.youPlanRowValue(locale: usLocale) == "Windmill One")
-    #expect(!owner.opensBuySheetFromYou)
 
     let ownerEnded = await makeModel(response: makeResponse(windmillOne: true, governing: makeRecord(state: .expired, autoRenew: false)))
     #expect(ownerEnded.youPlanRowValue(locale: usLocale) == "Windmill One")
@@ -670,7 +678,7 @@ import WindmillPlatform
       sleep: { wait in waits.withLock { $0.append(wait) } }
     )
     await model.refresh()
-    #expect(PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, allowance: model.allowance, canBuyAppStore: false, nowMs: nov14Ms)
+    #expect(PlanStanding(readState: model.readState, allowance: model.allowance, nowMs: nov14Ms)
       == .activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: renewing.governing?.nextCharge, store: "app_store", sandbox: false, renewalSlack: false, funded: false))
     await model.refreshAllowance()
     #expect(model.allowance?.tier == "one")
@@ -734,7 +742,7 @@ import WindmillPlatform
     #expect(model.windmillOne == true)
     #expect(model.allowance == nil)
     #expect(
-      PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, allowance: model.allowance, canBuyAppStore: model.canBuyAppStore, nowMs: nov14Ms)
+      PlanStanding(readState: model.readState, allowance: model.allowance, nowMs: nov14Ms)
         == .activeRenewing(renewsOn: dec14Ms, periodEnd: dec14Ms, nextCharge: activeResp.governing?.nextCharge, store: "app_store", sandbox: false, renewalSlack: false, funded: false)
     )
 
@@ -781,10 +789,8 @@ import WindmillPlatform
     #expect(model.activityState == .claimUnavailable)
     #expect(!model.canBuyAppStore)
     #expect(model.youPlanRowValue(locale: usLocale) == "Confirming")
-    #expect(
-      PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, allowance: model.allowance, canBuyAppStore: model.canBuyAppStore, nowMs: nov14Ms)
-        == .confirming
-    )
+    #expect(WindmillOneState(model, nowMs: nov14Ms) == WindmillOneState(standing: .free, progress: .received, canBuy: false))
+    #expect(WindmillOneState(model, nowMs: nov14Ms).band == .progress)
     model.clearActivityState()
     #expect(model.activityState == .claimUnavailable)
     #expect(!model.canBuyAppStore)

@@ -95,19 +95,19 @@ polling on 202 until `windmillOne` is true, keeping transactions unfinished on 4
 purchase's or restore's claim refused with 429, 503 or a transport error is tried again after 5, 15, 30, 60 and 120
 seconds while the sheet says Windmill is still adding it, a try on a paused session counting as refused, then
 `claimStopped` says it could not be added and its Try again, `claimAgain()`, starts the tries over), unfinished transaction reclaim at signed-in launch and `Transaction.updates`
-(skipping transactions whose `appAccountToken` names another account), and account-change resets. `PlanScreens.swift`
-renders the Windmill One buy/restore sheet (`WindmillOneBuySheet`: what Windmill One adds, over a bottom band that holds the
-price with its renewal terms, where the purchase or restore stands and its action, `BuySheetPresentation`; while it offers at a
-loaded price, the offer's stained-glass `Roundel` stands over the heading in the room the sheet leaves free, which
-`OfferColumn` measures, 86 to 240 pt, and is left out where that room is smaller, so it never moves the price or makes the
-sheet scroll), the Plan page in every
-§3.2 state (`PlanScreen`: the sentences under the status title come from `PlanPagePresentation.statusLines` and the Manage
-section's footer from `manageFooter`; the refund row's second line, the footer of an account that has Windmill One without
-a subscription, and the header and footer of two subscriptions that both charge, which `SubscriptionResponse.paysTwice`
-decides, are written in `PlanScreen` itself), Apple's Manage
-Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), the signed-in Plan row in
-You (`AccountSheet.swift`), Coach's `Get Windmill One` recovery button and Talk's press without Windmill One when
-`canBuyAppStore` is true (`CoachTab.swift`, `JournalModel.open(_:)`), both through `openWindmillOneBuySheet()`, and
+(skipping transactions whose `appAccountToken` names another account), and account-change resets. `Sources/WindmillOne/`
+holds the one Windmill One screen, `WindmillOneScreen`, which every door opens: You's Plan row pushes it, and Coach's
+`Get Windmill One` and Talk's press without Windmill One, when `canBuyAppStore` is true (`CoachTab.swift`,
+`JournalModel.open(_:)`), open it over the room as `WindmillOneSheet`, both through `openWindmillOne()`. Top to bottom it is
+the stained-glass `Roundel`, in every state; one headline; what the account holds, with its Manage and refund doors; what
+Windmill One gives; and, in the reach band, the one act the state allows. `WindmillOneState` decides all of it from three
+values: `PlanStanding`, what the account holds in every §3.2 state, with its lines, facts and footer; `PurchaseProgress`,
+where a purchase or a restore stands; and `canBuyAppStore`. What Windmill One gives is said to whoever has it or may buy it
+and to no one else, and an ended subscription is bought again in place. Every opening reads the plan
+again, `refresh(quietly:)`, under the plan already shown. At the accessibility text sizes the band ends the
+page instead of standing over it. The picture is 208 pt, and on a short screen gives way to the words under it. The picture is `Assets.xcassets/windmill-one/offer.imageset/offer.jpg`: a square cut to
+the glass's circle, without its frame, at least 624 px a side, replaced by replacing that file. Beside the screen stand Apple's Manage
+Subscriptions / Refund / billing-message sheets (`StoreKitActions`, `StoreKitMessagesModifier`), and
 the first fact of account deletion (`DeletionPlanFact`, drawn in `AccountDeletion.swift`): one short line for each
 subscription that keeps charging, a sandbox one too, each with `Manage subscription` under it; that the plan is not known
 when it did not load; and Delete held while the plan is read. A sentence that names Apple or the App Store is said of an App Store subscription alone; another
@@ -1403,7 +1403,7 @@ made elsewhere refused, that the page changed; an Undo that wrote takes it away.
 Write, leaving the room or a new day, which keeps only the band of a take the day's end itself ended, and runs no timer;
 its Update and Open Settings are told as `journal_talk_band`. Signed out, a press opens the Shell's sign-in door
 with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One a press
-opens the store door, the buy sheet, once the finger lifts where the room `canBuyWindmillOne` (`TalkLift.windmillOne`,
+opens the store door, the Windmill One screen, once the finger lifts where the room `canBuyWindmillOne` (`TalkLift.windmillOne`,
 which the driver decides as it publishes the refusal, so the band and the haptic agree; a door the app keeps shut at the
 lift hands the band back, `doorStayedShut`), and otherwise the band says *Talk is part of Windmill One.* with the dismiss
 (`TalkBand.refused`, R-13). Each press forgets what the last one met, so a press let go opens no door. Magic Tap starts and
@@ -1802,7 +1802,7 @@ earlier export, and a `capture-manifest.json` linking each PNG to its test and r
 name in a result fail the export.
 
 The Windmill One screens are captured from the unit tests, since an automated launch has no StoreKit product and no
-subscription service: `Tests/PlanCaptures.swift` hosts the buy sheet, the Plan page and Delete account over a played store
+subscription service: `Tests/PlanCaptures.swift` hosts the Windmill One screen, over a room and pushed from You, and Delete account over a played store
 and service, and writes one `<state>.png` per state into the folder `WM_PLAN_CAPTURE` names. Without that variable the
 suite is skipped. The captures are Dark; `WM_PLAN_CAPTURE_LOOK=daylight` writes `<state>-daylight.png`, and `ax5` writes
 `<state>-ax5.png` at the largest text size with `<state>-ax5-whole.png`, the same screen on a window tall enough to show

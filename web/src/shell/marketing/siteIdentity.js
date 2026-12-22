@@ -31,21 +31,3 @@ export const SITE_SCHEMA = [
     'image': { '@id': `${SITE_ORIGIN}/#logo` },
   },
 ];
-
-export const LEGAL_SHELF_LABEL = t('shell.site.legalShelf');
-
-export const LEGAL_LINKS = [
-  { href: '/pricing.html', label: t('shell.site.pricing') },
-  { href: '/privacy.html', label: t('shell.site.privacy') },
-  { href: '/terms.html', label: t('shell.site.terms') },
-  { href: '/refunds.html', label: t('shell.site.refunds') },
-  { href: '/changelog.html', label: t('shell.site.changelog') },
-  { href: '/support.html', label: t('shell.site.support') },
-];
-
-export const PRODUCT_SHELF_LABEL = t('shell.site.productShelf');
-
-export const SURFACE_LINKS = [
-  { href: '/gallery', label: t('shell.site.gallery') },
-  { href: '/connect.html', label: t('shell.site.connect') },
-];

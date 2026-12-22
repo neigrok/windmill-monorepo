@@ -488,7 +488,7 @@ import WindmillPlatform
   }
 
   // Without Windmill One where the account may buy it on this phone (subscriptions INV-12), a press is checked to the store
-  // door, the buy sheet Coach's Get Windmill One opens, which opens once the finger lifts, with no band, felt as a press
+  // door, the Windmill One screen Coach's Get Windmill One opens, which opens once the finger lifts, with no band, felt as a press
   // and not a refusal (03.26P row 4). Where the subscription read offers no App Store purchase, the band says Talk is part
   // of Windmill One and nothing opens (R-13).
   @Test func aPressWithoutWindmillOneOpensTheStoreDoorWhereTheAccountMayBuyIt() async throws {
@@ -509,21 +509,21 @@ import WindmillPlatform
 
     room.model.touchTalk()
     try await TalkDriverTests.waitUntil { room.model.talkAnswers == 1 }
-    let whileDown = app.buyWindmillOneSheet
+    let whileDown = app.windmillOneOpen
     room.model.liftTalkFinger()
 
-    #expect(!whileDown && app.buyWindmillOneSheet && !room.model.talkPressable)
+    #expect(!whileDown && app.windmillOneOpen && !room.model.talkPressable)
     #expect(room.driver.refusal == .noWindmillOne && room.driver.lift == .windmillOne && room.model.talkBand == nil)
     #expect(room.driver.felt?.feel == .pressed && room.driver.phase == nil && room.rig.microphone.opened == 0)
 
-    app.buyWindmillOneSheet = false
+    app.windmillOneOpen = false
     await app.subscription.refresh()
     #expect(!room.model.canBuyWindmillOne)
 
     room.model.pressTalk()
     try await TalkDriverTests.waitUntil { room.model.talkAnswers == 2 }
 
-    #expect(!app.buyWindmillOneSheet && room.driver.refusal == .noWindmillOne && room.driver.lift == nil)
+    #expect(!app.windmillOneOpen && room.driver.refusal == .noWindmillOne && room.driver.lift == nil)
     #expect(room.model.talkBand == TalkBand("Talk is part of Windmill One.", .dismiss) && room.driver.felt?.feel == .refused)
     #expect(room.rig.telemetry.all == [TalkDriverTests.refused("noWindmillOne", phase: "before"), TalkDriverTests.refused("noWindmillOne", phase: "before")])
   }
@@ -552,7 +552,7 @@ import WindmillPlatform
     await app.subscription.refresh()
     room.model.liftTalkFinger()
 
-    #expect(!app.buyWindmillOneSheet && room.driver.refusal == .noWindmillOne && room.driver.lift == nil)
+    #expect(!app.windmillOneOpen && room.driver.refusal == .noWindmillOne && room.driver.lift == nil)
     #expect(room.model.talkBand == TalkBand("Talk is part of Windmill One.", .dismiss) && room.driver.felt?.feel == .refused)
   }
 
@@ -573,8 +573,8 @@ import WindmillPlatform
 
     room.model.pressTalk()
     try await TalkDriverTests.waitUntil { room.model.talkAnswers == 1 }
-    #expect(app.buyWindmillOneSheet)
-    app.buyWindmillOneSheet = false
+    #expect(app.windmillOneOpen)
+    app.windmillOneOpen = false
 
     room.rig.subscription.holding = true
     room.model.touchTalk()
@@ -583,7 +583,7 @@ import WindmillPlatform
     room.rig.subscription.letGo()
     try await TalkDriverTests.waitUntil { room.model.talkAnswers == 2 && !room.model.talkHolds }
     await Self.yields()
-    #expect(!app.buyWindmillOneSheet && room.driver.refusal == nil && room.driver.lift == nil && room.driver.felt?.feel == .personEnded)
+    #expect(!app.windmillOneOpen && room.driver.refusal == nil && room.driver.lift == nil && room.driver.felt?.feel == .personEnded)
 
     room.rig.subscription.holding = true
     room.model.pressTalk()
@@ -592,7 +592,7 @@ import WindmillPlatform
     room.rig.subscription.letGo()
     try await TalkDriverTests.waitUntil { room.model.talkAnswers == 3 && !room.model.talkHolds }
     await Self.yields()
-    #expect(!app.buyWindmillOneSheet && room.driver.refusal == nil && room.driver.lift == nil)
+    #expect(!app.windmillOneOpen && room.driver.refusal == nil && room.driver.lift == nil)
     #expect(room.rig.telemetry.all == [TalkDriverTests.refused("noWindmillOne", phase: "before"), .event("journal_talk_cancelled", ["step": "checking"]),
                                        .event("journal_talk_cancelled", ["step": "checking"])])
   }

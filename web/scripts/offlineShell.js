@@ -48,10 +48,12 @@ export function offlineShell() {
       budgetCheck(manifest, (name) => Buffer.byteLength(name === 'index.html' ? bundle['index.html']?.source ?? '' : bundle[name].code ?? bundle[name].source));
       this.emitFile({ type: 'asset', fileName: 'offline-assets.json', source: JSON.stringify(manifest) });
     },
-    writeBundle({ dir }) {
-      const manifest = JSON.parse(readFileSync(join(dir, 'offline-assets.json'), 'utf8'));
-      const { shell, largest } = budgetCheck(manifest, (name) => statSync(join(dir, name)).size);
-      console.log(`Offline shell: ${manifest.shell.length} assets, ${shell} bytes, with its largest language ${shell + largest}/${PRECACHE_BUDGET} bytes`);
-    },
   };
+}
+
+// The built files as the worker will stage them, measured once index.html holds its first HTML.
+export function checkBuiltShell(dist) {
+  const manifest = JSON.parse(readFileSync(join(dist, 'offline-assets.json'), 'utf8'));
+  const { shell, largest } = budgetCheck(manifest, (name) => statSync(join(dist, name)).size);
+  console.log(`Offline shell: ${manifest.shell.length} assets, ${shell} bytes, with its largest language ${shell + largest}/${PRECACHE_BUDGET} bytes`);
 }

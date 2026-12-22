@@ -2774,6 +2774,11 @@ Spec: [subscription service](../foundation/subscriptions.md). The web Plan rows 
 store retries and the Close account dialog's store notices are drawn at 🚀 from the build in the Shell file, section
 `752:3887` (redrawn 2026-12-19); the earlier section `302:361` is archived.
 
+- **The iPhone boards draw two screens where the app has one.** The Shell file's iOS boards 31a–31j and 32a–32c (the buy
+  sheet) and 33a–33j (the Plan page) show Windmill One as a sheet and a page apart, with the picture over the offer alone.
+  The app draws one screen, `WindmillOneScreen`, whichever door opens it: the picture in every state, one headline, what the
+  account holds, what Windmill One gives, and the act in reach. Redraw them from the build once the owner has accepted the
+  screen and its next picture, and archive the old ones.
 - **Superseded Plan drawings.** The Shell file's Proposals section `11:5499` (boards `2:9372`,
   `2:9405`, `2:9429`, `2:9445`, `2:9469`) shows credits, Manage and Cancel inside Windmill and a fixed
   $12. Web board 21 "Account settings — signed in" `2:203` has no Plan or AI allowance section. The

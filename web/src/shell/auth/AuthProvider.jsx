@@ -16,7 +16,7 @@ import { SyncDecisions } from './SyncDecisions.jsx';
 import { useRoomStatus } from '../roomStatus.js';
 import { t } from '../i18n/entry/index.js';
 
-const AuthContext = createContext(null);
+export const AuthContext = createContext(null);
 const HINT_KEY = 'windmill:auth-hint';
 export function useAuth() {
   const value = useContext(AuthContext);

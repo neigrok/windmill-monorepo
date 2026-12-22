@@ -240,14 +240,6 @@ final class SubscriptionModel {
     }
   }
 
-  var opensBuySheetFromYou: Bool {
-    guard case .loaded(let response) = readState,
-          response.governing == nil,
-          !response.windmillOne,
-          canBuyAppStore else { return false }
-    return true
-  }
-
   func youPlanRowValue(locale: Locale = .app) -> String? {
     if activityState.isBeingAdded {
       return String(localized: "Confirming")
@@ -334,7 +326,7 @@ final class SubscriptionModel {
     scheduleReclaimIfSignedIn()
   }
 
-  // The buy sheet's state goes with the sheet, but for a purchase still being added or one that could not be added yet.
+  // Where a purchase stands goes with the Windmill One screen, but for a purchase still being added or one that could not be added yet.
   func clearActivityState() {
     guard !activityState.isBusy, !activityState.isNotAddedYet else { return }
     activityState = .idle
@@ -358,7 +350,8 @@ final class SubscriptionModel {
     telemetry.event("subscription_manage_opened", properties: ["store": store])
   }
 
-  func refresh() async {
+  // Read again `quietly`, a plan already shown stands until the answer lands.
+  func refresh(quietly: Bool = false) async {
     guard let session = sessionProvider() else {
       resetSignedOutState()
       return
@@ -372,7 +365,7 @@ final class SubscriptionModel {
     let epoch = accountEpoch
     readGeneration += 1
     let generation = readGeneration
-    readState = .loading
+    if !quietly || subscription == nil { readState = .loading }
 
     if isSandboxBuild == nil {
       let sandbox = await store.isSandboxBuild()
@@ -885,7 +878,7 @@ final class SubscriptionModel {
     }
   }
 
-  // A claim the service could not take is tried again after each of `delays`, while the buy sheet and the Plan page say
+  // A claim the service could not take is tried again after each of `delays`, while the Windmill One screen says
   // Windmill is still adding it. Once the waits run out they say it could not be added, and Try again starts them over.
   private func keepClaiming(_ waiting: WaitingClaim, after delays: [Duration]) {
     claimRetryTask?.cancel()

@@ -2,7 +2,8 @@
    MARKETING LOOKS — what a public page wears over the family palette
    ------------------------------------------------------------
    A look is declared on the page's frame as `data-look` and read only by that page's own sheet. It
-   stands on the family ramp, so the frame's `data-theme` turns the whole look to night.
+   stands on the family ramp, so `data-theme` on the frame, or on <html> before the frame's code runs, turns the whole
+   look to night.
 
    instrument · the front page: Inter, one ground, hairlines in the ink, quiet controls. Every ink
    measures at or above 4.5:1 on the ground at both hours.
@@ -21,7 +22,8 @@
   --look-line-firm: color-mix(in srgb, var(--look-ink-1) 16%, transparent);
   --look-wash: color-mix(in srgb, var(--look-ink-1) 7%, transparent);
 }
-[data-look="instrument"][data-theme="dark"] {
+[data-look="instrument"][data-theme="dark"],
+[data-theme="dark"] [data-look="instrument"] {
   --look-panel: #111112;
   --look-ink-2: var(--neutral-600);
   --look-ink-3: #86847E;

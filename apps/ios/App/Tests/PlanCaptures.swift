@@ -13,7 +13,7 @@ import SyncStore
 import SyncTesting
 @testable import Windmill
 
-// Every state of the buy sheet, the Plan page and Delete account's subscription fact, as PNGs. README: Design captures.
+// Every state of the Windmill One screen, over a room and pushed from You, and of Delete account's subscription fact, as PNGs. README: Design captures.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["WM_PLAN_CAPTURE"] != nil, "the Windmill One captures run under WM_PLAN_CAPTURE=<folder>"))
 @MainActor struct PlanCaptures {
   private nonisolated struct PlayedStore: SubscriptionStore {
@@ -40,13 +40,18 @@ import SyncTesting
     var response: SubscriptionResponse?
     var claim = AppStoreClaimOutcome.unavailable
     var answersLate = false
+    let claimed = SyncBox<SubscriptionResponse?>(nil)
 
+    // An accepted claim is what the account holds from then on.
     func fetchSubscription(token: SessionToken) async throws -> SubscriptionResponse {
       if answersLate { try await Task.sleep(for: .seconds(60)) }
-      guard let response else { throw URLError(.notConnectedToInternet) }
+      guard let response = claimed.withLock({ $0 }) ?? response else { throw URLError(.notConnectedToInternet) }
       return response
     }
-    func claimAppStoreTransaction(_ request: AppStoreClaimRequest, token: SessionToken) async throws -> AppStoreClaimOutcome { claim }
+    func claimAppStoreTransaction(_ request: AppStoreClaimRequest, token: SessionToken) async throws -> AppStoreClaimOutcome {
+      if case .accepted(let response) = claim { claimed.withLock { $0 = response } }
+      return claim
+    }
   }
 
   private func record(_ state: SubscriptionState, id: String = "sub_1", store: String = SubscriptionWire.appStore, renews: Bool = true,
@@ -136,7 +141,7 @@ import SyncTesting
     }
   }
 
-  @Test func theBuySheetInEveryState() async throws {
+  @Test func theScreenOverARoomInEveryPurchaseState() async throws {
     let account = UUID(), bought = verified(for: account)
     let price = PlanFormat.money(SubscriptionMoney(amount: "12.00", currency: "USD"))
     let free = response(one: false, canBuy: true), one = response(record(.active))
@@ -145,7 +150,7 @@ import SyncTesting
       let model = await subscription(PlayedService(response: free, claim: claim), store: store, account: account, claimRetryDelays: claimRetryDelays)
       defer { model.stop() }
       await act(model)
-      try await capture(state, until: { ready(model) }) { WindmillOneBuySheet(subscription: model) }
+      try await capture(state, until: { ready(model) }) { WindmillOneSheet(subscription: model) }
     }
     try await sheet("buy-offer", PlayedStore(price: price), until: { $0.product != nil })
     try await sheet("buy-product-failed", PlayedStore(), until: { $0.productState == .failed })
@@ -169,10 +174,10 @@ import SyncTesting
     try await sheet("buy-linked-elsewhere", PlayedStore(price: price, purchase: { bought }), claim: .boundToAnotherAccount, after: { await $0.buy() })
   }
 
-  @Test func thePlanPageInEveryState() async throws {
+  @Test func theScreenPushedFromYouInEveryStanding() async throws {
     func page(_ state: String, _ response: SubscriptionResponse?, sandbox: Bool = false) async throws {
       let model = await subscription(PlayedService(response: response), store: PlayedStore(sandbox: sandbox))
-      try await capture(state, until: { model.readState != .loading }) { pushed { PlanScreen(subscription: model) {} } }
+      try await capture(state, until: { model.readState != .loading }) { pushed { WindmillOneScreen(subscription: model) } }
     }
     let ended = { (reason: String) in response(record(.expired, renews: false, periodEndsIn: -3, endReason: reason), one: false, canBuy: true) }
     try await page("plan-renewing", response(record(.active)))
@@ -186,6 +191,7 @@ import SyncTesting
     try await page("plan-refunded", response(record(.revoked, renews: false, periodEndsIn: -3, endReason: "refunded"), one: false, canBuy: true))
     try await page("plan-unavailable", nil)
     try await page("plan-owner", response())
+    try await page("plan-free", response(one: false))
     try await page("plan-paying-twice", response(record(.active), others: [record(.active, id: "sub_2", store: "play_store")]))
     try await page("plan-sandbox", response(record(.active), environment: "sandbox"), sandbox: true)
     try await page("plan-sandbox-grace", response(record(.grace), environment: "sandbox"), sandbox: true)
@@ -196,12 +202,12 @@ import SyncTesting
                                       store: PlayedStore(price: "", purchase: { bought }), account: account, claimRetryDelays: [.seconds(60)])
     defer { received.stop() }
     await received.buy()
-    try await capture("plan-received") { pushed { PlanScreen(subscription: received) {} } }
+    try await capture("plan-received") { pushed { WindmillOneScreen(subscription: received) } }
 
     let notAdded = await subscription(PlayedService(response: response(one: false, canBuy: true)),
                                       store: PlayedStore(price: "", purchase: { bought }), account: account, claimRetryDelays: [])
     await notAdded.buy()
-    try await capture("plan-not-added", until: { notAdded.activityState == .claimStopped }) { pushed { PlanScreen(subscription: notAdded) {} } }
+    try await capture("plan-not-added", until: { notAdded.activityState == .claimStopped }) { pushed { WindmillOneScreen(subscription: notAdded) } }
   }
 
   @Test func deleteAccountInEveryState() async throws {

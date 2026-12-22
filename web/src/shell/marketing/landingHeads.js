@@ -12,9 +12,6 @@ export { SITE_ORIGIN, SITE_SCHEMA };
 // The shell's page every product's landing is drawn by; its shell preloads it beside the product's page.
 export const PRODUCT_LANDING_MODULE = 'src/shell/marketing/ProductLanding.jsx';
 
-// The root draws a row and a section for the open products alone, so the shell says exactly those.
-const open = PRODUCTS.filter((product) => product.shell.status === 'open');
-
 const BRAND_ROOT = {
   path: '/',
   title: t('shell.landingHead.title'),
@@ -24,18 +21,6 @@ const BRAND_ROOT = {
   twitterTitle: t('shell.landingHead.title'),
   twitterDescription: t('shell.landingHead.description'),
   imageAlt: t('shell.landingHead.imageAlt'),
-  // The page's first screen and its three tools, in the page's own words.
-  fallback: {
-    h1: t('shell.landingHead.heading', { break: '' }),
-    what: t('shell.landingHead.what'),
-    stance: t('shell.landingHead.stance'),
-    tools: open.map((product) => ({
-      name: t('shell.brandLanding.toolName', { product: product.label }),
-      kind: product.landing.root.kind,
-      line: product.landing.root.line,
-      link: { href: product.landing.root.link.href, label: product.landing.root.link.label },
-    })),
-  },
   schema: [],
 };
 
