@@ -607,6 +607,12 @@ impl RecordCodec {
         step.ok_or_else(|| CodecError::new(address.clone(), "id", Some(&id)))
     }
 
+    pub fn kind_id(&self, address: &RowAddress) -> Result<KindId, CodecError> {
+        let id = address.key().id().to_json();
+        let kind = id.as_str().and_then(|text| KindId::new(text).ok());
+        kind.ok_or_else(|| CodecError::new(address.clone(), "id", Some(&id)))
+    }
+
     // The one meta a tree scope holds.
     pub fn meta_id(&self) -> RecordId {
         RecordId::named("meta")
@@ -791,11 +797,7 @@ impl RecordCodec {
         address: &RowAddress,
         registers: &R,
     ) -> Result<Kind, CodecError> {
-        let id = address.key().id().to_json();
-        let kind_id = id.as_str().and_then(|text| KindId::new(text).ok());
-        let Some(kind_id) = kind_id else {
-            return Err(CodecError::new(address.clone(), "id", Some(&id)));
-        };
+        let kind_id = self.kind_id(address)?;
         let ord = self.ord(address, registers, RoadmapType::Kind)?;
         let text = |name: &'static str| self.text(address, registers, RoadmapType::Kind, name);
 
@@ -1753,7 +1755,6 @@ impl RecordCodec {
         written.map(|(_, register)| register).collect()
     }
 
-    // Writes of a step's life and kind's are domain `Write`s of the delta's own values.
     pub fn step_write(
         &self,
         address: &RowAddress,
@@ -1764,22 +1765,6 @@ impl RecordCodec {
             IntentDelta::Server(delta) => self.step(address, delta)?,
         };
         Ok(Write::new(step, &self.step_registers(delta)))
-    }
-
-    pub fn kind_write(
-        &self,
-        address: &RowAddress,
-        delta: &IntentDelta,
-    ) -> Result<Write<Kind>, CodecError> {
-        let kind = match delta {
-            IntentDelta::Replica { delta, .. } => self.kind(address, delta)?,
-            IntentDelta::Server(delta) => self.kind(address, delta)?,
-        };
-        let registers = match delta.life() {
-            Some(_) => vec![KindRegister::Life],
-            None => Vec::new(),
-        };
-        Ok(Write::new(kind, &registers))
     }
 
     pub fn tree_write(

@@ -42,7 +42,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
   a later one. `Writes::touches_openings` says whether a gesture writes a register the account's stages read (a
   tree's life or parent, a step's life or branch, a mark, a pointer), and `described_trees` names the trees whose
   meta it writes.
-  `OverlayRecord` and `MessageRegister` say the rest.
+  `OverlayRecord` and `MessageRegister` say the rest. `Revived` names the steps and kinds an intent revives, all that
+  `revive` reads of it: a create is another op of the engine's, so the rule never sees one.
 - **Changes** (`changes.rs`): what the rules append, one `Change` per thing said, and `Changes`, which says each
   once so outcomes merge in order.
 - **Folders** (`folders.rs`): `Folder`; `FolderName`, the name as written with its key (trimmed of JavaScript's
