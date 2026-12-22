@@ -30,7 +30,7 @@ final class JournalModel {
   var keepInvitationShown = false
   var room: JournalRoom?
   var document = PageDocument()
-  var editing = false { didSet { if editing { bandLeft = true } } }
+  var editing = false { didSet { if editing { answerLeft = true } } }
   var dirty = false
   var readFailed = false
   var error: String?
@@ -47,9 +47,12 @@ final class JournalModel {
   var sceneActive = true
   // Who keeps today's page from the editor (§5.3), none while it is the editor's.
   private(set) var pageHold: PageHold?
-  // The band was sent away, by its control, a swipe, Write, leaving the room or a new day, which keeps only the band of the
-  // take the day's end itself ended; a press brings its own answer.
-  private(set) var bandLeft = false
+  // Talk's answer was sent away: the bar's Undo by a tap on the page, the band by its control or a swipe, and either by
+  // writing, leaving the room or a new day, which keeps only the band of the take the day's end itself ended; a press
+  // brings its own answer.
+  private(set) var answerLeft = false
+  // The last page a person asked to delete is still on this phone, until the band that says so is sent away.
+  private(set) var deleteFailed = false
   // A press opened the sign-in door; a sign-in from it presses again (R-4).
   @ObservationIgnored var signingInForTalk = false
   // How many of the room's presses of Talk have had their answer.
@@ -101,7 +104,6 @@ final class JournalModel {
   var keepDismissed: Bool { app?.keepDismissed ?? preferences.bool(forKey: "keepDismissed") }
   var welcome: Bool { app?.welcome ?? !preferences.bool(forKey: "journalOpened") }
   var today: LocalDay { (try? runner.moment().today) ?? editorDay }
-  var showPrivacy: Bool { room?.firstRunKnown == true && room?.state.privacyLine == "pending" }
   var showPlaceholder: Bool { room?.firstRunKnown == true && room?.state.placeholder == "pending" && document.body.isEmpty }
   var keepDue: Bool { !editing && account == nil && room?.keepDue == true && !keepDismissed }
 
@@ -255,6 +257,33 @@ final class JournalModel {
     }
   }
 
+  // An earlier page removed whole, with no way back (J.9): it leaves the canvas with its echoes. One the store did not
+  // remove stands as it was, and the room says so.
+  func deletePage(_ day: LocalDay) {
+    guard !editorReadOnly else { return }
+    let outcome: String
+    do {
+      switch try runner.run(DeletePage(day: day)) {
+      case .committed, .unchanged: outcome = "ok"
+      case .refused: outcome = "refused"
+      }
+    } catch {
+      reportBoundary("journal_delete", error: error)
+      outcome = "failed"
+    }
+
+    telemetry.event("journal_page_menu", properties: ["step": "confirm", "outcome": outcome])
+    deleteFailed = outcome != "ok"
+    // The room's line may speak of the page that has gone; the read that follows says it again for any other it is true of.
+    if !deleteFailed && !dirty { error = nil }
+    refresh()
+  }
+
+  func dismissDeleteFailure() { deleteFailed = false }
+
+  // A step of an earlier page's menu that changes nothing on the page: its words copied, its delete asked for or called off.
+  func pageMenuStep(_ step: String) { telemetry.event("journal_page_menu", properties: ["step": step]) }
+
   @discardableResult func preserveDraft() -> Bool {
     do {
       switch try runner.run(PreserveEditorDraft(day: editorDay, document: document)) {
@@ -269,7 +298,7 @@ final class JournalModel {
   func transitionDay() throws -> Bool {
     let current = try runner.moment().today
     guard editorDay != current else { return false }
-    if !talkEndedByTheDay { bandLeft = true }
+    if !talkEndedByTheDay { answerLeft = true }
     let destination = try runner.read(Journal.scope, JournalRoom.init).days.first(where: { $0.day == current })?.document ?? PageDocument()
     if dirty || (editing && document.isWritten) {
       document.body = JournalWriting.claimBody(destination.body, document.body)
@@ -410,7 +439,7 @@ final class JournalModel {
   // away too.
   func stopTalk() {
     guard let talk else { return }
-    if talk.checking && !talk.running { bandLeft = true }
+    if talk.checking && !talk.running { answerLeft = true }
     talk.end()
   }
 
@@ -424,19 +453,27 @@ final class JournalModel {
     talk.recover()
   }
 
-  // Undo of the take the band offers it for, and the page read again. One that wrote takes its band with it; one a change
-  // made elsewhere refused leaves the band saying so (03.34P), and one the store did not take leaves Undo offered.
+  // Undo of the take the bar or the band offers it for, and the page read again. One that wrote takes the answer with it;
+  // one a change made elsewhere refused leaves the band saying so (03.34P), and one the store did not take leaves Undo
+  // offered.
   func undoTalk() {
     talk?.undo()
     refresh()
   }
 
-  func dismissTalkBand() { bandLeft = true }
+  func dismissTalkBand() { answerLeft = true }
+
+  // A tap on the canvas lifts the first run's note and ends the bar's Undo with the passage's light, which a scroll leaves;
+  // a band that speaks keeps its own ways of leaving.
+  func canvasTapped() {
+    liftInk()
+    if undoInBar { answerLeft = true }
+  }
 
   // The band's Update or Open Settings, which leads out of Windmill to the App Store's page or to Windmill's in Settings:
   // the step is told and the band sent away. A band dismissed changes nothing and is no step of a flow, so it tells nothing.
   func followTalkBand(_ step: String) {
-    bandLeft = true
+    answerLeft = true
     telemetry.event("journal_talk_band", properties: ["step": step, "door": "band"])
   }
 
@@ -449,7 +486,7 @@ final class JournalModel {
 
     editing = false
     guard !dirty || save() else { return false }
-    (pageHold, bandLeft) = (.talk, false)
+    (pageHold, answerLeft) = (.talk, false)
     return true
   }
 
@@ -539,19 +576,29 @@ final class JournalModel {
 
   // Today's page as the room draws it: while Talk holds it, what Talk shows with its words not yet settled (03T.12, 03T.13),
   // and the page as saved while the scene is not active (§5.3); otherwise the room's document, with the take's passage
-  // lit while the band offers Undo over the page the take left (03T.17).
+  // lit while Undo stands over the page the take left (J.4).
   var drawnToday: DrawnPage {
     if talkHolds, let shown = talk?.page {
       return sceneActive ? DrawnPage(shown) : DrawnPage(text: shown.saved)
     }
-    let left = talkBand?.control == .undo ? talk?.page : nil
+    let left = talkAnswer?.offersUndo == true ? talk?.page : nil
     return DrawnPage(text: document.body, lit: left?.text == document.body ? left?.passage.map(NSRange.init) : nil)
   }
 
+  var talkAnswer: TalkAnswer? {
+    guard let talk, !answerLeft, !talkHolds else { return nil }
+    return TalkAnswer(refusal: talk.refusal, lift: talk.lift, ending: talk.ended.map(TalkAnswer.Ending.init), endedWhy: talk.endedWhy,
+                      stop: talk.stop, offersUndo: talk.offersUndo, undone: talk.undone)
+  }
+
+  // The bar offers Undo beside Talk for the words the person's own Stop added (J.4).
+  var undoInBar: Bool { talkAnswer == .added }
+
   var talkBand: TalkBand? {
-    guard let talk, !bandLeft, !talkHolds else { return nil }
-    return TalkBand(refusal: talk.refusal, lift: talk.lift, ending: talk.ended.map(TalkBand.Ending.init), endedWhy: talk.endedWhy,
-                    stop: talk.stop, offersUndo: talk.offersUndo, undone: talk.undone)
+    switch talkAnswer {
+    case .says(let band)?: band
+    case .added?, nil: nil
+    }
   }
 
   // Whether the band tells of the take the day's end itself ended: its sentence stays true on the new day's page.
@@ -591,7 +638,7 @@ final class JournalModel {
     }
   }
 
-  // Each change of what stands in the room's place or over it, followed (R-15): leaving the room takes the band and its
+  // Each change of what stands in the room's place or over it, followed (R-15): leaving the room takes Talk's answer and its
   // Undo with it, while a sheet that closes finds them standing; and a take out of sight ends.
   func followScreen() {
     guard app != nil else { return }
@@ -602,7 +649,8 @@ final class JournalModel {
         guard let self else { return }
         followScreen()
         if !inRoom {
-          bandLeft = true
+          answerLeft = true
+          deleteFailed = false
           talkAsk = nil
           echoesAsk = nil
         }

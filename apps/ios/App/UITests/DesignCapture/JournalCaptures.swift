@@ -1,7 +1,7 @@
 import XCTest
 
 final class JournalCaptures: DesignCapture {
-  // Journal · iOS 05.1A today with Write in the bottom bar, 05.2P reading back, 05.3P writing with Done alone.
+  // Journal · iOS 05.1A today with Write in the bottom bar, 05.2P reading back, J.2 writing with Done alone.
   func today(_ look: Look) {
     let app = launch("journal-history", look)
     let write = app.buttons["write-today"]
@@ -13,13 +13,31 @@ final class JournalCaptures: DesignCapture {
     write.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     app.typeText(" A line for the review.")
-    capture("journal-05.3-writing", look, app)
+    capture("journal-J.2-writing", look, app)
     app.buttons["done-writing"].tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
   }
   func testToday() { for look in Look.both { today(look) } }
   // Journal · iOS 05.5P: the same room at AX3.
   func testTodayAtAX3() { for look in Look.bothAtAX3 { today(look) } }
+
+  // Journal · iOS J.8: an earlier page's date held, its menu under the page's card; J.9: the question Delete Page asks.
+  func pageMenu(_ look: Look) {
+    let app = launch("journal-history", look)
+    XCTAssertTrue(app.buttons["write-today"].waitForExistence(timeout: 10))
+    let date = app.descendants(matching: .any)["journal-date-\(EchoCanvas.day(offset: -1))"]
+    if look.text != nil { app.scrollViews["journal-canvas"].swipeDown(velocity: .slow) }
+    XCTAssertTrue(date.waitForHittable(timeout: 5))
+    date.press(forDuration: 1.2)
+    XCTAssertTrue(app.buttons["Delete Page"].waitForExistence(timeout: 5))
+    capture("journal-J.8-page-menu", look, app)
+    app.buttons["Delete Page"].tap()
+    XCTAssertTrue(app.staticTexts["You can’t undo this."].waitForExistence(timeout: 5))
+    capture("journal-J.9-delete-page", look, app)
+    app.terminate()
+  }
+  func testPageMenu() { for look in Look.both { pageMenu(look) } }
+  func testPageMenuAtAX5() { for look in Look.bothAtAX5 { pageMenu(look) } }
 
   // Journal · iOS 01.5P: a refused save keeps the writing, says so under it in ink, and offers Try again.
   func testRefusedSave() {
@@ -31,7 +49,8 @@ final class JournalCaptures: DesignCapture {
     }
   }
 
-  // Journal · iOS 02.3P–02.5P: the count's sheet at .medium (.large at AX3), raised by year, lowered over a passage.
+  // Journal · iOS J.5, the count's sheet at .medium (.large at AX3), then 02.4P raised by year and 02.5P lowered over a
+  // passage.
   func echoes(_ look: Look) {
     let app = launch("journal-echoes", look)
     let count = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "journal-echo-")).firstMatch
@@ -42,8 +61,8 @@ final class JournalCaptures: DesignCapture {
     if look.text != nil {
       capture("journal-02.4-echoes-large", look, app, settle: 1.5)
     } else {
-      capture("journal-02.3-echoes-medium", look, app, settle: 1.5)
-      let top = app.navigationBars["From your journal"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0))
+      capture("journal-J.5-echoes", look, app, settle: 1.5)
+      let top = sheet.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: 8))
       top.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.06)))
       capture("journal-02.4-echoes-large", look, app, settle: 1.5)
     }
@@ -55,7 +74,7 @@ final class JournalCaptures: DesignCapture {
   func testEchoes() { for look in Look.both { echoes(look) } }
   func testEchoesAtAX3() { for look in Look.bothAtAX3 { echoes(look) } }
 
-  // The first echo ever says what echoes are once, at the head of its sheet.
+  // Journal · iOS J.6: the first echo ever says what echoes are in one line, at the head of its sheet.
   func testFirstEcho() {
     for look in Look.both {
       let app = launch("journal-echoes-first", look)
@@ -63,8 +82,8 @@ final class JournalCaptures: DesignCapture {
       XCTAssertTrue(count.waitForExistence(timeout: 20))
       capture("journal-echo-count", look, app, settle: 1.5)
       app.reach(count).tap()
-      XCTAssertTrue(app.buttons["echo-introduction-done"].waitForExistence(timeout: 5))
-      capture("journal-echo-first", look, app)
+      XCTAssertTrue(app.descendants(matching: .any)["echo-introduction"].waitForExistence(timeout: 5))
+      capture("journal-J.6-echo-first", look, app)
       app.terminate()
     }
   }
@@ -73,7 +92,7 @@ final class JournalCaptures: DesignCapture {
     for look in Look.both {
       let app = launch("05-journal-first-open", look)
       XCTAssertTrue(app.textViews["journal-editor"].waitForExistence(timeout: 10))
-      capture("journal-05.8-first-open-ink-notes", look, app, settle: 2.0)
+      capture("journal-J.7-first-open", look, app, settle: 2.0)
       app.buttons["you"].tap()
       app.reach(app.buttons["about-windmill"])
       capture("journal-you-signed-out", look, app)

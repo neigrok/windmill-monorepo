@@ -15,7 +15,11 @@ final class JournalTalkCaptures: DesignCapture {
 
   func band(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["talk-band"] }
 
-  // 03T.01 at rest, 03T.12 listening after a tap, 03T.13 the words catching up, 03T.16 ending and 03T.17 ended with Undo.
+  // The bar's Undo, after a take the person ended.
+  func undo(_ app: XCUIApplication) -> XCUIElement { app.buttons["talk-undo"] }
+
+  // 03T.01 at rest, 03T.12 listening after a tap, J.3 the words catching up with the top bar away, 03T.16 ending and J.4
+  // ended with Undo in the bar.
   func testATake() {
     for look in Look.both {
       let app = board("listening", look)
@@ -29,12 +33,12 @@ final class JournalTalkCaptures: DesignCapture {
       let words = board("words", look)
       words.buttons["talk"].tap()
       XCTAssertTrue(words.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15))
-      capture("journal-03T.13-talk-words-arriving", look, words, settle: 1.6)
+      capture("journal-J.3-talk-words-arriving", look, words, settle: 1.6)
       words.buttons["talk-stop"].tap()
       XCTAssertTrue(words.buttons["write-today"].waitForExistence(timeout: 5))
       capture("journal-03T.16-talk-ending", look, words, settle: 0.3)
-      XCTAssertTrue(band(words).waitForExistence(timeout: 20))
-      capture("journal-03T.17-talk-ended", look, words, settle: 1.0)
+      XCTAssertTrue(undo(words).waitForExistence(timeout: 20))
+      capture("journal-J.4-talk-ended", look, words, settle: 1.0)
       words.terminate()
     }
   }
@@ -105,11 +109,11 @@ final class JournalTalkCaptures: DesignCapture {
       app.buttons["talk"].tap()
       XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled + " and for once I didn't reach for my phone.", timeout: 20))
       app.buttons["talk-stop"].tap()
-      XCTAssertTrue(app.buttons["talk-band-action"].waitForExistence(timeout: 20))
+      XCTAssertTrue(undo(app).waitForExistence(timeout: 20))
       let changed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", "Rang home after."),
                                               object: app.textViews["journal-editor"])
       XCTAssertEqual(XCTWaiter.wait(for: [changed], timeout: 20), .completed)
-      app.buttons["talk-band-action"].tap()
+      undo(app).tap()
       XCTAssertTrue(band(app).staticTexts["Couldn’t undo. The page changed."].waitForExistence(timeout: 5))
       return app
     }
@@ -175,7 +179,19 @@ final class JournalTalkCaptures: DesignCapture {
     }
   }
 
-  // At AX3: 03T.42 connecting, 03T.43 listening, 03T.44 ended with Undo, and 03.31P a refusal with its way out.
+  // J.13 a take ended with Undo in the bar, at the largest text.
+  func testATakeEndedAtTheLargestText() {
+    captureBoard("journal-J.13-talk-ended", in: Look.bothAtAX5) { look in
+      let app = board("words", look)
+      app.buttons["talk"].tap()
+      XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15))
+      app.buttons["talk-stop"].tap()
+      XCTAssertTrue(undo(app).waitForExistence(timeout: 20))
+      return app
+    }
+  }
+
+  // At AX3: 03T.42 connecting, 03T.43 listening, 03T.44 a take that ended by itself, and 03.31P a refusal with its way out.
   func testAtAX3() {
     for look in Look.bothAtAX3 {
       let connecting = board("connecting", look)

@@ -33898,6 +33898,52 @@
         }
       }
     },
+    "Couldn’t delete the page. Try again." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "পাতাটি মোছা যায়নি। আবার চেষ্টা করুন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Seite ließ sich nicht löschen. Versuch es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo eliminar la página. Vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de supprimer la page. Réessaie."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halaman tidak bisa dihapus. Coba lagi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível excluir a página. Tente de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось удалить страницу. Попробуй ещё раз."
+          }
+        }
+      }
+    },
     "Couldn’t delete your account. Check your connection and try again." : {
       "localizations" : {
         "bn" : {
@@ -35569,6 +35615,52 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Delete Page" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "পাতা মুছুন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seite löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar página"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la page"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hapus halaman"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir página"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить страницу"
           }
         }
       }
@@ -41487,52 +41579,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Google Play"
-          }
-        }
-      }
-    },
-    "Got it" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "বুঝেছি"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verstanden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entendido"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compris"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mengerti"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entendi"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Понятно"
           }
         }
       }
@@ -53086,48 +53132,48 @@
         }
       }
     },
-    "Older lines that echo what you wrote today. Only you see them; they cost nothing." : {
+    "Older lines that echo what you wrote today." : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "আজ যা লিখেছেন, তার প্রতিধ্বনি তোলা আগের লাইনগুলো। শুধু আপনিই দেখেন; এর জন্য কোনো খরচ নেই।"
+            "value" : "আজ যা লিখেছেন, তার প্রতিধ্বনি তোলা আগের লাইনগুলো।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ältere Zeilen, in denen nachklingt, was du heute geschrieben hast. Nur du siehst sie; sie kosten nichts."
+            "value" : "Ältere Zeilen, in denen nachklingt, was du heute geschrieben hast."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Líneas antiguas que hacen eco de lo que escribiste hoy. Solo tú las ves, y no cuestan nada."
+            "value" : "Líneas antiguas que hacen eco de lo que escribiste hoy."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Des lignes plus anciennes qui font écho à ce que tu as écrit aujourd’hui. Personne d’autre que toi ne les voit ; elles ne coûtent rien."
+            "value" : "Des lignes plus anciennes qui font écho à ce que tu as écrit aujourd’hui."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Baris lama yang menggemakan tulisanmu hari ini. Hanya kamu yang melihatnya, dan gratis."
+            "value" : "Baris lama yang menggemakan tulisanmu hari ini."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linhas antigas que ecoam o que você escreveu hoje. Só você vê; não custam nada."
+            "value" : "Linhas antigas que ecoam o que você escreveu hoje."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Старые строки, в которых отзывается написанное сегодня. Их видишь только ты, и они бесплатны."
+            "value" : "Старые строки, в которых отзывается написанное сегодня."
           }
         }
       }
@@ -53820,52 +53866,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Эту карту видишь только ты."
-          }
-        }
-      }
-    },
-    "Only you. No prompts, no fields, nothing to fill in — write a line or a page." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "শুধু আপনি। কোনো প্রশ্ন নেই, কোনো ঘর নেই, পূরণ করার কিছু নেই — এক লাইন লিখুন বা এক পাতা।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur du. Keine Schreibimpulse, keine Felder, nichts auszufüllen — schreib eine Zeile oder eine Seite."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solo tú. Sin preguntas guía, sin campos, nada que rellenar: escribe una línea o una página."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rien que pour toi. Pas de consignes, pas de champs, rien à remplir — écris une ligne ou une page."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hanya kamu. Tanpa pertanyaan, tanpa kolom, tanpa yang harus diisi — tulis satu baris atau satu halaman."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Só você. Sem perguntas, sem campos, nada para preencher — escreva uma linha ou uma página."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Только ты. Никаких подсказок, полей и анкет — напиши строчку или страницу."
           }
         }
       }
@@ -62681,52 +62681,6 @@
         }
       }
     },
-    "Saves as you go." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "লিখতে লিখতেই সেভ হয়।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speichert beim Schreiben."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se guarda sobre la marcha."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "S’enregistre au fur et à mesure."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tersimpan otomatis."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salva enquanto você escreve."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сохраняется по ходу."
-          }
-        }
-      }
-    },
     "Say how the day went, and your words land on the page as you speak." : {
       "localizations" : {
         "bn" : {
@@ -69371,52 +69325,6 @@
         }
       }
     },
-    "Tap to write" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "লিখতে ট্যাপ করুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zum Schreiben tippen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toca para escribir"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touche pour écrire"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ketuk untuk menulis"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toque para escrever"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нажми, чтобы писать"
-          }
-        }
-      }
-    },
     "Targets" : {
       "localizations" : {
         "bn" : {
@@ -75316,52 +75224,6 @@
         }
       }
     },
-    "Today’s page" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আজকের পাতা"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seite von heute"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La página de hoy"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La page du jour"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Halaman hari ini"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Página de hoje"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сегодняшняя страница"
-          }
-        }
-      }
-    },
     "Today’s page is full." : {
       "localizations" : {
         "bn" : {
@@ -80668,52 +80530,6 @@
         }
       }
     },
-    "You, and settings" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আপনি, আর সেটিংস"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil und Einstellungen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tú y ajustes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil et réglages"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kamu, dan pengaturan"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Você e configurações"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Профиль и настройки"
-          }
-        }
-      }
-    },
     "Your AI allowance has no room for this request." : {
       "localizations" : {
         "bn" : {
@@ -82034,52 +81850,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Чтобы все данные о тренировках синхронизировались до конца, нужна связь."
-          }
-        }
-      }
-    },
-    "Your journal" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আপনার জার্নাল"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Tagebuch"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu diario"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ton journal"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jurnalmu"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seu diário"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Твой дневник"
           }
         }
       }
@@ -84594,6 +84364,60 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@, %2$@ %3$@"
+          }
+        }
+      }
+    },
+    "journal.delete-page.question" : {
+      "comment" : "The question before an earlier journal page is deleted. It names the page's day, already in your language: 24 September, or 24 September 2025.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@-এর পাতা মুছবেন?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seite vom %@ löschen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete %@?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar la página del %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la page du %@ ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hapus halaman %@?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir a página de %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить страницу за %@?"
           }
         }
       }

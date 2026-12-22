@@ -32,6 +32,92 @@ import XCTest
     XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "journal-day-")).count, 0)
   }
 
+  // The top bar leaves with the keyboard and comes back with it, and the foot of the page stands where it stood (J.2).
+  func testTheTopBarLeavesWhileWritingAndThePageStandsWhereItStood() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "journal-history"]
+    app.launch()
+    let editor = app.textViews["journal-editor"], write = app.buttons["write-today"]
+    let rooms = app.buttons["room-menu"], account = app.buttons["you"]
+    XCTAssertTrue(write.waitForHittable(timeout: 20))
+    XCTAssertTrue(rooms.isHittable && account.isHittable)
+    let standing = editor.frame
+
+    write.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    XCTAssertTrue(rooms.waitForNonExistence(timeout: 5) && account.waitForNonExistence(timeout: 5), "While writing only Done stands")
+    XCTAssertTrue(app.buttons["done-writing"].isHittable)
+
+    app.buttons["done-writing"].tap()
+    XCTAssertTrue(rooms.waitForHittable(timeout: 5) && account.waitForHittable(timeout: 5))
+    let settled = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in abs(editor.frame.maxY - standing.maxY) < 1 }, object: nil)
+    XCTAssertEqual(XCTWaiter.wait(for: [settled], timeout: 5), .completed, "\(editor.frame) where \(standing) stood")
+  }
+
+  // Empty space writes only while today is on the screen, an earlier page never does, and with words selected the tap lets
+  // go of them first (J.11).
+  func testATapWritesOnlyWhileTodayIsOnTheScreenAndLetsGoOfSelectedWordsFirst() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "journal-history"]
+    app.launch()
+    let editor = app.textViews["journal-editor"], write = app.buttons["write-today"], keyboard = app.keyboards.firstMatch
+    XCTAssertTrue(write.waitForHittable(timeout: 20))
+    let yesterday = app.descendants(matching: .any)["journal-day-\(EchoCanvas.day(offset: -1))"]
+    let words = yesterday.textViews.firstMatch
+    let below = editor.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9))
+
+    words.tap()
+    XCTAssertFalse(keyboard.waitForExistence(timeout: 2), "An earlier page is only read")
+    words.doubleTap()
+    below.tap()
+    XCTAssertFalse(keyboard.waitForExistence(timeout: 2), "The tap lets go of the selected words")
+    below.tap()
+    XCTAssertTrue(keyboard.waitForExistence(timeout: 5), "The next one writes")
+    app.buttons["done-writing"].tap()
+    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+
+    let scroll = app.scrollViews["journal-canvas"]
+    for _ in 0..<5 { scroll.swipeDown(velocity: .fast) }
+    XCTAssertFalse(editor.isHittable)
+    scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5)).tap()
+    scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+    XCTAssertFalse(keyboard.waitForExistence(timeout: 2), "Reading back, a stray tap writes nothing")
+    XCTAssertFalse(editor.isHittable, "nor throws the reader to the end")
+  }
+
+  // An earlier page's date, held, offers Copy and Delete Page alone; Delete Page asks once, naming the day, and the page it
+  // removes stays gone after a relaunch (J.8, J.9).
+  func testHoldingAnEarlierPagesDateDeletesThePageForGood() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-board", "journal-history"]
+    app.launch()
+    XCTAssertTrue(app.buttons["write-today"].waitForHittable(timeout: 20))
+    let day = EchoCanvas.day(offset: -1)
+    let page = app.descendants(matching: .any)["journal-day-\(day)"], date = app.descendants(matching: .any)["journal-date-\(day)"]
+    let delete = app.buttons["Delete Page"], final = app.staticTexts["You can’t undo this."]
+
+    date.press(forDuration: 1.2)
+    XCTAssertTrue(delete.waitForExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["Copy"].exists)
+    XCTAssertFalse(app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Share")).firstMatch.exists)
+    delete.tap()
+    XCTAssertTrue(final.waitForExistence(timeout: 5))
+    let question = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", "Delete ", "25")).firstMatch
+    XCTAssertTrue(question.exists, "The question names the day")
+    app.cancelConfirmation()
+    XCTAssertTrue(final.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(page.exists, "Called off, the page stays")
+
+    date.press(forDuration: 1.2)
+    XCTAssertTrue(delete.waitForHittable(timeout: 5)); delete.tap()
+    XCTAssertTrue(final.waitForExistence(timeout: 5))
+    delete.tap()
+    XCTAssertTrue(page.waitForNonExistence(timeout: 5))
+    app.terminate(); app.launchArguments.append("-restore-board"); app.launch()
+    XCTAssertTrue(app.descendants(matching: .any)["journal-day-\(EchoCanvas.day(offset: -2))"].waitForExistence(timeout: 20))
+    XCTAssertFalse(page.exists, "The page stays gone")
+  }
+
   // Echoes unasked: the journal asks, blocking, a swipe down keeps it; Leave off opens the journal, and a relaunch does not ask.
   func testTheJournalAsksAboutEchoesOnceAndLeaveOffOpensIt() {
     let app = XCUIApplication()

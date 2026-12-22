@@ -106,7 +106,32 @@ nonisolated final class ClockCountingReplica: Replica {
   // The date line keeps the design's order in English, the weekday, the day and the month, its names from the formatter.
   @Test func theDateLineReadsWeekdayDayMonthInCapitals() throws {
     try #require(Locale.app.language.languageCode == "en")
-    #expect(["2026-09-23", "2026-12-01"].map { JournalScreen.date(LocalDay($0)!) } == ["WED 23 SEP", "TUE 1 DEC"])
+    #expect(["2026-09-23", "2026-12-01"].map { JournalDateStamp.text(LocalDay($0)!) } == ["WED 23 SEP", "TUE 1 DEC"])
+  }
+
+  // The question before a delete names the page's day, with its year once that is not this year (J.9).
+  @Test func theDeleteQuestionNamesTheDay() throws {
+    let thisYear = try #require(LocalDay("2026-09-24")), lastYear = try #require(LocalDay("2025-09-24"))
+    let style = Date.FormatStyle.app(in: .gmt).day().month(.wide)
+    #expect([thisYear, lastYear].map { JournalPageMenu.question($0, today: thisYear) } == [
+      "Delete \(JournalDateStamp.noon(thisYear).formatted(style))?", "Delete \(JournalDateStamp.noon(lastYear).formatted(style.year()))?"
+    ])
+  }
+
+  // A tap on the canvas lets go of words selected on a page that is only read, but one on that page leaves them to UIKit.
+  @Test func selectedWordsAreLetGoOnceAndNotByTheirOwnPage() {
+    let selection = PageSelection()
+    let (first, second) = (UITextView(), UITextView())
+    (first.text, second.text) = ("Monday words", "Tuesday words")
+    first.selectedRange = NSRange(location: 0, length: 6)
+    selection.hold(first, day: "2026-09-21")
+
+    #expect(!selection.clear(besides: "2026-09-21") && first.selectedRange.length == 6)
+    second.selectedRange = NSRange(location: 0, length: 7)
+    selection.hold(second, day: "2026-09-22")
+    #expect(first.selectedRange.length == 0 && second.selectedRange.length == 7)
+    #expect(selection.clear() && second.selectedRange.length == 0)
+    #expect(!selection.clear())
   }
 
   @Test func inkFontIsRegisteredFromTheAppBundle() throws {
@@ -118,8 +143,7 @@ nonisolated final class ClockCountingReplica: Replica {
   @Test(arguments: [140.0, 160, 180, 200, 220, 240, 320], [24.0, 32, 40])
   func inkLetteringPreservesCompleteGlyphOutlines(width: Double, size: Double) throws {
     let font = CTFontCreateWithName("Caveat-Regular" as CFString, size, nil)
-    for text in ["Your journal", "You, and settings", "Today’s page", "Saves as you go.",
-                 "Just start typing", "Just start\ntyping", "Tap to write"] {
+    for text in ["Just start typing", "Just start\ntyping"] {
       let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
       var renderedTexts: Set<String> = [text]
       for start in words.indices {
@@ -148,47 +172,47 @@ nonisolated final class ClockCountingReplica: Replica {
   }
 
   func renderedInkBounds(_ text: String, size: Double, width: Double) throws -> CGRect {
-    let renderer = ImageRenderer(content: InkLabel(text: text, size: size, width: width, index: 0, dim: false, visible: true).lettering)
+    let renderer = ImageRenderer(content: InkLabel(text: text, size: size, width: width, visible: true).lettering)
     renderer.proposedSize = ProposedViewSize(width: width, height: nil)
     renderer.scale = 3
     let image = try #require(renderer.cgImage)
     return try paintedInkBounds(image, scale: renderer.scale)
   }
 
-  @Test(arguments: [24.0, 40]) func nativeInkLetteringPreservesCompleteGlyphOutlines(size: Double) async throws {
+  // The note as the page draws it: one line, and broken over two at the largest text.
+  @Test(arguments: [("Just start typing", 24.0), ("Just start\ntyping", 40.0)])
+  func nativeInkLetteringPreservesCompleteGlyphOutlines(text: String, size: Double) async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let font = CTFontCreateWithName("Caveat-Regular" as CFString, size, nil)
-    for text in ["Your journal", "Just start\ntyping"] {
-      let window = UIWindow(windowScene: scene)
-      window.frame = CGRect(x: 0, y: 0, width: 300, height: 180)
-      window.backgroundColor = .clear
-      let host = UIHostingController(rootView: InkLabel(text: text, size: size, width: 240, index: 0, dim: false, visible: true).lettering
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).ignoresSafeArea())
-      host.view.backgroundColor = .clear
-      host.view.isOpaque = false
-      window.rootViewController = host
-      defer { window.isHidden = true; window.rootViewController = nil }
-      window.isHidden = false
-      host.view.layoutIfNeeded()
-      try await Task.sleep(for: .milliseconds(100))
-      host.view.layoutIfNeeded()
-      let format = UIGraphicsImageRendererFormat()
-      format.scale = 3; format.opaque = false
-      let snapshot = UIGraphicsImageRenderer(size: host.view.bounds.size, format: format).image { _ in
-        #expect(host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true))
-      }
-      let actual = try paintedInkBounds(#require(snapshot.cgImage), scale: snapshot.scale)
-      let outlines = text.split(separator: "\n").map { line in
-        CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(NSAttributedString(string: String(line),
-          attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])), .useGlyphPathBounds)
-      }
-      let expected = outlines.reduce(CGRect.null) { $0.union($1) }
-      #expect(actual.width + 2.0 / 3 >= expected.width,
-              "Native Caveat clipping: \(text), size \(size); painted \(actual.width), glyph paths \(expected.width)")
-      #expect(actual.width <= expected.width + 2,
-              "Native ink snapshot contains unexpected paint: \(text), size \(size); painted \(actual.width), glyph paths \(expected.width)")
-      if !text.contains("\n") { #expect(actual.height + 2.0 / 3 >= expected.height) }
+    let window = UIWindow(windowScene: scene)
+    window.frame = CGRect(x: 0, y: 0, width: 300, height: 180)
+    window.backgroundColor = .clear
+    let host = UIHostingController(rootView: InkLabel(text: text, size: size, width: 240, visible: true).lettering
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).ignoresSafeArea())
+    host.view.backgroundColor = .clear
+    host.view.isOpaque = false
+    window.rootViewController = host
+    defer { window.isHidden = true; window.rootViewController = nil }
+    window.isHidden = false
+    host.view.layoutIfNeeded()
+    try await Task.sleep(for: .milliseconds(100))
+    host.view.layoutIfNeeded()
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 3; format.opaque = false
+    let snapshot = UIGraphicsImageRenderer(size: host.view.bounds.size, format: format).image { _ in
+      #expect(host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true))
     }
+    let actual = try paintedInkBounds(#require(snapshot.cgImage), scale: snapshot.scale)
+    let outlines = text.split(separator: "\n").map { line in
+      CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(NSAttributedString(string: String(line),
+        attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])), .useGlyphPathBounds)
+    }
+    let expected = outlines.reduce(CGRect.null) { $0.union($1) }
+    #expect(actual.width + 2.0 / 3 >= expected.width,
+            "Native Caveat clipping: \(text), size \(size); painted \(actual.width), glyph paths \(expected.width)")
+    #expect(actual.width <= expected.width + 2,
+            "Native ink snapshot contains unexpected paint: \(text), size \(size); painted \(actual.width), glyph paths \(expected.width)")
+    if !text.contains("\n") { #expect(actual.height + 2.0 / 3 >= expected.height) }
   }
 
   func paintedInkBounds(_ image: CGImage, scale: CGFloat) throws -> CGRect {

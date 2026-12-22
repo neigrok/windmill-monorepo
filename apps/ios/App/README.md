@@ -1160,14 +1160,19 @@ ink visibility, and UIKit's caret and last-line rectangles in window coordinates
 A journal day exists only while its body contains writing. Whitespace and ratings alone do not count;
 clearing the body removes the day from journal reads and exports. Synchronization retains empty
 version markers to keep older offline writing from returning.
-Native editing writes today's page only; past days are read-only. Tapping today's page from its date
-down opens the keyboard with the caret at the end. The body reserves at least three lines at the current
+Native editing writes today's page only; past days are read-only. While today is on the screen, a tap on the canvas
+outside the earlier pages opens the keyboard with the caret at the end; with words selected on an earlier page the tap
+lets go of them instead (`JournalScreen.writeOnTheCanvas`, `PageSelection`), and once an earlier page fills the screen
+only Write writes. Holding an earlier page's date opens its menu (`JournalPageMenu`): Copy, and Delete Page, which asks
+once above the date, naming the day, and removes the page whole with no Undo (`DeletePage`); VoiceOver has both as the
+date's actions. A delete the phone's store does not take leaves the page and says so in the room's band. The body reserves at least three lines at the current
 text size. An empty, unfocused page shows a still lamp caret. The iOS journal draws no mood or energy:
 no scale rows and no ratings on earlier pages; the stored values, the domain and sync keep them, and
 the Keep offer follows the first kept page. The room (`JournalScreen`, Journal · iOS 05) is one
 `NavigationStack` with no tab bar: Talk and Write stand at the trailing end of the system's bottom bar, in one glass
 capsule on iOS 26 and the classic bar on iOS 18, Write disabled during read-only transitions, account sheets and while Talk
-holds the page. From anywhere in the canvas Write brings today into view and opens the keyboard at its end. Search (05.7P)
+holds the page. The top bar leaves while the person writes or a take runs and comes back after
+(`JournalScreen.topBarAway`). From anywhere in the canvas Write brings today into view and opens the keyboard at its end. Search (05.7P)
 is not built. The room counts no words and draws no saved state: while saving works nothing
 shows. While writing, the keyboard's own bar, UIKit's toolbar since SwiftUI's keyboard toolbar never
 reaches the UIKit editor, holds Done alone, trailing. A save the phone could not make says so in ink
@@ -1206,14 +1211,14 @@ sign-in, *Bringing it back* (02c) counts each room's visible records as they lan
 hello tallies by the same rule (`SignInRestore`), and opens the room the person last wrote to once its own records are
 in; the other keeps arriving behind it. A lost connection or session opens that room at once, and so do ten seconds
 in which nothing lands (a hung pull, a server backing off).
-Hand-drawn Caveat ink notes appear automatically only on a true first Journal open. Previous Journal
+One hand-drawn Caveat ink note, *Just start typing* at the lit caret, appears automatically only on a true first Journal open. Previous Journal
 visits, retained history, drafts and unreadable state suppress automatic presentation; restored sign-in
-stays quiet. Writing or a tap lifts them while the editor keeps the tap, and so does a press of Talk that begins a take
+stays quiet. Writing or a tap lifts it, and so does a press of Talk that begins a take
 that goes on to connect, which retires the placeholder as the first keystroke does (`JournalModel.liftFirstRunNotes`); a
 press refused, or one the take ends at once, retires nothing, and the sign-in sheet a signed-out press opens lifts the
-ink notes as any sheet does. A placeholder that cannot retire is reported (`journal_choice`) and shows no line. No note reaches under the bottom bar: while they
-stand, today sits higher, and *Tap to write* points down at Write from above it (05.8P). The room menu contains only the room switcher;
-ink notes belong to the first Journal open.
+note as any sheet does. A placeholder that cannot retire is reported (`journal_choice`) and shows no line. While the note
+stands, today sits higher, clear of the bottom bar (`JournalScreen.inkClearance`). The room menu contains only the room
+switcher.
 `journal-empty-later` and `journal-history` board fixtures seed past pages through
 the journal actions; `journal-history-refused` leaves today's save refused as `JournalModel.save` does. A `-RM`
 suffix exercises the journal's Reduce Motion scroll.
