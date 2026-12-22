@@ -1,0 +1,216 @@
+use std::time::Duration;
+
+use crate::errors::ValueError;
+
+// An instant the lifter's wall clock reads, as the wire carries it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EpochMillis(u64);
+
+impl EpochMillis {
+    pub const EPOCH: EpochMillis = EpochMillis(0);
+    // 9999-12-31T23:59:59Z, the last instant a store's timestamp and a wire's date both hold.
+    pub const MAX: EpochMillis = EpochMillis(253_402_300_799_000);
+
+    pub fn new(millis: u64) -> EpochMillis {
+        EpochMillis(millis)
+    }
+
+    pub fn millis(self) -> u64 {
+        self.0
+    }
+
+    pub fn after(self, span: Duration) -> EpochMillis {
+        let span_millis = u64::try_from(span.as_millis()).unwrap_or(u64::MAX);
+        EpochMillis(self.0.saturating_add(span_millis))
+    }
+
+    pub fn before(self, span: Duration) -> EpochMillis {
+        let span_millis = u64::try_from(span.as_millis()).unwrap_or(u64::MAX);
+        EpochMillis(self.0.saturating_sub(span_millis))
+    }
+
+    // Nothing for an instant ahead of this one: a device's clock may date a set before its workout began.
+    pub fn since(self, earlier: EpochMillis) -> Duration {
+        Duration::from_millis(self.0.saturating_sub(earlier.0))
+    }
+}
+
+// A calendar day as a weigh-in is keyed by it: four, two and two digits, in the calendar or not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Day {
+    year: u16,
+    month: u8,
+    day: u8,
+}
+
+impl Day {
+    const DAYS_PER_ERA: u64 = 146_097;
+    const MILLIS: u64 = 86_400_000;
+
+    pub fn new(text: &str) -> Result<Day, ValueError> {
+        let bytes = text.as_bytes();
+        let shape_fits = bytes.len() == 10
+            && bytes.iter().enumerate().all(|(at, byte)| match at {
+                4 | 7 => *byte == b'-',
+                0..=3 | 5..=6 | 8.. => byte.is_ascii_digit(),
+            });
+        if !shape_fits {
+            return Err(ValueError::Day {
+                text: text.to_owned(),
+            });
+        }
+
+        let digits = |range: std::ops::Range<usize>| {
+            bytes[range].iter().fold(0_u16, |number, byte| number * 10 + u16::from(byte - b'0'))
+        };
+        Ok(Day {
+            year: digits(0..4),
+            month: digits(5..7) as u8,
+            day: digits(8..10) as u8,
+        })
+    }
+
+    // The day an instant falls in under UTC, by Howard Hinnant's civil-from-days.
+    pub fn utc(at: EpochMillis) -> Day {
+        let shifted = at.millis() / Day::MILLIS + 719_468;
+        let era = shifted / Day::DAYS_PER_ERA;
+        let day_of_era = shifted % Day::DAYS_PER_ERA;
+        let year_of_era =
+            (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let shifted_month = (5 * day_of_year + 2) / 153;
+
+        let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+        let month = if shifted_month < 10 {
+            shifted_month + 3
+        } else {
+            shifted_month - 9
+        };
+        let year = year_of_era + era * 400 + u64::from(month <= 2);
+        Day {
+            year: year as u16,
+            month: month as u8,
+            day: day as u8,
+        }
+    }
+
+    // The day the clock of a zone shows at an instant.
+    pub fn local(at: EpochMillis, zone: &dyn Zone) -> Day {
+        let offset = Duration::from_secs(u64::from(zone.offset_seconds(at).unsigned_abs()));
+        let shown = match zone.offset_seconds(at) >= 0 {
+            true => at.after(offset),
+            false => at.before(offset),
+        };
+
+        Day::utc(shown)
+    }
+
+    pub fn text(self) -> String {
+        format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
+    }
+
+    pub fn month(self) -> Month {
+        Month::new(self.year, self.month)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Month {
+    year: u16,
+    month: u8,
+}
+
+impl Month {
+    fn new(year: u16, month: u8) -> Month {
+        Month { year, month }
+    }
+
+    pub fn text(self) -> String {
+        format!("{:04}-{:02}", self.year, self.month)
+    }
+}
+
+// A training week, from its Monday 00:00 UTC.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Week(EpochMillis);
+
+impl Week {
+    const LENGTH: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+    // The epoch was a Thursday, three days after its week's Monday.
+    const MONDAY_TO_EPOCH: Duration = Duration::from_secs(3 * 24 * 60 * 60);
+
+    // The week of 1970's first days began before the epoch, so it reads as the first instant after it.
+    pub fn holding(at: EpochMillis) -> Week {
+        let length = Week::LENGTH.as_millis() as u64;
+        let since_monday = at.after(Week::MONDAY_TO_EPOCH).millis() % length;
+        let monday = at.millis().saturating_sub(since_monday);
+
+        Week(EpochMillis::new(monday.max(1)))
+    }
+
+    pub fn next(self) -> Week {
+        Week::holding(self.0.after(Week::LENGTH))
+    }
+
+    pub fn start(self) -> EpochMillis {
+        self.0
+    }
+}
+
+// Where the lifter's calendar stands from UTC at an instant; the zones themselves are outside the domain.
+pub trait Zone {
+    fn offset_seconds(&self, at: EpochMillis) -> i32;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_utc_day_is_the_calendar_s_across_leap_years_and_month_ends() {
+        let days: Vec<String> = [0, 951_782_400_000, 951_868_800_000, 1_798_761_599_999]
+            .into_iter()
+            .map(|millis| Day::utc(EpochMillis::new(millis)).text())
+            .collect();
+
+        assert_eq!(
+            days,
+            ["1970-01-01", "2000-02-29", "2000-03-01", "2026-12-31"]
+        );
+    }
+
+    #[test]
+    fn a_day_is_ten_characters_of_digits_and_dashes_and_sorts_as_its_text() {
+        let day = Day::new("2026-12-31").unwrap();
+
+        assert_eq!(day, Day::utc(EpochMillis::new(1_798_675_200_000)));
+        assert_eq!(day.month().text(), "2026-12");
+        assert!(Day::new("2027-01-01").unwrap() > day);
+        assert_eq!(
+            Day::new("2026-1-31").unwrap_err().to_string(),
+            "a day is written as 2026-01-31, and \"2026-1-31\" is not"
+        );
+    }
+
+    #[test]
+    fn a_week_starts_on_its_monday_and_the_first_one_at_the_first_instant() {
+        let monday = EpochMillis::new(1_800_230_400_000);
+        let sunday_night = EpochMillis::new(1_800_835_199_999);
+
+        assert_eq!(Week::holding(monday).start(), monday);
+        assert_eq!(Week::holding(sunday_night).start(), monday);
+        assert_eq!(
+            Week::holding(monday).next().start(),
+            EpochMillis::new(1_800_835_200_000)
+        );
+
+        assert_eq!(
+            Week::holding(EpochMillis::EPOCH).start(),
+            EpochMillis::new(1)
+        );
+        assert_eq!(
+            Week::holding(EpochMillis::EPOCH).next().start(),
+            EpochMillis::new(345_600_000)
+        );
+    }
+}

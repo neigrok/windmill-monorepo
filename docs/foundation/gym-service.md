@@ -168,17 +168,20 @@ Two crates are shared and not written twice:
 | `proposal.rs` | `RoutineProposal`, `WorkoutProposal`, the diff they share, `ProposalState` and why one is out of date |
 | `coach.rs` | `Thread` and `Message`, and which registers are final |
 | `note.rs`, `body.rs` | `Note`; `WeighIn` and `Preferences` |
+| `intent.rs`, `rows.rs`, `changes.rs` | what an intent did, the alive rows its rules may read, and what a rule answers: `Changes`, which the binding turns into registers, or a refusal with its code |
 
 - **Values** hold their own bounds: `Load` (finite, two decimals, ±2 000 kg, negative for assisted work), `Reps`
-  (1–500), `RestSeconds`, `MovementId`. A value from outside the bounds that an old record holds is read and shown
-  as it stands (engine.md Appendix C); only a new write is judged. What an old record may hold is the registry's
-  declared domain, which the import checks (§9), so nothing outside it ever reaches the service.
-- **`Message`** decodes `calls` and `receipt` into types. The JSON Schema file stays the shared contract, and the
-  tests hold the types to it.
+  (1–500), a plan's `TargetReps` (1–100), `RestSeconds`, `MovementId`. A value from outside the bounds that an old
+  record holds is read and shown as it stands (engine.md Appendix C): `HeldLoad` is such a load, and only a new write is
+  judged, as a `Load`. What an old record may hold is the registry's declared domain, which the import checks (§9), so
+  nothing outside it ever reaches the service.
+- **`Message`** holds `calls` and `receipt` as types, which the binding decodes from their JSON. The JSON Schema file
+  stays the shared contract, and the tests hold the types to it.
 
 ### §5.2 Rules
 
-Every rule of `checkGym` and `runGym` moves with its refusal code; the corpus holds each (§13). Four of them depend
+Every rule of `checkGym` and `runGym` moves with its refusal code; the corpus holds each (§13): one file a record in
+`rules/`, and one a command in `commands/`. Four of them depend
 on things the C++ code gets from its order of reading, so they are written down here:
 - **The open workout** is the one alive workout with no finish. A start closes a stale one first, in the same
   admission.
@@ -198,8 +201,10 @@ list to it, and `schema.sql` until the C++ gym goes. The load count is stated on
 ### §5.4 Reads
 
 One module a read, each a pure function: `last_time`, `record`, `review`, `stats` (with the progress projection),
-`history` and `receipt`, the tally an agent's reply ends with. The estimate of a one-rep maximum has one type,
-`Estimate`. These are the reads the server claims in `training-reads.json` today.
+`history`, `log` and `receipt`, the tally an agent's reply ends with. The estimate of a one-rep maximum has one type,
+`Estimate`. These are the reads the server claims in `training-reads.json` today. Two answers differ from C++'s on
+purpose, as the devices give them: sets of one instant are ordered by id, and the history filter orders movements by the
+Unicode value of their names, not by the database's collation.
 
 These reads close a stale workout first, as C++ does: sessions, the log, a workout, statistics, progress, records, history and
 the making of a log share. Otherwise an agent would see open what every device shows closed. `last_time`, `review` and what
