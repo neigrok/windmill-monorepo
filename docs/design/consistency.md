@@ -1725,7 +1725,7 @@ words centred beneath in balanced lines.
   room's own line once three reads in a row of the page a take left have failed, *Your words are saved. To write,
   close Windmill and open it again.* (owner 2026-12-13, [journal-talk.md](../foundation/journal-talk.md) R-23), and
   the usual failed read's line before it. No board of Talk you can see or of 03 draws either over Talk's held page.
-  Draw both under today's page, with Write and Talk disabled and no band, beside 03T.17.
+  Draw both under today's page, with Write and Talk disabled and no Undo, beside J.4.
 - **Talk · the timed Stop's element.** The NOTE names a `Label` with `.titleAndIcon`; the system's bottom bar draws a
   Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
   Bring the NOTE to the build.
@@ -1747,7 +1747,6 @@ words centred beneath in balanced lines.
   separately. Owner ruling (2026-11-29): the label stays at the page's level and is reworded so it is true of a
   page that holds a voice note, on the iPhone and the web. The words are a designer's to draft and the owner's to
   approve; the work is tracked on the dogfood node `echoes-voice-note-label-is-per-page`.
-- **iOS journal first run · R117.** AX3 keeps the longer privacy fact in a scrollable page.
 - **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
   invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws
   all three.
