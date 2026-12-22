@@ -34,6 +34,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Only a backup with a newer verified one, made before the cutoff, is ever deleted
         run: bash .github/ops/backup-retention-test.sh
+      - name: Only a dump no backup job made, named exactly, is deleted by its name
+        run: bash .github/ops/left-dump-delete-test.sh
 
   gym-journal-census:
     runs-on: ubuntu-24.04
