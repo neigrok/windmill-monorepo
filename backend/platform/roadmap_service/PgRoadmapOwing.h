@@ -13,7 +13,10 @@ namespace wm::roadmap_service {
 // PgRoadmapCalls in the change's own transaction. An ended session, MCP key or OAuth grant is owed its revocation and
 // stays marked unusable, its row going once the service acknowledged it; an account's name, its erasure and the plant of
 // a fork its sign-in followed are owed the same way. A link's fence release is owed in transactions of its own, one line
-// each, `roadmap call=release-fence owed=<held|busy|now|moved>`, naming no account.
+// each, `roadmap call=release-fence owed=<held|now> order=<n>`, and a link that met it moved logs one WARN line naming
+// how, `owed=answered order=<n>`, `owed=overtaken order=<n> by=<m>` or `owed=outlasted order=<n> hold=<ms>ms`, or
+// one ERROR line `owed=unmoved order=<n>` where its fence came back superseded over a release nobody moved; no line
+// names the account.
 class PgRoadmapOwing final : public RoadmapOwing {
 public:
   explicit PgRoadmapOwing(std::shared_ptr<PgRoadmapCalls> calls);
@@ -22,9 +25,11 @@ public:
   void accountNamed(pqxx::work& txn, const UserId& account, const std::string& name) override;
   void forkFollowed(pqxx::work& txn, const UserId& account, const std::string& source, UnixMs now) override;
   Erasure accountEnded(pqxx::work& txn, const UserId& account) override;
-  std::optional<FenceRelease> fenceAsked(const UserId& account, UnixMs now) override;
-  void accountKept(const UserId& account) override;
-  bool accountDropped(pqxx::work& txn, const UserId& account, const FenceRelease& release) override;
+  HeldRelease fenceAsked(const UserId& account, UnixMs now) override;
+  void accountKept(const UserId& account, const HeldRelease& held) override;
+  std::optional<AuthRepository::ReleaseMoved> accountDropped(pqxx::work& txn, const UserId& account,
+                                                             const HeldRelease& held) override;
+  AuthRepository::ReleaseMoved releaseMoved(pqxx::work& txn, const UserId& account, const HeldRelease& held) override;
   std::vector<UserId> erasuresOwed(pqxx::work& txn) override;
 
 private:

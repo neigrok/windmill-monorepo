@@ -51,22 +51,23 @@ void PgRoadmapCalls::oweErasure(pqxx::work& txn, const UserId& account) {
            pqxx::params{account.str()});
 }
 
-std::optional<OwedRoadmapCall> PgRoadmapCalls::oweHeldRelease(const UserId& account, std::int64_t nowMs) {
+OwedRoadmapCall PgRoadmapCalls::oweHeldRelease(const UserId& account, std::int64_t nowMs) {
   PgLease lease{*pool_};
   pqxx::work txn{*lease};
-  const pqxx::result rows =
-      txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) VALUES ('release-fence', $1, $2) "
-               "ON CONFLICT (kind, target) DO UPDATE SET next_at_ms = excluded.next_at_ms, attempts = 0, "
-               "last_outcome = '', version = owed_roadmap_calls.version + 1 "
-               "WHERE owed_roadmap_calls.next_at_ms IS NULL OR owed_roadmap_calls.next_at_ms <= $3 "
-               "RETURNING " + std::string(kCallColumns),
-               pqxx::params{account.str(), nowMs + OwedRoadmapCall::kFenceHoldMs, nowMs});
+  txn.exec("SELECT pg_advisory_xact_lock(hashtext('release-fence'), hashtext($1))", pqxx::params{account.str()});
+  const FenceOrder order{txn.exec("SELECT nextval('roadmap_fence_orders')")[0][0].as<std::int64_t>()};
+
+  const pqxx::result rows = txn.exec(
+      "INSERT INTO owed_roadmap_calls (kind, target, body, next_at_ms) VALUES ('release-fence', $1, $2, $3) "
+      "ON CONFLICT (kind, target) DO UPDATE SET body = excluded.body, "
+      "next_at_ms = excluded.next_at_ms, attempts = 0, last_outcome = '', version = owed_roadmap_calls.version + 1 "
+      "RETURNING " + std::string(kCallColumns),
+      pqxx::params{account.str(), OwedRoadmapCall::fenceBody(order), nowMs + OwedRoadmapCall::kFenceHoldMs});
   txn.commit();
-  if (rows.empty()) return std::nullopt;
   return callFrom(rows[0]);
 }
 
-void PgRoadmapCalls::oweReleaseNow(const UserId& account) {
+void PgRoadmapCalls::oweReleaseNow(const UserId& account, FenceOrder order) {
   const std::string erasureOwed =
       "EXISTS (SELECT 1 FROM owed_roadmap_calls WHERE kind = 'erase-account' AND target = $1)";
 
@@ -74,11 +75,12 @@ void PgRoadmapCalls::oweReleaseNow(const UserId& account) {
   pqxx::work txn{*lease};
   txn.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'release-fence' AND target = $1 AND " + erasureOwed,
            pqxx::params{account.str()});
-  txn.exec("INSERT INTO owed_roadmap_calls (kind, target, next_at_ms) SELECT 'release-fence', $1, 0 WHERE NOT " +
-               erasureOwed +
-               " ON CONFLICT (kind, target) DO UPDATE SET next_at_ms = 0, attempts = 0, last_outcome = '', "
-               "version = owed_roadmap_calls.version + 1",
-           pqxx::params{account.str()});
+  txn.exec("INSERT INTO owed_roadmap_calls (kind, target, body, next_at_ms) SELECT 'release-fence', $1, $2, 0 "
+           "WHERE NOT " + erasureOwed +
+               " ON CONFLICT (kind, target) DO UPDATE SET body = excluded.body, next_at_ms = 0, attempts = 0, "
+               "last_outcome = '', version = owed_roadmap_calls.version + 1 "
+               "WHERE (owed_roadmap_calls.body::jsonb->>'order')::bigint <= (excluded.body::jsonb->>'order')::bigint",
+           pqxx::params{account.str(), OwedRoadmapCall::fenceBody(order)});
   txn.commit();
 }
 
@@ -87,6 +89,14 @@ bool PgRoadmapCalls::removeRelease(pqxx::work& txn, std::int64_t id, std::int64_
       txn.exec("DELETE FROM owed_roadmap_calls WHERE id = $1 AND version = $2 AND kind = 'release-fence'",
                pqxx::params{id, version});
   return removed.affected_rows() != 0;
+}
+
+std::optional<OwedRoadmapCall> PgRoadmapCalls::owedRelease(pqxx::work& txn, const UserId& account) {
+  const pqxx::result rows = txn.exec("SELECT " + std::string(kCallColumns) +
+                                         " FROM owed_roadmap_calls WHERE kind = 'release-fence' AND target = $1",
+                                     pqxx::params{account.str()});
+  if (rows.empty()) return std::nullopt;
+  return callFrom(rows[0]);
 }
 
 void PgRoadmapCalls::owePlant(pqxx::work& txn, const UserId& account, const std::string& source, std::int64_t nowMs) {

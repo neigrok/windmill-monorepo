@@ -85,7 +85,7 @@ DoorAnswer RoadmapDoorsClient::call(const OwedRoadmapCall& owed) {
     case CallKind::plantSignupFork:
       return send("POST", "/internal/signup-forks", owed.body, owed.deadlineMs());
     case CallKind::releaseFence:
-      return send("DELETE", "/internal/accounts/" + segment(owed.target) + "/fence", "", owed.deadlineMs());
+      return send("DELETE", "/internal/accounts/" + segment(owed.target) + "/fence", owed.body, owed.deadlineMs());
   }
   return DoorAnswer::unanswered("network");
 }
@@ -103,18 +103,28 @@ bool RoadmapDoorsClient::anyData(const UserId& account) {
   return holdsIn(footprint, "footprint");
 }
 
-bool RoadmapDoorsClient::anyDataElseFence(const UserId& account) {
+LockedFootprint RoadmapDoorsClient::fenceUnlessHolding(const UserId& account, FenceOrder order) {
   const auto began = std::chrono::steady_clock::now();
-  const DoorAnswer fence = send("POST", "/internal/accounts/" + segment(account.str()) + "/fence", "", kFenceDeadlineMs);
+  const DoorAnswer fence = send("POST", "/internal/accounts/" + segment(account.str()) + "/fence",
+                                OwedRoadmapCall::fenceBody(order), kFenceDeadlineMs);
   char took[32];
   std::snprintf(took, sizeof took, "%.1f",
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
-  const std::string line = "roadmap call=fence-account answer=" + fence.word() + " outcome=";
+  const std::string line =
+      "roadmap call=fence-account order=" + std::to_string(order.value) + " answer=" + fence.word() + " outcome=";
+
+  if (fence.status == 409 && fence.code() == "fence-superseded") {
+    LOG_WARN << line << "superseded " << took << "ms";
+    return LockedFootprint::superseded;
+  }
 
   try {
     const bool holds = holdsIn(fence, "fence");
     LOG_INFO << line << (holds ? "holds" : "fenced") << " " << took << "ms";
-    return holds;
+    return holds ? LockedFootprint::holds : LockedFootprint::empty;
+  } catch (const FootprintUnanswered&) {
+    LOG_WARN << line << "unanswered " << took << "ms";
+    throw;
   } catch (const std::runtime_error&) {
     LOG_ERROR << line << "failed " << took << "ms";
     throw;
@@ -122,6 +132,8 @@ bool RoadmapDoorsClient::anyDataElseFence(const UserId& account) {
 }
 
 bool RoadmapDoorsClient::holdsIn(const DoorAnswer& answer, const std::string& door) {
+  if (!answer.status)
+    throw FootprintUnanswered("the roadmap service did not answer the " + door + ": " + answer.fault);
   if (answer.status != 200)
     throw std::runtime_error("the roadmap service's " + door + " door answered " + answer.word() + ", not 200");
 

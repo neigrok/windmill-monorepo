@@ -96,8 +96,10 @@ The C++ backend calls them on the internal listener, each with `Authorization: B
 curl -fsS -X PUT -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Content-Type: application/json' \
   -d '{"name": "John Doe", "order": 7}' http://127.0.0.1:8087/internal/accounts/<account>
 curl -fsS -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>/footprint
-curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>/fence
-curl -fsS -X DELETE -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>/fence
+curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Content-Type: application/json' \
+  -d '{"order": 7}' http://127.0.0.1:8087/internal/accounts/<account>/fence
+curl -fsS -X DELETE -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Content-Type: application/json' \
+  -d '{"order": 7}' http://127.0.0.1:8087/internal/accounts/<account>/fence
 curl -fsS -X DELETE -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/accounts/<account>
 curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" http://127.0.0.1:8087/internal/credentials/<id>/revoke
 curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Content-Type: application/json' \
@@ -106,16 +108,22 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
   -d '{"source": "<tree>", "account": "<account>"}' http://127.0.0.1:8087/internal/signup-forks
 ```
 
-- `PUT` keeps the name a tree page's header shows, `204`; `410` for an erased account, `503` for a fenced one. A
-  name whose `order` is below the kept one's is dropped, `204`, and leaves an `INFO` line naming both orders: the
-  platform sent it before the name kept.
+- `PUT` keeps the name a tree page's header shows, `204`; `410` for an erased account, `503` for a fenced one, `400`
+  for an `order` of 0. A name whose `order` is below the kept one's is dropped, `204`, and leaves a `WARN` line
+  naming both orders: the platform sent it before the name kept, or its sequence went back (RUNNING.md's restore
+  step sets it past the kept orders).
 - `GET …/footprint` answers `{"holds":true}` while the engine holds anything of the account: a scope, alive or dead,
   a replica or a request.
-- `POST …/fence` answers as the footprint does and, with `{"holds":false}`, leaves the account fenced: its pushes,
-  hellos and live upgrades answer `401`, its calls `503`. The platform asks it inside a link and owes
-  `DELETE …/fence`, which opens the account again, `204`, also with no fence standing. An account a link left
-  fenced (its phone keeps asking to sign in, `sync.account_fences` holds its mark) is released by hand with the
-  `DELETE`; an erasure ends a fence too.
+- `POST …/fence` carries the order the platform drew for the link and answers as the footprint does; with
+  `{"holds":false}` it leaves the account fenced at that order: its pushes, hellos and live upgrades answer `401`,
+  its calls `503`. An order at or below the one `sync.account_fences` keeps for the account is refused `409
+  fence-superseded`, worded from both orders and logged `WARN`: a POST that came late, after its own release or
+  behind a later link. The platform owes `DELETE …/fence` with the same order, which lifts a fence standing at that
+  order or an earlier one, `204`, also with no fence standing; a release below the fence standing lifts nothing and
+  is logged `WARN` with both orders. An account a link left fenced (its phone keeps asking to sign in, `select
+  fence_order from sync.account_fences where standing`) is released by hand with the `DELETE` at the standing
+  order; an erasure ends a fence too. Should the platform's `roadmap_fence_orders` go back (a restore), every fence
+  is refused until RUNNING.md's restore step sets it past `select max(fence_order) from sync.account_fences`.
 - `DELETE` erases the account for good, the library's rows and roadmap's own (activity, forks, listings, refreshes)
   in the same commits, closes its live sockets, and answers `204`, again for an account already erased. One erasure
   of an account runs at a time; another waits for it. A `503` or `500` may have come before anything was erased or

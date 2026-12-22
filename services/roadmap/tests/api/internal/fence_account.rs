@@ -7,17 +7,17 @@ use server::clock::WallClock;
 
 use crate::support::{Platform, Push, Served, roadmap, with_database};
 
-// The platform links John's empty account away: fenced, his push is refused and kept on his phone; released, it lands.
+// Two links fence John in turn: a late POST or DELETE of the first changes nothing; his push lands after the last release.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_fenced_account_is_refused_its_push_until_the_fence_is_released_and_then_it_lands() {
+async fn a_fenced_account_is_refused_its_push_until_the_last_links_release_and_then_it_lands() {
     with_database("fence_account", async |database_url| {
         let platform = Platform::serve(&BTreeMap::from([("john-phone", "u-john-doe")])).await;
         let config = Served::config_with_platform(database_url, platform.url());
         let served = Served::serve(&config, Arc::new(WallClock)).await;
-        let fence = async |method: Method| -> (u16, Value) {
+        let fence = async |method: Method, order: u64| -> (u16, Value) {
             let asked = served.internal(method, "/internal/accounts/u-john-doe/fence");
-            let answered = asked.send().await.unwrap();
+            let answered = asked.json(&json!({"order": order})).send().await.unwrap();
             let status = answered.status().as_u16();
             let body = answered.text().await.unwrap();
             (status, serde_json::from_str(&body).unwrap_or(Value::Null))
@@ -46,10 +46,16 @@ async fn a_fenced_account_is_refused_its_push_until_the_fence_is_released_and_th
         let put = served.internal(Method::PUT, "/internal/accounts/u-john-doe");
         put.json(&json!({"name": "John Doe", "order": 1})).send().await.unwrap();
 
-        let fenced = fence(Method::POST).await;
+        let fenced = fence(Method::POST, 2).await;
+        let late_fence = fence(Method::POST, 1).await;
         let refused = refused_push().await;
-        let released = fence(Method::DELETE).await;
-        let released_again = fence(Method::DELETE).await;
+
+        let next_fence = fence(Method::POST, 3).await;
+        let late_release = fence(Method::DELETE, 2).await;
+        let still_refused = refused_push().await;
+
+        let released = fence(Method::DELETE, 3).await;
+        let released_again = fence(Method::DELETE, 3).await;
 
         let landed = served
             .push(Push {
@@ -60,17 +66,33 @@ async fn a_fenced_account_is_refused_its_push_until_the_fence_is_released_and_th
             })
             .await;
         let landed: Vec<&str> = landed.iter().map(|result| result["s"].as_str().unwrap()).collect();
-        let fenced_again = fence(Method::POST).await;
+        let fenced_again = fence(Method::POST, 4).await;
         served.stop().await.unwrap();
 
-        assert_eq!(fenced, (200, json!({"holds": false})));
         assert_eq!(
-            refused,
-            (401, json!({"as": null, "error": "unauthenticated"}))
+            [fenced, next_fence],
+            [(200, json!({"holds": false})), (200, json!({"holds": false}))]
         );
         assert_eq!(
-            [released, released_again],
-            [(204, Value::Null), (204, Value::Null)]
+            late_fence,
+            (
+                409,
+                json!({
+                    "code": "fence-superseded",
+                    "error": "the fence of order 1 is not raised: the account's fence was raised or released at order 2 already",
+                })
+            )
+        );
+        assert_eq!(
+            [refused, still_refused],
+            [
+                (401, json!({"as": null, "error": "unauthenticated"})),
+                (401, json!({"as": null, "error": "unauthenticated"}))
+            ]
+        );
+        assert_eq!(
+            [late_release, released, released_again],
+            [(204, Value::Null), (204, Value::Null), (204, Value::Null)]
         );
         assert_eq!(landed, ["ok", "ok"]);
         assert_eq!(fenced_again, (200, json!({"holds": true})));

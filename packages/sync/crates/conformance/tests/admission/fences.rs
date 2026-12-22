@@ -3,9 +3,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
-use sync_core::id::AccountId;
+use sync_core::digest::PayloadDigest;
+use sync_core::id::{AccountId, ReplicaId, RequestId};
+use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_core::seq::NameOrder;
+use sync_core::seq::{FenceOrder, NameOrder};
 use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
 use sync_probe::binding::ProbeBinding;
@@ -13,15 +15,18 @@ use sync_server::actions::hello::Hello;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
 use sync_server::client::ClientAddress;
 use sync_server::envelope::{Answer, Received};
-use sync_server::errors::{CallError, PutAccountError, StoreFault};
-use sync_server::fence::Footprint;
+use sync_server::errors::{CallError, FenceError, PutAccountError, StoreFault};
+use sync_server::fence::Released;
 use sync_server::live::hub::LiveHub;
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::inverse::Inverses;
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::product::{Commands, Elsewhere, Projection, Rules};
 use sync_server::ports::runtime::Runtime;
-use sync_server::ports::store::{AccountState, ReadTransaction, Store};
+use sync_server::ports::store::{
+    AccountState, Batch, Footprint, ReadTransaction, Replica, Request, RequestKey, Store,
+    WriteTransaction,
+};
 use sync_server::runtimes::TokioRuntime;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::sleep;
@@ -41,10 +46,11 @@ fn names() -> &'static str {
             "counters": {}, "digest": "00000000000000000000000000000000000000000000000000000000000000a2"}}}"#
 }
 
-// The account's footprint as the fence answers it, in a word.
+// The account's footprint as the fence at `order` answers it, in a word, or why it was not asked.
 async fn fence<S, R, C, I, E, P, Rt>(
     engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
     account: &str,
+    order: u64,
 ) -> String
 where
     S: Store,
@@ -56,17 +62,22 @@ where
     Rt: Runtime,
 {
     let account = AccountId::new(account).unwrap();
-    match engine.engine().fence_account(&account).await {
-        Ok(Footprint::Holds) => "holds".to_string(),
-        Ok(Footprint::Empty) => "empty".to_string(),
-        Err(StoreFault::Transient(_)) => "transient".to_string(),
-        Err(fault) => fault.to_string(),
+    let order = FenceOrder::new(order).unwrap();
+    match engine.engine().fence_account(&account, order).await {
+        Ok(footprint) => footprint.name().to_string(),
+        Err(FenceError::Superseded { sent, kept }) => {
+            format!("superseded {} by {}", sent.get(), kept.get())
+        }
+        Err(FenceError::Store(StoreFault::Transient(_))) => "transient".to_string(),
+        Err(FenceError::Store(fault)) => fault.to_string(),
     }
 }
 
+// What the release at `order` came to, in a word and the order it met.
 async fn release<S, R, C, I, E, P, Rt>(
     engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
     account: &str,
+    order: u64,
 ) -> String
 where
     S: Store,
@@ -78,8 +89,13 @@ where
     Rt: Runtime,
 {
     let account = AccountId::new(account).unwrap();
-    match engine.engine().release_fence(&account).await {
-        Ok(()) => "released".to_string(),
+    let order = FenceOrder::new(order).unwrap();
+    match engine.engine().release_fence(&account, order).await {
+        Ok(Released::Lifted(_)) => "lifted".to_string(),
+        Ok(Released::Recorded(_)) => "recorded".to_string(),
+        Ok(Released::Older { standing }) => format!("older than {}", standing.get()),
+        Ok(Released::Already { kept }) => format!("already at {}", kept.get()),
+        Ok(Released::Erased) => "erased".to_string(),
         Err(fault) => fault.to_string(),
     }
 }
@@ -101,6 +117,26 @@ where
     let mut read = engine.engine().store().read().await.unwrap();
     let state: AccountState = read.find_account_state(&account).await.unwrap();
     state.name().to_string()
+}
+
+// What a read finds of the account, as the service's footprint door asks it.
+async fn footprint<S, R, C, I, E, P, Rt>(
+    engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
+    account: &str,
+) -> String
+where
+    S: Store,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
+    Rt: Runtime,
+{
+    let account = AccountId::new(account).unwrap();
+    let mut read = engine.engine().store().read().await.unwrap();
+    let footprint: Footprint = read.find_footprint(&account).await.unwrap();
+    footprint.name().to_string()
 }
 
 // John's phone, signed in for a second past the engine's now.
@@ -223,7 +259,7 @@ where
     }
 }
 
-// Every act on John while his fence stands, after its release, and Kate's fence ended by her erasure.
+// Every act on John before his fence, while it stands under one link and the next, and after the last one's release.
 async fn fenced_and_released<S, R, C, I, E, P, Rt>(
     engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
 ) -> Vec<(&'static str, String)>
@@ -237,16 +273,25 @@ where
     Rt: Runtime,
 {
     let card = PhonePush::new(1, 1..=1, added_card).body();
-    let kate = AccountId::new("Kate Doe").unwrap();
 
     let mut told = vec![
-        ("Jane's fence", fence(engine, "Jane Doe").await),
-        ("John's fence", fence(engine, "John Doe").await),
-        ("John's fence again", fence(engine, "John Doe").await),
+        ("Jane's fence", fence(engine, "Jane Doe", 1).await),
+        ("Jane's account", state(engine, "Jane Doe").await),
+        (
+            "John's release before its fence",
+            release(engine, "John Doe", 1).await,
+        ),
+        (
+            "John's fence after its release",
+            fence(engine, "John Doe", 1).await,
+        ),
         ("John's account", state(engine, "John Doe").await),
     ];
 
     told.extend([
+        ("John's fence", fence(engine, "John Doe", 2).await),
+        ("John's fence again", fence(engine, "John Doe", 2).await),
+        ("John's account", state(engine, "John Doe").await),
         ("John's push", push(engine, &card).await),
         ("John's hello", hello(engine).await),
         ("John's socket", upgrade(engine).await),
@@ -255,23 +300,28 @@ where
     ]);
 
     told.extend([
-        ("John's release", release(engine, "John Doe").await),
-        ("John's release again", release(engine, "John Doe").await),
+        (
+            "John's next link's fence",
+            fence(engine, "John Doe", 4).await,
+        ),
+        (
+            "John's first link's late release",
+            release(engine, "John Doe", 2).await,
+        ),
+        ("John's account", state(engine, "John Doe").await),
+        ("John's push", push(engine, &card).await),
+    ]);
+
+    told.extend([
+        ("John's release", release(engine, "John Doe", 4).await),
+        ("John's release again", release(engine, "John Doe", 4).await),
         ("John's account", state(engine, "John Doe").await),
         ("John's push", push(engine, &card).await),
         ("John's hello", hello(engine).await),
         ("John's socket", upgrade(engine).await),
-        ("John's fence", fence(engine, "John Doe").await),
-    ]);
-
-    told.push(("Kate's fence", fence(engine, "Kate Doe").await));
-    let erased = engine.engine().erase_account(&kate).await.map(|_removals| "erased");
-    told.extend([
-        ("Kate's erasure", erased.unwrap().to_string()),
-        ("Kate's account", state(engine, "Kate Doe").await),
-        ("Kate's release", release(engine, "Kate Doe").await),
-        ("Kate's account", state(engine, "Kate Doe").await),
-        ("Kate's fence", fence(engine, "Kate Doe").await),
+        ("John's fence", fence(engine, "John Doe", 5).await),
+        ("John's late fence", fence(engine, "John Doe", 3).await),
+        ("John's account", state(engine, "John Doe").await),
     ]);
     told
 }
@@ -279,34 +329,95 @@ where
 fn fenced_and_released_told() -> Vec<(&'static str, String)> {
     [
         ("Jane's fence", "holds"),
+        ("Jane's account", "open"),
+        ("John's release before its fence", "recorded"),
+        ("John's fence after its release", "superseded 1 by 1"),
+        ("John's account", "open"),
         ("John's fence", "empty"),
-        ("John's fence again", "empty"),
+        ("John's fence again", "superseded 2 by 2"),
         ("John's account", "fenced"),
         ("John's push", "401 unauthenticated"),
         ("John's hello", "401 unauthenticated"),
         ("John's socket", "401 unauthenticated"),
         ("John's call", "fenced"),
         ("John's rename", "refused as fenced"),
-        ("John's release", "released"),
-        ("John's release again", "released"),
+        ("John's next link's fence", "empty"),
+        ("John's first link's late release", "older than 4"),
+        ("John's account", "fenced"),
+        ("John's push", "401 unauthenticated"),
+        ("John's release", "lifted"),
+        ("John's release again", "already at 4"),
         ("John's account", "open"),
         ("John's push", "200 lastN 1: 1 ok 1"),
         ("John's hello", "200 John Doe"),
         ("John's socket", "open"),
         ("John's fence", "holds"),
+        ("John's late fence", "superseded 3 by 5"),
+        ("John's account", "open"),
+    ]
+    .map(|(act, answer)| (act, answer.to_string()))
+    .to_vec()
+}
+
+// Kate's fence, then her erasure, which ends it.
+async fn fenced_and_erased<S, R, C, I, E, P, Rt>(
+    engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
+) -> Vec<(&'static str, String)>
+where
+    S: Store,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
+    Rt: Runtime,
+{
+    let kate = AccountId::new("Kate Doe").unwrap();
+
+    let fenced = fence(engine, "Kate Doe", 1).await;
+    let erased = engine.engine().erase_account(&kate).await.map(|_removals| "erased");
+    vec![
+        ("Kate's fence", fenced),
+        ("Kate's erasure", erased.unwrap().to_string()),
+        ("Kate's account", state(engine, "Kate Doe").await),
+    ]
+}
+
+// A release and a fence that come after Kate's erasure write nothing: her erasure's mark refuses her for good.
+async fn erased_then_released<S, R, C, I, E, P, Rt>(
+    engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
+) -> Vec<(&'static str, String)>
+where
+    S: Store,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
+    Rt: Runtime,
+{
+    vec![
+        ("Kate's release", release(engine, "Kate Doe", 1).await),
+        ("Kate's fence", fence(engine, "Kate Doe", 2).await),
+        ("Kate's account", state(engine, "Kate Doe").await),
+    ]
+}
+
+fn erased_told() -> Vec<(&'static str, String)> {
+    [
         ("Kate's fence", "empty"),
         ("Kate's erasure", "erased"),
         ("Kate's account", "erased"),
-        ("Kate's release", "released"),
-        ("Kate's account", "erased"),
+        ("Kate's release", "erased"),
         ("Kate's fence", "empty"),
+        ("Kate's account", "erased"),
     ]
     .map(|(act, answer)| (act, answer.to_string()))
     .to_vec()
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_fence_stands_only_over_an_empty_account_refuses_all_it_sends_until_released_and_ends_with_its_erasure()
+async fn a_fence_stands_only_over_an_empty_account_above_every_order_kept_and_lifts_only_by_its_own_release_or_a_later_one()
  {
     let watch = Arc::new(Watch::default());
     let engine = ProbeEngine::new(
@@ -319,14 +430,17 @@ async fn a_fence_stands_only_over_an_empty_account_refuses_all_it_sends_until_re
     .unwrap();
 
     let told = fenced_and_released(&engine).await;
+    let mut erased = fenced_and_erased(&engine).await;
+    erased.extend(erased_then_released(&engine).await);
 
     assert_eq!(told, fenced_and_released_told());
+    assert_eq!(erased, erased_told());
 }
 
-// In PostgreSQL the same, and nothing of Kate's fence outlives her erasure: only her erasure's mark names her.
+// In PostgreSQL the same, and Kate's erasure ends her fence: right after it only her erasure's mark names her.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
-async fn a_fence_in_postgres_stands_only_over_an_empty_account_refuses_all_it_sends_until_released_and_ends_with_its_erasure()
+async fn a_fence_in_postgres_stands_only_over_an_empty_account_above_every_order_kept_and_ends_with_its_erasure()
  {
     with_database("fenced_and_released", async |options, pool| {
         let watch = Arc::new(Watch::default());
@@ -343,8 +457,15 @@ async fn a_fence_in_postgres_stands_only_over_an_empty_account_refuses_all_it_se
 
         let told = fenced_and_released(&engine).await;
 
+        let mut erased = fenced_and_erased(&engine).await;
+        let named_after_erasure = naming(&pool, "Kate Doe").await;
+        erased.extend(erased_then_released(&engine).await);
+        let named_after_release = naming(&pool, "Kate Doe").await;
+
         assert_eq!(told, fenced_and_released_told());
-        assert_eq!(naming(&pool, "Kate Doe").await, ["sync.erased_accounts"]);
+        assert_eq!(erased, erased_told());
+        assert_eq!(named_after_erasure, ["sync.erased_accounts"]);
+        assert_eq!(named_after_release, ["sync.erased_accounts"]);
         engine.engine().store().store().pool().close().await;
     })
     .await;
@@ -372,7 +493,7 @@ where
     let pushing = push(engine, &card);
     let fencing = async {
         watch.reach_pause().await;
-        let fenced = fence(engine, "John Doe");
+        let fenced = fence(engine, "John Doe", 1);
         let letting_go = async {
             sleep(Duration::from_millis(100)).await;
             drop(held);
@@ -404,9 +525,9 @@ where
     let card = PhonePush::new(1, 1..=1, added_card).body();
     let valve = Arc::new(Mutex::new(()));
     let held = Arc::clone(&valve).lock_owned().await;
-    watch.pause("scopes.holds_owned", valve);
+    watch.pause("find_footprint", valve);
 
-    let fencing = fence(engine, "John Doe");
+    let fencing = fence(engine, "John Doe", 1);
     let pushing = async {
         watch.reach_pause().await;
         let (pushed, ()) = tokio::join!(push(engine, &card), let_go(held));
@@ -415,7 +536,7 @@ where
     let (fenced, pushed) = tokio::join!(fencing, pushing);
 
     let account = state(engine, "John Doe").await;
-    let fenced_again = fence(engine, "John Doe").await;
+    let fenced_again = fence(engine, "John Doe", 2).await;
     [fenced, pushed, account, fenced_again]
 }
 
@@ -517,4 +638,237 @@ async fn a_push_racing_the_fence_in_postgres_lands_and_is_found_or_is_refused_af
             "401 unauthenticated"
         ]
     );
+}
+
+// A's fence, refused its BEGIN by John's standing one, decides by what B's release and push left once it holds his key.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_fence_decides_by_what_it_reads_under_the_accounts_key_not_by_what_its_refused_begin_saw()
+{
+    with_database("fence_under_the_key", async |options, _pool| {
+        let first = Arc::new(Watch::default());
+        let a = ProbeEngine::in_postgres(
+            options.clone(),
+            names(),
+            EpochMs::new(1_000_000).unwrap(),
+            &first,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .await
+        .unwrap();
+        let second = Arc::new(Watch::default());
+        let b = ProbeEngine::beside(
+            options,
+            sqlx::postgres::PgPoolOptions::new(),
+            EpochMs::new(1_000_000).unwrap(),
+            &second,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .await
+        .unwrap();
+        let card = PhonePush::new(1, 1..=1, added_card).body();
+
+        let fenced = fence(&a, "John Doe", 1).await;
+        let valve = Arc::new(Mutex::new(()));
+        let held = Arc::clone(&valve).lock_owned().await;
+        first.pause("accounts.lock", valve);
+        let fencing = fence(&a, "John Doe", 2);
+        let releasing = async {
+            first.reach_pause().await;
+            let released = release(&b, "John Doe", 1).await;
+            drop(held);
+            released
+        };
+        let (fenced_again, released) = tokio::join!(fencing, releasing);
+        let over_empty = [
+            fenced,
+            released,
+            fenced_again,
+            state(&a, "John Doe").await,
+            push(&b, &card).await,
+        ];
+
+        let valve = Arc::new(Mutex::new(()));
+        let held = Arc::clone(&valve).lock_owned().await;
+        first.pause("accounts.lock", valve);
+        let fencing = fence(&a, "John Doe", 3);
+        let releasing = async {
+            first.reach_pause().await;
+            let released = release(&b, "John Doe", 2).await;
+            let pushed = push(&b, &card).await;
+            drop(held);
+            [released, pushed]
+        };
+        let (fenced_last, [released, pushed]) = tokio::join!(fencing, releasing);
+        let over_a_card = [released, pushed, fenced_last, state(&a, "John Doe").await];
+
+        assert_eq!(
+            over_empty,
+            ["empty", "lifted", "empty", "fenced", "401 unauthenticated"]
+        );
+        assert_eq!(
+            over_a_card,
+            ["lifted", "200 lastN 1: 1 ok 1", "holds", "open"]
+        );
+        a.engine().store().store().pool().close().await;
+        b.engine().store().store().pool().close().await;
+    })
+    .await;
+}
+
+// John holds a request alone, Kate a replica alone: each is data a link would erase, so the footprint door finds it
+// and neither is fenced.
+async fn fenced_holding_a_request_or_a_replica<S, R, C, I, E, P, Rt>(
+    engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
+) -> [String; 6]
+where
+    S: Store,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
+    Rt: Runtime,
+{
+    let john = AccountId::new("John Doe").unwrap();
+    let kate = AccountId::new("Kate Doe").unwrap();
+    let seen_at = EpochMs::new(1_000).unwrap();
+    let request = RequestKey::new(john, RequestId::new("Big request").unwrap());
+    let digest = PayloadDigest::new(&Canonical::new(&Json::Null));
+    let replica = ReplicaId::new(&format!("rp_{:032x}", 1)).unwrap();
+
+    let mut batch = Batch::new();
+    batch.put_request(Request::new(request, digest, seen_at));
+    batch.put_replica(Replica::new(replica, kate, seen_at));
+    engine.engine().store().maintain().await.unwrap().commit(batch).await.unwrap();
+
+    [
+        footprint(engine, "John Doe").await,
+        footprint(engine, "Kate Doe").await,
+        fence(engine, "John Doe", 1).await,
+        fence(engine, "Kate Doe", 1).await,
+        state(engine, "John Doe").await,
+        state(engine, "Kate Doe").await,
+    ]
+}
+
+#[tokio::test(flavor = "current_thread")]
+async fn a_fence_finds_an_account_holding_only_a_request_or_only_a_replica() {
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        names(),
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        TokioRuntime::new(),
+    )
+    .unwrap();
+
+    let told = fenced_holding_a_request_or_a_replica(&engine).await;
+
+    assert_eq!(told, ["holds", "holds", "holds", "holds", "open", "open"]);
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_fence_in_postgres_finds_an_account_holding_only_a_request_or_only_a_replica() {
+    with_database("fence_footprint", async |options, _pool| {
+        let watch = Arc::new(Watch::default());
+        let engine = ProbeEngine::in_postgres(
+            options,
+            names(),
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .await
+        .unwrap();
+
+        let told = fenced_holding_a_request_or_a_replica(&engine).await;
+
+        assert_eq!(told, ["holds", "holds", "holds", "holds", "open", "open"]);
+        engine.engine().store().store().pool().close().await;
+    })
+    .await;
+}
+
+// Kate renamed while John's fence is in flight: what John's fence answers, Kate's rename, and John's account after.
+async fn fence_beside_another_accounts_write<S, R, C, I, E, P, Rt>(
+    engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
+    watch: &Watch,
+) -> [String; 3]
+where
+    S: Store,
+    R: Rules<WatchedProductStorage<S::Write>>,
+    C: Commands<WatchedProductStorage<S::Write>>,
+    I: Inverses<WatchedProductStorage<S::Write>>,
+    E: Elsewhere<WatchedProductStorage<S::Write>>,
+    P: Projection<WatchedProductStorage<S::Write>>,
+    Rt: Runtime,
+{
+    let valve = Arc::new(Mutex::new(()));
+    let held = Arc::clone(&valve).lock_owned().await;
+    watch.pause("find_footprint", valve);
+
+    let kate = AccountId::new("Kate Doe").unwrap();
+    let fencing = fence(engine, "John Doe", 1);
+    let renaming = async {
+        watch.reach_pause().await;
+        let renamed =
+            engine.engine().put_account(&kate, "Kate Q. Doe", NameOrder::new(1).unwrap()).await;
+        drop(held);
+        match renamed {
+            Ok(_) => "renamed".to_string(),
+            Err(error) => error.to_string(),
+        }
+    };
+    let (fenced, renamed) = tokio::join!(fencing, renaming);
+    let account = state(engine, "John Doe").await;
+    [fenced, renamed, account]
+}
+
+// The memory store is optimistic: a fence in flight loses to any account's commit, and its link asks again.
+#[tokio::test(flavor = "current_thread")]
+async fn a_fence_in_memory_loses_as_transient_to_any_accounts_commit_in_flight() {
+    let watch = Arc::new(Watch::default());
+    let engine = ProbeEngine::new(
+        names(),
+        EpochMs::new(1_000_000).unwrap(),
+        &watch,
+        ProbeBinding::new().unwrap().into_binding(),
+        TokioRuntime::new(),
+    )
+    .unwrap();
+
+    let told = fence_beside_another_accounts_write(&engine, &watch).await;
+
+    assert_eq!(told, ["transient", "renamed", "open"]);
+}
+
+// PostgreSQL holds the fence's account alone, so another account's commit in flight leaves it standing.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_fence_in_postgres_stands_beside_another_accounts_commit_in_flight() {
+    with_database("fence_beside_kate", async |options, _pool| {
+        let watch = Arc::new(Watch::default());
+        let engine = ProbeEngine::in_postgres(
+            options,
+            names(),
+            EpochMs::new(1_000_000).unwrap(),
+            &watch,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .await
+        .unwrap();
+
+        let told = fence_beside_another_accounts_write(&engine, &watch).await;
+
+        assert_eq!(told, ["empty", "renamed", "fenced"]);
+        engine.engine().store().store().pool().close().await;
+    })
+    .await;
 }

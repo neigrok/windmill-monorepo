@@ -1,80 +1,177 @@
 use sync_core::id::AccountId;
+use sync_core::seq::FenceOrder;
 
-use crate::ports::store::{AccountState, Batch};
+use crate::errors::FenceError;
+use crate::ports::store::{AccountFence, AccountState, Footprint};
 
-// What an account holds as a link asks before dropping it, and so whether the link may fence it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Footprint {
-    Holds,
-    Empty,
+// A link's fence or its release, at the order the link drew: a later link draws a greater one.
+pub struct FenceAsk {
+    account: AccountId,
+    order: FenceOrder,
 }
 
-impl Footprint {
-    // A scope it owns, alive or dead, a replica or a request is data a link would erase with the account.
-    pub fn new(holds_scopes: bool, holds_replicas: bool, holds_requests: bool) -> Self {
-        if holds_scopes || holds_replicas || holds_requests {
-            return Self::Holds;
-        }
+// What a release came to: the fence lifted, its order kept as the mark where none stood, or nothing written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Released {
+    Lifted(AccountFence),
+    Recorded(AccountFence),
+    Older { standing: FenceOrder },
+    Already { kept: FenceOrder },
+    Erased,
+}
 
-        Self::Empty
+impl FenceAsk {
+    pub fn new(account: AccountId, order: FenceOrder) -> Self {
+        Self { account, order }
     }
 
-    pub fn holds(self) -> bool {
-        match self {
-            Self::Holds => true,
-            Self::Empty => false,
-        }
+    pub fn order(&self) -> FenceOrder {
+        self.order
     }
 
-    // The fence over an open account found empty; a fenced or erased one opens no write already, one holding data stays.
-    pub fn fence(self, account: &AccountId, state: AccountState) -> Batch {
-        let mut batch = Batch::new();
-        match (self, state) {
-            (Self::Empty, AccountState::Open) => batch.fence_account(account.clone()),
-            (Self::Holds, AccountState::Open | AccountState::Fenced | AccountState::Erased)
-            | (Self::Empty, AccountState::Fenced | AccountState::Erased) => {}
+    // Refused at or below the order kept; else kept at this order, standing over an empty open account or a fenced one.
+    pub fn raise(
+        &self,
+        kept: Option<&AccountFence>,
+        state: AccountState,
+        footprint: Footprint,
+    ) -> Result<Option<AccountFence>, FenceError> {
+        match kept {
+            Some(kept) if kept.order() >= self.order => {
+                return Err(FenceError::Superseded {
+                    sent: self.order,
+                    kept: kept.order(),
+                });
+            }
+            Some(_) | None => {}
         }
-        batch
+
+        let standing = match (state, footprint) {
+            (AccountState::Open, Footprint::Empty)
+            | (AccountState::Fenced, Footprint::Empty | Footprint::Holds) => true,
+            (AccountState::Open, Footprint::Holds) => false,
+            (AccountState::Erased, Footprint::Empty | Footprint::Holds) => return Ok(None),
+        };
+
+        let fence = AccountFence::new(self.account.clone(), self.order, standing);
+        Ok(Some(fence))
+    }
+
+    // Lifts a standing fence of this order or an earlier one, and keeps this order as the mark a late fence meets.
+    pub fn release(&self, kept: Option<&AccountFence>, state: AccountState) -> Released {
+        let released = AccountFence::new(self.account.clone(), self.order, false);
+        match (state, kept) {
+            (AccountState::Erased, Some(_) | None) => Released::Erased,
+            (AccountState::Open | AccountState::Fenced, None) => Released::Recorded(released),
+            (AccountState::Open | AccountState::Fenced, Some(kept)) if kept.is_standing() => {
+                if self.order < kept.order() {
+                    return Released::Older {
+                        standing: kept.order(),
+                    };
+                }
+
+                Released::Lifted(released)
+            }
+            (AccountState::Open | AccountState::Fenced, Some(kept)) => {
+                if self.order <= kept.order() {
+                    return Released::Already { kept: kept.order() };
+                }
+
+                Released::Recorded(released)
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ports::store::FenceWrite;
+
+    fn fence(order: u64, standing: bool) -> AccountFence {
+        let john = AccountId::new("John Doe").unwrap();
+        AccountFence::new(john, FenceOrder::new(order).unwrap(), standing)
+    }
+
+    fn ask(order: u64) -> FenceAsk {
+        let john = AccountId::new("John Doe").unwrap();
+        FenceAsk::new(john, FenceOrder::new(order).unwrap())
+    }
+
+    // `<order> standing|released`, nothing written, or the refusal's two orders.
+    fn raised(raised: Result<Option<AccountFence>, FenceError>) -> String {
+        match raised {
+            Ok(Some(fence)) if fence.is_standing() => format!("{} standing", fence.order().get()),
+            Ok(Some(fence)) => format!("{} released", fence.order().get()),
+            Ok(None) => "nothing".to_string(),
+            Err(FenceError::Superseded { sent, kept }) => {
+                format!("superseded {} by {}", sent.get(), kept.get())
+            }
+            Err(FenceError::Store(fault)) => fault.to_string(),
+        }
+    }
 
     #[test]
-    fn only_an_open_account_holding_no_scope_replica_or_request_is_fenced() {
-        let john = AccountId::new("John Doe").unwrap();
-
+    fn a_fence_stands_over_an_empty_or_fenced_account_under_its_order_and_none_at_or_below_the_kept_one_is_raised()
+     {
         let asked = [
-            (Footprint::new(false, false, false), AccountState::Open),
-            (Footprint::new(true, false, false), AccountState::Open),
-            (Footprint::new(false, true, false), AccountState::Open),
-            (Footprint::new(false, false, true), AccountState::Open),
-            (Footprint::new(false, false, false), AccountState::Fenced),
-            (Footprint::new(false, false, false), AccountState::Erased),
+            ask(2).raise(None, AccountState::Open, Footprint::Empty),
+            ask(2).raise(None, AccountState::Open, Footprint::Holds),
+            ask(2).raise(Some(&fence(1, false)), AccountState::Open, Footprint::Empty),
+            ask(2).raise(
+                Some(&fence(1, true)),
+                AccountState::Fenced,
+                Footprint::Empty,
+            ),
+            ask(2).raise(None, AccountState::Erased, Footprint::Empty),
+            ask(2).raise(Some(&fence(2, false)), AccountState::Open, Footprint::Empty),
+            ask(2).raise(
+                Some(&fence(3, true)),
+                AccountState::Fenced,
+                Footprint::Empty,
+            ),
         ];
 
-        let answered: Vec<(bool, Vec<FenceWrite>)> = asked
-            .iter()
-            .map(|(footprint, state)| {
-                let batch = footprint.fence(&john, *state);
-                (
-                    footprint.holds(),
-                    batch.fences().values().copied().collect(),
-                )
-            })
-            .collect();
+        let told: Vec<String> = asked.into_iter().map(raised).collect();
         assert_eq!(
-            answered,
+            told,
             [
-                (false, vec![FenceWrite::Raise]),
-                (true, vec![]),
-                (true, vec![]),
-                (true, vec![]),
-                (false, vec![]),
-                (false, vec![]),
+                "2 standing",
+                "2 released",
+                "2 standing",
+                "2 standing",
+                "nothing",
+                "superseded 2 by 2",
+                "superseded 2 by 3",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_release_lifts_a_fence_of_its_order_or_an_earlier_one_and_leaves_a_later_one_standing() {
+        let released = [
+            ask(2).release(Some(&fence(2, true)), AccountState::Fenced),
+            ask(3).release(Some(&fence(2, true)), AccountState::Fenced),
+            ask(1).release(Some(&fence(2, true)), AccountState::Fenced),
+            ask(2).release(None, AccountState::Open),
+            ask(3).release(Some(&fence(2, false)), AccountState::Open),
+            ask(2).release(Some(&fence(2, false)), AccountState::Open),
+            ask(2).release(None, AccountState::Erased),
+        ];
+
+        assert_eq!(
+            released,
+            [
+                Released::Lifted(fence(2, false)),
+                Released::Lifted(fence(3, false)),
+                Released::Older {
+                    standing: FenceOrder::new(2).unwrap()
+                },
+                Released::Recorded(fence(2, false)),
+                Released::Recorded(fence(3, false)),
+                Released::Already {
+                    kept: FenceOrder::new(2).unwrap()
+                },
+                Released::Erased,
             ]
         );
     }

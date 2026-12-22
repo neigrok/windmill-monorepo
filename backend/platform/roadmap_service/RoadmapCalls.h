@@ -2,6 +2,7 @@
 
 #include "platform/domain/Auth.h"  // UnixMs
 #include "platform/domain/Ids.h"
+#include "platform/ports/AccountFootprint.h"  // FenceOrder
 
 #include <cstdint>
 #include <optional>
@@ -70,6 +71,11 @@ struct OwedRoadmapCall {
   static std::string plantTarget(const UserId& account, const std::string& source);
   // What every plant target into `account` starts with, `<account>/`.
   static std::string plantTargetPrefix(const UserId& account);
+  // The body of a link's fence and of its release at `order`, `{"order":N}`; every attempt of the release sends it as owed.
+  static std::string fenceBody(FenceOrder order);
+
+  // The order a fence's release carries in its body.
+  FenceOrder fenceOrder() const;
 
   // The whole exchange's deadline: 30 s for an erasure's three acts a tree, 5 s for a plant, 2 s for every other.
   std::int64_t deadlineMs() const;

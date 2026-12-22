@@ -102,6 +102,24 @@ impl NameOrder {
     }
 }
 
+// The order a link asked an account's fence in: every link after it carries a greater one, and its release the same.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct FenceOrder(u64);
+
+impl FenceOrder {
+    pub fn new(value: u64) -> Option<Self> {
+        if value == 0 || value > Number::MAX_SAFE_COUNT {
+            return None;
+        }
+
+        Some(Self(value))
+    }
+
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

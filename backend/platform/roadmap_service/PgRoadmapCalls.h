@@ -29,14 +29,18 @@ public:
   // fence's release not yet acknowledged go.
   void oweErasure(pqxx::work& txn, const UserId& account);
   // The release of the account's fence owed at `nowMs` in a transaction of its own, due once kFenceHoldMs has passed, at
-  // a new version; nullopt, with nothing written, while its row waits on a lease or a wait (a link holding it, or a
-  // sweep's call of it on its way), so no release already sent can land after a fence asked over it.
-  std::optional<OwedRoadmapCall> oweHeldRelease(const UserId& account, std::int64_t nowMs);
-  // The release of the account's fence owed due at once in a transaction of its own, its row made again where it is
-  // gone; while the account's erasure is owed none is, and one held goes, so no release lands before an erasure.
-  void oweReleaseNow(const UserId& account);
+  // a new version. Its order is drawn from roadmap_fence_orders once every owing of the account's release before it has
+  // committed, so it is above all of theirs and no two links of an account share one. It takes over whatever release of
+  // the account is owed, held, claimed or waiting.
+  OwedRoadmapCall oweHeldRelease(const UserId& account, std::int64_t nowMs);
+  // The release of the account's fence at `order` owed due at once in a transaction of its own, its row made again where
+  // it is gone, unless the row owes a greater order, a later link's, which is left as it is. While the account's erasure
+  // is owed none is, and one owed goes, so no release lands before an erasure.
+  void oweReleaseNow(const UserId& account, FenceOrder order);
   // The release `id` deleted in `txn` while it is at `version`; false, with nothing deleted, where it moved or is gone.
   bool removeRelease(pqxx::work& txn, std::int64_t id, std::int64_t version);
+  // The release of the account's fence owed now, read in `txn`.
+  std::optional<OwedRoadmapCall> owedRelease(pqxx::work& txn, const UserId& account);
   // The plant owed in `txn` at `nowMs`, once an account and source, held by its sign-in until the claim's lease ends.
   void owePlant(pqxx::work& txn, const UserId& account, const std::string& source, std::int64_t nowMs);
   // One revocation owed in `txn` for each credential id, once however often it is owed.

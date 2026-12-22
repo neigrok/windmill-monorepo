@@ -3,6 +3,7 @@
 #include "platform/adapters/json/JsonText.h"
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/application/WriteObservation.h"
+#include "platform/domain/Overloaded.h"
 
 #include <pqxx/pqxx>
 
@@ -395,27 +396,44 @@ bool PgAuthRepository::unbindIdentity(Provider provider, const UserId& userId) {
 
 template <typename Outcome, typename Drop>
 Outcome PgAuthRepository::fenced(const UserId& dropped, UnixMs now, const Drop& drop) {
-  const std::optional<RoadmapOwing::FenceRelease> release = owing_->fenceAsked(dropped, now);
-  if (!release) return FenceReleasing{};
+  const RoadmapOwing::HeldRelease held = owing_->fenceAsked(dropped, now);
 
+  std::optional<Outcome> outcome;
   try {
-    Outcome outcome = drop(*release);
-    if (!std::holds_alternative<Folded>(outcome)) owing_->accountKept(dropped);
-    return outcome;
+    outcome = drop(held);
   } catch (...) {
-    owing_->accountKept(dropped);
+    // A throw, a fence that gave no answer among them, keeps the account and whatever fence it raised.
+    owing_->accountKept(dropped, held);
     throw;
   }
+
+  const auto releaseAtOnce = [&] { owing_->accountKept(dropped, held); };
+  std::visit(overloaded{
+                 // The drop's commit owed the account's erasure in place of its release.
+                 [](const Folded&) {},
+                 // Every other end keeps the account: the release comes due at once rather than after its hold.
+                 [&](const FoldRefused&) { releaseAtOnce(); },
+                 [&](const FoldedAccountGone&) { releaseAtOnce(); },
+                 [&](const FoldLinkSpent&) { releaseAtOnce(); },
+                 [&](const ReleaseMoved&) { releaseAtOnce(); },
+             },
+             *outcome);
+  return *outcome;
 }
 
 AuthRepository::TakeOverOutcome PgAuthRepository::takeOverIdentity(const ProviderIdentity& identity, const UserId& from,
                                                                    const UserId& to, UnixMs now) {
   if (!footprint_ || from == to) return FoldRefused{};
 
-  return fenced<TakeOverOutcome>(from, now, [&](const RoadmapOwing::FenceRelease& release) -> TakeOverOutcome {
+  return fenced<TakeOverOutcome>(from, now, [&](const RoadmapOwing::HeldRelease& held) -> TakeOverOutcome {
     PgLease conn{*pool_};
     pqxx::work txn{*conn};
-    if (lockFold(txn, from, to) || footprint_->lockAndCheck(txn, from)) return FoldRefused{};
+    if (lockFold(txn, from, to)) return FoldRefused{};
+    switch (footprint_->lockAndCheck(txn, from, held)) {
+      case LockedFootprint::holds: return FoldRefused{};
+      case LockedFootprint::superseded: return owing_->releaseMoved(txn, from, held);
+      case LockedFootprint::empty: break;
+    }
 
     const auto moved = txn.exec_params(
         "UPDATE user_identities SET user_id=$3::uuid, seal_key=coalesce($4,seal_key), "
@@ -425,7 +443,7 @@ AuthRepository::TakeOverOutcome PgAuthRepository::takeOverIdentity(const Provide
         sealedBoxOf(identity.appleRefreshToken));
     if (moved.empty()) return FoldRefused{};
     RevokedCredentials revoked = revokeCredentials(txn, from);
-    if (!owing_->accountDropped(txn, from, release)) return FenceReleasing{};
+    if (const std::optional<ReleaseMoved> releaseMoved = owing_->accountDropped(txn, from, held)) return *releaseMoved;
     txn.exec_params("DELETE FROM users WHERE id=$1::uuid", from.str());
     txn.commit();
     return Folded{std::move(revoked.sessions)};
@@ -436,7 +454,7 @@ AuthRepository::FoldOutcome PgAuthRepository::foldAccount(const UserId& from, co
                                                           const std::string& linkDigest, UnixMs now) {
   if (!footprint_ || from == to) return FoldRefused{};
 
-  return fenced<FoldOutcome>(from, now, [&](const RoadmapOwing::FenceRelease& release) -> FoldOutcome {
+  return fenced<FoldOutcome>(from, now, [&](const RoadmapOwing::HeldRelease& held) -> FoldOutcome {
     PgLease conn{*pool_};
     pqxx::work txn{*conn};
     // The link first, as every spend of a link is taken before the accounts it reaches.
@@ -448,13 +466,17 @@ AuthRepository::FoldOutcome PgAuthRepository::foldAccount(const UserId& from, co
     const std::optional<UserId> gone = lockFold(txn, from, to);
     if (gone == from) return FoldedAccountGone{};
     if (gone) throw std::runtime_error("the account a link folds into is gone: " + gone->str());
-    if (footprint_->lockAndCheck(txn, from)) return FoldRefused{};
+    switch (footprint_->lockAndCheck(txn, from, held)) {
+      case LockedFootprint::holds: return FoldRefused{};
+      case LockedFootprint::superseded: return owing_->releaseMoved(txn, from, held);
+      case LockedFootprint::empty: break;
+    }
 
     // The destination may already hold a door for the same provider; the (provider, subject) pair is the key and only
     // the folded account's own doors move, so a collision is impossible.
     txn.exec_params("UPDATE user_identities SET user_id = $2::uuid WHERE user_id = $1::uuid", from.str(), to.str());
     RevokedCredentials revoked = revokeCredentials(txn, from);
-    if (!owing_->accountDropped(txn, from, release)) return FenceReleasing{};
+    if (const std::optional<ReleaseMoved> releaseMoved = owing_->accountDropped(txn, from, held)) return *releaseMoved;
     txn.exec_params("DELETE FROM users WHERE id = $1::uuid", from.str());
     txn.commit();
     return Folded{std::move(revoked.sessions)};

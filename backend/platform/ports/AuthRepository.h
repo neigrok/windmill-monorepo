@@ -2,10 +2,12 @@
 
 #include "platform/domain/Auth.h"
 #include "platform/domain/Ids.h"
+#include "platform/ports/AccountFootprint.h"
 #include "platform/ports/Clock.h"
 #include "platform/ports/SessionReplicas.h"
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <variant>
@@ -127,17 +129,30 @@ struct AuthRepository : SessionReplicas {
   virtual bool unbindIdentity(Provider provider, const UserId& userId) = 0;
   // How a door that drops an account ended. Folded: the digests of the sessions the dropped account held, which went
   // with it. Refused: it holds data by then, or nothing can prove it empty. Gone: a concurrent link dropped it first.
-  // Spent: a concurrent use of the link spent it first. Releasing: the release of the account's fence moved under the
-  // door, so the same request may go through in a moment. Nothing changed but by Folded.
+  // Spent: a concurrent use of the link spent it first. ReleaseMoved: the release of the account's fence its link owed
+  // moved before the drop committed, or before its fence stood, so the same request may go through in a moment. The
+  // door's own writes all roll back but by Folded.
   struct Folded {
     std::vector<std::string> revokedSessions;
   };
   struct FoldRefused {};
   struct FoldedAccountGone {};
   struct FoldLinkSpent {};
-  struct FenceReleasing {};
-  using TakeOverOutcome = std::variant<Folded, FoldRefused, FenceReleasing>;
-  using FoldOutcome = std::variant<Folded, FoldRefused, FoldedAccountGone, FoldLinkSpent, FenceReleasing>;
+  // The release still owes this link's order at a later version: the link outlasted its hold, `holdMs`, and a sweep
+  // took the release to the service.
+  struct HoldOutlasted {
+    std::int64_t holdMs = 0;
+  };
+  // The release owes a later link's `order`, above this link's: that link took it over.
+  struct OvertakenByLink {
+    FenceOrder order;
+  };
+  // The release is owed no more, its row gone or made again by an earlier link's ending: the service answered one at
+  // this link's order or a later link's.
+  struct ReleaseAnswered {};
+  using ReleaseMoved = std::variant<HoldOutlasted, OvertakenByLink, ReleaseAnswered>;
+  using TakeOverOutcome = std::variant<Folded, FoldRefused, ReleaseMoved>;
+  using FoldOutcome = std::variant<Folded, FoldRefused, FoldedAccountGone, FoldLinkSpent, ReleaseMoved>;
 
   // Rechecks emptiness and ownership at `now` while moving the door and deleting its old account atomically; refused
   // where either account is gone or the door is no longer `from`'s.

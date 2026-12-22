@@ -188,7 +188,7 @@ struct FakeAuthRepository : AuthRepository {
   bool refuseTakeOver = false;
   bool refuseFold = false;
   bool foldedFirst = false;
-  bool fenceReleasing = false;  // a sweep claims the fence's release of every drop before it commits
+  std::optional<ReleaseMoved> releaseMoved;  // how the fence's release of every drop moves before it commits
   bool erasureOwed = false;
   int nextUserId = 0;
   int nextSessionId = 0;
@@ -346,7 +346,7 @@ struct FakeAuthRepository : AuthRepository {
                                    UnixMs) override {
     if (refuseTakeOver || findIdentity(identity.provider, identity.subject) != std::optional<UserId>{from})
       return FoldRefused{};
-    if (fenceReleasing) return FenceReleasing{};
+    if (releaseMoved) return *releaseMoved;
     identities.at({toString(identity.provider), identity.subject}) = to;
     if (identity.appleRefreshToken) appleRefreshTokens.insert_or_assign(identity.subject, *identity.appleRefreshToken);
     return Folded{deleteUser(from)};
@@ -406,7 +406,7 @@ struct FakeAuthRepository : AuthRepository {
     if (link == links.end() || link->second.consumedAt) return FoldLinkSpent{};
     if (refuseFold) return FoldRefused{};
     if (foldedFirst || !usersById.count(from.str())) return FoldedAccountGone{};
-    if (fenceReleasing) return FenceReleasing{};
+    if (releaseMoved) return *releaseMoved;
     link->second.consumedAt = now;
     for (auto& [key, owner] : identities)
       if (owner == from) owner = to;
@@ -550,7 +550,11 @@ struct FakeAuthRepository : AuthRepository {
 // Every account named here holds something a merge would destroy. The real one is a UNION of per-product existence probes.
 struct FakeAccountFootprint : AccountFootprint {
   std::set<std::string> withData;
-  bool anyData(const UserId& userId) override { return withData.count(userId.str()) > 0; }
+  std::optional<std::string> unanswered;  // the footprint kept elsewhere gives no answer, worded so
+  bool anyData(const UserId& userId) override {
+    if (unanswered) throw FootprintUnanswered(*unanswered);
+    return withData.count(userId.str()) > 0;
+  }
 };
 
 // Every digest the account service reported revoked, in order.

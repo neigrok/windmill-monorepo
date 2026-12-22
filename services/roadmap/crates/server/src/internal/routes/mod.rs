@@ -238,21 +238,22 @@ mod tests {
     use sqlx::postgres::PgPoolOptions;
     use sync_core::clock::EpochMs;
     use sync_core::id::{AccountId, AccountName};
-    use sync_core::seq::NameOrder;
+    use sync_core::seq::{FenceOrder, NameOrder};
     use sync_memory::clock::MemoryClock;
     use sync_server::actions::put_account::Named;
     use sync_server::errors::{
         AdapterReport, EngineRefusal, FaultCause, StoreFault, TransientCause,
     };
-    use sync_server::fence::Footprint;
+    use sync_server::fence::Released;
     use sync_server::live::hub::LiveHub;
+    use sync_server::ports::store::{AccountFence, Footprint};
     use tower::ServiceExt;
 
     use super::*;
     use crate::clock::WallClock;
     use crate::config::{PlatformConfig, Variables};
     use crate::credentials::cache::CredentialCache;
-    use crate::errors::{EngineFailure, PutAccountFailure};
+    use crate::errors::{EngineFailure, FenceFailure, PutAccountFailure};
 
     // Records each call, and fails one whose account names a failure; every other account succeeds.
     struct FakeAccounts {
@@ -311,18 +312,45 @@ mod tests {
             self.engine_answer(format!("erase {}", account.as_str()), account)
         }
 
-        async fn holds_data(&self, account: &AccountId) -> Result<bool, EngineFailure> {
-            self.engine_answer(format!("holds_data {}", account.as_str()), account)?;
-            Ok(true)
+        async fn footprint(&self, account: &AccountId) -> Result<Footprint, EngineFailure> {
+            self.engine_answer(format!("footprint {}", account.as_str()), account)?;
+            Ok(Footprint::Holds)
         }
 
-        async fn fence(&self, account: &AccountId) -> Result<Footprint, EngineFailure> {
-            self.engine_answer(format!("fence {}", account.as_str()), account)?;
-            Ok(Footprint::Empty)
+        async fn fence(
+            &self,
+            account: &AccountId,
+            order: FenceOrder,
+        ) -> Result<Footprint, FenceFailure> {
+            let call = format!("fence {} {}", account.as_str(), order.get());
+            self.calls.lock().unwrap().push(call);
+
+            let report = AdapterReport::new("postgres", "Big outage");
+            match account.as_str() {
+                "u-busy" => Err(FenceFailure::Threads(EngineRefusal::QueueFull)),
+                "u-late" => Err(FenceFailure::Superseded {
+                    sent: order,
+                    kept: FenceOrder::new(9).unwrap(),
+                }),
+                "u-broken" => Err(FenceFailure::Store(StoreFault::Fault(FaultCause::Adapter(
+                    report,
+                )))),
+                _ => Ok(Footprint::Empty),
+            }
         }
 
-        async fn release_fence(&self, account: &AccountId) -> Result<(), EngineFailure> {
-            self.engine_answer(format!("release_fence {}", account.as_str()), account)
+        async fn release_fence(
+            &self,
+            account: &AccountId,
+            order: FenceOrder,
+        ) -> Result<Released, EngineFailure> {
+            let call = format!("release_fence {} {}", account.as_str(), order.get());
+            self.engine_answer(call, account)?;
+            Ok(Released::Lifted(AccountFence::new(
+                account.clone(),
+                order,
+                false,
+            )))
         }
     }
 
@@ -471,6 +499,7 @@ mod tests {
      {
         let served = ServedDoors::new();
         let named = r#"{"name": "John Doe", "order": 1}"#;
+        let ordered = r#"{"order": 1}"#;
         let presented = [
             None,
             Some("Bearer Wrong secret"),
@@ -511,7 +540,7 @@ mod tests {
                         Method::POST,
                         "/internal/accounts/u-john/fence",
                         authorization,
-                        "",
+                        ordered,
                     )
                     .await,
                 served
@@ -519,7 +548,7 @@ mod tests {
                         Method::DELETE,
                         "/internal/accounts/u-john/fence",
                         authorization,
-                        "",
+                        ordered,
                     )
                     .await,
                 served
@@ -573,9 +602,9 @@ mod tests {
             [
                 "put u-john John Doe 1",
                 "erase u-john",
-                "holds_data u-john",
-                "fence u-john",
-                "release_fence u-john",
+                "footprint u-john",
+                "fence u-john 1",
+                "release_fence u-john 1",
                 "describe t_0000000000000001",
                 "plant u-john t_0000000000000001",
             ]
@@ -592,6 +621,8 @@ mod tests {
         let titled = r#"{"title": "John Doe"}"#;
         let unordered = r#"{"name": "John Doe"}"#;
         let past_safe = r#"{"name": "John Doe", "order": 9007199254740992}"#;
+        let unnamed_order = r#"{"name": "John Doe", "order": 0}"#;
+        let ordered = r#"{"order": 1}"#;
         let fence = |account: &str| format!("/internal/accounts/{account}/fence");
         let fork = "/internal/signup-forks";
         let plant = |account: &str| {
@@ -604,6 +635,14 @@ mod tests {
             served.answered(Method::PUT, "/internal/accounts/u-john", bearer, titled).await,
             served.answered(Method::PUT, "/internal/accounts/u-john", bearer, unordered).await,
             served.answered(Method::PUT, "/internal/accounts/u-john", bearer, past_safe).await,
+            served
+                .answered(
+                    Method::PUT,
+                    "/internal/accounts/u-john",
+                    bearer,
+                    unnamed_order,
+                )
+                .await,
             served.answered(Method::PUT, "/internal/accounts/u-renamed", bearer, named).await,
             served.answered(Method::PUT, "/internal/accounts/u-fenced", bearer, named).await,
             served.answered(Method::PUT, "/internal/accounts/u%22john", bearer, named).await,
@@ -619,11 +658,14 @@ mod tests {
                     "",
                 )
                 .await,
-            served.answered(Method::POST, &fence("u-john"), bearer, "").await,
-            served.answered(Method::POST, &fence("u%22john"), bearer, "").await,
-            served.answered(Method::POST, &fence("u-busy"), bearer, "").await,
-            served.answered(Method::DELETE, &fence("u-locked"), bearer, "").await,
-            served.answered(Method::DELETE, &fence("u-broken"), bearer, "").await,
+            served.answered(Method::POST, &fence("u-john"), bearer, ordered).await,
+            served.answered(Method::POST, &fence("u%22john"), bearer, ordered).await,
+            served.answered(Method::POST, &fence("u-busy"), bearer, ordered).await,
+            served.answered(Method::POST, &fence("u-late"), bearer, ordered).await,
+            served.answered(Method::POST, &fence("u-john"), bearer, r#"{"order": 0}"#).await,
+            served.answered(Method::DELETE, &fence("u-john"), bearer, "").await,
+            served.answered(Method::DELETE, &fence("u-locked"), bearer, ordered).await,
+            served.answered(Method::DELETE, &fence("u-broken"), bearer, ordered).await,
         ];
 
         let forks = [
@@ -675,7 +717,14 @@ mod tests {
                     400,
                     json!({
                         "code": "invalid",
-                        "error": "the name's order 9007199254740992 is past 2^53 - 1, the largest order a name is sent with",
+                        "error": "the name's order 9007199254740992 is outside 1 to 2^53 - 1, the orders a name is sent with",
+                    })
+                ),
+                Answered::new(
+                    400,
+                    json!({
+                        "code": "invalid",
+                        "error": "the name's order 0 is outside 1 to 2^53 - 1, the orders a name is sent with",
                     })
                 ),
                 Answered::new(204, Value::Null),
@@ -738,6 +787,27 @@ mod tests {
                     json!({
                         "code": "busy",
                         "error": "the roadmap service is busy for now: send the request again after a backoff",
+                    })
+                ),
+                Answered::new(
+                    409,
+                    json!({
+                        "code": "fence-superseded",
+                        "error": "the fence of order 1 is not raised: the account's fence was raised or released at order 9 already",
+                    })
+                ),
+                Answered::new(
+                    400,
+                    json!({
+                        "code": "invalid",
+                        "error": "the fence's order 0 is outside 1 to 2^53 - 1, the orders a link draws",
+                    })
+                ),
+                Answered::new(
+                    400,
+                    json!({
+                        "code": "invalid",
+                        "error": "the body is not the JSON object the door takes: EOF while parsing a value at line 1 column 0",
                     })
                 ),
                 Answered::new(

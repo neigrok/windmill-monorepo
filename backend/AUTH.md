@@ -286,7 +286,8 @@ arrives here or never; it seeds a NEW account and never renames an existing one.
 | No subject binding or account at the verified address | `200` | `{ "appleTicket": "<secret>", "expiresAt": <epoch ms> }`; no session or cookie |
 | Already signed in — the door was bound to the caller | `200` | `{ "user": {…}, "attached": true }` |
 | Signed in, that Apple ID opens another account with data | `409` | `{ "error": …, "code": "identity-taken" }` |
-| Signed in, an earlier link of the account that Apple ID opens still finishing | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`; nothing moves |
+| Signed in, the takeover's fence release moved: it outlasted its 30 s hold, a later link of the account that Apple ID opens took it over, or a release of it was answered | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; nothing moves |
+| Signed in, the roadmap service gave no answer to its footprint or fence | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }` + `Retry-After: 1`; nothing moves |
 | Apple refused or did not answer within 3 s, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
 | Not configured (any of the four env vars missing) | `404` | `{ "error": "apple sign-in is not configured" }` |
 
@@ -420,7 +421,8 @@ Request `{ "token": "<the secret from an emailed URL>" }`, sent **while holding 
 | Expired / used / unknown link | `410` | `{ "error": "That link has expired", "code": "expired" }` |
 | No caller | `401` | `{ "error": "sign in to link this account" }` |
 | The link's account still being erased | `503` | `{ "error": …, "code": "account-erasing" }` + `Retry-After: 1`; the link stays unspent |
-| An earlier link of the caller's account still finishing | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`; the link stays unspent |
+| The fold's fence release moved: it outlasted its 30 s hold, a later link of the caller's account took it over, or a release of it was answered | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; the link stays unspent |
+| The roadmap service gave no answer to the caller's footprint or fence | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }` + `Retry-After: 1`; the link stays unspent |
 
 Whether the caller's account holds data is asked twice: before anything is written, and again in the one transaction
 that spends the link and folds the account, holding both accounts' rows, so data written in between refuses the fold
@@ -575,23 +577,44 @@ With a roadmap service configured, an account the probes find empty is asked of 
 (roadmap-service.md §8.5), and an answer that is no `200` with a boolean `holds` fails the link, never reads as empty.
 Each door that drops an account, the email link and the Apple takeover, asks it twice:
 - before it writes anything, unlocked, at `GET …/footprint`, which changes nothing, so a plain refusal fences nothing;
-- in the transaction that drops the account, with both accounts' rows locked, at `POST …/fence`
-  (`ServiceFootprint::anyDataElseFence`), which answers as the footprint does and, where the account holds nothing
-  there, fences it: the service refuses every push, hello and socket of the account until the fence is released or the
-  account erased. Two links of one account never interleave across it.
+- only where the platform's own probes find it empty, in the transaction that drops the account, with both accounts'
+  rows locked, at `POST …/fence` with `{"order":N}` (`ServiceFootprint::fenceUnlessHolding`), which answers as the
+  footprint does and, where the account holds nothing there, fences it: the service refuses every push, hello and
+  socket of the account until a release of that order or a later one, or the account's erasure.
 
-The fence's release (`DELETE …/fence`, the owed kind `release-fence`) is owed before the fence is asked, in a
-transaction of its own (`RoadmapOwing::fenceAsked`), due 30 s later (`OwedRoadmapCall::kFenceHoldMs`), long enough
-that a healthy link commits first; while another release of the account is held by a link or on its way to the
-service, the door asks nothing and answers that it is busy (`503`, Retry-After 1 s). Then one of two endings:
+Ordering is the guarantee. Each link draws one fence order `N` from the platform sequence `roadmap_fence_orders`
+(positive, at most 2^53 − 1), and its fence and every attempt at its release carry that `N`; the service keeps the
+greatest order it has seen for the account and lets no fence or release below it undo a later one. So a link never
+waits for another link's release: a release still on its way lands below the later link's fence and changes nothing.
+A fence the service answers `409 fence-superseded` came with an order at or below one it keeps, so it never stood: a
+later fence or release of the account reached the service first. The link rolls back, worded from how its release moved
+(below); where nobody moved it, the service keeps an order `roadmap_fence_orders` has not reached, which went back
+(RUNNING.md, restoring a database): the link fails and the failure is reported.
+
+The fence's release (`DELETE …/fence` with the same `{"order":N}`, the owed kind `release-fence`) is owed before the
+fence is asked, in a transaction of its own (`RoadmapOwing::fenceAsked`), due 30 s later (`OwedRoadmapCall::kFenceHoldMs`),
+long enough that a healthy link commits first. It takes over whatever release of the account is owed, held by another
+link, waiting on a backoff or claimed by a sweep. Its order is drawn once every owing of the account's release before
+it has committed, so it is above all of theirs and no two links share one. Then one of two endings:
 - **The drop commits.** Its transaction owes the account's erasure, which replaces its owed name, its plants and its
-  release, and deletes the release at the version it was owed at (`RoadmapOwing::accountDropped`). Where a sweep has
-  claimed the release since, its call may have lifted the fence already: the drop rolls back, and the door answers busy
-  with nothing changed and its link unspent.
-- **Anything else** — a refusal (the probes or the service holding data), a fence that gave no answer, any failure, the
-  busy rollback — owes the release again, due at once, in a transaction of its own (`RoadmapOwing::accountKept`), as an
-  upsert that makes the row again where a sweep finished it meanwhile. While the account's erasure is owed, no release is
-  owed beside it and one held goes: a release that landed before the erasure would reopen the fence.
+  release, and deletes the release at the version it was owed at (`RoadmapOwing::accountDropped`). Where that release
+  moved since, or the fence came back superseded, the drop rolls back and the door answers `503` with nothing changed
+  and its link unspent, worded from how the release moved, read from its row once (`RoadmapOwing::releaseMoved`):
+  - **overtaken by a later link** (`OvertakenByLink`): the row owes a greater order, a later link of the account's,
+    which took it over;
+  - **the hold outlasted** (`HoldOutlasted`): the row still owes this link's order at a later version, so a sweep
+    claimed it after the 30 s hold and its call may have lifted the fence already;
+  - **a release answered** (`ReleaseAnswered`): the row is gone, or made again since by an earlier link's ending, the
+    service having answered a release at this link's order or a later link's.
+- **Anything else** — a refusal (the probes or the service holding data), a fence that gave no answer, any failure, a
+  rollback above — owes this link's release again, due at once, in a transaction of its own (`RoadmapOwing::accountKept`),
+  as an upsert that makes the row again where a sweep finished it meanwhile and that leaves a row owing a greater order,
+  a later link's, as it is. While the account's erasure is owed, no release is owed beside it and one held goes: a
+  release that landed before the erasure would reopen the fence.
+
+A footprint or fence that gave no answer at all (a timeout, no connection) answers `503 unavailable` worded from the
+door and the fault, with Retry-After 1 s, and is no unexpected failure; any other answer that is no footprint fails the
+link as an internal error and is reported.
 
 A link that deletes the account owes the service its erasure and the revocation of every credential it held, in the
 deleting transaction. With no roadmap service, nothing is asked of it and nothing is owed.

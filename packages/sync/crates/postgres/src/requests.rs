@@ -27,6 +27,15 @@ impl<'t> PgRequests<'t> {
         Self { connection }
     }
 
+    // Whether the account holds a request: one `exists` on the primary key, which leads with the account.
+    pub async fn holds_owned(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
+        sqlx::query_scalar("select exists (select from sync.requests where account = $1)")
+            .bind(account.as_str())
+            .fetch_one(&mut *self.connection)
+            .await
+            .map_err(store_fault)
+    }
+
     // Every request by account and requestId, as a server state writes them.
     pub async fn find_all(&mut self) -> Result<Vec<Request>, StoreFault> {
         let rows = sqlx::query(
@@ -168,15 +177,6 @@ impl RequestRepository for PgRequests<'_> {
 
         let requests = rows.iter().map(KeyColumns::decode_dated);
         requests.map(|request| Ok(request?.key().clone())).collect()
-    }
-
-    // Whether the account holds a request: one `exists` on the primary key, which leads with the account.
-    async fn holds_owned(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
-        sqlx::query_scalar("select exists (select from sync.requests where account = $1)")
-            .bind(account.as_str())
-            .fetch_one(&mut *self.connection)
-            .await
-            .map_err(store_fault)
     }
 }
 

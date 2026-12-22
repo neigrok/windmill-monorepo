@@ -33,12 +33,13 @@ pub async fn put_account<A: Accounts, F: SignupForks>(
     let answered: Result<Response, InternalError> = async {
         let account = AccountId::new(&id).map_err(InternalError::AccountId)?;
         let named: AccountIn = serde_json::from_slice(&body).map_err(InternalError::Body)?;
-        let order = NameOrder::new(named.order).ok_or(InternalError::NameOrder(named.order))?;
+        let order = NameOrder::new(named.order).filter(|order| *order > NameOrder::ZERO);
+        let order = order.ok_or(InternalError::NameOrder(named.order))?;
 
         let put = doors.accounts().put(&account, &named.name, order).await?;
         match put {
             Named::Kept => {}
-            Named::Superseded { kept } => tracing::info!(
+            Named::Superseded { kept } => tracing::warn!(
                 operation = InternalDoor::PutAccount.operation(),
                 sent = order.get(),
                 kept = kept.get(),

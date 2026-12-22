@@ -92,8 +92,9 @@ class RoadmapCallsTest(unittest.TestCase):
     # the service plants it, across a restart, answering with the copy only when its own attempt is planted; and fork
     # sign-ins against a service that hangs answer plain by their deadline while the server answers everything else, and
     # a stop answers every one still waiting and writes the link of a fork link waiting on its description; and a link
-    # asks the footprint before it writes and the fence under its locks, a refused link releases the fence it asked, and
-    # every name owed carries an order greater than the last.
+    # asks the footprint before it writes and the fence under its locks, a refused link releases the fence it asked under
+    # the order that fence carried, a later link draws a greater order, and every name owed carries an order greater than
+    # the last.
 
     def sql(self, statement):
         result = subprocess.run(["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement],
@@ -285,6 +286,11 @@ class RoadmapCallsTest(unittest.TestCase):
                           ("POST", f"/internal/accounts/{refused}/fence"),
                           ("DELETE", f"/internal/accounts/{refused}/fence")])
         self.assertEqual({bearer for _, _, bearer in asked}, {f"Bearer {self.secret}"})
+        fences = self.service.sent(f"/internal/accounts/{dropped}/fence") + \
+            self.service.sent(f"/internal/accounts/{refused}/fence")
+        first = json.loads(fences[0])["order"]
+        self.assertLess(0, first)
+        self.assertEqual(fences, [f'{{"order":{first}}}', f'{{"order":{first + 1}}}', f'{{"order":{first + 1}}}'])
         names = [json.loads(body) for body in self.service.sent(f"/internal/accounts/{account}")]
         self.assertEqual([sorted(name) for name in names], [["name", "order"], ["name", "order"]])
         self.assertEqual(names[1]["name"], "Kept Again")
@@ -292,9 +298,10 @@ class RoadmapCallsTest(unittest.TestCase):
         self.assertLess(names[0]["order"], names[1]["order"])
 
         logged = self.logged()
-        self.assertEqual(re.findall(r"roadmap call=fence-account answer=(\S+) outcome=(\S+) ", logged),
-                         [("200", "fenced"), ("200", "holds")])
-        self.assertEqual(re.findall(r"roadmap call=release-fence owed=(\S+)", logged), ["held", "held", "now"])
+        self.assertEqual(re.findall(r"roadmap call=fence-account order=(\d+) answer=(\S+) outcome=(\S+) ", logged),
+                         [(str(first), "200", "fenced"), (str(first + 1), "200", "holds")])
+        self.assertEqual(re.findall(r"roadmap call=release-fence owed=(\S+) order=(\d+)", logged),
+                         [("held", str(first)), ("held", str(first + 1)), ("now", str(first + 1))])
         self.assertEqual(re.findall(r"roadmap call=release-fence answer=(\S+) outcome=(\S+) ", logged),
                          [("204", "done")])
         self.assertEqual([marker for marker in (linking, refusing, self.secret, refused_session, self.session)

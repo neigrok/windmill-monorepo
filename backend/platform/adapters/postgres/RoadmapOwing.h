@@ -2,12 +2,15 @@
 
 #include "platform/domain/Auth.h"
 #include "platform/domain/Ids.h"
+#include "platform/ports/AccountFootprint.h"
+#include "platform/ports/AuthRepository.h"
 
 #include <pqxx/pqxx>
 
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace wm {
@@ -22,12 +25,16 @@ public:
   enum class Ending { now, marked };
   // Whether an ended account's rows go at once, or once the service erased it.
   enum class Erasure { now, owed };
-  // The release of an account's fence a link owed before it asked the fence, as the row and the version it was owed at:
-  // handed back by that link alone, to drop the account in its place.
+  // The release of an account's fence a link owed before it asked the fence: the row and the version it was owed at,
+  // handed back by that link alone to drop the account in its place, and the order its fence and release both carry.
   struct FenceRelease {
     std::int64_t id = 0;
     std::int64_t version = 0;
+    FenceOrder order;
   };
+  // With no roadmap service configured: a link asks no fence, so it owes no release.
+  struct NoFence {};
+  using HeldRelease = std::variant<FenceRelease, NoFence>;
 
   virtual ~RoadmapOwing() = default;
 
@@ -39,16 +46,22 @@ public:
   virtual void forkFollowed(pqxx::work& txn, const UserId& account, const std::string& source, UnixMs now) = 0;
   // The account ends; a name not yet sent is owed no more.
   virtual Erasure accountEnded(pqxx::work& txn, const UserId& account) = 0;
-  // A link at `now` is about to ask the account's fence: its release owed first, in a transaction of its own committed
-  // before the fence is asked, due once the link has had time to commit. Nullopt, with nothing owed, while another
-  // release of the account is held or on its way to the service: the link answers that it is busy and asks nothing.
-  virtual std::optional<FenceRelease> fenceAsked(const UserId& account, UnixMs now) = 0;
-  // The link that owed the release ended without dropping the account: the release owed due at once, in a transaction
-  // of its own, whether or not its row is still there.
-  virtual void accountKept(const UserId& account) = 0;
+  // A link at `now` is about to ask the account's fence: its release owed first under an order drawn for this link, in a
+  // transaction of its own committed before the fence is asked, due once the link has had time to commit. It takes over
+  // whatever release of the account is owed, which carries a lower order.
+  virtual HeldRelease fenceAsked(const UserId& account, UnixMs now) = 0;
+  // The link that owed `held` ended without dropping the account: its release owed due at once, in a transaction of its
+  // own, whether or not its row is still there, unless a later link owes the account's release at a greater order.
+  virtual void accountKept(const UserId& account, const HeldRelease& held) = 0;
   // The link drops the account in `txn`: its end owed in place of the release the link owed, deleted only at the version
-  // it was owed at. False, with nothing written, where a sweep claimed the release since.
-  virtual bool accountDropped(pqxx::work& txn, const UserId& account, const FenceRelease& release) = 0;
+  // it was owed at. Where that release moved since, nothing is written and how it moved is answered.
+  virtual std::optional<AuthRepository::ReleaseMoved> accountDropped(pqxx::work& txn, const UserId& account,
+                                                                     const HeldRelease& held) = 0;
+  // How the release the link owed moved since, read from the account's row in `txn`, for a fence the service answered
+  // superseded. It throws where the row is as the link owed it: no later link here owes or sent a release, so the
+  // service keeps an order the platform's sequence has not reached, which went back.
+  virtual AuthRepository::ReleaseMoved releaseMoved(pqxx::work& txn, const UserId& account,
+                                                    const HeldRelease& held) = 0;
   // The accounts whose erasure is owed and not yet acknowledged.
   virtual std::vector<UserId> erasuresOwed(pqxx::work& txn) = 0;
 };
@@ -60,9 +73,11 @@ public:
   void accountNamed(pqxx::work& txn, const UserId& account, const std::string& name) override;
   void forkFollowed(pqxx::work& txn, const UserId& account, const std::string& source, UnixMs now) override;
   Erasure accountEnded(pqxx::work& txn, const UserId& account) override;
-  std::optional<FenceRelease> fenceAsked(const UserId& account, UnixMs now) override;
-  void accountKept(const UserId& account) override;
-  bool accountDropped(pqxx::work& txn, const UserId& account, const FenceRelease& release) override;
+  HeldRelease fenceAsked(const UserId& account, UnixMs now) override;
+  void accountKept(const UserId& account, const HeldRelease& held) override;
+  std::optional<AuthRepository::ReleaseMoved> accountDropped(pqxx::work& txn, const UserId& account,
+                                                             const HeldRelease& held) override;
+  AuthRepository::ReleaseMoved releaseMoved(pqxx::work& txn, const UserId& account, const HeldRelease& held) override;
   std::vector<UserId> erasuresOwed(pqxx::work& txn) override;
 };
 

@@ -16,12 +16,12 @@ use sync_server::access::Writable;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, AccountRepository, AccountState, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage,
-    FeedPageBuilder, FenceWrite, FoundRows, HeldScope, Removals, Replica, ReplicaRepository,
-    Request, RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
-    RevisionRepository, RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks,
-    ScopeRepository, ScopeState, SerialGroup, StoredResult, StoredRow, TableWrite, Tally,
-    TextField,
+    Account, AccountFence, AccountRepository, AccountState, Batch, Bound, Dated, Epoch, Feed,
+    FeedMark, FeedPage, FeedPageBuilder, FenceRepository, Footprint, FoundRows, HeldScope,
+    Removals, Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
+    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
+    RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, ScopeState, SerialGroup,
+    StoredResult, StoredRow, TableWrite, Tally, TextField,
 };
 
 // Every table at one commit, each behind its own `Arc`; the product's is opaque to the store.
@@ -146,11 +146,28 @@ impl<P: Clone> Tables<P> {
         &self.erased_accounts
     }
 
-    // Whether the account's writes open, as its erasure mark and its fence say.
+    pub fn account_fences(&self) -> &AccountFenceTable {
+        &self.account_fences
+    }
+
+    // Whether the account's writes open: none once its erasure is marked, none while its fence stands.
     pub fn account_state(&self, account: &AccountId) -> AccountState {
-        let is_erased = self.erased_accounts.is_erased(account);
-        let is_fenced = self.account_fences.is_fenced(account);
-        AccountState::new(is_erased, is_fenced)
+        if self.erased_accounts.is_erased(account) {
+            return AccountState::Erased;
+        }
+        if self.account_fences.is_standing(account) {
+            return AccountState::Fenced;
+        }
+
+        AccountState::Open
+    }
+
+    // What the tables hold of the account: a scope it owns, alive or dead, a replica or a request.
+    pub fn footprint(&self, account: &AccountId) -> Footprint {
+        let holds_scopes = self.scopes.holds_owned(account);
+        let holds_replicas = self.replicas.holds_owned(account);
+        let holds_requests = self.requests.holds_owned(account);
+        Footprint::new(holds_scopes, holds_replicas, holds_requests)
     }
 
     pub fn scopes(&self) -> &ScopeTable {
@@ -278,29 +295,40 @@ impl ErasedAccountTable {
     }
 }
 
-// The mark of each account fenced while the platform links it away, kept until released or erased.
+// Each account's fence by its mark at the order last asked, standing or kept released, until the account is erased.
 #[derive(Clone, Default)]
 pub struct AccountFenceTable {
-    marks: BTreeSet<AccountMark>,
+    fences: BTreeMap<AccountMark, AccountFence>,
 }
 
 impl AccountFenceTable {
-    pub fn is_fenced(&self, account: &AccountId) -> bool {
-        self.marks.contains(&AccountMark::new(account))
+    pub fn is_standing(&self, account: &AccountId) -> bool {
+        let fence = self.fences.get(&AccountMark::new(account));
+        fence.is_some_and(AccountFence::is_standing)
     }
 
     pub fn apply(&mut self, batch: &Batch) {
         for (account, write) in batch.fences() {
             let mark = AccountMark::new(account);
             match write {
-                FenceWrite::Raise => {
-                    self.marks.insert(mark);
+                TableWrite::Put(fence) => {
+                    self.fences.insert(mark, fence.clone());
                 }
-                FenceWrite::Release => {
-                    self.marks.remove(&mark);
+                TableWrite::Delete => {
+                    self.fences.remove(&mark);
                 }
             }
         }
+    }
+}
+
+impl FenceRepository for &AccountFenceTable {
+    fn find(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Option<AccountFence>, StoreFault>> + Send {
+        let fence = self.fences.get(&AccountMark::new(account));
+        ready(Ok(fence.cloned()))
     }
 }
 
@@ -514,14 +542,6 @@ impl ScopeRepository for MemoryScopes<'_> {
         owner: &AccountId,
     ) -> impl Future<Output = Result<Vec<ScopeHead>, StoreFault>> + Send {
         ready(Ok(self.table.find_owned(owner)))
-    }
-
-    fn holds_owned(
-        &mut self,
-        owner: &AccountId,
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
-        let holds = self.table.holds_owned(owner) || self.early.scopes().holds_owned(owner);
-        ready(Ok(holds))
     }
 
     fn lock_with_overlays(
@@ -1285,14 +1305,6 @@ impl ReplicaRepository for MemoryReplicas<'_> {
 
         ready(Ok(owned.collect()))
     }
-
-    fn holds_owned(
-        &mut self,
-        account: &AccountId,
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
-        let bound = self.early.replicas().values().any(|replica| replica.account() == account);
-        ready(Ok(bound || self.table.holds_owned(account)))
-    }
 }
 
 #[derive(Clone, Default)]
@@ -1425,13 +1437,6 @@ impl RequestRepository for &RequestTable {
         let owned = self.requests.keys().filter(|key| key.account() == account);
 
         ready(Ok(owned.cloned().collect()))
-    }
-
-    fn holds_owned(
-        &mut self,
-        account: &AccountId,
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
-        ready(Ok(RequestTable::holds_owned(self, account)))
     }
 }
 

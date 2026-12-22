@@ -1,6 +1,7 @@
 #include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/application/AuthService.h"
+#include "platform/domain/Overloaded.h"
 #include "platform/roadmap_service/PgRoadmapCalls.h"
 #include "platform/roadmap_service/PgRoadmapOwing.h"
 #include "platform/roadmap_service/RoadmapCallAttempts.h"
@@ -34,9 +35,9 @@
 // a refresh that cannot revive a revoked session or grant, an erasure that waits for the service's and holds no sweep
 // back, erasures in a lane of their own, a restart that finishes what was owed before it, a kind this image does not
 // call, both link doors, whose footprint the service must answer under the accounts' locks and fence, the release of that
-// fence each link owes before it asks and again at every end but its drop, the order every owed name carries, and the
-// plant a forked sign-in owes with its session, made once by the sign-in or the sweep and dropped by its account's
-// erasure.
+// fence each link owes under its own order before it asks and again at every end but its drop, the order every owed name
+// carries, and the plant a forked sign-in owes with its session, made once by the sign-in or the sweep and dropped by its
+// account's erasure.
 using namespace wm;
 using namespace wm::roadmap_service;
 
@@ -69,17 +70,24 @@ struct FakeDoors : RoadmapDoors {
   DoorAnswer describe(const std::string&) override { return DoorAnswer::answered(404); }
 };
 
-// The service's footprint, answering as `answer` does each time it is asked, and keeping which door each ask took.
+// The service's footprint, answering as `answer` does each time it is asked, and keeping which door each ask took and
+// the order each fence carried. A fence asked while `wentFirst` is set plays what reached the service before it, once,
+// and answers superseded.
 struct PlayedFootprint : ServiceFootprint {
   std::function<bool()> answer;
+  std::function<void()> wentFirst;
   std::vector<std::string> asked;
   bool anyData(const UserId&) override {
     asked.push_back("footprint");
     return answer();
   }
-  bool anyDataElseFence(const UserId&) override {
-    asked.push_back("fence");
-    return answer();
+  LockedFootprint fenceUnlessHolding(const UserId&, FenceOrder order) override {
+    asked.push_back("fence " + std::to_string(order.value));
+    if (wentFirst) {
+      std::exchange(wentFirst, {})();
+      return LockedFootprint::superseded;
+    }
+    return answer() ? LockedFootprint::holds : LockedFootprint::empty;
   }
 };
 
@@ -89,16 +97,18 @@ struct NoAcknowledgements : RoadmapAcknowledgements {
 };
 
 // Nothing owed and no account of these cases, so each begins and ends on a clean table: only these cases owe calls. The
-// orders of the names they owe start again at 1.
+// orders of the names and fences they owe start again at 1.
 void fresh() {
   PgLease lease{*pgTestPool()};
   pqxx::work txn{*lease};
   txn.exec("DELETE FROM owed_roadmap_calls");
   txn.exec("SELECT setval('roadmap_name_orders', 1, false)");
+  txn.exec("SELECT setval('roadmap_fence_orders', 1, false)");
   txn.exec("DELETE FROM user_identities WHERE subject LIKE 'pg-roadmap-calls-%'");
   txn.exec("DELETE FROM users WHERE email LIKE 'pg-roadmap-calls-%'");
   txn.exec("DELETE FROM magic_links WHERE token_hash LIKE 'pg-roadmap-calls-%' OR email LIKE 'pg-roadmap-calls-%'");
   txn.exec("DELETE FROM apple_tickets WHERE token_hash LIKE 'pg-roadmap-calls-%'");
+  txn.exec("DELETE FROM trees WHERE id LIKE 'pg-roadmap-calls-%'");
   txn.commit();
 }
 
@@ -161,6 +171,34 @@ std::vector<std::string> marks(const std::string& table, const UserId& account) 
 }
 
 std::string sessionId(PgAuthRepository& repo, const std::string& digest) { return repo.findSession(digest)->id; }
+
+// How the release a link owed moved before its drop committed, as `outlasted <ms>`, `overtaken by <order>` or
+// `answered`.
+std::string movedText(const AuthRepository::ReleaseMoved& moved) {
+  return std::visit(overloaded{
+                        [](const AuthRepository::HoldOutlasted& outlasted) {
+                          return "outlasted " + std::to_string(outlasted.holdMs);
+                        },
+                        [](const AuthRepository::OvertakenByLink& overtaken) {
+                          return "overtaken by " + std::to_string(overtaken.order.value);
+                        },
+                        [](const AuthRepository::ReleaseAnswered&) { return std::string("answered"); },
+                    },
+                    moved);
+}
+
+// How a link's drop ended, as `folded`, `refused`, `gone`, `spent` or how its release moved.
+template <typename Outcome>
+std::string outcomeText(const Outcome& outcome) {
+  return std::visit(overloaded{
+                        [](const AuthRepository::Folded&) { return std::string("folded"); },
+                        [](const AuthRepository::FoldRefused&) { return std::string("refused"); },
+                        [](const AuthRepository::FoldedAccountGone&) { return std::string("gone"); },
+                        [](const AuthRepository::FoldLinkSpent&) { return std::string("spent"); },
+                        [](const AuthRepository::ReleaseMoved& moved) { return movedText(moved); },
+                    },
+                    outcome);
+}
 
 }
 
@@ -582,22 +620,23 @@ TEST(pg_roadmap_calls_a_link_fails_while_the_service_gives_no_footprint_and_owes
   const std::string session = sessionId(link.repo, "pg-roadmap-calls-dropped");
 
   link.service->answer = []() -> bool {
-    throw std::runtime_error("the roadmap service's fence door answered timeout, not 200");
+    throw FootprintUnanswered("the roadmap service did not answer the fence: timeout");
   };
   std::string failure;
   try {
     link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs());
-  } catch (const std::runtime_error& error) {
-    failure = error.what();
+  } catch (const FootprintUnanswered& unanswered) {
+    failure = unanswered.what();
   }
   link.service->answer = [] { return true; };
   const auto refused = link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs());
 
-  CHECK_EQ(failure, std::string("the roadmap service's fence door answered timeout, not 200"));
-  CHECK(std::holds_alternative<AuthRepository::FoldRefused>(refused));
+  CHECK_EQ(failure, std::string("the roadmap service did not answer the fence: timeout"));
+  CHECK_EQ(outcomeText(refused), std::string("refused"));
   CHECK(link.repo.findUserById(link.dropped.id).has_value());
   CHECK(link.repo.findSession("pg-roadmap-calls-dropped").has_value());
-  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}), (std::vector<std::string>{"release-fence dropped attempts=0"}));
+  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}),
+           (std::vector<std::string>{R"(release-fence dropped {"order":2} attempts=0)"}));
   CHECK_EQ(releaseDue(0), std::string("0"));
 
   link.service->answer = [] { return false; };
@@ -608,12 +647,13 @@ TEST(pg_roadmap_calls_a_link_fails_while_the_service_gives_no_footprint_and_owes
   CHECK(!link.repo.findUserById(link.dropped.id).has_value());
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}, {session, "session"}}),
            (std::vector<std::string>{"revoke-credential session attempts=0", "erase-account dropped attempts=0"}));
-  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence", "fence", "fence"}));
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence 1", "fence 2", "fence 3"}));
 }
 
-// The first link holds the release while it asks the fence, so a second link of the account asks nothing and answers at
-// once that it is busy, never waiting on the first's locks.
-TEST(pg_roadmap_calls_two_links_of_one_account_never_interleave_across_the_services_footprint) {
+// A second link of the account owes its release over the first's under a greater order, so the first, finding its
+// release overtaken once its fence answers, rolls back and owes its own order again, which lowers nothing; the second
+// waits on the first's locks and folds.
+TEST(pg_roadmap_calls_a_later_link_of_one_account_overtakes_an_earlier_ones_release_and_folds_after_it) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
   Link link;
@@ -635,21 +675,73 @@ TEST(pg_roadmap_calls_two_links_of_one_account_never_interleave_across_the_servi
   auto second = std::async(std::launch::async, [&] {
     return link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs());
   });
-  const bool secondAnsweredAtOnce = second.wait_for(std::chrono::seconds(2)) == std::future_status::ready;
+  const bool secondWaitsOnTheFirst = blockedOn("SELECT 1 FROM users WHERE id");
+  const std::string releaseWhileWaiting = scalar("SELECT body FROM owed_roadmap_calls WHERE kind = 'release-fence'");
   answer.set_value();
   const auto firstLinked = first.get();
   const auto secondLinked = second.get();
 
-  CHECK(secondAnsweredAtOnce);
-  REQUIRE(std::holds_alternative<AuthRepository::Folded>(firstLinked));
-  CHECK_EQ(std::get<AuthRepository::Folded>(firstLinked).revokedSessions,
+  CHECK(secondWaitsOnTheFirst);
+  CHECK_EQ(releaseWhileWaiting, std::string(R"({"order":2})"));
+  CHECK_EQ(outcomeText(firstLinked), std::string("overtaken by 2"));
+  REQUIRE_EQ(outcomeText(secondLinked), std::string("folded"));
+  CHECK_EQ(std::get<AuthRepository::Folded>(secondLinked).revokedSessions,
            (std::vector<std::string>{"pg-roadmap-calls-dropped"}));
-  CHECK(std::holds_alternative<AuthRepository::FenceReleasing>(secondLinked));
-  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence"}));
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence 1", "fence 2"}));
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}).back(), std::string("erase-account dropped attempts=0"));
 }
 
-// A refusal under the locks leaves the link unspent, so the same link folds once the account is found empty.
+// A release owed again never lowers the order its row holds: a later link's stays, owed as that link left it.
+TEST(pg_roadmap_calls_a_release_owed_again_never_lowers_the_order_a_later_link_holds) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  PgRoadmapCalls calls{pgTestPool()};
+  const UserId account{"00000000-0000-4000-8000-000000000001"};
+  const std::string row = "SELECT body || ' due=' || next_at_ms || ' version=' || version FROM owed_roadmap_calls";
+
+  const OwedRoadmapCall earlier = calls.oweHeldRelease(account, 0);
+  const OwedRoadmapCall later = calls.oweHeldRelease(account, 0);
+  calls.oweReleaseNow(account, earlier.fenceOrder());
+  const std::string afterTheEarlier = scalar(row);
+  calls.oweReleaseNow(account, later.fenceOrder());
+  const std::string afterTheLater = scalar(row);
+
+  CHECK_EQ(earlier.body + " " + later.body, std::string(R"({"order":1} {"order":2})"));
+  CHECK_EQ(afterTheEarlier, std::string(R"({"order":2} due=30000 version=1)"));
+  CHECK_EQ(afterTheLater, std::string(R"({"order":2} due=0 version=2)"));
+  fresh();
+}
+
+// An owing of an account's release draws its order once the owing in flight has committed, so above it, whichever drew
+// first: no two links of an account share an order.
+TEST(pg_roadmap_calls_an_owed_release_draws_its_order_once_the_owing_in_flight_committed) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  PgRoadmapCalls calls{pgTestPool()};
+  const UserId account{"00000000-0000-4000-8000-000000000001"};
+
+  PgLease lease{*pgTestPool()};
+  pqxx::work inFlight{*lease};
+  inFlight.exec("SELECT pg_advisory_xact_lock(hashtext('release-fence'), hashtext($1))", pqxx::params{account.str()});
+  auto owing = std::async(std::launch::async, [&] { return calls.oweHeldRelease(account, 0); });
+  const bool waitsOnTheOneInFlight = blockedOn("SELECT pg_advisory_xact_lock(hashtext(");
+
+  const FenceOrder drawn{inFlight.exec("SELECT nextval('roadmap_fence_orders')")[0][0].as<std::int64_t>()};
+  inFlight.exec("INSERT INTO owed_roadmap_calls (kind, target, body, next_at_ms) VALUES ('release-fence', $1, $2, 0)",
+                pqxx::params{account.str(), OwedRoadmapCall::fenceBody(drawn)});
+  inFlight.commit();
+  const OwedRoadmapCall owed = owing.get();
+
+  CHECK(waitsOnTheOneInFlight);
+  CHECK_EQ(drawn.value, 1);
+  CHECK_EQ(owed.body, std::string(R"({"order":2})"));
+  CHECK_EQ(scalar("SELECT body || ' version=' || version FROM owed_roadmap_calls"),
+           std::string(R"({"order":2} version=1)"));
+  fresh();
+}
+
+// A refusal under the locks leaves the link unspent, so the same link folds once the account is found empty. Each link
+// fences and releases under one order of its own, and a later link draws a greater one.
 TEST(pg_roadmap_calls_the_email_links_fold_asks_the_services_footprint_under_the_accounts_locks) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
@@ -659,11 +751,21 @@ TEST(pg_roadmap_calls_the_email_links_fold_asks_the_services_footprint_under_the
   link.service->answer = [] { return true; };
   const auto refused = link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
   const bool spentByTheRefusal = link.linkSpent();
+
+  PgRoadmapCalls calls{pgTestPool()};
+  FakeDoors doors;
+  doors.answers = {DoorAnswer::answered(204)};
+  WallClock clock;
+  RoadmapCallAttempts attempts{calls, doors, link.repo, clock};
+  RoadmapCallSweep{calls, attempts, clock}.pass(Lane::prompt);
+
   link.service->answer = [] { return false; };
   const auto folded = link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
 
-  CHECK(std::holds_alternative<AuthRepository::FoldRefused>(refused));
+  CHECK_EQ(outcomeText(refused), std::string("refused"));
   CHECK(!spentByTheRefusal);
+  CHECK_EQ(doors.asked, (std::vector<std::string>{"release-fence " + link.dropped.id.str()}));
+  CHECK_EQ(doors.bodies, (std::vector<std::string>{R"({"order":1})"}));
   REQUIRE(std::holds_alternative<AuthRepository::Folded>(folded));
   CHECK_EQ(std::get<AuthRepository::Folded>(folded).revokedSessions, (std::vector<std::string>{"pg-roadmap-calls-dropped"}));
   CHECK(link.linkSpent());
@@ -671,7 +773,7 @@ TEST(pg_roadmap_calls_the_email_links_fold_asks_the_services_footprint_under_the
   CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-roadmap-calls-door"), std::optional<UserId>{link.kept.id});
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}, {session, "session"}}),
            (std::vector<std::string>{"revoke-credential session attempts=0", "erase-account dropped attempts=0"}));
-  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence", "fence"}));
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence 1", "fence 2"}));
 }
 
 // The link door asks the footprint before it writes anything and the fence only under its locks, with the release of the
@@ -698,7 +800,7 @@ TEST(pg_roadmap_calls_a_link_asks_the_footprint_unlocked_and_fences_under_its_lo
   const AuthService::LinkResult linked = auth.linkAccount(link.dropped.id, "pg-roadmap-calls-secret");
 
   CHECK(linked.outcome == AuthService::LinkOutcome::linked);
-  CHECK_EQ(link.service->asked, (std::vector<std::string>{"footprint", "fence"}));
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"footprint", "fence 1"}));
   CHECK_EQ(releaseWhenAsked, (std::vector<std::string>{"none", "30000"}));
   CHECK(link.repo.findLink(tokens.digestOf("pg-roadmap-calls-secret"))->consumed);
   CHECK(!link.repo.findUserById(link.dropped.id).has_value());
@@ -706,9 +808,9 @@ TEST(pg_roadmap_calls_a_link_asks_the_footprint_unlocked_and_fences_under_its_lo
            (std::vector<std::string>{"revoke-credential session attempts=0", "erase-account dropped attempts=0"}));
 }
 
-// A sweep that claims the release between the fence and the fold's commit may already have released the fence, so the
-// fold rolls back: the link answers that it is busy, keeps its link unspent and folds nothing, and the release is owed
-// again at once.
+// A sweep that claims the release between the fence and the fold's commit, once the hold is outlasted, may already have
+// released the fence, so the fold rolls back: the link answers that it is busy because it outlasted the hold, keeps its
+// link unspent and folds nothing, and the release is owed again at once under the same order.
 TEST(pg_roadmap_calls_a_release_a_sweep_claimed_since_rolls_the_link_back_unspent_and_is_owed_again_at_once) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
@@ -733,12 +835,15 @@ TEST(pg_roadmap_calls_a_release_a_sweep_claimed_since_rolls_the_link_back_unspen
 
   CHECK(claimedBySweep);
   CHECK(busy.outcome == AuthService::LinkOutcome::busy);
+  REQUIRE(busy.releaseMoved.has_value());
+  CHECK_EQ(movedText(*busy.releaseMoved), std::string("outlasted 30000"));
   CHECK(!link.repo.findLink(tokens.digestOf("pg-roadmap-calls-secret"))->consumed);
   CHECK(link.repo.findUserById(link.dropped.id).has_value());
   CHECK(link.repo.findSession("pg-roadmap-calls-dropped").has_value());
   CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-roadmap-calls-door"), std::optional<UserId>{link.dropped.id});
   CHECK(revocations.digests.empty());
-  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}), (std::vector<std::string>{"release-fence dropped attempts=0"}));
+  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}),
+           (std::vector<std::string>{R"(release-fence dropped {"order":1} attempts=0)"}));
   CHECK_EQ(releaseDue(0), std::string("0"));
 }
 
@@ -754,47 +859,166 @@ TEST(pg_roadmap_calls_a_fence_that_gave_no_answer_owes_its_release_at_once_even_
   link.service->answer = [&]() -> bool {
     const std::vector<OwedRoadmapCall> due = calls.due(Lane::prompt, wallMs() + OwedRoadmapCall::kFenceHoldMs + 1, 10);
     finishedBySweep = due.size() == 1 && calls.remove(due[0]);
-    throw std::runtime_error("the roadmap service's fence door answered timeout, not 200");
+    throw FootprintUnanswered("the roadmap service did not answer the fence: timeout");
   };
   std::string failure;
   try {
     link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
-  } catch (const std::runtime_error& error) {
-    failure = error.what();
+  } catch (const FootprintUnanswered& unanswered) {
+    failure = unanswered.what();
   }
 
   CHECK(finishedBySweep);
-  CHECK_EQ(failure, std::string("the roadmap service's fence door answered timeout, not 200"));
+  CHECK_EQ(failure, std::string("the roadmap service did not answer the fence: timeout"));
   CHECK(!link.linkSpent());
   CHECK(link.repo.findUserById(link.dropped.id).has_value());
-  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}), (std::vector<std::string>{"release-fence dropped attempts=0"}));
+  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}),
+           (std::vector<std::string>{R"(release-fence dropped {"order":1} attempts=0)"}));
   CHECK_EQ(releaseDue(0), std::string("0"));
 }
 
-// A release a sweep is calling may land after any fence asked now, so the link asks nothing and writes nothing until that
-// call has ended.
-TEST(pg_roadmap_calls_a_link_asks_no_fence_while_a_release_of_its_account_is_on_its_way) {
+// A link fences at once whatever release of its account is owed, waiting on a backoff or on its way: its own release
+// takes the row over under a greater order, so the release a sweep is calling lands below the fence and the sweep's
+// finish of it removes nothing.
+TEST(pg_roadmap_calls_a_link_fences_at_once_over_a_release_of_its_account_waiting_or_on_its_way) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Link link;
+  const std::string session = sessionId(link.repo, "pg-roadmap-calls-dropped");
+  const std::map<std::string, std::string> names{{link.dropped.id.str(), "dropped"}, {session, "session"}};
+  PgRoadmapCalls calls{pgTestPool()};
+  FakeDoors doors;
+  WallClock clock;
+  RoadmapCallAttempts attempts{calls, doors, link.repo, clock};
+  RoadmapCallSweep sweep{calls, attempts, clock};
+
+  link.service->answer = [] { return true; };
+  const auto firstRefused = link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
+  doors.answers = {DoorAnswer::answered(503)};
+  sweep.pass(Lane::prompt);
+  const std::vector<std::string> waiting = owedAsText(names);
+
+  const auto secondRefused = link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
+  const std::vector<std::string> overTheWaiting = owedAsText(names);
+
+  link.service->answer = [] { return false; };
+  std::string thirdLinked;
+  doors.answers = {DoorAnswer::answered(204)};
+  doors.meanwhile = [&] {
+    thirdLinked = outcomeText(link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs()));
+  };
+  sweep.pass(Lane::prompt);
+
+  CHECK_EQ(outcomeText(firstRefused) + " " + outcomeText(secondRefused) + " " + thirdLinked,
+           std::string("refused refused folded"));
+  CHECK_EQ(waiting, (std::vector<std::string>{R"(release-fence dropped {"order":1} attempts=1)"}));
+  CHECK_EQ(overTheWaiting, (std::vector<std::string>{R"(release-fence dropped {"order":2} attempts=0)"}));
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence 1", "fence 2", "fence 3"}));
+  CHECK_EQ(doors.bodies, (std::vector<std::string>{R"({"order":1})", R"({"order":2})"}));
+  CHECK(link.linkSpent());
+  CHECK_EQ(owedAsText(names),
+           (std::vector<std::string>{"revoke-credential session attempts=0", "erase-account dropped attempts=0"}));
+}
+
+// A fence the service answers superseded never stood, so the takeover or the fold rolls back, worded from how its
+// release moved, read from the row: a later link took it over, a later link's release was answered (an earlier link's
+// ending owing its own again since), or a sweep took this link's once its hold ran out. Where nobody moved the row, the
+// service keeps an order the fence sequence has not reached: a failure.
+TEST(pg_roadmap_calls_a_fence_the_service_answers_superseded_rolls_the_link_back_worded_from_how_its_release_moved) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
   Link link;
   PgRoadmapCalls calls{pgTestPool()};
-  link.service->answer = [] { return true; };
-  REQUIRE(std::holds_alternative<AuthRepository::FoldRefused>(
-      link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs())));
-  const std::vector<OwedRoadmapCall> due = calls.due(Lane::prompt, wallMs() + 1, 10);
-  REQUIRE_EQ(due.size(), std::size_t{1});
-  const std::optional<OwedRoadmapCall> onItsWay = calls.update(due[0].claimed(wallMs()));
-  REQUIRE(onItsWay.has_value());
-
+  const std::map<std::string, std::string> names{{link.dropped.id.str(), "dropped"}};
+  const std::string held = "SELECT (next_at_ms > 0)::text FROM owed_roadmap_calls WHERE kind = 'release-fence'";
   link.service->answer = [] { return false; };
-  const auto busy = link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
+  const auto fold = [&] {
+    return outcomeText(link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs()));
+  };
 
-  CHECK(std::holds_alternative<AuthRepository::FenceReleasing>(busy));
-  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence"}));
+  link.service->wentFirst = [&] { calls.oweHeldRelease(link.dropped.id, wallMs()); };
+  const std::string overtaken =
+      outcomeText(link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs()));
+  const std::vector<std::string> laterLinksRelease = owedAsText(names);
+  const std::string laterLinksHold = scalar(held);
+
+  link.service->wentFirst = [&] {
+    const OwedRoadmapCall later = calls.oweHeldRelease(link.dropped.id, wallMs());
+    calls.oweReleaseNow(link.dropped.id, later.fenceOrder());
+    const std::vector<OwedRoadmapCall> due = calls.due(Lane::prompt, wallMs() + 1, 10);
+    REQUIRE_EQ(due.size(), std::size_t{1});
+    REQUIRE(calls.remove(due[0]));
+    calls.oweReleaseNow(link.dropped.id, FenceOrder{1});
+  };
+  const std::string answered = fold();
+
+  link.service->wentFirst = [&] {
+    const std::vector<OwedRoadmapCall> due = calls.due(Lane::prompt, wallMs() + OwedRoadmapCall::kFenceHoldMs + 1, 10);
+    REQUIRE_EQ(due.size(), std::size_t{1});
+    REQUIRE(calls.update(due[0].claimed(wallMs())).has_value());
+  };
+  const std::string outlasted = fold();
+
+  link.service->wentFirst = [] {};
+  std::string unmoved;
+  try {
+    fold();
+  } catch (const std::runtime_error& failure) {
+    unmoved = failure.what();
+  }
+
+  CHECK_EQ(overtaken + ", " + answered + ", " + outlasted, std::string("overtaken by 2, answered, outlasted 30000"));
+  CHECK_EQ(laterLinksRelease, (std::vector<std::string>{R"(release-fence dropped {"order":2} attempts=0)"}));
+  CHECK_EQ(laterLinksHold, std::string("true"));
+  CHECK_EQ(unmoved, std::string("the roadmap service keeps a fence of the account at order 6 or above, though no link "
+                                "here owed its release since: roadmap_fence_orders is behind the service's orders "
+                                "(RUNNING.md, restoring a database)"));
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence 1", "fence 3", "fence 5", "fence 6"}));
   CHECK(!link.linkSpent());
   CHECK(link.repo.findUserById(link.dropped.id).has_value());
-  CHECK_EQ(scalar("SELECT version || ' ' || next_at_ms FROM owed_roadmap_calls WHERE kind = 'release-fence'"),
-           std::to_string(onItsWay->version) + " " + std::to_string(*onItsWay->nextAtMs));
+  CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-roadmap-calls-door"), std::optional<UserId>{link.dropped.id});
+  CHECK_EQ(owedAsText(names), (std::vector<std::string>{R"(release-fence dropped {"order":6} attempts=0)"}));
+  CHECK_EQ(releaseDue(0), std::string("0"));
+}
+
+// No release is owed beside an owed erasure: a fold that finds its account dropped by another link's fold owes its own
+// release again, and that release goes rather than land before the erasure.
+TEST(pg_roadmap_calls_a_fold_finding_its_account_folded_by_another_link_owes_no_release_beside_the_erasure) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Link link;
+  const std::string session = sessionId(link.repo, "pg-roadmap-calls-dropped");
+  link.repo.insertLink("pg-roadmap-calls-other-link", "pg-roadmap-calls-other-code", link.kept.email, wallMs(),
+                       wallMs() + 900'000, "");
+
+  link.service->answer = [] { return false; };
+  const auto folded = link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs());
+  const auto gone = link.repo.foldAccount(link.dropped.id, link.kept.id, "pg-roadmap-calls-other-link", wallMs());
+
+  CHECK_EQ(outcomeText(folded) + " " + outcomeText(gone), std::string("folded gone"));
+  CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence 1"}));
+  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}, {session, "session"}}),
+           (std::vector<std::string>{"revoke-credential session attempts=0", "erase-account dropped attempts=0"}));
+}
+
+// A link the platform's own probes refuse asks the service nothing: an account holding data here is never fenced there.
+TEST(pg_roadmap_calls_a_link_refused_by_the_platforms_own_footprint_asks_no_fence) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Link link;
+  {
+    PgLease lease{*pgTestPool()};
+    pqxx::work txn{*lease};
+    txn.exec("INSERT INTO trees (id, owner_id) VALUES ('pg-roadmap-calls-tree', $1::uuid)",
+             pqxx::params{link.dropped.id.str()});
+    txn.commit();
+  }
+  link.service->answer = [] { return false; };
+
+  const auto refused = link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs());
+
+  CHECK_EQ(outcomeText(refused), std::string("refused"));
+  CHECK(link.service->asked.empty());
 }
 
 namespace {

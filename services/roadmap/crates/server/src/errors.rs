@@ -13,10 +13,11 @@ use domain::errors::{AskError, ForkError, IdError as DomainIdError, TextError};
 use domain::ids::TreeId;
 use domain::records::Parent;
 use sync_core::errors::{AccountNameError, IdError, StampError};
+use sync_core::seq::FenceOrder;
 use sync_postgres::errors::{MigrateError, ServeError};
 use sync_server::errors::{
-    AdapterReport, BindingError, CallError, CredentialsFault, EngineRefusal, PutAccountError,
-    StoreFault,
+    AdapterReport, BindingError, CallError, CredentialsFault, EngineRefusal, FenceError,
+    PutAccountError, StoreFault,
 };
 use url::Url;
 
@@ -553,7 +554,7 @@ impl fmt::Display for PutAccountFailure {
             Self::Threads(refusal) => write!(formatter, "{refusal}"),
             Self::Name(error) => write!(formatter, "the account is not named: {error}"),
             Self::Fenced => formatter.write_str(
-                "the account is fenced while the platform links it away: name it again once the fence is released",
+                "the account is fenced: it is named no more until its fence is released",
             ),
             Self::Erased => formatter.write_str("the account is erased: it is named no more"),
             Self::Store(fault) => write!(formatter, "{fault}"),
@@ -580,7 +581,47 @@ impl From<PutAccountError> for PutAccountFailure {
     }
 }
 
-// Why an erasure or a footprint did not answer: too many erasures ran, the threads took no more, or the store failed.
+// Why a fence was not asked: the threads took no more, a link drew a later order first, or the store failed.
+#[derive(Debug)]
+pub enum FenceFailure {
+    Threads(EngineRefusal),
+    Superseded { sent: FenceOrder, kept: FenceOrder },
+    Store(StoreFault),
+}
+
+impl fmt::Display for FenceFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Threads(refusal) => write!(formatter, "{refusal}"),
+            Self::Superseded { sent, kept } => write!(
+                formatter,
+                "the fence of order {} is not raised: the account's fence was raised or released at order {} already",
+                sent.get(),
+                kept.get()
+            ),
+            Self::Store(fault) => write!(formatter, "{fault}"),
+        }
+    }
+}
+
+impl Error for FenceFailure {}
+
+impl From<EngineRefusal> for FenceFailure {
+    fn from(refusal: EngineRefusal) -> Self {
+        Self::Threads(refusal)
+    }
+}
+
+impl From<FenceError> for FenceFailure {
+    fn from(error: FenceError) -> Self {
+        match error {
+            FenceError::Superseded { sent, kept } => Self::Superseded { sent, kept },
+            FenceError::Store(fault) => Self::Store(fault),
+        }
+    }
+}
+
+// Why an erasure, a footprint or a release did not answer: too many erasures, full threads, or the store failed.
 #[derive(Debug)]
 pub enum EngineFailure {
     Crowded { most: usize },
@@ -623,7 +664,9 @@ pub enum InternalError {
     Source(DomainIdError),
     Body(serde_json::Error),
     NameOrder(u64),
+    FenceOrder(u64),
     Put(PutAccountFailure),
+    Fence(FenceFailure),
     Engine(EngineFailure),
     NoSource(TreeId),
     Describe(ReadFailure),
@@ -638,7 +681,9 @@ impl InternalError {
             | Self::Source(_)
             | Self::Body(_)
             | Self::NameOrder(_)
+            | Self::FenceOrder(_)
             | Self::Put(PutAccountFailure::Name(_)) => InternalCode::Invalid,
+            Self::Fence(FenceFailure::Superseded { .. }) => InternalCode::FenceSuperseded,
             Self::Put(PutAccountFailure::Erased) => InternalCode::Erased,
             Self::NoSource(_) | Self::Describe(ReadFailure::NoSuchTree(_)) => {
                 InternalCode::NoSource
@@ -648,6 +693,9 @@ impl InternalError {
                 PutAccountFailure::Threads(_)
                 | PutAccountFailure::Fenced
                 | PutAccountFailure::Store(StoreFault::Transient(_)),
+            )
+            | Self::Fence(
+                FenceFailure::Threads(_) | FenceFailure::Store(StoreFault::Transient(_)),
             )
             | Self::Engine(
                 EngineFailure::Crowded { .. }
@@ -659,6 +707,7 @@ impl InternalError {
                 | ReadFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))),
             ) => InternalCode::Busy,
             Self::Put(PutAccountFailure::Store(StoreFault::Fault(_)))
+            | Self::Fence(FenceFailure::Store(StoreFault::Fault(_)))
             | Self::Engine(EngineFailure::Store(StoreFault::Fault(_)))
             | Self::Describe(
                 ReadFailure::Store(StoreFault::Fault(_))
@@ -690,9 +739,14 @@ impl fmt::Display for InternalError {
             }
             Self::NameOrder(order) => write!(
                 formatter,
-                "the name's order {order} is past 2^53 - 1, the largest order a name is sent with"
+                "the name's order {order} is outside 1 to 2^53 - 1, the orders a name is sent with"
+            ),
+            Self::FenceOrder(order) => write!(
+                formatter,
+                "the fence's order {order} is outside 1 to 2^53 - 1, the orders a link draws"
             ),
             Self::Put(failure) => write!(formatter, "{failure}"),
+            Self::Fence(failure) => write!(formatter, "{failure}"),
             Self::Engine(failure) => write!(formatter, "{failure}"),
             Self::NoSource(tree) => write!(
                 formatter,
@@ -710,6 +764,12 @@ impl Error for InternalError {}
 impl From<PutAccountFailure> for InternalError {
     fn from(failure: PutAccountFailure) -> Self {
         Self::Put(failure)
+    }
+}
+
+impl From<FenceFailure> for InternalError {
+    fn from(failure: FenceFailure) -> Self {
+        Self::Fence(failure)
     }
 }
 
@@ -738,6 +798,7 @@ pub enum InternalCode {
     Invalid,
     NoSource,
     Erased,
+    FenceSuperseded,
     Busy,
     Internal,
     Fork(ForkCode),
@@ -750,6 +811,7 @@ impl InternalCode {
             Self::Invalid => "invalid",
             Self::NoSource => "no-source",
             Self::Erased => "erased",
+            Self::FenceSuperseded => "fence-superseded",
             Self::Busy => "busy",
             Self::Internal => "internal",
             Self::Fork(code) => code.name(),
@@ -762,6 +824,7 @@ impl InternalCode {
             Self::Invalid => StatusCode::BAD_REQUEST,
             Self::NoSource => StatusCode::NOT_FOUND,
             Self::Erased => StatusCode::GONE,
+            Self::FenceSuperseded => StatusCode::CONFLICT,
             Self::Busy => StatusCode::SERVICE_UNAVAILABLE,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
             Self::Fork(code) => code.status(),
@@ -770,7 +833,11 @@ impl InternalCode {
 
     pub fn outcome(self) -> Outcome {
         match self {
-            Self::Unauthorized | Self::Invalid | Self::NoSource | Self::Erased => Outcome::Refused,
+            Self::Unauthorized
+            | Self::Invalid
+            | Self::NoSource
+            | Self::Erased
+            | Self::FenceSuperseded => Outcome::Refused,
             Self::Busy => Outcome::Transient,
             Self::Internal => Outcome::Fault,
             Self::Fork(code) => code.outcome(),

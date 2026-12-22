@@ -26,7 +26,7 @@ struct RoadmapServiceAddress {
 // plant, 30 s for an erasure. No line or fault word carries a body, an id or the secret. Its footprint and fence doors
 // answer for roadmap in an account's footprint, asked inside a link's request and never owed: each throws where the door
 // gave no `200` with an answer, which fails the link, so a footprint that did not answer is never read as holding
-// nothing.
+// nothing; FootprintUnanswered where it gave no answer at all.
 class RoadmapDoorsClient final : public RoadmapDoors, public ServiceFootprint {
 public:
   explicit RoadmapDoorsClient(const RoadmapServiceAddress& address);
@@ -34,8 +34,9 @@ public:
   DoorAnswer call(const OwedRoadmapCall& owed) override;
   DoorAnswer describe(const std::string& source) override;
   bool anyData(const UserId& account) override;
-  // One line an ask, `roadmap call=fence-account answer=<status or fault> outcome=<holds|fenced|failed> <ms>ms`.
-  bool anyDataElseFence(const UserId& account) override;
+  // One line an ask, `roadmap call=fence-account order=<n> answer=<status or fault>
+  // outcome=<holds|fenced|unanswered|superseded|failed> <ms>ms`; a `409 fence-superseded` answers superseded.
+  LockedFootprint fenceUnlessHolding(const UserId& account, FenceOrder order) override;
 
   // Ends the call in flight at once and answers every later one `stopping`.
   void stop() { stopping_ = true; }

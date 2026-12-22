@@ -3,6 +3,7 @@
 #include "platform/adapters/json/JsonText.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace wm::roadmap_service {
 
@@ -57,6 +58,19 @@ std::string OwedRoadmapCall::plantTarget(const UserId& account, const std::strin
 
 std::string OwedRoadmapCall::plantTargetPrefix(const UserId& account) {
   return account.str() + "/";
+}
+
+std::string OwedRoadmapCall::fenceBody(FenceOrder order) {
+  Json::Value body(Json::objectValue);
+  body["order"] = Json::Int64{order.value};
+  return dump(body);
+}
+
+FenceOrder OwedRoadmapCall::fenceOrder() const {
+  const std::optional<Json::Value> read = parseWhole(body);
+  if (kind != CallKind::releaseFence || !read || !read->isObject() || !(*read)["order"].isInt64())
+    throw std::logic_error("an owed call that is no fence's release carries no fence order");
+  return FenceOrder{(*read)["order"].asInt64()};
 }
 
 std::int64_t OwedRoadmapCall::deadlineMs() const {

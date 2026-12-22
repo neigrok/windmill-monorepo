@@ -1,6 +1,6 @@
 {
   "operations": [
-    {"operation": "hello", "statements": 7, "file": "pull/hello.json", "entry": "an account holding an alive primary record holds records"},
+    {"operation": "hello", "statements": 6, "file": "pull/hello.json", "entry": "an account holding an alive primary record holds records"},
     {"operation": "a boot page, after beforePull", "statements": 15, "file": "pull/serve.json", "entry": "a boot answers every alive row up to asOf with total and ends live at the head"},
     {"operation": "an incremental page, after beforePull", "statements": 14, "file": "pull/serve.json", "entry": "a live page answers rows above the cursor, dead ones thin, spent ids included"},
     {"operation": "a boot page of a tree", "statements": 9, "file": "pull/serve.json", "entry": "a tree boot sends a dead derived row thin and leaves out a dead keyed row, with the header"},
@@ -44,15 +44,15 @@
     {"file": "admit/server-stamps.json", "statements": 63},
     {"file": "admit/shape.json", "statements": 473},
     {"file": "admit/text.json", "statements": 380},
-    {"file": "live/death.json", "statements": 105},
-    {"file": "protocol/hello.jsonl", "statements": 53},
+    {"file": "live/death.json", "statements": 100},
+    {"file": "protocol/hello.jsonl", "statements": 52},
     {"file": "protocol/join.jsonl", "statements": 74},
-    {"file": "protocol/live.jsonl", "statements": 123},
+    {"file": "protocol/live.jsonl", "statements": 122},
     {"file": "protocol/pull.jsonl", "statements": 164},
     {"file": "protocol/push.jsonl", "statements": 209},
     {"file": "protocol/skew.jsonl", "statements": 61},
     {"file": "protocol/whole.jsonl", "statements": 182},
-    {"file": "pull/hello.json", "statements": 101},
+    {"file": "pull/hello.json", "statements": 90},
     {"file": "pull/serve.json", "statements": 610},
     {"file": "push/response-bound.json", "statements": 95},
     {"file": "push/serve.json", "statements": 317}

@@ -183,12 +183,26 @@ value. With both set:
   transaction with both accounts' rows locked, at `POST …/fence`, which fences an account that holds nothing there
   ([AUTH.md](AUTH.md), Identities). Both are asked on the link request's IO thread, which no worker can carry with the
   transaction's locks: a hung service holds that thread, and every request behind it on its loop, 2 s a read, 4 s a
-  link. One line a fence, `roadmap call=fence-account answer=<status or fault> outcome=<holds|fenced|failed> <ms>ms`;
-- the fence's release is owed before the fence is asked, in a transaction of its own, due 30 s later; a link that drops
-  the account deletes it, at the version it owed it at, in the transaction that owes the account's erasure, and rolls
-  back answering `503` with Retry-After 1 s where a sweep claimed it since; every other end of the link owes it again
-  due at once. A link meeting a release of the account held by another link or on its way to the service asks nothing
-  and answers that `503` too. Each is one line, `roadmap call=release-fence owed=<held|busy|now|moved>`;
+  link. A door that gave no answer at all answers the link `503 unavailable` with Retry-After 1 s, worded from the door
+  and its fault. One line a fence, `roadmap call=fence-account order=<n> answer=<status or fault>
+  outcome=<holds|fenced|unanswered|superseded|failed> <ms>ms`;
+- ordering is the guarantee between links: each link draws one fence order from the `roadmap_fence_orders` sequence, its
+  fence's body is `{"order":N}` and its release's body is the same `{"order":N}`, sent byte for byte on every attempt,
+  and the service keeps the greatest order it has seen, so no late fence or release undoes a later link's. A
+  `409 fence-superseded` to a fence means a later fence or release of the account reached the service first: the link
+  rolls back as below, or, where its release row moved for nobody, the sequence went back below an order the service
+  keeps (restoring a database, below) and the link fails, logged at error and reported;
+- the fence's release is owed before the fence is asked, in a transaction of its own, due 30 s later, taking over
+  whatever release of the account is owed, held, waiting or claimed, under an order drawn once the owings before it
+  committed, so above theirs; a link that drops the account deletes it, at the version it owed it at, in the
+  transaction that owes the account's erasure. Where the release moved since, or its fence came back superseded, the
+  link rolls back answering `503` with Retry-After 1 s, worded from how its row moved: a later link took it over with
+  a greater order, it outlasted the 30 s hold and a sweep claimed it, or the service answered a release of it. Every
+  other end of the link owes it again due at once, never lowering a greater order a later link owes. Each owing is
+  one line, `roadmap call=release-fence owed=<held|now> order=<n>`, a rollback one warning,
+  `owed=overtaken order=<n> by=<m>`,
+  `owed=outlasted order=<n> hold=30000ms` or `owed=answered order=<n>`, and a superseded fence over a row nobody moved
+  one error, `owed=unmoved order=<n>`;
 - the service describes a sign-up's fork for its mail (`POST /internal/signup-forks/describe`, 2 s, anything but a `200`
   a plain mail) and plants it in place of the backend's own `ForkSignup`, neither on an IO thread. A description runs on
   the `fork-descriptions` workers (4 threads, 4 more waiting at most), so a mail waits behind no plant and on at most
@@ -217,9 +231,9 @@ value. With both set:
   sweep and both pools join. Every sign-in waiting on a plant is answered plain, and every call stays owed. A fork link
   waiting on its description goes on to its link and hands its plain mail to Resend. The mail is lost if Resend's loop
   stops before it leaves (`ResendClient::stop` does not wait for it), and the link's answer is lost if the mail answers
-  after the loops stop, as a plain link's is. A link door still asking the footprint or the fence answers `500`,
-  reported, and its link stays unspent; at the fence the account it links to is made if it was new, and the fence's
-  release is owed again at once.
+  after the loops stop, as a plain link's is. A link door still asking the footprint or the fence answers
+  `503 unavailable` (`the roadmap service did not answer the fence: stopping`), and its link stays unspent; at the fence
+  the account it links to is made if it was new, and the fence's release is owed again at once.
 
 A parked call (`next_at_ms` null, `last_outcome` `400`) waits for an operator: mend what the service refused, then make
 it due again, and the next pass calls it:
@@ -231,6 +245,23 @@ psql "$DATABASE_URL" -c "update owed_roadmap_calls set next_at_ms = 0 where id =
 
 With neither set, nothing is owed and every credential goes at once, as before the service. A call owed while they were
 set waits, with every row it marked, until they are set again.
+
+Restoring a database, the platform's from a backup or into a new one, can move both order sequences back below orders
+the service keeps: renames would then be dropped as older, and every link would fail on `409 fence-superseded`. Before
+the backend starts on the restored database, read the greatest orders the service keeps, on its database:
+
+```sh
+psql "$ROADMAP_DATABASE_URL" -tAc "select coalesce(max(name_order), 0) from sync.accounts"
+psql "$ROADMAP_DATABASE_URL" -tAc "select coalesce(max(fence_order), 0) from sync.account_fences"
+```
+
+and set each sequence past its value, never below its own `last_value`, on the platform's (`<names>` and `<fences>` are
+the two numbers read):
+
+```sh
+psql "$DATABASE_URL" -c "select setval('roadmap_name_orders', greatest(<names> + 1, (select last_value from roadmap_name_orders)))"
+psql "$DATABASE_URL" -c "select setval('roadmap_fence_orders', greatest(<fences> + 1, (select last_value from roadmap_fence_orders)))"
+```
 
 Production sets neither yet. Node `deploy` of the roadmap service's rewrite sets them as it sets the listener above: the
 `server` service takes `ROADMAP_INTERNAL_URL: http://<the roadmap service's alias on internal-doors>:8087`, its

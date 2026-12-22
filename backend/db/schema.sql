@@ -522,8 +522,9 @@ alter table oauth_tokens add column if not exists rotated_ms bigint;
 -- door takes, its `order` drawn from roadmap_name_orders), an account's erasure (`erase-account`), a revoked credential's
 -- revocation (`revoke-credential`, its `target` the credential's id), the plant of a fork a sign-in followed
 -- (`plant-signup-fork`, owed with the sign-in's session, its `target` `<account>/<source>` and its `body` the JSON the door
--- takes), and the release of the fence a link asked (`release-fence`, owed in a transaction of its own before the link
--- asks it, due after a hold, and again at once by every end of the link but the drop that owes the erasure in its place).
+-- takes), and the release of the fence a link asked (`release-fence`, its `body` `{"order":N}`, the order the link's
+-- fence carries, drawn from roadmap_fence_orders; owed in a transaction of its own before the link asks the fence, due
+-- after a hold, and again at once by every end of the link but the drop that owes the erasure in its place).
 -- `target` is otherwise the account's or the credential's id; one owed call of each kind per target, so one plant an
 -- account and source, and a later name replaces a PUT not yet acknowledged. A call is due once `next_at_ms` has come, owed at 0 so at once;
 -- a call that stopped (a 400) has none and waits for an operator. `attempts` counts the answers that left it owed, `last_outcome` is the last
@@ -561,6 +562,9 @@ update owed_roadmap_calls
   set body = jsonb_set(body::jsonb, '{order}', to_jsonb(nextval('roadmap_name_orders')))::text,
       version = version + 1
   where kind = 'put-account' and not (body::jsonb ? 'order');
+-- The order a link's fence and its release both carry, drawn once a link, so the service never lets a late fence or
+-- release undo a later link's. No image before it owed a release, so no row waits for one.
+create sequence if not exists roadmap_fence_orders;
 
 -- Append-only. A client batch's session_key is the client-minted per-browser id and its user_id is
 -- resolved server-side, never trusted from the body, null for a ghost. An event the server records

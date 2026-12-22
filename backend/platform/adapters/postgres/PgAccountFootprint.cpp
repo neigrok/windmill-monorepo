@@ -1,6 +1,7 @@
 #include "platform/adapters/postgres/PgAccountFootprint.h"
 
 #include "platform/adapters/postgres/PgPool.h"
+#include "platform/domain/Overloaded.h"
 
 #include <pqxx/pqxx>
 #include <stdexcept>
@@ -33,11 +34,23 @@ PgAccountFootprint::PgAccountFootprint(std::shared_ptr<PgPool> pool, std::vector
   query_ = "SELECT 1 FROM (" + query_ + ") AS footprint LIMIT 1";
 }
 
-bool PgAccountFootprint::lockAndCheck(pqxx::transaction_base& txn, const UserId& userId) {
+LockedFootprint PgAccountFootprint::lockAndCheck(pqxx::transaction_base& txn, const UserId& userId,
+                                                 const RoadmapOwing::HeldRelease& held) {
   txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR UPDATE", userId.str());
-  if (!txn.exec_params(query_, userId.str()).empty()) return true;
+  if (!txn.exec_params(query_, userId.str()).empty()) return LockedFootprint::holds;
+
   // No worker can carry the link's transaction and row locks, so a hang holds its IO thread, transaction and locks 2 s.
-  return elsewhere_ && elsewhere_->anyDataElseFence(userId);
+  return std::visit(overloaded{
+                        [&](const RoadmapOwing::FenceRelease& release) {
+                          if (!elsewhere_) throw std::logic_error("a fence's release is owed with no service to fence");
+                          return elsewhere_->fenceUnlessHolding(userId, release.order);
+                        },
+                        [&](const RoadmapOwing::NoFence&) {
+                          if (elsewhere_) throw std::logic_error("a footprint kept elsewhere is fenced under a release");
+                          return LockedFootprint::empty;
+                        },
+                    },
+                    held);
 }
 
 bool PgAccountFootprint::anyData(const UserId& userId) {
