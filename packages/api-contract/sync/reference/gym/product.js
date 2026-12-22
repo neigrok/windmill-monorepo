@@ -702,7 +702,7 @@ function conforms(schema, value, root = schema) {
 function blankNamed(record, field) {
   const name = valueOf(record.after, field);
   return isAlive(record.after) && typeof name === 'string' && /^\s*$/.test(name)
-    && (created(record) || !sameJson(record.original?.f?.[field], record.after.f?.[field]));
+    && (created(record) || !sameJson(record.original?.f?.[field] ?? null, record.after.f?.[field]));
 }
 
 const RULES = {

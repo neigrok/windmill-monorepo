@@ -60,6 +60,8 @@ const abilityFiles = Contract.files('gym/abilities-3');
 const notApplicable = {
   ...Object.fromEntries(Contract.files('gym').filter((path) => path.startsWith('gym/coach/'))
     .map((path) => [path, 'the words Coach\'s model reads are no vectors: coach/profile.test.js reads them'])),
+  ...Object.fromEntries(Contract.files('gym/sync')
+    .map((path) => [path, 'the sync rails\' composition, registry and corpus are the engine\'s: the sync reference reads and replays them'])),
   'gym/domain/coach-message.schema.json': 'the shape the server and the sync reference admit a Coach message\'s calls and receipt in, which holds no vectors',
 };
 

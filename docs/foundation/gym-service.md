@@ -532,8 +532,10 @@ starts with 4 workers rather than 8 unless the measure allows more.
 ## §13 Testing
 
 - **`domain`.** Unit tests, and the server's share of `packages/api-contract/gym/domain/training-reads.json`.
-- **`binding`.** The 383 cases of `corpus/gym/admit.json`, which the library leaves to the product, over both
-  stores; a differential fuzz against the JS reference and the C++ server; the costs of §6.2; the audit of §6.3.
+- **`binding`.** The 410 cases of `packages/api-contract/gym/sync/corpus/admit.json`, which the library leaves to the
+  product, over both stores; a conversation's death finding its proposals through their `threadId`, and an imported
+  proposal whose conversation is gone; a differential fuzz against the JS reference and the C++ server; the costs of
+  §6.2; the audit of §6.3.
 - **`mcp`.** `abilities-3` and the transcript (§7).
 - **`tests/api`.** Sync over HTTP and the socket, each REST route, the internal doors, on a real PostgreSQL, happy
   paths only.
