@@ -29,7 +29,7 @@ wins.
   steps, editing and every read. Nothing is disabled, dimmed or countdown-limited. Inside the product,
   Windmill One is never shown signed out, with one exception: the journal's Talk button is shown and
   opens the sign-in door. A public page names Windmill One as a plain sentence that says it is
-  not on sale, with no badge and no button; only the pricing page gives its price.
+  sold in the Windmill iPhone app, with no badge and no button; only the pricing page gives its price.
 - **The only unprompted mentions of signing in** are the quiet Sign in where a person starts (iOS
   Where to start?, the web's seat menu), the Keep offer after the first real thing, and You. An
   account verb the person starts — Share, Connect, Notes, Talk, a Coach question past the allowance —
