@@ -94,6 +94,7 @@
   "shell.oauth.review": "Revise o acesso que esta ferramenta está pedindo.",
   "shell.oauth.takingBack": "Levando você de volta…",
   "shell.oauth.title": "Conectar {client}",
+  "shell.oauth.titleLocal": "Conectar uma ferramenta deste computador",
   "shell.oauth.unknownClientBody": "Este link é de um aplicativo que o Windmill não viu se registrar. Comece de novo pelo seu cliente MCP.",
   "shell.oauth.unknownClientTitle": "Não reconhecemos este app",
   "shell.oauth.unreachableBody": "Confira sua conexão e tente de novo — nada foi autorizado.",
