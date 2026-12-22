@@ -352,6 +352,11 @@ export function admissionVectors() {
       old,
     ),
     admission(
+      "a claim that leaves the page blank erases the older versions it still had",
+      claim({ body: " \n" }),
+      rewritten(""),
+    ),
+    admission(
       "claim recognizes included account paragraph",
       claim({ body: "Before\nAccount words.\nAfter" }),
       old,

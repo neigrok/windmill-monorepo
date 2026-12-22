@@ -4559,7 +4559,8 @@ revision of its day in that same admission, and the outgoing body is not kept ei
 delete and a page cleared by typing are this one save. Other days keep theirs, and the bounds do not
 run for it. A stale or refused save erases nothing. No later save needs an erased text: page bodies
 are replaced, never merged (step 3), so an edit older than the clearing writes nothing, and a newer
-one stands whole.
+one stands whole. A clearing newer than words its device had not yet pulled replaces them too, like
+any newer save, and nothing of them is kept.
 
 **Writers and reads.** Pages are written only through replicas; no server-origin door writes one.
 The REST reads in [journal ARCHITECTURE](../../backend/products/journal/ARCHITECTURE.md) (a page,
