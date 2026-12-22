@@ -1864,6 +1864,23 @@ gh api repos/neigrok/windmill-monorepo/git/ref/heads/main --jq '.object.sha'
 gh workflow run ios-release.yml --ref main
 ```
 
+GitHub sometimes has no `xcode-27` Mac to give, and the job ends after 15 minutes with *The job was not acquired by
+Runner of type hosted*. No step ran, so dispatching again is safe. A Mac of ours can take the job instead, as an
+ephemeral [self-hosted runner](https://docs.github.com/en/actions/reference/runners/self-hosted-runners): it runs one
+job with the repository's secrets, then GitHub removes it. The repository is public, so never leave a runner
+registered: give it one random label and none of the default ones, dispatch first, and start it once the job waits.
+
+```sh
+LABEL="windmill-mac-$(openssl rand -hex 8)"
+gh workflow run ios-release.yml --ref main -f runner="$LABEL" -f xcode=/Applications/Xcode.app
+# In an empty folder holding GitHub's runner, its checksum verified:
+./config.sh --unattended --ephemeral --disableupdate --no-default-labels --labels "$LABEL" --name "$LABEL" \
+  --url https://github.com/neigrok/windmill-monorepo \
+  --token "$(gh api -X POST repos/neigrok/windmill-monorepo/actions/runners/registration-token --jq .token)"
+env -i HOME="$HOME" USER="$USER" PATH="$PATH" LANG=en_US.UTF-8 ./run.sh
+gh api repos/neigrok/windmill-monorepo/actions/runners --jq .total_count # 0 once the job is over
+```
+
 Find the newly created run explicitly:
 
 ```sh
