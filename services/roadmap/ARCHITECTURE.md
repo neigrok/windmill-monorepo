@@ -561,7 +561,9 @@ reads one concern; the composition root hands each part only its piece of the co
     once its `Revocation` has run.
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of the service's and the library's
   crates, errors to Sentry where a DSN is set, and a panic one `ERROR` line by its location alone, which is
-  its one Sentry report.
+  its one Sentry report. One filter over the whole subscriber decides whose lines are kept, and no layer has a
+  filter of its own: a layer's filter remembers a question asked with no line after it, as sqlx asks after a slow
+  statement, and drops the next `ERROR` for it.
 - **Listing worker** (`listing_worker.rs`): `ListingWorker` runs its `ListingPass` one after another while the
   service serves, and rests while no listing is stale, for the rest it is given (`Service::LISTING_REST`). A pass
   that fails or panics is logged, and the worker rests and goes on. A stop lets the pass under way finish, then ends
