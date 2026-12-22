@@ -70,6 +70,8 @@ struct JournalRulesTests {
     case "SaveWords":
       actual = try Self.decision(SaveWords(day: Self.day(input), body: input.member("body").asString(),
         source: input.member("source").asString(), retiring: Self.retirements(input)), vector, result: { .of($0) })
+    case "DeletePage":
+      actual = try Self.decision(DeletePage(day: Self.day(input)), vector, result: { _ in .null })
     case "ClaimPage":
       actual = try Self.decision(ClaimPage(day: Self.day(input), document: PageDocument(json: input.member("document")),
         retiring: Self.retirements(input)), vector, result: { .of($0) })

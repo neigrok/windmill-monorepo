@@ -2439,7 +2439,7 @@ A save of an older or equal document stamp may resolve without changing the acco
 ### C.2 Durable saving and the first run
 
 The view model saves at pauses in typing and immediately when a scale changes, on the main actor.
-Native first run writes today's page only; past days remain read-only, as on web. It settles
+The editor writes today's page only; an earlier page is read-only and can be deleted (`DeletePage`, engine A.3). It settles
 today's dirty value before showing another day or rolling over at midnight. A refusal or store
 failure keeps the unsaved input available and the editor shown. It never erases the input or
 reports backup merely because an action returned `committed`.

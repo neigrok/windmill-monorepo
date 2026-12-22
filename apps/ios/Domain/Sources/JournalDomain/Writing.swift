@@ -112,7 +112,7 @@ public struct JournalWriteState: Sendable {
   let pending: [PendingClaim]
   // The day's page as the device holds it: its pending claim's latest, else the drawn page.
   let held: PageDocument?
-  let hasEditorDraft: Bool
+  let editorDraft: EditorDraft?
   let commands: [QueuedCommand]
   let checkpoint: ScopeCheckpoint
 
@@ -123,8 +123,29 @@ public struct JournalWriteState: Sendable {
     let deviceRows = try read.devices(prefix: "pendingClaim:")
     pending = try deviceRows.members.filter { $0.key != EditorDraft.key }.map { try PendingClaim(json: $0.value) }
     held = try pending.first(where: { $0.day == day })?.latest ?? read.repository(Page.self).find(ID(day), in: .drawn)?.document
-    hasEditorDraft = deviceRows[EditorDraft.key] != nil
+    editorDraft = try deviceRows[EditorDraft.key].map(EditorDraft.init(json:))
     commands = try read.commands(); checkpoint = try read.checkpoint()
+  }
+}
+
+// The day's claims written signed out, none sent, which a newer claim replaces and a delete takes back.
+struct UnsentClaims {
+  let gestures: [String]
+  let claims: [PendingClaim]
+
+  init(on day: LocalDay, in loaded: JournalWriteState) throws(Violation) {
+    let queued = loaded.commands.filter { $0.command.name == Journal.Commands.claimPage && $0.command.args["day"] == .string(day.text) }
+    guard queued.allSatisfy(\.canSupersede) else { throw Violation(rule: "journal.claim", path: "day", reason: .custom("claimInFlight")) }
+    gestures = queued.map(\.gestureId)
+    claims = loaded.pending.filter { $0.day == day }
+  }
+
+  // The invitations the claims retired, which outlive them.
+  var retirements: [String: JSON] { claims.reduce(into: [:]) { retired, claim in retired.merge(claim.retirements) { $1 } } }
+
+  func withdraw(from plan: inout Plan) {
+    plan.supersede(gestures)
+    for claim in claims { plan.device(claim.key, nil) }
   }
 }
 
@@ -158,44 +179,35 @@ public struct SavePage: Action {
     if !document.isWritten && loaded.page == nil && !loaded.pending.contains(where: { $0.day == day }) &&
       !loaded.commands.contains(where: { $0.command.args["day"] == .string(day.text) }) {
       var plan = Plan()
-      if loaded.hasEditorDraft { plan.device(EditorDraft.key, nil) }
+      if loaded.editorDraft != nil { plan.device(EditorDraft.key, nil) }
       try JournalWriting.retire(retiring, in: &plan, at: loaded.moment)
       return .write(plan, nil)
     }
     if !loaded.anonymous, var pending = loaded.pending.first(where: { $0.day == day }) {
       pending.edit(document, retiring: retiring)
       var plan = Plan(); plan.device(pending.key, pending.json)
-      if loaded.hasEditorDraft { plan.device(EditorDraft.key, nil) }
+      if loaded.editorDraft != nil { plan.device(EditorDraft.key, nil) }
       return .write(plan, pending.claimId)
     }
     if loaded.anonymous {
-      let prior = loaded.commands.filter { $0.command.name == Journal.Commands.claimPage && $0.command.args["day"] == .string(day.text) }
-      guard prior.allSatisfy(\.canSupersede) else { throw Violation(rule: "journal.claim", path: "day", reason: .custom("claimInFlight")) }
-      for pending in loaded.pending where pending.day == day { retiring.merge(pending.retirements) { $1 } }
-      if !document.isWritten {
-        var plan = Plan()
-        plan.supersede(prior.map(\.gestureId))
-        for pending in loaded.pending where pending.day == day { plan.device(pending.key, nil) }
-        if loaded.hasEditorDraft { plan.device(EditorDraft.key, nil) }
-        try JournalWriting.retire(retiring, in: &plan, at: loaded.moment)
-        return .write(plan, nil)
+      let unsent = try UnsentClaims(on: day, in: loaded)
+      retiring.merge(unsent.retirements) { $1 }
+      var plan = Plan()
+      var claimId: String?
+      if document.isWritten {
+        let claim = PendingClaim(day: day, claimId: ids.opaqueID(), document: document, retirements: retiring)
+        plan = try Plan(running: ClaimPageCommand(day: day, document: document, claimId: claim.claimId),
+          predicting: [JournalWriting.prediction(day: day, document: document)])
+        plan.device(claim.key, claim.json)
+        claimId = claim.claimId
       }
-      let claimId = ids.opaqueID()
-      let command = try ClaimPageCommand(day: day, document: document, claimId: claimId)
-      var plan = try Plan(running: command, predicting: [JournalWriting.prediction(day: day, document: document)])
-      plan.supersede(prior.map(\.gestureId))
-      for pending in loaded.pending where pending.day == day { plan.device(pending.key, nil) }
-      let pending = PendingClaim(day: day, claimId: claimId, document: document, retirements: retiring)
-      plan.device(pending.key, pending.json)
-      if loaded.hasEditorDraft { plan.device(EditorDraft.key, nil) }
+      unsent.withdraw(from: &plan)
+      if loaded.editorDraft != nil { plan.device(EditorDraft.key, nil) }
       try JournalWriting.retire(retiring, in: &plan, at: loaded.moment)
       return .write(plan, claimId)
     }
-    let stamp = try JournalWriting.stamp(loaded, observed: loaded.page?.values["documentStamp"])
-    var plan = try Plan(running: SavePageCommand(day: day, document: document, stamp: stamp),
-      predicting: [JournalWriting.prediction(day: day, document: document, stamp: stamp)])
-    plan.device("contentClock", ContentClock.pair(stamp))
-    if loaded.hasEditorDraft { plan.device(EditorDraft.key, nil) }
+    var plan = try JournalWriting.savePlan(document, on: day, over: loaded)
+    if loaded.editorDraft != nil { plan.device(EditorDraft.key, nil) }
     try JournalWriting.retire(retiring, in: &plan, at: loaded.moment)
     return .write(plan, nil)
   }
@@ -219,6 +231,48 @@ public struct SaveWords: Action {
     // A page Talk has written into stays spoken under typing (Journal Talk §5.3).
     let document = PageDocument(body: body, mood: held?.mood, energy: held?.energy, source: held?.source == "spoken" ? "spoken" : source)
     return try SavePage(day: day, document: document, retiring: retirements).decide(loaded, ids: ids)
+  }
+}
+
+// A day's page removed whole, today's or an earlier day's: to the account, the save of an emptied page (engine A.3).
+public struct DeletePage: Action {
+  public typealias Refusal = JournalRefusal
+  public let scope = Journal.scope
+  public let day: LocalDay
+  public init(day: LocalDay) { self.day = day }
+  public func load(_ read: Reader) throws -> JournalWriteState { try JournalWriteState(read, day: day) }
+
+  public func decide(_ loaded: JournalWriteState, ids: IDSource) throws(Violation) -> Decision<Void, JournalRefusal> {
+    guard day <= loaded.moment.today else { throw Violation(rule: "journal.day", path: "day", reason: .custom("future")) }
+    let pageStands = loaded.held?.isWritten == true
+    let draftStands = loaded.editorDraft?.day == day
+    guard pageStands || draftStands else { return .unchanged(()) }
+
+    let claims = loaded.pending.filter { $0.day == day }
+    var plan = Plan()
+    var retiring: [String: JSON] = [:]
+    if loaded.anonymous {
+      let unsent = try UnsentClaims(on: day, in: loaded)
+      unsent.withdraw(from: &plan)
+      retiring = unsent.retirements
+    } else if claims.isEmpty {
+      if pageStands { plan = try JournalWriting.savePlan(PageDocument(), on: day, over: loaded) }
+    } else {
+      // Words the account refused stand on this device alone, so they go with their claim.
+      for claim in claims where claim.refusal != nil {
+        plan.device(claim.key, nil)
+        retiring.merge(claim.retirements) { $1 }
+      }
+      // A claim on its way to the account keeps its record, edited to the emptied page its reconciliation saves.
+      for var claim in claims where claim.refusal == nil {
+        claim.edit(PageDocument(), retiring: [:])
+        plan.device(claim.key, claim.json)
+      }
+    }
+
+    if draftStands { plan.device(EditorDraft.key, nil) }
+    try JournalWriting.retire(retiring, in: &plan, at: loaded.moment)
+    return .write(plan)
   }
 }
 
@@ -264,10 +318,7 @@ public struct ReconcileClaim: Action {
       let confirmedSource = (try? row.values["source"]?.asString()) ?? "typed"
       if !pending.touched.contains("source") || confirmedSource == "spoken" { document.source = confirmedSource }
       if !document.hasText { document = PageDocument() }
-      try JournalRules.check(document)
-      let stamp = try JournalWriting.stamp(loaded, observed: row.values["documentStamp"])
-      plan = try Plan(running: SavePageCommand(day: day, document: document, stamp: stamp), predicting: [JournalWriting.prediction(day: day, document: document, stamp: stamp)])
-      plan.device("contentClock", ContentClock.pair(stamp))
+      plan = try JournalWriting.savePlan(document, on: day, over: loaded)
     }
     try JournalWriting.retire(pending.retirements, in: &plan, at: loaded.moment)
     plan.device(pending.key, nil)
@@ -309,9 +360,17 @@ public enum JournalWriting {
     var fields = document.fields; fields["body"] = nil; fields["documentStamp"] = stamp
     return .write(Page.self, ID(day), fields, texts: ["body": document.body])
   }
-  static func stamp(_ loaded: JournalWriteState, observed: JSON?) throws(Violation) -> JSON {
-    do { return try ContentClock.next(pair: loaded.clock, observed: observed, now: loaded.moment.now.ms, actor: loaded.actor) }
-    catch { throw Violation(rule: "journal.contentClock", path: "stamp", reason: .custom("exhausted")) }
+
+  // The day's page saved whole to the account, stamped past the page and the clock this device has observed.
+  static func savePlan(_ document: PageDocument, on day: LocalDay, over loaded: JournalWriteState) throws(Violation) -> Plan {
+    let stamp: JSON
+    do {
+      stamp = try ContentClock.next(pair: loaded.clock, observed: loaded.page?.values["documentStamp"], now: loaded.moment.now.ms, actor: loaded.actor)
+    } catch { throw Violation(rule: "journal.contentClock", path: "stamp", reason: .custom("exhausted")) }
+    var plan = try Plan(running: SavePageCommand(day: day, document: document, stamp: stamp),
+      predicting: [prediction(day: day, document: document, stamp: stamp)])
+    plan.device("contentClock", ContentClock.pair(stamp))
+    return plan
   }
 
   public static func reconcileBody(_ joined: String, base: String, latest: String) -> String {

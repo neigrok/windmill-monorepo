@@ -165,6 +165,64 @@ struct JournalDomainTests {
     }
   }
 
+  @Test func deletingAnEarlierPageWrittenSignedOutLeavesNothingToJoin() throws {
+    let d = try Device()
+    _ = try d.runner.run(SavePage(day: Self.day, document: PageDocument(body: "Words", mood: 4)))
+    d.clock.advance(ms: 86_400_000)
+
+    #expect(try d.runner.run(DeletePage(day: Self.day)).refusal == nil)
+    #expect(try d.pending().isEmpty)
+    #expect(try d.outbox().allSatisfy { $0.intent.command == nil })
+    let room = try d.runner.read(Journal.scope, JournalRoom.init)
+    #expect(room.days.isEmpty && room.state.firstPage == "retired" && !room.keepDue)
+
+    try d.bind(); try d.restart()
+    #expect(try d.runner.read(Journal.scope) { try JournalRoom($0).days.isEmpty })
+  }
+
+  @Test func deletingAPageWhileItsClaimIsOnItsWayEmptiesItInTheAccount() throws {
+    let d = try Device()
+    var server = Self.server()
+    let claimId = try #require(Self.value(try d.runner.run(SavePage(day: Self.day, document: PageDocument(body: "Words", mood: 4)))) ?? nil)
+    try d.bind()
+    let request = try #require(d.store.number(at: Self.now).value)
+    d.clock.advance(ms: 86_400_000)
+
+    _ = try d.runner.run(DeletePage(day: Self.day))
+    #expect(try d.runner.read(Journal.scope) { try JournalRoom($0).days.isEmpty })
+
+    let response = server.push(request.json, credential: .account("A"), at: d.clock.nowMs()).json
+    try d.result(request, response); try d.pull(&server)
+    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == true)
+    let (save, saveResponse) = try d.push(&server)
+    try d.result(save, saveResponse); try d.pull(&server)
+    #expect(try d.pending().isEmpty)
+    #expect(try d.runner.read(Journal.scope) { try JournalRoom($0).days.isEmpty })
+    let marker = try d.runner.read(Journal.scope) { try $0.confirmed(Page.self, ID(Self.day)) }
+    #expect(marker?.texts["body"]?.text == "" && marker?.values["mood"] == .null)
+  }
+
+  // A page has no life: a delete made offline and another phone's words of the same day are both saves, and the later one stands.
+  @Test(arguments: [true, false])
+  func aDeleteMadeOfflineGivesWayOnlyToWordsWrittenAfterIt(_ writtenAfter: Bool) throws {
+    let first = SteppedEngine(registry: SyncSchema.registry, startMs: Self.now, account: "A",
+      rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+      deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let second = first.device()
+    let deleting = ActionRunner(replica: first.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let writing = ActionRunner(replica: second.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    _ = try deleting.run(SavePage(day: Self.day, document: PageDocument(body: "Morning.")))
+    first.sync()
+
+    if writtenAfter { _ = try deleting.run(DeletePage(day: Self.day)); first.advance(ms: 60_000) }
+    _ = try writing.run(SavePage(day: Self.day, document: PageDocument(body: "Morning. Evening.")))
+    if !writtenAfter { first.advance(ms: 60_000); _ = try deleting.run(DeletePage(day: Self.day)) }
+    first.sync()
+
+    let left = [deleting, writing].map { runner in try? runner.read(Journal.scope) { try JournalRoom($0).days.map(\.document.body) } }
+    #expect(left == (writtenAfter ? [["Morning. Evening."], ["Morning. Evening."]] : [[], []]))
+  }
+
   @Test(arguments: ["anonymous", "bound", "pending"])
   func aFailedSaveKeepsTheEditorDraftAndOnlyACommittedSaveClearsIt(_ mode: String) throws {
     let d = try Device()

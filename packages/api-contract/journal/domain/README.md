@@ -14,7 +14,7 @@ value/action scene with its records reversed.
 |---|---|
 | `rules.json` | One complete rule book: two entity facts and 18 rules |
 | `values.json` | 170 cases: bound specs, both command checks, state, content stamps and clocks, pending edits, contribution reconciliation, draft adoption and Talk's mark |
-| `page-actions.json` | 59 cases: bound and anonymous saves, words over a page's ratings and source, retirements, supersession, retained edits, confirmation proofs and reconciliation |
+| `page-actions.json` | 72 cases: bound and anonymous saves, words over a page's ratings and source, pages deleted, retirements, supersession, retained edits, confirmation proofs and reconciliation |
 | `echo-quotes.json` | 17 cases: NFC-equivalent quotations, original-body UTF-16 anchors, occurrence selection and real edits |
 
 `rules.json` is the gym corpus's `{entities,rules}` object. The other files are arrays of
@@ -119,6 +119,7 @@ in that result's epoch. A drawn prediction alone is never a confirmed joined row
 |---|---|---|
 | `SavePage`, `ClaimPage` | `{day,document,retiring?}` | Claim id for anonymous or retained pending work; null for an ordinary bound save |
 | `SaveWords` | `{day,body,source,retiring?}` | As `SavePage`, saving the words over the day's page as the device holds it: the pending claim's latest for its day, else the drawn page, else none. The save keeps that page's ratings, and its source when it is `spoken`; otherwise it saves the source it is handed. A body with no text removes the page whole: no ratings, source `typed` |
+| `DeletePage` | `{day}` | null. Unchanged for a day that holds no page and no draft; refused with `journal.day`, `future`, for a day after today |
 | `RetireJournalInvitation` | `{field}` | null |
 | `ReconcileClaim` | `{day,claimId}` | true once reconciled or confirmed without edits; false while waiting, refusing unsafe reconciliation, or replaying an old-epoch receipt |
 
@@ -174,6 +175,13 @@ its companion delta into the same atomic intent.
   `SavePage` and `ClaimPage` save the document they are handed whole, its source included. `ReconcileClaim`
   saves `spoken` when the confirmed page is `spoken` or its touched latest source is, and a reconciled body
   with no text as the emptied page: no ratings, source `typed`.
+- **Deletion (A.3).** `DeletePage` removes a page of today or an earlier day, whole. To the account it is the save of
+  an emptied page, body `""`, null scales and source `typed`, stamped past every page the device has seen, so a delete made
+  offline removes what stood before it and yields to words another device wrote after it. A page whose claim has not left the
+  device goes with its claim: the claim is superseded and nothing is sent. A claim already on its way keeps its row, edited to
+  the emptied page, and reconciliation removes this device's words alone, never prose the account held before them. A claim
+  the account refused leaves with its row, since its words were only here. The day's editor draft goes too; another day's
+  stays. A retirement a claim carried is kept, and deletion itself retires nothing.
 - **Draft adoption (owner ruling).** Sign-in carries every draft into the account or retains it
   recoverably on the device. Recovery does not override current writing. Keeping an authoritative
   destination and a distinct incoming recovery preserves both documents without duplication.
@@ -191,9 +199,9 @@ and echo-quotation expectation; no surface supplies expected values.
 |---|---:|
 | `rules.json` | 1 |
 | `values.json` | 170 |
-| `page-actions.json` | 59 |
+| `page-actions.json` | 72 |
 | `echo-quotes.json` | 17 |
-| Total | 247 |
+| Total | 260 |
 
 The web domain applies the rulings throughout its commands, editor actions and reconciliation:
 
@@ -203,6 +211,7 @@ The web domain applies the rulings throughout its commands, editor actions and r
 - Text input retires `placeholder`; scale-only answers and Not now preserve a pending placeholder.
   Anonymous replacement retains all earlier retirements even after clearing the page.
 - Editor saves enforce local today; historical claim and reconciliation commands remain legal.
+- `DeletePage` takes today and earlier days. No web surface offers it.
 - `SaveWords` and the editor's whole-document saves keep a page the device holds as `spoken` spoken.
 - NUL and clock exhaustion return declared refusals. Oversized reconciled bodies retain pending
   writing and the durable clock.
