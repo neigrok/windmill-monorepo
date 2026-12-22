@@ -53,11 +53,18 @@ nonisolated struct CoachConnection: Identifiable, Equatable {
   var connectionRequired = false
   var generation = 0
   init(gym: GymModel, rest: GymRESTClient? = nil) { self.gym = gym; self.rest = rest ?? CoachFixture.rest(gym) }
+  // Connected tools' value in You: the tools' names, or their number where the names do not fit; nothing while none is known.
+  var summary: [String] {
+    guard let rows, !rows.isEmpty else { return [] }
+    return [rows.map(\.name).formatted(.list(type: .and, width: .narrow).locale(.app)), rows.count.formatted(.number.locale(.app))]
+  }
+  // What was read stands for its account until the next answer.
   func load() async {
     generation += 1; let generation = generation
     guard gym.coachAccountAvailable, !gym.authPaused else { rows = nil; reading = false; failed = false; owner = nil; return }
-    let account = gym.account; owner = account
-    reading = true; failed = false; connectionRequired = false; rows = nil
+    let account = gym.account
+    if owner != account { rows = nil }
+    owner = account; reading = true; failed = false; connectionRequired = false
     defer { if self.generation == generation { reading = false } }
     do {
       async let grants = rest.coachRequest("/v1/oauth/grants", expectedAccount: account)
@@ -67,7 +74,7 @@ nonisolated struct CoachConnection: Identifiable, Equatable {
       rows = try CoachConnection.decode(grants: data.0, keys: data.1)
     } catch {
       guard account == gym.account, self.generation == generation, !(error is CancellationError) else { return }
-      failed = true
+      rows = nil; failed = true
       connectionRequired = GymRESTClient.needsConnection(error)
       if error is DecodingError { gym.report("gym_read", error) }
     }
@@ -81,7 +88,11 @@ struct ConnectedLogScreen: View {
   @Environment(\.openURL) var openURL
   @Environment(\.coachOpenAccount) var openAccount
   @State var browserError = false
-  init(gym: GymModel) { self.gym = gym; _connections = State(initialValue: CoachConnections(gym: gym)) }
+  // You lends the connections its own row reads; Coach's door reads its own.
+  init(gym: GymModel, connections: CoachConnections? = nil) {
+    self.gym = gym
+    _connections = State(initialValue: connections ?? CoachConnections(gym: gym))
+  }
   var listed: [CoachConnection] { gym.coachAccountAvailable && connections.owner == gym.account ? connections.rows ?? [] : [] }
   var unknown: Bool { gym.coachAccountAvailable && connections.failed }
   // Something may reach the log: the list leads with it, and what tools may do moves behind How this works.
@@ -113,7 +124,7 @@ struct ConnectedLogScreen: View {
             .accessibilityIdentifier("coach-connected-how")
         }
       }.listRowBackground(GymPalette.card)
-    }.listStyle(.insetGrouped).navigationTitle("Connected log").modifier(GymPage()).accessibilityIdentifier("gym-connected-log")
+    }.listStyle(.insetGrouped).navigationTitle("Connected tools").modifier(GymPage()).accessibilityIdentifier("gym-connected-log")
       .reachBand {
         VStack(spacing: 0) {
           GymTransient(gym: gym, message: browserError ? String(localized: "The browser couldn’t be opened. Try again.") : nil,

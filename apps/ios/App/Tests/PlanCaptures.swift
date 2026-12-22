@@ -13,7 +13,7 @@ import SyncStore
 import SyncTesting
 @testable import Windmill
 
-// Every state of the Windmill One screen, over a room and pushed from You, and of Delete account's subscription fact, as PNGs. README: Design captures.
+// Every state of the Windmill One screen, over a room and pushed from You, of its row in You, and of Delete account's subscription fact, as PNGs. README: Design captures.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["WM_PLAN_CAPTURE"] != nil, "the Windmill One captures run under WM_PLAN_CAPTURE=<folder>"))
 @MainActor struct PlanCaptures {
   private nonisolated struct PlayedStore: SubscriptionStore {
@@ -210,6 +210,22 @@ import SyncTesting
     try await capture("plan-not-added", until: { notAdded.activityState == .claimStopped }) { pushed { WindmillOneScreen(subscription: notAdded) } }
   }
 
+  // Windmill One's row as You draws it, every line it can say in one card (Shell · iOS S.13).
+  @Test func theRowOfYouInEveryLine() async throws {
+    let lines: [WindmillOneLine] = [.gives(on: true), .gives(on: false), .stands("Ends Jan 14"), .stands("Renewing"), .stands("Paused"),
+                                    .stands("Confirming"), .needsYou("Payment didn’t go through"), .needsYou("Couldn’t add your purchase"),
+                                    .needsYou("You’re paying twice"), .plan("Free"), .plan(nil), .plan("Couldn’t load")]
+    try await capture("S.13-windmill-one-row") {
+      NavigationStack {
+        List {
+          Section {
+            ForEach(lines.indices, id: \.self) { index in NavigationLink(value: index) { WindmillOneRow(line: lines[index]) } }
+          }.listRowBackground(ShellPalette.card)
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(ShellPalette.canvas).listRowSeparatorTint(ShellPalette.line)
+      }
+    }
+  }
+
   @Test func deleteAccountInEveryState() async throws {
     let states: [(String, PlayedService)] = [
       ("delete-renewing", PlayedService(response: response(record(.active)))),
@@ -238,11 +254,11 @@ import SyncTesting
       let read = Task { await model.subscription.refresh() }
       defer { read.cancel() }
       if service.answersLate {
-        try await capture(state, until: { model.subscription.readState == .loading }) { pushed { DeleteAccountScreen(model: model) } }
+        try await capture(state, until: { model.subscription.readState == .loading }) { pushed { DeleteAccountScreen(model: model) {} } }
         continue
       }
       await read.value
-      try await capture(state, until: { model.subscription.readState != .loading }) { pushed { DeleteAccountScreen(model: model) } }
+      try await capture(state, until: { model.subscription.readState != .loading }) { pushed { DeleteAccountScreen(model: model) {} } }
     }
   }
 }

@@ -117,7 +117,7 @@ enum GymTab: String {
       let back = bar.buttons["Back"]
       XCTAssertTrue(back.waitForExistence(timeout: 5)); back.tap()
     }
-    let sheet = app.navigationBars.matching(NSPredicate(format: "identifier IN %@", ["You", "Keep", "Sign in", "Apple", "Sign out"])).firstMatch
+    let sheet = app.navigationBars.matching(NSPredicate(format: "identifier IN %@", ["You", "Keep", "Sign in", "Apple"])).firstMatch
     XCTAssertTrue(sheet.waitForNonExistence(timeout: 5))
   }
   func back(_ app: XCUIApplication) {

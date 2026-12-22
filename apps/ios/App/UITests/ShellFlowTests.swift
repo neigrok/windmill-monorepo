@@ -96,6 +96,30 @@ import XCTest
     }
   }
 
+  // Shell · iOS S.4, S.5: a paused account signs in again on a step over You, which stays: its status turns and the act goes.
+  func testAPausedAccountSignsInAgainOverYou() {
+    let app = launch("auth-paused")
+    app.openYou()
+    let again = app.buttons["sign-in-again"]
+    XCTAssertTrue(app.staticTexts["Syncing paused"].waitForExistence(timeout: 30))
+    XCTAssertFalse(app.buttons["account-plan"].exists, "Windmill One waits until the account is back")
+    XCTAssertTrue(again.waitForHittable(timeout: 10)); again.tap()
+
+    XCTAssertTrue(app.buttons["email-sign-in"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.staticTexts["sam@example.com"].exists, "the step names the account it is for")
+    app.buttons["email-sign-in"].tap()
+    let email = app.textFields["email-address"], code = app.textFields["email-code"]
+    XCTAssertTrue(email.waitForExistence(timeout: 5)); email.tap(); email.typeText("sam@example.com")
+    XCTAssertTrue(email.waitForValue("sam@example.com"))
+    app.buttons["Send code"].tap()
+    XCTAssertTrue(code.waitForExistence(timeout: 10)); code.tap(); code.typeText("482913")
+
+    XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
+    XCTAssertTrue(app.navigationBars["You"].exists && !again.exists && !code.exists)
+    XCTAssertTrue(app.buttons["account-plan"].waitForExistence(timeout: 10))
+    app.closeYou()
+  }
+
   // Where to start? draws a window a room on one line, Roadmap, Journal and Gym from the left, each one element named by its room, and each opens its room.
   func testEachWindowOnWhereToStartOpensItsRoom() {
     for room in ["Roadmap", "Journal", "Gym"] {
@@ -951,8 +975,8 @@ import XCTest
   // 27a–27d: the typed email confirms, the account closes, and Done returns to You signed out over Where to start?.
   func testDeleteAccountLeavesThePhoneSignedOut() {
     let app = launch("24a")
-    XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 30))
-    app.reach(app.buttons["delete-account"]).tap()
+    app.openAccount()
+    app.buttons["delete-account"].tap()
     let field = app.textFields["delete-account-email"], confirm = app.buttons["delete-account-confirm"]
     XCTAssertTrue(field.waitForExistence(timeout: 10))
     XCTAssertFalse(confirm.isEnabled)
@@ -962,9 +986,8 @@ import XCTest
     app.buttons["delete-account-done"].tap()
     XCTAssertTrue(app.buttons["email-sign-in"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Not signed in"].exists)
-    app.reach(app.buttons["about-windmill"])
-    XCTAssertFalse(app.buttons["sign-out"].exists || app.buttons["delete-account"].exists, "You signed out ends at About Windmill")
-    app.buttons["Done"].tap()
+    XCTAssertFalse(app.buttons["you-account"].exists, "Signed out there is no account to open")
+    app.closeYou()
     XCTAssertTrue(app.buttons["open-journal"].waitForExistence(timeout: 10))
   }
 }

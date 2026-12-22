@@ -146,9 +146,9 @@ import Synchronization
   @Test func onlyTheEmailDoorSaysItAlsoCreatesAnAccount() throws {
     let model = try fixture(JournalModelTransport())
     model.sheet = .address
-    #expect(AccountSheet(model: model).addressNote == "New here? This also creates your account.")
+    #expect(SignInSheet(model: model).addressNote == "New here? This also creates your account.")
     model.sheet = .appleAddress
-    #expect(AccountSheet(model: model).addressNote == nil)
+    #expect(SignInSheet(model: model).addressNote == nil)
   }
 
   @Test func expiredTicketIsCheckedBeforeCodeAndIsNotReportable() async throws {
@@ -237,8 +237,8 @@ import Synchronization
     #expect(try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica } == replica)
   }
 
-  // You is one screen: reading its sign-in methods, linking Apple and removing it record no screen of their own.
-  @Test func youRecordsNoScreenOfItsOwnForItsSignInMethods() async throws {
+  // Account is one screen: reading its sign-in methods, linking Apple and removing it record no screen of their own.
+  @Test func signInMethodsRecordNoScreenOfTheirOwn() async throws {
     let server = JournalModelTransport(), recorder = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     try await model.signIn(server.identity(email: "sam@example.com"))
@@ -249,18 +249,18 @@ import Synchronization
     #expect(model.signInMethods == [SignInMethod(kind: "email", email: "sam@example.com")])
   }
 
-  // Apple's promise in the footer of How you sign in stands only where this build offers Apple.
-  @Test func theSignInFooterPromisesAppleOnlyWhereAppleIsOffered() {
+  // Apple's promise in the footer of How you sign in stands only for an email alone, where this build offers Apple.
+  @Test func theSignInFooterPromisesAppleOnlyWhereAppleIsOfferedAndMissing() {
     let email = SignInMethod(kind: "email", email: "sam@example.com"), apple = SignInMethod(kind: "apple", email: "apple@example.com")
     let off = AppSettings(arguments: ["app"], bundle: .tests), on = AppSettings(arguments: ["app", "-model-server"], bundle: .tests)
     #expect(!off.appleEnabled && on.appleEnabled)
     #expect(off.signInFooter([email]) == nil)
     #expect(on.signInFooter([email]) == "Apple will open this same account.")
-    #expect(on.signInFooter([email, apple]) == "Either one opens this account.")
+    #expect(on.signInFooter([email, apple]) == nil)
   }
 
   @Test func telemetryAllowsBoardsAndLinkedButRejectsSecrets() throws {
-    for screen in ["23a", "23b", "23c", "24c", "24d"] {
+    for screen in ["account", "23a", "23b", "23c", "24c", "24d"] {
       #expect(TelemetryPrivacy.properties(["screen": screen, "ticket": "secret", "email": "private", "subject": "secret", "token": "secret"]) == ["screen": .label(screen)])
     }
     #expect(TelemetryPrivacy.properties(["method": "apple", "outcome": "linked"]) == ["method": .label("apple"), "outcome": .label("linked")])

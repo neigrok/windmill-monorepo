@@ -276,7 +276,10 @@ final class AppModel {
   var authPaused: Bool { runtime?.authPaused == true }
   // A sign-in the server has verified but the engine has not finished: You carries it until it lands or is given up.
   var signInPending: Bool { pendingSignIn != nil || signInSession?.isComplete == false }
-  var compactAccountSheet: Bool { [.keep, .roomSignIn, .appleQuestion, .appleNoAccount, .appleExpired].contains(sheet) }
+  var offline: Bool { runtime?.online == false }
+  // A step that asks for no typing stands at half height, over the room it was opened from or over You.
+  var compactSignInStep: Bool { [.keep, .roomSignIn, .appleQuestion, .appleNoAccount, .appleExpired].contains(sheet) }
+  var compactAccountSheet: Bool { compactSignInStep && !signingInAgain }
   var editorReadOnly: Bool { working || accountTransition || (!signInDeferred && signInPending) || signOutSession != nil || discardOwed != nil }
   // The gym takes no change while an account leaves this phone: a sign-out held or running, or a closed account's discard.
   func holdGym() { gym.accountChanging = signingOut || signOutSession != nil || discardOwed != nil }
@@ -372,23 +375,28 @@ final class AppModel {
     return account != nil && authPaused
   }
 
-  // You's identity: the name, or the email when no name is set, and the account's one status.
-  var identityTitle: String { account == nil ? String(localized: "Not signed in") : accountName.nilIfEmpty ?? accountEmail }
-  var identityStatus: String? {
-    if updateRequired, account != nil || signInPending { return String(localized: "Syncing paused · update Windmill") }
-    guard account != nil else { return nil }
-    if authPaused { return String(localized: "Syncing paused · sign in again") }
-    let unsent = runtime?.unsentChanges ?? 0
-    return unsent == 0 ? String(localized: "Backed up") : String(localized: "Not backed up yet")
+  // You's identity: the account's name, or its email when no name is set, over its one status; signed out, that the work is
+  // only on this phone, over what the phone holds.
+  var identityTitle: String {
+    guard account == nil else { return accountName.nilIfEmpty ?? accountEmail }
+    return phoneHoldings == nil ? String(localized: "Not signed in") : String(localized: "Only on this phone")
   }
-  // The address is said once: How you sign in's Email row carries it only while the identity shows a name.
-  var emailMethodValue: String? { accountName.isEmpty ? nil : accountEmail }
+  var identityStatus: String? {
+    if syncingPaused { return String(localized: "Syncing paused") }
+    guard account != nil else { return phoneHoldings }
+    return runtime?.unsentChanges ?? 0 == 0 ? String(localized: "Backed up") : String(localized: "Not backed up yet")
+  }
 
-  // What each room keeps on this phone while signed out, one line for each room that holds something.
-  var phoneHoldings: [(room: Room, summary: String)] {
+  // One count for each room that holds something: 3 pages, 1 workout, 1 roadmap.
+  var phoneHoldings: String? {
     let pages = journal.room?.days.filter { $0.document.isWritten }.count ?? 0
-    let journalSummary = pages == 0 ? nil : String(localized: "\(pages) pages", locale: .app, comment: "The written journal pages this phone holds, in You")
-    return [(Room.journal, journalSummary), (Room.gym, gym.phoneSummary)].compactMap { room, summary in summary.map { (room, $0) } }
+    let roadmaps = roadmap?.roadmaps.count ?? 0
+    let counts = [
+      pages == 0 ? nil : String(localized: "\(pages) pages", locale: .app, comment: "The written journal pages this phone holds, in You"),
+      gym.phoneCount,
+      roadmaps == 0 ? nil : String(localized: "\(roadmaps) roadmaps", locale: .app),
+    ].compactMap { $0 }
+    return counts.isEmpty ? nil : counts.formatted(.list(type: .and, width: .narrow).locale(.app))
   }
   func openRoom(_ room: Room) {
     guard !editorReadOnly else { return }
@@ -664,9 +672,9 @@ final class AppModel {
 
   // What a room opens the sign-in for: Fork on a shared roadmap's cover or in the attach list (Roadmap · iOS 09.9a, 07.12b),
   // Sign In on a link the phone could not open, which may be the person's own (09.10b), Sign In on the Share sheet (09.2a),
-  // or Talk pressed signed out (Journal · iOS 03T.02).
+  // or Talk pressed signed out (Journal · iOS 03T.02). You opens it for its own paused account, again (Shell · iOS S.5).
   enum RoomSignIn {
-    case fork, link, share, talk
+    case fork, link, share, talk, again
   }
 
   // The shell's sign-in, opened by a room for one of its own verbs, as a sheet of its own: closing it leaves the journal's
@@ -674,6 +682,22 @@ final class AppModel {
   func signIn(for reason: RoomSignIn) {
     guard sheet == nil else { return }
     signInFor = reason; sheet = .roomSignIn
+  }
+
+  // You signs its paused account in again: the step rises over You, which stands until the account is back or the step is closed.
+  var signingInAgain: Bool { signInFor == .again && sheet != nil && sheet != .you }
+
+  func signInAgain() {
+    guard sheet == .you, account != nil, authPaused else { return }
+    choose("sign_in", screen: "you")
+    error = nil; signInFor = .again; sheet = .roomSignIn
+  }
+
+  func closeSignInAgain() {
+    guard signingInAgain else { return }
+    choose("close", screen: sheet?.telemetryName ?? "room_sign_in")
+    cancelAuthentication()
+    appleTicket = nil; appleAuthorization = nil; error = nil; sheet = .you
   }
 
   // The shell's sheet closes as its Close or a swipe closes it: an authentication under way ends with it.
@@ -1061,9 +1085,11 @@ final class AppModel {
     if presentResult { presentSignInResult() }
   }
 
-  // A sign-in from Where to start? on a phone holding nothing brings the account's rooms back (02c).
+  // A sign-in from Where to start? on a phone holding nothing brings the account's rooms back (02c); one that brings a paused
+  // account back leaves You standing, its status turned.
   func presentSignInResult() {
     if signInSession?.isComplete == false { sheet = .adoption; return }
+    if signInFor == .again { sheet = .you; authSuccess += 1; refresh(); return }
     let returning = welcome
     sheet = nil; welcome = false; refresh()
     guard returning, let account, let restore = SignInRestore(method: pendingSignIn?.method ?? "email",

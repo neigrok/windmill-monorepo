@@ -144,6 +144,7 @@ import SyncTesting
     #expect(!connections.failed && !connections.reading && connections.owner == owner)
     #expect(connections.rows == [CoachConnection(id: "grant:a", name: "Claude", created: 1_790_448_120_000, levels: "read", key: false),
                                  CoachConnection(id: "key:k", name: "Laptop", created: 1_758_888_000_000, levels: "whole account", key: true)])
+    #expect(connections.summary == ["Claude, Laptop", "2"], "You names the tools, or counts them where the names do not fit")
     let bearer = "Bearer " + token.value
     #expect(CoachTestProtocol.state.withLock { $0.requests }.sorted { $0.path < $1.path } == [
       .init(path: "/v1/mcp-keys", method: "GET", authorization: bearer, mediaType: nil, body: nil),

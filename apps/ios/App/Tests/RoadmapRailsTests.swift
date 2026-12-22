@@ -575,7 +575,7 @@ import struct SyncModelServer.ServerState
     for _ in 0..<300 where !refused.model.authPaused { try await Task.sleep(for: .milliseconds(10)) }
     #expect(refused.runtime.replicas.primary.status.authPaused == false)
     #expect(refused.model.authPaused)
-    #expect(refused.model.identityStatus == "Syncing paused · sign in again")
+    #expect(refused.model.identityStatus == "Syncing paused")
     refused.runtime.replicas.leave()
 
     service.refusesSessions.withLock { $0 = false }
@@ -585,7 +585,7 @@ import struct SyncModelServer.ServerState
     for _ in 0..<300 where !outdated.model.updateRequired { try await Task.sleep(for: .milliseconds(10)) }
     #expect(outdated.runtime.replicas.primary.status.upgradeRequired == false)
     #expect(outdated.model.updateRequired)
-    #expect(outdated.model.identityStatus == "Syncing paused · update Windmill")
+    #expect(outdated.model.identityStatus == "Syncing paused")
     outdated.runtime.replicas.leave()
   }
 

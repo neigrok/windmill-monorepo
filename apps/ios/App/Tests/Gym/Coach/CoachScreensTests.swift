@@ -9,20 +9,19 @@ import SyncTesting
 @testable import Windmill
 
 @MainActor struct CoachScreensTests {
-  // Notes and the Connected log are the account's: signed out, or while an account changes, Notes asks for a sign-in and
-  // the Connected log's one primary is Sign in first.
-  @Test func notesAndTheConnectedLogNeedTheAccount() {
+  // Connected tools read the account: signed out, or while an account changes, the page's one primary is Sign in first.
+  @Test func connectingAToolNeedsTheAccount() {
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []))
-    let doors = { "\(gym.coachAccountAvailable ? "notes" : "sign in") | \(ConnectedLogScreen(gym: gym).connectTitle)" }
-    #expect(doors() == "sign in | Sign in first")
+    let primary = { ConnectedLogScreen(gym: gym).connectTitle }
+    #expect(primary() == "Sign in first")
     gym.account = "account"
-    #expect(doors() == "sign in | Sign in first")
+    #expect(primary() == "Sign in first")
     gym.isAnonymous = false
-    #expect(doors() == "notes | Connect a tool")
+    #expect(primary() == "Connect a tool")
     gym.accountChanging = true
-    #expect(doors() == "sign in | Sign in first")
+    #expect(primary() == "Sign in first")
   }
 
   // Each typed text, the title and body it stores, and the text it reads back as: what was typed, composed and trimmed.

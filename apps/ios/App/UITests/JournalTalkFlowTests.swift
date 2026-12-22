@@ -200,10 +200,7 @@ import XCTest
     let app = launch("words")
     listening(app)
     app.openYou()
-    let you = app.navigationBars["You"]
-    XCTAssertTrue(you.waitForExistence(timeout: 10))
-    you.buttons["Done"].tap()
-    XCTAssertTrue(you.waitForNonExistence(timeout: 5))
+    app.closeYou()
     XCTAssertTrue(band(app).waitForExistence(timeout: 20))
     XCTAssertTrue(band(app).staticTexts["Added to today"].exists)
     XCTAssertEqual(app.buttons["talk-band-action"].label, "Undo")

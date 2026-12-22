@@ -14,7 +14,7 @@ final class CoachCaptures: DesignCapture {
       XCTAssertTrue(app.staticTexts["coach-greeting"].waitForExistence(timeout: 15))
       capture("01.1-coach-greeting-signed-out", look, app)
       app.openYou()
-      app.reach(app.buttons["settings-connected-log"]).tap()
+      app.reach(app.buttons["settings-connected-tools"]).tap()
       XCTAssertTrue(app.buttons["coach-connect-tool"].waitForExistence(timeout: 5))
       capture("gym-coach-connected-log-signed-out", look, app)
     }
@@ -72,7 +72,7 @@ final class CoachCaptures: DesignCapture {
     for look in Look.both {
       let app = launchSignedInCoach(look, arguments: ["-coach-draft-photo"])
       app.openYou()
-      app.reach(app.buttons["settings-connected-log"]).tap()
+      app.reach(app.buttons["settings-connected-tools"]).tap()
       XCTAssertTrue(app.staticTexts["Claude Desktop"].waitForExistence(timeout: 5))
       capture("gym-coach-connected-log", look, app)
       app.buttons["coach-connected-how"].tap()

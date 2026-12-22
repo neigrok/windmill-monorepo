@@ -292,9 +292,7 @@ import Synchronization
       #expect(met() && model.observationTask != nil && model.timerTask != nil)
       #expect(model.account == account && model.runtime?.replicas.primary.status.online == (mode != .noNetwork))
       // Signed out, You draws its doors, and `offline` is the flag each door is disabled by.
-      let you = AccountSheet(model: model)
-      #expect(you.youDoors == !signedIn && you.offline == (mode == .noNetwork))
-      #expect(you.youFooter == (!signedIn && mode == .noNetwork ? "Sign-in needs a connection." : nil))
+      #expect(YouSheet(model: model).signsIn == !signedIn && model.offline == (mode == .noNetwork))
       model.openJournal()
       model.journal.type(model.journal.document.body + " Cold."); model.journal.done()
       #expect(model.journal.document.body == "Saved on this phone. Cold." && !model.journal.dirty && !model.editorReadOnly)
