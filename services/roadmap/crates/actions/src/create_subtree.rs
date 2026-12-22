@@ -75,7 +75,7 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
         let opening = match &planned {
             Ok(planned) => {
                 let step = new_subtree.step().clone();
-                let root = planned.receipt().root();
+                let root = planned.root();
                 SubtreeOpening::Plants(Planting::new(holder, root, step, seed.tree()))
             }
             Err(refused) if sending.request().is_none() => {
@@ -89,7 +89,7 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
         let call = Arc::new(SubtreeCall::new(opening, legend, sending.args()));
 
         let Some(place) = self.ceiling.take() else {
-            return Err(EditFailure::Busy(Resend::Same));
+            return Err(EditFailure::Busy(Resend::unwritten(sending.request())));
         };
         let called = self.calls.call(caller.account(), sending.request(), call, place);
         let failure = match called.await {
@@ -97,7 +97,7 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
                 let subtree = planted.subtree();
                 let created = planted.created();
                 let placed = match planned {
-                    Ok(planned) => planned.receipt().clone(),
+                    Ok(planned) => planned,
                     Err(refused) => {
                         let stored =
                             SubtreeCreated::stored(&account, holder, new_subtree, subtree, created);
@@ -156,7 +156,7 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
 
         match failure {
             CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
-                Err(EditFailure::Busy(Resend::Same))
+                Err(EditFailure::Busy(Resend::unwritten(sending.request())))
             }
             CallFailure::Caller(_) => Err(EditFailure::Call(failure)),
             CallFailure::Call(_) => {

@@ -108,18 +108,21 @@ is retired.
   sending it again.`, and `Read your roadmaps and folders with list_trees before sending it again.` for
   `roadmap_create_tree`, `roadmap_update_folders` and `roadmap_delete_tree`.
   - nothing was written: `<tool>: the roadmap is busy just now and nothing was written. Send the same call again in a
-    moment.` It also answers a call whose tree moved under each of its three plans.
+    moment.` It answers a call sent without a `requestId` that wrote nothing, and a call whose tree moved under each
+    of its three plans.
   - a part may have landed, sent with a `requestId`: `<tool>: the roadmap is busy just now, and this call may have
-    written <parts> but not <its last part>. Send the same call again with the same requestId in a moment and it
-    finishes what began.`
+    written <parts>, and perhaps <its last part>. Send the same call again with the same requestId in a moment and it
+    finishes what began.` The last part's commit may have landed with its answer lost.
   - the same, sent without one: `<tool>: the roadmap is busy just now, and this call, sent without a requestId, may
-    have written <parts> but not <its last part>. <reread> Send it with a requestId, and a resend finishes what
+    have written <parts>, and perhaps <its last part>. <reread> Send it with a requestId, and a resend finishes what
     began.`
   - another send of the same `requestId` still holds it: `<tool>: another send of this requestId is still running,
     and it may have written. Send the same call again with the same requestId in a moment and it answers what that
     send wrote.`
   - a call of one step whose answer was lost, a connection dropped after its commit among them: `<tool>: the roadmap
-    failed while writing this call, so it may have been written. <reread>`
+    failed while writing this call, so it may have been written. <reread>` It also answers a send under a
+    `requestId` that wrote nothing of its own, its plan finding nothing left to write or the roadmap turning it away,
+    as an earlier send may have written it all.
 - **A write lands its parts one after another, not together** (the C++ door wrote them together, or not at all).
   Between two, a reader may see the first without the rest: a graph edit's tree without the caller's marks or
   pointers, or a subtree on its step without its legend. Each path that stops between them says so:
@@ -145,9 +148,10 @@ is retired.
 - **Folders are new**: `roadmap_update_folders` (write; a `delete` or `ungroup` row also needs `roadmap:delete`)
   makes, renames, re-guides, fills, deletes and ungroups folders in rows applied in order, `{rows: [{op, …}],
   requestId?}`, and answers `{applied: true, rows}`, one answer per row. `roadmap_create_tree` takes `folder` (a
-  folder's id) and `roadmap_update_tree` takes `folder` (`""` files the roadmap out). An unknown argument's sentence
-  lists `folder` among what `update_tree` takes; nothing to set reads `nothing to set — pass at least one of "title",
-  "guide", "folder".`
+  folder's id) and `roadmap_update_tree` takes `folder` (`""` files the roadmap out); its description names it, "file
+  it in a folder with `folder`, or any of them" where the transcript's reads "or both". An unknown argument's
+  sentence lists `folder` among what `update_tree` takes; nothing to set reads `nothing to set — pass at least one of
+  "title", "guide", "folder".`
 - **A call without a `requestId` spends one id per call, whatever it answers.** `roadmap_create_tree`,
   `roadmap_create_subtree` and `roadmap_update_folders` draw their seed once, when the call starts, after its arguments
   pass; every plan the call makes again reuses it. The C++ door drew it only once the subtree's step was found, so a

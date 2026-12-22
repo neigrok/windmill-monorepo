@@ -3,12 +3,13 @@ use domain::ids::TreeId;
 use sync_core::id::{AccountId as EngineAccount, ScopeRef, TreeId as ScopeTree};
 use sync_core::json::{Json, ObjectBuilder};
 use sync_server::errors::{RuleError, StoreFault, TransientCause};
-use sync_server::ports::product::{Locked, ServerDelta};
+use sync_server::ports::product::{Locked, ProductCommand, ServerDelta};
 use sync_server::refusal::RefusalCode;
 
 use crate::calls::built::{BuiltCall, CallPart, Opened};
 use crate::codec::RecordCodec;
 use crate::commands::create_roadmap::CreateRoadmap;
+use crate::commands::dispatch::RoadmapCommand;
 use crate::errors::{RoadmapRefusal, StoredRefusal};
 
 // A top-level roadmap as one call: the command that founds it whole, so a call cut short leaves nothing of it.
@@ -29,8 +30,6 @@ pub enum RoadmapOpening {
 pub enum RoadmapStage {}
 
 impl RoadmapCall {
-    pub const COMMAND: &str = "roadmap.createRoadmap";
-
     pub fn new(opening: RoadmapOpening, args: &str) -> Self {
         let Ok(scope) = ScopeRef::new("self/roadmap") else {
             unreachable!("the caller's roadmap scope is a scope reference");
@@ -83,7 +82,7 @@ impl BuiltCall for RoadmapCall {
 
         // `{scope, cmd: {name, args}}`: the command the opening admits, its arguments as the command takes them.
         let command = ObjectBuilder::new()
-            .str("name", Self::COMMAND)
+            .str("name", RoadmapCommand::CreateRoadmap.name())
             .json("args", CreateRoadmap::args(founding))
             .object();
         let intent = ObjectBuilder::new()

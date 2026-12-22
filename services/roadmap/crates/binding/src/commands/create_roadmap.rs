@@ -166,6 +166,10 @@ mod tests {
             br#"{"tree":"t_00000000000000a1","title":"Learn to sail","kinds":[{"id":"sailing","hue":"teal","label":"Sailing","description":"","ord":"a0"}]}"#,
         )
         .unwrap();
+        let misfiled = Json::parse(
+            br#"{"tree":"t_00000000000000a1","title":"Learn to sail","folder":"Big folder","kinds":[{"id":"sailing","hue":"sky","label":"Sailing","description":"Time on the water","ord":"a0"}]}"#,
+        )
+        .unwrap();
 
         assert_eq!(
             Canonical::new(&args).as_str(),
@@ -173,8 +177,11 @@ mod tests {
         );
         assert_eq!(command.founding(&args), Ok(founding));
         assert_eq!(
-            command.founding(&unhued),
-            Err(Refusal::new(RefusalCode::Invalid))
+            [command.founding(&unhued), command.founding(&misfiled)],
+            [
+                Err(Refusal::new(RefusalCode::Invalid)),
+                Err(Refusal::new(RefusalCode::Invalid))
+            ]
         );
     }
 }

@@ -1,4 +1,5 @@
 use actions::edits::Sending;
+use domain::addresses::AppOrigin;
 use domain::plans::create_tree::{NewTree, TreeCreated};
 use domain::plans::planned::{BornLegend, SentKind};
 use domain::values::{KindLabel, TreeTitle};
@@ -6,7 +7,6 @@ use serde_json::{Value, json};
 
 use crate::arguments::{Arguments, Refusal, SentText};
 use crate::catalogue::Tool;
-use domain::addresses::AppOrigin;
 
 // `create_tree`: a top-level roadmap of the caller's, born with the legend sent or the default one, filed where asked.
 pub struct CreateTree {

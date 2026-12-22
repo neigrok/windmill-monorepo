@@ -45,7 +45,7 @@ use sync_core::clock::EpochMs;
 use sync_core::id::AccountId as EngineAccount;
 use sync_core::json::Json;
 use sync_postgres::store::PgStore;
-use sync_server::errors::{RuleError, StoreFault, TransientCause};
+use sync_server::errors::{AdapterReport, CallError, RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::product::Locked;
@@ -373,6 +373,38 @@ impl ServerCalls for CutBuiltOnce<'_, '_> {
         let called = engine.call(&account, request, call.tool(), &args, &admits).await;
         let admitted = called.map_err(CallFailure::Call)?;
         Ok(admits.admits.answer(&admitted))
+    }
+}
+
+// Calls whose connection is lost before the engine takes them: each fails transient, as the store answers then.
+struct Unreached;
+
+impl PlannedCalls for Unreached {
+    async fn call<C: PlannedCall + 'static>(
+        &self,
+        _caller: &AccountId,
+        _request: Option<&RequestId>,
+        _call: Arc<C>,
+    ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
+        let report =
+            AdapterReport::new("cut", "a connection lost before the call's first statement");
+        let lost = StoreFault::Transient(TransientCause::Connection(report));
+        Err(CallFailure::Call(CallError::Transient(lost)))
+    }
+}
+
+impl ServerCalls for Unreached {
+    async fn call<C: BuiltCall + 'static>(
+        &self,
+        _caller: &AccountId,
+        _request: Option<&RequestId>,
+        _call: Arc<C>,
+        _place: Arc<CallPlace>,
+    ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
+        let report =
+            AdapterReport::new("cut", "a connection lost before the call's first statement");
+        let lost = StoreFault::Transient(TransientCause::Connection(report));
+        Err(CallFailure::Call(CallError::Transient(lost)))
     }
 }
 
@@ -981,13 +1013,13 @@ async fn an_update_cut_after_its_filing_answers_that_it_filed_the_roadmap_and_di
                 answered(cut_unrequested)
             ],
             [
-                "failed: the engine was busy and the edit may have written the caller's account but not the edit's \
-                 tree; its request finishes it",
+                "failed: the engine was busy and the edit may have written the caller's account, and perhaps the \
+                 edit's tree; its request finishes it",
                 "failed: the engine wrote the caller's account, then refused the edit's tree: stale",
                 "failed: an earlier send of the edit's request was refused (stale), and may have written the edit's \
                  tree",
                 "failed: the engine was busy and the edit, sent without a request, may have written the caller's \
-                 account but not the edit's tree",
+                 account, and perhaps the edit's tree",
             ]
         );
         assert_eq!(
@@ -1062,6 +1094,80 @@ async fn a_founding_cut_at_its_commit_leaves_an_empty_account_empty_and_its_rese
     .await;
 }
 
+// Ann's rename and Bob's founding land with their answers lost; each resend, with nothing left to write, is cut too.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_landed_call_s_resend_cut_with_nothing_left_to_write_answers_that_it_may_have_been_written()
+ {
+    with_postgres("tree_writes_landed_resend_cut", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let store = engine.engine().store();
+        let anns = Readback::new(stores, "A");
+        let bobs = Readback::new(stores, "B");
+        let bob = Caller::new(AccountId::new("B"), &[Grant::Read, Grant::Write]);
+
+        let edits = racing_edits(stores, EngineCalls::new(&engine));
+        let title = Some(TreeTitle::new("Renamed reading").unwrap());
+        let renaming = UpdateTree::new(tree("t_0000000000000001"), TreeChange::new(title, None, None).unwrap());
+        let renamed = requested("update", "req-update");
+        let lost_answer = Cuts::new().with_cut(1, Cut::Crash);
+        let lost_rename = store.run(lost_answer, edits.run(&writer(), &renamed, &renaming, &LandedAt)).await;
+
+        let founding = CreateTree::new(
+            pg_store(stores),
+            EngineCalls::new(&engine),
+            codec(),
+            Arc::new(CountingEntropy::new()) as Arc<dyn EntropySource>,
+            Arc::new(CallCeiling::new(1)),
+        );
+        let founded_once = requested("create", "req-create");
+        let lost_answer = Cuts::new().with_cut(1, Cut::Crash);
+        let lost_founding = store.run(lost_answer, founding.run(&bob, &founded_once, &big_roadmap())).await;
+
+        past_the_lease(&engine);
+        let unreached_edits = racing_edits(stores, Unreached);
+        let cut_rename = unreached_edits.run(&writer(), &renamed, &renaming, &LandedAt).await;
+        let unreached_founding = CreateTree::new(
+            pg_store(stores),
+            Unreached,
+            codec(),
+            Arc::new(CountingEntropy::new()) as Arc<dyn EntropySource>,
+            Arc::new(CallCeiling::new(1)),
+        );
+        let cut_founding = unreached_founding.run(&bob, &founded_once, &big_roadmap()).await;
+
+        let resent_rename = store.run(Cuts::new(), edits.run(&writer(), &renamed, &renaming, &LandedAt)).await;
+        let resent_founding = founding.run(&bob, &founded_once, &big_roadmap()).await;
+
+        let request = RequestId::new("req-create").unwrap();
+        let made = IdSeed::new(&AccountId::new("B"), Some(&request), Entropy::new([0; 16])).tree().text();
+        assert_eq!(
+            (lost_rename.map(answered), lost_founding.map(founded)),
+            (None, None)
+        );
+        assert_eq!(
+            [answered(cut_rename), founded(cut_founding)],
+            [
+                "failed: the engine failed as it wrote the edit, which may have been written whole",
+                "failed: the engine failed as it wrote the edit, which may have been written whole",
+            ]
+        );
+        assert_eq!(
+            [answered(resent_rename.unwrap()), founded(resent_founding)],
+            ["landed at 2".to_owned(), format!("made {made}")]
+        );
+        assert_eq!(
+            anns.roadmaps().await,
+            ["t_0000000000000001 \"Renamed reading\" in None"]
+        );
+        assert_eq!(
+            bobs.roadmaps().await,
+            [format!("{made} \"Big roadmap\" in None")]
+        );
+    })
+    .await;
+}
+
 // A planting cut before its legend is finished by its resend; resent after its step died, it answers what it planted.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
@@ -1127,8 +1233,8 @@ async fn a_requested_planting_finishes_its_legend_on_a_resend_and_answers_after_
             ],
             [
                 format!(
-                    "failed: the engine was busy and the edit may have written the caller's account but not the \
-                     tree {under_a_id}; its request finishes it"
+                    "failed: the engine was busy and the edit may have written the caller's account, and perhaps \
+                     the tree {under_a_id}; its request finishes it"
                 ),
                 format!("created {under_a_id} at depth 1 under t_0000000000000001 at 2"),
                 format!("created {under_b_id} at depth 1 under t_0000000000000001 at 3"),

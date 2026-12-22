@@ -1174,8 +1174,7 @@ mod tests {
             }
 
             let seed = IdSeed::new(caller.account(), sending.request(), Entropy::new([0; 16]));
-            let planned = create_subtree::plan(&self.account(), caller, &seed, holder, subtree)?;
-            let placed = planned.receipt().clone();
+            let placed = create_subtree::plan(&self.account(), caller, &seed, holder, subtree)?;
             let parent_seq = TreeSeq::new(self.seq().value() + 1);
             Ok(SubtreeAnswer::new(
                 placed.clone(),
@@ -1366,6 +1365,11 @@ mod tests {
             theirs.as_object_mut().unwrap().remove("outputSchema");
             // Folders are new: list_trees takes the folder to list, create_tree and update_tree the folder to file in.
             ours["inputSchema"]["properties"].as_object_mut().unwrap().remove("folder");
+            let described = theirs["description"].as_str().unwrap().replace(
+                "set its guide with `guide`, or both.",
+                "set its guide with `guide`, file it in a folder with `folder`, or any of them.",
+            );
+            theirs["description"] = Value::from(described);
             if ours != theirs {
                 mismatches.push((name.to_owned(), ours, theirs));
             }

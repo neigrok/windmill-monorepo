@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
 
-use actions::errors::SubtreeRefused;
-use actions::errors::{EditPart, Resend};
+use actions::errors::{EditPart, PartList, Resend, SubtreeRefused};
 use domain::errors::{
     Capacity, EdgeList, LinksError, LinksMode, PlanError, PlanRefusal, Refusal as RuleRefusal,
     RootWrite, RowList, TextError, Unnamed,
@@ -643,14 +642,14 @@ impl<'a> CallParts<'a> {
         CallParts { tool, parts }
     }
 
-    // `a and b but not c`: what a call cut before its last part may have written, its parts landing in order.
+    // `a and b, and perhaps c`: what a call cut at or before its last part may have written, parts landing in order.
     pub fn cut(tool: Tool, parts: &'a [EditPart]) -> String {
         let Some((last, before)) = parts.split_last() else {
             return String::new();
         };
 
-        let last = CallParts::new(tool, std::slice::from_ref(last));
-        format!("{} but not {last}", CallParts::new(tool, before))
+        let last = CallPart { tool, part: last };
+        format!("{}, and perhaps {last}", CallParts::new(tool, before))
     }
 
     // Where the caller reads what a call that stopped part way left, before he sends it again.
@@ -681,68 +680,77 @@ impl<'a> CallParts<'a> {
 
 impl fmt::Display for CallParts<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (at, part) in self.parts.iter().enumerate() {
-            let left = self.parts.len() - at;
-            let joint = match (at, left) {
-                (0, _) => "",
-                (_, 1) => " and ",
-                (_, _) => ", ",
-            };
-            formatter.write_str(joint)?;
+        let named: Vec<CallPart<'_>> = self
+            .parts
+            .iter()
+            .map(|part| CallPart {
+                tool: self.tool,
+                part,
+            })
+            .collect();
+        write!(formatter, "{}", PartList(&named))
+    }
+}
 
-            match (self.tool, part) {
-                (Tool::CreateSubtree, EditPart::Account) => {
-                    formatter.write_str("the subtree on its step")?;
-                }
-                (Tool::CreateSubtree, EditPart::Edited(_) | EditPart::Reached(_)) => {
-                    formatter.write_str("the subtree's legend")?;
-                }
-                (Tool::UpdateTree, EditPart::Account) => formatter.write_str("its folder")?,
-                // A subtree's title is its holding step's label, so its own page writes its guide alone.
-                (Tool::UpdateTree, EditPart::Edited(meta)) => {
-                    let title = meta.contains(&MetaRegister::Title);
-                    let guide = meta.contains(&MetaRegister::Guide);
-                    match (title, guide) {
-                        (true, true) => formatter.write_str("its title and guide")?,
-                        (true, false) => formatter.write_str("its title")?,
-                        (false, true) => formatter.write_str("its guide")?,
-                        (false, false) => formatter.write_str("the tree")?,
-                    }
-                }
-                (Tool::UpdateTree, EditPart::Reached(_)) => {
-                    formatter.write_str("its title on the step that holds it")?;
-                }
-                (Tool::CreateSubtree | Tool::UpdateTree, EditPart::Own) => {
-                    formatter.write_str("your own marks or pointers")?;
-                }
-                (
-                    Tool::GetNodes
-                    | Tool::UpdateNodes
-                    | Tool::ChangeEdges
-                    | Tool::CreateTree
-                    | Tool::ListTrees
-                    | Tool::DeleteTree
-                    | Tool::GetTree
-                    | Tool::UpdateFolders
-                    | Tool::GetDiagnostics
-                    | Tool::GetProgress
-                    | Tool::FindNodes
-                    | Tool::CreateNode
-                    | Tool::DeleteNode
-                    | Tool::AddKind
-                    | Tool::RemoveKind
-                    | Tool::UpdateKind
-                    | Tool::ImportSubgraph,
-                    part,
-                ) => match part {
-                    EditPart::Account => formatter.write_str("your list of roadmaps")?,
-                    EditPart::Edited(_) => formatter.write_str("the tree")?,
-                    EditPart::Reached(tree) => write!(formatter, "the tree \"{}\"", tree.text())?,
-                    EditPart::Own => formatter.write_str("your own marks or pointers")?,
-                },
+// One part of a call as its tool names it.
+struct CallPart<'a> {
+    tool: Tool,
+    part: &'a EditPart,
+}
+
+impl fmt::Display for CallPart<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match (self.tool, self.part) {
+            (Tool::CreateSubtree, EditPart::Account) => {
+                formatter.write_str("the subtree on its step")
             }
+            (Tool::CreateSubtree, EditPart::Edited(_) | EditPart::Reached(_)) => {
+                formatter.write_str("the subtree's legend")
+            }
+            (Tool::UpdateTree, EditPart::Account) => formatter.write_str("its folder"),
+            // A subtree's title is its holding step's label, so its own page writes its guide alone.
+            (Tool::UpdateTree, EditPart::Edited(meta)) => {
+                let title = meta.contains(&MetaRegister::Title);
+                let guide = meta.contains(&MetaRegister::Guide);
+                match (title, guide) {
+                    (true, true) => formatter.write_str("its title and guide"),
+                    (true, false) => formatter.write_str("its title"),
+                    (false, true) => formatter.write_str("its guide"),
+                    (false, false) => formatter.write_str("the tree"),
+                }
+            }
+            (Tool::UpdateTree, EditPart::Reached(_)) => {
+                formatter.write_str("its title on the step that holds it")
+            }
+            (Tool::CreateSubtree | Tool::UpdateTree, EditPart::Own) => {
+                formatter.write_str("your own marks or pointers")
+            }
+            (
+                Tool::GetNodes
+                | Tool::UpdateNodes
+                | Tool::ChangeEdges
+                | Tool::CreateTree
+                | Tool::ListTrees
+                | Tool::DeleteTree
+                | Tool::GetTree
+                | Tool::UpdateFolders
+                | Tool::GetDiagnostics
+                | Tool::GetProgress
+                | Tool::FindNodes
+                | Tool::CreateNode
+                | Tool::DeleteNode
+                | Tool::AddKind
+                | Tool::RemoveKind
+                | Tool::UpdateKind
+                | Tool::ImportSubgraph,
+                part,
+            ) => match part {
+                EditPart::Account => formatter.write_str("your list of roadmaps"),
+                EditPart::Edited(_) => formatter.write_str("the tree"),
+                EditPart::Reached(tree) => write!(formatter, "the tree \"{}\"", tree.text()),
+                EditPart::Own => formatter.write_str("your own marks or pointers"),
+            },
         }
-        Ok(())
     }
 }
 
@@ -2375,21 +2383,21 @@ mod tests {
                  get_tree before sending them again.",
                 "roadmap_change_edges: the roadmap is busy just now and nothing was written. Send the same call again \
                  in a moment.",
-                "roadmap_delete_node: the roadmap is busy just now, and this call may have written the tree but not \
-                 your own marks or pointers. Send the same call again with the same requestId in a moment and it \
-                 finishes what began.",
+                "roadmap_delete_node: the roadmap is busy just now, and this call may have written the tree, and \
+                 perhaps your own marks or pointers. Send the same call again with the same requestId in a moment and \
+                 it finishes what began.",
                 "roadmap_create_subtree: the roadmap is busy just now, and this call may have written the subtree on \
-                 its step but not the subtree's legend. Send the same call again with the same requestId in a moment \
-                 and it finishes what began.",
+                 its step, and perhaps the subtree's legend. Send the same call again with the same requestId in a \
+                 moment and it finishes what began.",
                 "roadmap_delete_node: the roadmap is busy just now, and this call, sent without a requestId, may have \
-                 written the tree but not your own marks or pointers. Read the tree with get_tree before sending it \
-                 again. Send it with a requestId, and a resend finishes what began.",
+                 written the tree, and perhaps your own marks or pointers. Read the tree with get_tree before sending \
+                 it again. Send it with a requestId, and a resend finishes what began.",
                 "roadmap_update_tree: the roadmap is busy just now, and this call, sent without a requestId, may have \
-                 written its guide but not its title on the step that holds it. Read the tree with get_tree before \
-                 sending it again. Send it with a requestId, and a resend finishes what began.",
-                "roadmap_update_tree: the roadmap is busy just now, and this call may have written its folder but not \
-                 its title and guide. Send the same call again with the same requestId in a moment and it finishes \
-                 what began.",
+                 written its guide, and perhaps its title on the step that holds it. Read the tree with get_tree \
+                 before sending it again. Send it with a requestId, and a resend finishes what began.",
+                "roadmap_update_tree: the roadmap is busy just now, and this call may have written its folder, and \
+                 perhaps its title and guide. Send the same call again with the same requestId in a moment and it \
+                 finishes what began.",
                 "roadmap_create_tree: the roadmap failed while writing this call, so it may have been written. Read \
                  your roadmaps and folders with list_trees before sending it again.",
                 "roadmap_change_edges: the roadmap failed while writing this call, so it may have been written. Read \

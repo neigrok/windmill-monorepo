@@ -365,21 +365,29 @@ pub enum Resend {
 }
 
 impl Resend {
-    // A call that failed once its admits began: none wrote, one may have, or several may have in part, in order.
+    // A call that failed once its admits began, by the parts its own plan writes, in the order they land.
     pub fn after_failure(writing: Vec<EditPart>, request: Option<&RequestId>) -> Resend {
         match (writing.len(), request) {
-            (0, _) => Resend::Same,
+            (0, _) => Resend::unwritten(request),
             (1, _) => Resend::Uncertain,
             (_, Some(_)) => Resend::Finish(writing),
             (_, None) => Resend::AfterReading(writing),
         }
     }
+
+    // A send that wrote nothing itself: under a request an earlier send may have written the call whole.
+    pub fn unwritten(request: Option<&RequestId>) -> Resend {
+        match request {
+            Some(_) => Resend::Uncertain,
+            None => Resend::Same,
+        }
+    }
 }
 
 // Parts named in a sentence in the order they land: `a`, `a and b`, `a, b and c`.
-pub struct PartList<'p>(pub &'p [EditPart]);
+pub struct PartList<'p, T>(pub &'p [T]);
 
-impl fmt::Display for PartList<'_> {
+impl<T: fmt::Display> fmt::Display for PartList<'_, T> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         for (at, part) in self.0.iter().enumerate() {
             let left = self.0.len() - at;
@@ -450,7 +458,7 @@ impl fmt::Display for EditFailure {
             EditFailure::Busy(Resend::Finish(writing)) => match writing.split_last() {
                 Some((last, before)) => write!(
                     formatter,
-                    "the engine was busy and the edit may have written {} but not {last}; its request finishes it",
+                    "the engine was busy and the edit may have written {}, and perhaps {last}; its request finishes it",
                     PartList(before)
                 ),
                 None => formatter.write_str("the engine was busy before the edit wrote anything"),
@@ -458,7 +466,7 @@ impl fmt::Display for EditFailure {
             EditFailure::Busy(Resend::AfterReading(writing)) => match writing.split_last() {
                 Some((last, before)) => write!(
                     formatter,
-                    "the engine was busy and the edit, sent without a request, may have written {} but not {last}",
+                    "the engine was busy and the edit, sent without a request, may have written {}, and perhaps {last}",
                     PartList(before)
                 ),
                 None => formatter.write_str("the engine was busy before the edit wrote anything"),

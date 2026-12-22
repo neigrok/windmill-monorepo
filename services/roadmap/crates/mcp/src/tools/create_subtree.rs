@@ -129,7 +129,7 @@ mod tests {
 
         let call = CreateSubtree::new(&Arguments::new(&sent).unwrap()).unwrap();
         let planned = create_subtree::plan(&account.unwrap(), &writer, &seed, home, call.subtree());
-        let placed = planned.unwrap().receipt().clone();
+        let placed = planned.unwrap();
         let owned = TreeId::new("t_0000000000000002").unwrap();
         let answer = call.answer(&SubtreeAnswer::new(placed, owned, false, TreeSeq::new(15)));
 

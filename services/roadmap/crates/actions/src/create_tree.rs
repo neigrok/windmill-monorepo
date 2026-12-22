@@ -81,7 +81,7 @@ impl<S: Store, C: ServerCalls> CreateTree<S, C> {
         let call = Arc::new(RoadmapCall::new(opening, sending.args()));
 
         let Some(place) = self.ceiling.take() else {
-            return Err(EditFailure::Busy(Resend::Same));
+            return Err(EditFailure::Busy(Resend::unwritten(sending.request())));
         };
         let called = self.calls.call(caller.account(), sending.request(), call, place);
         let failure = match called.await {
@@ -127,7 +127,7 @@ impl<S: Store, C: ServerCalls> CreateTree<S, C> {
         // One admit founds the roadmap whole: a failure after it began may have written all of it, never a part.
         match failure {
             CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
-                Err(EditFailure::Busy(Resend::Same))
+                Err(EditFailure::Busy(Resend::unwritten(sending.request())))
             }
             CallFailure::Caller(_) => Err(EditFailure::Call(failure)),
             CallFailure::Call(_) => Err(EditFailure::Busy(Resend::Uncertain)),

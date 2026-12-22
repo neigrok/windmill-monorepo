@@ -257,9 +257,9 @@ alone.
   (`{"tree": id}`) or its own scope moved.
   `PlannedAdmits::answer` tells the action a decline from the engine's own failure, and which admits' scopes
   (`AdmitScope`) landed before a refusal and which did not (`LandedAdmits`): counted by the send, the first admit's
-  own scope stored in its detail so a resend counts it, or unknown where a request's stored answer is replayed. `edit.rs` makes one tree's edit such a call
-  (`EditCall`), the tree and the trees it would open pinned as `EditedTree` names them, and the caller's account
-  and overlay read beside them.
+  own scope stored in its detail so a resend counts it, or unknown where a request's stored answer is replayed.
+  `edit.rs` makes one tree's edit such a call (`EditCall`), the tree and the trees it would open pinned as
+  `EditedTree` names them, and the caller's account and overlay read beside them.
 - **Stored account** (`stored_account.rs`): `StoredAccount`, the owner's whole account as one read of the store
   holds it, with each tree's `OwnScopeEditedAt` for the copy's exhibits, each tree record's dates for
   `list_trees`, and the `ru` of each mark as its `recorded_at`. It reads his trees and every alive tree's rows and
@@ -378,11 +378,14 @@ refused under a request still calls, opening `SubtreeOpening::Declines`, so a pl
 first (`SubtreeCreated::stored`) and the plan's refusal only where none is stored. A send that may have written
 part of its call names the parts (`EditPart`) its tool words, each by what its admit writes: the scope, and for the
 edited tree the registers of its meta (`AdmitPart`, read from the plan's deltas and stored with the first admit).
+A send under a request that writes nothing of its own, its plan finding nothing left or the engine turning it away,
+answers that the call may have been written (`Resend::unwritten`): an earlier send of it may have written it whole.
 `tests/postgres/tree_writes.rs` pins each tool's landing and read-back, a delete of what is gone, a resend's one
 write, a tool past its grant, the ids a call without a request spends, a removed kind refused to `update_kind`, two
 kinds added to one legend at once, calls cut between their admits and finished or answered after, a founding cut at
-its commit leaving an empty account empty, two plantings at once, a subtree renamed under a racing holder edit, a
-delete's counts raced by a phone, and the statements a delete and a folder's delete cost at 1 and 60 roadmaps.
+its commit leaving an empty account empty, a landed rename's and a landed founding's resends cut with nothing left
+to write, two plantings at once, a subtree renamed under a racing holder edit, a delete's counts raced by a phone,
+and the statements a delete and a folder's delete cost at 1 and 60 roadmaps.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`

@@ -110,7 +110,7 @@ impl<S: Store, C: PlannedCalls> EditAccount<S, C> {
             match failure {
                 CallFailure::Declined => {}
                 CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
-                    return Err(EditFailure::Busy(Resend::Same));
+                    return Err(EditFailure::Busy(Resend::unwritten(sending.request())));
                 }
                 CallFailure::Caller(_) => return Err(EditFailure::Call(failure)),
                 CallFailure::Call(_) => {

@@ -259,8 +259,9 @@ impl Tool {
                  a subtree under it, and your Coach conversations about them. This cannot be undone."
             }
             Tool::UpdateTree => {
-                "Rename a roadmap with `title`, set its guide with `guide`, or both. The guide is a plain-text note \
-                 on what the roadmap is and how to work it, shown to everyone who reads it."
+                "Rename a roadmap with `title`, set its guide with `guide`, file it in a folder with `folder`, or \
+                 any of them. The guide is a plain-text note on what the roadmap is and how to work it, shown to \
+                 everyone who reads it."
             }
             Tool::UpdateFolders => {
                 "Make, rename and re-guide your folders, file roadmaps in and out of them, and delete or ungroup a \
@@ -1535,7 +1536,7 @@ mod tests {
                         });
                         let call = CreateSubtree::new(&Arguments::new(&sent).unwrap()).unwrap();
                         let planned = create_subtree::plan(&account(), &writer, &seed, call.holder(), call.subtree());
-                        let placed = planned.unwrap().receipt().clone();
+                        let placed = planned.unwrap();
                         let kept = TreeId::new("t_0000000000000003").unwrap();
                         call.answer(&SubtreeAnswer::new(placed, kept, false, TreeSeq::new(7)))
                     }

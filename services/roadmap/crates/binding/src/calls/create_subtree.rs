@@ -7,12 +7,13 @@ use sync_core::id::{RecordKey, ScopeRef, TreeId as ScopeTree};
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
 use sync_server::errors::{RuleError, StoreFault, TransientCause};
-use sync_server::ports::product::{Locked, ServerDelta};
+use sync_server::ports::product::{Locked, ProductCommand, ServerDelta};
 use sync_server::ports::store::RowAddress;
 use sync_server::refusal::RefusalCode;
 
 use crate::calls::built::{BuiltCall, CallPart, Opened};
 use crate::codec::{RecordCodec, RoadmapType};
+use crate::commands::dispatch::RoadmapCommand;
 use crate::errors::{StoredRefusal, SubtreeRefusal};
 
 // A step's subtree as one call: the command that plants it whole, then the sent legend over the one it planted.
@@ -30,8 +31,6 @@ pub enum SubtreeOpening {
 }
 
 impl SubtreeCall {
-    pub const COMMAND: &str = "roadmap.createSubtree";
-
     pub fn new(opening: SubtreeOpening, legend: Option<BornLegend>, args: &str) -> Self {
         let Ok(scope) = ScopeRef::new("self/roadmap") else {
             unreachable!("the caller's roadmap scope is a scope reference");
@@ -110,7 +109,10 @@ impl BuiltCall for SubtreeCall {
             (Box::from("subtree"), text(planting.subtree())),
         ]);
         let command = BTreeMap::from([
-            (Box::from("name"), Json::String(Self::COMMAND.into())),
+            (
+                Box::from("name"),
+                Json::String(RoadmapCommand::CreateSubtree.name().into()),
+            ),
             (Box::from("args"), Json::Object(Object::new(args))),
         ]);
         let intent = BTreeMap::from([
