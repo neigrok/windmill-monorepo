@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use sqlx::postgres::{PgArguments, PgRow};
 use sqlx::query::Query;
-use sqlx::{PgConnection, Postgres, Row};
+use sqlx::{AssertSqlSafe, PgConnection, Postgres, Row};
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RowHash;
 use sync_core::id::RecordKey;
@@ -12,6 +12,7 @@ use sync_server::errors::StoreFault;
 use sync_server::ports::store::{
     Batch, Revision, RevisionKey, RevisionRepository, RowAddress, TableWrite, TextField,
 };
+use sync_server::revisions::RevisionPrune;
 
 use crate::columns::Column;
 use crate::errors::{ColumnError, store_fault};
@@ -23,56 +24,13 @@ pub struct PgRevisions<'t> {
 }
 
 impl<'t> PgRevisions<'t> {
-    pub(crate) fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
-        Self {
-            connection,
-            registry,
-        }
-    }
+    const PAST_NOTHING: &'static str = "past as (select w.* from written w where false)";
 
-    // Every kept revision, by field and rev, as a server state writes them.
-    pub async fn find_all(&mut self) -> Result<Vec<Revision>, StoreFault> {
-        let rows = sqlx::query(
-            "select s.key as scope, v.type, v.id, v.field, v.rev, v.text, v.text_hash,
-                    v.archive, v.archive_hash
-             from sync.text_revisions v
-             join sync.scopes s on s.id = v.scope_id
-             order by s.key, v.type, v.id, v.field, v.rev",
-        )
-        .fetch_all(&mut *self.connection)
-        .await
-        .map_err(store_fault)?;
-
-        rows.iter().map(|row| RevisionColumns::decode(self.registry, row)).collect()
-    }
-
-    // Drops, puts, then each pruned field cut to its latest n, this batch's counted: one statement.
-    pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
-        if batch.revisions().is_empty() && batch.revision_prunes().is_empty() {
-            return Ok(());
-        }
-
-        let mut columns = RevisionColumns::new(self.registry);
-        for (key, write) in batch.revisions() {
-            columns.push(key, write);
-        }
-        let mut pruned = TextFieldColumns::new(self.registry);
-        let mut latest = Vec::new();
-        for (field, kept) in batch.revision_prunes() {
-            pruned.push(field);
-            latest.push(i64::try_from(*kept).unwrap_or(i64::MAX));
-        }
-
-        let write = sqlx::query(
-            "with written as (
-               select *
-               from unnest($1::text[], $2::text[], $3::bytea[], $4::text[], $5::bigint[],
-                           $6::bytea[], $7::bytea[], $8::text[], $9::bytea[])
-                    as w(scope, type, id, field, rev, text, text_hash, archive, archive_hash)
-             ),
+    // Each pruned field's own range of the key, past its latest n by rev.
+    const PAST_LATEST: &'static str = "
              pruned as (
                select *
-               from unnest($10::text[], $11::text[], $12::bytea[], $13::text[], $14::bigint[])
+               from unnest($11::text[], $12::text[], $13::bytea[], $14::text[], $15::bigint[])
                     as p(scope, type, id, field, latest)
              ),
              landed as (
@@ -94,7 +52,7 @@ impl<'t> PgRevisions<'t> {
                  on (w.scope, w.type, w.id, w.field) = (p.scope, p.type, p.id, p.field)
                where w.text is not null
              ),
-             past_latest as (
+             past as (
                select ranked.scope, ranked.type, ranked.id, ranked.field, ranked.rev
                from (
                  select l.*,
@@ -104,34 +62,132 @@ impl<'t> PgRevisions<'t> {
                  from landed l
                ) as ranked
                where ranked.newer > ranked.latest
+             )";
+
+    // `BudgetPrune::find_past` over each scope's whole range of the key, which holds all it weighs.
+    const PAST_BUDGET: &'static str = "
+             replaced as (
+               select *
+               from unnest($11::text[], $12::text[], $13::bytea[], $14::text[])
+                    as r(scope, type, id, field)
              ),
-             removed as (
-               delete from sync.text_revisions v
-               using (
-                 select w.scope, w.type, w.id, w.field, w.rev from written w where w.text is null
-                 union
-                 select x.scope, x.type, x.id, x.field, x.rev from past_latest x
-               ) as d
-               where v.scope_id = (select s.id from sync.scopes s where s.key = d.scope)
-                 and v.type = d.type and v.id = d.id and v.field = d.field and v.rev = d.rev
-             )
-             insert into sync.text_revisions (scope_id, type, id, field, rev, text, text_hash,
-                                              archive, archive_hash)
-             select (select s.id from sync.scopes s where s.key = w.scope), w.type, w.id, w.field,
-                    w.rev, w.text, w.text_hash, w.archive, w.archive_hash
-             from written w
-             where w.text is not null
-               and not exists (
-                 select from past_latest x
-                 where (x.scope, x.type, x.id, x.field, x.rev)
-                       = (w.scope, w.type, w.id, w.field, w.rev)
+             landed as (
+               select r.scope, v.type, v.id, v.field, v.rev, v.archived_at, v.text_bytes
+               from (select distinct scope from replaced) as r
+               cross join lateral (
+                 select * from sync.text_revisions v
+                 where v.scope_id = (select s.id from sync.scopes s where s.key = r.scope)
+                 offset 0
+               ) as v
+               where not exists (
+                 select from written w
+                 where (w.scope, w.type, w.id, w.field, w.rev)
+                       = (r.scope, v.type, v.id, v.field, v.rev)
                )
-             on conflict (scope_id, type, id, field, rev) do update set
-               text = excluded.text, text_hash = excluded.text_hash,
-               archive = excluded.archive, archive_hash = excluded.archive_hash",
-        );
-        let write = columns.bind(write);
-        let write = pruned.bind(write).bind(latest);
+               union all
+               select w.scope, w.type, w.id, w.field, w.rev, w.archived_at, octet_length(w.text)
+               from written w
+               where w.text is not null and w.scope in (select r.scope from replaced r)
+             ),
+             ranked as (
+               select l.*,
+                      r.field is not null and row_number() over (
+                        partition by l.scope, l.type, l.id, l.field
+                        order by l.archived_at desc, l.rev desc
+                      ) > $15 as past_field
+               from landed l
+               left join replaced r
+                 on (r.scope, r.type, r.id, r.field) = (l.scope, l.type, l.id, l.field)
+             ),
+             weighed as (
+               select ranked.*,
+                      row_number() over newest_first as scope_count,
+                      sum(ranked.text_bytes) over newest_first as scope_bytes
+               from ranked
+               window newest_first as (
+                 partition by ranked.scope, ranked.past_field
+                 order by ranked.archived_at desc, ranked.rev desc,
+                          ranked.type collate \"C\", ranked.id, ranked.field collate \"C\"
+                 rows unbounded preceding
+               )
+             ),
+             past as (
+               select w.scope, w.type, w.id, w.field, w.rev
+               from weighed w
+               where w.past_field or w.scope_count > $16 or w.scope_bytes > $17
+                  or w.archived_at < $18
+             )";
+
+    pub(crate) fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
+        Self {
+            connection,
+            registry,
+        }
+    }
+
+    // Every kept revision, by field and rev, as a server state writes them.
+    pub async fn find_all(&mut self) -> Result<Vec<Revision>, StoreFault> {
+        let rows = sqlx::query(
+            "select s.key as scope, v.type, v.id, v.field, v.rev, v.text, v.text_hash,
+                    v.archive, v.archive_hash, v.archived_at
+             from sync.text_revisions v
+             join sync.scopes s on s.id = v.scope_id
+             order by s.key, v.type, v.id, v.field, v.rev",
+        )
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(|row| RevisionColumns::decode(self.registry, row)).collect()
+    }
+
+    // Drops and puts, then the prune's cut of the histories as the puts leave them: one statement.
+    pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
+        if batch.revisions().is_empty() && batch.revision_prune().is_none() {
+            return Ok(());
+        }
+
+        let mut columns = RevisionColumns::new(self.registry);
+        for (key, write) in batch.revisions() {
+            columns.push(key, write);
+        }
+
+        let write = match batch.revision_prune() {
+            None => {
+                let statement = RevisionColumns::write_statement(Self::PAST_NOTHING);
+                columns.bind(sqlx::query(AssertSqlSafe(statement)))
+            }
+            Some(RevisionPrune::Latest(latest_by_field)) => {
+                let mut pruned = TextFieldColumns::new(self.registry);
+                let mut latest = Vec::new();
+                for (field, kept) in latest_by_field {
+                    pruned.push(field);
+                    latest.push(i64::try_from(*kept).unwrap_or(i64::MAX));
+                }
+
+                let statement = RevisionColumns::write_statement(Self::PAST_LATEST);
+                let write = columns.bind(sqlx::query(AssertSqlSafe(statement)));
+                pruned.bind(write).bind(latest)
+            }
+            Some(RevisionPrune::Within(prune)) => {
+                let mut replaced = TextFieldColumns::new(self.registry);
+                for field in prune.replaced() {
+                    replaced.push(field);
+                }
+                let budget = prune.budget();
+                let bytes_per_scope = budget.bytes_per_scope().get();
+                let since = prune.horizon().map(|horizon| horizon.at().get().cast_signed());
+
+                let statement = RevisionColumns::write_statement(Self::PAST_BUDGET);
+                let write = columns.bind(sqlx::query(AssertSqlSafe(statement)));
+                replaced
+                    .bind(write)
+                    .bind(i64::try_from(budget.latest_per_field()).unwrap_or(i64::MAX))
+                    .bind(i64::try_from(budget.latest_per_scope()).unwrap_or(i64::MAX))
+                    .bind(i64::try_from(bytes_per_scope).unwrap_or(i64::MAX))
+                    .bind(since)
+            }
+        };
         write.execute(&mut *self.connection).await.map_err(store_fault)?;
 
         Ok(())
@@ -176,7 +232,7 @@ impl RevisionRepository for PgRevisions<'_> {
 
         let find = sqlx::query(
             "select k.scope, v.type, v.id, v.field, v.rev, v.text, v.text_hash,
-                    v.archive, v.archive_hash
+                    v.archive, v.archive_hash, v.archived_at
              from unnest($1::text[], $2::text[], $3::bytea[], $4::text[], $5::bigint[])
                   with ordinality as k(scope, type, id, field, rev, at)
              join sync.text_revisions v
@@ -241,6 +297,7 @@ pub struct RevisionColumns<'k> {
     text_hashes: Vec<Option<[u8; 32]>>,
     archives: Vec<Option<String>>,
     archive_hashes: Vec<Option<[u8; 32]>>,
+    archived_ats: Vec<Option<i64>>,
 }
 
 impl<'k> RevisionColumns<'k> {
@@ -252,6 +309,7 @@ impl<'k> RevisionColumns<'k> {
             text_hashes: Vec::new(),
             archives: Vec::new(),
             archive_hashes: Vec::new(),
+            archived_ats: Vec::new(),
         }
     }
 
@@ -269,17 +327,19 @@ impl<'k> RevisionColumns<'k> {
                 let archive = Canonical::new(&Json::Object(revision.archive().clone()));
                 self.archives.push(Some(archive.as_str().to_string()));
                 self.archive_hashes.push(Some(*RowHash::new(&archive).bytes()));
+                self.archived_ats.push(Some(revision.archived_at().get().cast_signed()));
             }
             TableWrite::Delete => {
                 self.texts.push(None);
                 self.text_hashes.push(None);
                 self.archives.push(None);
                 self.archive_hashes.push(None);
+                self.archived_ats.push(None);
             }
         }
     }
 
-    // The nine arrays in the column order of `sync.text_revisions`, from the query's first one.
+    // The ten arrays in the column order of `sync.text_revisions`, from the query's first one.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,
@@ -291,6 +351,53 @@ impl<'k> RevisionColumns<'k> {
             .bind(self.text_hashes)
             .bind(self.archives)
             .bind(self.archive_hashes)
+            .bind(self.archived_ats)
+    }
+
+    // Drops, puts and removes what `past` names; `offset 0` keeps each lookup a probe, where a join may read the table.
+    pub fn write_statement(past: &str) -> String {
+        format!(
+            "with written as (
+               select *
+               from unnest($1::text[], $2::text[], $3::bytea[], $4::text[], $5::bigint[],
+                           $6::bytea[], $7::bytea[], $8::text[], $9::bytea[], $10::bigint[])
+                    as w(scope, type, id, field, rev, text, text_hash, archive, archive_hash,
+                         archived_at)
+             ),
+             {past},
+             removed as (
+               delete from sync.text_revisions
+               where ctid = any(array(
+                 select f.place
+                 from (
+                   select w.scope, w.type, w.id, w.field, w.rev from written w where w.text is null
+                   union
+                   select x.scope, x.type, x.id, x.field, x.rev from past x
+                 ) as d
+                 cross join lateral (
+                   select v.ctid as place from sync.text_revisions v
+                   where v.scope_id = (select s.id from sync.scopes s where s.key = d.scope)
+                     and v.type = d.type and v.id = d.id and v.field = d.field and v.rev = d.rev
+                   offset 0
+                 ) as f
+               ))
+             )
+             insert into sync.text_revisions (scope_id, type, id, field, rev, text, text_hash,
+                                              archive, archive_hash, archived_at)
+             select (select s.id from sync.scopes s where s.key = w.scope), w.type, w.id, w.field,
+                    w.rev, w.text, w.text_hash, w.archive, w.archive_hash, w.archived_at
+             from written w
+             where w.text is not null
+               and not exists (
+                 select from past x
+                 where (x.scope, x.type, x.id, x.field, x.rev)
+                       = (w.scope, w.type, w.id, w.field, w.rev)
+               )
+             on conflict (scope_id, type, id, field, rev) do update set
+               text = excluded.text, text_hash = excluded.text_hash,
+               archive = excluded.archive, archive_hash = excluded.archive_hash,
+               archived_at = excluded.archived_at"
+        )
     }
 
     // A revision as it was kept, its text and its archive each proven.
@@ -304,6 +411,7 @@ impl<'k> RevisionColumns<'k> {
         let text_hash: Vec<u8> = row.try_get("text_hash").map_err(store_fault)?;
         let archive: String = row.try_get("archive").map_err(store_fault)?;
         let archive_hash: Vec<u8> = row.try_get("archive_hash").map_err(store_fault)?;
+        let archived_at: i64 = row.try_get("archived_at").map_err(store_fault)?;
 
         let scope = Column::new("sync.scopes.key").scope_key(&scope)?;
         let type_decl = Column::new("sync.text_revisions.type").type_decl(registry, &type_name)?;
@@ -324,9 +432,10 @@ impl<'k> RevisionColumns<'k> {
         let Json::Object(archive) = archive_column.json(&archive)? else {
             return Err(archive_column.unexpected(archive, "an object").into());
         };
+        let archived_at = Column::new("sync.text_revisions.archived_at").epoch_ms(archived_at)?;
 
         let row = RowAddress::new(scope, RecordKey::new(type_decl.id(), id));
         let key = RevisionKey::new(TextField::new(row, field.id()), rev);
-        Ok(Revision::new(key, &text, archive))
+        Ok(Revision::new(key, &text, archive, archived_at))
     }
 }

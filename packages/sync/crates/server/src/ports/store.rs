@@ -28,6 +28,7 @@ use crate::erasure::ClosedAccount;
 use crate::errors::{AdmitError, EpochError, FaultCause, OpenError, PositionError, StoreFault};
 use crate::ports::clock::ClockFloor;
 use crate::refusal::{Refusal, RefusalCode};
+use crate::revisions::RevisionPrune;
 
 // The engine's storage: an owned write from an admission's locks to its commit, or an owned read.
 pub trait Store: Send + Sync + 'static {
@@ -1409,20 +1410,22 @@ impl RevisionKey {
     }
 }
 
-// A superseded text head under its rev, with the metadata its binding archived it with.
+// A superseded text head under its rev, with its binding's archive metadata and the server time it was replaced at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Revision {
     key: RevisionKey,
     text: Box<str>,
     archive: Object,
+    archived_at: EpochMs,
 }
 
 impl Revision {
-    pub fn new(key: RevisionKey, text: &str, archive: Object) -> Self {
+    pub fn new(key: RevisionKey, text: &str, archive: Object, archived_at: EpochMs) -> Self {
         Self {
             key,
             text: text.into(),
             archive,
+            archived_at,
         }
     }
 
@@ -1436,6 +1439,10 @@ impl Revision {
 
     pub fn archive(&self) -> &Object {
         &self.archive
+    }
+
+    pub fn archived_at(&self) -> EpochMs {
+        self.archived_at
     }
 }
 
@@ -2128,7 +2135,7 @@ pub struct Batch {
     purges: BTreeMap<ScopeKey, PurgeEnd>,
     rows: BTreeMap<RowAddress, RowWrite>,
     revisions: BTreeMap<RevisionKey, TableWrite<Revision>>,
-    revision_prunes: BTreeMap<TextField, usize>,
+    revision_prune: Option<RevisionPrune>,
     replicas: BTreeMap<ReplicaId, TableWrite<Replica>>,
     results: BTreeMap<ReplicaId, ResultWrite>,
     requests: BTreeMap<RequestKey, TableWrite<Request>>,
@@ -2181,9 +2188,9 @@ impl Batch {
         self.revisions.insert(key, TableWrite::Delete);
     }
 
-    // G6: after this batch's puts, the field keeps only its `latest` newest revisions.
-    pub fn prune_revisions(&mut self, field: TextField, latest: usize) {
-        self.revision_prunes.insert(field, latest);
+    // G6: the cut its histories take once this batch's revisions are in, the one a binding's policy states.
+    pub fn prune_revisions(&mut self, prune: RevisionPrune) {
+        self.revision_prune = Some(prune);
     }
 
     pub fn put_replica(&mut self, replica: Replica) {
@@ -2219,9 +2226,8 @@ impl Batch {
             && self.scopes.is_empty()
             && self.purges.is_empty()
             && self.rows.is_empty();
-        let kept = self.revisions.is_empty()
-            && self.revision_prunes.is_empty()
-            && self.replicas.is_empty();
+        let kept =
+            self.revisions.is_empty() && self.revision_prune.is_none() && self.replicas.is_empty();
         let answered = self.results.is_empty() && self.requests.is_empty();
         engine_rows && kept && answered
     }
@@ -2265,8 +2271,8 @@ impl Batch {
         &self.revisions
     }
 
-    pub fn revision_prunes(&self) -> &BTreeMap<TextField, usize> {
-        &self.revision_prunes
+    pub fn revision_prune(&self) -> Option<&RevisionPrune> {
+        self.revision_prune.as_ref()
     }
 
     pub fn replicas(&self) -> &BTreeMap<ReplicaId, TableWrite<Replica>> {

@@ -35,6 +35,7 @@ impl Applied {
         let mut changes = Vec::new();
         let mut heads: BTreeMap<ScopeKey, ScopeHead> = BTreeMap::new();
         let mut written: BTreeMap<ScopeKey, Vec<(&str, &RecordId, &Canonical)>> = BTreeMap::new();
+        let mut replaced_texts: BTreeSet<TextField> = BTreeSet::new();
 
         for record in working.records().in_order() {
             let Some(row_write) = record.row_write() else {
@@ -60,17 +61,8 @@ impl Applied {
             };
 
             for revision in record.archived() {
+                replaced_texts.insert(revision.key().field().clone());
                 batch.keep_revision(revision.clone());
-            }
-            let archived_fields: BTreeSet<&TextField> =
-                record.archived().iter().map(|revision| revision.key().field()).collect();
-            match revisions_kept {
-                RevisionsKept::All => {}
-                RevisionsKept::Latest(latest) => {
-                    for field in archived_fields {
-                        batch.prune_revisions(field.clone(), latest);
-                    }
-                }
             }
 
             let key = record.address().key();
@@ -82,6 +74,10 @@ impl Applied {
             let change = Change::new(scope.clone(), before, after.clone(), created_by);
             changes.push(change);
             heads.insert(scope.clone(), head);
+        }
+
+        if let Some(prune) = revisions_kept.prune(replaced_texts, working.server_now()) {
+            batch.prune_revisions(prune);
         }
 
         for (scope, types) in counts.scopes() {

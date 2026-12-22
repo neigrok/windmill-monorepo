@@ -93,6 +93,7 @@ impl ImportEntry {
             Self::Revision(revision) => {
                 let mut members = entry.object("revision");
                 members.json("archive", &Json::Object(revision.archive().clone()));
+                members.count("archivedAt", revision.archived_at().get());
                 members.str("field", revision.field());
                 members.count("rev", revision.rev().get());
                 members.str("text", revision.text());
@@ -278,13 +279,14 @@ impl HeldCounts {
     }
 }
 
-// A superseded head of a text field of the row it stands after.
+// A superseded head of a text field of the row it stands after, with the time it was replaced at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ImportedRevision {
     field: Box<str>,
     rev: Seq,
     text: Box<str>,
     archive: Object,
+    archived_at: EpochMs,
 }
 
 impl ImportedRevision {
@@ -300,17 +302,20 @@ impl ImportedRevision {
             rev: revision.key().rev(),
             text: revision.text().into(),
             archive: revision.archive().clone(),
+            archived_at: revision.archived_at(),
         }
     }
 
     pub fn decode(entry: &Json) -> Result<Self, ImportRule> {
-        let members = EntryMembers::new(entry, &["archive", "field", "rev", "text"])?;
+        let names = ["archive", "archivedAt", "field", "rev", "text"];
+        let members = EntryMembers::new(entry, &names)?;
 
         Ok(Self {
             field: members.text("field")?.into(),
             rev: members.seq("rev")?,
             text: members.text("text")?.into(),
             archive: members.object("archive")?.clone(),
+            archived_at: members.epoch_ms("archivedAt")?,
         })
     }
 
@@ -328,6 +333,10 @@ impl ImportedRevision {
 
     pub fn archive(&self) -> &Object {
         &self.archive
+    }
+
+    pub fn archived_at(&self) -> EpochMs {
+        self.archived_at
     }
 }
 
@@ -608,7 +617,7 @@ mod tests {
             br#"{"id":"card0002","life":["dead","2000:0:r_aaaaaaaaaaaa"],"seq":2,"t":"card"}"#;
         let spent = Json::parse(spent).unwrap();
         let revision =
-            br#"{"archive":{"savedAt":1000},"field":"memo","rev":1,"text":"First draft"}"#;
+            br#"{"archive":{"savedAt":1000},"archivedAt":2000,"field":"memo","rev":1,"text":"First draft"}"#;
 
         let held = HeldCounts::new().with_rows(1).with_spent(1);
         let entries = [

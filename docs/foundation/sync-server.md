@@ -109,7 +109,7 @@ packages/sync/
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
     server/src/      engine.rs envelope.rs access.rs pages.rs push.rs hello.rs retention.rs refusal.rs threads.rs
-                     client.rs errors.rs erasure.rs fence.rs
+                     client.rs errors.rs erasure.rs fence.rs revisions.rs
                      ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
                                   before_pull.rs
                      admission/   admit.rs sender.rs requests.rs bounds.rs shape.rs delta_shape.rs access.rs
@@ -323,7 +323,9 @@ create table sync.text_revisions (     -- engine.md §6.11 bases with their arch
   archive  text not null,                          -- canonical JSON text
   text_hash    bytea not null check (octet_length(text_hash) = 32),     -- sha256 of each
   archive_hash bytea not null check (octet_length(archive_hash) = 32),
-  primary key (scope_id, type, id, field, rev)
+  archived_at  bigint not null,                    -- ms: when an admission replaced it, by that admission's clock
+  text_bytes   integer not null generated always as (octet_length(text)) stored,
+  primary key (scope_id, type, id, field, rev) include (archived_at, text_bytes)
 );
 create table sync.replicas (             -- engine.md §2.1
   id        text collate "C" primary key,
@@ -446,6 +448,11 @@ create index requests_started on sync.requests (started_at, account, request_id)
   select account, request_id from sync.requests
    where result_hash <> sha256(convert_to(result, 'UTF8')) or parts_hash <> sha256(convert_to(parts, 'UTF8'));
   ```
+- **A budget reads an index, never a text.** The key of `sync.text_revisions` carries the two values a revision
+  budget weighs (§6.4), so a prune reads its own scope's range of that one index and no text it keeps. The
+  scope's budget bounds the range. Until a vacuum marks a page's rows visible, an entry of that page also reads
+  its row, though never a text kept out of line. The key's columns come first, so `Latest`, `All` and a merge's base
+  still read a field's own entries.
 - **An erased account is a mark.** `sync.erased_accounts` keeps the SHA-256 of each erased account's id,
   for good: the one thing kept of the account, and it names nobody (§9.4). `sync.account_fences` keeps
   the same mark with the order of the last fence or release the platform sent for it, and whether that
@@ -712,9 +719,9 @@ pub trait Store: Send + Sync + 'static {
     primary key per overlay, so it reads the owner's scopes and rows alone, however many others hold.
   - **Governed overlays.** `scopes.lock_governed(trees: &[Writable]) -> Vec<ScopeHead>` locks every
     overlay of the dying trees `for update`, in key order, in one statement over `scopes_overlays`.
-  - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key.
-    Under `RevisionsKept::Latest(n)`, which every binding chooses, the batch prunes a field's history
-    to its latest n in the commit; no admission loads a history.
+  - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key. An
+    admission that replaces a text hands its batch the prune its binding's policy asks for (§6.4), and the
+    commit applies it; no admission loads a history.
   - **No lock before access.** A `ScopeLocks` entry is made of a `Writable`, a scope its caller may write, or
     a `Readable`, a tree he reads, which only `Reader`, the one access rule, makes. So a lock on a scope nobody
     judged does not compile (engine.md §6.1 step 3). Two maintenances answer nobody and lock what nobody
@@ -738,9 +745,10 @@ pub trait Store: Send + Sync + 'static {
     write per table, keyed by the table's key: a put, or a delete where the table has one (a revision,
     a replica, a request). A replica's results and their prune are one write, which prunes through its mark
     and then puts, and `drop_replica` prunes all of them, so no batch deletes a replica and leaves a
-    result; a text field's revision prune keeps its latest n after the batch's puts and drops.
+    result. It holds at most one `RevisionPrune`, applied after its puts and drops: `Latest`, each field to its
+    newest n by rev, or `Within`, the fields it replaced and the budget their scopes are cut to.
     `apply(batch)` issues one statement per table it touches: the rows statement keeps `sync.row_serials`
-    and the revisions statement applies the prunes, each in the same statement. `commit(batch)` applies and
+    and the revisions statement applies the prune, each in the same statement. `commit(batch)` applies and
     then commits. A sweep applies its batch and then commits an empty one, so what fails there is the COMMIT
     alone (§9.3).
     `rollback(self)` ends a write undone, and answers only once the store has released every lock
@@ -1098,8 +1106,31 @@ pub trait Projection<T>: Send + Sync {
   keep of every scope whose key names the account, its boards among them.
 - **Product codes.** A product's refusal carries a `ProductCode`, checked against the codes its
   registry declares when it is made.
-- **Text revisions.** The binding names each text field's revision policy, Appendix A's G6, and the
-  library prunes by it in the admitting transaction.
+- **Text revisions.** The binding states what its replaced texts are kept by, Appendix A's G6, as its
+  `RevisionsKept`; there is no default. Each revision holds the server time of the admission that replaced it
+  (`archived_at`), read once and never out of the product's archive metadata.
+  - `All` keeps every one, and `Latest(n)` the newest n of each field by rev.
+  - `Within(RevisionBudget)` bounds each scope by four values: `latest_per_field`, `latest_per_scope`,
+    `bytes_per_scope` (of the texts' UTF-8) and `age`. Engine.md A.3's rule for a journal is ten, 500, 8 MiB
+    and 90 days, in the journal's own binding.
+
+  Only an admission that replaces a text prunes, in the statement that writes the replaced one: a first text,
+  a merge that changes nothing and a read prune nothing, so an old revision stands until the scope's next one.
+  A budget cuts in A.3's order, over the replaced texts as they then stand:
+  1. each field this admission replaced, to its newest `latest_per_field`;
+  2. the scope, to its newest within `latest_per_scope` and `bytes_per_scope`: a text stays while it and every
+     newer one together fit both;
+  3. what was replaced longer ago than `age`.
+
+  Bytes and age are inclusive: texts of exactly `bytes_per_scope` stay, and so does one replaced exactly `age`
+  ago. The newest is the last replaced; of one time, the highest rev, which is the law's stable retention
+  ordinal (engine.md D.3). One admission may replace several texts of a scope, which then share both. The law
+  leaves that tie open, and the library breaks it by the text's place in ascending order: its type's name, its
+  id's JCS bytes, its field's name. So of a tie the first in that order is kept longest.
+
+  `BudgetPrune::find_past` is the rule, a pure function over ordered revisions. The memory store runs it, and
+  PostgreSQL's statement is held to it over random lives (§12.4). A merge over a pruned base is refused
+  `base-unknown`, as over one that never stood (engine.md §6.11).
 - **Engine commands.** The capture and restore commands of engine.md §6.4 belong to the library. A
   registry that marks a command `engine: capture` or `engine: restore` gets them, so a product writes
   none of that code. `admission::command` is the one place that chooses: an `IntentCall` is the product's,
@@ -1339,8 +1370,10 @@ rows, and none reads past its keys: a keyed statement takes its scope id per key
 its keys' index entries however the store's scopes are sized. Each keyed call takes all its keys, of
 every type, at once: `lock_ids` and `find_holders` for
 every global id the scope does not hold, `find_max_serials` for every serial group, `revisions.find` for
-every base. A batch's serial entries ride its rows statement and its revision prunes its revisions
-statement, so a commit stays one statement per table. A command's reads are its own fixed count: each
+every base. A batch's serial entries ride its rows statement and its revision prune its revisions
+statement, so a commit stays one statement per table. A budget's prune is the one that reads past its keys: one
+entry of the key's index for each text its scope keeps, which the budget itself bounds, however many the scope
+has ever replaced (§6.4). A command's reads are its own fixed count: each
 finds by key in the product's read model or takes a whole tree at once. A statement is one round trip
 once its connection has prepared it and two the first time; a connection's return to the pool costs
 one more, off the request's path. `sync_conformance` counts the statements themselves, at the
@@ -1794,8 +1827,9 @@ The library runs engine.md §6.10's G3, G4 and G5 as `actions::sweep`. `Sweep::n
 `run(serverNow)` is one turn: at most one batch of each kind, each in a transaction of its own. It answers
 `Swept`, what each kind came to, and `has_more()` says whether a batch was full, so the next turn has work
 now. A `Sweep` is one pass over what is expired: the service owns the timer, makes a `Sweep` at each tick
-and runs turns of it while there is more. G6 is not a sweep: text revisions follow each field's policy
-(§6.4), pruned in the admitting transaction.
+and runs turns of it while there is more. G6 is not a sweep: text revisions follow the binding's policy
+(§6.4), pruned in the transaction that replaces a text. So a budget's age is no deadline: a scope whose texts
+nobody replaces again keeps what it has.
 
 | Kind | What expires | Since | Kept | A batch | What goes |
 |---|---|---|---|---|---|
@@ -2015,13 +2049,16 @@ member. They stand in one order, which the reader holds them to:
 | `scope` | `{key, state, deadAt?, owner?, seq, clock, open, counters, digest, rows, spent, revisions}`: its head, and how many of each entry below follow | after the accounts, by the bytes of the key |
 | `row` | a row in its full form: `{t, id, life?, born?, f?, x?, v?, seq, rc, ru}` | after its scope, by type and then by the bytes of the id's JCS, the spent ids among the rows |
 | `spent` | a spent id's thin form: `{t, id, life, born?, seq}` | the same |
-| `revision` | `{field, rev, text, archive}`: a superseded head of a text field | after its row, by field and rev |
+| `revision` | `{field, rev, text, archive, archivedAt}`: a superseded head of a text field, and when it was replaced | after its row, by field and rev |
 | `end` | `{accounts, scopes}`: how many of each there were | last |
 
 - A row stands in its full form, not its page form: a dead row of a revivable type keeps its fields, and no
   page carries them.
 - `deadAt` stands iff the scope is dead or purged, `owner` iff it is a tree: every other key names its own.
 - A product's governing record is found by the tree's id, so no line names it.
+- `archivedAt` always stands: there is one form, and a `revision` entry without it, as an older exporter wrote, is
+  refused. A server that kept no such time has its exporter write the export's own, so the age counts from there.
+  The import prunes nothing: the scope's next replaced text does, as it would have in the source.
 - `ImportWriter` writes the form, and a test reads back what it writes.
 
 **No mark** is imported: `tools/copy` reads the C++ database, which keeps none, as it deletes an erased
@@ -2054,8 +2091,8 @@ could have written:
   of a type put whole at its life's stamp; every serial set; a parent in its own scope where its type has one.
 - **A dead one:** a row only where its type keeps its dead, with no field where it never revives, and a spent
   id only where its type spends them.
-- **A revision:** of a text field, under its length, and older than the text its row holds, or than the row
-  where it holds none.
+- **A revision:** of a text field, under its length, older than the text its row holds, or than the row
+  where it holds none, and replaced no later than the import's own clock.
 - **The store:** one scope for each global id; for each tree its governing record in its owner's scope, alive
   as long as the tree is, and for each such record alive its tree; for each overlay its tree, dead from the
   same moment or alive as it is.
@@ -2071,7 +2108,8 @@ included.
   sweep would purge them by a date in the wrong unit, so one before their last write is refused. A true death
   that a clock set back dated so is refused with it: its exporter dates the tree and its overlays at their rows'
   greatest `ru`, which only puts the purge off;
-- an `rc` past its `ru`, which a write after the clock was set back leaves;
+- an `rc` past its `ru`, which a write after the clock was set back leaves, and a revision's time against
+  another's of its text, for the same reason;
 - a life's stamp against its `born`, which an admission may set apart;
 - a head's seq above its greatest row's, which deletes and purges leave;
 - the actor of the stamp on a field the server writes;
@@ -2304,7 +2342,8 @@ The state's parts are split across the engine:
   the state's JSON carries no read model; a product's own files keep their section as written, under
   the registry the
   contract holds for the file's directory;
-- revisions carry their metadata;
+- revisions carry their metadata, whose `archivedAt`, where a file writes one, also dates the revision; one that
+  writes none is dated 0, and no dump tells it;
 - every scope with rows or spent ids has its head, so the codec refuses a headless one.
 
 So a PostgreSQL run seeds and compares exactly what a memory run does, a crash, a failure and a fault of
@@ -2360,6 +2399,12 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
 - `find_owned_rows` reading only the account's heads and the asked types' rows of his alive scopes, one range of the
   primary key for each scope and type of its kind, beside 20,000 rows of another type in his own scope, a closed
   tree of his and the same two layouts of other accounts, and answering as the memory store does;
+- the journal's vectors of kept revisions, each played through both stores, and 300 random batches under a budget
+  of each bound alone and of all at once, both stores keeping the same texts after each: ties of time and rev, a
+  clock that steps back, texts put again and dropped, and two scopes in one batch;
+- a replaced text in accounts of 9, 499 and 500 kept ones under a budget of 500, under both plans and beside the
+  same two layouts, the table vacuumed: one index entry for each it keeps, no row and no TOAST chunk of any, and
+  beside those only the row and the chunks of the one it removes;
 - `find_rows_in_scopes` probing each key and each scope it finds once, under both plans before and after an
   `ANALYZE`, for 6 keys and for 602 past two slices, beside 2,000 other accounts' trees, and answering as the
   memory store does for a dead, a missing, a repeated and another owner's key and for none;
@@ -2400,6 +2445,8 @@ The sweeps (§9.3) are held to the same, and to the millisecond on both stores:
 The tools (§9.2, §9.5–§9.7) are held to these:
 - a store of 10,000 random admissions, exported, imported and compared: every column, every page from a
   cursor and from none, and the answers to 1,000 admissions more;
+- replaced texts exported and imported later: each keeps its time, and the next text replaced drops in both
+  stores the same ones;
 - each rule of §9.6 broken alone, each line of an input missing, doubled, moved and altered, and a fault
   after slices were written, which leaves the store as it was;
 - each binary as a process: its output, its exit code and the store after;

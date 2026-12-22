@@ -209,10 +209,9 @@ impl<'r> OpenScope<'r> {
 
         let field = TextField::new(last.address().clone(), FieldDecl::id(field));
         let key = RevisionKey::new(field, read.rev());
-        Ok((
-            Revision::new(key, read.text(), read.archive().clone()),
-            rules,
-        ))
+        let archive = read.archive().clone();
+        let revision = Revision::new(key, read.text(), archive, read.archived_at());
+        Ok((revision, rules))
     }
 
     // The last record's name, which its revisions are found by.

@@ -1062,7 +1062,7 @@ service's.
    the C++ server stored, or the copy stops and names the scope.
 4. **Map** each row into the rails registry: a field it retires dropped, any other field it does not declare
    refused, `seq`, `rc` and `ru` kept, the digest recomputed. Ids are kept, so links, MCP clients and notes still
-   resolve.
+   resolve. The C++ server kept no time of a replaced step note, so each revision counts as replaced at the copy's.
 5. **Write** in one transaction, opened only now: the engine's part through `sync_postgres::import`
    (sync-server.md §9.6), which refuses a store it finds a scope in under its exclusive claim, under a fresh epoch;
    then the product's tables through `storage`'s repositories, as the imported roadmaps project them:
