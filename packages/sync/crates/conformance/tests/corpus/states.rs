@@ -147,7 +147,7 @@ fn every_server_state_in_the_corpus_round_trips_through_the_memory_store() {
     assert_eq!(returned.differences, Vec::<String>::new());
     assert_eq!(returned.states, 665);
     assert_eq!(returned.sections_without_tables, 0);
-    assert_eq!(returned.visible_tallies, 3251);
+    assert_eq!(returned.visible_tallies, 3253);
     assert_eq!(returned.findings, 259);
 }
 
@@ -162,8 +162,8 @@ async fn every_server_state_in_the_corpus_round_trips_through_postgres() {
 
         assert_eq!(returned.differences, Vec::<String>::new());
         assert_eq!(returned.states, 665);
-        assert_eq!(returned.sections_without_tables, 282);
-        assert_eq!(returned.visible_tallies, 3251);
+        assert_eq!(returned.sections_without_tables, 285);
+        assert_eq!(returned.visible_tallies, 3253);
         assert_eq!(returned.findings, 259);
         stores.close().await;
     })

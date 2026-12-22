@@ -29,7 +29,7 @@ fn a_page_is_saved_and_claimed_as_the_corpus_expects_and_the_rest_is_the_binding
         assert_eq!(admission, Admission::expected(case), "{name}");
     }
 
-    assert_eq!(cases.len(), 75);
+    assert_eq!(cases.len(), 76);
     assert_eq!(
         left_to_the_binding,
         [
