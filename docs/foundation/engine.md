@@ -3967,9 +3967,9 @@ type** (§9.2): `tree`. No type is the headline.
 |---|---|---|---|---|---|
 | `tree` | self/roadmap | minted g, governs `tree:<id>` | terminal, keep | const server: `parent` `{tree, step}` or null (default null), whose `tree` is a tree of self/roadmap and `step` a node of `tree/<tree>` (E-8) | A replica-origin delete of a subtree's record → `not-a-root`. Its death, a root's or a subtree's, kills every subtree under it, the Coach conversations and proposals about each, and each step of the owner's roadmaps that stay alive whose alive pointer opens one of them and that owns no subtree. |
 | `meta` | tree | singleton | — | lww: `title` ≤200 chars, `guide` ≤5 000 chars, `visibility` ∈ {private, public} (private); lww server: `guideInherited` (false), `reach` ∈ {private, public}, which `opens` at {public} (private); const server: `root` `ref<tree>`, unset on a root, which reads its own id; `parent` as `tree.parent`; `depth` 0–8 (0); `forkedFrom` a tree id | A delta writing `visibility` on a subtree's `meta` → `not-a-root`. A changed `guide` register clears `guideInherited` unless the intent writes it. `reach` is the root's `visibility` while the subtree stands, and `private` otherwise; a root's is its `visibility`. |
-| `node` | tree | derived, by domain | revivable, keep | lww: `label` ≤200 chars, `icon` ≤64 chars, `color` a hue (terracotta), `ord`, `status` null or ∈ {none, complete} (null), `description` ≤16 000 chars, `links` (`maxItems` 32 of {`url` ≤2 048 chars, `label` ≤200 chars}); lww server: `branch` `ref<tree>` or null (null) | Cap 10 000. A change carrying an alive life that joins dead is revived. A change of its presence writes the reach of the subtrees it owns. |
+| `node` | tree | derived, by domain | revivable, keep | lww: `label` ≤200 chars, `icon` ≤64 chars, `color` a hue (terracotta), `ord`, `status` null or ∈ {none, complete} (null), `description` ≤16 000 chars, `links` (`maxItems` 32 of {`url` ≤2 048 chars, `label` ≤200 chars}); lww server: `branch` `ref<tree>` or null (null) | Cap 10 000. A `revive` (§4.1) that joins dead is revived. A change of its presence writes the reach of the subtrees it owns. |
 | `edge` | tree | keyed `[from, to]`, `ref<node>` each | yes, keep | — | Cap 20 000. A loop is admitted. |
-| `kind` | tree | derived, by domain | revivable, keep | lww: `hue` a hue (terracotta), `label` ≤24 chars, `description` ≤80 chars, `ord` | Cap 6. Two kinds of one hue are admitted. A change carrying an alive life that joins dead is revived. |
+| `kind` | tree | derived, by domain | revivable, keep | lww: `hue` a hue (terracotta), `label` ≤24 chars, `description` ≤80 chars, `ord` | Cap 6. Two kinds of one hue are admitted. A `revive` (§4.1) that joins dead is revived. |
 | `progress` | overlay | keyed `ref<node>` | none | lww: `mark` {`status` ∈ {complete, none}, `outOfOrder`} ({none, false}) | A reader's own marks. |
 | `pointer` | overlay | keyed `ref<node>` | yes, keep | lww: `opens` `ref<tree>` | The owner's only (below). |
 | `subtask` | overlay | minted | terminal, spent | const: `step` `ref<node>`; lww: `label` ≤200 chars, `done` (false), `ord` | Cap 20 000. The owner's only. Replica origin. |
@@ -3983,10 +3983,10 @@ type** (§9.2): `tree`. No type is the headline.
 **The owner's records.** A `pointer`, `subtask`, `stepLink` or `stepNote` in an overlay whose owner is not
 its tree's owner → `forbidden`, so a reader's overlay holds their marks alone (R-3).
 
-**Revival.** An intent's delta of a `node` or a `kind` carrying an alive life, whose record is still dead once
-joined (the delete is newer), takes `life := alive` at the server stamp of step 9's next pass. So a step or
-kind a person changed is present, whichever of the change and the delete came first. A `create` (§4.1) is no
-change and revives nothing: sent again after the delete, it leaves the record dead (§4.3, INV-2).
+**Revival.** An intent's `revive` (§4.1) of a `node` or a `kind` whose record is still dead once joined (the
+delete is newer) takes `life := alive` at the server stamp of step 9's next pass. So a step or kind a person
+changed is present, whichever of the change and the delete came first. A `create` sent again after the delete
+leaves the record dead (§4.3, INV-2).
 
 **Visibility.** A root's `visibility` is the owner's field, written under the gesture's stamp, so the newest
 choice stands whenever it arrives. When an intent changes its value, by a delta or a restore, the root's `reach`

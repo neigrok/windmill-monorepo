@@ -510,9 +510,9 @@ is not alive or not declared reading absent) → `ok`, no change, write `[]`, `s
    dies kills its alive write fates; an alive `coachMessage` whose stored `state` is `completed`, `declined`,
    `failed` or `stopped`, written by an intent delta at `state`, `text`, `calls` or `receipts` →
    `turn-final`.
-2. **Revival.** An intent delta of a `node` or a `kind` carrying an alive life whose record is dead once
-   joined (the delete is newer) appends `life := alive` at the next pass's server stamp. A `create`, whose life
-   stamp is its `born`, revives nothing: on a dead record it is `ok` with no change.
+2. **Revival.** An intent's `revive` (§4.1) of a `node` or a `kind` whose record is still dead once joined (the
+   delete is newer) appends `life := alive` at the next pass's server stamp. A `create` on a dead record is `ok`
+   with no change.
 3. **A roadmap's death** (in `self/roadmap`): each `tree` record whose joined life turns dead kills every alive
    subtree under it. Each such roadmap, and each subtree it kills, then kills every alive `coachThread` whose
    `treeId` names it, as that thread's own death does (check 1), and every alive `coachProposal` whose `treeId`

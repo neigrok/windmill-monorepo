@@ -71,7 +71,7 @@ pub fn own_guide(
 pub fn revive(after: &Roadmap, revived: &[Revived]) -> Changes {
     let tree = after.tree();
 
-    let still_dead = revived.iter().filter_map(|revived| match revived {
+    let still_dead = revived.iter().filter_map(|record| match record {
         Revived::Step(id) => {
             let step = after.step(id).filter(|step| !step.present())?;
             Some(Change::StepRevived {

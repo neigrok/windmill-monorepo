@@ -15,7 +15,7 @@ const MAX_DEPTH = 8;
 const OWNER_ONLY = ['pointer', 'subtask', 'stepLink', 'stepNote'];
 const WRITER_TERMINAL = ['completed', 'declined', 'failed', 'stopped'];
 const FINAL_REGISTERS = ['state', 'text', 'calls', 'receipts'];
-const REVIVED_BY_A_CHANGE = ['node', 'kind'];
+const REVIVED = ['node', 'kind'];
 
 const valueOf = (record, field) => record?.f?.[field]?.[0];
 const present = (record) => record !== undefined && record.life?.[0] === 'alive';
@@ -437,11 +437,11 @@ export class RoadmapProduct {
     return { byScope: outcome.byScope };
   }
 
-  // §5: a change to a step or a kind carries its life as alive; one that is still dead once it has joined, the delete
-  // being newer, the server revives. A create (§4.1), whose life stamp is its born, is no change and revives nothing.
+  // §5: a change to a step or a kind is a `revive` (§4.1); one that is still dead once it has joined, the delete being
+  // newer, the server revives.
   revive(ctx, outcome) {
     for (const delta of ctx.deltas) {
-      if (!REVIVED_BY_A_CHANGE.includes(delta.t) || delta.life?.[0] !== 'alive' || delta.life[1] === delta.born) continue;
+      if (!REVIVED.includes(delta.t) || ctx.op(delta) !== 'revive') continue;
       const row = outcome.row(ctx.originScopeKey, delta.t, delta.id);
       if (!present(row)) outcome.append(ctx.originScopeKey, { t: delta.t, id: delta.id, born: row.born, life: ['alive', null] });
     }
