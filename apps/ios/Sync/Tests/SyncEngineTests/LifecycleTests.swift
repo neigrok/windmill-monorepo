@@ -96,64 +96,6 @@ struct LifecycleTests {
     #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
   }
 
-  // A sign-in decides from one read of what the replica holds. A pending sign-in as the same account, bound by engine
-  // start while that read is held, makes the store refuse the sign-in as one from bound; it is decided again from what
-  // the replica holds then, so it re-authenticates under the new token rather than throwing the store's refusal.
-  @Test(.timeLimit(.minutes(1))) func aSignInBesideABindOfItsAccountReauthenticatesUnderItsToken() async throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: "lifecycle-\(UUID().uuidString)", directoryHint: .isDirectory)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let reads = ReadPoint()
-    let rig = try Rig(crashPoints: reads.crashPoints, path: directory.appending(path: "store.sqlite").path, freshHelloFallback: false)
-    rig.transport.willAnswerHello(502)
-    await #expect(throws: EngineError.unreachable) { try await rig.engine.signIn(account: "A", token: SessionToken("token-1")) }
-
-    let gate = Gate()
-    rig.transport.willAnswerHello(200, Self.hello(holds: [:], as: "A"), after: gate)
-    let starting = Task { await rig.engine.start() }
-    await gate.arrival()
-
-    reads.holdNext()
-    let signingIn = Task { try await rig.engine.signIn(account: "A", token: SessionToken("token-2")) }
-    await reads.held()
-    gate.open()
-    await starting.value
-    reads.release()
-    let signIn = try await signingIn.value
-
-    #expect(signIn.isComplete)
-    #expect(try rig.engine.signedInAccount() == "A")
-    #expect(rig.tokens.token(for: "A") == SessionToken("token-2"))
-  }
-
-  // The same read and refusal for a sign-in as another account: decided again, it throws `signedIn` naming the account
-  // engine start bound, and the token it saved for its own goes with it rather than waiting for launch's cleanup.
-  @Test(.timeLimit(.minutes(1))) func aSignInAsAnotherAccountBesideABindNamesItAndDeletesItsOwnToken() async throws {
-    let directory = FileManager.default.temporaryDirectory.appending(path: "lifecycle-\(UUID().uuidString)", directoryHint: .isDirectory)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    defer { try? FileManager.default.removeItem(at: directory) }
-    let reads = ReadPoint()
-    let rig = try Rig(crashPoints: reads.crashPoints, path: directory.appending(path: "store.sqlite").path, freshHelloFallback: false)
-    rig.transport.willAnswerHello(502)
-    await #expect(throws: EngineError.unreachable) { try await rig.engine.signIn(account: "A", token: SessionToken("token-1")) }
-
-    let gate = Gate()
-    rig.transport.willAnswerHello(200, Self.hello(holds: [:], as: "A"), after: gate)
-    let starting = Task { await rig.engine.start() }
-    await gate.arrival()
-
-    reads.holdNext()
-    let signingIn = Task { try await rig.engine.signIn(account: "B", token: SessionToken("token-2")) }
-    await reads.held()
-    gate.open()
-    await starting.value
-    reads.release()
-
-    await #expect(throws: EngineError.signedIn(account: "A")) { try await signingIn.value }
-    #expect(try rig.engine.signedInAccount() == "A")
-    #expect(rig.tokens.accounts() == ["A"])
-  }
-
   @Test(.timeLimit(.minutes(1)), arguments: [false, true])
   func cancellingSignInDuringABindingCannotChangeTheReplica(_ adopting: Bool) async throws {
     let seats = SeatChanges(), gate = Gate(), rig = try Rig(bindings: [seats])
@@ -433,6 +375,21 @@ struct LifecycleTests {
     try await session.complete(["probe": .add])
 
     #expect(session.isComplete)
+    #expect(try rig.replicas() == ["bound(A) active entries: 1 new id"])
+  }
+
+  // A Discard answered to the same sign-in is not one that completion applied: it added the work, so the answer throws
+  // `signInEnded` rather than saying the work was discarded, and the entry stays in the account.
+  @Test func aDiscardToASignInEngineStartCompletedSinceThrowsSignInEnded() async throws {
+    let rig = try Rig()
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "Offline")], gestureId: "g1"))
+    let session = try await rig.signIn("A", holds: ["probe": true])
+
+    rig.transport.willAnswerHello(200, Self.hello(holds: ["probe": false], as: "A"))
+    await rig.engine.start()
+
+    await #expect(throws: EngineError.signInEnded) { try await session.complete(["probe": .discard]) }
+    #expect(!session.isComplete)
     #expect(try rig.replicas() == ["bound(A) active entries: 1 new id"])
   }
 

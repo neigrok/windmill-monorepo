@@ -54,7 +54,8 @@ extension SyncEngine {
   // that account's token deleted. Signing in as the account already signed in re-authenticates it; as another, it throws
   // `signedIn`, and that account signs out first. All of it is decided from one read of what the replica holds; a pending
   // sign-in that binds before the sign-in begins, which the store refuses, is decided again from what it holds then; when
-  // that is another account, the sign-in throws `signedIn` naming it, and the token it saved goes.
+  // that is another account, the sign-in throws `signedIn` naming it, and the token it saved goes. One bound no longer by
+  // then throws the refusal, and the token goes too, unless a sign-in as the account is pending by then.
   public func signIn(account: String, token: SessionToken) async throws -> SignInSession {
     try Task.checkCancellation()
     let held = try heldAccount()
@@ -71,7 +72,11 @@ extension SyncEngine {
     do {
       try core.write { store, _ in try store.beginSignIn(account: account) }
     } catch let refusal as TransitionError {
-      guard case .bound = try heldAccount() else { throw refusal }
+      let now = try heldAccount()
+      guard case .bound = now else {
+        if now?.account.utf8.elementsEqual(account.utf8) != true { try? core.tokens.delete(for: account) }
+        throw refusal
+      }
       do {
         return try await signIn(account: account, token: token)
       } catch EngineError.signedIn(let current) {
@@ -326,7 +331,8 @@ public final class SignInSession: Sendable {
   // a decision counted changed since the question was asked (nothing changes: ask again from `resumeSignIn()`), and
   // `signInEnded` once the sign-in was cancelled or another replaced it. Completing a complete sign-in does nothing, and
   // one completed beside the question, the replica bound to the account by then (by engine start, or a resume), is
-  // complete, as `continueSignIn(as:)` reads it.
+  // complete, as `continueSignIn(as:)` reads it, when no answer is a Discard: that completion added the work, so a Discard
+  // it never applied throws `signInEnded`.
   public func complete(_ answers: [String: LineageAnswer]) async throws {
     switch state.withLock({ $0 }) {
     case .complete: return
@@ -345,7 +351,10 @@ public final class SignInSession: Sendable {
       }
     }
     guard let signIn else {
-      guard case .bound(let bound) = try engine.heldAccount(), bound.utf8.elementsEqual(account.utf8) else { throw EngineError.signInEnded }
+      let discards = decisions.contains { answers[$0.product] == .discard }
+      guard !discards, case .bound(let bound) = try engine.heldAccount(), bound.utf8.elementsEqual(account.utf8) else {
+        throw EngineError.signInEnded
+      }
       state.withLock { $0 = .complete }
       return
     }
