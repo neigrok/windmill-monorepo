@@ -174,6 +174,7 @@ pub enum ImportRule {
     UnservedScope(ScopeKey),
     UnknownOwner(AccountId),
     Erased(AccountId),
+    Fenced(AccountId),
     DeadProduct,
     TimePastNow {
         what: &'static str,
@@ -354,6 +355,13 @@ impl fmt::Display for ImportRule {
                 write!(
                     formatter,
                     "account {} is erased in this store",
+                    account.as_str()
+                )
+            }
+            Self::Fenced(account) => {
+                write!(
+                    formatter,
+                    "account {} is fenced in this store",
                     account.as_str()
                 )
             }

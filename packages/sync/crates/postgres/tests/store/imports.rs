@@ -7,7 +7,7 @@ use sync_core::id::{AccountId, AccountName, ProductName};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_core::row::Row;
-use sync_core::seq::Seq;
+use sync_core::seq::{FenceOrder, NameOrder, Seq};
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::import::errors::ImportError;
 use sync_postgres::import::form::{HeldCounts, ImportEntry, ImportWriter, ImportedScope};
@@ -17,8 +17,8 @@ use sync_postgres::store::PgStore;
 use sync_postgres::tools::audit_digests::DigestAudit;
 use sync_server::errors::OpenError;
 use sync_server::ports::store::{
-    Account, AccountRepository, Batch, Epoch, ReadTransaction, ScopeHead, Store, Stored,
-    WriteTransaction,
+    Account, AccountFence, AccountRepository, AccountState, Batch, Epoch, ReadTransaction,
+    ScopeHead, Store, Stored, WriteTransaction,
 };
 
 use crate::database::{probe_registry, with_store};
@@ -161,6 +161,46 @@ async fn an_import_keeps_another_and_a_service_out_until_it_is_committed() {
     .await;
 }
 
+// A fence stands over John while the platform links him away: an import of his scope is refused as his erasure's is.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_import_of_an_account_the_store_fenced_is_refused_and_writes_nothing() {
+    with_store("import_fenced", async |store, pool| {
+        pool.execute("insert into sync.meta (epoch) values ('ep-1')").await.unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+
+        let mut fence = store.maintain().await.unwrap();
+        fence.accounts().lock(&john).await.unwrap();
+        let mut batch = Batch::new();
+        batch.put_fence(AccountFence::new(
+            john.clone(),
+            FenceOrder::new(1).unwrap(),
+            true,
+        ));
+        fence.commit(batch).await.unwrap();
+
+        let refused = import(&store, &input(3, None))
+            .await
+            .map(|_| "imported")
+            .map_err(|error| error.to_string());
+        let state = store.read().await.unwrap().find_account_state(&john).await.unwrap();
+
+        assert_eq!(
+            refused,
+            Err(
+                "the import has 1 faults\nline 1: account John Doe is fenced in this store"
+                    .to_string()
+            )
+        );
+        assert_eq!(
+            held(&pool).await,
+            ["ep-1", "{}", "accounts 0", "scopes 0", "visible rows 0"]
+        );
+        assert_eq!(state, AccountState::Fenced);
+    })
+    .await;
+}
+
 // The account stays erased with nothing of it beside its mark; its operator copies again from a source taken after.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
@@ -179,9 +219,9 @@ async fn an_import_of_an_account_the_store_erased_is_refused_and_writes_nothing(
         let opened = match store.write(&john, &Epoch::new("ep-1").unwrap()).await {
             Ok(_) => "opens".to_string(),
             Err(OpenError::Erased) => "refused as erased".to_string(),
-            Err(OpenError::Store(fault)) => fault.to_string(),
+            Err(error @ (OpenError::Fenced | OpenError::Store(_))) => error.to_string(),
         };
-        let is_erased = store.read().await.unwrap().is_erased(&john).await.unwrap();
+        let state = store.read().await.unwrap().find_account_state(&john).await.unwrap();
 
         assert_eq!(
             refused,
@@ -191,7 +231,10 @@ async fn an_import_of_an_account_the_store_erased_is_refused_and_writes_nothing(
             held(&pool).await,
             ["ep-1", "{}", "accounts 0", "scopes 0", "visible rows 0"]
         );
-        assert_eq!((opened.as_str(), is_erased), ("refused as erased", true));
+        assert_eq!(
+            (opened.as_str(), state),
+            ("refused as erased", AccountState::Erased)
+        );
     })
     .await;
 }
@@ -221,7 +264,7 @@ async fn an_import_reads_its_own_rows_before_it_commits_and_none_after_a_rollbac
         let head = sums.summed_head(head);
 
         let mut writer = ImportWriter::new(Vec::new(), &registry);
-        writer.write(&ImportEntry::Account(Account::new(account, AccountName::new("John").unwrap()))).unwrap();
+        writer.write(&ImportEntry::Account(Account::new(account, AccountName::new("John").unwrap(), NameOrder::ZERO))).unwrap();
         writer.write(&ImportEntry::Scope(ImportedScope::new(head.clone(), HeldCounts::new().with_rows(2)))).unwrap();
         for row in rows {
             writer.write(&ImportEntry::Record(Stored::Row(row))).unwrap();

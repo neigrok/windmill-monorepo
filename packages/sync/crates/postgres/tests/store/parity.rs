@@ -196,7 +196,7 @@ async fn holds_in_each<S: Store>(store: &S, accounts: &[AccountId]) -> Vec<bool>
     let mut read = store.read().await.unwrap();
     let mut holds = Vec::new();
     for account in accounts {
-        holds.push(read.holds_account_data(account).await.unwrap());
+        holds.push(read.find_footprint(account).await.unwrap().holds());
     }
     holds
 }

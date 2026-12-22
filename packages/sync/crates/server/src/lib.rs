@@ -6,6 +6,7 @@ pub mod engine;
 pub mod envelope;
 pub mod erasure;
 pub mod errors;
+pub mod fence;
 pub mod hello;
 pub mod live;
 pub mod pages;

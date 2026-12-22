@@ -9,7 +9,7 @@ use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId, Requ
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
-use sync_core::seq::{IntentNumber, Seq};
+use sync_core::seq::{IntentNumber, NameOrder, Seq};
 use sync_postgres::store::PgStore;
 use sync_server::ports::store::{
     Account, Batch, BootPosition, Epoch, FeedMark, LockMode, ReadTransaction, Replica,
@@ -104,7 +104,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
 
         let mut seeding = store.maintain().await.unwrap();
         seeding.meta().insert(&Epoch::new("ep-1").unwrap()).await.unwrap();
-        seeding.accounts().put(&[Account::new(john.clone(), AccountName::new("John Doe").unwrap())]).await.unwrap();
+        seeding.accounts().put(&[Account::new(john.clone(), AccountName::new("John Doe").unwrap(), NameOrder::ZERO)]).await.unwrap();
         seeding.commit(batch).await.unwrap();
 
         let relay = Relay::new(&pool.connect_options()).await.unwrap();

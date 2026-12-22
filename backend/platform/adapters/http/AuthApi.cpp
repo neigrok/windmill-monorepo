@@ -5,6 +5,7 @@
 #include "platform/adapters/http/Caller.h"
 #include "platform/adapters/http/JsonReply.h"
 #include "platform/adapters/http/WriteRoutes.h"
+#include "platform/domain/Overloaded.h"
 
 #include <drogon/Cookie.h>
 
@@ -116,20 +117,33 @@ void respondApple(AuthService& auth, bool secure, const SessionCookieScopes& sco
   namedIdentity.name = name;
 
   if (caller) {
-    const AuthService::AttachOutcome outcome = auth.attachIdentity(caller->id, namedIdentity);
-    if (outcome == AuthService::AttachOutcome::takenByAnother) {
-      callback(error(drogon::k409Conflict, "that Apple ID already opens another account",
-                     "identity-taken"));
+    AuthService::AttachResult result;
+    try {
+      result = auth.attachIdentity(caller->id, namedIdentity);
+    } catch (const FootprintUnanswered& unanswered) {
+      callback(footprintUnanswered(unanswered));
       return;
     }
-    if (outcome == AuthService::AttachOutcome::refused) {
-      callback(error(drogon::k401Unauthorized, "apple sign-in could not be completed"));
-      return;
+
+    switch (result.outcome) {
+      case AuthService::AttachOutcome::takenByAnother:
+        callback(error(drogon::k409Conflict, "that Apple ID already opens another account", "identity-taken"));
+        return;
+      case AuthService::AttachOutcome::refused:
+        callback(error(drogon::k401Unauthorized, "apple sign-in could not be completed"));
+        return;
+      case AuthService::AttachOutcome::busy:
+        callback(releaseMoved(result.releaseMoved.value(), "the account that Apple ID opens"));
+        return;
+      case AuthService::AttachOutcome::attached:
+      case AuthService::AttachOutcome::alreadyMine: {
+        Json::Value body(Json::objectValue);
+        body["user"] = userJson(*caller);
+        body["attached"] = true;
+        callback(jsonResponse(body));
+        return;
+      }
     }
-    Json::Value body(Json::objectValue);
-    body["user"] = userJson(*caller);
-    body["attached"] = true;
-    callback(jsonResponse(body));
     return;
   }
 
@@ -611,44 +625,54 @@ void AuthApi::link(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
     return;
   }
 
-  const AuthService::LinkResult result = auth_->linkAccount(caller->id, token, ctx);
-  if (result.outcome == AuthService::LinkOutcome::badLink) {
-    Json::Value body(Json::objectValue);
-    body["error"] = "That link has expired";
-    body["detail"] = "Links work once and last 15 minutes.";
-    body["code"] = "expired";
-    callback(jsonResponse(body, drogon::k410Gone));
-    return;
-  }
-  if (result.outcome == AuthService::LinkOutcome::notEmpty) {
-    callback(error(drogon::k409Conflict, "this account already holds data of its own",
-                   "account-not-empty"));
-    return;
-  }
-  if (result.outcome == AuthService::LinkOutcome::erasing) {
-    callback(accountErasing());
-    return;
-  }
-  if (result.outcome == AuthService::LinkOutcome::callerGone) {
-    callback(error(drogon::k401Unauthorized, "sign in to link this account"));
-    return;
-  }
-  if (result.outcome == AuthService::LinkOutcome::sameAccount) {
-    Json::Value body(Json::objectValue);
-    body["user"] = userJson(*caller);
-    body["linked"] = false;  // already one account; the link was spent proving it
-    callback(jsonResponse(body));
+  AuthService::LinkResult result;
+  try {
+    result = auth_->linkAccount(caller->id, token, ctx);
+  } catch (const FootprintUnanswered& unanswered) {
+    callback(footprintUnanswered(unanswered));
     return;
   }
 
-  const AuthService::SignedIn& signedIn = *result.signedIn;
-  Json::Value body(Json::objectValue);
-  body["user"] = userJson(signedIn.user);
-  body["session"] = signedIn.sessionSecret;  // the caller's own row is gone, and its session with it
-  body["linked"] = true;
-  auto response = jsonResponse(body);
-  setSessionCookie(response, signedIn.sessionSecret, secureCookies_, cookieScopes_);
-  callback(response);
+  switch (result.outcome) {
+    case AuthService::LinkOutcome::badLink: {
+      Json::Value body(Json::objectValue);
+      body["error"] = "That link has expired";
+      body["detail"] = "Links work once and last 15 minutes.";
+      body["code"] = "expired";
+      callback(jsonResponse(body, drogon::k410Gone));
+      return;
+    }
+    case AuthService::LinkOutcome::notEmpty:
+      callback(error(drogon::k409Conflict, "this account already holds data of its own", "account-not-empty"));
+      return;
+    case AuthService::LinkOutcome::erasing:
+      callback(accountErasing());
+      return;
+    case AuthService::LinkOutcome::callerGone:
+      callback(error(drogon::k401Unauthorized, "sign in to link this account"));
+      return;
+    case AuthService::LinkOutcome::busy:
+      callback(releaseMoved(result.releaseMoved.value(), "this account"));
+      return;
+    case AuthService::LinkOutcome::sameAccount: {
+      Json::Value body(Json::objectValue);
+      body["user"] = userJson(*caller);
+      body["linked"] = false;  // already one account; the link was spent proving it
+      callback(jsonResponse(body));
+      return;
+    }
+    case AuthService::LinkOutcome::linked: {
+      const AuthService::SignedIn& signedIn = result.signedIn.value();
+      Json::Value body(Json::objectValue);
+      body["user"] = userJson(signedIn.user);
+      body["session"] = signedIn.sessionSecret;  // the caller's own row is gone, and its session with it
+      body["linked"] = true;
+      auto response = jsonResponse(body);
+      setSessionCookie(response, signedIn.sessionSecret, secureCookies_, cookieScopes_);
+      callback(response);
+      return;
+    }
+  }
 }
 
 void AuthApi::me(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
@@ -845,6 +869,38 @@ void AuthApi::signOutEverywhere(const drogon::HttpRequestPtr& req, HttpCallback&
   auto response = drogon::HttpResponse::newHttpResponse();
   response->setStatusCode(drogon::k204NoContent);
   callback(response);
+}
+
+drogon::HttpResponsePtr releaseMoved(const AuthRepository::ReleaseMoved& moved, const std::string& dropped) {
+  const std::string reason = std::visit(
+      overloaded{
+          [&](const AuthRepository::HoldOutlasted& outlasted) {
+            return "this request held " + dropped + " for longer than " + std::to_string(outlasted.holdMs / 1000) +
+                   " s and was rolled back; try again";
+          },
+          [&](const AuthRepository::OvertakenByLink&) {
+            return "a later request for " + dropped +
+                   " overtook this one, so this one was rolled back; try again in a moment";
+          },
+          [&](const AuthRepository::ReleaseAnswered&) {
+            return "the roadmap service let " + dropped +
+                   " go before this request finished, so it was rolled back; try again";
+          },
+          [&](const AuthRepository::ErasureOwed&) {
+            return dropped + " is being erased, so this request was rolled back; try again in a moment";
+          },
+      },
+      moved);
+
+  auto response = error(drogon::k503ServiceUnavailable, reason, "unavailable");
+  response->addHeader("Retry-After", "1");
+  return response;
+}
+
+drogon::HttpResponsePtr footprintUnanswered(const FootprintUnanswered& unanswered) {
+  auto response = error(drogon::k503ServiceUnavailable, unanswered.what(), "unavailable");
+  response->addHeader("Retry-After", "1");
+  return response;
 }
 
 drogon::HttpResponsePtr accountErasing() {

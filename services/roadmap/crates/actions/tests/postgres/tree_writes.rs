@@ -1057,7 +1057,7 @@ async fn a_founding_cut_at_its_commit_leaves_an_empty_account_empty_and_its_rese
         let cut = store.run(cut_commit, founding.run(&bob, &sending, &big_roadmap())).await.unwrap();
 
         let mut read = store.read().await.unwrap();
-        let held_after_the_cut = read.holds_account_data(&EngineAccount::new("B").unwrap()).await.unwrap();
+        let held_after_the_cut = read.find_footprint(&EngineAccount::new("B").unwrap()).await.unwrap().holds();
         drop(read);
         let listed_after_the_cut = readback.roadmaps().await;
 

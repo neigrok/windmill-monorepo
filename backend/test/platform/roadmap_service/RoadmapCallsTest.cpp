@@ -217,7 +217,7 @@ TEST(roadmap_call_each_kind_reads_its_doors_status_classes) {
                                         DoorAnswer::unanswered("timeout")};
   std::vector<std::string> read;
   for (const CallKind kind : {CallKind::putAccount, CallKind::eraseAccount, CallKind::revokeCredential,
-                              CallKind::plantSignupFork}) {
+                              CallKind::plantSignupFork, CallKind::releaseFence}) {
     std::string line(kindName(kind));
     for (const DoorAnswer& answer : answers) line += " " + answer.word() + "=" + verdictWord(owed(1, kind, kAda, 0).verdictOn(answer));
     read.push_back(line);
@@ -231,11 +231,17 @@ TEST(roadmap_call_each_kind_reads_its_doors_status_classes) {
                      "revoke-credential 200=fault 204=done 404=fault 409=fault 410=fault 400=fault 503=transient 401=fault "
                      "500=fault timeout=transient",
                      "plant-signup-fork 200=done 204=fault 404=done 409=done 410=fault 400=done 503=transient 401=fault "
+                     "500=fault timeout=transient",
+                     "release-fence 200=fault 204=done 404=fault 409=fault 410=fault 400=stopped 503=transient 401=fault "
                      "500=fault timeout=transient"}));
   CHECK_EQ(owed(1, CallKind::eraseAccount, kAda, 0).deadlineMs(), std::int64_t{30'000});
   CHECK_EQ(owed(1, CallKind::plantSignupFork, kAda, 0).deadlineMs(), std::int64_t{5'000});
   CHECK_EQ(owed(1, CallKind::putAccount, kAda, 0).deadlineMs(), std::int64_t{2'000});
   CHECK_EQ(owed(1, CallKind::revokeCredential, kAda, 0).deadlineMs(), std::int64_t{2'000});
+  CHECK_EQ(owed(1, CallKind::releaseFence, kAda, 0).deadlineMs(), std::int64_t{2'000});
+  CHECK(kindFrom("release-fence") == std::optional<CallKind>{CallKind::releaseFence});
+  CHECK(kindsOf(Lane::prompt) ==
+        (std::vector<CallKind>{CallKind::putAccount, CallKind::revokeCredential, CallKind::releaseFence}));
 }
 
 // Both fork doors send the secret and JSON and keep a whole answer's body; a cut body is a fault, a hang ends at 2 s.
@@ -280,7 +286,7 @@ TEST(roadmap_call_the_client_calls_each_door_with_the_secret_and_reads_every_ans
   const std::string cut = "HTTP/1.1 503 Played\r\nContent-Length: 40\r\nConnection: close\r\n\r\nPRIVATE";
   PlayedDoor door{{PlayedDoor::raw(204, ""), PlayedDoor::raw(410, ""), PlayedDoor::raw(400, "PRIVATE_BODY"),
                    PlayedDoor::raw(503, ""), PlayedDoor::raw(500, "PRIVATE_BODY"), std::nullopt, cut,
-                   PlayedDoor::raw(204, ""), PlayedDoor::raw(204, "")}};
+                   PlayedDoor::raw(204, ""), PlayedDoor::raw(204, ""), PlayedDoor::raw(204, "")}};
   RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
   OwedRoadmapCall put = owed(1, CallKind::putAccount, kAda, 0);
   put.body = R"({"name":"Ada Lovelace"})";
@@ -289,12 +295,16 @@ TEST(roadmap_call_the_client_calls_each_door_with_the_secret_and_reads_every_ans
   for (int asked = 0; asked < 7; ++asked) answers.push_back(client.call(put).word());
   const DoorAnswer erased = client.call(owed(2, CallKind::eraseAccount, kAda, 0));
   const DoorAnswer revoked = client.call(owed(3, CallKind::revokeCredential, kSession, 0));
+  OwedRoadmapCall release = owed(4, CallKind::releaseFence, kAda, 0);
+  release.body = OwedRoadmapCall::fenceBody(FenceOrder{5});
+  const DoorAnswer released = client.call(release);
   const std::vector<PlayedDoor::Request> requests = door.requests();
 
   CHECK_EQ(answers, (std::vector<std::string>{"204", "410", "400", "503", "500", "timeout", "cut"}));
   CHECK_EQ(erased.word(), std::string("204"));
   CHECK_EQ(revoked.word(), std::string("204"));
-  REQUIRE_EQ(requests.size(), std::size_t{9});
+  CHECK_EQ(released.word(), std::string("204"));
+  REQUIRE_EQ(requests.size(), std::size_t{10});
   CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")), "put /internal/accounts/" + kAda + " http/1.1");
   CHECK((requests[0].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
   CHECK(requests[0].head.find("\r\ncontent-type: application/json") != std::string::npos);
@@ -304,6 +314,10 @@ TEST(roadmap_call_the_client_calls_each_door_with_the_secret_and_reads_every_ans
   CHECK_EQ(requests[8].head.substr(0, requests[8].head.find("\r\n")),
            "post /internal/credentials/" + kSession + "/revoke http/1.1");
   CHECK((requests[8].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
+  CHECK_EQ(requests[9].head.substr(0, requests[9].head.find("\r\n")), "delete /internal/accounts/" + kAda + "/fence http/1.1");
+  CHECK((requests[9].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
+  CHECK(requests[9].head.find("\r\ncontent-type: application/json") != std::string::npos);
+  CHECK_EQ(requests[9].body, std::string(R"({"order":5})"));
 }
 
 TEST(roadmap_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
@@ -311,7 +325,7 @@ TEST(roadmap_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
   holds["holds"] = true;
   Json::Value empty(Json::objectValue);
   empty["holds"] = false;
-  PlayedDoor door{{PlayedDoor::reply(200, holds), PlayedDoor::reply(200, empty), PlayedDoor::raw(503, ""),
+  PlayedDoor door{{PlayedDoor::reply(200, holds), PlayedDoor::reply(200, empty), PlayedDoor::raw(500, ""),
                    PlayedDoor::raw(200, "PRIVATE not json"), PlayedDoor::raw(200, R"({"holds":"no"})")}};
   RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
 
@@ -331,11 +345,64 @@ TEST(roadmap_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
   CHECK(first);
   CHECK(!second);
   CHECK_EQ(failures, (std::vector<std::string>{
-                         "the roadmap service's footprint door answered 503, not 200",
+                         "the roadmap service's footprint door answered 500, not 200",
                          "the roadmap service's footprint door answered 200 with no JSON object",
                          "the roadmap service's footprint door answered 200 with no boolean holds"}));
   CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")),
            "get /internal/accounts/" + kAda + "/footprint http/1.1");
+}
+
+// The fence is the footprint's question asked by POST under the link's order, read as strictly: a link's locked ask,
+// never its pre-check. Only the service's refusal of the order answers superseded; a busy service and an ask nobody
+// answered throw unanswered, worded from it.
+TEST(roadmap_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_from_a_whole_200_answer) {
+  Json::Value holds(Json::objectValue);
+  holds["holds"] = true;
+  Json::Value fenced(Json::objectValue);
+  fenced["holds"] = false;
+  Json::Value superseded(Json::objectValue);
+  superseded["code"] = "fence-superseded";
+  superseded["error"] = "PRIVATE";
+  Json::Value conflict(Json::objectValue);
+  conflict["code"] = "conflict";
+  Json::Value busy(Json::objectValue);
+  busy["code"] = "busy";
+  PlayedDoor door{{PlayedDoor::reply(200, fenced), PlayedDoor::reply(200, holds), PlayedDoor::reply(409, superseded),
+                   PlayedDoor::reply(409, conflict), PlayedDoor::reply(503, busy), PlayedDoor::raw(404, ""),
+                   PlayedDoor::raw(200, R"({"holds":"no"})"), std::nullopt}};
+  RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
+
+  const LockedFootprint first = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{5});
+  const LockedFootprint second = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{6});
+  const LockedFootprint third = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{7});
+  std::vector<std::string> failures;
+  for (int asked = 0; asked < 5; ++asked) {
+    try {
+      client.fenceUnlessHolding(UserId{kAda}, FenceOrder{7});
+      failures.push_back("answered");
+    } catch (const FootprintUnanswered& unanswered) {
+      failures.push_back(std::string("unanswered: ") + unanswered.what());
+    } catch (const std::runtime_error& failure) {
+      failures.push_back(failure.what());
+    }
+  }
+  const std::vector<PlayedDoor::Request> requests = door.requests();
+
+  CHECK(first == LockedFootprint::empty);
+  CHECK(second == LockedFootprint::holds);
+  CHECK(third == LockedFootprint::superseded);
+  CHECK_EQ(failures, (std::vector<std::string>{
+                         "the roadmap service's fence door answered 409, not 200",
+                         "unanswered: the roadmap service is busy or stopping and did not answer the fence",
+                         "the roadmap service's fence door answered 404, not 200",
+                         "the roadmap service's fence door answered 200 with no boolean holds",
+                         "unanswered: the roadmap service did not answer the fence: timeout"}));
+  REQUIRE_EQ(requests.size(), std::size_t{8});
+  CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")), "post /internal/accounts/" + kAda + "/fence http/1.1");
+  CHECK((requests[0].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
+  CHECK(requests[0].head.find("\r\ncontent-type: application/json") != std::string::npos);
+  CHECK_EQ(requests[0].body + " " + requests[1].body + " " + requests[2].body,
+           std::string(R"({"order":5} {"order":6} {"order":7})"));
 }
 
 TEST(roadmap_call_an_address_is_both_variables_or_neither_and_a_refusal_names_a_variable) {

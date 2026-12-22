@@ -12,7 +12,7 @@ use sync_core::limits::IMPORT_LINE_BYTES;
 use sync_core::number::Number;
 use sync_core::record::{ObjectMembers, Record};
 use sync_core::row::Row;
-use sync_core::seq::Seq;
+use sync_core::seq::{NameOrder, Seq};
 use sync_core::stamp::{Actor, ServerStamp, Stamp};
 use sync_server::ports::store::{Account, Revision, ScopeHead, ScopeState, Spent, Stored};
 
@@ -55,7 +55,7 @@ impl ImportEntry {
     pub fn decode_account(entry: &Json) -> Result<Account, ImportRule> {
         let members = EntryMembers::new(entry, &["id", "name"])?;
         let name = AccountName::new(members.text("name")?).map_err(ImportRule::AccountName)?;
-        Ok(Account::new(members.account("id")?, name))
+        Ok(Account::new(members.account("id")?, name, NameOrder::ZERO))
     }
 
     // A thin form, which names no time: `{born?, id, life, seq, t}`.
@@ -612,7 +612,11 @@ mod tests {
 
         let held = HeldCounts::new().with_rows(1).with_spent(1);
         let entries = [
-            ImportEntry::Account(Account::new(john, AccountName::new("John").unwrap())),
+            ImportEntry::Account(Account::new(
+                john,
+                AccountName::new("John").unwrap(),
+                NameOrder::ZERO,
+            )),
             ImportEntry::Scope(ImportedScope::new(probe_scope, held)),
             ImportEntry::Record(Stored::Row(
                 Row::decode(&registry, &Json::parse(row).unwrap()).unwrap(),
@@ -652,6 +656,7 @@ mod tests {
         let john = Account::new(
             AccountId::new("John Doe").unwrap(),
             AccountName::new("John").unwrap(),
+            NameOrder::ZERO,
         );
         let mut writer = ImportWriter::new(Vec::new(), &registry);
         writer.write(&ImportEntry::Account(john)).unwrap();

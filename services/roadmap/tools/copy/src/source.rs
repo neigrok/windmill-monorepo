@@ -11,7 +11,7 @@ use sync_core::id::{AccountId, AccountName, ScopeKey};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
-use sync_core::seq::Seq;
+use sync_core::seq::{NameOrder, Seq};
 use sync_server::ports::store::{Account, ScopeState};
 
 use crate::activity::LegacyOp;
@@ -257,7 +257,7 @@ impl SourceDatabase {
             };
             let account = AccountId::new(&id).map_err(|_| unread("id"))?;
             let name = AccountName::new(&name).map_err(|_| unread("name"))?;
-            owners.push(Account::new(account, name));
+            owners.push(Account::new(account, name, NameOrder::ZERO));
         }
 
         Ok(owners)

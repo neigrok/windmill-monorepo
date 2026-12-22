@@ -8,7 +8,7 @@ use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId, Requ
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::row::Row;
-use sync_core::seq::{IntentNumber, Seq};
+use sync_core::seq::{IntentNumber, NameOrder, Seq};
 use sync_core::stamp::{Actor, ServerStamp, Stamp};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
@@ -268,6 +268,7 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
             .put(&[Account::new(
                 john.clone(),
                 AccountName::new("John Doe").unwrap(),
+                NameOrder::ZERO,
             )])
             .await
             .unwrap();
@@ -293,6 +294,7 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
             .put(&[Account::new(
                 john.clone(),
                 AccountName::new("Johnny Doe").unwrap(),
+                NameOrder::ZERO,
             )])
             .await
             .unwrap();
@@ -304,7 +306,11 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
 
         assert_eq!(
             accounts,
-            [Account::new(john, AccountName::new("Johnny Doe").unwrap())]
+            [Account::new(
+                john,
+                AccountName::new("Johnny Doe").unwrap(),
+                NameOrder::ZERO
+            )]
         );
         assert_eq!(stored.replicas(), second().replicas());
         assert_eq!(stored.results(), second().results());

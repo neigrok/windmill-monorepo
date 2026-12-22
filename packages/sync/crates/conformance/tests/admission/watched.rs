@@ -13,10 +13,11 @@ use sync_probe::tables::{Branch, ProbeTables, ProbeWrite};
 use sync_server::access::Writable;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::store::{
-    AccountRepository, Batch, Bound, Dated, Epoch, FoundRows, HeldScope, Removals, Replica,
-    ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey, ResultRepository,
-    Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks,
-    ScopeRepository, SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
+    Account, AccountFence, AccountRepository, AccountState, Batch, Bound, Dated, Epoch,
+    FenceRepository, Footprint, FoundRows, HeldScope, Removals, Replica, ReplicaRepository,
+    Request, RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
+    RevisionRepository, RowAddress, RowRepository, ScopeHead, ScopeLocks, ScopeRepository,
+    SerialGroup, Store, StoredResult, StoredRow, WriteTransaction,
 };
 use tokio::sync::Notify;
 
@@ -294,6 +295,10 @@ impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
         = Watched<'t, W::Requests<'t>>
     where
         Self: 't;
+    type Fences<'t>
+        = Watched<'t, W::Fences<'t>>
+    where
+        Self: 't;
 
     fn scopes(&mut self) -> Self::Scopes<'_> {
         Watched {
@@ -342,6 +347,28 @@ impl<W: WriteTransaction> WriteTransaction for WatchedWrite<W> {
             repository: self.storage.transaction.accounts(),
             watch: &self.storage.watch,
         }
+    }
+
+    fn fences(&mut self) -> Self::Fences<'_> {
+        Watched {
+            repository: self.storage.transaction.fences(),
+            watch: &self.storage.watch,
+        }
+    }
+
+    async fn find_account_state(
+        &mut self,
+        account: &AccountId,
+    ) -> Result<AccountState, StoreFault> {
+        let WatchedProductStorage { transaction, watch } = &mut self.storage;
+        watch.enter("find_account_state").await?;
+        watch.leave(transaction.find_account_state(account).await).await
+    }
+
+    async fn find_footprint(&mut self, account: &AccountId) -> Result<Footprint, StoreFault> {
+        let WatchedProductStorage { transaction, watch } = &mut self.storage;
+        watch.enter("find_footprint").await?;
+        watch.leave(transaction.find_footprint(account).await).await
     }
 
     fn product_storage(&mut self) -> &mut WatchedProductStorage<W> {
@@ -660,9 +687,21 @@ impl<W: WriteTransaction<ProductStorage: ProbeTables>> ProbeTables for WatchedPr
     }
 }
 
+impl<R: FenceRepository> FenceRepository for Watched<'_, R> {
+    async fn find(&mut self, account: &AccountId) -> Result<Option<AccountFence>, StoreFault> {
+        self.watch.enter("fences.find").await?;
+        self.watch.leave(self.repository.find(account).await).await
+    }
+}
+
 impl<R: AccountRepository> AccountRepository for Watched<'_, R> {
     async fn lock(&mut self, account: &AccountId) -> Result<(), StoreFault> {
         self.watch.enter("accounts.lock").await?;
         self.watch.leave(self.repository.lock(account).await).await
+    }
+
+    async fn find(&mut self, ids: &[AccountId]) -> Result<Vec<Account>, StoreFault> {
+        self.watch.enter("accounts.find").await?;
+        self.watch.leave(self.repository.find(ids).await).await
     }
 }

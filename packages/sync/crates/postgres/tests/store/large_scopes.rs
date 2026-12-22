@@ -383,7 +383,7 @@ async fn an_accounts_data_probe_reads_one_entry_of_what_it_holds_beside_thousand
             ("nothing's", &jim),
         ] {
             let before = IndexReads::new(read.connection(), "sync", &tables).await;
-            let holds = read.holds_account_data(account).await.unwrap();
+            let holds = read.find_footprint(account).await.unwrap().holds();
             let after = IndexReads::new(read.connection(), "sync", &tables).await;
             reads.push(format!(
                 "{} {holder}, {holds}: {}",

@@ -551,12 +551,12 @@ TEST(apple_takeover_finishes_while_an_unrelated_sync_push_holds_its_replica) {
   const auto arrived = arrival.wait_for(std::chrono::seconds(5));
   CHECK(arrived == std::future_status::ready);
   auto takeover = std::async(std::launch::async, [&] {
-    return auth.takeOverIdentity(identity, world().account("AX"), world().account("BX"));
+    return auth.takeOverIdentity(identity, world().account("AX"), world().account("BX"), 1'800'000'000'000);
   });
   const auto completed = takeover.wait_for(std::chrono::seconds(2));
   gate.release.set_value();
   CHECK(completed == std::future_status::ready);
-  CHECK(takeover.get());
+  CHECK(std::holds_alternative<AuthRepository::Folded>(takeover.get()));
   const auto outcome = push.get();
   CHECK_EQ(outcome.status, 200);
   CHECK_EQ(outcome.body["lastN"].asUInt64(), 1u);
