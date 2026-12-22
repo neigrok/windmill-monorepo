@@ -218,8 +218,8 @@ content would clip, retaining the chosen text size, side controls and native hor
 
 App workouts start from a saved routine. Workouts received from another surface without a routine
 retain their movement picker and read as **Free workout**. Receipts do not create routines.
-The bundled movement catalogue uses backend seed identities. Only shares and connected-log credentials use REST,
-through `GymRest`.
+The bundled movement catalogue, `SeedExercises` in `:gym:domain`, is the contract's `packages/api-contract/gym/movements.json`
+written out, and a test holds it there. Only shares and connected-log credentials use REST, through `GymRest`.
 `coach/turn/` is the phone Coach: `CoachTurns` (one per application, handed out by
 `TrainingStore.coachTurns`) admits a question, records it and runs the turn on `:agent`'s `TurnRunner` with gym's
 profile (`GymProfile`: catalog/3's tools for the seat, each strict as the catalog states it, and the words in

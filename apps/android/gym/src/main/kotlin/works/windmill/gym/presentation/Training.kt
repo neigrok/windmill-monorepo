@@ -12,6 +12,7 @@ import works.windmill.domain.kit.Instant as DomainInstant
 import works.windmill.gym.domain.sync.Exercise as DomainExercise
 import works.windmill.gym.domain.sync.LoadBound
 import works.windmill.gym.domain.sync.RoutineEntry as DomainRoutineEntry
+import works.windmill.gym.domain.sync.SeedExercises
 import works.windmill.gym.domain.sync.Session as DomainSession
 import works.windmill.gym.domain.sync.SetTarget as DomainSetTarget
 import works.windmill.gym.domain.sync.TrainingSet as DomainTrainingSet
@@ -42,16 +43,12 @@ data class Exercise(
     }
 }
 
-// Ids and names must stay byte-identical to backend/db/schema.sql's seed; signed in, the server wins.
+// The movements a fresh account is offered first, in this order.
 object TheSix {
-    val movements = listOf(
-        Exercise("back-squat", "Back Squat", "squat", "barbell", 2.5),
-        Exercise("bench-press", "Bench Press", "press", "barbell", 2.5),
-        Exercise("deadlift", "Deadlift", "hinge", "barbell", 2.5),
-        Exercise("overhead-press", "Overhead Press", "press", "barbell", 2.5),
-        Exercise("barbell-row", "Barbell Row", "pull", "barbell", 2.5),
-        Exercise("chin-up", "Chin Up", "pull", "bodyweight", 2.5),
-    )
+    val movements = listOf("back-squat", "bench-press", "deadlift", "overhead-press", "barbell-row", "chin-up").map { id ->
+        val seed = SeedExercises.all.first { it.id.record.string == id }
+        Exercise(id, seed.name, seed.pattern, seed.equipment, seed.stepKg, loadCount = seed.loadCount)
+    }
 }
 
 // One set of a scheme. No `reps` is max; no `weightKg` is last time's Nth set.

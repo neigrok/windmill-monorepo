@@ -3,6 +3,7 @@ package works.windmill.gym.domain.sync
 import org.junit.Assert.*
 import org.junit.Test
 import works.windmill.domain.kit.*
+import works.windmill.domain.testing.Contract
 import works.windmill.sync.api.Change
 import works.windmill.sync.core.Json
 import works.windmill.sync.core.MeasureUnit
@@ -21,6 +22,19 @@ class CataloguePreferencesTests {
         }
         for (id in listOf("dip", "pull-up", "muscle-up")) assertNotNull(Catalogue(emptyList(), emptyList()).find(Id(id, Exercise)))
         assertFalse((Exercise as EntityType<*>) is RemovableType<*>)
+    }
+
+    @Test fun seedMovementsAreTheContractsFieldForFieldAndInItsOrder() {
+        val written = SeedExercises.all.map { seed ->
+            val identity = mapOf("id" to Json.of(seed.id.record.toString()))
+            val count = if (seed.equipment == "dumbbell" || seed.loadCount != 1) mapOf("loadCount" to Json.of(seed.loadCount)) else emptyMap()
+            Json.Obj((identity + seed.fields() + count).toList()).jcs
+        }
+
+        val movements = Contract.json("gym/movements.json").arr().map { it.jcs }
+        val differing = movements.zip(written).filter { (movement, seed) -> movement != seed }
+        assertEquals(emptyList<Pair<String, String>>(), differing)
+        assertEquals(movements.size, written.size)
     }
 
     @Test fun catalogueReadsAliasesOverridesHeldSeedNamesAndStableNameOrdering() {
