@@ -131,7 +131,7 @@ mod tests {
     use proptest::test_runner::TestRunner;
 
     use crate::ids::{FracKey, StepId};
-    use crate::intent::{RoadmapWrites, StepRegister, Write};
+    use crate::intent::Revived;
     use crate::rules::writes::revive;
     use crate::time::RecordStamp;
 
@@ -384,14 +384,7 @@ mod tests {
         let stored = roadmaps();
         let joined = roadmaps();
 
-        let mut renamed = RoadmapWrites::default();
-        renamed.add_step(Write::new(
-            Step::new(big_task.clone(), RecordStamp::Unstamped)
-                .with_ord(FracKey::new("a0"))
-                .with_label("Big".to_owned()),
-            &[StepRegister::Life, StepRegister::Label],
-        ));
-        let revived = revive(&joined[0], &renamed);
+        let revived = revive(&joined[0], &[Revived::Step(big_task.clone())]);
         let after: Vec<Roadmap> =
             joined.into_iter().map(|roadmap| roadmap.with_changes(&revived)).collect();
         let reach = Reach::new(&branches, &after).settle(&stored);

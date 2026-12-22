@@ -3985,7 +3985,8 @@ its tree's owner → `forbidden`, so a reader's overlay holds their marks alone 
 
 **Revival.** An intent's delta of a `node` or a `kind` carrying an alive life, whose record is still dead once
 joined (the delete is newer), takes `life := alive` at the server stamp of step 9's next pass. So a step or
-kind a person changed is present, whichever of the change and the delete came first.
+kind a person changed is present, whichever of the change and the delete came first. A `create` (§4.1) is no
+change and revives nothing: sent again after the delete, it leaves the record dead (§4.3, INV-2).
 
 **Visibility.** A root's `visibility` is the owner's field, written under the gesture's stamp, so the newest
 choice stands whenever it arrives. When an intent changes its value, by a delta or a restore, the root's `reach`

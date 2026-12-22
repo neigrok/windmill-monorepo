@@ -5,7 +5,8 @@ use std::sync::Arc;
 use domain::branches::Branches;
 use domain::ids::{AccountId as DomainAccount, MessageId, TreeId};
 use domain::intent::{
-    AccountWrites, MessageRegister, Origin as DomainOrigin, OverlayWrites, RoadmapWrites, Writes,
+    AccountWrites, MessageRegister, Origin as DomainOrigin, OverlayWrites, Revived, RoadmapWrites,
+    Writes,
 };
 use domain::records::{Parent, Touched, Tree};
 use domain::rules::consequences::{Consequences, Joined, Seat, Written};
@@ -13,6 +14,7 @@ use domain::rules::reach::Reach;
 use domain::rules::roadmap_death::RoadmapDeath;
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{RecordId, ScopePlace};
+use sync_server::admission::identity::Op;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     Change, Declared, Discovery, Effects, IntentView, Locked, Origin, ResolvedPart, Rules,
@@ -61,7 +63,7 @@ impl RoadmapRules {
         Ok(account)
     }
 
-    // The roadmap records the intent's own deltas wrote, as the domain reads writes.
+    // The meta and the steps the intent's own deltas wrote, as the domain reads writes.
     pub fn roadmap_writes(&self, intent: &IntentView<'_>) -> Result<RoadmapWrites, CodecError> {
         let mut roadmap = RoadmapWrites::default();
         for delta in intent.deltas() {
@@ -70,10 +72,10 @@ impl RoadmapRules {
             match roadmap_type {
                 RoadmapType::Meta => roadmap.add_meta(self.codec.meta_write(&address, delta)?),
                 RoadmapType::Node => roadmap.add_step(self.codec.step_write(&address, delta)?),
-                RoadmapType::Kind => roadmap.add_kind(self.codec.kind_write(&address, delta)?),
                 RoadmapType::Tree
                 | RoadmapType::Folder
                 | RoadmapType::Edge
+                | RoadmapType::Kind
                 | RoadmapType::Progress
                 | RoadmapType::Pointer
                 | RoadmapType::Subtask
@@ -86,6 +88,38 @@ impl RoadmapRules {
             }
         }
         Ok(roadmap)
+    }
+
+    // The steps and kinds the intent's own deltas revive, by the op the engine reads in each delta's shape.
+    pub fn revived(&self, intent: &IntentView<'_>) -> Result<Vec<Revived>, CodecError> {
+        let mut revived = Vec::new();
+        for delta in intent.deltas() {
+            let op = Op::new(delta.type_decl(), delta.born(), delta.life().as_ref());
+            if op != Some(Op::Revive) {
+                continue;
+            }
+
+            let roadmap_type = self.codec.roadmap_type(delta.type_decl());
+            let address = self.codec.address(intent.scope(), roadmap_type, delta.id());
+            match roadmap_type {
+                RoadmapType::Node => revived.push(Revived::Step(self.codec.step_id(&address)?)),
+                RoadmapType::Kind => revived.push(Revived::Kind(self.codec.kind_id(&address)?)),
+                RoadmapType::Tree
+                | RoadmapType::Folder
+                | RoadmapType::Meta
+                | RoadmapType::Edge
+                | RoadmapType::Progress
+                | RoadmapType::Pointer
+                | RoadmapType::Subtask
+                | RoadmapType::StepLink
+                | RoadmapType::StepNote
+                | RoadmapType::CoachThread
+                | RoadmapType::CoachMessage
+                | RoadmapType::CoachProposal
+                | RoadmapType::CoachWriteFate => {}
+            }
+        }
+        Ok(revived)
     }
 
     // The places of the steps whose life a tree intent writes or restores, where its subtrees' reach settles from.
@@ -153,7 +187,7 @@ impl RoadmapRules {
             ),
             Seat::Overlay { .. } => Writes::default(),
         };
-        Ok(Written::new(writes, order, messages))
+        Ok(Written::new(writes, order, self.revived(intent)?, messages))
     }
 
     // What the check decides once it holds every row it read: the domain's consequences of the intent, encoded.
@@ -392,15 +426,18 @@ impl<T: Send> Rules<T> for RoadmapRules {
 
 #[cfg(test)]
 mod tests {
+    use domain::ids::{KindId, StepId};
     use sync_core::clock::EpochMs;
     use sync_core::delta::Delta;
     use sync_core::id::{AccountId, RecordKey, ReplicaId, ScopeKey};
     use sync_core::jcs::Canonical;
     use sync_core::json::Json;
+    use sync_core::record::LifeState;
     use sync_core::row::Row;
     use sync_core::seq::IntentNumber;
+    use sync_core::stamp::Stamp;
     use sync_core::versions::Slot;
-    use sync_server::ports::product::IntentDelta;
+    use sync_server::ports::product::{IntentDelta, WriteStamp};
     use sync_server::ports::store::Epoch;
     use sync_server::refusal::{ProductCode, Refusal, RefusalCode};
 
@@ -593,6 +630,52 @@ mod tests {
 
         let steps: Vec<&str> = places.iter().map(|place| place.step().as_str()).collect();
         assert_eq!(steps, ["basics", "restored"]);
+    }
+
+    #[test]
+    fn a_change_to_a_step_or_kind_revives_it_and_a_create_a_delete_or_a_bare_field_does_not() {
+        let binding = RoadmapBinding::new().unwrap();
+        let rules = rules(&binding);
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let scope = rules.codec.tree_scope(tree);
+
+        let sent = [
+            r#"{"t":"node","id":"changed","life":["alive","3000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa"}"#,
+            r#"{"t":"node","id":"created","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa"}"#,
+            r#"{"t":"node","id":"deleted","life":["dead","3000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa"}"#,
+            r#"{"t":"node","id":"relabelled","born":"1000:0:r_aaaaaaaaaaaa","f":{"label":["Big task","3000:0:r_aaaaaaaaaaaa"]}}"#,
+            r#"{"t":"kind","id":"changed-kind","life":["alive","3000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa"}"#,
+            r#"{"t":"kind","id":"created-kind","life":["alive","1000:0:r_aaaaaaaaaaaa"],"born":"1000:0:r_aaaaaaaaaaaa"}"#,
+        ]
+        .map(|sent| delta(&binding, sent));
+        let planted = |id: &str, born: WriteStamp| {
+            let node = Arc::clone(rules.codec.type_decl(RoadmapType::Node));
+            let planted = ServerDelta::new(node, RecordId::named(id)).with_born(born);
+            IntentDelta::Server(planted.with_life(LifeState::Alive, WriteStamp::Minted))
+        };
+        let held = WriteStamp::Carried(Stamp::parse("1000:0:r_aaaaaaaaaaaa").unwrap());
+        let by_the_server = [
+            planted("changed-here", held),
+            planted("created-here", WriteStamp::Minted),
+        ];
+        let deltas: Vec<IntentDelta> = sent.into_iter().chain(by_the_server).collect();
+
+        let caller = AccountId::new("A").unwrap();
+        let origin = Origin::Server { request: None };
+        let epoch = Epoch::new("ep-1").unwrap();
+        let now = EpochMs::new(3000).unwrap();
+        let intent = IntentView::new(&scope, &caller, &origin, now, &epoch, &deltas, &[]);
+
+        let revived = rules.revived(&intent).unwrap();
+
+        assert_eq!(
+            revived,
+            [
+                Revived::Step(StepId::new("changed").unwrap()),
+                Revived::Kind(KindId::new("changed-kind").unwrap()),
+                Revived::Step(StepId::new("changed-here").unwrap()),
+            ]
+        );
     }
 
     #[test]

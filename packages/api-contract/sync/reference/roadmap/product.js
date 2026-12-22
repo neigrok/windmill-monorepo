@@ -438,10 +438,10 @@ export class RoadmapProduct {
   }
 
   // §5: a change to a step or a kind carries its life as alive; one that is still dead once it has joined, the delete
-  // being newer, the server revives.
+  // being newer, the server revives. A create (§4.1), whose life stamp is its born, is no change and revives nothing.
   revive(ctx, outcome) {
     for (const delta of ctx.deltas) {
-      if (!REVIVED_BY_A_CHANGE.includes(delta.t) || delta.life?.[0] !== 'alive') continue;
+      if (!REVIVED_BY_A_CHANGE.includes(delta.t) || delta.life?.[0] !== 'alive' || delta.life[1] === delta.born) continue;
       const row = outcome.row(ctx.originScopeKey, delta.t, delta.id);
       if (!present(row)) outcome.append(ctx.originScopeKey, { t: delta.t, id: delta.id, born: row.born, life: ['alive', null] });
     }

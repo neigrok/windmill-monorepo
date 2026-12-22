@@ -4,8 +4,7 @@ use crate::coach::CoachMessage;
 use crate::errors::{Refusal, RootWrite};
 use crate::ids::{AccountId, StepId, TreeId};
 use crate::intent::{
-    MessageRegister, MetaRegister, Origin, OverlayRecord, RoadmapWrites, TreeRegister, Write,
-    WrittenLife,
+    MessageRegister, MetaRegister, Origin, OverlayRecord, Revived, TreeRegister, Write, WrittenLife,
 };
 use crate::records::{Life, Meta, Tree};
 use crate::roadmap::Roadmap;
@@ -69,31 +68,27 @@ pub fn own_guide(
     Changes::new(vec![Change::GuideOwned { tree }])
 }
 
-pub fn revive(after: &Roadmap, written: &RoadmapWrites) -> Changes {
+pub fn revive(after: &Roadmap, revived: &[Revived]) -> Changes {
     let tree = after.tree();
 
-    let revived_steps = written
-        .steps()
-        .writes()
-        .into_iter()
-        .filter(|write| write.life() == Some(WrittenLife::Alive))
-        .filter(|write| after.step(write.record().id()).is_some_and(|step| !step.present()))
-        .map(|write| Change::StepRevived {
-            tree,
-            step: write.record().id().clone(),
-        });
-    let revived_kinds = written
-        .kinds()
-        .writes()
-        .into_iter()
-        .filter(|write| write.life() == Some(WrittenLife::Alive))
-        .filter(|write| after.kind(write.record().id()).is_some_and(|kind| !kind.present()))
-        .map(|write| Change::KindRevived {
-            tree,
-            kind: write.record().id().clone(),
-        });
+    let still_dead = revived.iter().filter_map(|revived| match revived {
+        Revived::Step(id) => {
+            let step = after.step(id).filter(|step| !step.present())?;
+            Some(Change::StepRevived {
+                tree,
+                step: step.id().clone(),
+            })
+        }
+        Revived::Kind(id) => {
+            let kind = after.kind(id).filter(|kind| !kind.present())?;
+            Some(Change::KindRevived {
+                tree,
+                kind: kind.id().clone(),
+            })
+        }
+    });
 
-    Changes::new(revived_steps.chain(revived_kinds).collect())
+    Changes::new(still_dead.collect())
 }
 
 pub fn subtree_depth(holder: &Roadmap, step: &StepId) -> Result<usize, Refusal> {
@@ -164,7 +159,6 @@ pub fn refuse_final_turn(
 mod tests {
     use crate::coach::MessageState;
     use crate::ids::{FracKey, KindId, MessageId, ThreadId};
-    use crate::intent::{KindRegister, StepRegister};
     use crate::records::{Kind, Parent, Pointer, Step};
     use crate::time::{RecordStamp, Stamp};
 
@@ -296,53 +290,41 @@ mod tests {
     }
 
     #[test]
-    fn a_write_of_a_life_alive_revives_a_step_or_kind_still_dead_and_a_death_or_a_field_revives_nothing()
-     {
+    fn a_step_or_kind_the_intent_revives_and_leaves_dead_is_brought_back_and_no_other_is() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let step = |id: &str| StepId::new(id).unwrap();
-        let build = KindId::new("build").unwrap();
+        let kind = |id: &str| KindId::new(id).unwrap();
+        let held_step = |id: &str, ord: &str, present: bool| {
+            Step::new(step(id), RecordStamp::Unstamped)
+                .with_ord(FracKey::new(ord))
+                .with_present(present)
+        };
+        let held_kind = |id: &str, ord: &str| {
+            Kind::new(kind(id), RecordStamp::Unstamped)
+                .with_ord(FracKey::new(ord))
+                .with_present(false)
+        };
         let roadmap = Roadmap::new(
             tree,
             None,
             vec![
-                Step::new(step("Big task"), RecordStamp::Unstamped)
-                    .with_ord(FracKey::new("a0"))
-                    .with_present(false),
-                Step::new(step("Small task"), RecordStamp::Unstamped).with_ord(FracKey::new("a1")),
-                Step::new(step("Gone task"), RecordStamp::Unstamped)
-                    .with_ord(FracKey::new("a2"))
-                    .with_present(false),
-                Step::new(step("Old task"), RecordStamp::Unstamped)
-                    .with_ord(FracKey::new("a3"))
-                    .with_present(false),
+                held_step("Big task", "a0", false),
+                held_step("Small task", "a1", true),
+                held_step("Gone task", "a2", false),
             ],
             vec![],
-            vec![
-                Kind::new(build.clone(), RecordStamp::Unstamped)
-                    .with_ord(FracKey::new("a0"))
-                    .with_present(false),
-            ],
+            vec![held_kind("build", "a0"), held_kind("learn", "a1")],
             vec![],
             vec![],
         )
         .unwrap();
-        let written_step = |id: &str, present: bool, registers: &[StepRegister]| {
-            let step = Step::new(step(id), RecordStamp::Unstamped)
-                .with_ord(FracKey::new("a0"))
-                .with_present(present);
-            Write::new(step, registers)
-        };
-        let mut written = RoadmapWrites::default();
-        written.add_kind(Write::new(
-            Kind::new(build.clone(), RecordStamp::Unstamped).with_ord(FracKey::new("a0")),
-            &[KindRegister::Life],
-        ));
-        written.add_step(written_step("Big task", true, &[StepRegister::Life]));
-        written.add_step(written_step("Small task", true, &[StepRegister::Life]));
-        written.add_step(written_step("Gone task", false, &[StepRegister::Life]));
-        written.add_step(written_step("Old task", true, &[StepRegister::Label]));
+        let revived = [
+            Revived::Step(step("Big task")),
+            Revived::Step(step("Small task")),
+            Revived::Kind(kind("build")),
+        ];
 
-        let changes = revive(&roadmap, &written);
+        let changes = revive(&roadmap, &revived);
 
         assert_eq!(
             changes.changes(),
@@ -351,7 +333,10 @@ mod tests {
                     tree,
                     step: step("Big task"),
                 },
-                Change::KindRevived { tree, kind: build },
+                Change::KindRevived {
+                    tree,
+                    kind: kind("build"),
+                },
             ]
         );
     }
