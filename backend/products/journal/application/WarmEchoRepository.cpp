@@ -1,7 +1,5 @@
 #include "products/journal/application/WarmEchoRepository.h"
 
-#include <utility>
-
 namespace wm {
 
 WarmEchoRepository::WarmEchoRepository(EchoRepository& storage, Clock& clock, std::uint64_t ttlMs)
@@ -10,30 +8,25 @@ WarmEchoRepository::WarmEchoRepository(EchoRepository& storage, Clock& clock, st
 std::vector<Vectored> WarmEchoRepository::corpusOf(const UserId& user,
                                                    const std::string& embedVersion) {
   const std::uint64_t nowMs = clock_.nowMs();
-  const std::uint64_t corpusStamp = storage_.corpusStamp(user);
+
+  // Counted before the stamp is read: a page derived and then cleared around a load leaves the stamp where it was.
   std::uint64_t writesBefore = 0;
   {
     std::lock_guard<std::mutex> guard{lock_};
     writesBefore = writes_[user.str()];
-    auto held = warm_.find(user.str());
+  }
+
+  const std::uint64_t corpusStamp = storage_.corpusStamp(user);
+  {
+    std::lock_guard<std::mutex> guard{lock_};
+    const auto held = warm_.find(user.str());
     if (held != warm_.end() && held->second.embedVersion == embedVersion &&
-        held->second.corpusStamp == corpusStamp &&
-        nowMs - held->second.loadedAtMs < ttlMs_) {
-      std::vector<Vectored> corpus;
-      for (const auto& [day, passages] : held->second.byDay)
-        corpus.insert(corpus.end(), passages.begin(), passages.end());
-      return corpus;
-    }
+        held->second.corpusStamp == corpusStamp && nowMs - held->second.loadedAtMs < ttlMs_)
+      return held->second.corpus;
   }
 
   // Loaded outside the lock.
-  std::vector<Vectored> corpus = storage_.corpusOf(user, embedVersion);
-
-  Warm fresh;
-  fresh.embedVersion = embedVersion;
-  fresh.corpusStamp = corpusStamp;
-  fresh.loadedAtMs = nowMs;
-  for (const Vectored& span : corpus) fresh.byDay[span.day.iso()].push_back(span);
+  const std::vector<Vectored> corpus = storage_.corpusOf(user, embedVersion);
 
   std::lock_guard<std::mutex> guard{lock_};
   ++loads_;
@@ -46,7 +39,7 @@ std::vector<Vectored> WarmEchoRepository::corpusOf(const UserId& user,
 
   // A write landed while the load was in flight: answer this caller, but do not keep it.
   if (writes_[user.str()] != writesBefore) return corpus;
-  warm_[user.str()] = std::move(fresh);
+  warm_[user.str()] = Warm{embedVersion, corpusStamp, nowMs, corpus};
   return corpus;
 }
 
@@ -55,26 +48,12 @@ std::vector<Vectored> WarmEchoRepository::replaceSpans(const UserId& user, const
                                                        const std::string& embedVersion,
                                                        const std::string& body,
                                                        std::uint64_t bodyStampMs) {
-  const std::uint64_t stampBefore = storage_.corpusStamp(user);
-  std::vector<Vectored> stored =
+  const std::vector<Vectored> stored =
       storage_.replaceSpans(user, day, spans, embedVersion, body, bodyStampMs);
-  const std::uint64_t stampAfter = storage_.corpusStamp(user);
 
   std::lock_guard<std::mutex> guard{lock_};
   ++writes_[user.str()];
-  auto held = warm_.find(user.str());
-  if (held == warm_.end()) return stored;
-  // The splice adds this write alone, so it holds only over the copy storage stood at before it: one that another
-  // hand moved, or that is in another embedding space, is dropped.
-  if (held->second.embedVersion != embedVersion || held->second.corpusStamp != stampBefore) {
-    warm_.erase(held);
-    return stored;
-  }
-  if (stampAfter == stampBefore) return stored;
-  // An empty write is a page with nothing on it, so the day leaves the corpus.
-  if (stored.empty()) held->second.byDay.erase(day.iso());
-  else held->second.byDay[day.iso()] = stored;
-  held->second.corpusStamp = stampAfter;
+  warm_.erase(user.str());
   return stored;
 }
 

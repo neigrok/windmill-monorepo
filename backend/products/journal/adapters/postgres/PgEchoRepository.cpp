@@ -336,7 +336,7 @@ std::vector<Vectored> PgEchoRepository::replaceSpans(const UserId& user, const L
   txn.exec_params("DELETE FROM journal_span WHERE user_id = $1::uuid AND day = $2::date",
                   user.str(), day.iso());
 
-  // RETURNING in ord order, the order corpusOf serves, so a warm corpus splices it in unchanged.
+  // Handed back in ord order, the order corpusOf serves.
   std::vector<Vectored> stored;
   stored.reserve(spans.size());
   for (const SpanWrite& span : spans) {

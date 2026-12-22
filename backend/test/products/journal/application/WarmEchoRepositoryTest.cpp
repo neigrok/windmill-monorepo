@@ -1,13 +1,13 @@
 #include "products/journal/application/WarmEchoRepository.h"
 
-#include "products/journal/application/EchoSweep.h"
 #include "test/platform/Fakes.h"
-#include "test/platform/ai_consent/FakeAiConsent.h"
 #include "test/products/journal/Fakes.h"
 #include "test/testing.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace wm;
@@ -66,14 +66,15 @@ TEST(a_second_derivation_is_served_from_the_warm_corpus_without_reloading_it) {
   checkSame(second, first);
 }
 
-// Every derivation rewrites its own page's passages, which is why replaceSpans hands back what it stored.
-TEST(a_re_derived_page_moves_the_warm_corpus_rather_than_emptying_it) {
+// Every derivation rewrites its own page's passages, so the copy goes with the write and the next read fills it again.
+TEST(a_span_write_is_followed_by_exactly_one_load) {
   FakeEchoRepository storage;
   FakeEmbedder embedder;
   FakeClock clock;
   plantTwoPages(storage, embedder);
   WarmEchoRepository warm{storage, clock, kTtlMs};
   warm.corpusOf(uid("u1"), "fake-embedder-v1");
+  CHECK_EQ(warm.loads(), 1);
 
   const std::string rewritten = "i like kotlin now, and the work is finally fun.";
   storage.plantPage(uid("u1"), ld(kMay), rewritten);
@@ -83,28 +84,10 @@ TEST(a_re_derived_page_moves_the_warm_corpus_rather_than_emptying_it) {
                     "fake-embedder-v1", rewritten, 7);
 
   const std::vector<Vectored> after = warm.corpusOf(uid("u1"), "fake-embedder-v1");
-  CHECK_EQ(storage.corpusLoads, 1);   // still warm — the page moved, the corpus did not reload
-  CHECK_EQ(after.size(), std::size_t{2});
-  CHECK_EQ(after[1].text, rewritten);
+  const std::vector<Vectored> again = warm.corpusOf(uid("u1"), "fake-embedder-v1");
+  CHECK_EQ(warm.loads(), 2);
+  checkSame(again, after);
   checkSame(after, storage.corpusOf(uid("u1"), "fake-embedder-v1"));
-}
-
-// A page whose body was emptied leaves the corpus entirely, or a deleted page goes on echoing.
-TEST(a_page_emptied_of_passages_leaves_the_warm_corpus) {
-  FakeEchoRepository storage;
-  FakeEmbedder embedder;
-  FakeClock clock;
-  plantTwoPages(storage, embedder);
-  WarmEchoRepository warm{storage, clock, kTtlMs};
-  warm.corpusOf(uid("u1"), "fake-embedder-v1");
-
-  storage.plantPage(uid("u1"), ld(kMay), "");
-  warm.replaceSpans(uid("u1"), ld(kMay), {}, "fake-embedder-v1", "", 7);
-
-  const std::vector<Vectored> after = warm.corpusOf(uid("u1"), "fake-embedder-v1");
-  REQUIRE_EQ(after.size(), std::size_t{1});
-  CHECK_EQ(after[0].spanId, std::int64_t{11});
-  CHECK_EQ(storage.corpusLoads, 1);
 }
 
 TEST(passages_deleted_in_storage_by_another_hand_are_not_served_from_the_warm_corpus) {
@@ -144,19 +127,35 @@ TEST(another_pages_write_does_not_keep_a_cleared_pages_passages_warm) {
   CHECK_EQ(storage.corpusLoads, 2);
 }
 
-// Cosine across two embedding spaces is meaningless, so a write in another space drops the warm copy outright.
-TEST(a_write_in_another_embedding_version_drops_the_warm_corpus) {
-  FakeEchoRepository storage;
+// The stamp is a fingerprint, so a page derived and then cleared brings it back to where the load began.
+TEST(a_page_derived_and_cleared_around_a_load_is_not_served_after_it) {
+  struct StampedThen final : FakeEchoRepository {
+    std::function<void()> then;
+    std::uint64_t corpusStamp(const UserId& user) override {
+      const std::uint64_t stamp = FakeEchoRepository::corpusStamp(user);
+      if (then) std::exchange(then, nullptr)();
+      return stamp;
+    }
+  } storage;
   FakeEmbedder embedder;
   FakeClock clock;
   plantTwoPages(storage, embedder);
   WarmEchoRepository warm{storage, clock, kTtlMs};
-  warm.corpusOf(uid("u1"), "fake-embedder-v1");
 
-  warm.replaceSpans(uid("u1"), ld(kMay), {}, "fake-embedder-v2", "", 7);
+  const std::string june = "june was quiet.";
+  storage.plantPage(uid("u1"), ld("2026-06-01"), june);
+  storage.then = [&] {
+    warm.replaceSpans(uid("u1"), ld("2026-06-01"),
+                      {SpanWrite{0, Passage{0, 0, static_cast<int>(june.size()), june}, embedder.embed({june})[0]}},
+                      "fake-embedder-v1", june, 8);
+  };
+  CHECK_EQ(warm.corpusOf(uid("u1"), "fake-embedder-v1").size(), std::size_t{3});
 
-  warm.corpusOf(uid("u1"), "fake-embedder-v1");
-  CHECK_EQ(storage.corpusLoads, 2);
+  clearPage(storage, "2026-06-01");
+
+  std::vector<std::string> texts;
+  for (const Vectored& span : warm.corpusOf(uid("u1"), "fake-embedder-v1")) texts.push_back(span.text);
+  CHECK_EQ(texts, (std::vector<std::string>{kJanuaryLine, kMayLine}));
 }
 
 TEST(a_read_of_another_embedding_version_is_never_answered_from_the_warm_copy) {
@@ -205,29 +204,6 @@ TEST(each_account_is_held_warm_on_its_own) {
   CHECK_EQ(other[0].spanId, std::int64_t{33});
   CHECK_EQ(warm.corpusOf(uid("u1"), "fake-embedder-v1").size(), std::size_t{2});
   CHECK_EQ(storage.corpusLoads, 2);
-}
-
-TEST(two_derivations_for_one_user_cost_one_corpus_load) {
-  FakeEchoRepository storage;
-  FakeEmbedder embedder;
-  FakeCurator curator;
-  FakeClock clock;
-
-  storage.addUser(uid("u1"));
-  storage.plantSpan(uid("u1"), ld(kJanuary), 11, kJanuaryLine, embedder.embed({kJanuaryLine})[0]);
-  storage.addDuePage(uid("u1"), ld(kMay), kMayLine);
-  storage.addDuePage(uid("u1"), ld("2026-06-01"), kMayLine);
-
-  WarmEchoRepository warm{storage, clock, kTtlMs};
-  FakeSegmenter segmenter;
-  EveryAccountOn consent;
-  EchoSweep sweep{warm, consent, segmenter, embedder, curator, clock, SelectionRules{}, SweepBudget{}};
-
-  CHECK_EQ(sweep.derivePage(uid("u1"), ld(kMay)).pagesDerived, 1);
-  CHECK_EQ(sweep.derivePage(uid("u1"), ld("2026-06-01")).pagesDerived, 1);
-
-  CHECK_EQ(storage.corpusLoads, 1);
-  CHECK_EQ(curator.calls, 2);
 }
 
 // A cache that only checks expiry on the way IN frees nothing: two accounts go warm, the clock passes the TTL, and a third load must leave the stale ones behind.

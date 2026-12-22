@@ -198,11 +198,11 @@ A spent budget, a second call in flight or the service being down defers the pag
 counted, and nothing is shown to the writer. The AI service's call rows under the label `echoes` hold
 what Echoes costs.
 
-`WarmEchoRepository` caches a corpus per account and embedding version for 15 minutes, and serves it
-only while storage's corpus fingerprint is the one it was taken at, so passages deleted since are not
-served. A span write is spliced into a copy that stood at the fingerprint storage had before the write;
-any other copy, or one of another embedding version, is dropped. The repository returns at most the
-newest 20,000 passages. Older passages remain stored but cannot be retrieved by this projection.
+`WarmEchoRepository` caches a corpus per account and embedding version for 15 minutes, under the corpus
+fingerprint storage had before the load, and serves it only while storage still has that fingerprint, so
+passages deleted since are not served. A span write drops the copy, so a changed page costs one load, and
+a load that a span write overlaps is not kept. The repository returns at most the newest 20,000 passages.
+Older passages remain stored but cannot be retrieved by this projection.
 
 ## Persistence
 
@@ -270,8 +270,6 @@ show depth and provide a route home. There is no pending-state endpoint or progr
   requires an embedding version change; there is no per-passage repair command.
 - The corpus fingerprint includes body stamps, so a mood-only save can reopen other pages for
   curation even when their candidates did not change. Candidate-set comparison is not implemented.
-- A page emptied in the moment between a span write and the fingerprint read after it stays in the warm
-  corpus until the corpus next moves, 15 minutes at most.
 - Atom boundaries cannot split short unpunctuated thoughts. Browser search still uses an English
   embedding model even when the archive contains another language.
 - Human quality evaluation is pending: retrieval recall@40 on at least 100 labeled pairs should

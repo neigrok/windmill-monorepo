@@ -15,10 +15,9 @@ namespace wm {
 // The same EchoRepository with the user's vector corpus held warm, per (user, embedding version),
 // for `ttlMs`. Every other call forwards untouched.
 //
-//   - A copy is served only while storage's corpus stamp is the one it was taken at, so passages deleted by any other
-//     hand, as when a page is emptied, are not served from it. ECHOES.md, Known limits, names the one gap.
-//   - replaceSpans splices what it stored into a copy that stood at storage's stamp before the write, and drops any other.
-//   - A write under a different embedding version drops the entry: retrieval reads one version only.
+//   - corpusOf alone fills a copy, under the corpus stamp storage had before the load, and serves it only while storage
+//     still has that stamp: passages deleted by any other hand, as when a page is emptied, are not served from it.
+//   - replaceSpans writes through and drops the copy, so a changed page costs one load.
 class WarmEchoRepository : public EchoRepository {
 public:
   WarmEchoRepository(EchoRepository& storage, Clock& clock, std::uint64_t ttlMs = 15 * 60 * 1000);
@@ -66,13 +65,11 @@ public:
   int warmUsers() const;
 
 private:
-  // Held by day so a re-derived page is one map assignment. ISO-day keys make the flattened read
-  // come out ordered (day, ord), the order corpusOf serves, without a sort.
   struct Warm {
     std::string embedVersion;
     std::uint64_t corpusStamp = 0;
     std::uint64_t loadedAtMs = 0;
-    std::map<std::string, std::vector<Vectored>> byDay;
+    std::vector<Vectored> corpus;
   };
 
   EchoRepository& storage_;
@@ -80,7 +77,7 @@ private:
   std::uint64_t ttlMs_;
   mutable std::mutex lock_;
   std::map<std::string, Warm> warm_;
-  // Span writes taken per user, ever; compared across a load to notice the corpus moved mid-fetch.
+  // Span writes taken per user, ever; compared across a load to notice one that landed meanwhile.
   std::map<std::string, std::uint64_t> writes_;
   int loads_ = 0;
 };
