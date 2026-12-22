@@ -52,7 +52,7 @@ ALLOWED = [
      "DoorChevron is the ink's .tertiary, as the system draws a NavigationLink's chevron"),
     ("Sources/Theme/RoomControls.swift", "Text(subtitle).font(.caption).foregroundStyle(.secondary)",
      "the iOS 18 bar's subtitle keeps the system's label hierarchy, where the system owns the ground"),
-    ("Sources/Gym/Coach/CoachTab.swift", ".opacity(dimmed ? 0.4 : 1)",
+    ("Sources/Coach/CoachCapsule.swift", ".opacity(isDimmed ? 0.4 : 1)",
      "the composer's send circle at 40 % is the one control the room dims while it cannot send; WCAG 1.4.3 exempts an inactive control"),
     ("Sources/AccountSheet.swift", ".disabled(offline).opacity(offline ? 0.4 : 1)",
      "Apple's own Continue with Apple control draws no disabled state, so it dims while offline disables it; WCAG 1.4.3 exempts an inactive control"),

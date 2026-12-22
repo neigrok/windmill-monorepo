@@ -32,6 +32,13 @@ extension XCUIElement {
 }
 
 extension XCUIApplication {
+  // Coach's conversation in Gym.
+  var coachTranscript: XCUIElement { collectionViews["coach-transcript"] }
+  // A tap on the conversation, in the margin beside its words, puts the keyboard away.
+  func putCoachKeyboardAway(file: StaticString = #filePath, line: UInt = #line) {
+    coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 6, dy: navigationBars["Coach"].frame.maxY + 30)).tap()
+    XCTAssertTrue(keyboards.firstMatch.waitForNonExistence(timeout: 5), "the keyboard is away", file: file, line: line)
+  }
   // A row below the fold, which a lazy list has not built yet, scrolls into reach: on a narrow phone, at an accessibility
   // text size, under a floating band, or at the foot of a list that grew.
   @discardableResult

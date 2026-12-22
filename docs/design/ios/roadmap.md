@@ -128,11 +128,12 @@ room.
 ## Coach is on the open screen
 
 Coach is not a tab. Its composer is at the foot of the Board, the Graph, a step page and the step form,
-and nowhere else. Focused, it shows up to three suggestions as small glass buttons and an attach button
-(`paperclip`) leading the field. A direct write raises nothing: its receipt is the band, with *Undo*. A
+and nowhere else. It is one glass capsule: attach (`paperclip`), the field and Send, with New step beside it at the same height.
+Focused, it shows up to three suggestions as small glass buttons above it. A direct write raises nothing: its receipt is the band, with *Undo*. A
 turn that produces words or a proposal raises the conversation as a `.sheet` at `.medium` with
 `.presentationBackgroundInteraction(.enabled(upThrough: .medium))`, so the screen behind stays live;
-*History* and *New Chat* are in the sheet's bar. A proposal's card offers *Reject* and *Review*; *Review*
+*History* and *New Chat* are in the sheet's bar. The conversation is drawn as 11T draws it, in the chat both rooms share
+(10q in [consistency](../consistency.md)). A proposal's card offers *Reject* and *Review*; *Review*
 opens the one review sheet (the diff on the Graph, *Changes* one segment away), and *Apply* exists only
 there.
 

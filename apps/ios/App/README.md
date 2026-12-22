@@ -322,13 +322,19 @@ beside the context and each `draft_step` call taken by the form in the span of i
 its calls and receipts, a form turn's fills as one `drafted` receipt; `CoachProfile` reads the words the bundle carries
 from `packages/api-contract/roadmap/coach/` and the catalog, and offers a form turn its roadmap's reads and `draft_step`
 alone; `CoachWords` words a receipt and a proposal, as `receipts.json` and `changes.json` hold them; `CoachComposer`
-is the composer, its suggestions, its attach menu and the photo in its draft, the turn's step line with Stop, and the notice
+is the composer in the shared `CoachCapsule`, its suggestions, its attach menu and the photo in its draft, Stop, the turn's
+step line where no conversation shows it, and the notice
 above it, which in the New step form asks to describe the step and offers *Draft this step*; `CoachSheet` is the
-conversation sheet with History and What Coach Read, which takes the review's place while a proposal is reviewed, and
+conversation sheet, drawn by the shared `CoachTranscript`, with History and What Coach Read, which takes the review's place while a proposal is reviewed, and
 over the New step form shows its one conversation with no History or New Chat, its stopped turns reading Stopped, and whose close, as the review's, says *Close* before iOS 26 (12.10); `CoachReview` is the card
 and the review sheet, whose Graph seats the review's union on the room's `RoadmapGraph` and draws its marks
 (`GraphMarks`), and whose Apply stands over Reject at the accessibility sizes, as the card's Review over Reject (12.4);
-`Sources/Coach/CoachPhoto.swift` prepares a photo for either room; and
+`Sources/Coach/CoachPhoto.swift` prepares a photo for either room;
+`Sources/Coach/Transcript/` is the chat both rooms draw, ported in look and timing from opencode's iPhone app (MIT, its notice
+in `Resources/Licenses/opencode-MIT.txt`): `AnswerMarkdown` reads an answer into blocks, `StreamedAnswer` holds which
+characters came when and when each has settled, `ArrivingText` fades them in, `RowStack` owns every row's height and eases its
+growth, `ReaderPlace`, `JumpGlide` and `SendFlight` are the motion, and `CoachTranscript` is the list, which redraws only the
+growing answer. A room gives it a `TranscriptContent`: its rows, which conversation they are, and which question just left; `Sources/Coach/CoachCapsule.swift` is the composer's glass capsule; and
 `PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
 run their turns on, the New step form's stories among them (a fill, a question back, a fill refused, a long answer and
@@ -885,9 +891,9 @@ routine or its editor. Coach has a direct History button, listing the engine's c
 Notes and Connected log live in You’s Settings.
 On a resolved empty anonymous replica, or a signed-in account whose first Gym pull has completed with no personal data, the room
 opens Coach. Existing drafts/conversations, account adoption, workout and navigation state take
-precedence. Coach greets the user locally in two bubbles — who it is, then what it can do, each line led by its anchor
+precedence. Coach greets the user locally in its own prose — who it is, then what it can do, each line led by its anchor
 word (signed in: Build, Goals, Notes, Changes; signed out: Build, Goals, Account) — with Add screenshot and Build my own
-under them. A signed-in gym that already holds routines opens on an empty conversation. The greeting persists through typing, photo selection/cancellation, navigation,
+right above the composer. A signed-in gym that already holds routines opens on an empty conversation. The greeting persists through typing, photo selection/cancellation, navigation,
 relaunch and failed sends until the first accepted message, and steps aside while a message is on its
 way. Goals and constraints use plain dialogue.
 Routines, empty or not, has *New routine* as the toolbar plus beside the account button, opening the
@@ -1100,7 +1106,7 @@ makes the setup fixture's drafts one routine, `-coach-kept-draft` keeps a signed
 account's own, `-coach-board after-sign-in` creates three full-body days signed out and answers a signed-in *Swap chin-ups
 for pulldowns* with a change to *Full body B*, `-coach-offline` takes Coach and its REST reads offline and
 `-coach-unavailable` answers as a deployment without Coach. The local Coach's boards are `-coach-board` cases too: `steps`
-holds a turn after its calls with the step line under it, `resume` cuts that stream and answers the read of its result
+holds a turn after its calls with the last of them on the line under it, `resume` cuts that stream and answers the read of its result
 from where it broke, `movement` makes a movement, `truncated`, `declined`, `failed` and `stopped` end a turn each way,
 `interrupted` cuts its stream so that a launch again (`-restore-board`, the fixture's account kept) reads the round back,
 finds it gone and ends it,

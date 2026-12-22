@@ -23,6 +23,8 @@ nonisolated enum GymPalette {
   static let alarm = Color("gym/alarm")
   // The black a full-screen photo sits on in both appearances (§7.3).
   static let photoGround = Color.black
+  // A faded role: Coach's prose, a step under the ink its emphasised words keep.
+  static let prose = ink.opacity(0.92)
   static let uiAccent = UIColor(named: "gym/accent")!
 }
 
@@ -82,6 +84,8 @@ nonisolated enum RoadmapPalette {
   static let connectorLit = Color("roadmap/connector-lit")
   // A step a proposal's review removes, veiled by the canvas over its disc (11.10).
   static let removedVeil = canvas.opacity(0.6)
+  // Coach's prose, a step under the ink its emphasised words keep.
+  static let prose = ink.opacity(0.92)
   static let uiAccent = UIColor(named: "roadmap/accent")!
   // A kind's colour by the hue it wears, as a step's `color` names it.
   static let kinds = [
@@ -101,6 +105,11 @@ nonisolated enum RoadmapPalette {
   ]
   // A hue this build does not know is locked in the room's own grounds and lines.
   static func locked(_ hue: String) -> (fill: Color, ring: Color, glyph: Color) { lockedKinds[hue] ?? (raised, lineStrong, inkFaint) }
+}
+
+// A mask draws by opacity alone: whole down to where its edge softens, then to nothing.
+nonisolated enum MaskPalette {
+  static let softEdge = [UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
 }
 
 // What a shared control takes from the room that hosts it; the shell lends its brand as the accent, the journal its lamp.

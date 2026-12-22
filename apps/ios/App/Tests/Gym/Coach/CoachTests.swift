@@ -104,7 +104,7 @@ import SyncTesting
       CoachReading.Step(title: "Created a movement", detail: "Other"),
     ])
     #expect(reading.line == "Read 2 workouts · 2 weeks")
-    #expect(reading.stepLine == "read your notes · read your recent workouts · read one workout · created a movement")
+    #expect(reading.latestStep == "Created a movement")
     #expect(CoachReading(calls: [calls[0]], gym: gym).line == "Read nothing from your log")
   }
 

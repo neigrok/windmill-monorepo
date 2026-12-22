@@ -77,27 +77,21 @@ import XCTest
   func ask(_ question: String, _ app: XCUIApplication) {
     let field = app.descendants(matching: .any)["coach-question"]
     XCTAssertTrue(field.waitForExistence(timeout: 15))
-    XCTAssertFalse(app.buttons["coach-send"].exists, "An empty question has no Send.")
+    XCTAssertFalse(app.buttons["coach-send"].isEnabled, "An empty question cannot be sent.")
     field.tap(); field.typeText(question)
-    let done = app.buttons["coach-keyboard-done"], send = app.buttons["coach-send"]
+    let send = app.buttons["coach-send"]
     let keyboard = app.keyboards.firstMatch, tab = app.tabBars.buttons["Coach"]
     XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-    XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: false, timeout: 5))
-    XCTAssertFalse(done.frame.intersects(send.frame))
-    done.tap()
-    XCTAssertTrue(done.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+    app.putCoachKeyboardAway()
     XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertEqual(field.value as? String, question)
     field.tap()
     XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-    XCTAssertTrue(done.wait(for: \.isHittable, toEqual: true, timeout: 5))
     XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: false, timeout: 5))
     send.tap()
     XCTAssertTrue(app.descendants(matching: .any)["coach-proposal-header"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
-    XCTAssertTrue(done.waitForNonExistence(timeout: 5))
     XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
     XCTAssertTrue(tab.wait(for: \.isHittable, toEqual: true, timeout: 5))
   }
@@ -142,8 +136,8 @@ import XCTest
     let app = launch()
     ask("Is Push A still doing anything?", app)
     // The receipt row stands over the proposal card, which fills a compact screen: drag it into view.
-    let sources = app.buttons["coach-read-receipt"]
-    for _ in 0..<4 where !sources.isHittable { app.scrollViews.firstMatch.swipeDown(velocity: .slow) }
+    let sources = app.buttons["coach-read"]
+    for _ in 0..<4 where !sources.isHittable { app.coachTranscript.swipeDown(velocity: .slow) }
     XCTAssertTrue(waitForVisible(sources, in: app))
     XCTAssertEqual(sources.label, "Read 1 workout · 1 week")
     sources.tap()
@@ -169,14 +163,14 @@ import XCTest
     XCTAssertTrue(waitForVisible(card, in: app))
     XCTAssertEqual(card.value as? String ?? "", "")
     let apply = app.buttons["coach-apply-proposal"], reject = app.buttons["coach-reject-proposal"]
-    for _ in 0..<4 where !apply.isHittable { app.scrollViews.firstMatch.swipeUp() }
+    for _ in 0..<4 where !apply.isHittable { app.coachTranscript.swipeUp() }
     XCTAssertEqual(apply.label, "Apply")
     XCTAssertTrue(reject.isEnabled)
     let expand = app.buttons["coach-proposal-expand"]
     XCTAssertEqual(expand.label, "1 more change")
     expand.tap()
     XCTAssertTrue(expand.waitForLabel("Show less", timeout: 5))
-    for _ in 0..<4 where !apply.isHittable { app.scrollViews.firstMatch.swipeUp() }
+    for _ in 0..<4 where !apply.isHittable { app.coachTranscript.swipeUp() }
     apply.tap()
     XCTAssertTrue(card.waitForValue("Applied", timeout: 10))
     XCTAssertFalse(apply.exists || reject.exists)
@@ -207,7 +201,7 @@ import XCTest
       let header = app.descendants(matching: .any)["coach-workout-proposal-header"]
       XCTAssertTrue(header.waitForExistence(timeout: 15))
       XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
-      if app.keyboards.firstMatch.exists { app.buttons["coach-keyboard-done"].tap() }
+      if app.keyboards.firstMatch.exists { app.putCoachKeyboardAway() }
       return header
     }
     func closeCoach() {
@@ -223,7 +217,7 @@ import XCTest
     let lighter = askOverTheWorkout("Shoulder feels off on bench. What should I change today?")
     XCTAssertTrue(lighter.label.hasPrefix("This workout"), lighter.label)
     let apply = app.buttons["coach-apply-workout-proposal"]
-    for _ in 0..<4 where !apply.isHittable { app.scrollViews.firstMatch.swipeUp(velocity: .slow) }
+    for _ in 0..<4 where !apply.isHittable { app.coachTranscript.swipeUp(velocity: .slow) }
     apply.tap()
     XCTAssertTrue(lighter.waitForValue("Applied", timeout: 10))
     XCTAssertTrue(lighter.label.hasPrefix("Applied · this workout"), lighter.label)
@@ -254,7 +248,7 @@ import XCTest
     app.buttons["coach-send"].tap()
     XCTAssertTrue(app.buttons["coach-stop"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-    app.scrollViews.firstMatch.swipeUp()
+    app.coachTranscript.swipeUp()
     for name in ["Routines", "The log", "Coach"] {
       XCTAssertTrue(app.tabBars.buttons[name].isHittable, "Coach scrolling keeps every tab visible")
     }
@@ -263,7 +257,7 @@ import XCTest
     XCTAssertFalse(app.buttons["coach-stop"].exists)
     question.tap(); question.typeText("A separate draft")
     XCTAssertFalse(app.buttons["coach-send"].isEnabled)
-    app.buttons["coach-keyboard-done"].tap()
+    app.putCoachKeyboardAway()
     XCTAssertTrue(app.buttons["coach-view-answer"].waitForExistence(timeout: 10)); app.buttons["coach-view-answer"].tap()
     XCTAssertTrue(app.buttons["coach-stop"].waitForExistence(timeout: 5))
     app.buttons["coach-stop"].tap()

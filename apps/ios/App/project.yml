@@ -135,6 +135,8 @@ targets:
         CFBundleLocalizations: &languages [en, de, es, fr, pt-BR, ru, bn, id]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Coach's answer and its scrolling move at the display's own rate, 120 Hz on a Pro iPhone.
+        CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
         NSMicrophoneUsageDescription: "Talk uses the microphone to write what you say on today’s page."
         NSSupportsLiveActivities: true

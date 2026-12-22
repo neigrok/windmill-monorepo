@@ -10,15 +10,6 @@ private enum CoachDestination: Hashable { case history, notes, connectedLog }
 // Coach's room: the Coach tab, or a sheet over the open workout (08.54), which closes from its bar and leaves the account
 // to the tabs.
 struct CoachTab: View {
-  struct Viewport: Equatable {
-    var bottomInset: CGFloat = 0
-    var latest = true
-  }
-  struct ReturnToLatest {
-    let owner: String?
-    let thread: String
-    let bottomInset: CGFloat
-  }
   let gym: GymModel
   var escapeSetup: ((CoachSetupChoice) -> Void)?
   var close: (() -> Void)?
@@ -32,13 +23,9 @@ struct CoachTab: View {
   @State var photo: PhotosPickerItem?
   @State var preparing = false
   @State var choosePhoto = false
-  @State var viewport = Viewport()
-  @State var position = ScrollPosition()
-  @State var returnToLatest: ReturnToLatest?
-  @State var conversationVisible = false
+  @State var reader = TranscriptReader()
   @Environment(\.coachOpenAccount) var openAccount
   @Environment(\.coachKeepRoutines) var keepRoutines
-  @Environment(\.coachOpenRoutine) var openRoutine
   @Environment(\.coachCanBuyWindmillOne) var canBuyWindmillOne
   @Environment(\.coachOpenWindmillOne) var openWindmillOne
   @Environment(\.dynamicTypeSize) var typeSize
@@ -67,7 +54,7 @@ struct CoachTab: View {
         }
         if coach.allowed {
           ToolbarItem(placement: .topBarTrailing) {
-            Button("History", systemImage: "clock") { open(.history) }
+            Button("History", systemImage: "clock") { destination = .history }
               .accessibilityIdentifier("coach-history")
           }
           if #available(iOS 26, *), close == nil { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
@@ -86,10 +73,11 @@ struct CoachTab: View {
       .safeAreaInset(edge: .bottom) {
         VStack(spacing: 0) {
           band
-          if composing {
-            Button { composing = false } label: { glassSymbol("keyboard.chevron.compact.down") }.buttonStyle(RoomSeatStyle(diameter: 36))
-              .accessibilityLabel("Done").accessibilityIdentifier("coach-keyboard-done")
-              .frame(maxWidth: .infinity, alignment: .trailing).padding(.horizontal, 12)
+          if greets, !composing {
+            CoachSetupChoices { choice in
+              guard coach.chooseSetup(choice) else { return }
+              if choice == .screenshot { choosePhoto = true } else { escapeSetup?(choice) }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, CapsuleLayout.margin(isTyping: false)).padding(.bottom, RoomSpace.related)
           }
           if coach.refusal != .absent { composer }
         }
@@ -140,112 +128,14 @@ struct CoachTab: View {
   var greets: Bool { coach.showsGreeting && (gym.isAnonymous || gym.routines.isEmpty) }
 
   var conversation: some View {
-    ScrollViewReader { proxy in
-      ScrollView {
-        ZStack(alignment: .bottom) {
-          if !greets { Color.clear.containerRelativeFrame(.vertical) }
-          LazyVStack(alignment: .leading, spacing: 20) {
-            if greets {
-              CoachSetupView(signedIn: !gym.isAnonymous) { choice in
-                guard coach.chooseSetup(choice) else { return }
-                if choice == .screenshot { choosePhoto = true }
-                else if choice.starter { composing = true }
-                else { composing = false; escapeSetup?(choice) }
-              }.padding(.bottom, 16)
-            }
-            ForEach(Array((coach.saved.phoneDrafts ?? []).enumerated()), id: \.offset) { index, draft in
-              VStack(alignment: .leading, spacing: RoomSpace.related) {
-                Text("Draft kept on this phone").font(.footnote).foregroundStyle(GymPalette.inkDim)
-                Text(draft.text)
-                Button("Continue saved draft") {
-                  var next = coach.saved
-                  let previous = CoachPhoneDraft(text: next.text, photo: next.photo, photoData: next.photoData, setupChoice: next.setupChoice)
-                  next.text = draft.text; next.photo = draft.photo; next.photoData = draft.photoData; next.setupChoice = draft.setupChoice
-                  next.phoneDrafts?.remove(at: index)
-                  if !previous.text.isEmpty || previous.photo != nil { next.phoneDrafts?.append(previous) }
-                  _ = coach.keep(next, failure: String(localized: "Your draft couldn’t be opened. Try again."))
-                }
-              }
-            }
-            ForEach(coach.saved.onboarding ?? []) { record in onboarding(record) }
-            let messages = coach.messages
-            let stamps = CoachStamps(times: messages.filter { $0.role == .lifter }.map(\.at.ms))
-            let replica = coach.replica
-            ForEach(messages, id: \.id) { message in
-              if message.role == .lifter { question(message, stamps: stamps) }
-              else {
-                CoachAnswerView(gym: gym, message: message, elsewhere: message.state == .running && message.replica != replica,
-                                offersSignIn: coach.anonymous && message.id == messages.last?.id, signIn: signIn,
-                                read: { sources = $0 }, notes: { open(.notes) }).id(message.id.description)
-              }
-            }
-            if coach.sending {
-              CoachQuestion(gym: gym, text: coach.saved.text.trimmingCharacters(in: .whitespacesAndNewlines), pictures: [],
-                            draft: coach.saved.photo.flatMap { photo in coach.saved.photoData.map { (photo, $0) } })
-              CoachTyping()
-            }
-            if let notice { CoachNoticeView(notice: notice, recover: recover) }
-            Color.clear.frame(height: 1)
-          }.padding(RoomSpace.inset).frame(maxWidth: .infinity, alignment: .leading)
-        }.contentShape(Rectangle()).onTapGesture { composing = false }
-      }.defaultScrollAnchor(greets ? .top : .bottom, for: .sizeChanges).scrollDismissesKeyboard(.interactively)
-        .scrollPosition($position)
-        .onScrollGeometryChange(for: Viewport.self) { geometry in
-          Viewport(bottomInset: geometry.contentInsets.bottom,
-            latest: geometry.visibleRect.maxY - geometry.contentInsets.bottom >= geometry.contentSize.height - 40)
-        } action: { _, next in
-          viewport = next
-          guard conversationVisible, destination == nil, let held = returnToLatest else { return }
-          guard held.owner == coach.owner, held.thread == coach.saved.threadId else { returnToLatest = nil; return }
-          guard next.bottomInset >= held.bottomInset else { return }
-          returnToLatest = nil
-          position.scrollTo(edge: .bottom)
-        }
-        .onAppear {
-          conversationVisible = true
-          if let held = returnToLatest, held.owner == coach.owner, held.thread == coach.saved.threadId {
-            position.scrollTo(edge: .bottom)
-          }
-        }
-        .onDisappear {
-          conversationVisible = false
-          if destination == nil { returnToLatest = nil }
-        }
-        .onScrollPhaseChange { _, phase in
-          if phase == .tracking || phase == .interacting { returnToLatest = nil }
-        }
-        .onChange(of: coach.saved.threadId) { _, _ in returnToLatest = nil }
-        .onChange(of: coach.owner) { _, _ in returnToLatest = nil }
-        .onChange(of: composing) { _, _ in returnToLatest = nil }
-        .overlay(alignment: .bottomTrailing) {
-          if !viewport.latest, !composing {
-            Button { withAnimation { position.scrollTo(edge: .bottom) } } label: { glassSymbol("chevron.down") }
-              .buttonStyle(RoomSeatStyle(diameter: 36)).accessibilityLabel("Jump to latest").accessibilityIdentifier("coach-jump-to-latest").padding(12)
-          }
-        }
-        .onChange(of: coach.asking) { _, asking in
-          returnToLatest = nil
-          if asking { composing = false }
-          position.scrollTo(edge: .bottom)
-        }
-        .task(id: revealedProposal) {
-          guard let id = revealedProposal else { return }
-          returnToLatest = nil
-          revealedProposal = nil
-          guard let turn = coach.proposalTurn(id) else { return }
-          // The answer first, which the lazy stack can always reach, then the card it now holds, from its head.
-          await Task.yield()
-          proxy.scrollTo(turn, anchor: .bottom)
-          await Task.yield()
-          withAnimation { proxy.scrollTo(ProposalCard.anchor(id), anchor: .top) }
-        }
-    }
-  }
-
-  private func open(_ next: CoachDestination) {
-    returnToLatest = viewport.latest ? ReturnToLatest(owner: coach.owner, thread: coach.saved.threadId,
-      bottomInset: viewport.bottomInset) : nil
-    destination = next
+    GymCoachThread(coach: coach, reader: reader, greets: greets, notice: notice, read: { sources = $0 }, notes: { destination = .notes },
+                   signIn: signIn, recover: recover)
+      .onChange(of: coach.asking) { _, asking in if asking { composing = false } }
+      .task(id: revealedProposal) {
+        guard let id = revealedProposal else { return }
+        revealedProposal = nil
+        if coach.proposalTurn(id) != nil { reader.reveal(GymCoachThread.Piece.proposal(id).id) }
+      }
   }
 
   // The band keeps this phone's own faults and the stream's reconnects; every refusal is a notice in the conversation,
@@ -288,135 +178,56 @@ struct CoachTab: View {
     case .windmillOne: openWindmillOne?()
     case .ownAgent:
       gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "connect"])
-      open(.connectedLog)
+      destination = .connectedLog
     case .update: openURL(AppSettings.updateDestination)
     }
   }
 
-  // A round Add photo beside the field; in the field a chosen photo over the question, and in its trailing end Send while
-  // there is something to send, or Stop while Coach answers.
+  // One glass capsule: Add photo, the field and Send, with a chosen photo over the question; Stop stands in Send's exact
+  // place while Coach answers.
   var composer: some View {
-    VStack(spacing: RoomSpace.related) {
-      HStack(alignment: .bottom, spacing: RoomSpace.related) {
-        PhotosPicker(selection: $photo, matching: .images) {
-          Image(systemName: "plus").font(.body.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(GymPalette.ink)
-        }.buttonStyle(RoomSeatStyle(diameter: 40))
-          .accessibilityLabel("Add photo").disabled(coach.asking || preparing || !coach.draftReadable)
-        VStack(alignment: .leading, spacing: 0) {
-          if preparing && !coach.asking {
-            ProgressView().frame(width: 60, height: 80).background(GymPalette.line, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-              .accessibilityLabel("Preparing photo").padding([.top, .leading], 10)
-          } else if let photo = coach.saved.photo, let data = coach.saved.photoData, !coach.asking {
-            CoachPhotoView(gym: gym, id: photo.id, side: 80, local: (photo, data))
-              .overlay(alignment: .topTrailing) {
-                Button { coach.removePhoto() } label: {
-                  Image(systemName: "xmark.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(GymPalette.card, GymPalette.ink)
-                    .frame(width: RoomSpace.minimumTarget, height: RoomSpace.minimumTarget).contentShape(Circle())
-                }.buttonStyle(.plain).offset(x: 16, y: -16).accessibilityLabel("Remove photo")
-              }.padding([.top, .leading], 10)
-          }
-          HStack(alignment: .bottom, spacing: 0) {
-            TextField("Ask about your training", text: Binding(get: { coach.asking ? "" : coach.saved.text }, set: { if !coach.asking { coach.edit($0) } }), axis: .vertical)
-              .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 5)).focused($composing).disabled(coach.asking || !coach.draftReadable || !coach.allowed)
-              .accessibilityIdentifier("coach-question")
-              .id(coach.asking).padding(.leading, 14).padding(.trailing, 4).padding(.vertical, 9)
-            send
-          }
-        }.frame(minHeight: 40).background(GymPalette.card, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-          .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(GymPalette.line, lineWidth: 1))
-          .padding(.vertical, 2)
+    CoachCapsule(isTyping: composing) {
+      if preparing && !coach.asking {
+        ProgressView().frame(width: 60, height: 80).background(GymPalette.line, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+          .accessibilityLabel("Preparing photo").padding([.top, .leading], 14)
+      } else if let photo = coach.saved.photo, let data = coach.saved.photoData, !coach.asking {
+        CoachPhotoView(gym: gym, id: photo.id, side: 80, local: (photo, data))
+          .overlay(alignment: .topTrailing) {
+            Button { coach.removePhoto() } label: {
+              Image(systemName: "xmark.circle.fill").font(.title3).symbolRenderingMode(.palette).foregroundStyle(GymPalette.card, GymPalette.ink)
+                .frame(width: RoomSpace.minimumTarget, height: RoomSpace.minimumTarget).contentShape(Circle())
+            }.buttonStyle(.plain).offset(x: 16, y: -16).accessibilityLabel("Remove photo")
+          }.padding([.top, .leading], 14)
       }
-    }.padding(.horizontal, RoomSpace.inset - 2).padding(.bottom, RoomSpace.related)
+    } attach: {
+      PhotosPicker(selection: $photo, matching: .images) {
+        Image(systemName: "plus").font(.body.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(GymPalette.ink)
+          .frame(width: RoomSpace.minimumTarget, height: RoomSpace.minimumTarget).contentShape(Rectangle())
+      }.buttonStyle(.plain).accessibilityLabel("Add photo").disabled(coach.asking || preparing || !coach.draftReadable)
+    } words: {
+      let prompt = Text("Ask about your training").foregroundStyle(GymPalette.inkDim)
+      TextField("Ask about your training", text: Binding(get: { coach.asking ? "" : coach.saved.text }, set: { if !coach.asking { coach.edit($0) } }),
+                prompt: prompt, axis: .vertical)
+        .lineLimit(1...(typeSize.isAccessibilitySize ? 2 : 5)).focused($composing).disabled(coach.asking || !coach.draftReadable || !coach.allowed)
+        .padding(.top, composing ? 14 : 0).accessibilityIdentifier("coach-question")
+    } action: {
+      send
+    }.onTapGesture { composing = true }
+      .padding(.horizontal, CapsuleLayout.margin(isTyping: composing)).padding(.bottom, RoomSpace.related)
   }
 
   @ViewBuilder var send: some View {
     if coach.asking {
-      Button { coach.stopResponse() } label: { circle("stop.fill", fill: GymPalette.ink, ink: GymPalette.canvas, dimmed: coach.stopping || coach.sending) }.buttonStyle(.plain)
-        .disabled(coach.stopping || coach.sending).accessibilityLabel("Stop response").accessibilityIdentifier("coach-stop")
-    } else if CoachCopy.sendable(coach.saved.text, photo: coach.saved.photo != nil) || coach.tooLongBy > 0 {
-      let held = preparing || coach.answeringElsewhere || coach.tooLongBy > 0 || !coach.allowed
-      Button { if coach.sendHint == nil { composing = false }; coach.send(from: askPlace) } label: {
-        circle("arrow.up", fill: GymPalette.accent, ink: GymPalette.onAccent, dimmed: held || coach.sendHint != nil)
-      }.buttonStyle(.plain).disabled(held)
-        .accessibilityLabel("Ask Coach").accessibilityHint(coach.sendHint ?? "").accessibilityIdentifier("coach-send")
-    }
-  }
-
-  // A signed-out onboarding answer an earlier version kept: its question, its words, the Sign in it offered, its drafts
-  // and what applying them created.
-  @ViewBuilder func onboarding(_ record: CoachOnboardingRecord) -> some View {
-    let refused = record.response.map { $0.status == "failed" && AiAllowance.refusalCodes.contains($0.errorCode ?? "") } ?? false
-    VStack(alignment: .leading, spacing: 16) {
-      // A question the allowance refused never reached Coach; it stays in the field.
-      if !refused {
-        CoachQuestion(gym: gym, text: record.request.question, pictures: [],
-          draft: record.photo.flatMap { photo in record.request.image.flatMap { Data(base64Encoded: $0.data).map { (photo, $0) } } })
-      }
-      if let response = record.response, response.status == "completed" {
-        if let message = response.message, !message.isEmpty { CoachAnswerText(text: message) }
-        if coach.offersSignIn(record) {
-          Button(action: signIn) { Text("Sign in").frame(maxWidth: .infinity) }.buttonStyle(RoomPrimaryStyle(room: .gym)).font(.headline)
-            .accessibilityIdentifier("coach-sign-in")
-        }
-        if record.results.isEmpty, !response.routines.isEmpty {
-          CoachDraftsCard(coach: coach, id: record.id, routines: response.routines.map(\.domain))
-        }
-      }
-      if !record.results.isEmpty {
-        VStack(spacing: 0) {
-          ForEach(record.results) { result in
-            Button {
-              gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "open_routine"])
-              openRoutine?(result.routineId)
-            } label: {
-              HStack(spacing: 12) {
-                Image(systemName: "checkmark.circle").font(.title3).foregroundStyle(GymPalette.ink)
-                GymRow(title: result.routineName, meta: ([String(localized: "Routine created")] + (result.movementCount.map { [GymCount.of($0, .movement)] } ?? [])).joined(separator: " · "))
-                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(GymPalette.inkFaint)
-              }.padding(.vertical, 10).contentShape(Rectangle())
-            }.buttonStyle(.plain).accessibilityLabel(String(localized: "Open routine · \(result.routineName)"))
-              .accessibilityIdentifier("coach-created-" + result.operationId)
-          }
-        }.modifier(ChangeCard())
-        if gym.isAnonymous {
-          Button { gym.telemetry.event("gym_setup_step", properties: ["screen": "coach", "action": "keep_routines"]); keepRoutines?() } label: {
-            Label("Only on this phone · Keep it", systemImage: "iphone").font(.footnote).frame(minHeight: RoomSpace.minimumTarget)
-          }.buttonStyle(.plain).accessibilityIdentifier("coach-keep-routines")
-        }
-        Label("Read nothing from your log", systemImage: "book.closed").font(.footnote).foregroundStyle(GymPalette.inkDim)
-          .accessibilityIdentifier("coach-read-receipt")
-      }
-      if refused {
-        if let allowance = coach.spentAllowance(record) {
-          let refusal = allowance.code == "subject_exhausted" ? CoachTurnRefusal.shortfall(allowance.shortfall) : .allowance(allowance.code)
-          CoachNoticeView(notice: CoachNotice(refusal, anonymous: coach.anonymous, canBuyWindmillOne: canBuyWindmillOne, dates: gym.dates, detail: allowance.detail(gym.dates)), recover: recover)
-        }
-      } else if let code = record.refusalCode ?? record.response?.errorCode, record.results.isEmpty {
-        Text(CoachCopy.refusal(code)).font(.footnote).foregroundStyle(GymPalette.inkDim)
-      } else if !record.finished {
-        Text(CoachCopy.refusal("expired")).font(.footnote).foregroundStyle(GymPalette.inkDim)
-      }
-    }
-  }
-
-  // The field's 30 pt round button, in a 40 pt target that keeps the field's height.
-  func circle(_ symbol: String, fill: Color, ink: Color, dimmed: Bool) -> some View {
-    Image(systemName: symbol).font(.subheadline.weight(.bold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(ink)
-      .frame(width: 30, height: 30).background(fill, in: Circle()).opacity(dimmed ? 0.4 : 1)
-      .frame(width: 40, height: 40).contentShape(Circle())
-  }
-
-  // The symbol of the room's two 36 pt "down" seats: Jump to latest, and the keyboard's Done while typing.
-  func glassSymbol(_ symbol: String) -> some View { Image(systemName: symbol).font(.body.weight(.semibold)).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(GymPalette.ink) }
-
-  // A question, under the time its group began when it begins one, *Today 18:40* centred over the group.
-  func question(_ message: CoachMessage, stamps: CoachStamps) -> some View {
-    VStack(spacing: RoomSpace.related) {
-      if stamps.starts(message.at.ms) {
-        (Text(gym.dates.day(message.at)).fontWeight(.semibold) + Text(" " + gym.dates.time(message.at)))
-          .font(.caption).foregroundStyle(GymPalette.inkDim).frame(maxWidth: .infinity)
-      }
-      CoachQuestion(gym: gym, text: message.text, pictures: message.pictures)
+      let held = coach.stopping || coach.sending
+      CoachCapsuleAction(title: "Stop response", symbol: "stop.fill", fill: GymPalette.ink, ink: GymPalette.canvas, isDimmed: held) { coach.stopResponse() }
+        .disabled(held).accessibilityIdentifier("coach-stop")
+    } else {
+      let isEmpty = !CoachCopy.sendable(coach.saved.text, photo: coach.saved.photo != nil)
+      let held = isEmpty || preparing || coach.answeringElsewhere || coach.tooLongBy > 0 || !coach.allowed
+      CoachCapsuleAction(title: "Ask Coach", symbol: "arrow.up", fill: GymPalette.accent, ink: GymPalette.onAccent, isDimmed: held || coach.sendHint != nil) {
+        if coach.sendHint == nil { composing = false }
+        coach.send(from: askPlace)
+      }.disabled(held).accessibilityHint(coach.sendHint ?? "").accessibilityIdentifier("coach-send")
     }
   }
 
@@ -428,7 +239,7 @@ struct CoachTab: View {
 }
 
 // What a refused send says at the conversation's end: its sentences, and the one door it offers.
-struct CoachNotice: Equatable {
+nonisolated struct CoachNotice: Equatable, Sendable {
   var lines: [String]
   var recovery: CoachRecovery?
   var identifier: String
@@ -470,7 +281,7 @@ struct CoachNoticeView: View {
           .frame(minHeight: RoomSpace.minimumTarget).accessibilityIdentifier(recovery.identifier)
       }
     }.font(.footnote).foregroundStyle(GymPalette.inkDim).multilineTextAlignment(.center).frame(maxWidth: .infinity)
-      .padding(.top, 40).accessibilityElement(children: .contain).accessibilityIdentifier(notice.identifier)
+      .padding(.top, RoomSpace.related).accessibilityElement(children: .contain).accessibilityIdentifier(notice.identifier)
   }
 }
 

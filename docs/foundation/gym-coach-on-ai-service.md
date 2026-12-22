@@ -194,7 +194,7 @@ host gives the model the one code. An `anon` turn is offered neither.
 ### §4.4 Text, the mark and the end
 
 - Text reaches the Coach message in coalesced writes at the pace each surface sets: every 250 ms
-  on the iPhone; every 5 s on Android, whose room draws the answer so far from the engine; every
+  on the iPhone, whose room draws the answer so far from the turn's host; every 5 s on Android, whose room draws the answer so far from the engine; every
   second on the web.
 - The mark is two device rows: `runningTurn`, the Coach message's id, and beside it
   `runningRound`, `{message, callId, bytesBefore}`, the round in flight and the UTF-8 bytes of the

@@ -112,7 +112,8 @@ import WindmillPlatform
                                "charged": "0.001", "allowance": allowance(spent: false, code: "ok")]))
       return stream(callId, events)
     }
-    if !said.text.isEmpty { events.append(("text", ["delta": .string(said.text)])) }
+    let pieces = said.text.isEmpty ? [] : said.text.components(separatedBy: " ")
+    events += pieces.enumerated().map { ("text", ["delta": .string($0.offset == pieces.count - 1 ? $0.element : $0.element + " ")]) }
     let words: JSON = said.text.isEmpty ? [] : [["text": .string(said.text)]]
     let ended = { (stop: String) -> (name: String, data: JSON) in
       ("ended", ["stop": .string(stop), "message": ["role": "assistant", "parts": words, "carry": "wm-carry.v1.played"], "charged": "0.001",

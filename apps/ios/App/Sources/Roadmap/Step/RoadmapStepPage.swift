@@ -145,7 +145,7 @@ struct RoadmapStepPage: View {
         let hasPrimary = row.completes || opened != nil
         if let coach, !coach.sheet, coach.focused || !hasPrimary {
           CoachComposer(coach: coach, entry: .step, room: roadmap, step: (row.id, row.step.label))
-            .padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
+            .padding(.horizontal, CapsuleLayout.margin(isTyping: coach.focused)).padding(.vertical, 6)
         } else if hasPrimary {
           let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: RoomSpace.related))
             : AnyLayout(HStackLayout(spacing: RoomSpace.related))

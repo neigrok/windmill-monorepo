@@ -1,6 +1,7 @@
 import SwiftUI
 import DomainKit
 import RoadmapDomain
+import SyncCore
 import WindmillPlatform
 
 // The conversation (Roadmap · iOS 11.5 to 11.8): a sheet at medium over the live room, which pulls up to large and is large
@@ -21,7 +22,7 @@ struct CoachSheet: View {
 
   var body: some View {
     NavigationStack(path: $path) {
-      CoachThreadView(coach: coach, roadmap: roadmap)
+      CoachThreadView(coach: coach, roadmap: roadmap) { path.append(.read($0)) }
         .modifier(CoachSheetTitle(title: String(localized: "Coach"), subtitle: scope))
         .toolbar {
           // The bar's controls are neutral, as the boards draw them; the accent stays with the thread's links.
@@ -45,7 +46,7 @@ struct CoachSheet: View {
         }
         // The room's band stands in the sheet's foot over the composer while the sheet is up (11.12, 11.7b).
         .roadmapFoot(roadmap, inSheet: true, holdsComposer: true) {
-          CoachComposer(coach: coach, entry: .sheet).padding(.horizontal, RoomSpace.inset).padding(.vertical, 6).background(RoadmapPalette.canvas)
+          CoachComposer(coach: coach, entry: .sheet).padding(.horizontal, CapsuleLayout.margin(isTyping: coach.focused)).padding(.vertical, 6)
         }
     }
     .tint(RoadmapPalette.accent)
@@ -91,99 +92,137 @@ struct CoachSheetTitle: ViewModifier {
   }
 }
 
-// The thread (11.5, 11.6, 11.6b, 11.6c): each question as a bubble, each answer as text with its steps as links, its line of
-// what Coach read, and its receipts, one row each, Undone where its write was taken back. A short thread starts under the
-// bar; one that overflows keeps its bottom in view, as its content grows and as the space it shows in shrinks: the sheet
-// settling at medium as the review gives way to it, the keyboard, or the room's band coming into the foot (11.12).
+// The thread (11.5, 11.6, 11.6b, 11.6c): each question as a bubble, each answer as prose with its steps as links, the line of
+// what Coach is doing while it works, and under a finished answer its receipts, what Coach read and its cards.
 struct CoachThreadView: View {
+  // What this room draws in the transcript itself.
+  nonisolated enum Piece: Equatable, Identifiable, Sendable {
+    case photo(CoachPicture)
+    case receipt(id: String, words: String, undone: Bool)
+    case elsewhere(ID<CoachMessage>)
+    case stopped(ID<CoachMessage>)
+    case proposal(ID<CoachProposal>, revision: Int)
+
+    var id: String {
+      switch self {
+      case .photo(let picture): "photo-\(picture.id)"
+      case .receipt(let id, _, _): "receipt-\(id)"
+      case .elsewhere(let message): "elsewhere-\(message)"
+      case .stopped(let message): "stopped-\(message)"
+      case .proposal(let proposal, _): "proposal-\(proposal)"
+      }
+    }
+  }
+
   let coach: RoadmapCoach
   let roadmap: RoadmapModel
-  @State private var position = ScrollPosition(edge: .bottom)
+  let read: (ID<CoachMessage>) -> Void
+  @State private var reader = TranscriptReader()
 
   var body: some View {
     let _ = coach.revision
     let conversation = coach.conversation
-    ScrollView {
-      LazyVStack(alignment: .leading, spacing: 14) {
-        ForEach(conversation?.messages ?? [], id: \.id) { message in
-          if message.isCoach { answer(message, in: conversation) } else { question(message) }
-        }
-      }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 12)
-    }
-    .scrollPosition($position)
-    .defaultScrollAnchor(.top, for: .alignment)
-    .defaultScrollAnchor(.bottom, for: .initialOffset)
-    .defaultScrollAnchor(.bottom, for: .sizeChanges)
-    .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height - $0.contentInsets.top - $0.contentInsets.bottom } action: { shown, showing in
-      if showing < shown { position.scrollTo(edge: .bottom) }
-    }
-    // A scroll of the thread puts the keyboard away, so a card's decisions under it come into reach.
-    .scrollDismissesKeyboard(.immediately)
-    .background(RoadmapPalette.canvas)
-    .environment(\.openURL, OpenURLAction { url in
-      guard url.scheme == "windmill-step", let step = url.host() else { return .systemAction }
-      roadmap.openStep(step, from: coach)
-      return .handled
-    })
+    let content = TranscriptContent(conversation: conversation?.thread.id.description ?? "", asked: asked(in: conversation), rows: rows(in: conversation))
+    CoachTranscript(content: content, style: .roadmap, reader: reader, live: {
+      coach.live.map { LiveAnswer(row: Self.answerRow($0.message), text: $0.text) }
+    }, openReceipt: { footer in read(ID(RecordID(footer))) }, openLink: openLink) { piece in
+      pieceView(piece).padding(.horizontal, RoomSpace.inset)
+    }.background(RoadmapPalette.canvas)
   }
 
-  // A question as its bubble, trailing, with its photo over it (11.16c): the one this phone keeps, or a square saying it is not
-  // on this phone.
-  func question(_ message: CoachMessage) -> some View {
-    VStack(alignment: .trailing, spacing: 6) {
-      ForEach(message.pictures, id: \.id) { picture in
-        Group {
-          if let image = coach.image(picture) {
-            Image(uiImage: image).resizable().scaledToFill()
-          } else {
-            Image(systemName: "photo").foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, maxHeight: .infinity).background(RoadmapPalette.raised)
-              .accessibilityLabel(Text("Photo unavailable"))
-          }
-        }.frame(width: 132, height: 132).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).accessibilityIdentifier("roadmap-coach-question-photo")
-      }
-      if !message.text.isEmpty {
-        Text(message.text).foregroundStyle(RoadmapPalette.ink).padding(.horizontal, 14).padding(.vertical, 9)
-          .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(RoadmapPalette.accentSoft))
-          .accessibilityIdentifier("roadmap-coach-question")
-      }
-    }.frame(maxWidth: .infinity, alignment: .trailing).padding(.leading, 48)
+  // A step an answer names opens on its page; any other link is the system's.
+  func openLink(_ url: URL) -> OpenURLAction.Result {
+    guard url.scheme == "windmill-step", let step = url.host() else { return .systemAction }
+    roadmap.openStep(step, from: coach)
+    return .handled
   }
 
-  @ViewBuilder func answer(_ message: CoachMessage, in conversation: Conversation?) -> some View {
-    let text = coach.live?.message == message.id ? coach.live?.text ?? message.text : message.text
-    VStack(alignment: .leading, spacing: 8) {
-      if !text.isEmpty {
-        Text(linked(text, treeId: conversation?.thread.treeId)).foregroundStyle(RoadmapPalette.ink).tint(RoadmapPalette.accent)
-          .textSelection(.enabled).accessibilityIdentifier("roadmap-coach-answer")
-      }
-      let fates = Set((conversation?.fates ?? []).filter { $0.messageId == message.id && $0.fate == "undone" }.map(\.receipt))
-      // Each receipt in its place, the index its fate names; one in a shape this build does not read is drawn as nothing.
-      ForEach(Array((message.receipts ?? []).enumerated()), id: \.offset) { index, held in
-        if let receipt = held.receipt {
-          let undone = fates.contains(index)
-          Label(CoachReceiptLine.words(receipt, undone: undone), systemImage: undone ? "arrow.counterclockwise" : "checkmark")
-            .font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-receipt")
-        }
-      }
-      // A direct write's answer is its receipt alone (11.6c); an answer in words says what Coach read for it, the photo first
-      // where its question carried one (11.16c).
-      if !text.isEmpty, let read = Self.readLine(message.calls, photo: Self.question(of: message, in: conversation)?.pictures.isEmpty == false) {
-        NavigationLink(value: CoachSheet.Page.read(message.id)) {
-          Label { Text(read) + Text(" ›") } icon: { Image(systemName: "doc.text") }
-        }.font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-read")
-      }
-      if message.state == .running && coach.running?.turn.coach != message.id {
-        Text("Answering on another device…").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
-      }
-      // A turn of the New step form stopped, or cut short as the form closed (05.15).
-      if message.state == .stopped && conversation?.form == .newStep {
-        Label("Stopped", systemImage: "stop.fill").font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-stopped")
-      }
-      // Each proposal the answer minted, as its card (11.9).
-      ForEach((conversation?.proposals(of: message.id) ?? []).compactMap { coach.proposal($0) }, id: \.record.id) { proposal in
+  // The question this phone's turn answers: its words, or its photo where it has none.
+  func asked(in conversation: Conversation?) -> String? {
+    guard let answer = conversation?.messages.first(where: { $0.id == coach.running?.turn.coach }), let question = Self.question(of: answer, in: conversation) else {
+      return nil
+    }
+    return question.text.isEmpty ? question.pictures.first.map { Piece.photo($0).id } : question.id.description
+  }
+
+  func rows(in conversation: Conversation?) -> [TranscriptRow<Piece>] {
+    guard let conversation else { return [] }
+    let links = links(treeId: conversation.thread.treeId)
+    return conversation.messages.flatMap { $0.isCoach ? answer($0, in: conversation, links: links) : question($0) }
+  }
+
+  // A question as its bubble, with its photo over it (11.16c).
+  func question(_ message: CoachMessage) -> [TranscriptRow<Piece>] {
+    let photos = message.pictures.map { TranscriptRow.lead(Piece.photo($0)) }
+    return message.text.isEmpty ? photos : photos + [.question(id: message.id.description, text: message.text)]
+  }
+
+  func answer(_ message: CoachMessage, in conversation: Conversation, links: AnswerLinks) -> [TranscriptRow<Piece>] {
+    let text = message.text
+    let running = coach.running?.turn.coach == message.id ? coach.running : nil
+    let undone = Set(conversation.fates.filter { $0.messageId == message.id && $0.fate == "undone" }.map(\.receipt))
+    var rows: [TranscriptRow<Piece>] = []
+
+    // An answer in words says what Coach read for it, the photo first where its question carried one (11.16c); a direct
+    // write's answer is its receipt alone (11.6c). The footer goes by the answer's id, which its receipt opens.
+    rows.append(.answer(id: Self.answerRow(message.id), text: text, growing: running != nil, links: links))
+    if let running {
+      rows.append(.footer(id: message.id.description, .working(running.line)))
+    } else if !text.isEmpty, message.state != .running {
+      let line = Self.readLine(message.calls, photo: Self.question(of: message, in: conversation)?.pictures.isEmpty == false)
+      let receipt = line.map { AnswerFooter.Receipt(words: $0, symbol: "doc.text", opens: true) }
+      rows.append(.footer(id: message.id.description, .done(copies: text, receipt: receipt)))
+    }
+
+    // Each receipt in its place, the index its fate names; one in a shape this build does not read is drawn as nothing.
+    for (index, held) in (message.receipts ?? []).enumerated() {
+      guard let receipt = held.receipt else { continue }
+      let words = CoachReceiptLine.words(receipt, undone: undone.contains(index))
+      rows.append(.piece(.receipt(id: "\(message.id)-\(index)", words: words, undone: undone.contains(index))))
+    }
+
+    if message.state == .running, running == nil { rows.append(.piece(.elsewhere(message.id))) }
+
+    // A turn of the New step form stopped, or cut short as the form closed (05.15).
+    if message.state == .stopped, conversation.form == .newStep { rows.append(.piece(.stopped(message.id))) }
+
+    // Each proposal the answer minted, as its card (11.9).
+    let proposals = conversation.proposals(of: message.id).compactMap { coach.proposal($0) }
+    return rows + proposals.map { .piece(.proposal($0.record.id, revision: coach.revision)) }
+  }
+
+  static func answerRow(_ message: ID<CoachMessage>) -> String { "answer-\(message)" }
+
+  @ViewBuilder func pieceView(_ piece: Piece) -> some View {
+    switch piece {
+    case .photo(let picture): photo(picture)
+    case .receipt(_, let words, let undone):
+      note(words, symbol: undone ? "arrow.counterclockwise" : "checkmark").accessibilityIdentifier("roadmap-coach-receipt")
+    case .elsewhere: Text("Answering on another device…").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
+    case .stopped: note(String(localized: "Stopped"), symbol: "stop.fill").accessibilityIdentifier("roadmap-coach-stopped")
+    case .proposal(let id, _):
+      if let shown = coach.conversation?.proposals.first(where: { $0.proposal.id == id }), let proposal = coach.proposal(shown) {
         CoachProposalCard(coach: coach, proposal: proposal)
       }
     }
+  }
+
+  func note(_ words: String, symbol: String) -> some View {
+    Label(words, systemImage: symbol).font(.footnote).foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, alignment: .leading)
+  }
+
+  // The photo this phone keeps, or a square saying it is not on this phone.
+  func photo(_ picture: CoachPicture) -> some View {
+    Group {
+      if let image = coach.image(picture) {
+        Image(uiImage: image).resizable().scaledToFill()
+      } else {
+        Image(systemName: "photo").foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, maxHeight: .infinity).background(RoadmapPalette.raised)
+          .accessibilityLabel(Text("Photo unavailable"))
+      }
+    }
+    .frame(width: 132, height: 132).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).frame(maxWidth: .infinity, alignment: .trailing)
+    .accessibilityIdentifier("roadmap-coach-question-photo")
   }
 
   // The question an answer answers: the person's message said before it.
@@ -204,19 +243,12 @@ struct CoachThreadView: View {
     return String(localized: "Read your roadmap · \(steps) steps", locale: .app, comment: "Under a Coach answer: how many steps Coach read")
   }
 
-  // The answer's words with each step of the conversation's roadmap it names as a link to the step's page (11.5), the
-  // longest names first so a name inside another links once.
-  func linked(_ text: String, treeId: String?) -> AttributedString {
-    var linked = AttributedString(text)
-    guard let treeId else { return linked }
-    for (id, label) in roadmap.steps(of: treeId).sorted(by: { $0.label.count > $1.label.count }) where label.count > 2 {
-      var from = linked.startIndex
-      while let range = linked[from...].range(of: label), linked[range].link == nil {
-        linked[range].link = URL(string: "windmill-step://\(id)")
-        from = range.upperBound
-      }
-    }
-    return linked
+  // Each step of the conversation's roadmap an answer names is a link to the step's page (11.5).
+  func links(treeId: String?) -> AnswerLinks {
+    guard let treeId else { return .none }
+    return AnswerLinks(roadmap.steps(of: treeId).compactMap { step in
+      URL(string: "windmill-step://\(step.id)").map { AnswerLinks.Target(name: step.label, url: $0) }
+    })
   }
 }
 

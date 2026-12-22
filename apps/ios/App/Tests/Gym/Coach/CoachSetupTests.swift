@@ -5,7 +5,7 @@ import Testing
 
 extension CoachTests {
   @Test func theGreetingOffersOnlyWhatCoachDoes() {
-    let lines = { (signedIn: Bool) in CoachSetupView(signedIn: signedIn, choose: { _ in }).capabilities.map(\.line) }
+    let lines = { (signedIn: Bool) in CoachGreeting(signedIn: signedIn).capabilities.map(\.line) }
     #expect(lines(true) == [
       Text("\(Text("Build").fontWeight(.semibold)) — a program from a screenshot or your own words."),
       Text("\(Text("Goals").fontWeight(.semibold)) — tell me your goals, and I will plan for them."),
@@ -17,7 +17,7 @@ extension CoachTests {
       Text("\(Text("Goals").fontWeight(.semibold)) — tell me your goals, and I will plan for them."),
       Text("\(Text("Account").fontWeight(.semibold)) — sign in, and I can also save notes and suggest changes to your routines."),
     ])
-    #expect(CoachSetupView.choices.map { "coach-setup-\($0.choice.rawValue) \($0.title)" }
+    #expect(CoachSetupChoices.choices.map { "coach-setup-\($0.choice.rawValue) \($0.title)" }
             == ["coach-setup-screenshot Add screenshot", "coach-setup-build_manually Build my own"])
   }
 
