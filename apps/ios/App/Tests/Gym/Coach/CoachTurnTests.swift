@@ -397,7 +397,7 @@ import WindmillPlatform
     let shared = try #require(CoachTestProtocol.state.withLock { $0.requests.first { $0.path == door } })
     #expect(shared.method == "POST" && shared.authorization?.hasPrefix("Bearer ") == true)
     let result = try #require(try phone.service.asked.last?.member("messages").asArray().last?.member("results").asArray().first)
-    #expect(try result.member("content").asString() == #"{"expiresAt":1790500000000,"token":"tok","url":"https://gym.invalid/#/gym/shared/tok"}"#)
+    #expect(try result.member("content").asString() == #"{"expiresAt":1790500000000,"token":"tok","url":"http://127.0.0.1:1/#/gym/shared/tok"}"#)
     let answer = try #require(try messages(phone).last)
     #expect(answer.state == .completed && answer.calls.last?.name == "share_session" && answer.calls.last?.outcome == .ok)
   }

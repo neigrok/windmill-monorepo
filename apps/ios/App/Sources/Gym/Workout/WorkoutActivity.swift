@@ -398,7 +398,7 @@ enum WorkoutDoor: String { case workout = "open_workout", routines = "start_work
   // The model the app draws, or one made in the background for an act the app was woken for.
   static func appModel() throws -> AppModel {
     if let model { return model }
-    let settings = AppSettings()
+    let settings = AppSettings(bundle: .main)
     #if DEBUG
     let debug = true
     #else

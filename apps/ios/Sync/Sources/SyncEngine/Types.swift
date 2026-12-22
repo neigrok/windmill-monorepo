@@ -91,12 +91,28 @@ public enum EngineError: Error, Equatable, CustomStringConvertible {
   }
 }
 
+// The account a replica holds, read in one transaction (`SyncEngine.heldAccount()`): the one its active replica is bound
+// to, else the one a sign-in waits to bind (§7.10). A bind landing beside the read finds it one or the other, never
+// neither, so whatever decides a replica's part in an account change decides from this one read.
+enum HeldAccount {
+  case bound(String)
+  case signingIn(String)
+
+  var account: String {
+    switch self {
+    case .bound(let account), .signingIn(let account): account
+    }
+  }
+}
+
 // Why the app's replicas cannot stand as given (`SyncReplicas`).
 public enum ReplicasError: Error, Equatable, CustomStringConvertible {
   case empty
   case servedTwice(product: String, first: String, second: String)
   case unserved(product: String)
   case servedApart(product: String, by: String, other: String, otherBy: String)
+  // The list opened over a replica of `composition` holding an account the seat does not, after its engine started.
+  case setAsideAfterStart(composition: String)
 
   public var description: String {
     switch self {
@@ -105,6 +121,8 @@ public enum ReplicasError: Error, Equatable, CustomStringConvertible {
     case .unserved(let product): "no replica serves \(product)"
     case .servedApart(let product, let by, let other, let otherBy):
       "\(product) syncs through \(by) and \(other) through \(otherBy), but the two share one replica"
+    case .setAsideAfterStart(let composition):
+      "\(composition) holds an account the seat does not and has started, so it cannot be set aside at its store; open the replica list before engine start"
     }
   }
 }

@@ -28,7 +28,7 @@ import XCTest
     XCTAssertTrue(editor.waitForValue(seed + " ", timeout: 30), "The seed keyboard must finish its first input.")
     app.buttons["done-writing"].tap()
     app.terminate()
-    let server = mode == "black-hole" ? "https://192.0.2.1" : "https://offline.invalid"
+    let server = mode == "black-hole" ? "https://192.0.2.1" : "http://127.0.0.1:9"
     app.launchArguments = ["-scenario", scenario, "-restore-board", "-server", server, "-offline-fixture", mode]
     app.launch()
     if resumeDuringLaunch {

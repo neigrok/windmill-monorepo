@@ -1,3 +1,4 @@
+import Foundation
 import SyncAPI
 import SyncCore
 import SyncEngine
@@ -360,6 +361,36 @@ struct LifecycleTests {
     #expect(try await relaunched.resumeSignIn() == nil)
     #expect(try rig.replicas() == ["anon active entries: 1 new id"])
     try relaunched.cancelSignIn()
+  }
+
+  // An answer to a sign-in that engine start completed after the question was asked, its hello finding no records to ask
+  // about, completes it: the replica is bound to the account by that same sign-in, so nothing ended.
+  @Test func anAnswerToASignInEngineStartCompletedSinceIsComplete() async throws {
+    let rig = try Rig()
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "Offline")], gestureId: "g1"))
+    let session = try await rig.signIn("A", holds: ["probe": true])
+
+    rig.transport.willAnswerHello(200, Self.hello(holds: ["probe": false], as: "A"))
+    await rig.engine.start()
+    try await session.complete(["probe": .add])
+
+    #expect(session.isComplete)
+    #expect(try rig.replicas() == ["bound(A) active entries: 1 new id"])
+  }
+
+  // A Discard answered to the same sign-in is not one that completion applied: it added the work, so the answer throws
+  // `signInEnded` rather than saying the work was discarded, and the entry stays in the account.
+  @Test func aDiscardToASignInEngineStartCompletedSinceThrowsSignInEnded() async throws {
+    let rig = try Rig()
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "Offline")], gestureId: "g1"))
+    let session = try await rig.signIn("A", holds: ["probe": true])
+
+    rig.transport.willAnswerHello(200, Self.hello(holds: ["probe": false], as: "A"))
+    await rig.engine.start()
+
+    await #expect(throws: EngineError.signInEnded) { try await session.complete(["probe": .discard]) }
+    #expect(!session.isComplete)
+    #expect(try rig.replicas() == ["bound(A) active entries: 1 new id"])
   }
 
   // §7.12: a write planned under one seat lands in no other. A sign-in that binds the anon replica in place, one into a new

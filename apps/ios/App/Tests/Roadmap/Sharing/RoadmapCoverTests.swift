@@ -866,7 +866,7 @@ import SyncTesting
         #expect(error == expected)
       }
     }
-    let stalled = Task { try await requests("https://offline.invalid/").progress(of: "t_00000000000000aa") }
+    let stalled = Task { try await requests("http://127.0.0.1:9/").progress(of: "t_00000000000000aa") }
     try await Task.sleep(for: .milliseconds(200))
     stalled.cancel()
     guard case .failure(let given) = await stalled.result else {

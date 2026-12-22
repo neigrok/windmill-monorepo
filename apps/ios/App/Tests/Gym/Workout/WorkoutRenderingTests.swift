@@ -220,7 +220,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
                                   transport: transport, tokens: tokens, forkGuard: InMemoryForkGuardStore(),
                                   clock: .system, random: SeededRandomSource(seed: 24), connectivity: connectivity)
       let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-      let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"]), engine: engine,
+      let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-server", "https://gym.invalid"], bundle: .tests), engine: engine,
                                auth: NativeAuth(baseURL: URL(string: "https://gym.invalid")), runner: runner, revocations: InMemoryTokenStore(), telemetry: NoopTelemetry())
       let identity = transport.identity(email: "workout-capture@example.com")
       let admission = try await engine.signIn(account: identity.account, token: identity.token)

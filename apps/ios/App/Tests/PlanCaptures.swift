@@ -228,7 +228,7 @@ import SyncTesting
                                   tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system, random: SeededRandomSource(seed: 17),
                                   connectivity: SwitchedConnectivity(), telemetry: NoopTelemetry())
       let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-      let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), engine: engine,
+      let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests), engine: engine,
                                auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore(),
                                telemetry: NoopTelemetry(), gymBinding: binding)
       let model = try AppModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, runtime: runtime,

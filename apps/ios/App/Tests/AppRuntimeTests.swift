@@ -17,7 +17,7 @@ import SyncTesting
   @Test func theEngineCarriesEveryProductOfTheComposition() throws {
     #expect(SyncSchema.registry.products.map(\.name) == ["gym", "journal", "roadmap"])
     #expect(SyncSchema.version == 16 && SyncSchema.registry.minVersion == 16)
-    let recipes = try RoadmapRails.shared.replicas(shared: SyncSchema.registry, rails: RoadmapSchema.registry,
+    let recipes = try RoadmapRails.shared.replicas(shared: SyncSchema.registry, rails: { RoadmapSchema.registry },
                                                    platform: URL(string: "https://windmill.works")!, roadmapService: nil)
     #expect(recipes.map { $0.config(appVersion: AppSettings.appVersion).products(of: $0.registry) } == [["gym", "journal", "roadmap"]])
   }
@@ -28,7 +28,7 @@ import SyncTesting
     let server = JournalModelTransport(), identity = server.identity(email: "roadmap-coach@example.com")
     let suite = "roadmap-coach-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
                                  service: "works.windmill.roadmap-tests.\(UUID())", transports: GivenTransports(shared: server))
     defer { try? runtime.replicas.primary.tokens.delete(for: identity.account) }
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
@@ -43,7 +43,7 @@ import SyncTesting
   // One engine, two runners: a step deleted through roadmap's is held for Undo, and one deleted through the app's is gone.
   @Test func roadmapsRunnerHoldsARemovalWhileTheAppsRunnerRemovesAtOnce() throws {
     let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"]), directory: directory, service: "works.windmill.roadmap-tests.\(UUID())")
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests), directory: directory, service: "works.windmill.roadmap-tests.\(UUID())")
     let planted = ImportedSteps(steps: ["Basics", "Ownership", "Traits"].map { ImportedStep(key: $0, RoadmapStep.Changes(label: $0)) })
     guard case .committed(let created, _) = try runtime.roadmapRunner.runAct(CreateRoadmap(title: "Learn Rust", steps: planted)),
           case .committed(_, let held) = try runtime.roadmapRunner.runAct(DeleteStep(tree: created.tree, step: created.steps[1].id)),
@@ -69,7 +69,7 @@ import SyncTesting
     defer { preferences.removePersistentDomain(forName: suite) }
     defer { try? KeychainTokenStore(service: service).delete(for: identity.account) }
 
-    let other = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+    let other = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
                                service: "works.windmill.roadmap-tests.\(UUID())", transports: GivenTransports(shared: server))
     defer { try? other.replicas.primary.tokens.delete(for: identity.account) }
     _ = try await other.replicas.primary.signIn(account: identity.account, token: identity.token)
@@ -95,7 +95,7 @@ import SyncTesting
       #expect(try runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn) }.isEmpty)
     }
 
-    let upgraded = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: directory, service: service, transports: GivenTransports(shared: server))
+    let upgraded = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: directory, service: service, transports: GivenTransports(shared: server))
     let model = try AppModel(runner: upgraded.runner, preferences: preferences, runtime: upgraded)
     let roadmap = try #require(model.roadmap)
     await upgraded.replicas.primary.start()
@@ -117,7 +117,7 @@ import SyncTesting
     let server = JournalModelTransport(), identity = server.identity(email: "roadmap-empty@example.com")
     let suite = "roadmap-empty-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"]), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app"], bundle: .tests), directory: URL.temporaryDirectory.appending(path: UUID().uuidString),
                                  service: "works.windmill.roadmap-tests.\(UUID())", transports: GivenTransports(shared: server))
     defer { try? runtime.replicas.primary.tokens.delete(for: identity.account) }
     let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)

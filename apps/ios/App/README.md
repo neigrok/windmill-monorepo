@@ -16,23 +16,29 @@ replica: gym, journal and roadmap in the shared composition, through the platfor
 replica, composition `roadmap`, which syncs through the roadmap service's doors under `<base>/roadmap/v1/sync` and sends
 a roadmap's progress and fork requests there too; the shared replica keeps its store, its names and its whole registry,
 and serves the products the rails do not compose, gym and journal (`RoadmapRails.replicas` derives both lists from the
-registries). Each replica syncs through the transport its recipe asks of one factory (`ReplicaTransports`): HTTP to its
-server at its registry's version, or the in-app model server. Roadmap's store is `WindmillSync.rails.roadmap` beside the
-shared one, its sessions under the Keychain service `works.windmill.app.rails.roadmap`, and each of its reports carries
-`rails: roadmap`. The shared replica is the seat: the replica list, as it opens and before anything reads a store, sets
-aside with Keep any other replica holding an account the seat does not, and follows the seat again before every
-sign-in, sign-out and catch-up (`SyncReplicas`), so a store a build at the other position left behind never speaks
-for a former account. The shell reads the account across every replica: Backed up,
-kept work, a session refused, an update needed, offline. Production serves the roadmap service on the platform's host,
-so a Release build refuses `WM_ROADMAP_SERVER_BASE_URL`; a Debug build points at a local one with it (an origin with a
-valid port, refused at `shared`, where nothing reaches it) or a Debug simulator launch with `-roadmap-server`, and a
-Debug simulator launch may name the position with `-roadmap-rails`. `Tools/prepare_build.py` refuses any other value
-when the app is built, and a bundle whose `WMRoadmapRails` says another fails at launch, before any store opens, naming
-the value. Only the launch reads the built position (`AppRuntime.launch`); a runtime made anywhere else, the unit tests'
-among them, is at `shared` unless handed `own`, so the tests pass whatever position the host app was built at. The
-cut-over's TestFlight build sets `WM_ROADMAP_RAILS: own` beside `WM_APPLE_SIGN_IN_ENABLED` in the upload job of
-`.github/workflows/ios-release.yml`. Debug boards and scenarios on the in-app model server serve the shared composition
-alone, so a model-server launch at `own` is refused, naming why.
+registries, and reads the rails registry at `own` alone). Each replica syncs through the transport its recipe asks of
+one factory (`ReplicaTransports`, in `ReplicaWiring.swift`): HTTP to its server at its registry's version, or the in-app
+model server. Roadmap's store is `WindmillSync.rails.roadmap` beside the shared one, its sessions under the Keychain
+service `works.windmill.app.rails.roadmap`, and each of its reports carries `rails: roadmap`. The shared replica is the
+seat, and leads both the account and its session credential: the replica list, as it opens and before anything reads a
+store, sets aside with Keep any other replica holding an account the seat does not, and hands the seat's token to one
+holding the seat's account, bound or signing in, under another, then keeps that rule again before every sign-in, its
+resume, sign-out and catch-up (`SyncReplicas`), so a store a build at the other position left behind never speaks for a
+former account or under a former session. The shell reads the account across every replica: Backed up, kept work, a
+session refused, an update needed; offline is the device's network path, which every replica reads alike. A signed-out
+session's logout waits while any replica still holds its token for the signed-in account: until that replica takes the
+seat's token at a sign-in, a resume, a catch-up or the next launch, or the account signs out. Production serves the
+roadmap service on the platform's host, so a Release build refuses `WM_ROADMAP_SERVER_BASE_URL`; a Debug build points at
+a local one with it (an origin with a valid port, refused at `shared`, where nothing reaches it) or a Debug simulator
+launch with `-roadmap-server`, and a Debug simulator launch may name the position with `-roadmap-rails`.
+`Tools/prepare_build.py` refuses any other value when the app is built, and a bundle whose `WMRoadmapRails` says another
+fails at launch, before any store opens, naming the value. Only the launch reads the built position
+(`AppRuntime.launch`); a runtime made anywhere else, the unit tests' among them, is at `shared` unless handed `own`, so
+the tests pass whatever position the host app was built at. The cut-over's TestFlight build sets `WM_ROADMAP_RAILS: own`
+beside `WM_APPLE_SIGN_IN_ENABLED` in the upload job of `.github/workflows/ios-release.yml`. Debug boards and scenarios
+on the in-app model server serve the shared composition alone, so a model-server launch at `own` is refused, naming the
+board or `-model-server` that asked and the position to launch it at; every `-board` plays the model server, so no board
+launches at `own`.
 
 Apple sign-in is off by default and the built app declares no Sign in with Apple entitlement.
 Set `WM_APPLE_SIGN_IN_ENABLED=YES` only for a server configured for native Apple verification; the
@@ -1110,7 +1116,7 @@ seeds two workouts on the anonymous replica, `another-device` seeds a turn anoth
 `account-changing` begins an account change under a draft.
 
 Debug simulator offline launches seed an isolated `-scenario` with `-offline-fixture seed-signed-in`
-or `seed-signed-out`, then reopen it with `-restore-board -server https://offline.invalid` and
+or `seed-signed-out`, then reopen it with `-restore-board -server http://127.0.0.1:9` and
 `-offline-fixture no-network`, `unreachable` or `stalled` (`OfflineFixture.Mode`). Each mode's HTTP loader
 injects a missing network, a refused connection or a request that never answers; only `no-network` also
 removes the path. `-offline-fixture black-hole` with `https://192.0.2.1` uses the ordinary HTTP transport and
@@ -1120,6 +1126,21 @@ seeding, cold launch and resume. `StartupRecoveryTests` runs every mode, signed 
 stay on the phone, and You keeps or lacks the account. `OfflineFlowTests` drives the black-hole launch signed
 in and a resume during a stalled hello signed out through the native UI. No host networking changes or real
 credentials are used.
+
+No unit test leaves the loopback. `Tests/TestEnvironment.swift` is the `WindmillTests` bundle's principal class
+(`NSPrincipalClass` in `project.yml`): before any test runs it installs `LoopbackGuard`, a `URLProtocol` that refuses
+every http, https, ws and wss request to a host other than 127.0.0.1, localhost or ::1, and a method it cannot replace
+stops the run before it starts. It sits in every session a test makes: first in one made from `default` or `ephemeral`,
+after the protocol classes a test or the app sets (told apart by the bundle each comes from, so an `@objc(Name)` stub
+keeps its place), before the system's, and registered for `URLSession.shared`. A refused request fails with
+`notConnectedToInternet` and records an issue naming the test whose session asked, carried as the `X-Windmill-Test`
+header every such session adds. The issue is recorded on the URL loading system's thread: XCTest fails the test itself,
+while Swift Testing can only file an issue for the test whose task records it, so it shows as `Test «unknown»`, the test
+passes, and the run fails with the test named in the issue. A background session's requests leave from the system's
+daemon, which no protocol class sees: the guard cannot hold them, so a test makes none. Settings come from a bundle
+every caller names (`AppSettings(bundle:)`): the app's own in the app, `Bundle.tests` in a test, whose Info names no
+server, so a test that needs one names a loopback origin (`-server http://127.0.0.1:1`, or the offline fixture's
+`http://127.0.0.1:9`). `LoopbackGuardTests` pins the guard.
 
 Run the `WindmillTests` scheme tests for deterministic domain and lineage flows, and
 `WindmillUITests` for the native sheet/keyboard round trip. An expectation compares small values — a code, a flag, a

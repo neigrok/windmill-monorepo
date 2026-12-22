@@ -42,7 +42,9 @@ public final class SyncEngine: Replica {
 
   struct Loops {
     var tasks: [Task<Void, Never>] = []
-    var started = false
+    // Engine start has run: a hello may have gone out, and the loops may be sending.
+    var startRan = false
+    var running = false
   }
 
   let core: EngineCore
@@ -112,6 +114,7 @@ public final class SyncEngine: Replica {
   // `resumeSignIn()`. Then every subscribed scope is wanted, and the loops start, once. In step mode (`drivesLoops` false)
   // the loops stay for the caller to step.
   public func start() async {
+    loops.withLock { $0.startRan = true }
     if let pending = try? core.storageRead({ try $0.deviceMeta()?.meta.pendingSignIn }) {
       _ = try? await continueSignIn(as: pending)
     } else {
@@ -121,8 +124,8 @@ public final class SyncEngine: Replica {
     guard core.config.drivesLoops else { return }
     let (sender, releaser, puller, live, sweeper, prober) = (sender, releaser, puller, live, sweeper, prober)
     loops.withLock { loops in
-      guard !loops.started else { return }
-      loops.started = true
+      guard !loops.running else { return }
+      loops.running = true
       loops.tasks += [
         Task { await sender.run() }, Task { await releaser.run() }, Task { await puller.run() }, Task { await live.run() },
         Task { await sweeper.run() }, Task { await prober.run() },
@@ -327,6 +330,14 @@ public final class SyncEngine: Replica {
   // The account a sign-in waits to bind; nil when none is pending (§7.10).
   public func pendingSignIn() throws -> String? {
     try core.storageRead { try $0.deviceMeta()?.meta.pendingSignIn }
+  }
+
+  // The account this replica holds, bound or signing in, in one read; nil when it holds none.
+  func heldAccount() throws -> HeldAccount? {
+    try core.storageRead { tx in
+      if let seat = try tx.meta(of: tx.activeReplica()), seat.state == .bound, let account = seat.account { return .bound(account) }
+      return try tx.deviceMeta()?.meta.pendingSignIn.map(HeldAccount.signingIn)
+    }
   }
 
   // Why a hello stopped the store, until one names its composition (§2.4 Product rails), read off the main actor.

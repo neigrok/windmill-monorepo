@@ -99,7 +99,9 @@ struct AppSettings {
   let telemetryInfo: [String: Any]
   // TestFlight offers this build's successor.
   static let updateDestination = URL(string: "itms-beta://")!
-  init(arguments: [String] = RelaunchArguments.current, bundle: Bundle = .main) {
+  // `bundle`: whose Info says the build's servers and switches, named by every caller: the app's own (`.main`) in the
+  // app, so a test reads its own and never the host app's production server.
+  init(arguments: [String] = RelaunchArguments.current, bundle: Bundle) {
     func argument(_ name: String) -> String? {
       guard let index = arguments.firstIndex(of: "-" + name), index + 1 < arguments.count else { return nil }
       return arguments[index + 1]
@@ -213,11 +215,14 @@ final class AppRuntime {
        connectivity: (any Connectivity)? = nil, authSession: URLSession? = nil, installation: AiInstallation? = nil,
        wall: (any WallClock)? = nil) throws {
     self.settings = settings; self.telemetry = telemetry
-    if settings.modelServer && rails == .own { throw RoadmapRailsError.modelServer }
+    if settings.modelServer && rails == .own {
+      guard let board = settings.board else { throw RoadmapRailsError.modelServer }
+      throw RoadmapRailsError.board(board)
+    }
     // With no server configured, every replica asks a closed port, and stays unreachable.
     let unreachable = try URL("http://127.0.0.1:1", strategy: .url)
     self.rails = rails
-    let recipes = try rails.replicas(shared: SyncSchema.registry, rails: RoadmapSchema.registry, platform: settings.baseURL ?? unreachable,
+    let recipes = try rails.replicas(shared: SyncSchema.registry, rails: { RoadmapSchema.registry }, platform: settings.baseURL ?? unreachable,
                                      roadmapService: settings.roadmapServiceURL)
     gymBinding = GymBinding()
     let telemetry: any Telemetry = telemetry is NoopTelemetry ? telemetry : BoundedTelemetry(telemetry)
@@ -345,8 +350,9 @@ final class AppRuntime {
   // A server needs a newer app: a 426, or a hello that names another composition or none (engine §2.4 The stop).
   var upgradeRequired: Bool { replicas.engines.contains { $0.status.upgradeRequired || $0.status.compositionStop != nil } }
 
-  // Every server is in reach: a sign-in, which reaches each replica's, needs all of them.
-  var online: Bool { replicas.engines.allSatisfy { $0.status.online } }
+  // The device's network path, as the seat reports it: every replica reads the one connectivity the runtime hands them,
+  // so the seat's reading is every replica's.
+  var online: Bool { replicas.primary.status.online }
 
   // The base of roadmap's own requests (a roadmap's progress, a fork): the server that syncs roadmap.
   var roadmapRequestsBase: URL? {
@@ -417,6 +423,11 @@ final class AppRuntime {
     return key
   }
 
+  // Logs out every signed-out session owed it, but one whose token a replica still holds for the signed-in account. The
+  // seat hands its token to each replica holding its account (`SyncReplicas`), and one it has not reached keeps its own:
+  // the seat has none to hand on, or the replica, its sign-in pending, was held stopped through a sign-in again. That
+  // revocation stays owed until the replica takes the seat's token (a sign-in, a resume, a catch-up or the next launch),
+  // or the account signs out.
   func revokeSignedOutSessions(force: Bool = false) async {
     let online = replicas.primary.status.online
     defer { revocationOnline = online }
@@ -431,7 +442,7 @@ final class AppRuntime {
               let item = try JSONSerialization.jsonObject(with: Data(saved.value.utf8)) as? [String: String],
               let account = item["account"], let value = item["token"] else { continue }
         let token = SessionToken(value)
-        if try self.account() == account && replicas.primary.tokens.token(for: account) == token { continue }
+        if try self.account() == account && replicas.engines.contains(where: { $0.tokens.token(for: account) == token }) { continue }
         try await auth.logout(token: token); try revocations.delete(for: key)
       } catch {}
     }
