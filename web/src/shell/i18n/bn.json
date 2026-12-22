@@ -94,6 +94,7 @@
   "shell.oauth.review": "এই টুল কোন অনুমতি চাইছে, তা দেখে নিন।",
   "shell.oauth.takingBack": "আপনাকে ফিরিয়ে নিয়ে যাওয়া হচ্ছে…",
   "shell.oauth.title": "{client} যুক্ত করুন",
+  "shell.oauth.titleLocal": "এই কম্পিউটারের একটি টুল যুক্ত করুন",
   "shell.oauth.unknownClientBody": "এই লিংকটি এমন একটি অ্যাপের, যাকে Windmill নিবন্ধিত হতে দেখেনি। আপনার MCP ক্লায়েন্ট থেকে আবার শুরু করুন।",
   "shell.oauth.unknownClientTitle": "আমরা এই অ্যাপটি চিনি না",
   "shell.oauth.unreachableBody": "আপনার ইন্টারনেট সংযোগ দেখে আবার চেষ্টা করুন — কিছুই অনুমোদন করা হয়নি।",
