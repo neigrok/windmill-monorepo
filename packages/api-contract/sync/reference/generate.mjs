@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Generates the golden corpora from the reference model: the engine's (../corpus) and roadmap's rails vectors
-// (../../roadmap/sync/corpus). `--check` writes nothing and exits 1 when any file on disk differs from what the
-// reference generates, or is no longer generated.
+// Generates the golden corpora from the reference model: the engine's (../corpus), and roadmap's and gym's rails vectors
+// (../../roadmap/sync/corpus, ../../gym/sync/corpus). `--check` writes nothing and exits 1 when any file on disk differs
+// from what the reference generates, or is no longer generated.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -53,6 +53,7 @@ const BUILDERS = [
 const CORPORA = [
   { dir: fileURLToPath(new URL('../corpus/', import.meta.url)), builders: [() => ({ 'constants.json': CONSTANTS }), ...BUILDERS.map((builder) => builder.files)] },
   { dir: fileURLToPath(new URL('../../roadmap/sync/corpus/', import.meta.url)), builders: [roadmapVectors.railsFiles] },
+  { dir: fileURLToPath(new URL('../../gym/sync/corpus/', import.meta.url)), builders: [gymVectors.railsFiles] },
 ];
 
 // Every file's text, by its absolute path.

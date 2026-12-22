@@ -124,6 +124,13 @@ The words the model reads in a gym Coach turn: the system prompt, the words of t
 the sentence beside each refusal code. The apps ship them as they are.
 [gym/coach/README.md](gym/coach/README.md) has the files and how a turn puts them together.
 
+## `gym/sync/`
+
+Gym's sync rails ([gym-service.md](../../docs/foundation/gym-service.md) §6.1): the registry `gym.registry.json`,
+version 17, minimum 17, which is `sync/gym.registry.json` with a proposal's `threadId` declared a `ref` to its
+conversation; its composition `gym` in `composition.json`; and `corpus/`, the vectors the sync reference generates for
+them. [gym/sync/corpus/README.md](gym/sync/corpus/README.md) has what they add to the shared gym vectors.
+
 ## `genesis.js`
 
 The kinds a roadmap is born with when it is given none: build · learn · milestone. Two modules import
@@ -138,7 +145,7 @@ the kinds carry in a device's old local store, which the web's carry-over reads.
 ## `roadmap/sync/`
 
 Roadmap's sync rails ([roadmap-service.md](../../docs/foundation/roadmap-service.md) §6.1): the registry
-`roadmap.registry.json`, version 17, minimum 17, which is `sync/roadmap.registry.json` with folders added; its
+`roadmap.registry.json`, version 18, minimum 17, which is `sync/roadmap.registry.json` with folders added; its
 composition `roadmap` in `composition.json`; and `corpus/`, the vectors the sync reference generates for them.
 [roadmap/sync/corpus/README.md](roadmap/sync/corpus/README.md) has what they add to the shared roadmap vectors.
 

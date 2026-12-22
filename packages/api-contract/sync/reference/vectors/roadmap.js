@@ -7,7 +7,6 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { composeRegistry } from '../core/composition.js';
 import { CONSTANTS } from '../core/constants.js';
 import { ZERO_DIGEST, replaceRow } from '../core/digest.js';
 import { Registry } from '../core/registry.js';
@@ -19,17 +18,12 @@ import { admit } from '../server/admit.js';
 import { pull } from '../server/pull.js';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
-import { OTHER, st, vector } from './fixtures.js';
+import { OTHER, composedRegistry, st, vector } from './fixtures.js';
 import { Session, runSteps, settle } from './steps.js';
 
 export const roadmapRegistry = new Registry(JSON.parse(readFileSync(new URL('../../roadmap.registry.json', import.meta.url), 'utf8')));
+export const railsRegistry = composedRegistry(new URL('../../../roadmap/sync/', import.meta.url));
 export const roadmapProduct = new RoadmapProduct();
-
-const RAILS = new URL('../../../roadmap/sync/', import.meta.url);
-const railsDocument = (name) => JSON.parse(readFileSync(new URL(name, RAILS), 'utf8'));
-const railsComposition = railsDocument('composition.json');
-export const railsRegistry = new Registry(composeRegistry(railsComposition,
-  Object.fromEntries(railsComposition.registries.map((name) => [name, railsDocument(name)]))));
 
 const R = 't_0000000000000001';
 const S = 't_0000000000000002';

@@ -22,12 +22,15 @@ export function registryAt(version) {
 }
 export const product = new ProbeProduct();
 
-// The deployment's composition, `windmill`: `../composition.json` and the registries it names beside it (a hello
-// vector's `composition`, corpus/README.md).
-const contractDocument = (name) => JSON.parse(readFileSync(new URL(`../../${name}`, import.meta.url), 'utf8'));
-const windmillManifest = contractDocument('composition.json');
-export const windmill = new Registry(composeRegistry(windmillManifest,
-  Object.fromEntries(windmillManifest.registries.map((name) => [name, contractDocument(name)]))));
+// The registry the contract folder at the URL `folder` composes: its composition.json and the registries it names beside it.
+export function composedRegistry(folder) {
+  const contractDocument = (name) => JSON.parse(readFileSync(new URL(name, folder), 'utf8'));
+  const composition = contractDocument('composition.json');
+  return new Registry(composeRegistry(composition, Object.fromEntries(composition.registries.map((name) => [name, contractDocument(name)]))));
+}
+
+// The deployment's composition, `windmill` (a hello vector's `composition`, corpus/README.md).
+export const windmill = composedRegistry(new URL('../../', import.meta.url));
 
 export const ACTOR = 'r_aaaaaaaaaaaa';
 export const OTHER = 'r_bbbbbbbbbbbb';
