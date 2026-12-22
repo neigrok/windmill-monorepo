@@ -149,6 +149,38 @@ struct SoftEdge: ViewModifier {
   }
 }
 
+// A thing a room offers, as a row: its symbol, its name in ink, and one line on it beneath. At the accessibility text sizes
+// the symbol stands over the words, where a Label would indent the first line of each to clear it.
+struct FeatureLabel: View {
+  let symbol: String
+  let title: String
+  let detail: String
+  let room: RoomColors
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    if typeSize.isAccessibilitySize {
+      VStack(alignment: .leading, spacing: RoomSpace.related) {
+        icon
+        words
+      }
+    } else {
+      Label { words } icon: { icon }
+    }
+  }
+
+  private var icon: some View {
+    Image(systemName: symbol).foregroundStyle(room.ink).accessibilityHidden(true)
+  }
+
+  private var words: some View {
+    VStack(alignment: .leading, spacing: 2) {
+      Text(title).foregroundStyle(room.ink)
+      Text(detail).font(.subheadline).foregroundStyle(room.inkDim)
+    }
+  }
+}
+
 // The chevron of a door a Button opens, drawn as the system draws a NavigationLink's.
 struct DoorChevron: View {
   let room: RoomColors

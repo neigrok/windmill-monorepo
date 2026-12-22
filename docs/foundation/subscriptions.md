@@ -358,7 +358,7 @@ Devices never call this service. The backend authenticates the caller and serves
   response is built, true for an owner whatever its `Entitlement` shows. A client reads access from
   it alone, never computing it from `accessUntil` and its own clock: `accessUntil` is only a date to
   show.
-- `offer` is what a month of Windmill One funds, which the buy sheet shows:
+- `offer` is what a month of Windmill One funds, which the iPhone's Windmill One screen shows:
   `{"aiAllowance": {"amount": "7.00", "currency": "USD"}}`, the `one` row's amount in the AI service's
   tier table ([AI service §3](ai-service.md#3-tiers)), which the backend quotes. It is non-null exactly
   when `purchasable` is non-empty. The free allowance is neither sent nor shown beside it.

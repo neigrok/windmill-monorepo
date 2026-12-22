@@ -332,7 +332,7 @@ final class JournalModel {
   }
 
   // What a press answered in the band's place: signed out, the Shell's sign-in door with Talk's reason; while Talk is not
-  // on, the ask to turn it on; without Windmill One where the account may buy it here, the store door, the buy sheet
+  // on, the ask to turn it on; without Windmill One where the account may buy it here, the store door, the screen
   // Coach's Get Windmill One opens (03.26P row 4). A store door the app keeps shut by the lift, its subscription read
   // changed since the answer, leaves the band to say why (R-13).
   func open(_ lift: TalkLift) {
@@ -342,8 +342,8 @@ final class JournalModel {
     case .ask:
       talkAsk = aiServices.ask(at: .pressTalk)
     case .windmillOne:
-      app?.openWindmillOneBuySheet()
-      if app?.buyWindmillOneSheet != true { talk?.doorStayedShut() }
+      app?.openWindmillOne()
+      if app?.windmillOneOpen != true { talk?.doorStayedShut() }
     }
   }
 
@@ -566,9 +566,9 @@ final class JournalModel {
     return app.selectedRoom == .journal && !app.welcome && app.restore?.opened != false
   }
 
-  // The journal room on screen with nothing over it: neither the account sheet, the buy sheet Talk can open, nor one of the
+  // The journal room on screen with nothing over it: neither the account sheet, the Windmill One sheet Talk can open, nor one of the
   // room's own.
-  var uncovered: Bool { inRoom && sheet == nil && app?.buyWindmillOneSheet != true && app?.roomSheetUp != true }
+  var uncovered: Bool { inRoom && sheet == nil && app?.windmillOneOpen != true && app?.roomSheetUp != true }
 
   // Talk listens only while its Stop is on screen (R-15): a take whose room is left or covered ends as Stop ends it, its
   // words kept.

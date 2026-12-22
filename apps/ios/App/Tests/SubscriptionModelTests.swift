@@ -383,6 +383,46 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     }
   }
 
+  @Test func aPlanReadAgainQuietlyStandsUntilItsAnswerLands() async throws {
+    let examples = try Self.loadSubscriptionExamples()
+    let active = try #require(examples["active"])
+    let cancelled = try #require(examples["cancelled_access_continues"])
+
+    let accountId = UUID().uuidString.lowercased()
+    let transport = FakeSubscriptionTransport()
+    let model = SubscriptionModel(
+      store: FakeSubscriptionStore(), transport: transport, telemetry: SubscriptionTelemetrySpy(),
+      session: { SubscriptionSession(accountId: accountId, token: SessionToken("tok")) },
+      sleep: { _ in }
+    )
+
+    let answer = SyncBox<CheckedContinuation<SubscriptionResponse, any Error>?>(nil)
+    transport.fetchHandler.withLock { handler in
+      handler = { _ in try await withCheckedThrowingContinuation { continuation in answer.withLock { $0 = continuation } } }
+    }
+    func read(_ response: Result<SubscriptionResponse, any Error>) async -> SubscriptionModel.ReadState {
+      let reading = Task { await model.refresh(quietly: true) }
+      while answer.withLock({ $0 }) == nil { await Task.yield() }
+      let shown = model.readState
+      answer.withLock { continuation in
+        continuation?.resume(with: response)
+        continuation = nil
+      }
+      await reading.value
+      return shown
+    }
+
+    // Nothing is shown before the first answer, so the first read says it is loading.
+    #expect(await read(.success(active)) == .loading)
+    #expect(model.readState == .loaded(active))
+
+    #expect(await read(.success(cancelled)) == .loaded(active))
+    #expect(model.readState == .loaded(cancelled))
+
+    #expect(await read(.failure(SubscriptionTransportError.transport)) == .loaded(cancelled))
+    #expect(model.readState == .unavailable)
+  }
+
   @Test func refreshDistinguishesLoadedUnavailableAndReadsWindmillOneDirectly() async throws {
     let examples = try Self.loadSubscriptionExamples()
     let accountId = UUID().uuidString.lowercased()
@@ -768,7 +808,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     store.state.withLock { $0.syncError = SubscriptionStoreError.unavailable }
     await model.restore()
     #expect(model.activityState == .restoreFailed(.storeUnreachable))
-    #expect(BuySheetPresentation(model.activityState).retry == .restore)
+    #expect(PurchaseProgress(model.activityState).retry == .restore)
 
     store.state.withLock { $0.syncError = nil }
     await model.restore()
@@ -813,7 +853,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     await model.refresh()
 
     await model.restore()
-    #expect(BuySheetPresentation(model.activityState) == .received)
+    #expect(PurchaseProgress(model.activityState) == .received)
     #expect(!model.canBuyAppStore)
 
     await model.claimRetryTask?.value
@@ -855,9 +895,7 @@ nonisolated final class SubscriptionURLProtocolStub: URLProtocol, @unchecked Sen
     await model.buy()
     await model.claimRetryTask?.value
     #expect(model.activityState == .claimStopped)
-    #expect(BuySheetPresentation(model.activityState) == .notAdded)
-    #expect(PlanPagePresentation.resolve(readState: model.readState, activityState: model.activityState, allowance: nil,
-                                         canBuyAppStore: model.canBuyAppStore, nowMs: 0) == .notAdded)
+    #expect(PurchaseProgress(model.activityState) == .notAdded)
     #expect(waits.withLock { $0 } == [.seconds(5), .seconds(15)])
     #expect(finished.value == 0)
 

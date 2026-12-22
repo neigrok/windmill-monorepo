@@ -11,7 +11,6 @@ struct AccountSheet: View {
   @FocusState var focusedInput: AppModel.Sheet?
   @State var appleNonce = ""
   @State var aboutWindmill = false
-  @State var buyWindmillOne = false
   @State var usingLink = false
   @State var signInLink = ""
   @State var confirmSignOut = false
@@ -45,7 +44,7 @@ struct AccountSheet: View {
         .navigationDestination(for: SettingsDestination.self) { destination in
           Group {
             switch destination {
-            case .plan: PlanScreen(subscription: model.subscription) { buyWindmillOne = true }
+            case .plan: WindmillOneScreen(subscription: model.subscription)
             case .notes: NotesScreen(gym: model.gym)
             case .connectedLog: ConnectedLogScreen(gym: model.gym)
             case .aiServices: AiServicesView(services: model.aiServices)
@@ -71,10 +70,8 @@ struct AccountSheet: View {
             }
         }.presentationDetents([.large]).presentationDragIndicator(.hidden)
       }
-      .sheet(isPresented: $buyWindmillOne) {
-        WindmillOneBuySheet(subscription: model.subscription)
-      }
-      .interactiveDismissDisabled(model.signInSession?.isComplete == false || model.signOutSession != nil || model.deletion == .deleting)
+      .interactiveDismissDisabled(model.signInSession?.isComplete == false || model.signOutSession != nil || model.deletion == .deleting
+        || model.subscription.isBusy)
       .disabled(answeringSignOut)
       .animation(.easeOut(duration: reduceMotion ? 0.2 : 0.28), value: model.sheet)
       .sensoryFeedback(.success, trigger: model.authSuccess)
@@ -92,9 +89,6 @@ struct AccountSheet: View {
           }
           await methods
         }
-      }
-      .onChange(of: model.account == nil || model.authPaused) { _, blocked in
-        if blocked { buyWindmillOne = false }
       }
       .onChange(of: model.signOutSession.map(ObjectIdentifier.init)) { _, session in confirmSignOut = session != nil }
       .alert("Sign out?", isPresented: $confirmSignOut) {
@@ -455,22 +449,13 @@ struct AccountSheet: View {
         }
       } else if !model.authPaused {
         Section {
-          Button {
-            if model.subscription.opensBuySheetFromYou {
-              buyWindmillOne = true
-            } else {
-              settingsPath.append(.plan)
-            }
-          } label: {
-            HStack {
+          NavigationLink(value: SettingsDestination.plan) {
+            LabeledContent {
+              if let value = model.subscription.youPlanRowValue() { Text(value).foregroundStyle(dim) }
+            } label: {
               Label { Text("Plan", comment: "The account sheet's row for the person's subscription: Free or Windmill One").foregroundStyle(ink) } icon: { Image(systemName: "sparkles").foregroundStyle(brand) }
-              Spacer()
-              if let value = model.subscription.youPlanRowValue() {
-                Text(value).foregroundStyle(dim)
-              }
-              DoorChevron(room: .shell)
-            }.contentShape(Rectangle())
-          }.buttonStyle(.plain).accessibilityIdentifier("account-plan")
+            }
+          }.accessibilityIdentifier("account-plan")
         }.listRowBackground(card)
         Section {
           factRow(String(localized: "Email"), model.emailMethodValue, symbol: "envelope")

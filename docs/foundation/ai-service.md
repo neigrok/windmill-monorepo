@@ -1290,7 +1290,7 @@ designed when the service is built, one integration at a time.
   once more, at the first backend deploy that carries the step: a schema step records that it ran,
   and the migrate log says `period_grants: N grants of running periods owed to the AI service
   again`. Its daily re-check of each running period's grant sends it again within 24 h as well. The
-  amount a period funds has one home, this service's tier table; the buy sheet quotes the backend's
+  amount a period funds has one home, this service's tier table; the iPhone's Windmill One screen quotes the backend's
   copy of the `one` row's amount, which `backend/test/deploy/ai_infrastructure_test.py` holds equal to
   it (§3).
 - **I-8 One ledger.** This service is the only ledger and the only caller of a provider: the backend

@@ -80,7 +80,7 @@ struct GymRoom: View {
     }
     .environment(\.coachOpenAccount, app.openYou)
     .environment(\.coachCanBuyWindmillOne, app.subscription.canBuyAppStore)
-    .environment(\.coachOpenWindmillOne, app.openWindmillOneBuySheet)
+    .environment(\.coachOpenWindmillOne, app.openWindmillOne)
     .environment(\.coachKeepRoutines, { follow([.keepRoutines]) })
     .environment(\.coachOpenRoutine, { id in follow([.routine(ID(RecordID(id)))]) })
     .environment(\.gymShareSession, { id in share = SessionShareID(id: id) })
@@ -198,7 +198,7 @@ struct GymRoom: View {
       case .keep: app.keep()
       case .keepRoutines: app.keep(routines: true)
       case .openYou: app.openYou()
-      case .windmillOne: app.openWindmillOneBuySheet()
+      case .windmillOne: app.openWindmillOne()
       case .routine(let id): routineAwaitingSync = !gym.isAnonymous; routine = id
       case .buildRoutine: tab = .routines; setupBuilder = RoutineEditingSession(gym: gym, routine: nil)
       case .ask(let question, let send):

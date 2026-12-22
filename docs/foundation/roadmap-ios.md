@@ -176,7 +176,7 @@ claimed too; the room's other pages there, its list `#/app/roadmaps` among them,
   or a step added elsewhere a moment ago opens as the person's own, not on a cover or on the Board.
   A phone that pulls nothing now, signed out among them, follows it at once.
 - What stands in front gives way as its own Close or Cancel would close it, natively as a link
-  the system hands an app does: Where to start?, the shell's sheet, the buy sheet and the room the
+  the system hands an app does: Where to start?, the shell's sheet, the Windmill One sheet and the room the
   person was in; in the Roadmap room the cover, the stack back to the Board (a note saved as it
   leaves), a delete question and every sheet the room raised. The step form or the Guide holding
   the person's words, in the room or in a roadmap gone into, asks *Discard draft?* as its Cancel
