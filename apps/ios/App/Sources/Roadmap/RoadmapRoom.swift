@@ -27,13 +27,7 @@ struct RoadmapRoom: View {
           if let selection = roadmap.selection, let open = roadmap.shown {
             BoardSelectionBar(roadmap: roadmap, selection: selection, open: open)
           } else {
-            ToolbarItem(placement: .topBarLeading) {
-              RoomMenu(app: app).heldAtBarSize(Label(AppModel.Room.roadmap.title, systemImage: AppModel.Room.roadmap.symbol))
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-              RoomAccountButton(action: app.openYou).disabled(app.editorReadOnly)
-                .heldAtBarSize(Label("You and settings", systemImage: "person.crop.circle"))
-            }
+            ToolbarItem(placement: .topBarLeading) { RoomMenu(app: app) }
           }
         }.roomBar(.roadmap)
         .navigationDestination(for: RoadmapModel.Stacked.self) { stacked in RoadmapScreen(root: roadmap, stacked: stacked, app: app) }

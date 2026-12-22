@@ -557,7 +557,7 @@ import XCTest
     let (canvas, _) = graph(of: app)
     let barred = canvas.frame
     let (fit, selected) = (app.buttons["roadmap-fit"], app.buttons["roadmap-graph-step"])
-    let chrome = [fit, app.buttons["roadmap-graph-next"], app.buttons["roadmap-new-step"], app.buttons["you"], app.segmentedControls.firstMatch]
+    let chrome = [fit, app.buttons["roadmap-graph-next"], app.buttons["roadmap-new-step"], app.buttons["room-menu"], app.segmentedControls.firstMatch]
     XCTAssertEqual(chrome.map(\.exists), [true, true, true, true, true])
     canvas.pinch(withScale: 6, velocity: 3)
 

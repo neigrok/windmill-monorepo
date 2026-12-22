@@ -19,7 +19,7 @@ final class ChromeCaptures: DesignCapture {
     for look in Look.both {
       let app = launch("shell-anonymous", look)
       openGymFromWelcome(app, opensOn: .coach)
-      app.buttons["you"].tap()
+      app.openYou()
       XCTAssertTrue(app.buttons["email-sign-in"].waitForExistence(timeout: 5))
       capture("gym-you-signed-out", look, app)
       closeSheet(app)
@@ -38,7 +38,7 @@ final class ChromeCaptures: DesignCapture {
       openGymFromWelcome(app, opensOn: .coach)
       open(.log, app)
       XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).firstMatch.waitForExistence(timeout: 20))
-      app.buttons["you"].tap()
+      app.openYou()
       XCTAssertTrue(app.staticTexts["On this phone"].waitForExistence(timeout: 5))
       capture("gym-you-signed-out-holding", look, app)
     }
@@ -47,7 +47,7 @@ final class ChromeCaptures: DesignCapture {
   func testSignedIn() {
     for look in Look.both {
       let app = launchSignedInCoach(look)
-      app.buttons["you"].tap()
+      app.openYou()
       XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 5))
       capture("gym-you-signed-in", look, app)
       app.reach(app.buttons["sign-out"]).tap()

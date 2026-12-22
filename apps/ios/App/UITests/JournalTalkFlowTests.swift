@@ -199,7 +199,7 @@ import XCTest
   func testTheAccountSheetOverATakeEndsItAndTheBandStandsWithUndoOnceItCloses() {
     let app = launch("words")
     listening(app)
-    app.buttons["you"].tap()
+    app.openYou()
     let you = app.navigationBars["You"]
     XCTAssertTrue(you.waitForExistence(timeout: 10))
     you.buttons["Done"].tap()

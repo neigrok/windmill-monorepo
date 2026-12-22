@@ -12,7 +12,7 @@ import XCTest
     return app
   }
 
-  // The room menu holds the rooms and nothing else.
+  // The room menu holds the rooms, then You.
   func switchRoom(_ room: String, in app: XCUIApplication) {
     let viewport = app.frame
     let menu = app.buttons.matching(NSPredicate(format: "identifier == %@ AND enabled == true", "room-menu")).firstMatch
@@ -21,8 +21,7 @@ import XCTest
     menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
     let item = app.roomItem(room)
     XCTAssertTrue(item.waitForExistence(timeout: 5))
-    XCTAssertTrue(app.roomItem("Journal").exists && app.roomItem("Gym").exists && app.roomItem("Roadmap").exists)
-    XCTAssertFalse(app.buttons["about-windmill"].exists, "The room menu holds only the rooms; You holds the settings")
+    XCTAssertTrue(app.roomItem("Journal").exists && app.roomItem("Gym").exists && app.roomItem("Roadmap").exists && app.youItem.exists)
     let visibleItem = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
       guard let snapshot = try? item.snapshot() else { return false }
       return snapshot.isEnabled && !snapshot.frame.isEmpty && viewport.contains(snapshot.frame)
@@ -70,6 +69,31 @@ import XCTest
     XCTAssertTrue(editor.waitForExistence(timeout: 10))
     XCTAssertEqual(app.buttons["room-menu"].label, "Journal")
     XCTAssertEqual(editor.value as? String, page)
+  }
+
+  // The room menu (Shell · iOS S.11, S.12): Journal, Gym, Roadmap, then You, which says that syncing is paused only while
+  // it waits on the person, and opens its sheet.
+  func testTheRoomMenuEndsInYouWhichSaysWhenSyncingIsPaused() {
+    for (board, pauses) in [("shell-last-room", false), ("update-required", true)] {
+      let app = launch(board)
+      if pauses {
+        let keepWorking = app.alerts["Update required"].buttons["Keep working on this phone"]
+        XCTAssertTrue(keepWorking.waitForExistence(timeout: 20))
+        keepWorking.tap()
+      }
+      let menu = app.buttons["room-menu"]
+      XCTAssertTrue(menu.waitForHittable())
+      XCTAssertEqual(menu.label, "Journal")
+      menu.tap()
+
+      let items = [app.roomItem("Journal"), app.roomItem("Gym"), app.roomItem("Roadmap"), app.youItem]
+      XCTAssertTrue(items[3].waitForHittable(timeout: 10))
+      XCTAssertEqual(items.map(\.frame.minY), items.map(\.frame.minY).sorted(), "the rooms stand in their order, You after them")
+      XCTAssertEqual(items[3].label, pauses ? "You, Syncing paused" : "You")
+      items[3].tap()
+      XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 10))
+      app.terminate()
+    }
   }
 
   // Where to start? draws a window a room on one line, Roadmap, Journal and Gym from the left, each one element named by its room, and each opens its room.

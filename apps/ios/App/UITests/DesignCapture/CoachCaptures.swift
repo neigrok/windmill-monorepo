@@ -13,7 +13,7 @@ final class CoachCaptures: DesignCapture {
       openGymFromJournal(app, opensOn: .coach)
       XCTAssertTrue(app.staticTexts["coach-greeting"].waitForExistence(timeout: 15))
       capture("01.1-coach-greeting-signed-out", look, app)
-      app.buttons["you"].tap()
+      app.openYou()
       app.reach(app.buttons["settings-connected-log"]).tap()
       XCTAssertTrue(app.buttons["coach-connect-tool"].waitForExistence(timeout: 5))
       capture("gym-coach-connected-log-signed-out", look, app)
@@ -71,7 +71,7 @@ final class CoachCaptures: DesignCapture {
   func testConversation() {
     for look in Look.both {
       let app = launchSignedInCoach(look, arguments: ["-coach-draft-photo"])
-      app.buttons["you"].tap()
+      app.openYou()
       app.reach(app.buttons["settings-connected-log"]).tap()
       XCTAssertTrue(app.staticTexts["Claude Desktop"].waitForExistence(timeout: 5))
       capture("gym-coach-connected-log", look, app)
@@ -440,7 +440,7 @@ final class CoachCaptures: DesignCapture {
       XCTAssertTrue(app.descendants(matching: .any)["coach-question"].waitForExistence(timeout: 30))
       ask("Build me a three day full body program", app)
       XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "coach-created-")).firstMatch.waitForExistence(timeout: 30))
-      app.buttons["you"].tap()
+      app.openYou()
       XCTAssertTrue(app.buttons["email-sign-in"].waitForExistence(timeout: 10)); app.buttons["email-sign-in"].tap()
       let address = app.textFields["email-address"]; address.tap(); address.typeText("after-sign-in-" + UUID().uuidString.prefix(8).lowercased() + "@example.com")
       app.buttons["Send code"].tap()
