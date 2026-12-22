@@ -83,7 +83,7 @@ impl Replies<NodesUpdated> for MarkRows {
 }
 
 // Admits Ann's intents before the first call or every call, as her other writes land between read and lock.
-struct Racing<'e, 'c> {
+pub struct Racing<'e, 'c> {
     calls: EngineCalls<'e, 'c>,
     race: Vec<Json>,
     every_call: bool,
@@ -92,7 +92,7 @@ struct Racing<'e, 'c> {
 }
 
 impl<'e, 'c> Racing<'e, 'c> {
-    fn new(calls: EngineCalls<'e, 'c>, race: Vec<Json>, every_call: bool) -> Self {
+    pub fn new(calls: EngineCalls<'e, 'c>, race: Vec<Json>, every_call: bool) -> Self {
         Self {
             calls,
             race,
@@ -216,7 +216,7 @@ impl PlannedCalls for CutOnce<'_, '_> {
         let account = EngineAccount::new(caller.as_str()).unwrap();
         let progress = CallProgress::new();
         let admits = CutAdmits {
-            admits: PlannedAdmits::new(&*call, &progress),
+            admits: PlannedAdmits::new(self.calls.codec(), &*call, &progress),
         };
         let request = request.map(RequestId::as_str);
         let engine = self.calls.engine().engine();
@@ -1055,7 +1055,8 @@ async fn a_call_cut_between_its_admits_is_finished_by_its_resend_past_the_lease(
         assert_eq!(
             [cut, early, resent].map(answered),
             [
-                "failed: the engine was busy and the edit may have written its tree alone; its request finishes it",
+                "failed: the engine was busy and the edit may have written the edit's tree, and perhaps the \
+                 caller's marks or pointers; its request finishes it",
                 "failed: another send of the edit's request is still running, and may have written",
                 "written at 2",
             ]
@@ -1094,7 +1095,8 @@ async fn a_resend_never_lands_a_kept_pointer_to_a_tree_that_died_since_and_its_r
         assert_eq!(
             [cut, resent, replayed].map(answered),
             [
-                "failed: the engine was busy and the edit may have written its tree alone; its request finishes it",
+                "failed: the engine was busy and the edit may have written the edit's tree, and perhaps the \
+                 caller's marks or pointers; its request finishes it",
                 "failed: the edit wrote its tree, and t_0000000000000002 its pointers open was gone before they were \
                  written",
                 "failed: the edit wrote its tree, and t_0000000000000002 its pointers open was gone before they were \
@@ -1135,7 +1137,8 @@ async fn a_kept_admit_refuses_its_own_scope_moved_since_the_plan_read_it_and_its
         assert_eq!(
             [cut, marked, resent, replayed].map(answered),
             [
-                "failed: the engine was busy and the edit may have written its tree alone; its request finishes it",
+                "failed: the engine was busy and the edit may have written the edit's tree, and perhaps the \
+                 caller's marks or pointers; its request finishes it",
                 "written at 2",
                 "failed: the engine wrote the edit's tree, then refused the caller's marks or pointers: stale",
                 "failed: an earlier send of the edit's request was refused (stale), and may have written the edit's \

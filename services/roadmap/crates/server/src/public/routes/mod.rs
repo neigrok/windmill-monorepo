@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use actions::calls::ServerCalls;
-use actions::edit_tree::EditTree;
+use actions::edits::StoreEdits;
 use actions::fork_tree::ForkTree;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
@@ -36,7 +36,7 @@ use crate::public::routes::protected_resource::ProtectedResource;
 // MCP over the service's store, its engine's calls and the platform's credentials, as the service serves it.
 pub type ServedMcp = McpRoute<
     StoreReads<PgStore>,
-    EditTree<PgStore, ServedCalls>,
+    StoreEdits<PgStore, ServedCalls>,
     CredentialCache<PlatformCredentials>,
 >;
 

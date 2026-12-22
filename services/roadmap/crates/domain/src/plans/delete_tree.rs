@@ -82,10 +82,9 @@ pub fn plan(
     ));
 
     let removal = RoadmapRemoval::new(&account, vec![tree]);
-    Ok(Planned::new(
-        Writes::default().with_account(account_writes),
-        removal,
-    ))
+    let counted = account.roadmaps().into_iter().map(Roadmap::tree).collect();
+    let planned = Planned::new(Writes::default().with_account(account_writes), removal);
+    Ok(planned.with_counted(counted))
 }
 
 #[cfg(test)]

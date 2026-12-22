@@ -79,7 +79,8 @@ impl TreeEdit {
             registers.push(MetaRegister::Title);
         }
 
-        if let Some(guide) = self.guide() {
+        let reguided = self.guide().filter(|guide| meta.guide() != guide.as_str());
+        if let Some(guide) = reguided {
             meta = meta.with_guide(guide.as_str().to_owned()).with_guide_set_at(None);
             registers.push(MetaRegister::Guide);
         }
@@ -186,6 +187,7 @@ mod tests {
         );
 
         let subtree_meta = Meta::new(String::new())
+            .with_guide("Below.".to_owned())
             .with_root(Some(root))
             .with_parent(Some(Parent::new(root, big_task.clone())))
             .with_depth(1)
@@ -218,18 +220,18 @@ mod tests {
     }
 
     #[test]
-    fn a_root_title_is_written_only_when_it_differs_and_a_sent_guide_always_is_and_clears_when_it_was_set()
+    fn a_root_title_and_guide_are_written_only_when_they_differ_and_a_new_guide_clears_when_it_was_set()
      {
         let root = TreeId::new("t_0000000000000001").unwrap();
         let title = |text: &str| Some(TreeTitle::new(text).unwrap());
         let guide = |text: &str| Some(GuideText::new(text).unwrap());
         let same = TreeEdit::new(title("Original"), guide("Slowly."), None).unwrap();
         let renamed = TreeEdit::new(title("Learn to sail"), None, None).unwrap();
-        let title_held = TreeEdit::new(title("Original"), None, None).unwrap();
+        let reguided = TreeEdit::new(None, guide("Quickly."), None).unwrap();
 
         let same = plan(account(), &john_doe(), root, &same).unwrap();
         let renamed = plan(account(), &john_doe(), root, &renamed).unwrap();
-        let title_held = plan(account(), &john_doe(), root, &title_held).unwrap();
+        let reguided = plan(account(), &john_doe(), root, &reguided).unwrap();
 
         let meta_write = |planned: &Planned<TreeUpdated>| {
             planned.writes().roadmap(root).and_then(RoadmapWrites::meta).map(|write| {
@@ -245,15 +247,7 @@ mod tests {
             })
         };
 
-        assert_eq!(
-            meta_write(&same),
-            Some((
-                "Original".to_owned(),
-                "Slowly.".to_owned(),
-                None,
-                vec![MetaRegister::Guide]
-            ))
-        );
+        assert_eq!(same.writes(), &Writes::default());
         assert_eq!(
             meta_write(&renamed),
             Some((
@@ -264,14 +258,22 @@ mod tests {
             ))
         );
         assert_eq!(
-            [same.receipt(), renamed.receipt(), title_held.receipt()],
+            meta_write(&reguided),
+            Some((
+                "Original".to_owned(),
+                "Quickly.".to_owned(),
+                None,
+                vec![MetaRegister::Guide]
+            ))
+        );
+        assert_eq!(
+            [same.receipt(), renamed.receipt(), reguided.receipt()],
             [
-                &TreeUpdated::new(root, false),
-                &TreeUpdated::new(root, false),
                 &TreeUpdated::new(root, true),
+                &TreeUpdated::new(root, false),
+                &TreeUpdated::new(root, false),
             ]
         );
-        assert_eq!(title_held.writes(), &Writes::default());
     }
 
     #[test]

@@ -1,14 +1,9 @@
 use crate::account::{Account, Standing};
 use crate::errors::{PlanError, PlanRefusal};
 use crate::ids::{IdSeed, StepId, TreeId};
-use crate::intent::{
-    AccountWrites, MetaRegister, OverlayWrites, RoadmapWrites, StepRegister, TreeRegister, Write,
-    Writes,
-};
-use crate::plans::planned::{BornLegend, Caller, Grant, Planned};
-use crate::records::{Branch, Life, Meta, Parent, Tree, Visibility};
+use crate::plans::planned::{BornLegend, Caller, Grant};
+use crate::records::{Life, Parent};
 use crate::rules::writes::subtree_depth;
-use crate::time::RecordStamp;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewSubtree {
@@ -89,17 +84,45 @@ impl SubtreeCreated {
     pub fn planting(&self) -> Planting {
         self.planting
     }
+
+    // A planting its request stored, placed as the holder stands now: a resend's answer once its plan refuses.
+    pub fn stored(
+        account: &Account,
+        holder: TreeId,
+        new_subtree: &NewSubtree,
+        subtree: TreeId,
+        created: bool,
+    ) -> Option<SubtreeCreated> {
+        let Standing::Stands { root, depth } = account.standing(holder) else {
+            return None;
+        };
+
+        let place = Parent::new(holder, new_subtree.step().clone());
+        let planting = match (created, new_subtree.legend()) {
+            (true, Some(_) | None) => Planting::Planted,
+            (false, Some(_)) => Planting::AlreadyOwnedKindsUnplanted,
+            (false, None) => Planting::AlreadyOwned,
+        };
+        Some(SubtreeCreated::new(
+            subtree,
+            root,
+            place,
+            depth + 1,
+            planting,
+        ))
+    }
 }
 
+// Where a new subtree goes under its step, or the one the step owns already; the planting itself writes it whole.
 pub fn plan(
-    account: Account,
+    account: &Account,
     caller: &Caller,
     seed: &IdSeed,
     holder: TreeId,
     new_subtree: &NewSubtree,
-) -> Result<Planned<SubtreeCreated>, PlanError> {
+) -> Result<SubtreeCreated, PlanError> {
     caller.require(Grant::Write)?;
-    let roadmap = caller.writable_roadmap(&account, holder)?;
+    let roadmap = caller.writable_roadmap(account, holder)?;
     let Standing::Stands {
         root,
         depth: holder_depth,
@@ -109,12 +132,12 @@ pub fn plan(
     };
 
     let step = new_subtree.step();
-    let Some(owning) = roadmap.step(step).filter(|held| held.present()) else {
+    if !roadmap.step(step).is_some_and(|held| held.present()) {
         return Err(PlanError::Refused(PlanRefusal::StepGone {
             tree: holder,
             step: step.clone(),
         }));
-    };
+    }
     let place = Parent::new(holder, step.clone());
 
     if let Some(owned) = account.owned_subtree(holder, step) {
@@ -122,9 +145,13 @@ pub fn plan(
             Some(_) => Planting::AlreadyOwnedKindsUnplanted,
             None => Planting::AlreadyOwned,
         };
-
-        let held = SubtreeCreated::new(owned, root, place, holder_depth + 1, planting);
-        return Ok(Planned::new(Writes::default(), held));
+        return Ok(SubtreeCreated::new(
+            owned,
+            root,
+            place,
+            holder_depth + 1,
+            planting,
+        ));
     }
 
     let depth = subtree_depth(roadmap, step).map_err(PlanError::from)?;
@@ -133,55 +160,24 @@ pub fn plan(
         return Err(PlanError::TreeIdTaken { tree: subtree });
     }
 
-    let mut account_writes = AccountWrites::default();
-    account_writes.add_tree(Write::new(
-        Tree::new(subtree, Some(place.clone())),
-        &[TreeRegister::Life, TreeRegister::Parent],
-    ));
-
-    let mut holder_writes = RoadmapWrites::default();
-    holder_writes.add_step(Write::new(
-        owning.clone().with_branch(Some(Branch::new(subtree, RecordStamp::Unstamped))),
-        &[StepRegister::Branch],
-    ));
-
-    let reach = roadmap.meta().map_or(Visibility::Private, Meta::reach);
-    let meta = Meta::new(String::new())
-        .with_root(Some(root))
-        .with_parent(Some(place.clone()))
-        .with_depth(depth)
-        .with_reach(reach);
-    let legend = new_subtree.legend().cloned().unwrap_or_else(BornLegend::genesis);
-    let mut subtree_writes = legend.kind_writes();
-    subtree_writes.add_meta(Write::new(
-        meta,
-        &[
-            MetaRegister::Root,
-            MetaRegister::Parent,
-            MetaRegister::Depth,
-            MetaRegister::Reach,
-        ],
-    ));
-
-    let writes = Writes::new(holder, holder_writes, OverlayWrites::default())
-        .merge(Writes::new(
-            subtree,
-            subtree_writes,
-            OverlayWrites::default(),
-        ))
-        .with_account(account_writes);
-    let created = SubtreeCreated::new(subtree, root, place, depth, Planting::Planted);
-    Ok(Planned::new(writes, created))
+    Ok(SubtreeCreated::new(
+        subtree,
+        root,
+        place,
+        depth,
+        Planting::Planted,
+    ))
 }
 
 #[cfg(test)]
 mod tests {
     use crate::errors::Refusal;
     use crate::ids::{AccountId, Entropy, FracKey, KindId, RequestId};
-    use crate::intent::KindRegister;
+    use crate::intent::{AccountWrites, TreeRegister, Write, Writes};
     use crate::plans::planned::SentKind;
-    use crate::records::{Hue, Pointer, Step};
+    use crate::records::{Branch, Hue, Meta, Pointer, Step, Tree, Visibility};
     use crate::roadmap::Roadmap;
+    use crate::time::RecordStamp;
 
     use super::*;
 
@@ -268,134 +264,58 @@ mod tests {
     }
 
     #[test]
-    fn a_subtree_is_planted_under_a_step_with_the_genesis_legend_and_the_holders_reach() {
-        let root = tree("t_0000000000000001");
-        let subtree = tree("t_70d118f439e6708f");
-        let place = Parent::new(root, step("Big task"));
-
-        let planned = plan(
-            account(0),
-            &john_doe(),
-            &seed(),
-            root,
-            &NewSubtree::new(step("Big task")),
-        )
-        .unwrap();
-
-        let after = account(0).with_writes(planned.writes());
-        let branch = planned
-            .writes()
-            .roadmap(root)
-            .and_then(|writes| writes.steps().get(&step("Big task")))
-            .map(|write| {
-                (
-                    write.record().branch().map(Branch::tree),
-                    write.registers().len(),
-                )
-            });
-        let meta = planned.writes().roadmap(subtree).and_then(RoadmapWrites::meta);
-        let kinds: Vec<&str> = planned
-            .writes()
-            .roadmap(subtree)
-            .into_iter()
-            .flat_map(|writes| writes.kinds().writes())
-            .map(|write| write.record().id().as_str())
-            .collect();
-
-        assert_eq!(
-            planned.receipt(),
-            &SubtreeCreated::new(subtree, root, place.clone(), 1, Planting::Planted)
-        );
-        assert_eq!(
-            planned.writes().account().trees().get(&subtree),
-            Some(&Write::new(
-                Tree::new(subtree, Some(place.clone())),
-                &[TreeRegister::Life, TreeRegister::Parent]
-            ))
-        );
-        assert_eq!(branch, Some((Some(subtree), 1)));
-        assert_eq!(
-            meta,
-            Some(&Write::new(
-                Meta::new(String::new())
-                    .with_root(Some(root))
-                    .with_parent(Some(place))
-                    .with_depth(1)
-                    .with_reach(Visibility::Public),
-                &[
-                    MetaRegister::Root,
-                    MetaRegister::Parent,
-                    MetaRegister::Depth,
-                    MetaRegister::Reach,
-                ]
-            ))
-        );
-        assert_eq!(kinds, ["build", "learn", "milestone"]);
-        assert_eq!(
-            after.roadmap(subtree).and_then(Roadmap::meta).map(|meta| (
-                meta.root(),
-                meta.parent().map(Parent::step),
-                meta.depth(),
-                meta.reach()
-            )),
-            Some((Some(root), Some(&step("Big task")), 1, Visibility::Public))
-        );
-        assert_eq!(after.standing(subtree), Standing::Stands { root, depth: 1 });
-        assert_eq!(after.title(subtree), Some(""));
-    }
-
-    #[test]
-    fn a_sent_legend_is_planted_alone_and_a_step_that_owns_a_subtree_answers_it_writing_nothing() {
+    fn a_subtree_is_placed_one_level_below_its_holder_and_a_step_that_owns_one_answers_it() {
         let root = tree("t_0000000000000001");
         let owned = tree("t_0000000000000002");
+        let subtree = tree("t_70d118f439e6708f");
         let legend =
             BornLegend::new(vec![SentKind::new(KindId::new("rest").unwrap(), Hue::Sky)]).unwrap();
-        let fresh = NewSubtree::new(step("Big task")).with_legend(legend.clone());
+        let fresh = NewSubtree::new(step("Big task"));
+        let fresh_with_kinds = NewSubtree::new(step("Big task")).with_legend(legend.clone());
         let resent = NewSubtree::new(step("Owner task"));
         let resent_with_kinds = NewSubtree::new(step("Owner task")).with_legend(legend);
 
-        let planted = plan(account(0), &john_doe(), &seed(), root, &fresh).unwrap();
-        let answered = plan(account(0), &john_doe(), &seed(), root, &resent).unwrap();
-        let unplanted = plan(account(0), &john_doe(), &seed(), root, &resent_with_kinds).unwrap();
+        let planned = [
+            plan(&account(0), &john_doe(), &seed(), root, &fresh),
+            plan(&account(3), &john_doe(), &seed(), root, &fresh_with_kinds),
+            plan(&account(0), &john_doe(), &seed(), root, &resent),
+            plan(&account(0), &john_doe(), &seed(), root, &resent_with_kinds),
+        ];
 
-        let kinds: Vec<(&str, Vec<KindRegister>)> = planted
-            .writes()
-            .roadmap(planted.receipt().subtree())
-            .into_iter()
-            .flat_map(|writes| writes.kinds().writes())
-            .map(|write| {
-                (
-                    write.record().id().as_str(),
-                    write.registers().iter().copied().collect(),
-                )
-            })
-            .collect();
-        let place = Parent::new(root, step("Owner task"));
-
+        let big_task = Parent::new(root, step("Big task"));
+        let owner_task = Parent::new(root, step("Owner task"));
         assert_eq!(
-            kinds,
-            [(
-                "rest",
-                vec![
-                    KindRegister::Life,
-                    KindRegister::Hue,
-                    KindRegister::Label,
-                    KindRegister::Description,
-                    KindRegister::Ord,
-                ]
-            )]
-        );
-        assert_eq!(
-            answered.receipt(),
-            &SubtreeCreated::new(owned, root, place.clone(), 1, Planting::AlreadyOwned)
-        );
-        assert_eq!(
-            unplanted.receipt(),
-            &SubtreeCreated::new(owned, root, place, 1, Planting::AlreadyOwnedKindsUnplanted)
-        );
-        assert_eq!(
-            [answered.writes().is_empty(), unplanted.writes().is_empty()],
-            [true, true]
+            planned,
+            [
+                Ok(SubtreeCreated::new(
+                    subtree,
+                    root,
+                    big_task.clone(),
+                    1,
+                    Planting::Planted
+                )),
+                Ok(SubtreeCreated::new(
+                    subtree,
+                    root,
+                    big_task,
+                    4,
+                    Planting::Planted
+                )),
+                Ok(SubtreeCreated::new(
+                    owned,
+                    root,
+                    owner_task.clone(),
+                    1,
+                    Planting::AlreadyOwned
+                )),
+                Ok(SubtreeCreated::new(
+                    owned,
+                    root,
+                    owner_task,
+                    1,
+                    Planting::AlreadyOwnedKindsUnplanted
+                )),
+            ]
         );
     }
 
@@ -413,25 +333,23 @@ mod tests {
         let holding = account(0).with_writes(&Writes::default().with_account(held_tree));
 
         let refused = [
-            plan(account(0), &john_doe(), &seed(), root, &under("Lost task")).map(|_| ()),
+            plan(&account(0), &john_doe(), &seed(), root, &under("Lost task")),
             plan(
-                account(0),
+                &account(0),
                 &john_doe(),
                 &seed(),
                 root,
                 &under("Absent task"),
-            )
-            .map(|_| ()),
+            ),
             plan(
-                account(0),
+                &account(0),
                 &john_doe(),
                 &seed(),
                 root,
                 &under("Opener task"),
-            )
-            .map(|_| ()),
-            plan(account(8), &john_doe(), &seed(), root, &under("Big task")).map(|_| ()),
-            plan(holding, &john_doe(), &seed(), root, &under("Big task")).map(|_| ()),
+            ),
+            plan(&account(8), &john_doe(), &seed(), root, &under("Big task")),
+            plan(&holding, &john_doe(), &seed(), root, &under("Big task")),
         ];
 
         assert_eq!(

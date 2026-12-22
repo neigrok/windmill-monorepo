@@ -1,6 +1,7 @@
-use crate::commands::create_subtree::{Planting, ProposedId};
+use crate::commands::create_subtree::Planting;
 use crate::commands::inverses::{Proof, Undone};
 use crate::errors::CommandRefusal;
+use crate::ids::ProposedId;
 use crate::roadmap::Roadmap;
 
 // `roadmap.redoCreateSubtree` (R-8): while the step's `branch` is still the Undo's, a new subtree under a fresh id.

@@ -1,7 +1,7 @@
 {
   "$schema": "../../sync/registry.schema.json",
   "registry": "roadmap",
-  "version": 17,
+  "version": 18,
   "minVersion": 17,
   "products": {
     "roadmap": {
@@ -443,6 +443,41 @@
     }
   ],
   "commands": [
+    {
+      "name": "roadmap.createRoadmap",
+      "scope": "product:roadmap",
+      "origins": ["server"],
+      "serverInternal": false,
+      "scopedEffects": true,
+      "args": {
+        "tree": { "type": "json", "domain": { "type": "string" } },
+        "title": { "type": "json", "domain": { "type": "string" } },
+        "folder": { "type": "json", "optional": true, "domain": { "type": "string" } },
+        "kinds": {
+          "type": "json",
+          "domain": {
+            "type": "array",
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "required": ["id", "hue", "label", "description", "ord"],
+              "properties": {
+                "id": { "type": "string" },
+                "hue": { "type": "string" },
+                "label": { "type": "string" },
+                "description": { "type": "string" },
+                "ord": { "type": "fracKey" }
+              }
+            }
+          }
+        }
+      },
+      "refPaths": [
+        { "path": ["tree"], "type": "tree", "scope": { "kind": "fixed", "value": "self/roadmap" }, "role": "creation" },
+        { "path": ["folder"], "type": "folder", "scope": { "kind": "fixed", "value": "self/roadmap" } }
+      ],
+      "predicts": ["tree", "meta", "kind"]
+    },
     {
       "name": "roadmap.createSubtree",
       "scope": "product:roadmap",

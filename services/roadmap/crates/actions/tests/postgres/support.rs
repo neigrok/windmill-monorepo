@@ -266,13 +266,13 @@ impl ServerCalls for EngineCalls<'_, '_> {
     async fn call<C: BuiltCall + 'static>(
         &self,
         caller: &AccountId,
-        request: &RequestId,
+        request: Option<&RequestId>,
         call: Arc<C>,
         _place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
         let caller = EngineAccount::new(caller.as_str()).unwrap();
         let admits = BuiltAdmits::new(&self.codec, &*call);
-        let request = Some(request.as_str());
+        let request = request.map(RequestId::as_str);
         let args = call.args();
 
         let called = self.engine.engine().call(&caller, request, call.tool(), &args, &admits);
@@ -290,7 +290,7 @@ impl PlannedCalls for EngineCalls<'_, '_> {
     ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
         let caller = EngineAccount::new(caller.as_str()).unwrap();
         let progress = CallProgress::new();
-        let admits = PlannedAdmits::new(&*call, &progress);
+        let admits = PlannedAdmits::new(&self.codec, &*call, &progress);
         let request = request.map(RequestId::as_str);
 
         let called = self.engine.engine().call(&caller, request, call.tool(), call.args(), &admits);

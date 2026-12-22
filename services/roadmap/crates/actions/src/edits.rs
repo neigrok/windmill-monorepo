@@ -3,10 +3,27 @@ use std::future::Future;
 
 use domain::account::Account;
 use domain::errors::PlanError;
-use domain::ids::{RequestId, TreeId, TreeSeq};
+use domain::ids::{AccountId, Entropy, IdSeed, RequestId, TreeId, TreeSeq};
+use domain::plans::create_subtree::NewSubtree;
+use domain::plans::create_tree::{NewTree, TreeCreated};
 use domain::plans::planned::{Caller, Planned};
+use sync_server::ports::clock::Entropy as EntropySource;
+use sync_server::ports::store::Store;
 
+use crate::calls::{PlannedCalls, ServerCalls};
+use crate::create_subtree::{CreateSubtree, SubtreeAnswer};
+use crate::create_tree::CreateTree;
+use crate::edit_account::EditAccount;
+use crate::edit_tree::EditTree;
 use crate::errors::EditFailure;
+
+// What an edit reads around its tree: the neighbourhood, with the owner's folders, or every root its openers hang from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditRead {
+    Tree,
+    TreeAndFolders,
+    CountingRoots,
+}
 
 // One edit of one tree as the domain plans it; every edit runs the same read, plan and call.
 pub trait TreeEdit: Send + Sync {
@@ -14,6 +31,8 @@ pub trait TreeEdit: Send + Sync {
 
     // The engine's name for the edit's call, which with its arguments tells a resend from another call.
     const CALL: &'static str;
+
+    const READ: EditRead;
 
     fn tree(&self) -> TreeId;
 
@@ -26,6 +45,25 @@ pub trait TreeEdit: Send + Sync {
 // The answer an edit gives its caller, rendered from its plan before the call, so the call keeps it for a resend.
 pub trait Replies<R>: Send + Sync {
     fn reply(&self, receipt: &R, landed: Landed) -> String;
+}
+
+// One edit of the caller's own account as the domain plans it, from his whole account, his folders among it.
+pub trait AccountEdit: Send + Sync {
+    type Receipt: Send + Sync;
+
+    const CALL: &'static str;
+
+    fn plan(
+        &self,
+        account: Account,
+        caller: &Caller,
+        seed: &IdSeed,
+    ) -> Result<Planned<Self::Receipt>, PlanError>;
+}
+
+// The answer an account edit gives, rendered from its plan before the call: it names no tree seq.
+pub trait AccountReplies<R>: Send + Sync {
+    fn reply(&self, receipt: &R) -> String;
 }
 
 // Where the edited tree stands for the reply: as read, by a dry run, or as the edit's call lands it.
@@ -84,6 +122,20 @@ impl Sending {
     pub fn dry_run(&self) -> bool {
         self.dry_run
     }
+
+    // The seed this send's new ids come from: its request, or one draw where it carries none.
+    pub fn seed(&self, caller: &AccountId, entropy: &dyn EntropySource) -> IdSeed {
+        if let Some(request) = &self.request {
+            return IdSeed::Request {
+                caller: caller.clone(),
+                request: request.clone(),
+            };
+        }
+
+        let mut drawn = [0; 16];
+        entropy.fill(&mut drawn);
+        IdSeed::Entropy(Entropy::new(drawn))
+    }
 }
 
 // What the doors edit through, whatever store and engine run the edit: the port a door holds it by.
@@ -95,4 +147,92 @@ pub trait Edits: Send + Sync {
         edit: &E,
         replies: &P,
     ) -> impl Future<Output = Result<String, EditFailure>> + Send;
+
+    fn edit_account<E: AccountEdit, P: AccountReplies<E::Receipt>>(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        edit: &E,
+        replies: &P,
+    ) -> impl Future<Output = Result<String, EditFailure>> + Send;
+
+    fn create_tree(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        tree: &NewTree,
+    ) -> impl Future<Output = Result<TreeCreated, EditFailure>> + Send;
+
+    fn create_subtree(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        holder: TreeId,
+        subtree: &NewSubtree,
+    ) -> impl Future<Output = Result<SubtreeAnswer, EditFailure>> + Send;
+}
+
+// The edits a door runs over the service's store and engine: a tree's, the caller's account's, a founding, a planting.
+pub struct StoreEdits<S, C> {
+    tree: EditTree<S, C>,
+    account: EditAccount<S, C>,
+    root: CreateTree<S, C>,
+    subtree: CreateSubtree<S, C>,
+}
+
+impl<S, C> StoreEdits<S, C> {
+    pub fn new(
+        tree: EditTree<S, C>,
+        account: EditAccount<S, C>,
+        root: CreateTree<S, C>,
+        subtree: CreateSubtree<S, C>,
+    ) -> Self {
+        Self {
+            tree,
+            account,
+            root,
+            subtree,
+        }
+    }
+}
+
+impl<S: Store, C: PlannedCalls + ServerCalls> Edits for StoreEdits<S, C> {
+    fn edit<E: TreeEdit, P: Replies<E::Receipt>>(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        edit: &E,
+        replies: &P,
+    ) -> impl Future<Output = Result<String, EditFailure>> + Send {
+        self.tree.run(caller, sending, edit, replies)
+    }
+
+    fn edit_account<E: AccountEdit, P: AccountReplies<E::Receipt>>(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        edit: &E,
+        replies: &P,
+    ) -> impl Future<Output = Result<String, EditFailure>> + Send {
+        self.account.run(caller, sending, edit, replies)
+    }
+
+    fn create_tree(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        tree: &NewTree,
+    ) -> impl Future<Output = Result<TreeCreated, EditFailure>> + Send {
+        self.root.run(caller, sending, tree)
+    }
+
+    fn create_subtree(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        holder: TreeId,
+        subtree: &NewSubtree,
+    ) -> impl Future<Output = Result<SubtreeAnswer, EditFailure>> + Send {
+        self.subtree.run(caller, sending, holder, subtree)
+    }
 }

@@ -7,7 +7,7 @@ use domain::plans::planned::{Caller, Planned};
 use domain::plans::pointers::Opens;
 use domain::plans::update_nodes::{self, NodeEdit, NodeEdits, NodesUpdated};
 
-use crate::edits::TreeEdit;
+use crate::edits::{EditRead, TreeEdit};
 
 // Edits a tree's steps and its caller's marks; rows that only mark write his overlay alone, as a reader may.
 pub struct UpdateNodes {
@@ -25,6 +25,8 @@ impl TreeEdit for UpdateNodes {
     type Receipt = NodesUpdated;
 
     const CALL: &'static str = "update_nodes";
+
+    const READ: EditRead = EditRead::Tree;
 
     fn tree(&self) -> TreeId {
         self.tree

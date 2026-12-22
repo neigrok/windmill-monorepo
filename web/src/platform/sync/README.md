@@ -16,7 +16,7 @@ hook takes its session or engine as a collaborator. Every replica sends the same
 
 Where roadmap syncs is the build's, `VITE_ROADMAP_RAILS` (`shell/roadmapRails.js`'s `ROADMAP_RAILS`), which the cut-over
 sets once (roadmap-service.md §11): `shared`, the value unset, keeps one replica of the shared composition serving gym,
-journal and roadmap; `own` gives roadmap a replica of its own rails' composition (`roadmapRailsRegistry()`, version 17,
+journal and roadmap; `own` gives roadmap a replica of its own rails' composition (`roadmapRailsRegistry()`, version 18,
 whose hello names `roadmap`) in its own store, `wm-sync/roadmap`, synced under `/roadmap` of `shell/apiBase.js`'s
 `ROADMAP_API_BASE` (`VITE_ROADMAP_API_BASE_URL` pointing a build at a service elsewhere). The shared store speaks its whole
 composition at either position (`registry`, version 16), as the C++ server composes and binds it while it withholds roadmap

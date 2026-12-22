@@ -1,9 +1,8 @@
 use crate::account::Account;
+use crate::commands::create_roadmap::Founding;
 use crate::errors::PlanError;
 use crate::ids::{IdSeed, TreeId};
-use crate::intent::{AccountWrites, MetaRegister, OverlayWrites, TreeRegister, Write, Writes};
-use crate::plans::planned::{BornLegend, Caller, Filing, Grant, Planned};
-use crate::records::{Meta, Tree};
+use crate::plans::planned::{BornLegend, Caller, Filing, Grant};
 use crate::values::TreeTitle;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -59,13 +58,13 @@ impl TreeCreated {
     }
 }
 
+// What the command founds: a root under the seed's id, refused without the write grant, on a taken id or unheld folder.
 pub fn plan(
-    account: Account,
-    grants: &[Grant],
+    account: &Account,
+    caller: &Caller,
     seed: &IdSeed,
     new_tree: &NewTree,
-) -> Result<Planned<TreeCreated>, PlanError> {
-    let caller = Caller::new(account.owner().clone(), grants);
+) -> Result<Founding, PlanError> {
     caller.require(Grant::Write)?;
 
     let tree = seed.tree();
@@ -73,31 +72,20 @@ pub fn plan(
         return Err(PlanError::TreeIdTaken { tree });
     }
 
-    let record = Tree::new(tree, None);
-    let mut account_writes = AccountWrites::default();
-    account_writes.add_tree(Write::new(record.clone(), &[TreeRegister::Life]));
-    if let Some(filed) = new_tree.folder().tree_write(&account, &record)? {
-        account_writes.add_tree(filed);
-    }
+    let folder = new_tree.folder().held_folder(account)?;
 
-    let meta = Meta::new(new_tree.title().as_str().to_owned());
-    let mut roadmap_writes = new_tree.legend().kind_writes();
-    roadmap_writes.add_meta(Write::new(meta, &[MetaRegister::Title]));
-
-    let writes =
-        Writes::new(tree, roadmap_writes, OverlayWrites::default()).with_account(account_writes);
-    let created = TreeCreated::new(tree, new_tree.legend().clone());
-    Ok(Planned::new(writes, created))
+    let legend = new_tree.legend().kind_writes();
+    let kinds = legend.kinds().writes().into_iter().map(|write| write.record().clone()).collect();
+    let title = new_tree.title().as_str().to_owned();
+    Ok(Founding::new(tree, title, folder, kinds))
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::account::Standing;
     use crate::folders::{Folder, FolderName, Folders};
     use crate::ids::{AccountId, Entropy, FolderId, FracKey, KindId, RequestId};
-    use crate::intent::{KindRegister, RoadmapWrites};
     use crate::plans::planned::SentKind;
-    use crate::records::{Hue, Kind};
+    use crate::records::{Hue, Kind, Tree};
     use crate::time::RecordStamp;
     use crate::values::{KindDescription, KindLabel};
 
@@ -115,75 +103,55 @@ mod tests {
         Account::new(AccountId::new("John Doe"), vec![], vec![]).unwrap()
     }
 
+    fn kind(id: &str, hue: Hue, label: &str, description: &str, ord: &str) -> Kind {
+        Kind::new(KindId::new(id).unwrap(), RecordStamp::Unstamped)
+            .with_ord(FracKey::new(ord))
+            .with_hue(hue)
+            .with_label(label.to_owned())
+            .with_description(description.to_owned())
+    }
+
     #[test]
-    fn a_tree_is_born_under_the_id_its_request_names_with_its_title_and_the_genesis_legend() {
+    fn a_tree_is_founded_under_the_id_its_request_names_with_its_title_and_the_genesis_legend() {
         let new_tree = NewTree::new(
             TreeTitle::new("Learn to sail").unwrap(),
             BornLegend::genesis(),
         );
 
-        let planned = plan(
-            empty_account(),
-            &[Grant::Read, Grant::Write],
+        let founding = plan(
+            &empty_account(),
+            &Caller::new(AccountId::new("John Doe"), &[Grant::Read, Grant::Write]),
             &seed("req-1"),
             &new_tree,
         )
         .unwrap();
 
-        let tree = TreeId::new("t_70d118f439e6708f").unwrap();
-        let planted: Vec<(&str, Hue, &str, &str, &str)> = planned
-            .writes()
-            .roadmap(tree)
-            .map(RoadmapWrites::kinds)
-            .into_iter()
-            .flat_map(|kinds| kinds.writes())
-            .map(|write| {
-                let kind = write.record();
-                (
-                    kind.id().as_str(),
-                    kind.hue(),
-                    kind.label(),
-                    kind.description(),
-                    kind.ord().unwrap().as_str(),
-                )
-            })
-            .collect();
-        let after = empty_account().with_writes(planned.writes());
-
-        assert_eq!(planned.receipt().tree(), tree);
         assert_eq!(
-            planted,
-            [
-                ("build", Hue::Terracotta, "Build", "Things you make", "a0"),
-                ("learn", Hue::Olive, "Learn", "Things you figure out", "a1"),
-                (
-                    "milestone",
-                    Hue::Gold,
-                    "Milestone",
-                    "Moments that matter",
-                    "a2"
-                ),
-            ]
+            founding,
+            Founding::new(
+                TreeId::new("t_70d118f439e6708f").unwrap(),
+                "Learn to sail".to_owned(),
+                None,
+                vec![
+                    kind("build", Hue::Terracotta, "Build", "Things you make", "a0"),
+                    kind("learn", Hue::Olive, "Learn", "Things you figure out", "a1"),
+                    kind(
+                        "milestone",
+                        Hue::Gold,
+                        "Milestone",
+                        "Moments that matter",
+                        "a2"
+                    ),
+                ],
+            )
         );
-        assert_eq!(
-            planned.writes().account().trees().get(&tree),
-            Some(&Write::new(Tree::new(tree, None), &[TreeRegister::Life]))
-        );
-        assert_eq!(
-            after.standing(tree),
-            Standing::Stands {
-                root: tree,
-                depth: 0
-            }
-        );
-        assert_eq!(after.title(tree), Some("Learn to sail"));
     }
 
     #[test]
-    fn a_sent_legend_is_planted_alone_in_its_order_and_the_folder_named_files_the_root() {
+    fn a_sent_legend_is_founded_alone_in_its_order_and_the_folder_named_files_the_root() {
         let folder = FolderId::new("f_0000000000000001").unwrap();
         let work = Folder::new(folder, RecordStamp::Unstamped, FolderName::new("Work"));
-        let account = || empty_account().with_folders(Folders::new(vec![work.clone()]).unwrap());
+        let account = empty_account().with_folders(Folders::new(vec![work]).unwrap());
         let legend = BornLegend::new(vec![
             SentKind::new(KindId::new("rest").unwrap(), Hue::Sky)
                 .with_label(KindLabel::new("Rest").unwrap()),
@@ -194,57 +162,26 @@ mod tests {
         let new_tree =
             NewTree::new(TreeTitle::new("").unwrap(), legend).with_folder(Filing::Into(folder));
 
-        let planned = plan(
-            account(),
-            &[Grant::Read, Grant::Write],
+        let founding = plan(
+            &account,
+            &Caller::new(AccountId::new("John Doe"), &[Grant::Read, Grant::Write]),
             &seed("req-1"),
             &new_tree,
         )
         .unwrap();
 
-        let tree = planned.receipt().tree();
-        let kinds = planned.writes().roadmap(tree).map(RoadmapWrites::kinds).unwrap();
-        let after = account().with_writes(planned.writes());
-
         assert_eq!(
-            kinds.writes(),
-            [
-                &Write::new(
-                    Kind::new(KindId::new("race").unwrap(), RecordStamp::Unstamped)
-                        .with_ord(FracKey::new("a1"))
-                        .with_hue(Hue::Brick)
-                        .with_description("Race days".to_owned()),
-                    &[
-                        KindRegister::Life,
-                        KindRegister::Hue,
-                        KindRegister::Label,
-                        KindRegister::Description,
-                        KindRegister::Ord,
-                    ],
-                ),
-                &Write::new(
-                    Kind::new(KindId::new("rest").unwrap(), RecordStamp::Unstamped)
-                        .with_ord(FracKey::new("a0"))
-                        .with_hue(Hue::Sky)
-                        .with_label("Rest".to_owned()),
-                    &[
-                        KindRegister::Life,
-                        KindRegister::Hue,
-                        KindRegister::Label,
-                        KindRegister::Description,
-                        KindRegister::Ord,
-                    ],
-                ),
-            ]
+            founding,
+            Founding::new(
+                TreeId::new("t_70d118f439e6708f").unwrap(),
+                String::new(),
+                Some(folder),
+                vec![
+                    kind("race", Hue::Brick, "", "Race days", "a1"),
+                    kind("rest", Hue::Sky, "Rest", "", "a0"),
+                ],
+            )
         );
-        assert_eq!(
-            planned.writes().account().trees().get(&tree),
-            Some(&Write::new(
-                Tree::new(tree, None).with_folder(Some(folder)),
-                &[TreeRegister::Life, TreeRegister::Folder]
-            ))
-        );
-        assert_eq!(after.folder(tree).map(Folder::id), Some(folder));
     }
 
     #[test]
@@ -271,11 +208,7 @@ mod tests {
         assert_eq!(
             refused,
             [
-                Err(PlanError::RowCount {
-                    list: crate::errors::RowList::Kinds,
-                    rows: 0,
-                    max_rows: 6
-                }),
+                Err(PlanError::EmptyLegend),
                 Err(PlanError::RowCount {
                     list: crate::errors::RowList::Kinds,
                     rows: 7,
@@ -311,17 +244,23 @@ mod tests {
         let absent = FolderId::new("f_00000000000000ff").unwrap();
 
         let refused = [
-            plan(empty_account(), &[Grant::Read], &seed("req-1"), &new_tree).map(|_| ()),
             plan(
-                holding,
-                &[Grant::Read, Grant::Write],
+                &empty_account(),
+                &Caller::new(AccountId::new("John Doe"), &[Grant::Read]),
                 &seed("req-1"),
                 &new_tree,
             )
             .map(|_| ()),
             plan(
-                empty_account(),
-                &[Grant::Read, Grant::Write],
+                &holding,
+                &Caller::new(AccountId::new("John Doe"), &[Grant::Read, Grant::Write]),
+                &seed("req-1"),
+                &new_tree,
+            )
+            .map(|_| ()),
+            plan(
+                &empty_account(),
+                &Caller::new(AccountId::new("John Doe"), &[Grant::Read, Grant::Write]),
                 &seed("req-1"),
                 &new_tree.clone().with_folder(Filing::Into(absent)),
             )

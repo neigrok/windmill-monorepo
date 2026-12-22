@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use domain::ids::{AccountId as DomainAccount, TreeId};
 use domain::intent::Writes;
+use domain::plans::planned::Planned;
 use sync_core::id::{ScopeKey, ScopeRef};
 use sync_core::json::Json;
 
@@ -29,15 +30,30 @@ impl EditedTree {
         self.tree
     }
 
-    // The scopes whose heads the edit's read takes for its call to pin: its trees, and every own scope it can write.
-    pub fn read_scopes(&self, codec: &RecordCodec, caller: &DomainAccount) -> Vec<ScopeKey> {
-        let trees = self.pinned().into_iter().map(|tree| codec.tree_scope(tree));
+    // The scopes whose heads the call pins: its trees, those its plan writes or counts, and the caller's own of each.
+    pub fn read_scopes<R>(
+        &self,
+        codec: &RecordCodec,
+        caller: &DomainAccount,
+        planned: &Planned<R>,
+    ) -> Vec<ScopeKey> {
+        let mut pinned = self.pinned();
+        pinned.extend(planned.writes().roadmaps().keys());
+        pinned.extend(planned.counted());
+        let trees = pinned.into_iter().map(|tree| codec.tree_scope(tree));
 
+        let mut overlaid = planned.counted().clone();
+        overlaid.insert(self.tree);
         let caller = codec.engine_account(caller);
         let account = caller.as_ref().map(|caller| codec.account_scope(caller));
-        let overlay = caller.as_ref().map(|caller| codec.overlay_scope(caller, self.tree));
+        let overlays: Vec<ScopeKey> = match &caller {
+            Some(caller) => {
+                overlaid.into_iter().map(|tree| codec.overlay_scope(caller, tree)).collect()
+            }
+            None => Vec::new(),
+        };
 
-        trees.chain(account).chain(overlay).collect()
+        trees.chain(account).chain(overlays).collect()
     }
 
     // The scope a call that writes nothing admits: the tree where its caller owns it, else his overlay of it.
@@ -79,7 +95,7 @@ impl EditCall {
         let first = admits.next().unwrap_or_else(writeless);
 
         let plan = CallPlan::Admits {
-            first: first.pinning(&heads),
+            first: first.pinning(&heads, &[]),
             heads,
             kept: admits.collect(),
             reply,
@@ -141,13 +157,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_edits_read_takes_the_head_of_every_scope_its_admits_write_and_its_first_admit_pins_each()
-    {
+    fn an_edits_read_takes_the_head_of_every_scope_it_writes_or_counts_and_its_first_admit_pins_each()
+     {
         let binding = RoadmapBinding::new().unwrap();
         let codec = binding.codec();
         let edited = TreeId::new("t_0000000000000001").unwrap();
         let opened = TreeId::new("t_0000000000000002").unwrap();
         let born = TreeId::new("t_0000000000000003").unwrap();
+        let counted = TreeId::new("t_0000000000000004").unwrap();
 
         let mut account = AccountWrites::default();
         account.add_tree(Write::new(Tree::new(born, None), &[TreeRegister::Life]));
@@ -163,9 +180,10 @@ mod tests {
             &[MarkRegister::Mark],
         ));
         let writes = Writes::new(edited, roadmap, overlay).with_account(account);
+        let planned = Planned::new(writes, ()).with_counted(BTreeSet::from([counted]));
 
         let tree = EditedTree::new(edited, true, BTreeSet::from([opened]));
-        let read = tree.read_scopes(codec, &DomainAccount::new("u-john-doe"));
+        let read = tree.read_scopes(codec, &DomainAccount::new("u-john-doe"), &planned);
         let heads = ReadHeads::new(
             read.iter().map(|scope| (scope.clone(), Seq::new(1).unwrap())).collect(),
         );
@@ -175,7 +193,7 @@ mod tests {
             "{}",
             &tree,
             heads,
-            &writes,
+            planned.writes(),
             String::new(),
         );
 
@@ -200,15 +218,30 @@ mod tests {
                 "acct:u-john-doe/overlay/t_0000000000000001"
             ]
         );
-        assert_eq!(named, ["t_0000000000000001", "t_0000000000000002"]);
-        assert_eq!(own, ["self/overlay/t_0000000000000001"]);
+        assert_eq!(
+            named,
+            [
+                "t_0000000000000001",
+                "t_0000000000000002",
+                "t_0000000000000004"
+            ]
+        );
+        assert_eq!(
+            own,
+            [
+                "self/overlay/t_0000000000000001",
+                "self/overlay/t_0000000000000004"
+            ]
+        );
         assert_eq!(
             read,
             [
                 "tree:t_0000000000000001",
                 "tree:t_0000000000000002",
+                "tree:t_0000000000000004",
                 "acct:u-john-doe/roadmap",
-                "acct:u-john-doe/overlay/t_0000000000000001"
+                "acct:u-john-doe/overlay/t_0000000000000001",
+                "acct:u-john-doe/overlay/t_0000000000000004"
             ]
         );
     }

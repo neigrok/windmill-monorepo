@@ -20,6 +20,6 @@ test('the shared composition keeps roadmap at the version the C++ hello serves, 
 
   assert.deepEqual(described, [
     { composition: 'windmill', version: 16, minVersion: 16, products: ['gym', 'journal', 'roadmap'], governs: 'tree' },
-    { composition: 'roadmap', version: 17, minVersion: 17, products: ['roadmap'], governs: 'tree' },
+    { composition: 'roadmap', version: 18, minVersion: 17, products: ['roadmap'], governs: 'tree' },
   ]);
 });

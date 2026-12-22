@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use crate::ids::{KindId, MessageId, ProposalId, StepId, ThreadId, TreeId, WriteFateId};
+use crate::ids::{FolderId, KindId, MessageId, ProposalId, StepId, ThreadId, TreeId, WriteFateId};
 use crate::records::{Hue, Kind, Parent, Visibility};
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -27,9 +27,17 @@ pub enum Change {
     RoadmapEnded {
         tree: TreeId,
     },
+    RoadmapFounded {
+        tree: TreeId,
+        folder: Option<FolderId>,
+    },
     RoadmapPlanted {
         tree: TreeId,
         place: Parent,
+    },
+    MetaFounded {
+        tree: TreeId,
+        title: String,
     },
     MetaPlanted {
         tree: TreeId,

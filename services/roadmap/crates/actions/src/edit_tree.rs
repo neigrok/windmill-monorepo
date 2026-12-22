@@ -1,10 +1,10 @@
-use std::future::Future;
 use std::sync::Arc;
 
 use binding::calls::built::CallAnswer;
 use binding::calls::edit::{EditCall, EditedTree};
 use binding::calls::planned::{CallPlan, PlannedCall, ReadHeads};
 use binding::codec::RecordCodec;
+use binding::stored_account::StoredAccount;
 use binding::stored_marks::StoredMarks;
 use binding::stored_neighbourhood::StoredNeighbourhood;
 use binding::stored_tree::StoredTree;
@@ -13,8 +13,8 @@ use domain::reads::neighbourhood::{Neighbourhood, Reach};
 use sync_server::ports::store::Store;
 
 use crate::calls::PlannedCalls;
-use crate::edits::{Edits, Landed, Replies, Sending, TreeEdit};
-use crate::errors::{CallFailure, EditFailure, Resend};
+use crate::edits::{EditRead, Landed, Replies, Sending, TreeEdit};
+use crate::errors::{CallFailure, EditFailure, EditPart, Resend};
 
 // Edits one tree: read once, planned, called pinned to the heads it read, `ATTEMPTS` plans at most.
 pub struct EditTree<S, C> {
@@ -58,12 +58,24 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
             let owned = stored.head().owner() == caller.account();
             let edited = EditedTree::new(tree, owned, opening.clone());
 
-            let unread = Neighbourhood::new(stored.head().owner().clone(), tree, Reach::Tree);
+            let reach = match E::READ {
+                EditRead::Tree | EditRead::TreeAndFolders => Reach::Tree,
+                EditRead::CountingRoots => Reach::CountingRoots,
+            };
+            let unread = Neighbourhood::new(stored.head().owner().clone(), tree, reach);
             let unread = unread.with_opening(&opening);
             let found =
                 StoredNeighbourhood::find_waves(&self.codec, &mut read, stored.owner(), unread);
             let around = found.await?.into_account();
 
+            let around = match E::READ {
+                EditRead::Tree | EditRead::CountingRoots => around,
+                EditRead::TreeAndFolders => {
+                    let folders =
+                        StoredAccount::find_folders(&self.codec, &mut read, stored.owner());
+                    around.with_folders(folders.await?)
+                }
+            };
             let account = match owned {
                 true => around,
                 false => {
@@ -71,10 +83,6 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
                     around.with_marks(tree, own.await?.into_marks())
                 }
             };
-
-            let pinned = edited.read_scopes(&self.codec, caller.account());
-            let heads = ReadHeads::find(&mut read, &pinned).await?;
-            drop(read);
 
             let read_at = stored.head().seq();
             let planned = match sending.expected_seq() {
@@ -84,6 +92,16 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
                 }),
                 Some(_) | None => edit.plan(account, caller).map_err(EditFailure::Plan),
             };
+
+            // The plan's writes name the trees whose heads the call pins, read in the snapshot the plan read.
+            let heads = match &planned {
+                Ok(planned) if !sending.dry_run() => {
+                    let pinned = edited.read_scopes(&self.codec, caller.account(), planned);
+                    ReadHeads::find(&mut read, &pinned).await?
+                }
+                Ok(_) | Err(_) => ReadHeads::default(),
+            };
+            drop(read);
 
             let (call, refused) = match planned {
                 Ok(planned) if sending.dry_run() => {
@@ -117,7 +135,9 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
             let called = self.calls.call(caller.account(), sending.request(), Arc::clone(&call));
             let failure = match called.await {
                 Ok(CallAnswer::Done(reply)) => return Ok(reply),
-                Ok(CallAnswer::Refused(refusal)) => return Err(EditFailure::engine(tree, refusal)),
+                Ok(CallAnswer::Refused(refusal)) => {
+                    return Err(EditFailure::engine(Some(tree), refusal));
+                }
                 Ok(CallAnswer::Undecoded { code }) => return Err(EditFailure::Unanswered { code }),
                 Err(failure) => failure,
             };
@@ -125,17 +145,17 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
             match failure {
                 CallFailure::Declined => {}
                 CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
-                    return Err(EditFailure::Busy(Resend::Same));
+                    return Err(EditFailure::Busy(Resend::unwritten(sending.request())));
                 }
                 CallFailure::Caller(_) => return Err(EditFailure::Call(failure)),
                 CallFailure::Call(_) => {
-                    let resend = match (call.plan().writing_admits(), sending.request()) {
-                        (0, _) => Resend::Same,
-                        (1, _) => Resend::Uncertain,
-                        (_, Some(_)) => Resend::Finish,
-                        (_, None) => Resend::AfterReading,
-                    };
-                    return Err(EditFailure::Busy(resend));
+                    let parts = call.plan().writing_parts(&self.codec);
+                    let writing =
+                        parts.iter().map(|part| EditPart::new(Some(tree), part)).collect();
+                    return Err(EditFailure::Busy(Resend::after_failure(
+                        writing,
+                        sending.request(),
+                    )));
                 }
             }
 
@@ -147,17 +167,5 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
             }
             attempt += 1;
         }
-    }
-}
-
-impl<S: Store, C: PlannedCalls> Edits for EditTree<S, C> {
-    fn edit<E: TreeEdit, P: Replies<E::Receipt>>(
-        &self,
-        caller: &Caller,
-        sending: &Sending,
-        edit: &E,
-        replies: &P,
-    ) -> impl Future<Output = Result<String, EditFailure>> + Send {
-        self.run(caller, sending, edit, replies)
     }
 }

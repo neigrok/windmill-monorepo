@@ -8,12 +8,12 @@ use domain::ids::{AccountId, RequestId};
 
 use crate::errors::CallFailure;
 
-// The engine's server-origin calls: each under a request id, its work holding its place.
+// The engine's staged server-origin calls, under the request they were sent with, their work holding its place.
 pub trait ServerCalls: Send + Sync {
     fn call<C: BuiltCall + 'static>(
         &self,
         caller: &AccountId,
-        request: &RequestId,
+        request: Option<&RequestId>,
         call: Arc<C>,
         place: Arc<CallPlace>,
     ) -> impl Future<Output = Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure>> + Send;

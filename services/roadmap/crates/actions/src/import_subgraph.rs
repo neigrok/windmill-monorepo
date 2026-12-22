@@ -7,7 +7,7 @@ use domain::plans::import_subgraph::{self, Graft, GraftNode, Grafted};
 use domain::plans::planned::{Caller, Planned};
 use domain::plans::pointers::Opens;
 
-use crate::edits::TreeEdit;
+use crate::edits::{EditRead, TreeEdit};
 
 // Grafts many steps, their edges and legend kinds onto a tree by id, with its owner's marks and pointers on them.
 pub struct ImportSubgraph {
@@ -29,6 +29,8 @@ impl TreeEdit for ImportSubgraph {
     type Receipt = Grafted;
 
     const CALL: &'static str = "import_subgraph";
+
+    const READ: EditRead = EditRead::Tree;
 
     fn tree(&self) -> TreeId {
         self.tree

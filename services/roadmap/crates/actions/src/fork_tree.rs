@@ -111,7 +111,7 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
             let refused = fork_read.planned().err().cloned();
             let call = ForkCall::new(&self.codec, asked.clone(), fork_read);
 
-            let called = self.calls.call(caller, request, Arc::new(call), Arc::clone(&place));
+            let called = self.calls.call(caller, Some(request), Arc::new(call), Arc::clone(&place));
             let failure = match called.await {
                 Ok(CallAnswer::Done(forked)) => return Ok(forked),
                 Ok(CallAnswer::Refused(refusal)) => return Err(ForkFailure::Refused(refusal)),

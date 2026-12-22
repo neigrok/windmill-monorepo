@@ -24,6 +24,7 @@ public enum Roadmap {
   }
 
   public enum Commands {
+    public static let createRoadmap = "roadmap.createRoadmap"
     public static let createSubtree = "roadmap.createSubtree"
     public static let recolourKind = "roadmap.recolourKind"
     public static let undoCreateRoadmap = "roadmap.undoCreateRoadmap"
@@ -108,6 +109,41 @@ public enum Roadmap {
 
   static let registryFile: JSON = [
     "commands": [
+      [
+        "args": [
+          "folder": ["domain": ["type": "string"], "optional": true, "type": "json"],
+          "kinds": [
+            "domain": [
+              "items": [
+                "properties": [
+                  "description": ["type": "string"],
+                  "hue": ["type": "string"],
+                  "id": ["type": "string"],
+                  "label": ["type": "string"],
+                  "ord": ["type": "fracKey"],
+                ],
+                "required": ["id", "hue", "label", "description", "ord"],
+                "type": "object",
+              ],
+              "maxItems": 6,
+              "type": "array",
+            ],
+            "type": "json",
+          ],
+          "title": ["domain": ["type": "string"], "type": "json"],
+          "tree": ["domain": ["type": "string"], "type": "json"],
+        ],
+        "name": "roadmap.createRoadmap",
+        "origins": ["server"],
+        "predicts": ["tree", "meta", "kind"],
+        "refPaths": [
+          ["path": ["tree"], "role": "creation", "scope": ["kind": "fixed", "value": "self/roadmap"], "type": "tree"],
+          ["path": ["folder"], "scope": ["kind": "fixed", "value": "self/roadmap"], "type": "folder"],
+        ],
+        "scope": "product:roadmap",
+        "scopedEffects": true,
+        "serverInternal": false,
+      ],
       [
         "args": [
           "root": ["domain": ["type": "string"], "type": "json"],
@@ -879,6 +915,6 @@ public enum Roadmap {
         "type": "coachWriteFate",
       ],
     ],
-    "version": 17,
+    "version": 18,
   ]
 }
