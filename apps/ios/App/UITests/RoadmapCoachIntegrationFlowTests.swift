@@ -3,11 +3,11 @@ import XCTest
 // Roadmap Coach against a local stack (tools/coach-e2e/room_stack.py): the backend signing passes and serving roadmap
 // through the sync engine, the AI service and a provider the stack plays, one origin in front. Signed in to the account a
 // browser seeded, the phone opens the browser's conversation from History, asks from the Board and has its answer stream
-// into the sheet, and a direct write lands on the phone's copy with its receipt and an Undo that takes it back; and a
+// into the sheet, and a direct write lands on the phone's copy with its receipt; and a
 // proposal the browser's domain minted opens from History and applies on the phone, which the stack's read-back then has a
 // second browser read applied by sync; and a sentence in the New step form is a turn the AI service takes, whose draft_step
 // fills the form's draft, which Create alone writes. Against tools/roadmap-e2e/drive_stack.py, each case with accounts of
-// its own: Coach's direct write and its Undo each reach a browser; a proposal applied away from the server lands once the
+// its own: Coach's direct write reaches a browser; a proposal applied away from the server lands once the
 // phone is back; and a conversation had signed out joins the account at sign-in.
 @MainActor final class RoadmapCoachIntegrationFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
@@ -32,11 +32,20 @@ import XCTest
     return app
   }
 
+  // The receipt of a direct write in the conversation, by what it says.
+  func receipt(_ words: String, in app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).firstMatch
+  }
+
+  // The card of a proposal applied.
+  func applied(in app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-coach-proposal-outcome", "Applied")).firstMatch
+  }
+
   func testAConversationBegunInABrowserOpensAndATurnRunsAgainstTheStack() throws {
     let app = try launch()
     let field = app.descendants(matching: .any)["roadmap-coach-field"]
-    XCTAssertTrue(field.waitForHittable(timeout: 10))
-    field.tap()
+    app.openRoadmapCoach()
     field.typeText("What’s next?\n")
     let answer = app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch
     XCTAssertTrue(answer.waitForExistence(timeout: 90), "the turn's answer streams into the sheet")
@@ -55,13 +64,11 @@ import XCTest
     let row = app.roadmapStep("Read the wind")
     XCTAssertTrue(row.waitForHittable(timeout: 10))
     row.press(forDuration: 1)
-    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
-    app.buttons["roadmap-ask-coach"].tap()
-    field.tap()
+    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-row-ask-coach"].tap()
+    XCTAssertTrue(field.waitForHittable(timeout: 10))
     field.typeText("add a subtask: note the wind direction\n")
-    XCTAssertTrue(app.staticTexts["Subtask added · Note the wind direction"].waitForExistence(timeout: 90), "the direct write's receipt")
-    app.buttons["roadmap-undo"].tap()
-    XCTAssertTrue(app.staticTexts["Undone"].waitForExistence(timeout: 30), "its Undo takes it back")
+    XCTAssertTrue(receipt("Subtask added · Note the wind direction", in: app).waitForExistence(timeout: 90), "the direct write's receipt")
   }
 
   func testASentenceInTheNewStepFormFillsTheDraftThroughTheStack() throws {
@@ -76,8 +83,8 @@ import XCTest
     XCTAssertTrue(field.waitForHittable(timeout: 10))
     field.tap()
     field.typeText("Something for stronger wind\n")
-    XCTAssertTrue(app.staticTexts["Draft updated"].waitForExistence(timeout: 90), "the form's turn ran through the AI service and filled the draft")
-    XCTAssertTrue(app.descendants(matching: .any)["roadmap-form-description"].waitForValue("How to reduce sail area safely in stronger wind."))
+    XCTAssertTrue(app.descendants(matching: .any)["roadmap-form-description"].waitForValue("How to reduce sail area safely in stronger wind.", timeout: 90),
+                  "the form's turn ran through the AI service and filled the draft")
     XCTAssertFalse(app.roadmapStep("Reefing basics").exists, "nothing is written until Create")
     XCTAssertTrue(app.buttons["roadmap-form-commit"].waitForHittable(timeout: 10))
     app.buttons["roadmap-form-commit"].tap()
@@ -86,11 +93,7 @@ import XCTest
 
   func testAProposalMintedInABrowserAppliesOnThePhone() throws {
     let app = try launch()
-    let field = app.descendants(matching: .any)["roadmap-coach-field"]
-    XCTAssertTrue(field.waitForHittable(timeout: 10))
-    field.tap()
-    field.typeText("What’s next?\n")
-    XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch.waitForExistence(timeout: 90))
+    app.openRoadmapCoach()
     app.buttons["roadmap-coach-history"].tap()
     let browsers = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row",
                                                                          "Plan a supervised sail")).firstMatch
@@ -104,32 +107,28 @@ import XCTest
     app.buttons["roadmap-coach-review"].firstMatch.tap()
     XCTAssertTrue(app.buttons["roadmap-review-apply"].waitForHittable(timeout: 30))
     app.buttons["roadmap-review-apply"].tap()
-    XCTAssertTrue(app.staticTexts["Applied · 2 changes"].waitForExistence(timeout: 30), "the browser's proposal applies on the phone")
+    XCTAssertTrue(applied(in: app).waitForExistence(timeout: 30), "the browser's proposal applies on the phone")
     app.buttons["roadmap-coach-close"].tap()
     XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForExistence(timeout: 30), "its new step stands on the Board")
   }
 
-  // Roadmap Coach 11.3: asked from a Board row, Coach adds a subtask to the step, which the band receipts and a browser
-  // reads; its Undo takes the subtask back, for the browser too.
-  func testCoachsDirectWriteAndItsUndoEachReachABrowser() throws {
+  // Roadmap Coach 11.3: asked from a Board row, Coach adds a subtask to the step, which the conversation receipts and a
+  // browser reads.
+  func testCoachsDirectWriteReachesABrowser() throws {
     let stack = try RoadmapStack(self)
     try stack.plant("E2E Plan", done: ["Choose a sailing course"])
     let app = stack.launch()
     let row = app.roadmapStep("Read the wind"), field = app.descendants(matching: .any)["roadmap-coach-field"]
     XCTAssertTrue(row.waitForHittable(timeout: 90))
     row.press(forDuration: 1)
-    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
-    app.buttons["roadmap-ask-coach"].tap()
+    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-row-ask-coach"].tap()
     XCTAssertTrue(field.waitForHittable(timeout: 10))
-    field.tap()
     field.typeText("add a subtask: note the wind direction\n")
-    XCTAssertTrue(app.staticTexts["Subtask added · Note the wind direction"].waitForExistence(timeout: 90), "the direct write's receipt")
+    XCTAssertTrue(receipt("Subtask added · Note the wind direction", in: app).waitForExistence(timeout: 90), "the direct write's receipt")
     stack.wait("Coach's subtask reaches the browser") { $0.roadmap("E2E Plan")?.step("Read the wind")?.subtasks == ["Note the wind direction"] }
-    app.buttons["roadmap-undo"].tap()
-    XCTAssertTrue(app.staticTexts["Undone"].waitForExistence(timeout: 30), "its Undo takes it back")
-    stack.wait("its Undo reaches the browser") { $0.roadmap("E2E Plan")?.step("Read the wind")?.subtasks == [] }
     try stack.end(words: ["E2E Plan", "Read the wind", "Note the wind direction", "add a subtask"],
-                  events: ["roadmap_coach_opened", "roadmap_coach_turn", "roadmap_coach_write_undone"])
+                  events: ["roadmap_coach_opened", "roadmap_coach_turn"])
   }
 
   // Roadmap Coach 11.5 to 11.7, with no connection: the proposal a browser's domain minted is reviewed and applied on the
@@ -139,12 +138,8 @@ import XCTest
     let stack = try RoadmapStack(self)
     XCTAssertTrue(try stack.coach(), "a browser seeds Learn to sail and Coach's two conversations")
     let app = stack.launch()
-    let field = app.descendants(matching: .any)["roadmap-coach-field"]
     XCTAssertTrue(app.roadmapStep("Read the wind").waitForExistence(timeout: 90), "the browser's roadmap arrives by sync")
-    XCTAssertTrue(field.waitForHittable(timeout: 10))
-    field.tap()
-    field.typeText("What’s next?\n")
-    XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch.waitForExistence(timeout: 90))
+    app.openRoadmapCoach()
     app.buttons["roadmap-coach-history"].tap()
     let browsers = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row",
                                                                          "Plan a supervised sail")).firstMatch
@@ -159,7 +154,7 @@ import XCTest
 
     try stack.away()
     app.buttons["roadmap-review-apply"].tap()
-    XCTAssertTrue(app.staticTexts["Applied · 2 changes"].waitForExistence(timeout: 30), "the proposal applies on the phone's copy")
+    XCTAssertTrue(applied(in: app).waitForExistence(timeout: 30), "the proposal applies on the phone's copy")
     app.buttons["roadmap-coach-close"].tap()
     XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForExistence(timeout: 30))
     XCTAssertNil(try stack.read().roadmaps.first { $0.step("Sail with an instructor") != nil }, "nothing reached the server while away")
@@ -187,8 +182,7 @@ import XCTest
     name.typeText("E2E Coach")
     app.buttons["roadmap-new-create"].tap()
     XCTAssertTrue(app.staticTexts["0 of 1 done"].waitForExistence(timeout: 10))
-    XCTAssertTrue(field.waitForHittable(timeout: 10))
-    field.tap()
+    app.openRoadmapCoach()
     field.typeText("What’s next?\n")
     XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch.waitForExistence(timeout: 90), "Coach answers signed out")
     app.buttons["roadmap-coach-close"].tap()

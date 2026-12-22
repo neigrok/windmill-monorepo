@@ -36,18 +36,17 @@ final class RoadmapNestedCaptures: DesignCapture {
   func testGraph() {
     captureBoard("04.6-roadmap-graph-opens-a-roadmap", settle: 2) { look in
       let app = skipper(look)
-      app.segmentedControls.buttons["Graph"].tap()
+      // Opened from its row, the step is brought to the centre at a zoom where its caption, mark and line show.
+      XCTAssertTrue(app.roadmapStep("Learn to sail").waitForHittable(timeout: 10))
+      app.roadmapStep("Learn to sail").press(forDuration: 1)
+      XCTAssertTrue(app.buttons["Open in Graph"].waitForExistence(timeout: 5))
+      app.buttons["Open in Graph"].tap()
       XCTAssertTrue(app.descendants(matching: .any)["roadmap-graph"].waitForExistence(timeout: 10))
-      // Picked from Next, the step is brought to the centre at a zoom where its caption, mark and line show.
-      XCTAssertTrue(app.buttons["roadmap-graph-next"].waitForHittable(timeout: 10))
-      app.buttons["roadmap-graph-next"].tap()
-      XCTAssertTrue(app.buttons["Learn to sail"].waitForExistence(timeout: 5))
-      app.buttons["Learn to sail"].tap()
       return app
     }
   }
 
-  // 07.1 and 07.1b: the Board with the row's pill, and the row slid right for Open.
+  // 07.1 and 07.1b: the Board with the row's second line saying the roadmap it opens, and the row slid right for Open.
   func testBoard() {
     captureBoard("07.1-roadmap-board-opens-a-roadmap", settle: 1.5) { look in skipper(look) }
     captureBoard("07.1b-roadmap-swipe-reveals-open") { look in
@@ -72,12 +71,12 @@ final class RoadmapNestedCaptures: DesignCapture {
       app.buttons["roadmap-reset"].tap()
       XCTAssertTrue(app.buttons["roadmap-reset"].waitForNonExistence(timeout: 10))
       app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
-      XCTAssertTrue(app.roadmapStepPage("Learn to sail") && app.buttons["roadmap-undo"].waitForNonExistence(timeout: 10))
+      XCTAssertTrue(app.roadmapStepPage("Learn to sail"))
       return app
     }
   }
 
-  // 07.3: Learn to sail's Board, gone into from its step's page.
+  // F.35: Learn to sail's Board, gone into from its step's page.
   func testGoneIn() {
     captureBoard("07.3-roadmap-gone-in", settle: 1.5) { look in
       let app = skipper(look)
@@ -93,8 +92,8 @@ final class RoadmapNestedCaptures: DesignCapture {
   func testDoneByItsRoadmap() {
     captureBoard("07.4-roadmap-step-done-by-its-roadmap") { look in
       let app = skipper(look, board: "roadmap-nested-done")
-      XCTAssertTrue(app.buttons["roadmap-group-done"].waitForHittable(timeout: 10))
-      app.buttons["roadmap-group-done"].tap()
+      app.reach(app.buttons["roadmap-done"]).tap()
+      XCTAssertTrue(app.navigationBars["Done"].waitForExistence(timeout: 10))
       page(of: "Learn to sail", in: app)
       return app
     }
@@ -122,7 +121,7 @@ final class RoadmapNestedCaptures: DesignCapture {
     }
     captureBoard("07.6b-roadmap-attach-no-other-roadmaps") { look in
       let app = launch("roadmap-learn-to-sail", look)
-      XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
+      XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
       attachList(of: "Read the wind", in: app)
       return app
     }
@@ -197,12 +196,12 @@ final class RoadmapNestedCaptures: DesignCapture {
       app.buttons["roadmap-step-roadmap-more"].tap()
       XCTAssertTrue(app.buttons["Detach Roadmap"].waitForExistence(timeout: 5))
       app.buttons["Detach Roadmap"].tap()
-      XCTAssertTrue(app.staticTexts["Roadmap detached · your mark is back"].waitForExistence(timeout: 10))
+      XCTAssertTrue(app.buttons["roadmap-step-roadmap-more"].waitForNonExistence(timeout: 10))
       return app
     }
   }
 
-  // 07.11 and 07.11b: a step with a subtree, and the subtree gone into with its … menu open.
+  // 07.11 and 07.11b: a step with a subtree, and the subtree gone into with its title's menu open.
   func testSubtree() {
     captureBoard("07.11-roadmap-step-with-a-subtree") { look in
       let app = skipper(look, board: "roadmap-nested-subtree")
@@ -213,9 +212,8 @@ final class RoadmapNestedCaptures: DesignCapture {
       let app = skipper(look, board: "roadmap-nested-subtree")
       page(of: "Night passage", in: app)
       app.buttons["roadmap-open-roadmap"].tap()
-      XCTAssertTrue(app.buttons["roadmap-inside-more"].waitForHittable(timeout: 10))
-      app.buttons["roadmap-inside-more"].tap()
-      XCTAssertTrue(app.buttons["Activity"].waitForExistence(timeout: 5))
+      XCTAssertTrue(app.navigationBars["Night passage"].waitForExistence(timeout: 10))
+      app.openRoadmapMenu("Night passage")
       return app
     }
   }
@@ -369,11 +367,7 @@ final class RoadmapNestedCaptures: DesignCapture {
   func testDeleteWhatManyPlacesOpen() {
     captureBoard("14.11-roadmap-delete-roadmap-opened-elsewhere", in: Look.dark) { look in
       let app = manyPlaces(look, board: "roadmap-nested-many-year", on: "My year", showing: "Learn to sail")
-      let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "My year")).firstMatch
-      XCTAssertTrue(title.waitForHittable(timeout: 10))
-      title.tap()
-      XCTAssertTrue(app.buttons["Delete Roadmap"].waitForExistence(timeout: 5))
-      app.buttons["Delete Roadmap"].tap()
+      app.openRoadmapDetails("My year", page: "delete")
       XCTAssertTrue(app.staticTexts["Delete My year?"].waitForExistence(timeout: 5))
       return app
     }

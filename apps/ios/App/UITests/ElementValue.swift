@@ -34,6 +34,13 @@ extension XCUIElement {
 extension XCUIApplication {
   // Coach's conversation in Gym.
   var coachTranscript: XCUIElement { collectionViews["coach-transcript"] }
+  // Coach, asked from the room's foot: its sheet, with its field ready to type in.
+  func openRoadmapCoach(file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(buttons["roadmap-ask-coach"].waitForHittable(timeout: 30), file: file, line: line)
+    buttons["roadmap-ask-coach"].tap()
+    XCTAssertTrue(descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 30), file: file, line: line)
+  }
+
   // Coach's conversation in Roadmap's sheet.
   var roadmapCoachTranscript: XCUIElement { collectionViews["roadmap-coach-transcript"] }
   // The conversation builds only the rows near the screen, so an earlier one is scrolled back to before it is read.
@@ -82,24 +89,64 @@ extension XCUIApplication {
     XCTAssertTrue(youItem.waitForNonExistence(timeout: 10), "the room menu stays open", file: file, line: line)
   }
 
-  // A step's row in the Roadmap room, on the Board or on a step's page, by the step's name: its label leads with the
-  // name, or with its colour and then the name, which ends the label of a Done step's row on a page; another row's
-  // reason may hold the name too.
+  // A step's row in the Roadmap room, on the Board or on a step's page, by the step's name: its label is the name or leads
+  // with it, or on a page leads with its colour and then the name, which ends the label of a Done step's row there;
+  // another row's reason may hold the name too.
   func roadmapStep(_ name: String) -> XCUIElement {
-    descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND (label BEGINSWITH %@ OR label CONTAINS %@ OR label ENDSWITH %@)",
-                                                     "roadmap-step", name + ", ", ", " + name + ", ", ", " + name)).firstMatch
+    descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND (label == %@ OR label BEGINSWITH %@ OR label CONTAINS %@ OR label ENDSWITH %@)",
+                                                     "roadmap-step", name, name + ", ", ", " + name + ", ", ", " + name)).firstMatch
+  }
+
+  // The ring that leads an Up next step's row on the Board, by the step's name: its value says whether it is filled.
+  func roadmapRing(_ name: String) -> XCUIElement {
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-ring", name)).firstMatch
+  }
+
+  // The header of a group on the Board, by the group's name in the domain. Done has one only once it is all that stands.
+  func roadmapGroup(_ name: String) -> XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-group-" + name).firstMatch }
+
+  // The line the room's foot tells once: what a sync changed, or why nothing was pasted.
+  var roadmapBand: XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-band").firstMatch }
+
+  // The bar's one button, once it offers the view named: the Board or the Graph.
+  func roadmapView(_ name: String) -> XCUIElement {
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-view", "Show " + name)).firstMatch
+  }
+
+  // The title's menu, opened from the bar's title, whose label the open roadmap's name leads: the system reports the title
+  // as a button or as a text, and adds words of its own to the label.
+  func openRoadmapMenu(_ roadmap: String, file: StaticString = #filePath, line: UInt = #line) {
+    let title = navigationBars.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != %@", roadmap, "BackButton")).firstMatch
+    XCTAssertTrue(title.waitForHittable(timeout: 10), file: file, line: line)
+    title.tap()
+    XCTAssertTrue(buttons["Find a Step"].waitForExistence(timeout: 5), file: file, line: line)
+  }
+
+  // Roadmap Details, raised from the title's menu, and the page of it whose row is named.
+  func openRoadmapDetails(_ roadmap: String, page: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+    openRoadmapMenu(roadmap, file: file, line: line)
+    buttons["Roadmap Details"].tap()
+    XCTAssertTrue(navigationBars["Roadmap Details"].waitForExistence(timeout: 10), file: file, line: line)
+    guard let page else { return }
+    XCTAssertTrue(buttons["roadmap-details-" + page].waitForHittable(timeout: 5), file: file, line: line)
+    buttons["roadmap-details-" + page].tap()
+  }
+
+  // Roadmap Details, closed from its first page.
+  func closeRoadmapDetails(file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(buttons["roadmap-details-close"].waitForHittable(timeout: 5), file: file, line: line)
+    buttons["roadmap-details-close"].tap()
+    XCTAssertTrue(navigationBars["Roadmap Details"].waitForNonExistence(timeout: 5), file: file, line: line)
   }
 
   // The Roadmap room's title menu, open once it leads with *2 Set Aside*, which it answers. Nothing else in the room says a
   // change is set aside, so until the phone has heard the server refuse them the menu closes through All Roadmaps and
   // back, and opens again.
   func titleMenuLeadingWithSetAside(_ roadmap: String = "Learn to sail", file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-    let title = navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", roadmap)).firstMatch
     let row = buttons["2 Set Aside"]
     for _ in 0..<10 {
-      XCTAssertTrue(title.waitForHittable(timeout: 10), file: file, line: line)
-      title.tap()
-      XCTAssertTrue(buttons["All Roadmaps…"].waitForExistence(timeout: 5), file: file, line: line)
+      openRoadmapMenu(roadmap, file: file, line: line)
       if row.waitForExistence(timeout: 3) { return row }
       buttons["All Roadmaps…"].tap()
       XCTAssertTrue(navigationBars["All Roadmaps"].waitForExistence(timeout: 10), file: file, line: line)
@@ -187,8 +234,8 @@ extension XCUIApplication {
     item.tap()
     guard refusing else { return }
     let answer = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow Paste"]
-    let refusedUnasked = staticTexts["Paste not allowed"]
-    let ended = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in answer.exists || refusedUnasked.exists }, object: nil)
+    let refusedUnasked = descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-band", "Paste not allowed"))
+    let ended = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in answer.exists || refusedUnasked.count > 0 }, object: nil)
     XCTAssertEqual(XCTWaiter.wait(for: [ended], timeout: 30), .completed, "the system asks, or refuses unasked", file: file, line: line)
     if answer.exists { answer.tap() }
   }

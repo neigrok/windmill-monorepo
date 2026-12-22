@@ -5,44 +5,11 @@ import SyncCore
 @testable import Windmill
 
 @Suite @MainActor struct RoadmapChromeTests {
-  // Roadmap · iOS 02.2, 03.4, 03.6b, 03.9, 05.7, 02.12 and 10.6a: the band's words over what the model tells of the act.
-  // A step completed on its own page says what opened, and its own name only where nothing did.
-  @Test func theBandSaysWhatTheActDidInTheBoardsWords() {
-    let said: [RoadmapModel.Band.Says] = [
-      .completed(step: "Read the wind", upNext: ["Leave the dock"], inPlace: false), .completed(step: "Tie a bowline", upNext: [], inPlace: false),
-      .completed(step: "Name the boat parts", upNext: ["Rig the boat", "Read the wind", "Tie a bowline"], inPlace: false),
-      .completed(step: "", upNext: [""], inPlace: false),
-      .completed(step: "Read the wind", upNext: ["Leave the dock"], inPlace: true), .completed(step: "Tie a bowline", upNext: [], inPlace: true),
-      .completed(step: "Name the boat parts", upNext: ["Rig the boat", "Read the wind"], inPlace: true), .completed(step: "", upNext: [""], inPlace: true),
-      .reset(step: "Name the boat parts", locked: 2), .reset(step: "Read the wind", locked: 1), .reset(step: "Rig the boat", locked: 0),
-      .reset(step: "", locked: 0),
-      .deleted(step: "Read the wind"), .deletedRoadmap("Learn to sail"), .deletedRoadmap(""), .deletedRoadmap(nil),
-      .created(step: "Reefing basics", in: .locked), .created(step: "", in: .upNext), .saved(step: "Read the wind"), .saved(step: ""),
-      .refused(.keepsStartingStep), .refused(.full),
-    ]
-    #expect(said.map(\.words) == [
-      "Read the wind done · Leave the dock up next", "Tie a bowline done", "Name the boat parts done · 3 up next",
-      "Untitled step done · Untitled step up next",
-      "Leave the dock is up next", "Tie a bowline done", "2 steps up next", "Untitled step is up next",
-      "2 steps locked again", "1 step locked again", "Rig the boat reset", "Untitled step reset",
-      "Read the wind deleted", "Learn to sail deleted", "Untitled roadmap deleted", "Untitled roadmap deleted",
-      "Reefing basics added · Locked", "Untitled step added · Up next", "Read the wind saved", "Untitled step saved",
-      "A roadmap keeps one starting step", "This roadmap is at its limit.",
-    ])
-  }
-
-  // Roadmap · iOS 02.10d and 06.5c: an Undo that brought nothing back names what could not come back, one thing by its
-  // name and several steps by their count, and says it could not undo an act that is not a delete.
-  @Test func theBandSaysWhatAnUndoCouldNotBringBack() {
-    let receipts: [RoadmapModel.Band.Says] = [
-      .deleted(step: "Read the wind"), .deleted(step: ""), .deletedSteps(count: 2), .removedKind("Practice"), .deletedRoadmap("Learn to sail"),
-      .deletedRoadmap(nil), .deletedFromWorkspace("Check the harbour flag"), .completed(step: "Read the wind", upNext: [], inPlace: true),
-      .reset(step: "Rig the boat", locked: 0), .recolored(count: 2), .checked(DomainKit.ID(RecordID("subtask")), label: "Check the harbour flag"),
-    ]
-    #expect(receipts.map { RoadmapModel.Band(unrestored: $0).says.words } == [
-      "Couldn’t bring back Read the wind", "Couldn’t bring back Untitled step", "Couldn’t bring back 2 steps", "Couldn’t bring back Practice",
-      "Couldn’t bring back Learn to sail", "Couldn’t bring back Untitled roadmap", "Couldn’t bring back Check the harbour flag",
-      "Couldn’t undo", "Couldn’t undo", "Couldn’t undo", "Couldn’t undo",
+  // Roadmap · iOS F.10, F.28, F.29, 02.16b and 02.16c: what the foot's band says, and where a tap on it leads.
+  @Test func theBandSaysWhatIsToldOnceWhatWasRefusedAndWhyAPasteReadNothing() {
+    let said: [RoadmapModel.Band] = [.refused(.keepsStartingStep), .refused(.full), .noText, .pasteRefused]
+    #expect(said.map { "\($0.words) [\($0.action ?? "")]" } == [
+      "A roadmap keeps one starting step []", "This roadmap is at its limit. []", "No text to paste []", "Paste not allowed [Settings]",
     ])
   }
 
@@ -84,14 +51,25 @@ import SyncCore
     ])
   }
 
-  // Roadmap · iOS 03.8 and 14.12: the delete question's cost line, by how many steps follow the step and whether it owns
-  // a subtree; and of a subtree that steps elsewhere open, the sentence after it that says they will show Not found.
-  @Test func theDeleteQuestionSaysWhatTheDeleteCosts() {
-    #expect([0, 1, 2].map { DeleteQuestion.cost(followers: $0, subtree: false, openers: nil) }
-      == ["Removes this step", "Removes this step · 1 branch resplices", "Removes this step · 2 branches resplice"])
-    let none = RoadmapModel.Openers(steps: 0, roadmaps: [], subtrees: false)
-    #expect([(0, nil), (1, none)].map { DeleteQuestion.cost(followers: $0, subtree: true, openers: $1) }
-      == ["Removes this step and its subtree", "Removes this step and its subtree · 1 branch resplices"])
+  // Roadmap · iOS F.9 and F.27: a step's delete names what goes with it, its subtree's steps, its note, its subtasks and its
+  // links, and says it is final; one with nothing of its own says that alone.
+  @Test func aStepsDeleteQuestionNamesWhatGoesWithIt() {
+    let belongings = [
+      RoadmapModel.Belongings(subtree: .none, note: false, subtasks: 0, links: 0), RoadmapModel.Belongings(subtree: .none, note: true, subtasks: 0, links: 0),
+      RoadmapModel.Belongings(subtree: .none, note: false, subtasks: 1, links: 0), RoadmapModel.Belongings(subtree: .none, note: true, subtasks: 2, links: 0),
+      RoadmapModel.Belongings(subtree: .steps(4), note: true, subtasks: 2, links: 1), RoadmapModel.Belongings(subtree: .steps(0), note: false, subtasks: 0, links: 0),
+      RoadmapModel.Belongings(subtree: .unread, note: false, subtasks: 0, links: 3),
+    ]
+    #expect(belongings.map { DeleteQuestion.message($0, openers: nil) } == [
+      "You can’t undo this.", "Its note goes with it. You can’t undo this.", "Its 1 subtask goes with it. You can’t undo this.",
+      "Its note and 2 subtasks go with it. You can’t undo this.", "Its 4 steps, note, 2 subtasks, and 1 link go with it. You can’t undo this.",
+      "You can’t undo this.", "Its subtree and 3 links go with it. You can’t undo this.",
+    ])
+  }
+
+  // Roadmap · iOS 14.12: the steps elsewhere that open the subtree a step owns stay and show Not found, which its delete
+  // says before it says it is final.
+  @Test func aSubtreesDeleteQuestionSaysWhatWillShowNotFound() {
     let openers = [
       RoadmapModel.Openers(steps: 1, roadmaps: ["Holidays"], subtrees: false),
       RoadmapModel.Openers(steps: 3, roadmaps: ["Holidays", "Work"], subtrees: false),
@@ -106,19 +84,27 @@ import SyncCore
       RoadmapModel.Openers(steps: 2, roadmaps: [nil], subtrees: true),
       RoadmapModel.Openers(steps: 3, roadmaps: [nil], subtrees: false),
     ]
-    #expect(openers.map { DeleteQuestion.cost(followers: 0, subtree: true, openers: $0) } == [
-      "Removes this step and its subtree. The step that opens it, in Holidays, will show Not found.",
-      "Removes this step and its subtree. 3 steps that open it, in Holidays and Work, will show Not found.",
-      "Removes this step and its subtree. 4 steps that open it, in Holidays, Work and 2 more roadmaps, will show Not found.",
-      "Removes this step and its subtree. 2 steps that open it, in 2 of your other roadmaps, will show Not found.",
-      "Removes this step and its subtree. The step that opens one of its subtrees, in Holidays, will show Not found.",
-      "Removes this step and its subtree. 2 steps that open it or its subtrees, in Holidays, will show Not found.",
-      "Removes this step and its subtree. 3 steps that open it or its subtrees, in Holidays and Work, will show Not found.",
-      "Removes this step and its subtree. 3 steps that open it or its subtrees, in Holidays, Work and 1 more roadmap, will show Not found.",
-      "Removes this step and its subtree. The step that opens one of its subtrees, in another of your roadmaps, will show Not found.",
-      "Removes this step and its subtree. The step that opens it, in another of your roadmaps, will show Not found.",
-      "Removes this step and its subtree. 2 steps that open it or its subtrees, in another of your roadmaps, will show Not found.",
-      "Removes this step and its subtree. 3 steps that open it, in another of your roadmaps, will show Not found.",
+    #expect(openers.map(DeleteQuestion.notFound) == [
+      "The step that opens it, in Holidays, will show Not found.",
+      "3 steps that open it, in Holidays and Work, will show Not found.",
+      "4 steps that open it, in Holidays, Work and 2 more roadmaps, will show Not found.",
+      "2 steps that open it, in 2 of your other roadmaps, will show Not found.",
+      "The step that opens one of its subtrees, in Holidays, will show Not found.",
+      "2 steps that open it or its subtrees, in Holidays, will show Not found.",
+      "3 steps that open it or its subtrees, in Holidays and Work, will show Not found.",
+      "3 steps that open it or its subtrees, in Holidays, Work and 1 more roadmap, will show Not found.",
+      "The step that opens one of its subtrees, in another of your roadmaps, will show Not found.",
+      "The step that opens it, in another of your roadmaps, will show Not found.",
+      "2 steps that open it or its subtrees, in another of your roadmaps, will show Not found.",
+      "3 steps that open it, in another of your roadmaps, will show Not found.",
+    ])
+  }
+
+  // Roadmap · iOS 01.10: a roadmap's delete says what else goes, once it is known, and that it is final.
+  @Test func aRoadmapsDeleteQuestionEndsBySayingItIsFinal() {
+    let openers = [nil, RoadmapModel.Openers(steps: 0, roadmaps: [], subtrees: false), RoadmapModel.Openers(steps: 1, roadmaps: ["Holidays"], subtrees: false)]
+    #expect(openers.map(DeleteRoadmapQuestion.message) == [
+      "You can’t undo this.", "You can’t undo this.", "Also removes the step that opens it in Holidays. You can’t undo this.",
     ])
   }
 }

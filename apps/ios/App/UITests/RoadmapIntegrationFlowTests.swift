@@ -38,7 +38,8 @@ import XCTest
     }
     var app = launch(server, session: owner, scenario: "gym-e2e-roadmap-owner")
     let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"]
-    title(roadmap, in: app).tap()
+    XCTAssertTrue(title(roadmap, in: app).exists)
+    app.openRoadmapMenu(roadmap)
     app.buttons["Share"].tap()
     XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
     toggle.switches.firstMatch.tap()
@@ -52,8 +53,8 @@ import XCTest
     XCTAssertTrue(shareSheetCopy.waitForNonExistence(timeout: 10))
     app.buttons["roadmap-share-close"].tap()
     XCTAssertTrue(toggle.waitForNonExistence(timeout: 10))
-    title(roadmap, in: app).tap()
-    app.buttons["Export"].tap()
+    app.openRoadmapDetails(roadmap, page: "export")
+    app.closeRoadmapDetails()
     // The switch's change reaches the server before the phone goes.
     app.openYou()
     XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 60))
@@ -99,7 +100,7 @@ import XCTest
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-graph"].waitForExistence(timeout: 60))
     XCTAssertTrue(app.staticTexts["Shared roadmap · 1 of 6 done"].waitForExistence(timeout: 30))
     XCTAssertTrue(app.buttons["roadmap-cover-close"].exists && app.buttons["roadmap-fork"].exists)
-    app.segmentedControls.buttons["Board"].tap()
+    app.roadmapView("Board").tap()
     XCTAssertTrue(app.roadmapStep("Read the wind").waitForExistence(timeout: 10))
     app.buttons["roadmap-cover-close"].tap()
     XCTAssertTrue(app.buttons["roadmap-cover-close"].waitForNonExistence(timeout: 10))
@@ -113,7 +114,8 @@ import XCTest
     let tree = try stack.plant("E2E Plan", done: ["Choose a sailing course"])
     let app = stack.launch()
     let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"]
-    stack.title("E2E Plan", in: app).tap()
+    XCTAssertTrue(stack.title("E2E Plan", in: app).exists)
+    app.openRoadmapMenu("E2E Plan")
     app.buttons["Share"].tap()
     XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
     toggle.switches.firstMatch.tap()

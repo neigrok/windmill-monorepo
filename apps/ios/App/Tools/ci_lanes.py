@@ -14,7 +14,7 @@ SMOKE = {
     "OnboardingFlowTests": ["testFirstLaunchFourScreensThenWhereToStart"],
     "ShellFlowTests": [
         "testRoomsSwitchAndTheLastRoomPersistsAcrossRelaunch",
-        "testCompletingAndResettingAStepOnItsPageKeepThePageAndUndoTakesEachBack",
+        "testCompletingAndResettingAStepOnItsPageKeepThePage",
         "testAPhoneHoldingLearnToSailShowsItsBoardAndAgainWithNoNetwork",
     ],
     "GymWorkoutFlowTests": ["testPagerAndAssembly", "testSavingTwiceSavesOnce"],
@@ -24,7 +24,7 @@ SMOKE = {
         "testAnonymousKeepEmailBackupAndSignOutReturn",
     ],
     "JournalTalkFlowTests": ["testAPressWritesTheWordsOnTodaysPageAndStopKeepsThemForTypingAfter"],
-    "RoadmapFlowTests": ["testTheSwitchShowsTheGraphATapSelectsAStepAndItsBarOpensItsPage"],
+    "RoadmapFlowTests": ["testTheBarShowsTheGraphATapSelectsAStepAndItsRowOpensItsPage"],
     "RoadmapCoachFlowTests": ["testAQuestionFromTheBoardStreamsItsAnswerIntoTheSheet"],
 }
 

@@ -40,23 +40,38 @@ import SyncTesting
     #expect(coach.field.isEmpty)
   }
 
-  // One engine, two runners: a step deleted through roadmap's is held for Undo, and one deleted through the app's is gone.
-  @Test func roadmapsRunnerHoldsARemovalWhileTheAppsRunnerRemovesAtOnce() throws {
-    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests), directory: directory, service: "works.windmill.roadmap-tests.\(UUID())")
+  // An earlier version of the app held a step's delete for its Undo. This one, opened on the store it left, lets the delete
+  // go as its engines start, and its own runner holds none.
+  @Test(.timeLimit(.minutes(1))) func aDeleteAnEarlierVersionHeldIsReleasedAsTheAppOpens() async throws {
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString), service = "works.windmill.roadmap-tests.\(UUID())"
+    let settings = AppSettings(arguments: ["app", "-model-server"], bundle: .tests)
     let planted = ImportedSteps(steps: ["Basics", "Ownership", "Traits"].map { ImportedStep(key: $0, RoadmapStep.Changes(label: $0)) })
-    guard case .committed(let created, _) = try runtime.roadmapRunner.runAct(CreateRoadmap(title: "Learn Rust", steps: planted)),
-          case .committed(_, let held) = try runtime.roadmapRunner.runAct(DeleteStep(tree: created.tree, step: created.steps[1].id)),
-          case .committed(_, let gone) = try runtime.runner.runAct(DeleteStep(tree: created.tree, step: created.steps[2].id)) else {
-      Issue.record("the roadmap was not created or a step not deleted")
+    let stores = OpenStores()
+    let created: CreateRoadmap.Result
+    do {
+      let earlier = try AppRuntime(settings: settings, directory: directory, service: service)
+      stores.keep(earlier)
+      let holding = ActionRunner(replica: earlier.roadmapEngine, registry: earlier.roadmapEngine.registry, zone: DeviceZone())
+      guard case .committed(let result, _) = try holding.runAct(CreateRoadmap(title: "Learn Rust", steps: planted)),
+            case .committed(_, let held) = try holding.runAct(DeleteStep(tree: result.tree, step: result.steps[1].id)) else {
+        Issue.record("the roadmap was not created or Ownership not deleted")
+        return
+      }
+      #expect(held.releaseAt != nil)
+      created = result
+    }
+    try await stores.closed()
+
+    let opened = try AppRuntime(settings: settings, directory: directory, service: service)
+    await opened.replicas.start()
+    #expect(opened.roadmapEngine.undoOffers.offers.isEmpty)
+    guard case .committed(_, let gone) = try opened.roadmapRunner.runAct(DeleteStep(tree: created.tree, step: created.steps[2].id)) else {
+      Issue.record("Traits was not deleted")
       return
     }
-    let present = { try runtime.runner.read(created.tree.tree) { try $0.repository(RoadmapStep.self).all(in: .drawn).map(\.label).sorted() } }
-    #expect(held.releaseAt != nil && gone.releaseAt == nil)
-    #expect(try present() == ["Basics"])
-    #expect(try !runtime.runner.cancelHeld(gone.gestureId))
-    #expect(try runtime.roadmapRunner.cancelHeld(held.gestureId))
-    #expect(try present() == ["Basics", "Ownership"])
+    #expect(gone.releaseAt == nil)
+    let labels = try opened.roadmapRunner.read(created.tree.tree) { try $0.repository(RoadmapStep.self).all(in: .drawn).map(\.label) }
+    #expect(labels == ["Basics"])
   }
 
   // No migration: the store holds the registry's every type, and the products a build carries only choose the scopes it

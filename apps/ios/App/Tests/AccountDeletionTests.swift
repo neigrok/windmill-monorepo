@@ -49,10 +49,9 @@ import SyncSchema
     #expect(recorder.entries.withLock { $0.filter { $0.name == "account_delete" }.map(\.properties) } == [["state": "shown"], ["outcome": "ok"]])
   }
 
-  // The account's change ends the Roadmap room's band before the engine lets go of its holds: once the account is deleted
-  // no Undo is left that names the replica the delete discarded, and the room keeps nothing of the account: neither the
-  // ids of the notices it told nor, in memory, a roadmap's name.
-  @Test func deletingTheAccountLeavesNoRoadmapUndoBehind() async throws {
+  // The account's change ends the Roadmap room's band, and once the account is deleted the room keeps nothing of it:
+  // neither the ids of the notices it told nor, in memory, a roadmap's name.
+  @Test func deletingTheAccountLeavesNothingInTheRoadmapRoom() async throws {
     let server = JournalModelTransport()
     let identity = server.identity(email: "roadmap-leaving@example.com")
     let model = try LineageFlowTests().fixture(server)
@@ -63,11 +62,9 @@ import SyncSchema
     await model.runtime?.replicas.start()
     room.roomOpened()
     for _ in 0..<800 where room.roadmaps.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-    let listed = try #require(room.roadmaps.first)
     model.preferences.set(["notice:g1/0"], forKey: RoadmapModel.toldNotices)
-    #expect(!room.landed.remembered.isEmpty)
-    room.delete(listed, from: .menu)
-    #expect(room.band?.undo?.held == true)
+    room.show(.noText)
+    #expect(room.band == .noText && !room.landed.remembered.isEmpty)
     model.openAccountDeletion()
     await model.deleteAccount()
     guard case .deleted = model.deletion else { Issue.record("not deleted: \(String(describing: model.deletion))"); return }

@@ -34,22 +34,26 @@ import XCTest
 
     // Three times the Graph, then the Board again: each Board's first frame is timed from the tap.
     for _ in 0..<3 {
-      app.segmentedControls.buttons["Graph"].tap()
+      app.roadmapView("Graph").tap()
       XCTAssertTrue(app.descendants(matching: .any)["roadmap-graph"].waitForExistence(timeout: 30))
       let before = measures().count
-      app.segmentedControls.buttons["Board"].tap()
+      app.roadmapView("Board").tap()
       XCTAssertTrue(written(before + 1), "the Board's first frame was not measured")
     }
 
-    // Eight flings down the list through Up next and Locked, and eight back up. Each scroll's frames are written as the
-    // list comes to rest.
-    let list = app.collectionViews.firstMatch
-    XCTAssertTrue(list.waitForExistence(timeout: 10))
-    for fling in 0..<16 {
+    // Flings down the Board to its end, then eight down the list of every Locked step, the longest there is, and eight back
+    // up. Each scroll's frames are written as the list comes to rest.
+    let list = app.collectionViews.firstMatch, showAll = app.buttons["roadmap-show-all"]
+    let measured = { (fling: () -> Void) in
       let before = measures().count
-      if fling < 8 { list.swipeUp(velocity: .fast) } else { list.swipeDown(velocity: .fast) }
+      fling()
       XCTAssertTrue(written(before + 1), "a scroll's frames were not measured")
     }
+    XCTAssertTrue(list.waitForExistence(timeout: 10))
+    for _ in 0..<20 where !(showAll.exists && showAll.isHittable) { measured { list.swipeUp(velocity: .fast) } }
+    showAll.tap()
+    XCTAssertTrue(app.navigationBars["Locked"].waitForExistence(timeout: 30))
+    for fling in 0..<16 { measured { if fling < 8 { list.swipeUp(velocity: .fast) } else { list.swipeDown(velocity: .fast) } } }
 
     let taken = measures()
     let firsts = taken.filter { $0["measure"] as? String == "firstFrame" }.compactMap { $0["ms"] as? Double }

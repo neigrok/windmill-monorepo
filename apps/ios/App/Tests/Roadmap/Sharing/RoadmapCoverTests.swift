@@ -61,7 +61,7 @@ import SyncTesting
   func room(_ engine: SteppedEngine, _ memory: UserDefaults, phone: Phone, sharing: Sharing, telemetry: TelemetryRecorder,
             records: RoadmapModel.Records? = nil, following: Bool = false,
             wait: @escaping RoadmapModel.Wait = { _ in try await Task.sleep(for: .seconds(3_600)) }) -> RoadmapModel {
-    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     let sources = RoadmapCover.Sources(follow: { scope in
                                          phone.followed.append(scope)
                                          return following ? try engine.subscribe(scope) : .subscribed
@@ -81,7 +81,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-cover-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -727,7 +727,7 @@ import SyncTesting
 
     #expect(cover.closed && owner.links?.cover == nil)
     #expect(owner.shown?.listed.id == copy.tree.description && owner.lens == .board)
-    #expect(owner.band?.says == .forked(steps: 2) && owner.band?.undo == nil)
+    #expect(owner.band == nil)
     #expect(sharing.asked == ["fork t_00000000000000aa \(cover.forking.request)"])
     #expect(owner.roadmaps.map(\.id).contains(sail.tree.description))
     #expect(told(telemetry, ["fork_attempt", "fork_claim", "roadmap_cover"]) == [

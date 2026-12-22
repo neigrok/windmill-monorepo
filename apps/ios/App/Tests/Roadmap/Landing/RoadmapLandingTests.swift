@@ -18,7 +18,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-landing-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -49,7 +49,7 @@ import SyncTesting
     return planted
   }
 
-  // The other phone's runner, whose removals the engine holds not at all, as a phone that has left its band behind.
+  // The other phone's runner, as the app's: it holds no removal.
   func elsewhere(_ other: SteppedEngine) -> ActionRunner {
     ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
   }
@@ -85,7 +85,7 @@ import SyncTesting
 
   // The line the band offers, where it offers one.
   func offered(_ model: RoadmapModel) -> RoadmapModel.Landed.Line? {
-    guard case .landed(let line)? = model.band?.says else { return nil }
+    guard case .landed(let line)? = model.band else { return nil }
     return line
   }
 
@@ -139,11 +139,10 @@ import SyncTesting
     draft.toggle(try row("Read the wind", in: model), in: .requires)
     draft.toggle(try row("Leave the dock", in: model), in: .opens)
     draft.save()
-    #expect(model.band?.says == .created(step: "Reefing basics", in: .locked))
+    #expect(model.draft == nil && model.band == nil)
     await shows(model, board: ["3 of 9", "upNext: Read the wind, Tie a bowline", "locked: Reefing basics, Leave the dock, Sail a triangle, Sail solo",
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     #expect(offered(model) == nil)
-    model.endBand()
 
     engine.sync()
     await shows(model, board: ["3 of 8", "upNext: Reefing basics, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
@@ -152,8 +151,8 @@ import SyncTesting
     #expect(try noted(planted.tree, by: runner) == 1)
     let line = try drawn(model)
     #expect(try !model.seen(line) && noted(planted.tree, by: runner) == 0)
-    #expect(model.band?.says.words == "Reefing basics synced · it now follows Name the boat parts")
-    #expect(model.band?.arrived == [step] && model.band?.undo == nil && model.band?.lasts == .seconds(6))
+    #expect([line.heading, line.detail, line.band]
+            == ["Reefing basics synced", "Now follows Name the boat parts", "Reefing basics synced · it now follows Name the boat parts"])
     let made = try #require(model.shown?.tree.step(step)?.createdAt).date.formatted(.dateTime.day().month(.abbreviated))
     #expect(model.lines(on: step).map(\.footer)
             == ["Made on this phone on \(made). Read the wind was deleted on another device before it synced, so this step now follows Name the boat parts."])
@@ -274,7 +273,6 @@ import SyncTesting
     let draft = try #require(model.draft)
     draft.description = "A loop that holds, tied with my eyes closed."
     draft.save()
-    model.endBand()
     engine.sync()
     let edited = { (room: RoadmapModel) -> Bool in room.shown?.tree.step(tie.description)?.description == "A loop that holds, tied with my eyes closed." }
     await reads(model, on: engine) { edited(model) }
@@ -298,8 +296,9 @@ import SyncTesting
     await reads(model, on: engine) { offered(model) != nil }
     #expect(board(model) == atRest)
     let line = try drawn(model)
-    #expect(line.rule == .cameBack && model.band?.arrived == [triangle.description])
-    #expect(model.band?.says.words == "Sail a triangle is back · you edited it while it was removed elsewhere")
+    #expect(line.rule == .cameBack)
+    #expect([line.heading, line.detail, line.band]
+            == ["Sail a triangle is back", "You edited it while it was removed elsewhere", "Sail a triangle is back · you edited it while it was removed elsewhere"])
     #expect(model.lines(on: triangle.description).map(\.footer) == ["Sail a triangle is back · you edited it while it was removed elsewhere"])
     let back = { (room: RoadmapModel) -> Bool in room.shown?.tree.step(triangle.description)?.description == "Reach, tack and return." }
     await reads(elsewhereRoom, on: other) { back(elsewhereRoom) }

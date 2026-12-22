@@ -16,7 +16,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: account,
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "step-workspace-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -63,10 +63,10 @@ import SyncTesting
   }
 
   // Roadmap · iOS 03.2, 03.3, 03.5 and 03.14, on a phone never signed in: an empty workspace, subtasks added at the
-  // bottom of the list, one checked with the web's Undo for six seconds, every one checked leaving the step where it
-  // stands, and one removed, held by the engine with Undo for the hold. Every write is the overlay's: the roadmap's
-  // shared scope holds none of it, and no event carries a word of it.
-  @Test func subtasksAreAddedCheckedAndRemovedInThePersonsOverlayWithUndoWhereTheBandOffersIt() async throws {
+  // bottom of the list, one checked and unchecked where it stands, every one checked leaving the step where it stands, and
+  // one removed. Every write is the overlay's: the roadmap's shared scope holds none of it, and no event carries a word of
+  // it.
+  @Test func subtasksAreAddedCheckedAndRemovedInThePersonsOverlay() async throws {
     let (engine, runner, memory, suite) = phone(account: nil)
     defer { memory.removePersistentDomain(forName: suite) }
     let planted = try RoadmapFixture.plantLearnToSail(runner)
@@ -82,31 +82,16 @@ import SyncTesting
 
     #expect(!model.addSubtask("  \n ", to: wind))
     #expect(model.addSubtask("  Watch the telltales for ten minutes ", to: wind) && model.addSubtask("Check the harbour flag", to: wind))
-    #expect(model.band == nil)
     await shows(model, "Read the wind", ["subtasks 0 of 2: [ ] Watch the telltales for ten minutes, [ ] Check the harbour flag", "note: none", "links: "],
                 on: engine)
 
-    var telltales = try #require(try workspace(of: "Read the wind", in: model).subtasks.first)
+    let telltales = try #require(try workspace(of: "Read the wind", in: model).subtasks.first)
     model.toggle(telltales)
-    var band = try #require(model.band)
-    #expect(band.says == .checked(telltales.id, label: "Watch the telltales for ten minutes") && band.says.words == "Watch the telltales for ten minutes checked")
-    #expect(band.lasts == .seconds(6) && band.undo?.held == false && band.undo?.act == .workspace("subtaskToggle"))
-    let oneChecked = ["subtasks 1 of 2: [x] Watch the telltales for ten minutes, [ ] Check the harbour flag", "note: none", "links: "]
-    await shows(model, "Read the wind", oneChecked, on: engine)
-
-    model.undo()
-    #expect(model.band == nil)
-    let noneChecked = ["subtasks 0 of 2: [ ] Watch the telltales for ten minutes, [ ] Check the harbour flag", "note: none", "links: "]
-    await shows(model, "Read the wind", noneChecked, on: engine)
-
-    // Unchecked, the band that said it was checked leaves, and no other is offered.
-    telltales = try #require(try workspace(of: "Read the wind", in: model).subtasks.first)
-    model.toggle(telltales)
-    await shows(model, "Read the wind", oneChecked, on: engine)
-    telltales = try #require(try workspace(of: "Read the wind", in: model).subtasks.first)
-    model.toggle(telltales)
-    #expect(model.band == nil)
-    await shows(model, "Read the wind", noneChecked, on: engine)
+    await shows(model, "Read the wind", ["subtasks 1 of 2: [x] Watch the telltales for ten minutes, [ ] Check the harbour flag", "note: none", "links: "],
+                on: engine)
+    model.toggle(try #require(try workspace(of: "Read the wind", in: model).subtasks.first))
+    await shows(model, "Read the wind", ["subtasks 0 of 2: [ ] Watch the telltales for ten minutes, [ ] Check the harbour flag", "note: none", "links: "],
+                on: engine)
 
     // Every subtask checked says so and completes nothing: the step stands Up next.
     for subtask in try workspace(of: "Read the wind", in: model).subtasks { model.toggle(subtask) }
@@ -116,28 +101,22 @@ import SyncTesting
 
     let flag = try #require(try workspace(of: "Read the wind", in: model).subtasks.last)
     model.remove(flag)
-    band = try #require(model.band)
-    #expect(band.says == .deletedFromWorkspace("Check the harbour flag") && band.says.words == "Check the harbour flag deleted")
-    #expect(band.lasts == .milliseconds(Constants.holdMs) && band.undo?.held == true && band.undo?.act == .workspace("subtaskDelete"))
     await shows(model, "Read the wind", ["subtasks 1 of 1, all done: [x] Watch the telltales for ten minutes", "note: none", "links: "], on: engine)
-    model.undo()
-    await shows(model, "Read the wind", ["subtasks 2 of 2, all done: [x] Watch the telltales for ten minutes, [x] Check the harbour flag", "note: none", "links: "],
-                on: engine)
+    #expect(model.band == nil)
 
     #expect(try shared() == before)
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_board_workspace action=subtaskAdd", "roadmap_board_workspace action=subtaskAdd",
-      "roadmap_board_workspace action=subtaskToggle", "roadmap_board_workspace act=subtaskToggle action=undo outcome=ok",
       "roadmap_board_workspace action=subtaskToggle", "roadmap_board_workspace action=subtaskToggle",
       "roadmap_board_workspace action=subtaskToggle", "roadmap_board_workspace action=subtaskToggle",
-      "roadmap_board_workspace action=subtaskDelete", "roadmap_board_workspace act=subtaskDelete action=undo outcome=ok",
+      "roadmap_board_workspace action=subtaskDelete",
     ])
   }
 
   // Roadmap · iOS 03.2 and 03.11: an address a person types is a link once the phone can open it, with https where it
   // names no scheme; a link is added under its title or, with none, under its host; a link the page cannot open is
-  // not listed; and a link's removal is held with Undo.
-  @Test func aLinkIsAddedUnderItsTitleOrItsHostAndRemovedWithUndo() async throws {
+  // not listed; and a link removed is gone.
+  @Test func aLinkIsAddedUnderItsTitleOrItsHostAndRemoved() async throws {
     let typed = ["rya.org.uk/telltales", "  https://www.metoffice.gov.uk/weather ", "HTTP://Example.com", "localhost:8080/tides", "", "   ", "not a link",
                  "ftp://rya.org.uk/file", "mailto:crew@example.com", "javascript:alert(1)", "https://"].map {
       LinkAddress(typed: $0).map { "\($0.url.absoluteString) | \($0.host ?? "")" } ?? "nil"
@@ -163,7 +142,6 @@ import SyncTesting
     model.linkFormOpened()
     #expect(model.addLink(try #require(LinkAddress(typed: "rya.org.uk/telltales")), titled: " Telltale guide ", to: wind))
     #expect(model.addLink(try #require(LinkAddress(typed: "https://www.metoffice.gov.uk/weather")), titled: "", to: wind))
-    #expect(model.band == nil)
     // A link another surface wrote with an address no page opens stays in the overlay and off the page.
     guard case .committed = try runner.runAct(AddStepLink(tree: planted.tree, step: ID(RecordID(wind)), item: WorkspaceLink.Changes(url: "javascript:alert(1)", title: "Run"))) else {
       Issue.record("the unopenable link was not written")
@@ -175,21 +153,17 @@ import SyncTesting
 
     let guide = try #require(try workspace(of: "Read the wind", in: model).links.first)
     model.remove(guide)
-    let band = try #require(model.band)
-    #expect(band.says == .deletedFromWorkspace("Telltale guide") && band.undo?.held == true && band.undo?.act == .workspace("linkDelete"))
     await shows(model, "Read the wind", ["subtasks 0 of 0: ", "note: none", "links: metoffice.gov.uk | metoffice.gov.uk | https://www.metoffice.gov.uk/weather"],
                 on: engine)
-    model.undo()
-    await shows(model, "Read the wind", both, on: engine)
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_board_workspace action=linkOpen", "roadmap_board_workspace action=linkCancel",
       "roadmap_board_workspace action=linkOpen", "roadmap_board_workspace action=linkAdd", "roadmap_board_workspace action=linkAdd",
-      "roadmap_board_workspace action=linkDelete", "roadmap_board_workspace act=linkDelete action=undo outcome=ok",
+      "roadmap_board_workspace action=linkDelete",
     ])
   }
 
   // Roadmap · iOS 03.10: the note's screen opens on one draft, of what the overlay draws or new; leaving the screen
-  // saves it once through the door, which keeps no Undo of it; an untouched note writes nothing; and the app leaving
+  // saves it once through the door; an untouched note writes nothing; and the app leaving
   // saves a note still open. The draft keeps no more than the domain takes.
   @Test func aNoteIsOneDraftSavedOnceAsItsScreenLeaves() async throws {
     let (engine, runner, memory, suite) = phone(account: nil)

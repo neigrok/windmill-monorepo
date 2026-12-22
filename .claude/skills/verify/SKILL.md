@@ -485,8 +485,8 @@ dark on a local server, so the echo sheet is driven by the in-process `journal-e
 
 Three suites drive the room end to end (roadmap-ios.md §10) on `tools/roadmap-e2e/drive_stack.py`:
 `RoadmapIntegrationFlowTests` (Share, Export and links), `RoadmapSyncIntegrationFlowTests` (a roadmap
-joined at sign-in, a browser and the phone editing at once, Set Aside, a held delete as the app leaves, a pasted plan,
-pasted steps and their Undo, Activity) and `RoadmapCoachIntegrationFlowTests` (Coach's turns, direct write and Undo, a
+joined at sign-in, a browser and the phone editing at once, Set Aside, a delete as the app leaves at once, a pasted plan,
+pasted steps, Activity) and `RoadmapCoachIntegrationFlowTests` (Coach's turns, a direct write, a
 proposal applied away from the server, a signed-out conversation joined at sign-in). The stack is Roadmap Coach's
 (`tools/coach-e2e/room_stack.py`): the backend over throwaway databases, the AI service and the provider it plays, and
 the phone's one origin; beside them the web app on vite, a mail sink noting which address the backend mailed a sign-in

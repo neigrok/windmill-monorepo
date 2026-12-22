@@ -18,7 +18,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, seed: seed, account: account,
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-model-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -112,11 +112,18 @@ import SyncTesting
   func asked(_ model: RoadmapModel) -> String {
     switch model.question {
     case nil: return "nothing"
-    case .step(let row, let door, let followers): return "step \(row.step.label) by \(door.rawValue), \(followers) follows"
-    case .steps(let rows, let followers): return "steps \(rows.map(\.step.label).joined(separator: ", ")), \(followers) follow"
+    case .step(let row, let door): return "step \(row.step.label) by \(door.rawValue)"
+    case .steps(let rows): return "steps \(rows.map(\.step.label).joined(separator: ", "))"
     case .roadmap(let roadmap, let place):
       let also = model.openers(of: roadmap.id).map { $0.steps == 0 ? "" : ", with \($0.steps) steps in \($0.roadmaps.map { $0 ?? "a hidden roadmap" }.joined(separator: " and "))\($0.subtrees ? " or its subtrees" : "")" } ?? ", openers unknown"
       return "roadmap \(roadmap.title ?? "") from \(place.rawValue)\(also)"
+    }
+  }
+
+  // The Board's rows as they stand on screen, completed ones in their places while they settle.
+  func standing(_ model: RoadmapModel) throws -> [String] {
+    model.reading.shown(in: try #require(model.shown)).groups.map { (group: RoadmapModel.Group) -> String in
+      "\(group.id.rawValue): " + group.rows.map(\.step.label).joined(separator: ", ")
     }
   }
 
@@ -274,78 +281,68 @@ import SyncTesting
     await shows(model, "open Learn to sail", on: engine)
   }
 
-  // Roadmap · iOS 02.2: the step moves to Done, what it unlocked comes up next first, and the band's Undo is the kit's
-  // Undo of the act, which the account's other phone follows both ways.
-  @Test func completingAStepRegroupsTheBoardAndUndoTakesItBack() async throws {
+  // Roadmap · iOS F.5 and F.6: a step completed on the Board keeps its place while its two seconds run, the roadmap already
+  // counting it. Taken back there it is not done, on the account's other phone too; left, it goes to Done and the step it
+  // unlocked climbs onto the card, washed.
+  @Test func aStepCompletedOnTheBoardStaysUntilItsTimeEndsOrASecondTapTakesTheMarkBack() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     _ = try learnToSail(on: engine, runner)
     let telemetry = TelemetryRecorder()
-    let model = room(engine, runner, memory, telemetry: telemetry)
+    let waits = Mutex<[(Duration, CheckedContinuation<Void, Never>)]>([])
+    let model = room(engine, runner, memory, telemetry: telemetry) { time in
+      await withCheckedContinuation { waiting in waits.withLock { $0.append((time, waiting)) } }
+    }
+    let ends = { (time: Duration) async in
+      for _ in 0..<1_000 where waits.withLock({ $0.allSatisfy { $0.0 != time } }) { await Task.yield() }
+      let ended = waits.withLock { held in
+        defer { held.removeAll { $0.0 == time } }
+        return held.filter { $0.0 == time }
+      }
+      for (_, waiting) in ended { waiting.resume() }
+      for _ in 0..<100 { await Task.yield() }
+    }
     model.roomOpened()
     let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
     await shows(model, board: atRest, on: engine)
 
-    let leave = try row("Leave the dock", in: model).id
-    model.complete(try row("Read the wind", in: model), by: .swipe)
-    let band = try #require(model.band)
-    #expect(band.says == .completed(step: "Read the wind", upNext: ["Leave the dock"], inPlace: false))
-    #expect(band.arrived == [leave] && band.lasts == .seconds(6) && band.undo?.held == false && band.undo?.act == .step("complete"))
+    model.complete(try row("Read the wind", in: model), by: .ring)
     let completed = ["4 of 8", "upNext: Leave the dock, Tie a bowline", "locked: Sail a triangle, Sail solo",
                      "done: Read the wind, Rig the boat, Name the boat parts, Choose a sailing course"]
     await shows(model, board: completed, on: engine)
-    #expect(model.folded == [.done])
+    #expect(try standing(model) == Array(atRest.dropFirst()))
+    #expect(model.band == nil && model.felt?.touch == .success)
 
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, board: completed, on: other)
 
-    model.undo()
-    #expect(model.band == nil)
+    model.takeBack(try row("Read the wind", in: model))
+    await shows(model, board: completed, on: engine)
+    await ends(BoardSettling.ignoresTap)
+    model.takeBack(try row("Read the wind", in: model))
     await shows(model, board: atRest, on: engine)
+    #expect(model.reading.settling.stood == nil && model.felt?.touch == .impact)
     engine.sync()
-    await shows(model, board: atRest, on: engine)
     await shows(elsewhere, board: atRest, on: other)
 
-    // A completion the account has not received yet is taken back the same way, and neither reaches the other phone as done.
-    model.complete(try row("Tie a bowline", in: model), by: .menu)
-    model.undo()
-    await shows(model, board: atRest, on: engine)
-    engine.sync()
-    await shows(model, board: atRest, on: engine)
-    await shows(elsewhere, board: atRest, on: other)
+    model.complete(try row("Read the wind", in: model), by: .menu)
+    await shows(model, board: completed, on: engine)
+    await ends(BoardSettling.stays)
+    #expect(try standing(model) == Array(completed.dropFirst()))
+    #expect(model.reading.settling.washed == [try row("Leave the dock", in: model).id])
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_complete door=swipe", "roadmap_board_undo act=complete outcome=ok",
-      "roadmap_board_complete door=menu", "roadmap_board_undo act=complete outcome=ok",
+      "roadmap_room_opened ", "roadmap_board_complete door=ring", "roadmap_board_step_action action=reset surface=board",
+      "roadmap_board_complete door=menu",
     ])
   }
 
-  // Signed out nothing is sent, and a completion is taken back the same way.
-  @Test func aCompletionMadeSignedOutIsTakenBackOnThePhone() async throws {
-    let (engine, runner, memory, suite) = phone(account: nil)
-    defer { memory.removePersistentDomain(forName: suite) }
-    _ = try learnToSail(on: engine, runner)
-    let model = room(engine, runner, memory)
-    model.roomOpened()
-    let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
-                  "done: Rig the boat, Name the boat parts, Choose a sailing course"]
-    await shows(model, board: atRest, on: engine)
-
-    model.complete(try row("Tie a bowline", in: model), by: .menu)
-    #expect(model.band?.says == .completed(step: "Tie a bowline", upNext: [], inPlace: false))
-    await shows(model, board: ["4 of 8", "upNext: Read the wind", "locked: Leave the dock, Sail a triangle, Sail solo",
-                               "done: Tie a bowline, Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
-    model.undo()
-    await shows(model, board: atRest, on: engine)
-  }
-
-  // Roadmap · iOS 02.3, 03.8 and 03.9: the question counts what the delete costs and, closed unanswered, writes nothing;
-  // answered, the step alone goes, held by the engine with Undo; Undo in the hold brings it back whole, and once the hold
-  // ends the delete stands, on the account's other phone too.
-  @Test func deletingAStepHoldsItWithUndoAndStandsOnceTheHoldEnds() async throws {
+  // Roadmap · iOS F.27, 03.8 and 03.9: the question, closed unanswered, writes nothing; answered, the step alone goes, and
+  // nothing of the delete is held: the account hears of it at once, and the engine keeps nothing to take it back with.
+  @Test func aStepsDeleteAsksOnceAndIsReleasedAsItIsWritten() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     _ = try learnToSail(on: engine, runner)
@@ -357,125 +354,26 @@ import SyncTesting
     await shows(model, board: atRest, on: engine)
 
     model.askDelete(try row("Read the wind", in: model), by: .swipe)
-    #expect(asked(model) == "step Read the wind by swipe, 1 follows")
+    #expect(asked(model) == "step Read the wind by swipe")
     model.answer(delete: false)
-    #expect(model.question == nil && model.band == nil && engine.undoOffers().isEmpty)
-    model.askDelete(try row("Read the wind", in: model), by: .swipe)
+    #expect(model.question == nil && engine.undoOffers().isEmpty)
+
+    model.askDelete(try row("Read the wind", in: model), by: .menu)
     model.answer(delete: true)
-    let held = try #require(model.band)
-    #expect(held.says == .deleted(step: "Read the wind") && held.lasts == .milliseconds(9_000) && held.arrived.isEmpty)
-    #expect(held.undo.map { [$0.gesture] } == engine.undoOffers().map(\.id) && held.undo?.held == true)
+    #expect(model.band == nil && engine.undoOffers().isEmpty)
     let deleted = ["3 of 7", "upNext: Leave the dock, Tie a bowline", "locked: Sail a triangle, Sail solo",
                    "done: Rig the boat, Name the boat parts, Choose a sailing course"]
     await shows(model, board: deleted, on: engine)
 
-    model.undo()
-    #expect(model.band == nil && engine.undoOffers().isEmpty)
-    await shows(model, board: atRest, on: engine)
-
-    model.askDelete(try row("Read the wind", in: model), by: .menu)
-    model.answer(delete: true)
-    await shows(model, board: deleted, on: engine)
-    engine.advance(ms: Constants.holdMs)
-    #expect(engine.undoOffers().isEmpty)
-    model.endBand()
-    engine.sync()
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, board: deleted, on: other)
-    await shows(model, board: deleted, on: engine)
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_board_delete step=cancel view=board", "roadmap_board_delete step=confirm view=board",
-      "roadmap_board_delete door=swipe step=held view=board", "roadmap_board_undo act=delete outcome=ok",
-      "roadmap_board_delete step=confirm view=board", "roadmap_board_delete door=menu step=held view=board",
+      "roadmap_board_delete door=menu step=delete view=board",
     ])
-  }
-
-  // An Undo asked after the hold ended, the delete sent, still brings the step back: a step's delete keeps the kit's Undo
-  // of it past its hold, and the account holds the step again once it has synced.
-  @Test func anUndoAskedAfterTheHoldEndedStillBringsTheStepBack() async throws {
-    let (engine, runner, memory, suite) = phone()
-    defer { memory.removePersistentDomain(forName: suite) }
-    _ = try learnToSail(on: engine, runner)
-    let telemetry = TelemetryRecorder()
-    let model = room(engine, runner, memory, telemetry: telemetry)
-    model.roomOpened()
-    let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
-                  "done: Rig the boat, Name the boat parts, Choose a sailing course"]
-    await shows(model, board: atRest, on: engine)
-    model.delete(try row("Tie a bowline", in: model), by: .swipe)
-    engine.advance(ms: Constants.holdMs)
-    engine.sync()
-    #expect(engine.undoOffers().isEmpty)
-    model.undo()
-    #expect(model.band == nil)
-    await shows(model, board: atRest, on: engine)
-    engine.sync()
-    let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)), memory)
-    engine.sync()
-    elsewhere.roomOpened()
-    await shows(elsewhere, board: atRest, on: other)
-    #expect(self.told(telemetry).last == "roadmap_board_undo act=delete outcome=ok")
-  }
-
-  // 02.10d: a step the account's other phone recolored, with its kind, while this phone held its delete cannot come back:
-  // that change came between what the delete read and the delete, and the engine writes nothing back over it. The band
-  // says so in the receipt's place, with no Undo, for six seconds, the step stays deleted, and the event says nothing was
-  // taken back.
-  @Test func aStepAnotherPhoneRecoloredWhileItsDeleteWasHeldCannotComeBackAndTheBandSaysSo() async throws {
-    let (engine, runner, memory, suite) = phone()
-    defer { memory.removePersistentDomain(forName: suite) }
-    let planted = try learnToSail(on: engine, runner)
-    let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    engine.sync()
-    let telemetry = TelemetryRecorder()
-    let model = room(engine, runner, memory, telemetry: telemetry)
-    model.roomOpened()
-    await shows(model, "open Learn to sail", on: engine)
-    model.delete(try row("Tie a bowline", in: model), by: .swipe)
-    guard case .committed = try elsewhere.runAct(RecolourKind(tree: planted.tree, kind: ID(RecordID("learn")), hue: "brick")) else {
-      Issue.record("Learn, which Tie a bowline wears, was not recolored on the other phone")
-      return
-    }
-    engine.sync()
-    engine.advance(ms: Constants.holdMs)
-    engine.sync()
-    let deleted = ["3 of 7", "upNext: Read the wind", "locked: Leave the dock, Sail a triangle, Sail solo",
-                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
-    await shows(model, board: deleted, on: engine)
-    model.undo()
-    let told = try #require(model.band)
-    #expect(told.says == .unrestored(.deleted(step: "Tie a bowline")) && told.undo == nil && told.lasts == .seconds(6))
-    #expect(told.says.words == "Couldn’t bring back Tie a bowline")
-    engine.sync()
-    await shows(model, board: deleted, on: engine)
-    #expect(self.told(telemetry).last == "roadmap_board_undo act=delete outcome=unavailable")
-  }
-
-  // 02.10d for an act that is not a delete: an Undo the engine keeps nothing of by the time it is asked takes nothing
-  // back, and the band says it could not undo, with no Undo of its own.
-  @Test func anUndoTheEngineNoLongerKeepsSaysItCouldNotUndo() async throws {
-    let (engine, runner, memory, suite) = phone()
-    defer { memory.removePersistentDomain(forName: suite) }
-    _ = try learnToSail(on: engine, runner)
-    let telemetry = TelemetryRecorder()
-    let model = room(engine, runner, memory, telemetry: telemetry)
-    model.roomOpened()
-    await shows(model, "open Learn to sail", on: engine)
-    model.complete(try row("Tie a bowline", in: model), by: .menu)
-    let receipt = try #require(model.band?.undo)
-    try runner.release(receipt.gesture)
-    model.undo()
-    let told = try #require(model.band)
-    #expect(told.says == .unrestored(.completed(step: "Tie a bowline", upNext: [], inPlace: false)))
-    #expect(told.says.words == "Couldn’t undo" && told.undo == nil && told.lasts == .seconds(6))
-    await shows(model, board: ["4 of 8", "upNext: Read the wind", "locked: Leave the dock, Sail a triangle, Sail solo",
-                               "done: Tie a bowline, Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
-    #expect(self.told(telemetry).suffix(2) == ["roadmap_board_complete door=menu", "roadmap_board_undo act=complete outcome=unavailable"])
   }
 
   // Roadmap · iOS 02.12's rule at the room's door: the one step that follows nothing is kept, and the band says why.
@@ -491,7 +389,7 @@ import SyncTesting
     let atRest = board(model)
 
     model.delete(try row("Choose a sailing course", in: model), by: .menu)
-    #expect(model.band == RoadmapModel.Band(refused: .keepsStartingStep))
+    #expect(model.band == .refused(.keepsStartingStep))
     #expect(engine.undoOffers().isEmpty)
     await shows(model, board: atRest, on: engine)
     #expect(told(telemetry) == ["roadmap_room_opened ", "roadmap_write_refused refusal=startingStep write=DeleteNode"])
@@ -611,9 +509,10 @@ import SyncTesting
     #expect(model.path.isEmpty)
   }
 
-  // Roadmap · iOS 03.1 and 03.4: Complete on a step's page keeps the page, which then reads Done with Reset, and the
-  // band says in place what opened, with the Undo of any completion.
-  @Test func completingAStepOnItsPageKeepsThePageAndUndoTakesItBack() async throws {
+  // Roadmap · iOS 03.1, 03.4 and 03.6: Complete on a step's page keeps the page, which then reads Done with Reset, and the
+  // Board under it does not wait. Reset asks nothing: the step is Up next again and what it had opened is Locked, on the
+  // account's other phone too, while a step already done stays Done.
+  @Test func completeAndResetOnAStepsPageKeepThePage() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     _ = try learnToSail(on: engine, runner)
@@ -623,55 +522,28 @@ import SyncTesting
     let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
     await shows(model, board: atRest, on: engine)
-    let visit = RoadmapModel.Visit.step(try row("Read the wind", in: model).id, by: .card)
-    model.path = [visit]
+    let read = RoadmapModel.Visit.step(try row("Read the wind", in: model).id, by: .card)
+    model.path = [read]
 
     model.complete(try row("Read the wind", in: model), by: .page)
-    let band = try #require(model.band)
-    #expect(band.says == .completed(step: "Read the wind", upNext: ["Leave the dock"], inPlace: true))
-    #expect(band.lasts == .seconds(6) && band.undo?.held == false && band.undo?.act == .step("complete"))
     await shows(model, board: ["4 of 8", "upNext: Leave the dock, Tie a bowline", "locked: Sail a triangle, Sail solo",
                                "done: Read the wind, Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     #expect(try page("Read the wind", in: model) == [
       "Read the wind done [sky] resets deletes", "requires: Name the boat parts done", "opens: Leave the dock upNext", "relocks 1",
     ])
-    #expect(model.path == [visit])
+    #expect(model.path == [read] && model.band == nil && model.reading.settling.stood == nil)
 
-    model.undo()
+    model.reset(try row("Read the wind", in: model), by: .page)
     await shows(model, board: atRest, on: engine)
     #expect(try page("Read the wind", in: model) == [
       "Read the wind upNext [sky] completes deletes", "requires: Name the boat parts done", "opens: Leave the dock locked 1 to go", "relocks 0",
     ])
-    #expect(model.path == [visit] && model.band == nil)
-    #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_step_open column=upNext door=card surface=document",
-      "roadmap_board_step_action action=complete surface=document", "roadmap_board_undo act=complete outcome=ok",
-    ])
-  }
+    #expect(model.path == [read])
 
-  // Roadmap · iOS 03.6 and 03.6b: Reset asks nothing. The step is Up next again, the steps it had opened that stood Up
-  // next are Locked, the one already done stays Done, and the band counts what locked, with Undo for six seconds. The
-  // account's other phone follows both ways.
-  @Test func resettingADoneStepLocksWhatItOpenedAndUndoBringsItBack() async throws {
-    let (engine, runner, memory, suite) = phone()
-    defer { memory.removePersistentDomain(forName: suite) }
-    _ = try learnToSail(on: engine, runner)
-    let telemetry = TelemetryRecorder()
-    let model = room(engine, runner, memory, telemetry: telemetry)
-    model.roomOpened()
-    let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
-                  "done: Rig the boat, Name the boat parts, Choose a sailing course"]
-    await shows(model, board: atRest, on: engine)
-    guard case .open(let open) = model.phase else { return }
-    let named = try row("Name the boat parts", in: model).id
-    let parts = try #require(open.page(of: named))
-    let visit = RoadmapModel.Visit.step(parts.row.id, by: .card)
-    model.path = [visit]
-
-    model.reset(parts)
-    let band = try #require(model.band)
-    #expect(band.says == .reset(step: "Name the boat parts", locked: 2) && band.arrived.isEmpty)
-    #expect(band.lasts == .seconds(6) && band.undo?.held == false && band.undo?.act == .step("reset"))
+    let named = RoadmapModel.Visit.step(try row("Name the boat parts", in: model).id, by: .card)
+    model.path = []
+    model.path = [named]
+    model.reset(try row("Name the boat parts", in: model), by: .page)
     let reset = ["2 of 8", "upNext: Name the boat parts", "locked: Read the wind, Tie a bowline, Leave the dock, Sail a triangle, Sail solo",
                  "done: Rig the boat, Choose a sailing course"]
     await shows(model, board: reset, on: engine)
@@ -679,39 +551,22 @@ import SyncTesting
       "Name the boat parts upNext [sky] completes deletes", "requires: Choose a sailing course done",
       "opens: Rig the boat done, Read the wind locked 1 to go, Tie a bowline locked 1 to go", "relocks 0",
     ])
-    #expect(model.path == [visit])
+    #expect(model.path == [named])
 
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, board: reset, on: other)
-
-    // The Undo marks the step done anew, so it leads Done, the newest completed first.
-    model.undo()
-    #expect(model.band == nil)
-    let restored = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
-                    "done: Name the boat parts, Rig the boat, Choose a sailing course"]
-    await shows(model, board: restored, on: engine)
-    engine.sync()
-    await shows(model, board: restored, on: engine)
-    await shows(elsewhere, board: restored, on: other)
-
-    // A Done step that opened nothing now Up next locks nothing, and its band says so by the step's name.
-    guard case .open(let again) = model.phase else { return }
-    let rigged = try row("Rig the boat", in: model).id
-    let rig = try #require(again.page(of: rigged))
-    model.reset(rig)
-    #expect(model.band?.says == .reset(step: "Rig the boat", locked: 0))
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_board_step_open column=done door=card surface=document",
-      "roadmap_board_step_action action=reset surface=document", "roadmap_board_undo act=reset outcome=ok",
-      "roadmap_board_step_action action=reset surface=document",
+      "roadmap_room_opened ", "roadmap_board_step_open column=upNext door=card surface=document",
+      "roadmap_board_step_action action=complete surface=document", "roadmap_board_step_action action=reset surface=document",
+      "roadmap_board_step_open column=done door=card surface=document", "roadmap_board_step_action action=reset surface=document",
     ])
   }
 
-  // Roadmap · iOS 03.7 to 03.9: Delete Step on a step's page asks there with what the delete costs; answered, the step
-  // is held with Undo and the room stands on the Board; and the roadmap's one starting step offers no Delete.
+  // Roadmap · iOS 03.7 to 03.9: Delete Step on a step's page asks there; answered, the step goes and the room stands on the
+  // Board; and the roadmap's one starting step offers no Delete.
   @Test func deletingAStepFromItsPageAsksThereAndReturnsToTheBoard() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -728,32 +583,25 @@ import SyncTesting
     model.path = [visit]
 
     model.askDelete(read, by: .page)
-    #expect(asked(model) == "step Read the wind by page, 1 follows")
+    #expect(asked(model) == "step Read the wind by page")
     model.answer(delete: false)
-    #expect(model.question == nil && model.band == nil && model.path == [visit] && engine.undoOffers().isEmpty)
+    #expect(model.question == nil && model.path == [visit])
 
     model.askDelete(read, by: .page)
     model.answer(delete: true)
-    let held = try #require(model.band)
-    #expect(held.says == .deleted(step: "Read the wind") && held.lasts == .milliseconds(9_000) && held.undo?.held == true)
-    #expect(model.path.isEmpty)
-    let deleted = ["3 of 7", "upNext: Leave the dock, Tie a bowline", "locked: Sail a triangle, Sail solo",
-                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
-    await shows(model, board: deleted, on: engine)
-
-    model.undo()
-    await shows(model, board: atRest, on: engine)
-    #expect(model.path.isEmpty)
+    #expect(model.path.isEmpty && model.band == nil && engine.undoOffers().isEmpty)
+    await shows(model, board: ["3 of 7", "upNext: Leave the dock, Tie a bowline", "locked: Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_board_step_open column=upNext door=card surface=document",
       "roadmap_board_step_action action=delete surface=document", "roadmap_board_delete step=cancel view=board",
       "roadmap_board_step_action action=delete surface=document", "roadmap_board_delete step=confirm view=board",
-      "roadmap_board_delete door=page step=held view=board", "roadmap_board_undo act=delete outcome=ok",
+      "roadmap_board_delete door=page step=delete view=board",
     ])
   }
 
-  // Roadmap · iOS 02.15 and 01.12: a roadmap with no step has no group, and once every step is done Done opens by itself.
-  @Test func theBoardAtItsEndsHasNoGroupOrDoneOpenByItself() async throws {
+  // Roadmap · iOS 02.15 and 01.12: a roadmap with no step has no group, and one whose every step is done is Done alone.
+  @Test func theBoardAtItsEndsHasNoGroupOrDoneAlone() async throws {
     let (engine, runner, memory, suite) = phone(account: nil)
     defer { memory.removePersistentDomain(forName: suite) }
     guard case .committed = try runner.runAct(CreateRoadmap(title: "Night sailing")) else {
@@ -771,21 +619,15 @@ import SyncTesting
     memory.removeObject(forKey: RoadmapModel.lastOpen)
     let done = "Sail a triangle, Leave the dock, Tie a bowline, Read the wind, Rig the boat, Name the boat parts, Choose a sailing course"
     await shows(model, board: ["7 of 8", "upNext: Sail solo", "done: \(done)"], on: engine)
-    #expect(model.folded == [.done])
+    #expect(model.shown?.everyStepDone == false)
 
     model.complete(try row("Sail solo", in: model), by: .swipe)
     await shows(model, board: ["8 of 8", "done: Sail solo, \(done)"], on: engine)
-    guard case .open(let finished) = model.phase else { return }
-    #expect(finished.everyStepDone && model.folded.isEmpty)
-
-    model.undo()
-    await shows(model, board: ["7 of 8", "upNext: Sail solo", "done: \(done)"], on: engine)
-    #expect(model.folded == [.done])
+    #expect(model.shown?.everyStepDone == true)
   }
 
-  // One band: a newer receipt replaces the one showing, whose act the engine then keeps no Undo of, and a band leaves
-  // once its time is over.
-  @Test func aNewerBandReplacesTheOneShowingAndABandLeavesWhenItsTimeIsOver() async throws {
+  // One band: a newer one replaces the one showing and has its own six seconds, after which it leaves.
+  @Test func aNewerBandReplacesTheOneShowingAndLeavesWhenItsTimeIsOver() async throws {
     let (engine, runner, memory, suite) = phone(account: nil)
     defer { memory.removePersistentDomain(forName: suite) }
     try RoadmapFixture.plantLearnToSail(runner)
@@ -794,14 +636,15 @@ import SyncTesting
     model.roomOpened()
     await shows(model, "open Learn to sail", on: engine)
 
-    model.complete(try row("Read the wind", in: model), by: .swipe)
-    let first = try #require(model.band?.undo?.handle)
-    model.complete(try row("Tie a bowline", in: model), by: .swipe)
-    #expect(model.band?.says == .completed(step: "Tie a bowline", upNext: [], inPlace: false))
-    #expect(try runner.undo(first) == .unavailable(requestId: nil, reason: "not-reversible"))
-
+    model.show(.noText)
+    for _ in 0..<1_000 where time.withLock({ $0.count }) < 1 { await Task.yield() }
+    model.show(.refused(.full))
     for _ in 0..<1_000 where time.withLock({ $0.count }) < 2 { await Task.yield() }
-    for waiting in time.withLock({ $0 }) { waiting.resume() }
+
+    time.withLock { $0.removeFirst() }.resume()
+    for _ in 0..<100 { await Task.yield() }
+    #expect(model.band == .refused(.full))
+    time.withLock { $0.removeFirst() }.resume()
     for _ in 0..<1_000 where model.band != nil { await Task.yield() }
     #expect(model.band == nil)
   }
@@ -825,10 +668,9 @@ import SyncTesting
     model.roomOpened()
     await shows(model, "open Learn to sail", on: engine)
 
-    model.folded = [.locked]
     model.path = [.step(try row("Read the wind", in: model).id, by: .card)]
     model.open(rust.tree.description, from: .menu)
-    #expect(name(model.phase) == "open Learn Rust" && model.path.isEmpty && model.folded == [.done])
+    #expect(name(model.phase) == "open Learn Rust" && model.path.isEmpty)
     #expect(memory.string(forKey: RoadmapModel.lastOpen) == rust.tree.description)
 
     model.path = [.roadmaps]
@@ -849,10 +691,11 @@ import SyncTesting
     await shows(relaunched, "open Learn to sail", on: engine)
   }
 
-  // Roadmap · iOS 01.9: the name committed in the bar is written through the domain without the blanks around it, and
-  // the account's other phone reads it. The same name writes nothing, a name the domain refuses keeps the old one, and
-  // an emptied name is written.
-  @Test func renamingARoadmapWritesItsNameAndARefusedNameKeepsTheOldOne() async throws {
+  // Roadmap · iOS F.20: a name typed in Roadmap Details is written as its field is left, without the blanks around it,
+  // and the account's other phone reads it. The same name writes nothing, an emptied field takes the old name back, and
+  // the field holds as much of a long name as the domain takes. The sheet closed on a name still being typed writes it
+  // too.
+  @Test func aNameTypedInRoadmapDetailsIsWrittenAndAnEmptiedFieldTakesTheOldOneBack() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     _ = try learnToSail(on: engine, runner)
@@ -861,33 +704,39 @@ import SyncTesting
     model.roomOpened()
     await shows(model, "open Learn to sail", on: engine)
 
-    model.rename(to: " Learn to sail well ")
+    model.openDetails()
+    let details = try #require(model.details)
+    details.name = " Learn to sail well "
+    details.commitName()
+    #expect(details.name == "Learn to sail well")
     await shows(model, "open Learn to sail well", on: engine)
-    model.rename(to: "Learn to sail well")
-    model.rename(to: String(repeating: "a", count: 201))
-    await engine.settleViews()
-    model.observe()
-    #expect(name(model.phase) == "open Learn to sail well")
+    details.commitName()
+    details.name = "  "
+    details.commitName()
+    #expect(details.name == "Learn to sail well")
+    details.name = String(repeating: "a", count: 201)
+    #expect(details.name == String(repeating: "a", count: 200))
+    details.name = "Learn to sail well"
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, "open Learn to sail well", on: other)
     #expect(board(elsewhere).first == "3 of 8")
 
-    model.rename(to: "  ")
-    await shows(model, "open ", on: engine)
-    #expect(model.roadmaps.map(\.title) == [""])
+    details.name = "Learn to sail alone"
+    details.close()
+    #expect(model.details == nil)
+    await shows(model, "open Learn to sail alone", on: engine)
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_sheet step=rename", "roadmap_write_refused refusal=invalid write=title", "roadmap_sheet step=rename",
+      "roadmap_room_opened ", "roadmap_sheet step=details", "roadmap_sheet step=rename", "roadmap_sheet step=rename",
     ])
   }
 
   // Roadmap · iOS 01.4 and 01.10, on a row of All Roadmaps: the question names the step of another roadmap that opens
-  // this one and, closed unanswered, writes nothing; answered, the roadmap is held with Undo and the list stays, the open
-  // roadmap as it was; Undo brings it back and opens nothing; and once the hold ends the delete stands, on the account's
-  // other phone too, where the step that opened it is gone with it.
-  @Test func deletingARoadmapFromTheListHoldsItWithUndoAndTakesTheStepThatOpenedIt() async throws {
+  // this one and, closed unanswered, writes nothing; answered, the roadmap goes at once and the list stays, the open
+  // roadmap as it was, and on the account's other phone the step that opened it goes with it.
+  @Test func deletingARoadmapFromTheListTakesTheStepThatOpenedIt() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let berth = ImportedSteps(steps: [ImportedStep(key: "berth", RoadmapStep.Changes(label: "Find a berth"))])
@@ -908,7 +757,6 @@ import SyncTesting
     let model = room(engine, runner, memory, telemetry: telemetry)
     model.roomOpened()
     await shows(model, roadmaps: ["Learn to sail", "Harbour days"], on: engine)
-    #expect(name(model.phase) == "open Learn to sail")
     let listed = try #require(model.roadmaps.last)
     #expect(model.openers(of: sail.tree.description) == RoadmapModel.Openers(steps: 0, roadmaps: [], subtrees: false))
     model.path = [.roadmaps]
@@ -916,30 +764,16 @@ import SyncTesting
     model.askDelete(listed, from: .list)
     #expect(asked(model) == "roadmap Harbour days from list, with 1 steps in Learn to sail")
     model.answer(delete: false)
-    #expect(model.question == nil && model.band == nil && engine.undoOffers().isEmpty)
+    #expect(model.question == nil && model.roadmaps.count == 2)
+
     model.askDelete(listed, from: .list)
     model.answer(delete: true)
-    let held = try #require(model.band)
-    #expect(held.says == .deletedRoadmap("Harbour days") && held.lasts == .milliseconds(9_000))
-    #expect(held.undo.map { [$0.gesture] } == engine.undoOffers().map(\.id) && held.undo?.held == true)
-    #expect(held.undo?.act == .roadmapDelete(reopens: nil))
+    #expect(model.band == nil && engine.undoOffers().isEmpty)
     await shows(model, roadmaps: ["Learn to sail"], on: engine)
     #expect(name(model.phase) == "open Learn to sail" && model.path == [.roadmaps])
 
-    model.undo()
-    #expect(model.band == nil && engine.undoOffers().isEmpty)
-    await shows(model, roadmaps: ["Learn to sail", "Harbour days"], on: engine)
-    #expect(name(model.phase) == "open Learn to sail" && model.path == [.roadmaps])
-    #expect(memory.string(forKey: RoadmapModel.lastOpen) == sail.tree.description)
-
-    model.askDelete(listed, from: .list)
-    model.answer(delete: true)
-    engine.advance(ms: Constants.holdMs)
-    #expect(engine.undoOffers().isEmpty)
-    model.endBand()
-    engine.sync()
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     let without = ["3 of 7", "upNext: Read the wind", "locked: Leave the dock, Sail a triangle, Sail solo",
@@ -949,16 +783,13 @@ import SyncTesting
     await shows(model, board: without, on: engine)
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_sheet step=open", "roadmap_deletion door=list step=ask", "roadmap_deletion step=cancel",
-      "roadmap_deletion door=list step=ask", "roadmap_deletion step=confirm", "roadmap_deletion door=list openers=some step=held",
-      "roadmap_deletion outcome=cancelled step=undo", "roadmap_deletion door=list step=ask", "roadmap_deletion step=confirm",
-      "roadmap_deletion door=list openers=some step=held",
+      "roadmap_deletion door=list step=ask", "roadmap_deletion step=confirm", "roadmap_deletion door=list openers=some step=delete",
     ])
   }
 
-  // Roadmap · iOS 01.10 and 01.11, from the title menu: the open roadmap goes, held with Undo, and the room moves to
-  // the most recent other one; Undo brings it back and opens it again. An Undo asked after the hold ended leaves the
-  // delete standing. The last roadmap gone leaves the room with none, All Roadmaps closed, and Undo opens it again.
-  @Test func deletingTheOpenRoadmapMovesTheRoomToTheNextAndUndoOpensItAgain() async throws {
+  // Roadmap · iOS 01.10, 01.11 and F.20: Delete Roadmap in Roadmap Details takes the open roadmap, Details closes, and the
+  // room moves to the most recent other one. The last roadmap gone leaves the room with none, All Roadmaps closed.
+  @Test func deletingTheOpenRoadmapMovesTheRoomToTheNext() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let basics = ImportedSteps(steps: [ImportedStep(key: "first", RoadmapStep.Changes(label: "Basics"))])
@@ -968,49 +799,27 @@ import SyncTesting
     }
     engine.sync()
     engine.advance(ms: 60_000)
-    let sail = try learnToSail(on: engine, runner).tree
+    _ = try learnToSail(on: engine, runner)
     let telemetry = TelemetryRecorder()
     let model = room(engine, runner, memory, telemetry: telemetry)
     model.roomOpened()
     await shows(model, "open Learn to sail", on: engine)
-    guard case .open(let open) = model.phase else { return }
 
-    model.askDelete(open.listed, from: .menu)
-    #expect(asked(model) == "roadmap Learn to sail from menu")
+    model.openDetails()
+    model.askDelete(try #require(model.shown).listed, from: .details)
+    #expect(asked(model) == "roadmap Learn to sail from details")
     model.answer(delete: true)
-    let held = try #require(model.band)
-    #expect(held.says == .deletedRoadmap("Learn to sail") && held.lasts == .milliseconds(9_000) && held.arrived.isEmpty)
-    #expect(held.undo?.held == true && held.undo?.act == .roadmapDelete(reopens: sail.description))
+    #expect(model.details == nil && model.band == nil)
     await shows(model, "open Learn Rust", on: engine)
     #expect(model.roadmaps.map { $0.title ?? "" } == ["Learn Rust"] && memory.string(forKey: RoadmapModel.lastOpen) == rust.tree.description)
 
-    model.undo()
-    #expect(model.band == nil && engine.undoOffers().isEmpty)
-    await shows(model, "open Learn to sail", on: engine)
-    #expect(board(model).first == "3 of 8" && memory.string(forKey: RoadmapModel.lastOpen) == sail.description)
-
-    guard case .open(let again) = model.phase else { return }
-    model.delete(again.listed, from: .menu)
-    await shows(model, "open Learn Rust", on: engine)
-    engine.advance(ms: Constants.holdMs)
-    model.undo()
-    #expect(model.band?.says == .unrestored(.deletedRoadmap("Learn to sail")) && model.band?.undo == nil)
-    #expect(model.band?.says.words == "Couldn’t bring back Learn to sail")
-    await engine.settleViews()
-    model.observe()
-    #expect(name(model.phase) == "open Learn Rust" && model.roadmaps.count == 1)
-
-    guard case .open(let last) = model.phase else { return }
     model.path = [.roadmaps]
-    model.delete(last.listed, from: .list)
+    model.delete(try #require(model.shown).listed, from: .list)
     await shows(model, "empty", on: engine)
-    #expect(model.path.isEmpty && model.band?.says == .deletedRoadmap("Learn Rust"))
-    model.undo()
-    await shows(model, "open Learn Rust", on: engine)
+    #expect(model.path.isEmpty)
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_deletion door=menu step=ask", "roadmap_deletion step=confirm", "roadmap_deletion door=menu openers=none step=held",
-      "roadmap_deletion outcome=cancelled step=undo", "roadmap_deletion door=menu openers=none step=held", "roadmap_deletion outcome=released step=undo",
-      "roadmap_sheet step=open", "roadmap_deletion door=list openers=none step=held", "roadmap_deletion outcome=cancelled step=undo",
+      "roadmap_room_opened ", "roadmap_sheet step=details", "roadmap_deletion door=details step=ask", "roadmap_deletion step=confirm",
+      "roadmap_deletion door=details openers=none step=delete", "roadmap_sheet step=open", "roadmap_deletion door=list openers=none step=delete",
     ])
   }
 }

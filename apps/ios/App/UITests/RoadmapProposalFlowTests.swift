@@ -1,9 +1,9 @@
 import XCTest
 
-// Roadmap Coach's proposals in the room (Roadmap · iOS 11.9 to 11.16c), a turn played by the service a Debug launch plays,
-// so no flow calls the AI service: a proposal's card and its review, Apply as one act and its Undo, a newer proposal and
-// Reject, a photo that becomes a proposal, a proposal made on the account's other device applied here, a review over a step
-// deleted since, and an Apply refused.
+// Roadmap Coach's proposals in the room (Roadmap · iOS 11.9 to 11.16c), a turn played by the service a Debug launch
+// plays, so no flow calls the AI service: a proposal's card and its review, Apply as one act, a newer proposal and
+// Reject, a photo that becomes a proposal, a proposal made on the account's other device applied here, a review over a
+// step deleted since, and an Apply refused.
 @MainActor final class RoadmapProposalFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -11,7 +11,7 @@ import XCTest
     let app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", board, "-band-stands", "600", "-coach-play"] + more
     app.launch()
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
     return app
   }
 
@@ -48,9 +48,9 @@ import XCTest
     XCTAssertTrue(element("roadmap-review-graph", in: app).waitForExistence(timeout: 30), file: file, line: line)
   }
 
-  // A conversation History lists, opened in the sheet a question raised.
+  // A conversation History lists, opened in Coach's sheet.
   func history(_ question: String, in app: XCUIApplication) {
-    ask("What’s next?", in: app)
+    app.openRoadmapCoach()
     XCTAssertTrue(app.buttons["roadmap-coach-history"].waitForHittable(timeout: 30))
     app.buttons["roadmap-coach-history"].tap()
     let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", question)).firstMatch
@@ -58,8 +58,14 @@ import XCTest
     row.tap()
   }
 
-  func testAProposalIsItsCardItsReviewAndOneApplyThatOneUndoTakesBack() {
+  // The card once it says what became of its proposal.
+  func outcome(_ words: String, in app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-coach-proposal-outcome", words)).firstMatch
+  }
+
+  func testAProposalIsItsCardItsReviewAndOneApply() {
     let app = launch()
+    app.openRoadmapCoach()
     ask("Plan a supervised sail", in: app)
     XCTAssertTrue(card(in: app).waitForExistence(timeout: 30))
     XCTAssertTrue(app.staticTexts["Sail solo follows the new step"].waitForExistence(timeout: 10))
@@ -69,21 +75,17 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Requires changed"].waitForExistence(timeout: 10))
     XCTAssertTrue(saying("Link from Sail a triangle", in: app).waitForExistence(timeout: 10))
     app.buttons["roadmap-review-apply"].tap()
-    XCTAssertTrue(app.staticTexts["Applied · 3 changes"].waitForExistence(timeout: 30), "the band offers Undo of the act")
     // 11.12: the Board behind the sheet brings the new step above it.
     let added = app.roadmapStep("Sail with an instructor")
-    XCTAssertTrue(added.waitForExistence(timeout: 10))
+    XCTAssertTrue(added.waitForExistence(timeout: 30))
     let above = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in added.frame.maxY <= self.element("roadmap-coach-close", in: app).frame.minY }, object: nil)
     XCTAssertEqual(XCTWaiter().wait(for: [above], timeout: 10), .completed, "the new step stands above the sheet")
-    let applied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Applied"), object: element("roadmap-coach-proposal-outcome", in: app))
-    XCTAssertEqual(XCTWaiter().wait(for: [applied], timeout: 10), .completed, "the card reads Applied")
-    app.buttons["roadmap-undo"].tap()
-    let undone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Undone"), object: element("roadmap-coach-proposal-outcome", in: app))
-    XCTAssertEqual(XCTWaiter().wait(for: [undone], timeout: 30), .completed, "the card reads Undone once the act is taken back")
+    XCTAssertTrue(outcome("Applied", in: app).waitForExistence(timeout: 10), "the card reads Applied")
   }
 
   func testANewerProposalReplacesThePendingOneAndRejectWritesNothing() {
     let app = launch()
+    app.openRoadmapCoach()
     ask("Plan a supervised sail", in: app)
     XCTAssertTrue(card(in: app).waitForExistence(timeout: 30))
     ask("Add a night sail too", in: app)
@@ -99,8 +101,7 @@ import XCTest
   func testAPhotoAttachedToAQuestionBecomesAProposal() {
     let app = launch(asking: ["-coach-photo"])
     let field = element("roadmap-coach-field", in: app)
-    XCTAssertTrue(field.waitForHittable(timeout: 10))
-    field.tap()
+    app.openRoadmapCoach()
     XCTAssertTrue(element("roadmap-coach-attach", in: app).waitForHittable(timeout: 10))
     element("roadmap-coach-attach", in: app).tap()
     XCTAssertTrue(app.buttons["Choose File"].waitForHittable(timeout: 10))
@@ -119,7 +120,7 @@ import XCTest
     history("Plan a supervised sail", in: app)
     review(in: app)
     app.buttons["roadmap-review-apply"].tap()
-    XCTAssertTrue(app.staticTexts["Applied · 3 changes"].waitForExistence(timeout: 30))
+    XCTAssertTrue(outcome("Applied", in: app).waitForExistence(timeout: 30))
     XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForExistence(timeout: 30), "the new step stands on the Board")
   }
 
@@ -139,6 +140,7 @@ import XCTest
   // 11.14b: an Apply the domain refuses writes nothing, and the review says why with Apply still on.
   func testAnApplyRefusedSaysWhyAndKeepsApply() {
     let app = launch(asking: ["-coach-refuse", "arriving"])
+    app.openRoadmapCoach()
     ask("Plan a supervised sail", in: app)
     review(in: app)
     app.buttons["roadmap-review-apply"].tap()

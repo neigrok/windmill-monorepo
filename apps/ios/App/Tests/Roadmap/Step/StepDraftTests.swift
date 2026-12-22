@@ -16,7 +16,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: account,
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "step-draft-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -98,9 +98,9 @@ import SyncTesting
   }
 
   // Roadmap · iOS 05.1 and 05.7: a new draft starts on Sky with nothing to commit; named, it lands where what it requires
-  // puts it; Create writes the step, what it requires and what it opens as one gesture, closes the form, opens the
-  // step's group and holds Undo for six seconds; and Undo takes all of it back, on the account's other phone too.
-  @Test func aNewStepIsWrittenInOneGestureShownOnTheBoardAndTakenBackByUndo() async throws {
+  // puts it; Create writes the step, what it requires and what it opens as one gesture, closes the form and washes the
+  // step's row on the Board; and the account's other phone has it.
+  @Test func aNewStepIsWrittenInOneGestureAndShownOnTheBoard() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     _ = try learnToSail(on: engine, runner)
@@ -110,7 +110,6 @@ import SyncTesting
     let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
     await shows(model, board: atRest, on: engine)
-    model.folded = [.locked, .done]
 
     model.newStep(from: .foot)
     let draft = try #require(model.draft)
@@ -125,36 +124,26 @@ import SyncTesting
     #expect(draft.names(.requires) == ["Read the wind"] && draft.names(.opens) == ["Leave the dock"])
 
     draft.save()
-    #expect(model.draft == nil && model.folded == [.done])
-    let band = try #require(model.band)
-    #expect(band.says == .created(step: "Reefing basics", in: .locked))
-    #expect(band.arrived == [draft.step.description] && band.lasts == .seconds(6) && band.undo?.held == false && band.undo?.act == .step("create"))
+    #expect(model.draft == nil && model.band == nil && model.felt?.touch == .success)
     let made = ["3 of 9", "upNext: Read the wind, Tie a bowline", "locked: Reefing basics, Leave the dock, Sail a triangle, Sail solo",
                 "done: Rig the boat, Name the boat parts, Choose a sailing course"]
     await shows(model, board: made, on: engine)
+    #expect(model.reading.settling.washed == [draft.step.description])
     #expect(try page("Reefing basics", in: model) == [
       "Reefing basics locked [Learn] How to reduce sail area safely in stronger wind.", "requires: Read the wind", "opens: Leave the dock",
     ])
     #expect(try row("Reefing basics", in: model).id == draft.step.description)
 
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, board: made, on: other)
-
-    model.undo()
-    #expect(model.band == nil)
-    await shows(model, board: atRest, on: engine)
-    engine.sync()
-    await shows(model, board: atRest, on: engine)
-    await shows(elsewhere, board: atRest, on: other)
-    #expect(try page("Leave the dock", in: model) == [
-      "Leave the dock locked [Build] Cast off safely and steer clear of the dock.", "requires: Read the wind, Rig the boat", "opens: Sail a triangle",
+    #expect(try page("Leave the dock", in: elsewhere) == [
+      "Leave the dock locked [Build] Cast off safely and steer clear of the dock.", "requires: Read the wind, Reefing basics, Rig the boat", "opens: Sail a triangle",
     ])
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create coached=false column=locked step=saved",
-      "roadmap_board_undo act=create outcome=ok",
     ])
   }
 
@@ -218,7 +207,7 @@ import SyncTesting
     #expect(listed(draft.choices(of: .requires, chosenAtOpening: [], finding: "")) == ["selected: ", "all: ", "blocked: "])
     draft.name = "Sail after dark"
     draft.save()
-    #expect(model.band?.says == .created(step: "Sail after dark", in: .upNext))
+    #expect(model.draft == nil)
     await shows(model, board: ["0 of 1", "upNext: Sail after dark"], on: engine)
     #expect(try page("Sail after dark", in: model) == ["Sail after dark upNext [sky] ", "requires: ", "opens: "])
     #expect(told(telemetry) == [
@@ -227,9 +216,9 @@ import SyncTesting
   }
 
   // Roadmap · iOS 05.8: a draft of a step starts from what its page shows, with nothing to save; its name, its kind, what
-  // it requires and what it opens are written as one gesture, the page staying under the band; and Undo takes every
-  // part of it back, on the account's other phone too.
-  @Test func aStepIsEditedInOneGestureAndUndoTakesAllOfItBack() async throws {
+  // it requires and what it opens are written as one gesture, the page staying on it; and the account's other phone has
+  // every part of it.
+  @Test func aStepIsEditedInOneGesture() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     _ = try learnToSail(on: engine, runner)
@@ -239,9 +228,9 @@ import SyncTesting
     let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
     await shows(model, board: atRest, on: engine)
-    let asItWas = ["Tie a bowline upNext [Learn] Tie a secure loop that is easy to undo, then practise it with your eyes closed.",
-                   "requires: Name the boat parts", "opens: Sail solo"]
-    #expect(try page("Tie a bowline", in: model) == asItWas)
+    #expect(try page("Tie a bowline", in: model) == [
+      "Tie a bowline upNext [Learn] Tie a secure loop that is easy to undo, then practise it with your eyes closed.", "requires: Name the boat parts", "opens: Sail solo",
+    ])
 
     guard case .open(let open) = model.phase else { return }
     let tie = try row("Tie a bowline", in: model)
@@ -262,9 +251,7 @@ import SyncTesting
 
     draft.save()
     #expect(model.draft == nil && model.path == [.step(tie.id, by: .card)])
-    let band = try #require(model.band)
-    #expect(band.says == .saved(step: "Tie two knots") && band.arrived.isEmpty && band.lasts == .seconds(6))
-    #expect(band.undo?.held == false && band.undo?.act == .step("edit"))
+    #expect(model.band == nil)
     let edited = ["3 of 8", "upNext: Read the wind", "locked: Tie two knots, Leave the dock, Sail a triangle, Sail solo",
                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
     await shows(model, board: edited, on: engine)
@@ -273,22 +260,15 @@ import SyncTesting
     #expect(try page("Tie two knots", in: model) == asEdited)
 
     let other = engine.device()
-    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)), memory)
+    let elsewhere = room(other, ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
     engine.sync()
     elsewhere.roomOpened()
     await shows(elsewhere, board: edited, on: other)
     #expect(try page("Tie two knots", in: elsewhere) == asEdited)
 
-    model.undo()
-    await shows(model, board: atRest, on: engine)
-    #expect(try page("Tie a bowline", in: model) == asItWas)
-    engine.sync()
-    await shows(elsewhere, board: atRest, on: other)
-    #expect(try page("Tie a bowline", in: elsewhere) == asItWas)
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_board_step_open column=upNext door=card surface=document", "roadmap_step_edit door=page step=open",
       "roadmap_board_edit description=false kind=true links=false name=true opens=true prerequisites=true roadmap=false step=saved",
-      "roadmap_board_undo act=edit outcome=ok",
     ])
   }
 
@@ -363,7 +343,7 @@ import SyncTesting
     editing.toggle(triangle, in: .requires)
     #expect(editing.refusal == nil && editing.placement == "Lands in Locked · Read the wind and Sail a triangle aren’t done")
     editing.save()
-    #expect(model.band?.says == .saved(step: "Leave the dock"))
+    #expect(model.draft == nil)
     await shows(model, page: "Leave the dock", [
       "Leave the dock locked [Build] Cast off safely and steer clear of the dock.", "requires: Read the wind, Rig the boat, Sail a triangle", "opens: ",
     ], on: engine)
@@ -522,18 +502,18 @@ import SyncTesting
                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
     await shows(model, board: linked, on: engine)
     draft.save()
-    #expect(model.draft === draft && model.band == nil)
+    #expect(model.draft === draft)
     #expect(draft.refusal == .loop(StepDraft.StepID(RecordID(tie.id)), .requires) && draft.refusalWords == "Tie a bowline comes after this step.")
 
     draft.toggle(tie, in: .requires)
     #expect(draft.refusal == nil)
     engine.failNextCommit()
     draft.save()
-    #expect(model.draft === draft && model.band == nil)
+    #expect(model.draft === draft)
     await shows(model, board: linked, on: engine)
 
     draft.save()
-    #expect(model.draft == nil && model.band?.says == .created(step: "Reefing basics", in: .upNext))
+    #expect(model.draft == nil)
     await shows(model, board: ["3 of 9", "upNext: Reefing basics", "locked: Read the wind, Leave the dock, Tie a bowline, Sail a triangle, Sail solo",
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     #expect(told(telemetry) == [
@@ -542,8 +522,8 @@ import SyncTesting
     ])
   }
 
-  // Roadmap · iOS 05.8 and 03.8: Delete Step in a step's form asks there with what the delete costs; answered, the
-  // step is held with Undo, the form is closed and the room stands on the Board. A form holding none of the person's
+  // Roadmap · iOS 05.8 and 03.8: Delete Step in a step's form asks there; answered, the step is deleted, the form is closed
+  // and the room stands on the Board. A form holding none of the person's
   // words closes too once the step it edits is gone, or its roadmap is not the open one.
   @Test func deleteStepInTheFormAsksThereAndAFormLeavesWithItsStepOrItsRoadmap() async throws {
     let (engine, runner, memory, suite) = phone(account: nil)
@@ -566,17 +546,15 @@ import SyncTesting
     model.path = [.step(read.id, by: .card)]
     model.edit(try #require(open.page(of: read.id)))
     model.askDelete(read, by: .form)
-    guard case .step(let asked, let door, let followers) = model.question else {
+    guard case .step(let asked, by: let door) = model.question else {
       Issue.record("the delete was not asked")
       return
     }
-    #expect(asked.id == read.id && door == .form && followers == 1)
+    #expect(asked.id == read.id && door == .form)
     model.answer(delete: true)
-    #expect(model.draft == nil && model.path.isEmpty && model.band?.says == .deleted(step: "Read the wind") && model.band?.undo?.held == true)
+    #expect(model.draft == nil && model.path.isEmpty && model.band == nil)
     await shows(model, board: ["3 of 7", "upNext: Leave the dock, Tie a bowline", "locked: Sail a triangle, Sail solo",
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
-    model.undo()
-    await shows(model, board: atRest, on: engine)
 
     guard case .open(let standing) = model.phase else { return }
     let tie = try row("Tie a bowline", in: model)
@@ -586,7 +564,7 @@ import SyncTesting
       Issue.record("Tie a bowline was not deleted")
       return
     }
-    await shows(model, board: ["3 of 7", "upNext: Read the wind", "locked: Leave the dock, Sail a triangle, Sail solo",
+    await shows(model, board: ["3 of 6", "upNext: Leave the dock", "locked: Sail a triangle, Sail solo",
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     #expect(model.draft == nil)
 
@@ -597,7 +575,7 @@ import SyncTesting
     #expect(model.draft == nil)
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_board_step_open column=upNext door=card surface=document", "roadmap_step_edit door=page step=open",
-      "roadmap_board_delete step=confirm view=board", "roadmap_board_delete door=form step=held view=board", "roadmap_board_undo act=delete outcome=ok",
+      "roadmap_board_delete step=confirm view=board", "roadmap_board_delete door=form step=delete view=board",
       "roadmap_step_edit door=page step=open", "roadmap_board_create door=foot step=open view=board", "roadmap_sheet door=menu step=switch",
     ])
   }
@@ -636,8 +614,7 @@ import SyncTesting
     #expect(draft.standing == nil)
 
     draft.save()
-    #expect(model.draft == nil && model.band?.says == .saved(step: "Tie a bowline"))
-    model.endBand()
+    #expect(model.draft == nil && model.band == nil)
     engine.sync()
     for _ in 0..<100 where model.band == nil {
       await engine.settleViews()
@@ -645,7 +622,11 @@ import SyncTesting
     }
     #expect(board(model) == atRest)
     #expect(model.shown?.tree.step(tie.id)?.description == "Tied with my eyes closed.")
-    #expect(model.band?.says.words == "Tie a bowline is back · you edited it while it was removed elsewhere")
+    guard case .landed(let line)? = model.band else {
+      Issue.record("the step's return was not told")
+      return
+    }
+    #expect([line.heading, line.detail] == ["Tie a bowline is back", "You edited it while it was removed elsewhere"])
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_step_edit door=page step=open",
       "roadmap_board_edit description=true kind=false links=false name=false opens=false prerequisites=false roadmap=false step=saved",
@@ -714,8 +695,8 @@ import SyncTesting
 
   // Roadmap · iOS 05.1, 05.8 and 03.11: the links a step shares are part of its draft. A new step is created with the
   // link added to it; an edit lists every link the step holds, drops one and takes one, and writes them whole in its
-  // one save, which its one Undo takes back; and at the domain's limit of links the form offers no more.
-  @Test func theFormsLinksArePartOfTheDraftItsOneSaveAndItsOneUndo() async throws {
+  // one save; and at the domain's limit of links the form offers no more.
+  @Test func theFormsLinksArePartOfTheDraftAndItsOneSave() async throws {
     let (engine, runner, memory, suite) = phone(account: nil)
     defer { memory.removePersistentDomain(forName: suite) }
     _ = try learnToSail(on: engine, runner)
@@ -732,28 +713,26 @@ import SyncTesting
     draft.add(link: try #require(LinkAddress(typed: "rya.org.uk/reefing")), titled: " Reefing guide ")
     #expect(draft.links == [RoadmapDomain.Step.Link(url: "https://rya.org.uk/reefing", label: "Reefing guide")] && draft.isChanged)
     draft.save()
-    #expect(model.draft == nil && model.band?.undo?.act == .step("create"))
+    #expect(model.draft == nil)
     await shows(model, linksOf: "Reefing basics", ["Reefing guide | https://rya.org.uk/reefing"], on: engine)
 
-    let beaufort = "Beaufort wind scale | https://metoffice.gov.uk/weather/guides/coast-and-sea/beaufort-scale"
     guard case .open(let open) = model.phase else { return }
     model.edit(try #require(open.page(of: try row("Read the wind", in: model).id)))
     draft = try #require(model.draft)
-    #expect(draft.links.map { "\($0.label) | \($0.url)" } == [beaufort] && !draft.commits)
+    #expect(draft.links.map { "\($0.label) | \($0.url)" }
+            == ["Beaufort wind scale | https://metoffice.gov.uk/weather/guides/coast-and-sea/beaufort-scale"] && !draft.commits)
     draft.add(link: try #require(LinkAddress(typed: "https://rya.org.uk/telltales")), titled: "")
     #expect(draft.commits && draft.links.count == 2)
     draft.removeLink(at: 0)
     draft.removeLink(at: 7)
     #expect(draft.links == [RoadmapDomain.Step.Link(url: "https://rya.org.uk/telltales", label: "")])
     draft.save()
-    #expect(model.draft == nil && model.band?.says == .saved(step: "Read the wind") && model.band?.undo?.act == .step("edit"))
+    #expect(model.draft == nil)
     await shows(model, linksOf: "Read the wind", [" | https://rya.org.uk/telltales"], on: engine)
-    model.undo()
-    await shows(model, linksOf: "Read the wind", [beaufort], on: engine)
 
     // A draft back at the links its step holds has nothing to save, and one at the limit takes no more.
-    guard case .open(let restored) = model.phase else { return }
-    model.edit(try #require(restored.page(of: try row("Read the wind", in: model).id)))
+    guard case .open(let saved) = model.phase else { return }
+    model.edit(try #require(saved.page(of: try row("Read the wind", in: model).id)))
     draft = try #require(model.draft)
     let reef = try #require(LinkAddress(typed: "rya.org.uk/reefing"))
     draft.add(link: reef, titled: "One more")
@@ -767,7 +746,7 @@ import SyncTesting
       "roadmap_room_opened ", "roadmap_board_create door=foot step=open view=board", "roadmap_board_create coached=false column=upNext step=saved",
       "roadmap_step_edit door=page step=open",
       "roadmap_board_edit description=false kind=false links=true name=false opens=false prerequisites=false roadmap=false step=saved",
-      "roadmap_board_undo act=edit outcome=ok", "roadmap_step_edit door=page step=open", "roadmap_step_edit door=page step=discard",
+      "roadmap_step_edit door=page step=open", "roadmap_step_edit door=page step=discard",
     ])
   }
 }

@@ -15,7 +15,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "board-selection-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -59,155 +59,93 @@ import SyncTesting
     telemetry.entries.withLock { $0.map { "\($0.name) \($0.properties.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: " "))" } }
   }
 
-  // Roadmap · iOS 02.10, 02.11 and 02.11b: Select in a row's menu starts with that row chosen; Recolor moves every step
-  // chosen to the kind picked in one gesture, the selection ends, and the band holds its Undo for six seconds, which
-  // takes the whole gesture back. A pick every step chosen wears already writes nothing and keeps the selection.
-  @Test func recolorMovesEveryStepChosenInOneGestureWithItsUndo() async throws {
+  // Roadmap · iOS F.31, F.32: Select in a row's menu starts with that row chosen, and Recolor says the kinds chosen wear. It
+  // moves every step chosen to the kind picked in one gesture, and the selection ends. A pick every step chosen wears
+  // already writes nothing and keeps the selection.
+  @Test func recolorMovesEveryStepChosenInOneGesture() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = room(engine, runner, memory, telemetry: telemetry)
     try await learnToSail(model, on: engine, runner)
-    let (tie, triangle) = (try step("Tie a bowline", in: model), try step("Sail a triangle", in: model))
+    let tie = try step("Tie a bowline", in: model), triangle = try step("Sail a triangle", in: model)
 
     model.startSelecting(tie, from: .menu)
     let selection = try #require(model.selection)
     selection.steps.insert(triangle)
+    #expect(selection.kinds == ["Learn"])
     selection.recolor("olive")
-    #expect(model.selection === selection && model.band == nil)
+    #expect(model.selection === selection)
 
     selection.recolor("sky")
-    #expect(model.selection == nil)
-    #expect(model.band?.says == .recolored(count: 2) && model.band?.undo?.held == false && model.band?.lasts == .seconds(6))
-    #expect(RoadmapModel.Band.Says.recolored(count: 2).words == "2 steps recolored")
+    #expect(model.selection == nil && model.band == nil)
     await reads(model, on: engine) { $0.shown?.step(tie)?.step.color == "sky" }
     #expect(hues(model).filter { $0.hasPrefix("Tie") || $0.hasPrefix("Sail a") }.sorted() == ["Sail a triangle sky", "Tie a bowline sky"])
-
-    model.undo()
-    await reads(model, on: engine) { $0.shown?.step(tie)?.step.color == "olive" }
-    #expect(hues(model).filter { $0.hasPrefix("Tie") || $0.hasPrefix("Sail a") }.sorted() == ["Sail a triangle olive", "Tie a bowline olive"])
-    #expect(told(telemetry).filter { $0.contains("select") || $0.contains("bulk") || $0.hasPrefix("roadmap_board_undo") } == [
+    #expect(told(telemetry).filter { $0.contains("select") || $0.contains("bulk") } == [
       "roadmap_board_select door=menu step=start", "roadmap_board_bulk count=2-5 step=recolor", "roadmap_board_select step=end via=act",
-      "roadmap_board_undo act=recolor outcome=ok",
     ])
   }
 
-  // 02.10b and 02.10c: Delete N Steps asks once with what it costs, the steps outside the choice that follow one in it;
-  // answered, the steps go in one gesture the engine holds, the selection ends, and Undo brings every one back. Closed
-  // unanswered, nothing goes and the selection stays.
-  @Test func deleteNStepsAsksWithItsCostAndHoldsTheStepsWithOneUndo() async throws {
+  // F.31: Delete N Steps asks once. Closed unanswered, nothing goes and the selection stays; answered, the steps go in one
+  // gesture the engine holds nothing of, and the selection ends.
+  @Test func deleteNStepsAsksOnceAndDeletesThemAtOnce() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = room(engine, runner, memory, telemetry: telemetry)
     try await learnToSail(model, on: engine, runner)
-    let (tie, triangle) = (try step("Tie a bowline", in: model), try step("Sail a triangle", in: model))
-    model.startSelecting(nil, from: .tool)
+    let tie = try step("Tie a bowline", in: model), triangle = try step("Sail a triangle", in: model)
+    model.startSelecting(nil, from: .title)
     let selection = try #require(model.selection)
     selection.steps = [triangle, tie]
 
     selection.askDelete()
-    guard case .steps(let rows, let followers)? = model.question else {
+    guard case .steps(let rows)? = model.question else {
       Issue.record("Delete N Steps asked nothing")
       return
     }
-    #expect(rows.map(\.step.label).sorted() == ["Sail a triangle", "Tie a bowline"] && followers == 1)
-    #expect(DeleteStepsQuestion.cost(steps: 2, followers: 1) == "Removes 2 steps · 1 branch resplices")
+    #expect(rows.map(\.step.label).sorted() == ["Sail a triangle", "Tie a bowline"])
     model.answer(delete: false)
     #expect(model.question == nil && model.selection === selection && model.shown?.board.overall.total == 8)
 
     selection.askDelete()
     model.answer(delete: true)
-    #expect(model.selection == nil && model.band?.says == .deletedSteps(count: 2) && model.band?.undo?.held == true)
+    #expect(model.selection == nil && model.band == nil && engine.undoOffers().isEmpty)
     await reads(model, on: engine) { $0.shown?.board.overall.total == 6 }
     #expect(model.shown?.groups.map { "\($0.id.rawValue): " + $0.rows.map(\.step.label).joined(separator: ", ") } == [
       "upNext: Read the wind", "locked: Leave the dock, Sail solo", "done: Rig the boat, Name the boat parts, Choose a sailing course",
     ])
-    model.undo()
-    await reads(model, on: engine) { $0.shown?.board.overall.total == 8 }
-    #expect(told(telemetry).filter { $0.hasPrefix("roadmap_board_delete") || $0.hasPrefix("roadmap_board_bulk") || $0.hasPrefix("roadmap_board_undo") } == [
+    #expect(told(telemetry).filter { $0.hasPrefix("roadmap_board_delete") || $0.hasPrefix("roadmap_board_bulk") } == [
       "roadmap_board_delete step=cancel view=board", "roadmap_board_delete step=confirm view=board",
-      "roadmap_board_delete door=bulk step=held view=board", "roadmap_board_bulk count=2-5 step=delete", "roadmap_board_undo act=delete outcome=ok",
+      "roadmap_board_delete door=bulk step=delete view=board", "roadmap_board_bulk count=2-5 step=delete",
     ])
   }
 
-  // 02.10d: two steps the account's other phone recolored, with their kind, while this phone held their delete cannot come
-  // back; they stay deleted, and the band counts what could not come back, with no Undo of its own.
-  @Test func stepsAnotherPhoneRecoloredWhileTheirDeleteWasHeldCannotComeBackAndTheBandCountsThem() async throws {
+  // F.29: a choice that holds the roadmap's one starting step cannot be deleted, which Delete says over itself as it is
+  // tapped, and asks nothing; Recolor still works.
+  @Test func aChoiceHoldingTheStartingStepSaysOverDeleteWhyItStays() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = room(engine, runner, memory, telemetry: telemetry)
     try await learnToSail(model, on: engine, runner)
-    let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    engine.sync()
-    let (tie, triangle) = (try step("Tie a bowline", in: model), try step("Sail a triangle", in: model))
-    model.startSelecting(nil, from: .tool)
+    let choose = try step("Choose a sailing course", in: model)
+    model.startSelecting(choose, from: .menu)
     let selection = try #require(model.selection)
-    selection.steps = [triangle, tie]
-    selection.askDelete()
-    model.answer(delete: true)
-    let tree = try #require(model.shown?.id)
-    guard case .committed = try elsewhere.runAct(RecolourKind(tree: tree, kind: DomainKit.ID(RecordID("learn")), hue: "brick")) else {
-      Issue.record("Learn, which both steps wear, was not recolored on the other phone")
-      return
-    }
-    engine.sync()
-    engine.advance(ms: Constants.holdMs)
-    engine.sync()
-    model.undo()
-    #expect(model.band?.says == .unrestored(.deletedSteps(count: 2)) && model.band?.undo == nil && model.band?.lasts == .seconds(6))
-    #expect(model.band?.says.words == "Couldn’t bring back 2 steps")
-    engine.sync()
-    await reads(model, on: engine) { $0.shown?.board.overall.total == 6 }
-    #expect(told(telemetry).last == "roadmap_board_undo act=delete outcome=unavailable")
-  }
+    #expect(model.refusing == nil)
 
-  // 02.12: a choice that holds the roadmap's one starting step cannot be deleted, which the band says once as the
-  // choice comes to hold it; Recolor still works.
-  @Test func aChoiceHoldingTheStartingStepCanBeRecoloredAndNotDeleted() async throws {
-    let (engine, runner, memory, suite) = phone()
-    defer { memory.removePersistentDomain(forName: suite) }
-    let telemetry = TelemetryRecorder()
-    let model = room(engine, runner, memory, telemetry: telemetry)
-    try await learnToSail(model, on: engine, runner)
-    let every = Set(try #require(model.shown).groups.flatMap { $0.rows.map(\.id) })
-    model.startSelecting(try step("Read the wind", in: model), from: .menu)
-    let selection = try #require(model.selection)
-
-    selection.steps = every
-    #expect(selection.takesEveryStart && model.band?.says == .refused(.keepsStartingStep) && model.band?.undo == nil)
-    selection.steps.remove(try step("Sail solo", in: model))
     selection.askDelete()
-    #expect(model.question == nil)
+    #expect(model.refusing == .deletedSteps && model.question == nil && model.band == nil)
+    #expect(RoadmapModel.Refusing.deletedSteps.limit.words == "A roadmap keeps one starting step")
     selection.recolor("plum")
-    await reads(model, on: engine) { $0.shown?.tree.index.nodes.first?.color == "plum" }
-    #expect(hues(model).filter { !$0.hasSuffix(" plum") } == ["Sail solo gold"])
+    await reads(model, on: engine) { $0.shown?.step(choose)?.step.color == "plum" }
+    #expect(hues(model).filter { $0.hasSuffix(" plum") } == ["Choose a sailing course plum"])
     #expect(told(telemetry).filter { $0.contains("delete_refused") } == ["roadmap_board_bulk reason=last_root step=delete_refused"])
   }
 
-  // 02.12: a selection that starts on the roadmap's one starting step says at once why Delete is dimmed, once.
-  @Test func aSelectionStartedOnTheOnlyStartingStepSaysWhyDeleteIsDimmed() async throws {
-    let (engine, runner, memory, suite) = phone()
-    defer { memory.removePersistentDomain(forName: suite) }
-    let telemetry = TelemetryRecorder()
-    let model = room(engine, runner, memory, telemetry: telemetry)
-    try await learnToSail(model, on: engine, runner)
-    let start = try #require(model.shown?.effects(of: [String]()).kept)
-
-    model.startSelecting(start, from: .menu)
-    #expect(model.selection?.takesEveryStart == true && model.band?.says == .refused(.keepsStartingStep) && model.band?.undo == nil)
-    model.selection?.steps.insert(try step("Read the wind", in: model))
-    #expect(told(telemetry).filter { $0.contains("roadmap_board_select") || $0.contains("delete_refused") } == [
-      "roadmap_board_select door=menu step=start", "roadmap_board_bulk reason=last_root step=delete_refused",
-    ])
-  }
-
-  // 02.12: Select All takes every step the Board's query keeps, a folded group's too, so on *Learn to sail* at rest it
-  // takes all eight, the starting step in the folded Done among them, and the band says why Delete is dimmed; under a
-  // kind filter it takes the kind's steps alone. Deselect All chooses none.
-  @Test func selectAllTakesEveryStepTheQueryKeepsFoldedGroupsIncluded() async throws {
+  // F.31: Select All takes every step of the roadmap, Done too; while Find is up it takes the matches alone. Deselect All
+  // chooses none.
+  @Test func selectAllTakesEveryStepTheBoardStandsFor() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let model = room(engine, runner, memory)
@@ -215,19 +153,19 @@ import SyncTesting
     let labels = { (steps: Set<String>) -> [String] in
       (model.shown?.tree.index.nodes ?? []).filter { steps.contains($0.id) }.map { $0.label }.sorted()
     }
-    model.startSelecting(nil, from: .tool)
+    model.startSelecting(nil, from: .title)
     let selection = try #require(model.selection)
 
-    #expect(model.folded == [.done])
     selection.selectAll()
     #expect(labels(selection.steps) == ["Choose a sailing course", "Leave the dock", "Name the boat parts", "Read the wind", "Rig the boat",
                                         "Sail a triangle", "Sail solo", "Tie a bowline"])
-    #expect(selection.holdsEveryKept && selection.takesEveryStart && model.band?.says == .refused(.keepsStartingStep))
+    #expect(selection.holdsEveryKept)
     selection.selectAll()
     #expect(selection.steps.isEmpty)
-    model.reading.toggle("olive")
+    model.find()
+    model.reading.find(kind: "olive")
     selection.selectAll()
-    #expect(labels(selection.steps) == ["Sail a triangle", "Tie a bowline"] && !selection.takesEveryStart)
+    #expect(labels(selection.steps) == ["Sail a triangle", "Tie a bowline"])
   }
 
   // The steps chosen are what the Board shows: a step it stops showing is chosen no longer, and the selection ends once
@@ -241,7 +179,8 @@ import SyncTesting
     model.startSelecting(tie, from: .menu)
     let selection = try #require(model.selection)
     selection.steps.insert(wind)
-    model.reading.toggle("olive")
+    model.find()
+    model.reading.find(kind: "olive")
     let open = try #require(model.shown)
     selection.keep(Set(model.reading.shown(in: open).groups.flatMap { $0.rows.map(\.id) }))
     #expect(selection.steps == [tie])

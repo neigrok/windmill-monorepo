@@ -294,7 +294,8 @@ roadmap's order, then each hue steps wear that no kind claims, called by the hue
 (`steps`); the six kinds a step may wear, the named ones first (`choices`); the kinds Find lists, the
 ones steps wear, none where steps wear one hue alone (`filters`); the hue Add Kind takes, the first no entry has
 (`free`); and only a kind no step wears may be removed (`removable`, which `onRemoveKind` reads). A step an act made is
-brought into view and washed once the phone's copy holds it, Find ending first (`BoardReading.bring(_:to:)`).
+brought into view and washed once the phone's copy holds it, Find letting go of what alone hides it, and ending once it
+looks for nothing (`BoardReading.bring(_:to:)`).
 
 `Coach/` is Roadmap Coach in the room (roadmap-ios.md §8), which every build carries, signed in and signed out, made with
 the room (`AppModel`) and bound to the engine's change of seat (`RoadmapBinding`): `RoadmapCoach` is the room's Coach,
