@@ -47,7 +47,7 @@ async fn fill(pool: &PgPool) {
          select s.id, 'lap', convert_to('\"lap' || n || '\"', 'UTF8'), n, 'present', '{}', sha256('{}'), 1, 1, true, true
          from sync.scopes s, lateral generate_series(1, case s.state when 'alive' then 5000 else 3 end) n",
         "insert into sync.row_serials select scope_id, type, id, 'no', sha256(''), seq from sync.rows",
-        "insert into sync.text_revisions select scope_id, type, id, 'memo', 1, 'Big task', '{}', sha256('Big task'), sha256('{}') from sync.rows",
+        "insert into sync.text_revisions select scope_id, type, id, 'memo', 1, 'Big task', '{}', sha256('Big task'), sha256('{}'), 1000 from sync.rows",
     ];
     for table in [
         "replicas",

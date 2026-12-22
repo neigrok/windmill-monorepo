@@ -3,7 +3,7 @@ use std::ops::DerefMut;
 use std::sync::Arc;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, PgConnection, PgPool, Postgres, Row as _, Transaction};
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
@@ -15,13 +15,15 @@ use sync_core::seq::Seq;
 use sync_server::errors::{OpenError, StoreFault};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, OwnerWideRef,
-    ReadTransaction, Removals, RowAddress, ScopeHead, ScopeRepository, Store, Tally,
-    WriteTransaction,
+    Account, AccountRepository, AccountState, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage,
+    Footprint, OwnedRows, OwnerWideRef, ReadTransaction, Removals, RowAddress, ScopeHead,
+    ScopeRepository, Store, Tally, WriteTransaction,
 };
 
+use crate::account_fences::PgAccountFences;
 use crate::accounts::PgAccounts;
 use crate::claims::PgClaims;
+use crate::columns::Column;
 use crate::erased_accounts::PgErasedAccounts;
 use crate::errors::{open_error, store_fault};
 use crate::meta::PgMeta;
@@ -74,7 +76,7 @@ impl Store for PgStore {
         &self.registry
     }
 
-    // BEGIN shares, proves the epoch, holds the account, then refuses an erasure in a snapshot taken after that lock.
+    // BEGIN shares, proves the epoch, holds the account, then refuses an erasure or a fence in a snapshot after that lock.
     async fn write(&self, account: &AccountId, epoch: &Epoch) -> Result<PgWrite, OpenError> {
         let lock_timeout = LOCK_TIMEOUT.as_millis();
         let statement_timeout = STATEMENT_TIMEOUT.as_millis();
@@ -89,7 +91,7 @@ impl Store for PgStore {
              set local statement_timeout = {statement_timeout}; {share};
              select sync.refuse_other_epoch(convert_from(decode('{held_epoch}', 'hex'), 'UTF8'));
              select pg_advisory_xact_lock({account_key});
-             select sync.refuse_erased(decode('{account_mark}', 'hex'))"
+             select sync.refuse_closed(decode('{account_mark}', 'hex'))"
         );
 
         let began = self.pool.begin_with(AssertSqlSafe(begin)).await;
@@ -175,6 +177,7 @@ impl WriteTransaction for PgWrite {
     type Replicas<'t> = PgReplicas<'t>;
     type Results<'t> = PgResults<'t>;
     type Requests<'t> = PgRequests<'t>;
+    type Fences<'t> = PgAccountFences<'t>;
 
     fn accounts(&mut self) -> PgAccounts<'_> {
         PgAccounts::new(self.storage.connection())
@@ -202,6 +205,21 @@ impl WriteTransaction for PgWrite {
 
     fn requests(&mut self) -> PgRequests<'_> {
         PgRequests::new(self.storage.connection())
+    }
+
+    fn fences(&mut self) -> PgAccountFences<'_> {
+        PgAccountFences::new(self.storage.connection())
+    }
+
+    async fn find_account_state(
+        &mut self,
+        account: &AccountId,
+    ) -> Result<AccountState, StoreFault> {
+        self.read_own().find_account_state(account).await
+    }
+
+    async fn find_footprint(&mut self, account: &AccountId) -> Result<Footprint, StoreFault> {
+        self.read_own().find_footprint(account).await
     }
 
     fn product_storage(&mut self) -> &mut PgProductStorage {
@@ -249,6 +267,7 @@ impl WriteTransaction for PgWrite {
 
         self.accounts().write(&batch).await?;
         self.erased_accounts().write(&batch).await?;
+        self.fences().write(&batch).await?;
         self.scopes().write(&batch).await?;
         self.scopes().delete_erased(&batch).await?;
         self.rows().write(&batch).await?;
@@ -333,6 +352,33 @@ impl<C: DerefMut<Target = PgConnection> + Send> PgRead<C> {
         PgAccounts::new(&mut self.transaction).find_all().await
     }
 
+    // Each account whose writes do not open, by its mark, as `sync.account_state` tells a write's BEGIN.
+    pub async fn find_closed_accounts(
+        &mut self,
+    ) -> Result<BTreeMap<AccountMark, AccountState>, StoreFault> {
+        let rows = sqlx::query(
+            "select mark, state from (
+               select mark, sync.account_state(mark) as state
+               from (select mark from sync.erased_accounts union select mark from sync.account_fences) as kept
+             ) as closed
+             where state <> 'open'",
+        )
+        .fetch_all(&mut *self.transaction)
+        .await
+        .map_err(store_fault)?;
+
+        let mut closed = BTreeMap::new();
+        for row in &rows {
+            let mark: Vec<u8> = row.try_get("mark").map_err(store_fault)?;
+            let state: String = row.try_get("state").map_err(store_fault)?;
+
+            let mark = Column::new("sync.account_fences.mark").account_mark(&mark)?;
+            let state = Column::new("sync.account_state").account_state(&state)?;
+            closed.insert(mark, state);
+        }
+        Ok(closed)
+    }
+
     // Every head, row, revision, replica, result and request, as one batch a server state applies.
     pub async fn find_all(&mut self) -> Result<Batch, StoreFault> {
         let heads = PgScopes::new(&mut self.transaction, &self.registry).find_all().await?;
@@ -374,23 +420,32 @@ impl<C: DerefMut<Target = PgConnection> + Send> ReadTransaction for PgRead<C> {
         PgAccounts::new(&mut self.transaction).find(ids).await
     }
 
-    async fn is_erased(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
-        PgErasedAccounts::new(&mut self.transaction).is_erased(account).await
+    // One statement through `sync.account_state`, which a write's BEGIN refuses by too.
+    async fn find_account_state(
+        &mut self,
+        account: &AccountId,
+    ) -> Result<AccountState, StoreFault> {
+        let mark = AccountMark::new(account);
+
+        let state: String = sqlx::query_scalar("select sync.account_state($1)")
+            .bind(mark.bytes().as_slice())
+            .fetch_one(&mut *self.transaction)
+            .await
+            .map_err(store_fault)?;
+
+        Ok(Column::new("sync.account_state").account_state(&state)?)
     }
 
     async fn find_scopes(&mut self, keys: &[ScopeKey]) -> Result<Vec<ScopeHead>, StoreFault> {
         PgScopes::new(&mut self.transaction, &self.registry).find(keys).await
     }
 
-    async fn holds_account_data(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
-        if PgScopes::new(&mut self.transaction, &self.registry).holds_owned(account).await? {
-            return Ok(true);
-        }
-        if PgReplicas::new(&mut self.transaction).holds_owned(account).await? {
-            return Ok(true);
-        }
-
-        PgRequests::new(&mut self.transaction).holds_owned(account).await
+    async fn find_footprint(&mut self, account: &AccountId) -> Result<Footprint, StoreFault> {
+        let holds_scopes =
+            PgScopes::new(&mut self.transaction, &self.registry).holds_owned(account).await?;
+        let holds_replicas = PgReplicas::new(&mut self.transaction).holds_owned(account).await?;
+        let holds_requests = PgRequests::new(&mut self.transaction).holds_owned(account).await?;
+        Ok(Footprint::new(holds_scopes, holds_replicas, holds_requests))
     }
 
     async fn find_clock_floor(&mut self) -> Result<ClockFloor, StoreFault> {
@@ -552,7 +607,7 @@ mod tests {
             let refused = match waited {
                 Ok(_) => "opens".to_string(),
                 Err(OpenError::Erased) => "refused as erased".to_string(),
-                Err(OpenError::Store(fault)) => fault.to_string(),
+                Err(error @ (OpenError::Fenced | OpenError::Store(_))) => error.to_string(),
             };
 
             let opened = store.write(&john, &rotated).await.unwrap();

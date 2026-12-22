@@ -170,7 +170,10 @@ class JournalReplayFuzzTests {
                 assertFalse(local.isPending)
                 assertEquals(expected.stamp, local.values.getValue("documentStamp"))
                 assertEquals(expected.mood, local.values.getValue("mood")); assertEquals(expected.energy, local.values.getValue("energy")); assertEquals(expected.source, local.values.getValue("source"))
-                if (expected.body.isEmpty()) count("blank")
+                if (expected.body.isEmpty()) {
+                    count("blank")
+                    assertTrue(state.revisions[key].orEmpty().none { it.member("id").str() == day })
+                }
             }
             assertTrue(state.clock.ms <= clock.now() + Constants.MAX_SKEW_MS)
             val rows = state.rows[key].orEmpty().values.toList()

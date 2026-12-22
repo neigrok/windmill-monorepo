@@ -97,7 +97,7 @@ fn a_live_socket_answers_what_a_pull_would_refuse_from_one_snapshot_and_ignores_
         log.events(),
         [
             "open",
-            "is_erased",
+            "find_account_state",
             "close",
             "INFO a live socket's first message that is no frame is ignored error=the frame's op is none of sub, unsub and ping",
             "open",
@@ -170,7 +170,7 @@ fn an_upgrade_is_refused_to_an_ended_session_and_past_the_sockets_its_client_or_
             "find_epoch",
             "close",
             "open",
-            "is_erased",
+            "find_account_state",
             "close",
             "INFO an upgrade is refused refusal=its client holds 1 live sockets, as many as one may",
             "open",
@@ -250,9 +250,9 @@ fn an_upgrade_of_an_erased_account_is_refused_and_keeps_no_socket() {
         [
             "write",
             "open",
-            "is_erased",
+            "find_account_state",
             "close",
-            "INFO an upgrade is refused: its account is erased",
+            "INFO an upgrade is refused: its account is closed state=erased",
             "open",
             "find_epoch",
             "close"

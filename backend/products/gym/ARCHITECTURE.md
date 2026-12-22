@@ -110,7 +110,8 @@ session's set revisions and share, a log share's snapshots) and on the account
   movement's `exercise`, or a seed's `exerciseName`. The list ships on the catalog read.
 - The seed is **64 movements** across the seven patterns, `ON CONFLICT DO NOTHING`. Steps by equipment:
   barbell 2.5, dumbbell 2.0, machine 5.0, cable 2.5, bodyweight 2.5, kettlebell 4.0. `dip`, `pull-up`
-  and `muscle-up` are distinct ids; "weighted" is load, not identity.
+  and `muscle-up` are distinct ids; "weighted" is load, not identity. The movements' source is
+  `packages/api-contract/gym/movements.json`, and the web's tests hold the rows `schema.sql` seeds to it.
 
 ### 3.2 Sessions and sets
 

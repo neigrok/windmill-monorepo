@@ -90,9 +90,8 @@ writable form omits every null field, `name` included.
 
 **Load count.** Volume and tonnage count each set as `max(0, weightKg) × reps × count`: a load is
 entered per dumbbell, so `count` is the resolved `loadCount` for a movement whose resolved equipment is
-`dumbbell` (the override's `loadCount`, else the seed's, else two; `goblet-squat`, `dumbbell-row`,
-`suitcase-carry` and `overhead-triceps-extension` hold one), and one for every other equipment, a
-`loadCount` left on a non-dumbbell override included. A bodyweight set counts only positive added load;
+`dumbbell` (the override's `loadCount`, else the seed's in [`movements.json`](../movements.json), else two), and
+one for every other equipment, a `loadCount` left on a non-dumbbell override included. A bodyweight set counts only positive added load;
 an assisted set counts nothing. Every volume read takes the resolved catalogue.
 
 **Load unit.** `Readout.loadUnit` takes resolved `equipment` and `loadCount`: two dumbbells read

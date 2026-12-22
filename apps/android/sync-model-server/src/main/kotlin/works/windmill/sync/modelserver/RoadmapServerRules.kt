@@ -206,9 +206,9 @@ class RoadmapServerRules : ServerRules {
     }
 
     // §5: a change to a step or a kind carries its life as alive; one that is still dead once it has joined, the delete being newer, the server
-    // revives.
+    // revives. A create is no change and revives nothing.
     private fun revive(context: RuleContext, outcome: Outcome) {
-        for (delta in context.deltas.filter { it.key.type in REVIVED_BY_A_CHANGE && it.life?.state == "alive" }) {
+        for (delta in context.deltas.filter { it.key.type in REVIVED_BY_A_CHANGE && it.op == "revive" }) {
             val row = outcome.row(context.originScope, delta.key.type, delta.key.id.string!!)
             if (!present(row)) outcome.append(context.originScope, Json.objectOf("t" to Json.of(delta.key.type), "id" to delta.key.id.json, "life" to serverStamped(Json.of("alive")))
                 .with("born" to row?.get("born")))
@@ -295,7 +295,7 @@ class RoadmapServerRules : ServerRules {
         }
     }
 
-    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, now: Long, scope: ScopeKey, context: ServerState) =
+    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, written: List<Row>, now: Long, scope: ScopeKey, context: ServerState) =
         revisions.sortedWith(ServerState.revisionOrder).groupBy { it.recordKey to it.member("field").str() }.values.map { it.last() }
 
     // The owner's roadmaps as their `tree` records hold them: where a subtree sits, which subtrees a step owns, and what lies under a roadmap.

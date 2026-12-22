@@ -5,6 +5,7 @@
 #include "platform/application/sync/ServerCall.h"
 #include "platform/domain/sync/Digest.h"
 #include "platform/domain/sync/Wire.h"
+#include "test/SyncCorpus.h"
 #include "test/platform/application/sync/SyncWorld.h"
 #include "test/testing.h"
 
@@ -48,6 +49,15 @@ inline Json::Value object(std::initializer_list<std::pair<const char*, Json::Val
   Json::Value value(Json::objectValue);
   for (const auto& [key, member] : members) value[key] = member;
   return value;
+}
+
+// roadmap/admit.json, whose resent creates of a deleted step or kind the server still revives.
+inline corpus::PartlyPending createsRevive(corpus::Runner run) {
+  return corpus::PartlyPending{std::move(run),
+                               "A.1 Revival's create that revives nothing: the C++ server is frozen, and the gap closes at the cut-over to the Rust one",
+                               {"a create of a step deleted elsewhere, sent again, changes nothing",
+                                "a create of a kind deleted elsewhere, sent again, changes nothing",
+                                "a create of a step that owns a subtree, deleted elsewhere, sent again, changes nothing, and the subtree stays private"}};
 }
 
 // §6.12 in a dumped state: every scope's stored digest is the sum over its alive rows.

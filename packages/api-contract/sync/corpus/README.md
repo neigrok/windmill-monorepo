@@ -363,6 +363,9 @@ heads neither append a revision nor trigger pruning. These are product rules sup
 generic internal replacement and revision-pruning hook; the engine admission core knows no product
 name. Canonical revision keys win over any metadata key of the same name.
 
+An admission that leaves a page with no writing is the exception: it erases every revision of its
+day, keeps none of the outgoing body and runs no bound.
+
 `journal.claimPage` checks the same normalized payload without an incoming content stamp. Its
 stable `claimId` has a persistent receipt: identical replay writes nothing; changed arguments answer
 `claim-conflict`. A new claim joins account prose before local prose: whitespace-only account yields
@@ -378,11 +381,13 @@ values, and carries a full counter; only the bounded server envelope HLC is engi
 ### Journal files
 
 - `journal/admit.json`: the `admit/*.json` shape with journal's binding. It includes strict save
-  ordering, internal-marker refusal, duplicate audit capture, clear and blank resources, independent
+  ordering, internal-marker refusal, duplicate audit capture, clear and blank resources, the erasure
+  of a cleared day's revisions and the older and newer edits that follow it, independent
   future content clocks, ranked onboarding, claim joins, receipt replay/conflict and cap rollback.
 - `journal/revisions.json`: compact direct pruning vectors. Input revisions are
   `{day,rev,bytes,archivedAt}`; expand each body as `"x".repeat(bytes)`, with `t=page,field=body`.
-  `input.days` are the days archived by this admission and `serverNow` the pruning instant.
+  `input.days` are the days archived by this admission, `input.emptied` the days it left with no
+  writing (never one of `days`), and `serverNow` the pruning instant.
   `expect.kept` is the retained rev list in newest-first order. This tests the 8 MiB boundary without
   repeating megabytes in the corpus.
 - `journal/content-clock.json`: `{input:{pair,observed?,now,actor},expect:{stamp}}` for the separate
@@ -510,8 +515,9 @@ is not alive or not declared reading absent) → `ok`, no change, write `[]`, `s
    dies kills its alive write fates; an alive `coachMessage` whose stored `state` is `completed`, `declined`,
    `failed` or `stopped`, written by an intent delta at `state`, `text`, `calls` or `receipts` →
    `turn-final`.
-2. **Revival.** An intent delta of a `node` or a `kind` carrying an alive life whose record is dead once
-   joined (the delete is newer) appends `life := alive` at the next pass's server stamp.
+2. **Revival.** An intent's `revive` (§4.1) of a `node` or a `kind` whose record is still dead once joined (the
+   delete is newer) appends `life := alive` at the next pass's server stamp. A `create` on a dead record is `ok`
+   with no change.
 3. **A roadmap's death** (in `self/roadmap`): each `tree` record whose joined life turns dead kills every alive
    subtree under it. Each such roadmap, and each subtree it kills, then kills every alive `coachThread` whose
    `treeId` names it, as that thread's own death does (check 1), and every alive `coachProposal` whose `treeId`

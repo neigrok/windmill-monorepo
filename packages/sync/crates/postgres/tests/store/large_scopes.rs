@@ -1,10 +1,12 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 use std::sync::Arc;
+use std::time::Duration;
 
 use sqlx::{AssertSqlSafe, PgPool};
 use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
-use sync_core::digest::PayloadDigest;
+use sync_core::digest::{PayloadDigest, RowHash};
 use sync_core::id::{AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
@@ -18,6 +20,7 @@ use sync_server::ports::store::{
     ResultKey, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite,
     ScopeHead, ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
 };
+use sync_server::revisions::{BudgetPrune, RevisionBudget, RevisionPrune};
 
 use crate::database::{probe_registry, probe_scope, probe_tree, row_write, with_store, writable};
 use crate::measured::IndexReads;
@@ -52,6 +55,35 @@ async fn keyed_statements_read_only_their_keys_beside_few_large_scopes_or_thousa
     ];
     assert_eq!(beside_few_large, only_their_keys);
     assert_eq!(beside_thousands_small, only_their_keys);
+}
+
+// One index entry of each text its account keeps, which its budget bounds, then the row and chunks of the one it removes.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_budget_reads_its_own_accounts_entries_and_no_kept_text_beside_few_large_or_thousands_small_accounts()
+ {
+    let mut beside_few_large = Vec::new();
+    with_store("budget_few_large", async |store, pool| {
+        beside_few_large = budget_prunes_beside(&store, &pool, 4, 5000).await;
+    })
+    .await;
+
+    let mut beside_thousands_small = Vec::new();
+    with_store("budget_thousands_small", async |store, pool| {
+        beside_thousands_small = budget_prunes_beside(&store, &pool, 2000, 5).await;
+    })
+    .await;
+
+    let own_entries_alone = [
+        "force_custom_plan, 9 kept: entries text_revisions 9, rows 0, chunks nothing",
+        "force_custom_plan, 499 kept: entries text_revisions 499, rows 0, chunks nothing",
+        "force_custom_plan, 500 kept: entries text_revisions 501, rows 1, chunks TOAST 2",
+        "force_generic_plan, 9 kept: entries text_revisions 9, rows 0, chunks nothing",
+        "force_generic_plan, 499 kept: entries text_revisions 499, rows 0, chunks nothing",
+        "force_generic_plan, 500 kept: entries text_revisions 501, rows 1, chunks TOAST 2",
+    ];
+    assert_eq!(beside_few_large, own_entries_alone);
+    assert_eq!(beside_thousands_small, own_entries_alone);
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -383,7 +415,7 @@ async fn an_accounts_data_probe_reads_one_entry_of_what_it_holds_beside_thousand
             ("nothing's", &jim),
         ] {
             let before = IndexReads::new(read.connection(), "sync", &tables).await;
-            let holds = read.holds_account_data(account).await.unwrap();
+            let holds = read.find_footprint(account).await.unwrap().holds();
             let after = IndexReads::new(read.connection(), "sync", &tables).await;
             reads.push(format!(
                 "{} {holder}, {holds}: {}",
@@ -1129,7 +1161,13 @@ async fn keyed_reads_beside(store: &PgStore, pool: &PgPool, others: u64, each: u
             batch.put_row(lap(head.key(), n, run));
             for rev in 1..=3 {
                 let key = RevisionKey::new(title(head.key(), n), Seq::new(rev).unwrap());
-                batch.keep_revision(Revision::new(key, "Big task", Object::default()));
+                let archived_at = EpochMs::new(1000 * rev).unwrap();
+                batch.keep_revision(Revision::new(
+                    key,
+                    "Big task",
+                    Object::default(),
+                    archived_at,
+                ));
             }
         }
         batch.put_row(lap(head.key(), 90001, "run90001"));
@@ -1268,13 +1306,125 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     let before = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let mut batch = Batch::new();
     let put = RevisionKey::new(title("card01999"), Seq::new(4).unwrap());
-    batch.keep_revision(Revision::new(put, "Bigger task", Object::default()));
-    batch.prune_revisions(title("card01999"), 3);
+    let archived_at = EpochMs::new(4000).unwrap();
+    batch.keep_revision(Revision::new(
+        put,
+        "Bigger task",
+        Object::default(),
+        archived_at,
+    ));
+    batch.prune_revisions(RevisionPrune::Latest(BTreeMap::from([(
+        title("card01999"),
+        3,
+    )])));
     write.revisions().write(&batch).await.unwrap();
     let after = IndexReads::new(write.connection(), "sync", &keyed_tables).await;
     let read = after.since(&before);
     reads.push(format!("revisions write of one put and its prune: {read}"));
 
+    reads
+}
+
+// One text replaced in accounts of 9, 499 and 500 long kept ones beside others of `each`, vacuumed before each; none commits.
+async fn budget_prunes_beside(
+    store: &PgStore,
+    pool: &PgPool,
+    others: u64,
+    each: u64,
+) -> Vec<String> {
+    let card = store.registry().type_decl("card").unwrap();
+    let title = |scope: &ScopeKey, n: u64| {
+        let id = RecordId::new(&Json::String(format!("card{n:05}").into())).unwrap();
+        let row = RowAddress::new(scope.clone(), RecordKey::new(card.id(), id));
+        TextField::new(row, card.field("title").unwrap().id())
+    };
+    let kept = |scope: &ScopeKey, n: u64, text: &str| {
+        let key = RevisionKey::new(title(scope, n), Seq::new(n).unwrap());
+        Revision::new(
+            key,
+            text,
+            Object::default(),
+            EpochMs::new(1000 + n).unwrap(),
+        )
+    };
+    let long_text = |n: u64| {
+        let hashes = (0..60).map(|part| RowHash::sha256(format!("{n} {part}").as_bytes()));
+        hashes.map(|hash| hash.to_string()).collect::<String>()
+    };
+
+    let measured = [("John Doe", 9), ("Jane Doe", 499), ("Jim Doe", 500)];
+    for (name, size) in measured {
+        let head = probe_scope(name);
+        let mut batch = Batch::new();
+        for n in 1..=size {
+            batch.keep_revision(kept(head.key(), n, &long_text(n)));
+        }
+        batch.put_scope(head);
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+    let users: Vec<u64> = (1..=others).collect();
+    for hundred in users.chunks(100) {
+        let mut batch = Batch::new();
+        for user in hundred {
+            let head = probe_scope(&format!("Other Doe {user:04}"));
+            for n in 1..=each {
+                batch.keep_revision(kept(head.key(), n, "Big task"));
+            }
+            batch.put_scope(head);
+        }
+        store.maintain().await.unwrap().commit(batch).await.unwrap();
+    }
+    sqlx::query("analyze").execute(pool).await.unwrap();
+
+    let toast: String = sqlx::query_scalar(
+        "select t.relname::text from pg_class t join pg_class c on c.reltoastrelid = t.oid
+         where c.oid = 'sync.text_revisions'::regclass",
+    )
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let rows_read = "select sum(pg_stat_get_xact_tuples_fetched(indexrelid))::bigint
+                     from pg_index where indrelid = 'sync.text_revisions'::regclass";
+
+    let ninety_days = Duration::from_secs(90 * 24 * 60 * 60);
+    let budget = RevisionBudget::new(10, 500, ByteCount::new(8 << 20), ninety_days);
+    let mut reads = Vec::new();
+    for plan in ["force_custom_plan", "force_generic_plan"] {
+        for (name, size) in measured {
+            let leave_no_dead_entry = "vacuum (analyze, index_cleanup on) sync.text_revisions";
+            sqlx::query(leave_no_dead_entry).execute(pool).await.unwrap();
+
+            let scope = probe_scope(name).key().clone();
+            let added = kept(&scope, size + 1, "Biggest task");
+            let replaced = BTreeSet::from([added.key().field().clone()]);
+            let prune = BudgetPrune::new(budget, replaced, added.archived_at());
+            let mut batch = Batch::new();
+            batch.keep_revision(added);
+            batch.prune_revisions(RevisionPrune::Within(prune));
+
+            let mut write = store.maintain().await.unwrap();
+            let set_plan = format!("set local plan_cache_mode = {plan}");
+            sqlx::query(AssertSqlSafe(set_plan)).execute(write.connection()).await.unwrap();
+            let entries = IndexReads::new(write.connection(), "sync", &["text_revisions"]).await;
+            let chunks = IndexReads::new(write.connection(), "pg_toast", &[&toast]).await;
+            let rows: i64 =
+                sqlx::query_scalar(rows_read).fetch_one(write.connection()).await.unwrap();
+            write.revisions().write(&batch).await.unwrap();
+            let entries_after =
+                IndexReads::new(write.connection(), "sync", &["text_revisions"]).await;
+            let chunks_after = IndexReads::new(write.connection(), "pg_toast", &[&toast]).await;
+            let rows_after: i64 =
+                sqlx::query_scalar(rows_read).fetch_one(write.connection()).await.unwrap();
+            write.rollback().await.unwrap();
+
+            reads.push(format!(
+                "{plan}, {size} kept: entries {}, rows {}, chunks {}",
+                entries_after.since(&entries),
+                rows_after - rows,
+                chunks_after.since(&chunks).replace(&toast, "TOAST")
+            ));
+        }
+    }
     reads
 }
 

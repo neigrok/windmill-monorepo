@@ -2,11 +2,12 @@ use std::slice;
 use std::sync::Arc;
 
 use sqlx::postgres::PgPoolOptions;
+use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId};
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
-use sync_core::seq::{IntentNumber, Seq};
+use sync_core::seq::{IntentNumber, NameOrder, Seq};
 use sync_postgres::store::PgStore;
 use sync_server::access::Reader;
 use sync_server::ports::store::{
@@ -79,6 +80,7 @@ async fn a_keyed_read_answers_each_key_once_in_key_order_however_often_it_is_ask
             RevisionKey::new(title.clone(), Seq::new(1).unwrap()),
             "Big task",
             Object::default(),
+            EpochMs::new(1000).unwrap(),
         );
 
         let result_key = ResultKey::new(replica, IntentNumber::new(1).unwrap());
@@ -196,7 +198,7 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
             let mut batch = Batch::new();
             batch.put_scope(head.clone());
             let mut write = indexed.maintain().await.unwrap();
-            write.accounts().put(&[Account::new(account.clone(), AccountName::new("John Doe").unwrap())]).await.unwrap();
+            write.accounts().put(&[Account::new(account.clone(), AccountName::new("John Doe").unwrap(), NameOrder::ZERO)]).await.unwrap();
             write.commit(batch).await.unwrap();
         }
 
@@ -219,6 +221,7 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
                     revision_key(head, n),
                     "Big task",
                     Object::default(),
+                    EpochMs::new(1000).unwrap(),
                 ));
                 batch.put_result(StoredResult::new(result_key(n), digest, None, 1));
 

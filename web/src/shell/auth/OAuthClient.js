@@ -4,7 +4,7 @@
 import { AuthError } from './AuthClient.js';
 import { API_BASE } from '../apiBase.js';
 
-// The registered client behind a client_id, so the screen renders a verified name, not URL text.
+// The registered client behind a client_id, so the screen can check where the answer would go.
 export async function fetchConsentClient(clientId) {
   const response = await get(`/v1/oauth/client?client_id=${encodeURIComponent(clientId)}`);
   if (response.ok) return response.json();

@@ -1,0 +1,11 @@
+[package]
+name = "pages"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+serde_json = "1.0.154"
+
+[lints]
+workspace = true

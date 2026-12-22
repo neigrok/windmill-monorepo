@@ -19,23 +19,9 @@ impl<'t> PgAccounts<'t> {
         Self { connection }
     }
 
-    pub async fn find(&mut self, ids: &[AccountId]) -> Result<Vec<Account>, StoreFault> {
-        let ids: Vec<&str> = ids.iter().map(AccountId::as_str).collect();
-
-        let rows = sqlx::query(
-            "select id, name from sync.accounts where id = any($1::text[]) order by id",
-        )
-        .bind(ids)
-        .fetch_all(&mut *self.connection)
-        .await
-        .map_err(store_fault)?;
-
-        rows.iter().map(AccountColumns::decode).collect()
-    }
-
     // Every account in id order, as a server state writes them.
     pub async fn find_all(&mut self) -> Result<Vec<Account>, StoreFault> {
-        let rows = sqlx::query("select id, name from sync.accounts order by id")
+        let rows = sqlx::query("select id, name, name_order from sync.accounts order by id")
             .fetch_all(&mut *self.connection)
             .await
             .map_err(store_fault)?;
@@ -55,9 +41,10 @@ impl<'t> PgAccounts<'t> {
         }
 
         let upsert = sqlx::query(
-            "insert into sync.accounts (id, name)
-             select w.id, w.name from unnest($1::text[], $2::text[]) as w(id, name)
-             on conflict (id) do update set name = excluded.name",
+            "insert into sync.accounts (id, name, name_order)
+             select w.id, w.name, w.name_order
+             from unnest($1::text[], $2::text[], $3::bigint[]) as w(id, name, name_order)
+             on conflict (id) do update set name = excluded.name, name_order = excluded.name_order",
         );
         columns.bind(upsert).execute(&mut *self.connection).await.map_err(store_fault)?;
 
@@ -102,6 +89,20 @@ impl AccountRepository for PgAccounts<'_> {
 
         Ok(())
     }
+
+    async fn find(&mut self, ids: &[AccountId]) -> Result<Vec<Account>, StoreFault> {
+        let ids: Vec<&str> = ids.iter().map(AccountId::as_str).collect();
+
+        let rows = sqlx::query(
+            "select id, name, name_order from sync.accounts where id = any($1::text[]) order by id",
+        )
+        .bind(ids)
+        .fetch_all(&mut *self.connection)
+        .await
+        .map_err(store_fault)?;
+
+        rows.iter().map(AccountColumns::decode).collect()
+    }
 }
 
 // Accounts as `sync.accounts`' columns, one array each for an `unnest`, and read back from them.
@@ -109,6 +110,7 @@ impl AccountRepository for PgAccounts<'_> {
 pub struct AccountColumns<'a> {
     ids: Vec<&'a str>,
     names: Vec<&'a str>,
+    name_orders: Vec<i64>,
 }
 
 impl<'a> AccountColumns<'a> {
@@ -119,22 +121,25 @@ impl<'a> AccountColumns<'a> {
     pub fn push(&mut self, account: &'a Account) {
         self.ids.push(account.id().as_str());
         self.names.push(account.name());
+        self.name_orders.push(account.name_order().get().cast_signed());
     }
 
-    // The two arrays in the column order of `sync.accounts`, from the query's first parameter.
+    // The three arrays in the column order of `sync.accounts`, from the query's first parameter.
     pub fn bind<'q>(
         self,
         query: Query<'q, Postgres, PgArguments>,
     ) -> Query<'q, Postgres, PgArguments> {
-        query.bind(self.ids).bind(self.names)
+        query.bind(self.ids).bind(self.names).bind(self.name_orders)
     }
 
     pub fn decode(row: &PgRow) -> Result<Account, StoreFault> {
         let id: String = row.try_get("id").map_err(store_fault)?;
         let name: String = row.try_get("name").map_err(store_fault)?;
+        let name_order: i64 = row.try_get("name_order").map_err(store_fault)?;
 
         let id = Column::new("sync.accounts.id").account(&id)?;
         let name = Column::new("sync.accounts.name").account_name(&name)?;
-        Ok(Account::new(id, name))
+        let name_order = Column::new("sync.accounts.name_order").name_order(name_order)?;
+        Ok(Account::new(id, name, name_order))
     }
 }

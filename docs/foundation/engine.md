@@ -558,7 +558,9 @@ A product's **rails** are a deployment that serves one composition: its own serv
 door base and its live socket. The C++ server serves the shared composition `windmill`, version 16, which composes
 gym, journal and roadmap. Roadmap's rails serve the composition `roadmap`
 (`packages/api-contract/roadmap/sync/composition.json`, version 18, minimum 17) from a service of its own
-([roadmap-service.md](roadmap-service.md)). A client keeps one store for each rails it syncs with, with its own
+([roadmap-service.md](roadmap-service.md)). Gym's rails serve the composition `gym`
+(`packages/api-contract/gym/sync/composition.json`, version 17, minimum 17) from the service
+[gym-service.md](gym-service.md) specifies. A client keeps one store for each rails it syncs with, with its own
 replicas, door base and live socket, and each store speaks its rails' composition alone.
 
 - **Composition in hello.** From composition version `HELLO_COMPOSITION_SCHEMA` (17), every `200` hello MUST
@@ -3967,9 +3969,9 @@ type** (§9.2): `tree`. No type is the headline.
 |---|---|---|---|---|---|
 | `tree` | self/roadmap | minted g, governs `tree:<id>` | terminal, keep | const server: `parent` `{tree, step}` or null (default null), whose `tree` is a tree of self/roadmap and `step` a node of `tree/<tree>` (E-8) | A replica-origin delete of a subtree's record → `not-a-root`. Its death, a root's or a subtree's, kills every subtree under it, the Coach conversations and proposals about each, and each step of the owner's roadmaps that stay alive whose alive pointer opens one of them and that owns no subtree. |
 | `meta` | tree | singleton | — | lww: `title` ≤200 chars, `guide` ≤5 000 chars, `visibility` ∈ {private, public} (private); lww server: `guideInherited` (false), `reach` ∈ {private, public}, which `opens` at {public} (private); const server: `root` `ref<tree>`, unset on a root, which reads its own id; `parent` as `tree.parent`; `depth` 0–8 (0); `forkedFrom` a tree id | A delta writing `visibility` on a subtree's `meta` → `not-a-root`. A changed `guide` register clears `guideInherited` unless the intent writes it. `reach` is the root's `visibility` while the subtree stands, and `private` otherwise; a root's is its `visibility`. |
-| `node` | tree | derived, by domain | revivable, keep | lww: `label` ≤200 chars, `icon` ≤64 chars, `color` a hue (terracotta), `ord`, `status` null or ∈ {none, complete} (null), `description` ≤16 000 chars, `links` (`maxItems` 32 of {`url` ≤2 048 chars, `label` ≤200 chars}); lww server: `branch` `ref<tree>` or null (null) | Cap 10 000. A change carrying an alive life that joins dead is revived. A change of its presence writes the reach of the subtrees it owns. |
+| `node` | tree | derived, by domain | revivable, keep | lww: `label` ≤200 chars, `icon` ≤64 chars, `color` a hue (terracotta), `ord`, `status` null or ∈ {none, complete} (null), `description` ≤16 000 chars, `links` (`maxItems` 32 of {`url` ≤2 048 chars, `label` ≤200 chars}); lww server: `branch` `ref<tree>` or null (null) | Cap 10 000. A `revive` (§4.1) that joins dead is revived. A change of its presence writes the reach of the subtrees it owns. |
 | `edge` | tree | keyed `[from, to]`, `ref<node>` each | yes, keep | — | Cap 20 000. A loop is admitted. |
-| `kind` | tree | derived, by domain | revivable, keep | lww: `hue` a hue (terracotta), `label` ≤24 chars, `description` ≤80 chars, `ord` | Cap 6. Two kinds of one hue are admitted. A change carrying an alive life that joins dead is revived. |
+| `kind` | tree | derived, by domain | revivable, keep | lww: `hue` a hue (terracotta), `label` ≤24 chars, `description` ≤80 chars, `ord` | Cap 6. Two kinds of one hue are admitted. A `revive` (§4.1) that joins dead is revived. |
 | `progress` | overlay | keyed `ref<node>` | none | lww: `mark` {`status` ∈ {complete, none}, `outOfOrder`} ({none, false}) | A reader's own marks. |
 | `pointer` | overlay | keyed `ref<node>` | yes, keep | lww: `opens` `ref<tree>` | The owner's only (below). |
 | `subtask` | overlay | minted | terminal, spent | const: `step` `ref<node>`; lww: `label` ≤200 chars, `done` (false), `ord` | Cap 20 000. The owner's only. Replica origin. |
@@ -3983,9 +3985,10 @@ type** (§9.2): `tree`. No type is the headline.
 **The owner's records.** A `pointer`, `subtask`, `stepLink` or `stepNote` in an overlay whose owner is not
 its tree's owner → `forbidden`, so a reader's overlay holds their marks alone (R-3).
 
-**Revival.** An intent's delta of a `node` or a `kind` carrying an alive life, whose record is still dead once
-joined (the delete is newer), takes `life := alive` at the server stamp of step 9's next pass. So a step or
-kind a person changed is present, whichever of the change and the delete came first.
+**Revival.** An intent's `revive` (§4.1) of a `node` or a `kind` whose record is still dead once joined (the
+delete is newer) takes `life := alive` at the server stamp of step 9's next pass. So a step or kind a person
+changed is present, whichever of the change and the delete came first. A `create` sent again after the delete
+leaves the record dead (§4.3, INV-2).
 
 **Visibility.** A root's `visibility` is the owner's field, written under the gesture's stamp, so the newest
 choice stands whenever it arrives. When an intent changes its value, by a delta or a restore, the root's `reach`
@@ -4073,8 +4076,8 @@ movement), `offer:<session>` (a pre-minted offer id) and `rack:<session>` (rack 
 Coach's `runningTurn` (the id of the Coach message whose turn this device is running, gym Coach §4.5),
 `runningRound` (`{message, callId, bytesBefore}`: that turn's round in flight and the UTF-8 bytes of its
 text before the round, Coach engine D-6) and `picture:<id>` (a `localOnly` picture held on this phone, gym Coach §9.3).
-**Surfaces:** web, iOS, Android. Coach writes through its device's replica on each. MCP, the import door and a dropped
-phone Coach turn's message write as the server (below).
+**Surfaces:** web, iOS, Android. Coach writes through its device's replica on each. MCP and the import door write
+as the server (below).
 **Adoption:** production tables are adopted in place (Appendix C).
 
 Every minted type mints 16 base-62 characters and is seeded (D-8): a seed of at most 58 characters,
@@ -4095,10 +4098,10 @@ catalog outside every scope (§0): each seed id is `foreign` to every account, a
 | `note` | minted g | terminal, spent | lww: `title` 1–60 chars, `body` ≤500 bytes, `ord` (D-25); lww server: `updatedAt` epoch ms ≥0 | Cap 10. Editor save guards the fields it writes. Client-derived `position` is the dense rank from 0 of `(ord, id)` among alive notes. R118 `updatedAt` is its content admission time; reorder leaves it alone. |
 | `weighin` | keyed (local date `YYYY-MM-DD`) | yes, spent; `wholePut` | lww: `kg` 20–400 quantum 0.01, `recordedAt` an epoch ms | `check` refuses an alive put of a day later than the day after `serverNow`'s UTC date with `bad-instant`. A weigh-in is one fact (§2.4): each put writes `kg`, `recordedAt` and presence at one stamp, so the newest stamp wins whole, and a newer put than a delete, held or not, keeps the weigh-in. A replica writes `recordedAt` from the read-and-commit function's `now`. No server-origin door writes a weigh-in. |
 | `prefs` | singleton | — | lww, with registry `default`s (§2.4): `units` ∈ {kg, lb} (kg), `restSeconds` 15–900 or null (null), `restSound` (true), `confirmHaptic` (true), `confirmSound` (false) | Phones edit `units`, `confirmHaptic`, `confirmSound`; the web edits those it draws, `units`, and `restSeconds` and `restSound` (WD10). |
-| `proposal` | minted g | terminal, spent | const: `routineId` `ref<routine>`, not a parent; `intent` ∈ {revise, remove}; `proposedName` ≤240 bytes; `summary` ≤400 bytes; `changes` (`maxItems` 100 of {`kind` ∈ {kept, added, removed, retargeted}, `exerciseId`, `before`, `after`}, each side {`sets`, `restSeconds`} as a routine entry's); `door` ∈ {ask, mcp}; `connection` ≤128 bytes; `agent` ≤64 chars; const server: `baseRevision` 1–2 147 483 647, `baseName` ≤240 bytes, `changeCount` 0–2 147 483 647; lww server: `threadId` (a Coach conversation's id) or null, `state` ranked (pending 0; applied, dismissed, superseded 1; unset reads `pending`), `supersededBy` (the proposal that replaced it), `settledAt` an epoch ms | Rules: [gym Coach](mobile/gym_coach.md) §9.2, §11. `changes` lists the lines the routine takes on, in order, then the lines it drops; `before` is on kept, removed and retargeted lines, `after` on kept, added and retargeted ones. A replica's create requires `door = ask`, and `connection` and `agent` empty or unset (`invalid`), and carries a guard (D-19) on every routine register its content is based on, `entries` and `name`, at the stamps it read; a moved stamp → `stale`. For a replica create, `check` requires both guards to match the joined routine registers (`invalid` otherwise). For every create, it matches each proposed line to the first unmatched base line of the same exercise; equal sides are `kept`, unequal sides `retargeted`, unmatched proposed lines `added`, then unmatched base lines `removed` in base order. The supplied changes must equal this diff. A revision leaves 1–50 entries, a name that is not blank (below) and no empty set scheme, and meets the load bound and the load floor; a removal leaves no proposed entries. A create whose `routineId` is absent, `foreign` or dead → `unknown-record`. A create supersedes the pending proposal of the same `(routine, door, connection)`: `state = superseded`, `supersededBy :=` the create's id, `settledAt := serverNow`, written before the new proposal is inserted; at most one is pending per `(routine, door, connection)`. R118 freezes `baseRevision`, `baseName` and `changeCount` at creation from the joined routine; later settlement never rewrites them. |
-| `workoutProposal` | minted g | terminal, spent | const: `sessionId` `ref<session>`, not a parent; `summary` ≤400 bytes; `changes` as a proposal's; `door` ∈ {ask, mcp}; `connection` ≤128 bytes; `agent` ≤64 chars; const server: `baseRevision` 1–2 147 483 647 (the plan revision it was based on), `changeCount` 0–2 147 483 647; lww server: `threadId` or null, `state` ranked as a proposal's, `supersededBy`, `settledAt` an epoch ms | A change to an open workout's plan Coach proposes ([gym Coach](mobile/gym_coach.md) §5 G-4): the whole plan, as a diff against the plan as it stands. No MCP tool proposes one, so no writer sends `door = mcp` (gym Coach §0). A replica's create requires `door = ask`, and `connection` and `agent` empty or unset, and carries a guard (D-19) on its session's `plan` at the stamp it read (`invalid` otherwise; a moved stamp → `stale`). For every create, `changes` must equal the proposal diff against the session's `plan.entries` (`invalid`), and the document it proposes, every line but the removed ones, meets the plan rules a plan write does, the load bound and the load floor. A create whose session is absent, `foreign` or dead → `unknown-record`; whose session has no plan → `invalid`; whose session is finished or 4 h past its last activity → `session-finished`. A create freezes `baseRevision := planRevision` and `changeCount` (R118's count of the diff, with no name term), and supersedes the pending workout proposal of the same `(session, door, connection)`: `state = superseded`, `supersededBy :=` the create's id, `settledAt := serverNow`. A net change of its session's `plan` supersedes every pending workout proposal of that session, every door's, with no `supersededBy`. Its session's death kills it. |
+| `proposal` | minted g | terminal, spent | const: `routineId` `ref<routine>`, not a parent; `intent` ∈ {revise, remove}; `proposedName` ≤240 bytes; `summary` ≤400 bytes; `changes` (`maxItems` 100 of {`kind` ∈ {kept, added, removed, retargeted}, `exerciseId`, `before`, `after`}, each side {`sets`, `restSeconds`} as a routine entry's); `door` ∈ {ask, mcp}; `connection` ≤128 bytes; `agent` ≤64 chars; const server: `baseRevision` 1–2 147 483 647, `baseName` ≤240 bytes, `changeCount` 0–2 147 483 647; lww server: `threadId` `ref<thread>`, not a parent, or null, `state` ranked (pending 0; applied, dismissed, superseded 1; unset reads `pending`), `supersededBy` (the proposal that replaced it), `settledAt` an epoch ms | Rules: [gym Coach](mobile/gym_coach.md) §9.2, §11. `changes` lists the lines the routine takes on, in order, then the lines it drops; `before` is on kept, removed and retargeted lines, `after` on kept, added and retargeted ones. A replica's create requires `door = ask`, and `connection` and `agent` empty or unset (`invalid`), and carries a guard (D-19) on every routine register its content is based on, `entries` and `name`, at the stamps it read; a moved stamp → `stale`. For a replica create, `check` requires both guards to match the joined routine registers (`invalid` otherwise). For every create, it matches each proposed line to the first unmatched base line of the same exercise; equal sides are `kept`, unequal sides `retargeted`, unmatched proposed lines `added`, then unmatched base lines `removed` in base order. The supplied changes must equal this diff. A revision leaves 1–50 entries, a name that is not blank (below) and no empty set scheme, and meets the load bound and the load floor; a removal leaves no proposed entries. A create whose `routineId` is absent, `foreign` or dead → `unknown-record`. A create supersedes the pending proposal of the same `(routine, door, connection)`: `state = superseded`, `supersededBy :=` the create's id, `settledAt := serverNow`, written before the new proposal is inserted; at most one is pending per `(routine, door, connection)`. R118 freezes `baseRevision`, `baseName` and `changeCount` at creation from the joined routine; later settlement never rewrites them. |
+| `workoutProposal` | minted g | terminal, spent | const: `sessionId` `ref<session>`, not a parent; `summary` ≤400 bytes; `changes` as a proposal's; `door` ∈ {ask, mcp}; `connection` ≤128 bytes; `agent` ≤64 chars; const server: `baseRevision` 1–2 147 483 647 (the plan revision it was based on), `changeCount` 0–2 147 483 647; lww server: `threadId` `ref<thread>`, not a parent, or null, `state` ranked as a proposal's, `supersededBy`, `settledAt` an epoch ms | A change to an open workout's plan Coach proposes ([gym Coach](mobile/gym_coach.md) §5 G-4): the whole plan, as a diff against the plan as it stands. No MCP tool proposes one, so no writer sends `door = mcp` (gym Coach §0). A replica's create requires `door = ask`, and `connection` and `agent` empty or unset, and carries a guard (D-19) on its session's `plan` at the stamp it read (`invalid` otherwise; a moved stamp → `stale`). For every create, `changes` must equal the proposal diff against the session's `plan.entries` (`invalid`), and the document it proposes, every line but the removed ones, meets the plan rules a plan write does, the load bound and the load floor. A create whose session is absent, `foreign` or dead → `unknown-record`; whose session has no plan → `invalid`; whose session is finished or 4 h past its last activity → `session-finished`. A create freezes `baseRevision := planRevision` and `changeCount` (R118's count of the diff, with no name term), and supersedes the pending workout proposal of the same `(session, door, connection)`: `state = superseded`, `supersededBy :=` the create's id, `settledAt := serverNow`. A net change of its session's `plan` supersedes every pending workout proposal of that session, every door's, with no `supersededBy`. Its session's death kills it. |
 | `thread` | minted g | terminal, spent | const: `title` 1–8 000 bytes | A Coach conversation ([gym Coach](mobile/gym_coach.md) §9.1): `title` is the first text message verbatim, or `Photo`. A create carries `title` (`invalid` otherwise). Delete kills its messages and writes `threadId = null` on every `proposal` and `workoutProposal` naming it. Not a primary type. |
-| `message` | minted g | terminal, spent | const: `threadId` `ref<thread>` parent; `role` ∈ {lifter, coach}; `replica` (the writer's replica id, D-3); `pictures` (`maxItems` 1 of {`id`, `mediaType` 1–255 bytes, `localOnly`}); `at` an epoch ms. lww: `text` ≤131 072 bytes; `truncated`; `receipt` ≤16 384 bytes of JCS; `calls` ≤32 768 bytes of JCS. `state` ranked (running 0; interrupted 1; completed, declined, failed, stopped 2; unset reads `running`) | One message of a conversation (gym Coach §9.1): the id of a Coach message is its turn id. A create carries `role` and `at` (`invalid` otherwise). A lifter message carries `threadId`, `role`, `text`, `pictures` and `at` only: a delta writing `replica`, `state`, `truncated`, `receipt` or `calls` on it → `invalid`, and its `text` is at most 8 000 bytes (`MAX_QUESTION_BYTES`; `invalid`). A Coach message's create carries `replica` (`invalid` otherwise). The `calls` and `receipt` a delta writes take the shapes of `packages/api-contract/gym/domain/coach-message.schema.json` (`invalid` otherwise), checked before finality. A writer's terminal state beats `interrupted` whatever the stamps (`joinRanked`). Once the stored `state` is a writer's terminal state, a delta writing `state`, `text`, `receipt` or `calls` → `message-final`; `truncated` and a delete stay admitted. The server-origin door `interrupt` writes `state = interrupted` on a `running` Coach message and nothing else (gym Coach §4.5). |
+| `message` | minted g | terminal, spent | const: `threadId` `ref<thread>` parent; `role` ∈ {lifter, coach}; `replica` (the writer's replica id, D-3); `pictures` (`maxItems` 1 of {`id`, `mediaType` 1–255 bytes, `localOnly`}); `at` an epoch ms. lww: `text` ≤131 072 bytes; `truncated`; `receipt` ≤16 384 bytes of JCS; `calls` ≤32 768 bytes of JCS. `state` ranked (running 0; interrupted 1; completed, declined, failed, stopped 2; unset reads `running`) | One message of a conversation (gym Coach §9.1): the id of a Coach message is its turn id. A create carries `role` and `at` (`invalid` otherwise). A lifter message carries `threadId`, `role`, `text`, `pictures` and `at` only: a delta writing `replica`, `state`, `truncated`, `receipt` or `calls` on it → `invalid`, and its `text` is at most 8 000 bytes (`MAX_QUESTION_BYTES`; `invalid`). A Coach message's create carries `replica` (`invalid` otherwise). The `calls` and `receipt` a delta writes take the shapes of `packages/api-contract/gym/domain/coach-message.schema.json` (`invalid` otherwise), checked before finality. A writer's terminal state beats `interrupted` whatever the stamps (`joinRanked`). Once the stored `state` is a writer's terminal state, a delta writing `state`, `text`, `receipt` or `calls` → `message-final`; `truncated` and a delete stay admitted. |
 
 **R118 — metadata and REST parity.** Today's behaviour and design canon bind gym's registry.
 The adopted columns already hold the facts below; the wire carries them as ordinary stamped
@@ -4150,9 +4153,10 @@ web, Swift and Kotlin domain suites claim them alongside training-rule regressio
 
 **Coach conversations** (gym Coach §9.1) are the engine records `thread` and `message` above, bound
 by the gym binding (§2.4) and stored in `gym_threads` and `gym_messages`. The server Coach's conversations were not
-adopted, and are deleted with it. A proposal's `threadId`
-is a plain string naming a `thread` or, on a proposal minted before the server Coach closed, one of its conversations;
-a `thread` death admits `threadId = null` on every proposal and workout proposal that names it, by consequence.
+adopted, and are deleted with it. The `threadId` of a
+proposal or a workout proposal is a `ref` from version 17, a plain string of the same shape at 16, and no parent, so a
+proposal may name a conversation that no longer exists, as one minted before the server Coach closed does. A `thread`
+death admits `threadId = null` on every proposal and workout proposal that names it, by consequence.
 
 **Cross-record checks** read stored records with the intent’s joined records and earlier staged
 consequences over them. Consequences run in intent order. A routine’s death clears `routineId` on
@@ -4361,8 +4365,8 @@ stale. Logging after a stale close issues a new `gym.start`.
 **Projections outside synced fields:** note `position` is client-derived (R118 above); set revisions
 (what a correction or a delete replaced). A session's death also deletes its workout share, which is outside the engine (§0).
 
-**Server-origin doors.** MCP, the import door (`POST /v1/gym/sessions/import`) and the drop of a
-phone Coach turn (gym Coach §4.5) admit as server origins (§6.3, D-23). [Gym ARCHITECTURE](../../backend/products/gym/ARCHITECTURE.md)
+**Server-origin doors.** MCP and the import door (`POST /v1/gym/sessions/import`) admit as
+server origins (§6.3, D-23). [Gym ARCHITECTURE](../../backend/products/gym/ARCHITECTURE.md)
 states how each builds its intents, what its builders read under the scope lock and answer without
 admitting (a start whose clock is ahead, a start under a discarded session's id, a discard of an
 unfinished session, a replayed create, a Coach note save the notes already hold), and how it
@@ -4418,6 +4422,7 @@ with the command. Its replica lifecycle is §7.10; it is distinct from the insta
    `archiveNonempty = true`. Even a scale-only save over nonempty body
    archives that body's head and gives the replacement a new rev. The replacement uses
    `archiveNonempty = true` and metadata holding the outgoing content stamp and `superseded_at`.
+   A save that leaves the page with no writing keeps no revision of its day (**Revisions**, below).
    The write map names the new
    lattice stamps. `apply` sets the legacy stamp columns to the content stamp and `updated_at` to
    server time, in the same transaction as the row and digest; those columns are projections, not
@@ -4550,8 +4555,8 @@ nothing is sent. Signed in, a page whose claim the account has not answered keep
 claim has yet to be sent: the next push still carries the deleted words, and reconciliation then removes this device's words
 from the account and no others. A refused claim whose page holds no text, deleted or typed away before the refusal or after
 it, leaves with its record, and the account's own page shows again. Deleting is not an undoable act: the emptied page is an
-invisible ordering marker, an echo quoting the page retracts with its passage, and the outgoing body stays a server-side
-revision under the bounds below.
+invisible ordering marker, an echo quoting the page retracts with its passage, and the server keeps no earlier version of
+the page (**Revisions**, below).
 
 **Revisions.** Keep every outgoing nonempty body, including duplicate text at different head revs.
 The revision table retains its outgoing content stamp and `superseded_at` as projection metadata.
@@ -4561,6 +4566,14 @@ remove rows older than 90 days (`superseded_at < serverNow − 90 days`). Equal 
 stable retention ordinal of D.3, newest first. Saves over empty bodies, stale saves and pulls do
 not prune. No sweep changes this table. Revision bytes exclude metadata; revisions never enter
 the scope digest.
+
+One save keeps nothing. An accepted save or claim that leaves a page with no writing erases every
+revision of its day in that same admission, and the outgoing body is not kept either. A person's
+delete and a page cleared by typing are this one save. Other days keep theirs, and the bounds do not
+run for it. A stale or refused save erases nothing. No later save needs an erased text: page bodies
+are replaced, never merged (step 3), so an edit older than the clearing writes nothing, and a newer
+one stands whole. A clearing newer than words its device had not yet pulled replaces them too, like
+any newer save, and nothing of them is kept.
 
 **Writers and reads.** Pages are written only through replicas; no server-origin door writes one.
 The REST reads in [journal ARCHITECTURE](../../backend/products/journal/ARCHITECTURE.md) (a page,

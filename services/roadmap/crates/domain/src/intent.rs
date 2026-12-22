@@ -667,6 +667,13 @@ impl OverlayRecord {
     }
 }
 
+// A record the intent revives: a create is no revival, and none is named here for it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Revived {
+    Step(StepId),
+    Kind(KindId),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MessageRegister {
     ThreadId,

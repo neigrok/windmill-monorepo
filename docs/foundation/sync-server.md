@@ -109,7 +109,7 @@ packages/sync/
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
                      text/          tokens.rs script.rs diff3.rs merge.rs
     server/src/      engine.rs envelope.rs access.rs pages.rs push.rs hello.rs retention.rs refusal.rs threads.rs
-                     client.rs errors.rs
+                     client.rs errors.rs erasure.rs fence.rs revisions.rs
                      ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
                                   before_pull.rs
                      admission/   admit.rs sender.rs requests.rs bounds.rs shape.rs delta_shape.rs access.rs
@@ -118,10 +118,12 @@ packages/sync/
                                   apply.rs lifecycle.rs result.rs scoped_receipt.rs working.rs gates.rs
                                   scopes.rs rows.rs
                      actions/     push.rs pull.rs before_pull.rs hello.rs call.rs open_live.rs sweep.rs
+                                  erase_account.rs put_account.rs fence_account.rs release_fence.rs
                      live/        hub.rs audience.rs roster.rs socket.rs inbox.rs subscriber.rs outbox.rs
                                   frame.rs metrics.rs
     postgres/src/    store.rs scopes.rs rows.rs revisions.rs replicas.rs results.rs requests.rs meta.rs
-                     accounts.rs columns.rs errors.rs migrate.rs visibility.rs claims.rs scope_sums.rs
+                     accounts.rs account_fences.rs erased_accounts.rs columns.rs errors.rs migrate.rs
+                     visibility.rs claims.rs scope_sums.rs
                      import/      form.rs checks.rs open_scope.rs record_rules.rs trees.rs import_store.rs
                                   errors.rs
                      tools/       rotate_epoch.rs audit_digests.rs rebuild_visibility.rs database.rs
@@ -237,12 +239,19 @@ create table sync.meta (
 );
 
 create table sync.accounts (
-  id   text collate "C" primary key,              -- the platform's account id
-  name text not null                              -- what a tree page's header shows (engine.md §6.7 step 6)
+  id         text collate "C" primary key,        -- the platform's account id
+  name       text not null,                       -- what a tree page's header shows (engine.md §6.7 step 6)
+  name_order bigint not null default 0            -- migration 0012: the order the platform sent the name in, §9.4
 );
 
 create table sync.erased_accounts (                -- migration 0008: kept for good, §9.4
   mark bytea primary key check (octet_length(mark) = 32)  -- sha256 of an erased account's id
+);
+
+create table sync.account_fences (                 -- migration 0012: a link's fence at its order, §9.4
+  mark        bytea primary key check (octet_length(mark) = 32),  -- sha256 of the account's id
+  fence_order bigint not null check (fence_order > 0),            -- the order the platform drew for the link
+  standing    boolean not null                                    -- false once released: the order's high-water mark
 );
 
 create table sync.scopes (
@@ -314,7 +323,9 @@ create table sync.text_revisions (     -- engine.md §6.11 bases with their arch
   archive  text not null,                          -- canonical JSON text
   text_hash    bytea not null check (octet_length(text_hash) = 32),     -- sha256 of each
   archive_hash bytea not null check (octet_length(archive_hash) = 32),
-  primary key (scope_id, type, id, field, rev)
+  archived_at  bigint not null,                    -- ms: when an admission replaced it, by that admission's clock
+  text_bytes   integer not null generated always as (octet_length(text)) stored,
+  primary key (scope_id, type, id, field, rev) include (archived_at, text_bytes)
 );
 create table sync.replicas (             -- engine.md §2.1
   id        text collate "C" primary key,
@@ -437,11 +448,20 @@ create index requests_started on sync.requests (started_at, account, request_id)
   select account, request_id from sync.requests
    where result_hash <> sha256(convert_to(result, 'UTF8')) or parts_hash <> sha256(convert_to(parts, 'UTF8'));
   ```
+- **A budget reads an index, never a text.** The key of `sync.text_revisions` carries the two values a revision
+  budget weighs (§6.4), so a prune reads its own scope's range of that one index and no text it keeps. The
+  scope's budget bounds the range. Until a vacuum marks a page's rows visible, an entry of that page also reads
+  its row, though never a text kept out of line. The key's columns come first, so `Latest`, `All` and a merge's base
+  still read a field's own entries.
 - **An erased account is a mark.** `sync.erased_accounts` keeps the SHA-256 of each erased account's id,
-  for good: the one thing kept of the account, and it names nobody (§9.4). Every write of an account
-  reads it through `sync.refuse_erased(mark)`, a `stable` function that raises `SYE01`, in its BEGIN's
-  last statement (§6.1). `scopes_owned (owner, key)` and `replicas_owned (account, id)` find an account's
-  scopes and replicas for its erasure, and `requests`' primary key its requests.
+  for good: the one thing kept of the account, and it names nobody (§9.4). `sync.account_fences` keeps
+  the same mark with the order of the last fence or release the platform sent for it, and whether that
+  fence stands; the account's erasure deletes the row. `sync.account_state(mark)`, a `stable` function,
+  says once which comes first: `erased` while the mark is kept, else `fenced` while a fence stands, else
+  `open`. Every write of an account reads it through `sync.refuse_closed(mark)`, which raises `SYE01` for
+  an erased account and `SYE04` for a fenced one, in its BEGIN's last statement (§6.1), and
+  `find_account_state` reads it in one statement. `scopes_owned (owner, key)` and `replicas_owned (account,
+  id)` find an account's scopes and replicas for its erasure, and `requests`' primary key its requests.
 - **No `jsonb` for answers.** A result, a request's result and parts, and a revision's archive are
   canonical JSON in `text`, and a revision's text is its UTF-8 in `bytea`. `jsonb` and `text` refuse
   U+0000, which a string may hold (engine.md §2.4), and `jsonb` would not keep the canonical bytes a
@@ -573,12 +593,13 @@ pub trait Store: Send + Sync + 'static {
 
 - **Every write is an account's, or maintenance.** `write(account, epoch)` opens the transaction of a push, a
   call, a `beforePull` command or a rename, as `account`; it answers `OpenError::Erased` once the account
-  is erased, and nothing else of it is written (§9.4). `maintain()` opens one of no account's: a sweep, an
-  erasure, an import, a test's seed. In PostgreSQL both BEGIN in one query, written in one place
+  is erased and `OpenError::Fenced` while it is fenced, and nothing else of it is written (§9.4).
+  `maintain()` opens one of no account's: a sweep, an erasure, a fence's release, an import, a test's
+  seed. In PostgreSQL both BEGIN in one query, written in one place
   (`postgres/src/store.rs`): read committed, `lock_timeout`, `statement_timeout` and the store's share
   (§9.2), then for a write, in this order, the epoch's proof `sync.refuse_other_epoch(epoch)` (§9.2), the
-  account's key whole `pg_advisory_xact_lock(k)`, `k` the mark's first eight bytes (§7.2), and the erased
-  check `select sync.refuse_erased(mark)`. `k` lives in PostgreSQL's one-key space, apart from the two-key
+  account's key whole `pg_advisory_xact_lock(k)`, `k` the mark's first eight bytes (§7.2), and the closed
+  check `select sync.refuse_closed(mark)`. `k` lives in PostgreSQL's one-key space, apart from the two-key
   one of the claim and the migrations; the other one-key locks there, an id's and a request's, are
   `hashtextextended` of text that starts `id ` or `request `, so `k` meets one only by a coincidence of two
   64-bit hashes, which would cost a wait and never an answer. The mark is read by a statement of its own: a
@@ -586,9 +607,12 @@ pub trait Store: Send + Sync + 'static {
   the lock's statement would not see the mark the erasure committed meanwhile. A maintenance's statements,
   and each silence between two, may take `SWEEP_TIMEOUT`. sqlx counts a transaction as begun once its
   BEGIN is sent and queues a ROLLBACK when the query fails, so a refused write's connection goes back to the
-  pool holding nothing. The memory store refuses a write on a snapshot that holds the mark, and one begun
-  before it loses at its commit to the erasure that committed first. It takes no account's lock: it serves
-  one process, whose gates order an account's admissions.
+  pool holding nothing. The memory store refuses a write on a snapshot that holds the mark or a standing
+  fence, and one begun before either loses at its commit to the erasure or the fence that committed first.
+  It takes no account's lock: it serves one process, whose gates order an account's admissions. Its
+  commits are optimistic, so a fence, a release or an erasure in flight loses as transient to any
+  account's commit, not only its own account's: the same safety as PostgreSQL's, with less liveness,
+  which its one process's gates and the platform's retry make up for.
 
 - **One registry, whichever loads it.** A record carries the declaration it was read under, and one of
   another registry joins nothing (§4.3). So `Engine::new` takes a store and a binding whose registries
@@ -615,14 +639,21 @@ pub trait Store: Send + Sync + 'static {
   `sync.meta`: the engine holds its epoch (§9.2). Each repository reads and
   locks only its own table, every call takes every key at once, as `= any($1)` or `unnest`, and every
   query is a verb: `find`, `find_children`, `find_holders`, `find_max_serials`, `lock`. Accounts are the
-  platform's (§9.4): a batch carries `put_account`, and `erase_account`, which deletes the account's row
-  and keeps its erasure (`Batch::erasures`), and the accounts repository only `lock(account)`, the
-  account's key taken whole for its erasure. A store keeps the erasures as marks in a table and a
-  repository of their own (`sync.erased_accounts`, `PgErasedAccounts`; `ErasedAccountTable` in memory). A
-  read transaction reads the accounts for a page's header, `is_erased(account)` for an upgrade, and
-  `holds_account_data(account)`, whether the store holds anything of the account, for the footprint a
-  product reports to the platform (roadmap-service.md §8.5): a scope it owns, alive or dead, a replica or a
-  request, each one `exists` on its index (`scopes_owned`, `replicas_owned`, the requests' primary key).
+  platform's (§9.4): a batch carries `put_account`, `erase_account`, which deletes the account's row and its
+  fence and keeps its erasure (`Batch::erasures`), and `put_fence` (`Batch::fences`, an `AccountFence`:
+  the account, its `FenceOrder` and whether it stands); the accounts repository has `lock(account)`, the
+  account's key taken whole for its erasure, its fence or its release, and `find(ids)`, the names a put
+  holds its order to, and the fences repository `find(account)`, the fence kept. A store keeps the
+  erasures and the fences in tables and repositories of their own (`sync.erased_accounts`,
+  `PgErasedAccounts`, `sync.account_fences`, `PgAccountFences`; `ErasedAccountTable` and
+  `AccountFenceTable` in memory). A write transaction reads `find_account_state(account)` and
+  `find_footprint(account)` under the account's key, as a fence decides by them. A read transaction reads
+  the accounts for a page's header, `find_account_state(account)`, open, fenced or erased, for a hello and
+  an upgrade, and `find_footprint(account)`, what the store holds of the account (`Footprint::Holds` or
+  `Empty`), for the footprint a product reports to the platform (roadmap-service.md §8.5): a scope it
+  owns, alive or dead, a replica or a request, each one `exists` on its index (`scopes_owned`,
+  `replicas_owned`, the requests' primary key). Both transactions read the footprint the same way, so the
+  fence and the footprint door count one list of sources.
   - **An account's own.** `scopes.find_owned(owner)` finds every scope the account owns in key order;
     `replicas.lock_owned(account)` and `requests.lock_owned(account)` lock its replicas and its requests
     in the sweep's key order; `scopes.lock_with_overlays(scope)` locks one scope and, for a tree, then
@@ -688,9 +719,9 @@ pub trait Store: Send + Sync + 'static {
     primary key per overlay, so it reads the owner's scopes and rows alone, however many others hold.
   - **Governed overlays.** `scopes.lock_governed(trees: &[Writable]) -> Vec<ScopeHead>` locks every
     overlay of the dying trees `for update`, in key order, in one statement over `scopes_overlays`.
-  - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key.
-    Under `RevisionsKept::Latest(n)`, which every binding chooses, the batch prunes a field's history
-    to its latest n in the commit; no admission loads a history.
+  - **Revisions.** `revisions.find(&[RevisionKey])` reads the `{rev}` bases a join names, by key. An
+    admission that replaces a text hands its batch the prune its binding's policy asks for (§6.4), and the
+    commit applies it; no admission loads a history.
   - **No lock before access.** A `ScopeLocks` entry is made of a `Writable`, a scope its caller may write, or
     a `Readable`, a tree he reads, which only `Reader`, the one access rule, makes. So a lock on a scope nobody
     judged does not compile (engine.md §6.1 step 3). Two maintenances answer nobody and lock what nobody
@@ -714,9 +745,10 @@ pub trait Store: Send + Sync + 'static {
     write per table, keyed by the table's key: a put, or a delete where the table has one (a revision,
     a replica, a request). A replica's results and their prune are one write, which prunes through its mark
     and then puts, and `drop_replica` prunes all of them, so no batch deletes a replica and leaves a
-    result; a text field's revision prune keeps its latest n after the batch's puts and drops.
+    result. It holds at most one `RevisionPrune`, applied after its puts and drops: `Latest`, each field to its
+    newest n by rev, or `Within`, the fields it replaced and the budget their scopes are cut to.
     `apply(batch)` issues one statement per table it touches: the rows statement keeps `sync.row_serials`
-    and the revisions statement applies the prunes, each in the same statement. `commit(batch)` applies and
+    and the revisions statement applies the prune, each in the same statement. `commit(batch)` applies and
     then commits. A sweep applies its batch and then commits an empty one, so what fails there is the COMMIT
     alone (§9.3).
     `rollback(self)` ends a write undone, and answers only once the store has released every lock
@@ -1074,8 +1106,31 @@ pub trait Projection<T>: Send + Sync {
   keep of every scope whose key names the account, its boards among them.
 - **Product codes.** A product's refusal carries a `ProductCode`, checked against the codes its
   registry declares when it is made.
-- **Text revisions.** The binding names each text field's revision policy, Appendix A's G6, and the
-  library prunes by it in the admitting transaction.
+- **Text revisions.** The binding states what its replaced texts are kept by, Appendix A's G6, as its
+  `RevisionsKept`; there is no default. Each revision holds the server time of the admission that replaced it
+  (`archived_at`), read once and never out of the product's archive metadata.
+  - `All` keeps every one, and `Latest(n)` the newest n of each field by rev.
+  - `Within(RevisionBudget)` bounds each scope by four values: `latest_per_field`, `latest_per_scope`,
+    `bytes_per_scope` (of the texts' UTF-8) and `age`. Engine.md A.3's rule for a journal is ten, 500, 8 MiB
+    and 90 days, in the journal's own binding.
+
+  Only an admission that replaces a text prunes, in the statement that writes the replaced one: a first text,
+  a merge that changes nothing and a read prune nothing, so an old revision stands until the scope's next one.
+  A budget cuts in A.3's order, over the replaced texts as they then stand:
+  1. each field this admission replaced, to its newest `latest_per_field`;
+  2. the scope, to its newest within `latest_per_scope` and `bytes_per_scope`: a text stays while it and every
+     newer one together fit both;
+  3. what was replaced longer ago than `age`.
+
+  Bytes and age are inclusive: texts of exactly `bytes_per_scope` stay, and so does one replaced exactly `age`
+  ago. The newest is the last replaced; of one time, the highest rev, which is the law's stable retention
+  ordinal (engine.md D.3). One admission may replace several texts of a scope, which then share both. The law
+  leaves that tie open, and the library breaks it by the text's place in ascending order: its type's name, its
+  id's JCS bytes, its field's name. So of a tie the first in that order is kept longest.
+
+  `BudgetPrune::find_past` is the rule, a pure function over ordered revisions. The memory store runs it, and
+  PostgreSQL's statement is held to it over random lives (§12.4). A merge over a pruned base is refused
+  `base-unknown`, as over one that never stood (engine.md §6.11).
 - **Engine commands.** The capture and restore commands of engine.md §6.4 belong to the library. A
   registry that marks a command `engine: capture` or `engine: restore` gets them, so a product writes
   none of that code. `admission::command` is the one place that chooses: an `IntentCall` is the product's,
@@ -1315,8 +1370,10 @@ rows, and none reads past its keys: a keyed statement takes its scope id per key
 its keys' index entries however the store's scopes are sized. Each keyed call takes all its keys, of
 every type, at once: `lock_ids` and `find_holders` for
 every global id the scope does not hold, `find_max_serials` for every serial group, `revisions.find` for
-every base. A batch's serial entries ride its rows statement and its revision prunes its revisions
-statement, so a commit stays one statement per table. A command's reads are its own fixed count: each
+every base. A batch's serial entries ride its rows statement and its revision prune its revisions
+statement, so a commit stays one statement per table. A budget's prune is the one that reads past its keys: one
+entry of the key's index for each text its scope keeps, which the budget itself bounds, however many the scope
+has ever replaced (§6.4). A command's reads are its own fixed count: each
 finds by key in the product's read model or takes a whole tree at once. A statement is one round trip
 once its connection has prepared it and two the first time; a connection's return to the pool costs
 one more, off the request's path. `sync_conformance` counts the statements themselves, at the
@@ -1500,9 +1557,9 @@ frame is written.
 - **Opening.** `OpenLive` serves an upgrade. It resolves the request's credentials, enters a socket in
   the hub's roster as their principal (`LiveHub::register`), and resolves them a second time
   (`Registered::prove`). Only that second proof gives the door its socket, so a session revoked at any
-  point of the upgrade either resolves no more or has closed it already. Then it reads whether the account
-  is erased: an erasure that closed the account before the read refuses the upgrade `401`, and one after
-  finds the socket in the roster and closes it.
+  point of the upgrade either resolves no more or has closed it already. Then it reads the account's
+  state: an erasure that closed the account before the read refuses the upgrade `401`, and one after
+  finds the socket in the roster and closes it; a fence standing at the read refuses it `401` too (§9.4).
 - **The door's three parts.** An upgrade opens as three values, which the door runs side by side:
   - `Inbox::receive` takes each text the client sends, and never waits. It answers a `ping` at once and
     puts a `sub` or an `unsub` behind those that came before it.
@@ -1770,8 +1827,9 @@ The library runs engine.md §6.10's G3, G4 and G5 as `actions::sweep`. `Sweep::n
 `run(serverNow)` is one turn: at most one batch of each kind, each in a transaction of its own. It answers
 `Swept`, what each kind came to, and `has_more()` says whether a batch was full, so the next turn has work
 now. A `Sweep` is one pass over what is expired: the service owns the timer, makes a `Sweep` at each tick
-and runs turns of it while there is more. G6 is not a sweep: text revisions follow each field's policy
-(§6.4), pruned in the admitting transaction.
+and runs turns of it while there is more. G6 is not a sweep: text revisions follow the binding's policy
+(§6.4), pruned in the transaction that replaces a text. So a budget's age is no deadline: a scope whose texts
+nobody replaces again keeps what it has.
 
 | Kind | What expires | Since | Kept | A batch | What goes |
 |---|---|---|---|---|---|
@@ -1857,14 +1915,47 @@ and runs turns of it while there is more. G6 is not a sweep: text revisions foll
 ### §9.4 Accounts
 
 Accounts belong to the platform, and the C++ backend owns them. A product service holds only what
-its engine needs: each owner's display name for a page's `header` and a key for `owner`. Two
-operations keep that copy, both called through the product service's internal door
+its engine needs: each owner's display name for a page's `header` and a key for `owner`. Its
+operations keep that copy, each called through the product service's internal door
 (roadmap-service.md §8.5):
-- **`Engine::put_account(id, name)`** upserts the account, on sign-up and on a rename. A name is an
+- **`Engine::put_account(id, name, order)`** upserts the account, on sign-up and on a rename. A name is an
   `AccountName`: any text PostgreSQL stores, empty too, of at most 320 bytes; one holding U+0000 or longer
   is refused `PutAccountError::Name` before any statement. It is written under `Store::write(id)`, so an
-  erased account answers `PutAccountError::Erased`. A rename reaches no live socket: a page shows it the
-  next time its tree is pulled.
+  erased account answers `PutAccountError::Erased` and a fenced one `PutAccountError::Fenced`. The order is
+  the `NameOrder` the platform sent the name with, a safe integer that grows with each name it sends: under
+  the account's key the put reads the name kept and keeps its own only if it is not older
+  (`Account::is_older_than`), so a put that arrives late leaves the newer name and answers
+  `Named::Superseded`, writing nothing. A name kept before orders existed, or one a server state or an
+  import names, holds order 0. A rename reaches no live socket: a page shows it the next time its tree is
+  pulled.
+- **`Engine::fence_account(id, order)`** answers what the account holds (`Footprint`, as
+  `find_footprint` counts it) and, where it holds nothing, fences it at `order`, the `FenceOrder` the
+  platform drew for the link (1 to 2^53 - 1, greater for each link after). It decides in one write under
+  the account's gate and key: `write(id)`, or a maintenance write where the account is fenced or erased,
+  then `accounts().lock(id)`, then the account's state, the fence kept and the footprint, all read in that
+  transaction, so a push admitted before it is found and one after it is refused, never both, and a release
+  that committed before the lock is seen. The decision is `FenceAsk::raise` (`server/src/fence.rs`):
+  - an order at or below the one kept, standing or released, is refused `FenceError::Superseded`, worded
+    from both orders, and nothing is written: a POST the platform's deadline cut and that lands late, after
+    its own release or behind a later link, raises nothing;
+  - an open account holding nothing, or one fenced by an earlier link, is fenced at `order`, so that
+    earlier link's late release no longer lifts it;
+  - an open account holding data keeps `order` as the mark, released, and is left open;
+  - an erased account writes nothing.
+  While a fence stands no write of the account opens: a push, a hello and a live upgrade answer `401` with
+  `as: null`, as for an erased account, so a client keeps what it sent and sends it again once signed in;
+  a call answers `CallError::Fenced`, transient, a rename `Fenced`, and an import refuses the account's
+  line. The platform fences an account it is about to link away (roadmap-service.md §8.5), so nothing lands
+  between its footprint and the link's commit. An open socket is not closed: nothing of the account is
+  written to tell it.
+- **`Engine::release_fence(id, order)`** decides by `FenceAsk::release` under the account's key in a
+  maintenance write, and answers what it came to (`Released`): a standing fence of `order` or an earlier one
+  is lifted (`Lifted`), and `order` kept released as the mark; one standing at a later order is left as it
+  stands (`Older`, logged WARN with both orders), as the release of a link that a later link overtook; with
+  no fence standing, `order` is kept as the mark where it is greater than the one kept (`Recorded`), else
+  nothing changes (`Already`). It is idempotent. An erased account writes nothing (`Erased`): its erasure
+  deleted the fence's row, and the mark kept for good refuses every write after it, so no order need
+  outlive it.
 - **`Engine::erase_account(id)`** removes everything of the account for good, and nothing of anyone else's
   (engine.md G2). It is idempotent: an erased or unknown account answers as erased, with nothing removed.
   It runs as three acts, each tree and scope in a transaction of its own, so none holds more than one
@@ -1958,13 +2049,16 @@ member. They stand in one order, which the reader holds them to:
 | `scope` | `{key, state, deadAt?, owner?, seq, clock, open, counters, digest, rows, spent, revisions}`: its head, and how many of each entry below follow | after the accounts, by the bytes of the key |
 | `row` | a row in its full form: `{t, id, life?, born?, f?, x?, v?, seq, rc, ru}` | after its scope, by type and then by the bytes of the id's JCS, the spent ids among the rows |
 | `spent` | a spent id's thin form: `{t, id, life, born?, seq}` | the same |
-| `revision` | `{field, rev, text, archive}`: a superseded head of a text field | after its row, by field and rev |
+| `revision` | `{field, rev, text, archive, archivedAt}`: a superseded head of a text field, and when it was replaced | after its row, by field and rev |
 | `end` | `{accounts, scopes}`: how many of each there were | last |
 
 - A row stands in its full form, not its page form: a dead row of a revivable type keeps its fields, and no
   page carries them.
 - `deadAt` stands iff the scope is dead or purged, `owner` iff it is a tree: every other key names its own.
 - A product's governing record is found by the tree's id, so no line names it.
+- `archivedAt` always stands: there is one form, and a `revision` entry without it, as an older exporter wrote, is
+  refused. A server that kept no such time has its exporter write the export's own, so the age counts from there.
+  The import prunes nothing: the scope's next replaced text does, as it would have in the source.
 - `ImportWriter` writes the form, and a test reads back what it writes.
 
 **No mark** is imported: `tools/copy` reads the C++ database, which keeps none, as it deletes an erased
@@ -1997,8 +2091,8 @@ could have written:
   of a type put whole at its life's stamp; every serial set; a parent in its own scope where its type has one.
 - **A dead one:** a row only where its type keeps its dead, with no field where it never revives, and a spent
   id only where its type spends them.
-- **A revision:** of a text field, under its length, and older than the text its row holds, or than the row
-  where it holds none.
+- **A revision:** of a text field, under its length, older than the text its row holds, or than the row
+  where it holds none, and replaced no later than the import's own clock.
 - **The store:** one scope for each global id; for each tree its governing record in its owner's scope, alive
   as long as the tree is, and for each such record alive its tree; for each overlay its tree, dead from the
   same moment or alive as it is.
@@ -2014,7 +2108,8 @@ included.
   sweep would purge them by a date in the wrong unit, so one before their last write is refused. A true death
   that a clock set back dated so is refused with it: its exporter dates the tree and its overlays at their rows'
   greatest `ru`, which only puts the purge off;
-- an `rc` past its `ru`, which a write after the clock was set back leaves;
+- an `rc` past its `ru`, which a write after the clock was set back leaves, and a revision's time against
+  another's of its text, for the same reason;
 - a life's stamp against its `born`, which an admission may set apart;
 - a head's seq above its greatest row's, which deletes and purges leave;
 - the actor of the stamp on a field the server writes;
@@ -2247,7 +2342,8 @@ The state's parts are split across the engine:
   the state's JSON carries no read model; a product's own files keep their section as written, under
   the registry the
   contract holds for the file's directory;
-- revisions carry their metadata;
+- revisions carry their metadata, whose `archivedAt`, where a file writes one, also dates the revision; one that
+  writes none is dated 0, and no dump tells it;
 - every scope with rows or spent ids has its head, so the codec refuses a headless one.
 
 So a PostgreSQL run seeds and compares exactly what a memory run does, a crash, a failure and a fault of
@@ -2303,6 +2399,12 @@ On a real PostgreSQL these tests show that the locks hold and every failure roll
 - `find_owned_rows` reading only the account's heads and the asked types' rows of his alive scopes, one range of the
   primary key for each scope and type of its kind, beside 20,000 rows of another type in his own scope, a closed
   tree of his and the same two layouts of other accounts, and answering as the memory store does;
+- the journal's vectors of kept revisions, each played through both stores, and 300 random batches under a budget
+  of each bound alone and of all at once, both stores keeping the same texts after each: ties of time and rev, a
+  clock that steps back, texts put again and dropped, and two scopes in one batch;
+- a replaced text in accounts of 9, 499 and 500 kept ones under a budget of 500, under both plans and beside the
+  same two layouts, the table vacuumed: one index entry for each it keeps, no row and no TOAST chunk of any, and
+  beside those only the row and the chunks of the one it removes;
 - `find_rows_in_scopes` probing each key and each scope it finds once, under both plans before and after an
   `ANALYZE`, for 6 keys and for 602 past two slices, beside 2,000 other accounts' trees, and answering as the
   memory store does for a dead, a missing, a repeated and another owner's key and for none;
@@ -2343,6 +2445,8 @@ The sweeps (§9.3) are held to the same, and to the millisecond on both stores:
 The tools (§9.2, §9.5–§9.7) are held to these:
 - a store of 10,000 random admissions, exported, imported and compared: every column, every page from a
   cursor and from none, and the answers to 1,000 admissions more;
+- replaced texts exported and imported later: each keeps its time, and the next text replaced drops in both
+  stores the same ones;
 - each rule of §9.6 broken alone, each line of an input missing, doubled, moved and altered, and a fault
   after slices were written, which leaves the store as it was;
 - each binary as a process: its output, its exit code and the store after;

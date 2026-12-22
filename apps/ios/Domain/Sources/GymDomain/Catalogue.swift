@@ -162,6 +162,11 @@ public enum ExerciseRules {
   }
 }
 
+// The movements every account starts with. `all` is the contract's list, generated into SeedExercises.generated.swift.
+public enum SeedExercises {
+  public static func contains(_ id: ID<Exercise>) -> Bool { all.contains { $0.id == id } }
+}
+
 public struct Catalogue: Equatable, Sendable {
   public static let formerNamesKey = "rack:catalogue"
   public let exercises: [Exercise]

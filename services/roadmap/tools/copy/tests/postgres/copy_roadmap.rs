@@ -277,6 +277,9 @@ async fn the_fixture_copies_with_every_check_passing() {
         ];
         assert_eq!(databases.source_dead_heads().await, dead_heads);
         assert_eq!(databases.dead_heads().await, dead_heads);
+
+        // The source keeps no time of its one replaced note, so the copy's own clock dates it.
+        assert_eq!(databases.replaced_at().await, [1_797_700_000_000]);
     })
     .await;
 }

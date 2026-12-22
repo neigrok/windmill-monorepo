@@ -1,5 +1,6 @@
 #include "platform/application/WriteObservation.h"
 #include "platform/application/AuthService.h"
+#include "platform/domain/Overloaded.h"
 
 #include <trantor/utils/Logger.h>
 
@@ -209,27 +210,39 @@ AuthService::UnlessErasing<AuthService::AppleCreation> AuthService::createApple(
 std::vector<SignInMethod> AuthService::signInMethods(const UserId& userId) { return repo_.signInMethods(userId); }
 bool AuthService::removeApple(const UserId& userId) { return repo_.unbindIdentity(Provider::apple, userId); }
 
-AuthService::AttachOutcome AuthService::attachIdentity(const UserId& userId,
-                                                       const ProviderIdentity& identity) {
+AuthService::AttachResult AuthService::attachIdentity(const UserId& userId, const ProviderIdentity& identity) {
   const bool subjectOnlyApple = identity.provider == Provider::apple && identity.email.value.empty();
   if (identity.subject.empty() || (trustOf(identity) == AddressTrust::unusable && !subjectOnlyApple))
-    return AttachOutcome::refused;
+    return {AttachOutcome::refused};
 
   const std::optional<UserId> bound = repo_.findIdentity(identity.provider, identity.subject);
   const bool mine = bound && *bound == userId;
   if (bound && !mine && (identity.provider != Provider::apple || footprint_.anyData(*bound)))
-    return AttachOutcome::takenByAnother;
-  if (!bound && trustOf(identity) == AddressTrust::unusable) return AttachOutcome::refused;
+    return {AttachOutcome::takenByAnother};
+  if (!bound && trustOf(identity) == AddressTrust::unusable) return {AttachOutcome::refused};
 
   if (mine) {
     // The door is the caller's already: a refresh token this sign-in brought replaces the one it keeps.
     if (identity.appleRefreshToken) repo_.tryBindIdentity(identity, userId);
   } else if (bound) {
-    const auto revoked = repo_.takeOverIdentity(identity, *bound, userId);
-    if (!revoked) return AttachOutcome::takenByAnother;
-    revocations_.revoked(*revoked);
+    const AuthRepository::TakeOverOutcome takeover = repo_.takeOverIdentity(identity, *bound, userId, clock_.nowMs());
+    const std::optional<AttachResult> unmoved = std::visit(
+        overloaded{
+            [&](const AuthRepository::Folded& folded) -> std::optional<AttachResult> {
+              revocations_.revoked(folded.revokedSessions);
+              return std::nullopt;
+            },
+            [](const AuthRepository::FoldRefused&) -> std::optional<AttachResult> {
+              return AttachResult{AttachOutcome::takenByAnother};
+            },
+            [](const AuthRepository::ReleaseMoved& releaseMoved) -> std::optional<AttachResult> {
+              return AttachResult{AttachOutcome::busy, releaseMoved};
+            },
+        },
+        takeover);
+    if (unmoved) return *unmoved;
   } else if (identity.provider == Provider::apple) {
-    if (!repo_.tryBindIdentity(identity, userId)) return AttachOutcome::takenByAnother;
+    if (!repo_.tryBindIdentity(identity, userId)) return {AttachOutcome::takenByAnother};
   } else {
     repo_.bindIdentity(identity.provider, identity.subject, userId, identity.email.value);
   }
@@ -238,10 +251,10 @@ AuthService::AttachOutcome AuthService::attachIdentity(const UserId& userId,
   // the token that ticket sealed fills the door, unless the door holds one.
   if (identity.provider == Provider::apple) repo_.spendAppleTicketsOnDoor(identity.subject, clock_.nowMs());
 
-  if (mine) return AttachOutcome::alreadyMine;
+  if (mine) return {AttachOutcome::alreadyMine};
   LOG_INFO << "auth: provider door attached provider=" << toString(identity.provider)
            << " user=" << userId.str();
-  return AttachOutcome::attached;
+  return {AttachOutcome::attached};
 }
 
 AuthService::LinkResult AuthService::linkAccount(const UserId& caller, const std::string& linkSecret,
@@ -259,25 +272,38 @@ AuthService::LinkResult AuthService::linkAccount(const UserId& caller, const std
   const std::optional<User> target = repo_.findUserByEmail(link->email);
   const bool linkingToSelf = target && target->id == caller;
 
-  // The caller's row must hold nothing. Asked before the link is spent, since it is a permanent refusal; the fold asks
-  // again under its locks, so data written since refuses it as well.
+  // The caller's row must hold nothing. Asked before anything is written, and asked again by the fold under its locks,
+  // so data written since refuses it as well; only a fold that commits spends the link.
   if (!linkingToSelf && footprint_.anyData(caller)) return {LinkOutcome::notEmpty, std::nullopt};
   const Met met = unlessFinal(target, now);
   const std::optional<User>* found = std::get_if<std::optional<User>>(&met);
   if (!found) return {LinkOutcome::erasing, std::nullopt};
 
-  if (!repo_.consumeLink(digest, now)) return {LinkOutcome::badLink, std::nullopt};
-  if (linkingToSelf) return {LinkOutcome::sameAccount, std::nullopt};
+  if (linkingToSelf) {
+    if (!repo_.consumeLink(digest, now)) return {LinkOutcome::badLink, std::nullopt};
+    return {LinkOutcome::sameAccount, std::nullopt};
+  }
 
   const std::optional<User> standingTarget = standing(*found, now);
   const User surviving = standingTarget ? *standingTarget : repo_.createUser(link->email, nameFromEmail(link->email));
-  const AuthRepository::FoldOutcome fold = repo_.foldAccount(caller, surviving.id);
-  if (std::holds_alternative<AuthRepository::FoldRefused>(fold)) return {LinkOutcome::notEmpty, std::nullopt};
-  if (std::holds_alternative<AuthRepository::FoldedAccountGone>(fold)) return {LinkOutcome::callerGone, std::nullopt};
-  revocations_.revoked(std::get<AuthRepository::Folded>(fold).revokedSessions);
-  LOG_INFO << "auth: empty account folded into another folded=" << caller.str()
-           << " surviving=" << surviving.id.str();
-  return {LinkOutcome::linked, mintSession(surviving, ctx, now)};
+  const AuthRepository::FoldOutcome fold = repo_.foldAccount(caller, surviving.id, digest, now);
+  return std::visit(overloaded{
+                        [&](const AuthRepository::Folded& folded) -> LinkResult {
+                          revocations_.revoked(folded.revokedSessions);
+                          LOG_INFO << "auth: empty account folded into another folded=" << caller.str()
+                                   << " surviving=" << surviving.id.str();
+                          return {LinkOutcome::linked, mintSession(surviving, ctx, now)};
+                        },
+                        [](const AuthRepository::FoldRefused&) -> LinkResult { return {LinkOutcome::notEmpty}; },
+                        [](const AuthRepository::FoldedAccountGone&) -> LinkResult {
+                          return {LinkOutcome::callerGone};
+                        },
+                        [](const AuthRepository::FoldLinkSpent&) -> LinkResult { return {LinkOutcome::badLink}; },
+                        [](const AuthRepository::ReleaseMoved& releaseMoved) -> LinkResult {
+                          return {LinkOutcome::busy, std::nullopt, releaseMoved};
+                        },
+                    },
+                    fold);
 }
 
 AuthService::SignedIn AuthService::mintSessionFor(const std::optional<User>& met, const Email& email,

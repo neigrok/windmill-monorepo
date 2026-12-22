@@ -3,7 +3,8 @@
 `transcript.jsonl` is roadmap's MCP contract as data ([roadmap-service.md](../../../../docs/foundation/roadmap-service.md)
 §7.4): one session of calls through the server, and the exact bytes the server answers each. The role that replays it
 is the server. The C++ backend replays it in `backend/test/products/roadmap/adapters/mcp/WireCorpusTest.cpp`, and the
-Rust roadmap service's MCP endpoint (`services/roadmap`) is held to the same file when it is built.
+Rust roadmap service replays it through its own endpoint in `services/roadmap/tests/api/public/mcp_transcript/`.
+`service-answers.jsonl` holds the steps the Rust service answers differently on purpose.
 
 ## Lines
 
@@ -62,6 +63,9 @@ The session runs in this order:
    roadmap;
 5. two reads that pin the state the session leaves, so a refusal that wrote would show.
 
+The session does not reach everything: no call of `roadmap_get_nodes` or `roadmap_delete_tree` succeeds in it,
+`roadmap_list_trees` is never called, and no step sends a `requestId`, reads a second page or asks for `includeEdges`.
+
 ## Regenerating
 
 ```sh
@@ -74,37 +78,91 @@ of each step's `caller`, `method` and `params`. To add a step, write a line hold
 state gives it its input, and regenerate. Then read the difference and run again without the variable.
 
 A change to an answer is a reviewed change to this file. The review reads the difference, and the landing that
-changes an answer says why. Where the Rust service changes an answer on purpose, the transcript changes in the same
-landing.
+changes an answer says why. While the C++ server serves the contract, the transcript holds its answers and does not
+change for the Rust service: that service's own answers are data beside it.
+
+## The service's answers
+
+`service-answers.jsonl` holds one line for each step the Rust service answers differently on purpose, in the steps'
+order: `{"step", "changes", "answer"}`.
+
+- `step`: the transcript step's number.
+- `changes`: the ids of the intended changes (below) that make the difference, each one of them.
+- `answer`: the `result` the service sends, as the transcript writes its own.
+
+A step without a line answers the transcript's bytes. The Rust replay plays the whole session twice over its real
+edits and reads, and fails when:
+- a step without a line answers anything but the transcript's bytes;
+- a step with a line answers the transcript's bytes after all, so the line is stale;
+- a step with a line answers neither;
+- a line names no change, or one the list below does not hold, or a step the transcript does not.
+
+```sh
+cd services/roadmap && WM_REGEN_SERVICE_ANSWERS=1 cargo test -p server --test api mcp_transcript
+```
+
+The run writes the service's answers over the lines and fails on purpose, as the transcript's regeneration does. It
+keeps each line's `changes`, drops a stale line, and prints two lists.
+
+- **The lines that moved**, each with the place where its old answer and the service's part. Read every one against its
+  `changes`: the run cannot tell which change makes a difference, so an unintended one is by now written under the
+  old ids. Where the ids explain the whole difference, the line stands. Where they do not, it is a defect to fix, or a
+  change to decide and name.
+- **The steps that depart with no change named.** It writes no line for these. Each is a defect to fix, or a change to
+  decide.
+
+Once a change is decided, give it its bullet and id below, name the id in the step's line (a new line starts with an
+empty `answer`), and regenerate.
+
+When the C++ server is retired, each line's answer takes its step's place in `transcript.jsonl`, and
+`service-answers.jsonl` and the list below go.
 
 ## Intended changes
 
-The Rust service answers these differently from the transcript on purpose. Its replay
-(`services/roadmap/crates/mcp/src/protocol.rs`) names each one, and the transcript moves to them when the C++ server
-is retired.
+The Rust service answers these differently from the transcript on purpose. Each bullet opens with the change's id,
+which a line of `service-answers.jsonl` names; the replay reads the ids from this list. A change marked *not played*
+meets no step of the session, so it has no line, and the service's own tests pin it.
 
-- **A refusal opens with the tool's public name**, reads and writes alike: `roadmap_get_tree: no such tree …`,
-  `roadmap_update_nodes: …`, not `get_tree: …`. An agent calls `roadmap_<tool>`, so the sentence names what it called.
-- **The write tools declare an `outputSchema`** and answer `structuredContent`: `roadmap_update_nodes`,
-  `roadmap_change_edges`, `roadmap_create_node`, `roadmap_delete_node`, `roadmap_import_subgraph`,
-  `roadmap_create_tree`, `roadmap_create_subtree`, `roadmap_delete_tree`, `roadmap_update_tree`,
-  `roadmap_update_folders`, `roadmap_add_kind`, `roadmap_remove_kind` and `roadmap_update_kind`.
-- **A refusal for an unconfirmed subtree names its step and subtree without counting them**: `step "s" owns the
-  subtree "t_…"` where the transcript adds `, holding 3 steps across it and the 1 subtree under it`. A write reads
-  the tree it writes and the trees its pointers open, not every subtree under a branch it would hide, so it names only
-  what it read.
-- **`outOfOrder` without `"complete"` is named by its step**: `roadmap_update_nodes: "s": outOfOrder acknowledges
-  completing a node before its prerequisites, so it rides status "complete" only`, where the transcript names the
-  argument's path.
-- **A resend under the same `requestId` answers the first send's reply whole**, byte for byte, with no `resumed`
-  field.
-- **Busy has five sentences, each naming the caller's next move** (new; the transcript has no busy step). A call
-  writes in parts, one after another, and each tool names its parts in its own terms: a graph edit writes `the tree`,
-  then `your own marks or pointers`; `roadmap_create_subtree` writes `the subtree on its step`, then `the subtree's
-  legend`; `roadmap_update_tree` writes `its folder`, `its title on the step that holds it` and its own page, named
-  by what that page's part writes: `its title and guide`, `its title`, or `its guide` (a subtree's title is its
-  holding step's label, so a subtree's page writes its guide alone). `roadmap_create_tree` writes in one part. Where
-  the caller reads what a call left, written `<reread>` below, is the tool's too: `Read the tree with get_tree before
+- `public-names`: **A refusal opens with the tool's public name**, reads and writes alike: `roadmap_get_tree: no such
+  tree …`, `roadmap_update_nodes: …`, not `get_tree: …`. An agent calls `roadmap_<tool>`, so the sentence names what
+  it called.
+- `write-output-schemas`: **The write tools declare an `outputSchema`** and answer `structuredContent`:
+  `roadmap_update_nodes`, `roadmap_change_edges`, `roadmap_create_node`, `roadmap_delete_node`,
+  `roadmap_import_subgraph`, `roadmap_create_tree`, `roadmap_create_subtree`, `roadmap_delete_tree`,
+  `roadmap_update_tree`, `roadmap_update_folders`, `roadmap_add_kind`, `roadmap_remove_kind` and
+  `roadmap_update_kind`.
+- `read-output-schemas`: **The read tools declare an `outputSchema`** and answer `structuredContent` too:
+  `roadmap_list_trees`, `roadmap_get_tree`, `roadmap_get_diagnostics`, `roadmap_get_progress` and
+  `roadmap_find_nodes`. `roadmap_get_nodes`, which declared one, now declares each field a node may carry.
+- `masked-work`: **`roadmap_get_diagnostics` answers no `maskedWork`**, a list the tool always answered empty.
+- `old-statuses`: **`active` and `inProgress` are refused**, as any status but `complete` and `none` is:
+  `roadmap_update_nodes: updates[1].status "active" is not one of {complete, none}`. The C++ door takes both for
+  `none`, in a mark's `status` and in a node's `seedStatus`. Steps 13, 16 and 31 send `active`. A refused call writes
+  nothing, so the marks that 13 and 16 send beside it are never set, and each later step that reads or writes marks
+  answers from there.
+- `nul-character`: **A NUL character is refused in one wording** (not played), `<field> cannot contain a NUL
+  character`, standing where an overlong text's `<field> would be … over the … cap` stands. The C++ door says `node
+  "<id>": <field> cannot contain a NUL character` in `update_nodes`, and `<field> contains a NUL character` elsewhere.
+- `read-arguments-first`: **A read judges its arguments before the tree they name** (not played), as a write does.
+  `roadmap_get_nodes` sent `nodeIds: []` for a tree that does not exist answers `nodeIds must contain 1 to 200 unique
+  node ids`, where the C++ door answers `no such tree "t_…"`. A `treeId` no tree can have is `no such tree` first in
+  both.
+- `unconfirmed-uncounted`: **A refusal for an unconfirmed subtree names its step and subtree without counting them**
+  (not played): `step "s" owns the subtree "t_…"` where the C++ door adds `, holding 3 steps across it and the 1
+  subtree under it`. A write reads the tree it writes and the trees its pointers open, not every subtree under a
+  branch it would hide, so it names only what it read.
+- `out-of-order-by-step`: **`outOfOrder` without `"complete"` is named by its step** (not played):
+  `roadmap_update_nodes: "s": outOfOrder acknowledges completing a node before its prerequisites, so it rides status
+  "complete" only`, where the C++ door names the argument's path.
+- `whole-resends`: **A resend under the same `requestId` answers the first send's reply whole**, byte for byte, with
+  no `resumed` field.
+- `busy-sentences`: **Busy has five sentences, each naming the caller's next move** (new, not played). A call writes
+  in parts, one after another, and each tool names its parts in its own terms: a graph edit writes `the tree`, then
+  `your own marks or pointers`; `roadmap_create_subtree` writes `the subtree on its step`, then `the subtree's
+  legend`; `roadmap_update_tree` writes `its folder`, `its title on the step that holds it` and its own page, named by
+  what that page's part writes: `its title and guide`, `its title`, or `its guide` (a subtree's title is its holding
+  step's label, so a subtree's page writes its guide alone). `roadmap_create_tree` writes in one part. Where the
+  caller reads what a call left, written `<reread>` below, is the tool's too: `Read the tree with get_tree before
   sending it again.`, and `Read your roadmaps and folders with list_trees before sending it again.` for
   `roadmap_create_tree`, `roadmap_update_folders` and `roadmap_delete_tree`.
   - nothing was written: `<tool>: the roadmap is busy just now and nothing was written. Send the same call again in a
@@ -123,9 +181,9 @@ is retired.
     failed while writing this call, so it may have been written. <reread>` It also answers a send under a
     `requestId` that wrote nothing of its own, its plan finding nothing left to write or the roadmap turning it away,
     as an earlier send may have written it all.
-- **A write lands its parts one after another, not together** (the C++ door wrote them together, or not at all).
-  Between two, a reader may see the first without the rest: a graph edit's tree without the caller's marks or
-  pointers, or a subtree on its step without its legend. Each path that stops between them says so:
+- `parts-in-turn`: **A write lands its parts one after another, not together** (not played; the C++ door wrote them
+  together, or not at all). Between two, a reader may see the first without the rest: a graph edit's tree without the
+  caller's marks or pointers, or a subtree on its step without its legend. Each path that stops between them says so:
   - the roadmap refused a later part: `<tool>: the roadmap wrote <parts>, then refused <parts> (<code>): that part
     was not written. <reread>`, `those parts were` where it refused more than one.
   - a tree the call's pointers open was deleted between the two: `<tool>: the tree "<id>" this call opens was deleted
@@ -141,29 +199,31 @@ is retired.
   `roadmap_create_tree` lands whole or not at all: one admit of `roadmap.createRoadmap`, a command only the server
   sends, writes the roadmap's entry in the caller's account, its title and its legend together. A call cut before it
   lands leaves nothing, so an account that held nothing still holds nothing.
-- **A dry run's `opensError` says it applied nothing**: `Some steps own a subtree, which each opens whatever its
-  opens holds: their opens would be left as it is — those ids are listed in opensRefused. This dry run applied
-  nothing. To open another roadmap from this tree, set opens on a step that owns no subtree.` A landed call answers
-  the transcript's sentence.
-- **Folders are new**: `roadmap_update_folders` (write; a `delete` or `ungroup` row also needs `roadmap:delete`)
-  makes, renames, re-guides, fills, deletes and ungroups folders in rows applied in order, `{rows: [{op, …}],
-  requestId?}`, and answers `{applied: true, rows}`, one answer per row. `roadmap_create_tree` takes `folder` (a
-  folder's id) and `roadmap_update_tree` takes `folder` (`""` files the roadmap out); its description names it, "file
-  it in a folder with `folder`, or any of them" where the transcript's reads "or both". An unknown argument's
-  sentence lists `folder` among what `update_tree` takes; nothing to set reads `nothing to set — pass at least one of
-  "title", "guide", "folder".`
-- **A call without a `requestId` spends one id per call, whatever it answers.** `roadmap_create_tree`,
-  `roadmap_create_subtree` and `roadmap_update_folders` draw their seed once, when the call starts, after its arguments
-  pass; every plan the call makes again reuses it. The C++ door drew it only once the subtree's step was found, so a
-  `roadmap_create_subtree` refused before that (no such tree, not yours, step gone, a missing grant) now spends one id
-  where it spent none. A call refused by its arguments draws nothing, and a call with a `requestId` none: its ids come
-  from the request.
-- **`roadmap_create_subtree`'s step refusals are worded from the plan**, before any write: a step that opens a tree,
-  sits too deep or is gone answers the transcript's sentences, and the same sentences when the engine refuses the
-  planting because the step changed between the read and the call.
-- **`roadmap_delete_tree` answers `{deleted, id, branch: {subtrees, steps}, removed}`** without `resumed`: a resend
-  under its `requestId` answers the first reply whole, and a call without one that lands after a cut answers
-  `no such tree`, as a delete of a deleted roadmap does.
+- `dry-run-opens`: **A dry run's `opensError` says it applied nothing** (not played): `Some steps own a subtree, which
+  each opens whatever its opens holds: their opens would be left as it is — those ids are listed in opensRefused. This
+  dry run applied nothing. To open another roadmap from this tree, set opens on a step that owns no subtree.` A landed
+  call answers the C++ door's sentence.
+- `folders`: **Folders are new**: `roadmap_update_folders` (write; a `delete` or `ungroup` row also needs
+  `roadmap:delete`) makes, renames, re-guides, fills, deletes and ungroups folders in rows applied in order, `{rows:
+  [{op, …}], requestId?}`, and answers `{applied: true, rows}`, one answer per row. `roadmap_create_tree` takes
+  `folder` (a folder's id) and `roadmap_update_tree` takes `folder` (`""` files the roadmap out); its description
+  names it, "file it in a folder with `folder`, or any of them" where the transcript's reads "or both".
+  `roadmap_list_trees` takes `folder` to list one folder's roadmaps. A filed roadmap's row there carries `folder: {id,
+  name}`, and its folder's guide stands in `roadmap_get_tree`'s `guides` as `{folderId, title, text, yours}`, with no
+  `treeId` (neither is played). An unknown argument's sentence lists `folder` among what `update_tree` takes; nothing
+  to set reads `nothing to set — pass at least one of "title", "guide", "folder".`
+- `spent-ids`: **A call without a `requestId` spends one id per call, whatever it answers** (not played).
+  `roadmap_create_tree`, `roadmap_create_subtree` and `roadmap_update_folders` draw their seed once, when the call
+  starts, after its arguments pass; every plan the call makes again reuses it. The C++ door drew it only once the
+  subtree's step was found, so a `roadmap_create_subtree` refused before that (no such tree, not yours, step gone, a
+  missing grant) now spends one id where it spent none. A call refused by its arguments draws nothing, and a call with
+  a `requestId` none: its ids come from the request.
+- `planned-subtree-refusals`: **`roadmap_create_subtree`'s step refusals are worded from the plan** (not played),
+  before any write: a step that opens a tree, sits too deep or is gone answers the transcript's sentences, and the
+  same sentences when the engine refuses the planting because the step changed between the read and the call.
+- `delete-tree-answer`: **`roadmap_delete_tree` answers `{deleted, id, branch: {subtrees, steps}, removed}`** (not
+  played), without `resumed`: a resend under its `requestId` answers the first reply whole, and a call without one
+  that lands after a cut answers `no such tree`, as a delete of a deleted roadmap does.
 
 Kept as the C++ door has it, though it reads like a defect:
 
@@ -175,3 +235,19 @@ Kept as the C++ door has it, though it reads like a defect:
 What no call can express stays with the C++ tests (`ToolErrorContractTest.cpp`): rules over the catalogue's
 declarations, the quickstart resource, a string that is not UTF-8, which no JSON text carries, and what the tool host
 answers only to a caller in its own process.
+
+## Dead sentences
+
+Four refusals of the C++ tool host reach no client, because the server's gate refuses the call first: it knows every
+tool's name and every key a tool's schema declares. The Rust service does not have them; the gate's own sentence is the
+contract.
+
+- `create_node` sent `nodeId`: `"nodeId" names a node that already exists — the id you propose for a NEW node is "id",
+  and is minted from the label when you omit it.` The gate answers `unknown argument "nodeId"` (step 118).
+- `add_kind` sent `kindId`: `"kindId" names a kind that already exists — the id you propose for a NEW kind is "id".`
+  The gate answers `unknown argument "kindId"` (step 119).
+- `import_subgraph` sent a node's `status`: `nodes[0].status is your own mark on this surface, not the document's — the
+  authored baseline every reader sees is "seedStatus", and your own progress goes in "progress": [{nodeId, status}].`
+  The gate answers `unknown argument "nodes[0].status"` (step 120).
+- a name no tool has: `no such roadmap tool — call tools/list for the surface this connection may use.` The gate answers
+  `no such tool on this server` (step 112).

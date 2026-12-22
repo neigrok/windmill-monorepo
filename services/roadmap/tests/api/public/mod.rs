@@ -2,6 +2,7 @@ mod cors;
 mod fork_tree;
 mod gallery;
 mod mcp;
+mod mcp_transcript;
 mod pages;
 mod rate_limit;
 mod sync;

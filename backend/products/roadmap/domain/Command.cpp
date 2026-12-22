@@ -1,5 +1,7 @@
 #include "products/roadmap/domain/Command.h"
 
+#include "platform/domain/Overloaded.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
@@ -10,11 +12,6 @@
 namespace wm {
 
 namespace {
-template <class... Ts>
-struct overloaded : Ts... { using Ts::operator()...; };
-template <class... Ts>
-overloaded(Ts...) -> overloaded<Ts...>;
-
 std::string quoted(const std::string& value) { return "\"" + value + "\""; }
 
 std::string appendedTo(const std::string& body, const std::string& tail) {
