@@ -56,6 +56,9 @@ services/
                             the binary windmill-roadmap: config, both listeners, health, CORS, rate limit,
                             the credentials port, the store's claim and the share and gallery pages;
                             functional tests in tests/api
+  journal/                  Rust workspace of journal's backend, rewritten from backend/products/journal:
+                            the crate pages, the rules of a page, its save and its signed-out claim; its
+                            tests claim the share of journal's vectors those rules decide
 tools/                     standalone operational tools
   lift-import/              imports Lift training history over the gym API
   resend-webhook-probe/     sends a signed synthetic bounce to verify webhook configuration
@@ -99,6 +102,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `subscriptions.yml` | check the subscription service's crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it; check its wire fixtures are what `generate.py` writes and pass `check.py` |
 | `analytics.yml` | on a change to the analytics service, its database's provisioning or what it reads (`packages/api-contract/ai`, `backend/db/schema.sql`): check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which read the AI door's shared example with the service's own adapter and check the AI's shared pools keep one name for each kind; analytics database isolation; the backend reader, which on a database built from `schema.sql` gets every function's count and no table, and fails on a dropped or renamed column a function reads; build its image and run it hardened until it holds its lock, turns healthy and stops on SIGTERM |
 | `roadmap.yml` | on a change to the roadmap service or the sync-server library it builds against: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM |
+| `journal.yml` | on a change to the journal service or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which claim a page's rules in `packages/api-contract/journal/domain` and in the sync corpus's journal vectors |
 | `tools.yml` | run the Lift importer suite |
 | `contract.yml` | check the sync corpus is what the JS reference generates; run the reference's tests and a fixed-seed replay fuzz |
 | `coach.yml` | check the shared Coach turn stories match their declarations and the AI wire shapes, and Journal Talk's stories match theirs, the pause rule, the AI wire's live messages and the mark's registry row |
@@ -147,7 +151,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   [The roadmap service](docs/foundation/roadmap-service.md), roadmap's backend rewritten in Rust, is being
   built; what exists is in its [ARCHITECTURE.md](services/roadmap/ARCHITECTURE.md).
   [The journal service](docs/foundation/journal-service.md), the journal's backend moved to a Rust service of its own,
-  is designed and not built.
+  is being built; what exists is in its [ARCHITECTURE.md](services/journal/ARCHITECTURE.md).
   [The gym service](docs/foundation/gym-service.md), gym's backend rewritten in Rust, is designed and being built.
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
   is designed and not built.
