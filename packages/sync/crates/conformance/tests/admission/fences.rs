@@ -627,7 +627,15 @@ async fn a_push_racing_the_fence_in_postgres_lands_and_is_found_or_is_refused_af
     })
     .await;
 
-    assert_eq!(pushed_first, ["200 lastN 1: 1 ok 1", "holds", "open"]);
+    // A push slower than the fence's wait for its turn makes the fence answer transient: either way nothing is fenced.
+    let found_or_waited_out = [
+        ["200 lastN 1: 1 ok 1", "holds", "open"],
+        ["200 lastN 1: 1 ok 1", "transient", "open"],
+    ];
+    assert!(
+        found_or_waited_out.iter().any(|safe| pushed_first == *safe),
+        "{pushed_first:?}"
+    );
     assert_eq!(
         fenced_first,
         [
@@ -718,8 +726,80 @@ async fn a_fence_decides_by_what_it_reads_under_the_accounts_key_not_by_what_its
     .await;
 }
 
-// John holds a request alone, Kate a replica alone: each is data a link would erase, so the footprint door finds it
-// and neither is fenced.
+// A's release and fence decide by what B's later link left once they hold John's key, and B's waits out A's release.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_release_and_a_fence_meet_a_later_links_fence_in_another_process_under_the_accounts_key()
+{
+    with_database("release_under_the_key", async |options, pool| {
+        let first = Arc::new(Watch::default());
+        let a = ProbeEngine::in_postgres(
+            options.clone(),
+            names(),
+            EpochMs::new(1_000_000).unwrap(),
+            &first,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .await
+        .unwrap();
+        let second = Arc::new(Watch::default());
+        let b = ProbeEngine::beside(
+            options,
+            sqlx::postgres::PgPoolOptions::new(),
+            EpochMs::new(1_000_000).unwrap(),
+            &second,
+            ProbeBinding::new().unwrap().into_binding(),
+            TokioRuntime::new(),
+        )
+        .await
+        .unwrap();
+
+        fence(&a, "John Doe", 1).await;
+        let valve = Arc::new(Mutex::new(()));
+        let held = Arc::clone(&valve).lock_owned().await;
+        first.pause("accounts.lock", valve);
+        let (late_release, overtaking) = tokio::join!(release(&a, "John Doe", 1), async {
+            first.reach_pause().await;
+            let fenced = fence(&b, "John Doe", 2).await;
+            drop(held);
+            fenced
+        });
+
+        let valve = Arc::new(Mutex::new(()));
+        let held = Arc::clone(&valve).lock_owned().await;
+        first.pause("accounts.lock", valve);
+        let (late_fence, overtaking_again) = tokio::join!(fence(&a, "John Doe", 3), async {
+            first.reach_pause().await;
+            let fenced = fence(&b, "John Doe", 4).await;
+            drop(held);
+            fenced
+        });
+
+        let valve = Arc::new(Mutex::new(()));
+        let held = Arc::clone(&valve).lock_owned().await;
+        first.pause("commit", valve);
+        let (released, next_fence) = tokio::join!(release(&a, "John Doe", 4), async {
+            first.reach_pause().await;
+            let waited = let_go_at_a_lock_wait(&pool, &["advisory"], held);
+            tokio::join!(fence(&b, "John Doe", 5), waited).0
+        });
+
+        assert_eq!([overtaking, late_release], ["empty", "older than 2"]);
+        assert_eq!(
+            [overtaking_again, late_fence],
+            ["empty", "superseded 3 by 4"]
+        );
+        assert_eq!([released, next_fence], ["lifted", "empty"]);
+        assert_eq!(state(&a, "John Doe").await, "fenced");
+
+        a.engine().store().store().pool().close().await;
+        b.engine().store().store().pool().close().await;
+    })
+    .await;
+}
+
+// John holds a request alone, Kate a replica alone: the footprint door finds each, and neither is fenced.
 async fn fenced_holding_a_request_or_a_replica<S, R, C, I, E, P, Rt>(
     engine: &ProbeEngine<S, R, C, I, E, P, Rt>,
 ) -> [String; 6]

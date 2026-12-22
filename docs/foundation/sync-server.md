@@ -453,8 +453,8 @@ create index requests_started on sync.requests (started_at, account, request_id)
   says once which comes first: `erased` while the mark is kept, else `fenced` while a fence stands, else
   `open`. Every write of an account reads it through `sync.refuse_closed(mark)`, which raises `SYE01` for
   an erased account and `SYE04` for a fenced one, in its BEGIN's last statement (§6.1), and
-  `find_account_state` reads it in one statement. `scopes_owned (owner, key)` and `replicas_owned (account, id)` find an account's
-  scopes and replicas for its erasure, and `requests`' primary key its requests.
+  `find_account_state` reads it in one statement. `scopes_owned (owner, key)` and `replicas_owned (account,
+  id)` find an account's scopes and replicas for its erasure, and `requests`' primary key its requests.
 - **No `jsonb` for answers.** A result, a request's result and parts, and a revision's archive are
   canonical JSON in `text`, and a revision's text is its UTF-8 in `bytea`. `jsonb` and `text` refuse
   U+0000, which a string may hold (engine.md §2.4), and `jsonb` would not keep the canonical bytes a
@@ -587,7 +587,8 @@ pub trait Store: Send + Sync + 'static {
 - **Every write is an account's, or maintenance.** `write(account, epoch)` opens the transaction of a push, a
   call, a `beforePull` command or a rename, as `account`; it answers `OpenError::Erased` once the account
   is erased and `OpenError::Fenced` while it is fenced, and nothing else of it is written (§9.4).
-  `maintain()` opens one of no account's: a sweep, an erasure, a fence's release, an import, a test's seed. In PostgreSQL both BEGIN in one query, written in one place
+  `maintain()` opens one of no account's: a sweep, an erasure, a fence's release, an import, a test's
+  seed. In PostgreSQL both BEGIN in one query, written in one place
   (`postgres/src/store.rs`): read committed, `lock_timeout`, `statement_timeout` and the store's share
   (§9.2), then for a write, in this order, the epoch's proof `sync.refuse_other_epoch(epoch)` (§9.2), the
   account's key whole `pg_advisory_xact_lock(k)`, `k` the mark's first eight bytes (§7.2), and the closed

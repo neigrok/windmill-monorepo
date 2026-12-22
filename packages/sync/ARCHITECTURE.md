@@ -190,9 +190,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
     write's own `find_account_state`, `fences.find` and, for a fence, `find_footprint`, all under that lock;
     a put's is `accounts.find`, the `Account` with the `NameOrder` it was named in.
     A read transaction answers the heads, the accounts a page header names, an account's `AccountState`
-    (open, fenced or erased),
-    what it holds of an account (`find_footprint`, a `Footprint`: a scope, alive or dead, a replica or a request; the footprint a product reports to the platform, read as the write's is), the clock floor, the
-    pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's visible rows
+    (open, fenced or erased), what it holds of an account (`find_footprint`, a `Footprint`: a scope, alive
+    or dead, a replica or a request; the footprint a product reports to the platform, read as the write's
+    is), the clock floor, the pages and totals of a pull from a `BootPosition` or a `FeedMark`, a hello's
+    visible rows
     (`holds_visible` for any of a product's primary types, `tally_visible` for its headline type, as
     a `Tally` of count and greatest `ru`), decoded rows by type or id, an account whole: the asked types'
     rows of every alive scope he owns, as `OwnedRows` by scope and type, the same of the alive scopes asked

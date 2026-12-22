@@ -194,15 +194,17 @@ value. With both set:
   keeps (restoring a database, below) and the link fails, logged at error and reported;
 - the fence's release is owed before the fence is asked, in a transaction of its own, due 30 s later, taking over
   whatever release of the account is owed, held, waiting or claimed, under an order drawn once the owings before it
-  committed, so above theirs; a link that drops the account deletes it, at the version it owed it at, in the
-  transaction that owes the account's erasure. Where the release moved since, or its fence came back superseded, the
-  link rolls back answering `503` with Retry-After 1 s, worded from how its row moved: a later link took it over with
-  a greater order, it outlasted the 30 s hold and a sweep claimed it, or the service answered a release of it. Every
-  other end of the link owes it again due at once, never lowering a greater order a later link owes. Each owing is
-  one line, `roadmap call=release-fence owed=<held|now> order=<n>`, a rollback one warning,
-  `owed=overtaken order=<n> by=<m>`,
+  committed, so above theirs, and none where the account's erasure is owed; a link that drops the account deletes
+  it, at the version it owed it at, in the transaction that owes the account's erasure. Where the release moved before
+  the link held the account's row (then no fence is asked), before its fence stood or before the drop committed, the
+  link rolls back answering `503` with Retry-After 1 s, worded from how the account's rows moved: its erasure is owed,
+  a later link took the release over with a greater order, it outlasted the 30 s hold and a sweep claimed it, or the
+  service answered a release of it. Every other end of the link owes it again due at once, never lowering a greater
+  order a later link owes. Each owing that writes is one line, `roadmap call=release-fence owed=<held|now> order=<n>`,
+  or `owed=none erasure=owed`; a rollback one warning, `owed=erasure`, `owed=overtaken order=<n> by=<m>`,
   `owed=outlasted order=<n> hold=30000ms` or `owed=answered order=<n>`, and a superseded fence over a row nobody moved
-  one error, `owed=unmoved order=<n>`;
+  one error, `owed=unmoved order=<n>`. The service's own `503` to a footprint or a fence is as no answer: the link
+  answers `503` "the roadmap service is busy …" and stays unspent;
 - the service describes a sign-up's fork for its mail (`POST /internal/signup-forks/describe`, 2 s, anything but a `200`
   a plain mail) and plants it in place of the backend's own `ForkSignup`, neither on an IO thread. A description runs on
   the `fork-descriptions` workers (4 threads, 4 more waiting at most), so a mail waits behind no plant and on at most

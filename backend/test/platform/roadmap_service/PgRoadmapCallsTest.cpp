@@ -172,8 +172,8 @@ std::vector<std::string> marks(const std::string& table, const UserId& account) 
 
 std::string sessionId(PgAuthRepository& repo, const std::string& digest) { return repo.findSession(digest)->id; }
 
-// How the release a link owed moved before its drop committed, as `outlasted <ms>`, `overtaken by <order>` or
-// `answered`.
+// How the release a link owed moved before its drop committed, as `outlasted <ms>`, `overtaken by <order>`, `answered`
+// or `erasure owed`.
 std::string movedText(const AuthRepository::ReleaseMoved& moved) {
   return std::visit(overloaded{
                         [](const AuthRepository::HoldOutlasted& outlasted) {
@@ -183,6 +183,7 @@ std::string movedText(const AuthRepository::ReleaseMoved& moved) {
                           return "overtaken by " + std::to_string(overtaken.order.value);
                         },
                         [](const AuthRepository::ReleaseAnswered&) { return std::string("answered"); },
+                        [](const AuthRepository::ErasureOwed&) { return std::string("erasure owed"); },
                     },
                     moved);
 }
@@ -691,24 +692,35 @@ TEST(pg_roadmap_calls_a_later_link_of_one_account_overtakes_an_earlier_ones_rele
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}).back(), std::string("erase-account dropped attempts=0"));
 }
 
-// A release owed again never lowers the order its row holds: a later link's stays, owed as that link left it.
-TEST(pg_roadmap_calls_a_release_owed_again_never_lowers_the_order_a_later_link_holds) {
+// A later link's release holds the row again, one already due among them, and a release owed again never lowers the
+// order its row holds: a later link's stays, owed as that link left it, and the earlier one answers it wrote nothing.
+TEST(pg_roadmap_calls_a_later_links_release_holds_one_already_due_and_none_owed_again_lowers_its_order) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
   PgRoadmapCalls calls{pgTestPool()};
   const UserId account{"00000000-0000-4000-8000-000000000001"};
   const std::string row = "SELECT body || ' due=' || next_at_ms || ' version=' || version FROM owed_roadmap_calls";
 
-  const OwedRoadmapCall earlier = calls.oweHeldRelease(account, 0);
-  const OwedRoadmapCall later = calls.oweHeldRelease(account, 0);
-  calls.oweReleaseNow(account, earlier.fenceOrder());
+  const OwedRoadmapCall earlier = calls.oweHeldRelease(account, 0).value();
+  const bool earlierOwedNow = calls.oweReleaseNow(account, earlier.fenceOrder());
+  const std::string dueAtOnce = scalar(row);
+
+  const OwedRoadmapCall later = calls.oweHeldRelease(account, 1'000).value();
+  const std::string heldAgain = scalar(row);
+
+  const bool earlierOwedAgain = calls.oweReleaseNow(account, earlier.fenceOrder());
   const std::string afterTheEarlier = scalar(row);
-  calls.oweReleaseNow(account, later.fenceOrder());
+  const bool laterOwedNow = calls.oweReleaseNow(account, later.fenceOrder());
   const std::string afterTheLater = scalar(row);
 
   CHECK_EQ(earlier.body + " " + later.body, std::string(R"({"order":1} {"order":2})"));
-  CHECK_EQ(afterTheEarlier, std::string(R"({"order":2} due=30000 version=1)"));
-  CHECK_EQ(afterTheLater, std::string(R"({"order":2} due=0 version=2)"));
+  CHECK_EQ(dueAtOnce, std::string(R"({"order":1} due=0 version=1)"));
+  CHECK_EQ(heldAgain, std::string(R"({"order":2} due=31000 version=2)"));
+  CHECK_EQ(afterTheEarlier, std::string(R"({"order":2} due=31000 version=2)"));
+  CHECK_EQ(afterTheLater, std::string(R"({"order":2} due=0 version=3)"));
+  CHECK(earlierOwedNow);
+  CHECK(!earlierOwedAgain);
+  CHECK(laterOwedNow);
   fresh();
 }
 
@@ -730,13 +742,35 @@ TEST(pg_roadmap_calls_an_owed_release_draws_its_order_once_the_owing_in_flight_c
   inFlight.exec("INSERT INTO owed_roadmap_calls (kind, target, body, next_at_ms) VALUES ('release-fence', $1, $2, 0)",
                 pqxx::params{account.str(), OwedRoadmapCall::fenceBody(drawn)});
   inFlight.commit();
-  const OwedRoadmapCall owed = owing.get();
+  const OwedRoadmapCall owed = owing.get().value();
 
   CHECK(waitsOnTheOneInFlight);
   CHECK_EQ(drawn.value, 1);
   CHECK_EQ(owed.body, std::string(R"({"order":2})"));
   CHECK_EQ(scalar("SELECT body || ' version=' || version FROM owed_roadmap_calls"),
            std::string(R"({"order":2} version=1)"));
+  fresh();
+}
+
+// An erasure owed in flight holds the account's release lock, so a link's release owed meanwhile waits for it and then
+// writes nothing: no release is ever owed beside an owed erasure.
+TEST(pg_roadmap_calls_a_release_owed_while_an_erasure_is_owed_in_flight_waits_for_it_and_owes_nothing) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  PgRoadmapCalls calls{pgTestPool()};
+  const UserId account{"00000000-0000-4000-8000-000000000001"};
+
+  PgLease lease{*pgTestPool()};
+  pqxx::work erasing{*lease};
+  calls.oweErasure(erasing, account);
+  auto owing = std::async(std::launch::async, [&] { return calls.oweHeldRelease(account, 0); });
+  const bool waitsOnTheErasure = blockedOn("SELECT pg_advisory_xact_lock(hashtext(");
+  erasing.commit();
+  const std::optional<OwedRoadmapCall> owed = owing.get();
+
+  CHECK(waitsOnTheErasure);
+  CHECK(!owed.has_value());
+  CHECK_EQ(owedAsText({{account.str(), "account"}}), (std::vector<std::string>{"erase-account account attempts=0"}));
   fresh();
 }
 
@@ -943,7 +977,7 @@ TEST(pg_roadmap_calls_a_fence_the_service_answers_superseded_rolls_the_link_back
   const std::string laterLinksHold = scalar(held);
 
   link.service->wentFirst = [&] {
-    const OwedRoadmapCall later = calls.oweHeldRelease(link.dropped.id, wallMs());
+    const OwedRoadmapCall later = calls.oweHeldRelease(link.dropped.id, wallMs()).value();
     calls.oweReleaseNow(link.dropped.id, later.fenceOrder());
     const std::vector<OwedRoadmapCall> due = calls.due(Lane::prompt, wallMs() + 1, 10);
     REQUIRE_EQ(due.size(), std::size_t{1});
@@ -981,8 +1015,52 @@ TEST(pg_roadmap_calls_a_fence_the_service_answers_superseded_rolls_the_link_back
   CHECK_EQ(releaseDue(0), std::string("0"));
 }
 
-// No release is owed beside an owed erasure: a fold that finds its account dropped by another link's fold owes its own
-// release again, and that release goes rather than land before the erasure.
+// A link whose release moved before it held the account's row ends there and asks the service no fence: a later link
+// took its release over, or the account's final close owed its erasure in the release's place; and while that erasure
+// is owed a link owes no release at all.
+TEST(pg_roadmap_calls_a_link_whose_release_moved_before_it_held_the_row_asks_no_fence) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Link link;
+  PgRoadmapCalls calls{pgTestPool()};
+  link.service->answer = [] { return false; };
+  const auto fold = [&] {
+    return outcomeText(link.repo.foldAccount(link.dropped.id, link.kept.id, link.digest, wallMs()));
+  };
+  const auto takeOver = [&] {
+    return outcomeText(link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs()));
+  };
+  const auto whileHeld = [&](const std::function<std::string()>& drop,
+                             const std::function<void(pqxx::work&)>& meanwhile) {
+    PgLease lease{*pgTestPool()};
+    pqxx::work holding{*lease};
+    holding.exec("SELECT 1 FROM users WHERE id = $1::uuid FOR UPDATE", pqxx::params{link.dropped.id.str()});
+    auto dropping = std::async(std::launch::async, drop);
+    const bool waits = blockedOn("SELECT 1 FROM users WHERE id");
+    meanwhile(holding);
+    holding.commit();
+    return std::string(waits ? "" : "never waited, ") + dropping.get();
+  };
+
+  const std::string overtaken = whileHeld(fold, [&](pqxx::work&) { calls.oweHeldRelease(link.dropped.id, wallMs()); });
+  const std::vector<std::string> laterLinksRelease = owedAsText({{link.dropped.id.str(), "dropped"}});
+
+  const std::string erasing =
+      whileHeld(takeOver, [&](pqxx::work& holding) { calls.oweErasure(holding, link.dropped.id); });
+  const std::string stillErasing = fold();
+
+  CHECK_EQ(overtaken + ", " + erasing + ", " + stillErasing, std::string("overtaken by 2, erasure owed, erasure owed"));
+  CHECK_EQ(laterLinksRelease, (std::vector<std::string>{R"(release-fence dropped {"order":2} attempts=0)"}));
+  CHECK(link.service->asked.empty());
+  CHECK(!link.linkSpent());
+  CHECK(link.repo.findUserById(link.dropped.id).has_value());
+  CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-roadmap-calls-door"), std::optional<UserId>{link.dropped.id});
+  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}),
+           (std::vector<std::string>{"erase-account dropped attempts=0"}));
+}
+
+// No release is owed beside an owed erasure: a fold that finds its account dropped by another link's fold owes no
+// release of its own, and answers that its account is gone.
 TEST(pg_roadmap_calls_a_fold_finding_its_account_folded_by_another_link_owes_no_release_beside_the_erasure) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();

@@ -783,8 +783,8 @@ service's.
   - `POST /internal/accounts/{id}/fence` with `Content-Type: application/json`, inside the link's locked transaction
     (the link's race, below). `order` is the link's fence order: a positive integer of at most 2^53 - 1 the platform
     draws from its sequence `roadmap_fence_orders` as it owes the link's release, under the account's lock on that
-    owing, so each link carries a greater one than every link before it and no two share one. The fence and its release carry it byte for byte; a field the service does not know is
-    ignored:
+    owing, so each link carries a greater one than every link before it and no two share one. The fence and its
+    release carry it byte for byte; a field the service does not know is ignored:
 
     ```json
     {"order": 12}
@@ -841,7 +841,9 @@ service's.
   - A sign-in that meets an account whose `DELETE` is owed is refused `503` with `Retry-After: 1` and spends nothing
     it came with: the account holds its address until the service erased it (backend/AUTH.md).
   - A footprint is asked inside the link door's request and never owed. Anything but a `200` fails the link:
-    a footprint that did not answer is never read as `{"holds": false}`.
+    a footprint that did not answer is never read as `{"holds": false}`. A transient answer to a footprint or a fence
+    (no answer, or the service's own `503`) answers the link a retryable `503`, its link unspent and nothing
+    reported; any other is a failure, reported.
   - The platform owes nothing while `ROADMAP_INTERNAL_URL` and `ROADMAP_INTERNAL_SECRET` are unset: credentials go
     at once and no call is recorded (backend/RUNNING.md §4). Turned on at the cut-over, it covers what changes from
     then: an account named before it owes no `PUT`, so the copy (§9) carries every account's name.
@@ -869,17 +871,22 @@ service's.
     `release-fence`, in the prompt lane) with the order it draws, due 30 s later, past the link's own deadline, in a
     transaction committed before it asks. The owed release holds the greatest order owed for the account. A release
     of another link held or on its way to the service does not stop the link: its order is lower, so it cannot lift
-    this link's fence (ordering, below).
+    this link's fence (ordering, below). Where the account's erasure is owed, no release is owed and no fence asked.
   - The link's commit owes the account's `DELETE`, which replaces its owed name, its plants and its release, and deletes
     the owed release at the version it owed it at: an erasure owed beside a release reopens the race when the release
-    lands last, so no release is ever owed beside an owed erasure. If a sweep claimed the release since, its call may
-    have released the fence already; if another link owed a later release since, that link's fence is the one
-    standing; if the release is gone, or made again since by an earlier link's ending, the service answered one at
-    this link's order or a later one. A fence answered
-    `409` `fence-superseded` never stood, a later link's fence or release having reached the service first, and is
-    read from the same row. Each way the link rolls back and answers a retryable `503` worded from how the row moved,
-    its link unspent (backend/AUTH.md); a superseded fence over a row nobody moved means `roadmap_fence_orders` went
-    back (below), a failure the link reports.
+    lands last. Every owing of an account's release or erasure takes the account's release lock first, so each reads
+    what the one before it committed, and no release is ever owed beside an owed erasure. A link that finds the
+    erasure owed as it owes its release answers by the rows it locks: the account gone (`401` to a link, `409` to a
+    takeover) where an earlier link dropped it, else a retryable `503`, the account being erased.
+  - Once the link holds the account's row it reads the release's row before it asks the fence, and again where the
+    fence comes back `409` `fence-superseded` (a later link's fence or release reached the service first, so it never
+    stood) and where the drop's delete finds it moved. The account's erasure owed in its place (a final close) means
+    the account is being erased; a greater order, that a later link took it over; the same order at another version,
+    that a sweep claimed it once its hold ran out and its call may have released the fence; the row gone, or made
+    again by an earlier link's ending, that the service answered one at this link's order or a later one. Each way
+    the link rolls back and answers a retryable `503` worded from how the row moved, naming no order, its link unspent
+    (backend/AUTH.md); a link overtaken before it held the row asks the service nothing. A superseded fence over a row
+    nobody moved means `roadmap_fence_orders` went back (below), a failure the link reports.
   - Every other ending owes the release again, due at once, as an upsert in a transaction of its own: a refusal, a
     fence that gave no answer, a failure, that busy rollback. The email link is spent in the fold's transaction, so
     each of these leaves it unspent. The device's next authentication resumes the push. A release that reaches the
@@ -897,11 +904,12 @@ service's.
     The account's erasure deletes the row: its mark refuses every write after it for good, whatever fence or release
     comes late. The platform's `roadmap_fence_orders` never goes back: a restore sets it past the service's
     `max(fence_order)` (backend/RUNNING.md), else every fence is refused `409` until it is.
-- **Deadline.** 2 s for a `PUT`, a footprint, a fence or its release, each one row. 30 s for a `DELETE`, whose three acts take a
-  transaction a tree. The service runs one erasure of an account at a time: a call the deadline cut off runs to its
-  end, and the next call, given a place under the erasure ceiling (below), waits for it outside the engine's
-  threads, then finds the account erased and answers `204` at once. No two calls ever hold two of the engine's threads for one account. Accounts share 64 such turns by a
-  hash of their id, so a call may also wait out another account's erasure that shares its turn.
+- **Deadline.** 2 s for a `PUT`, a footprint, a fence or its release, each one row. 30 s for a `DELETE`, whose three
+  acts take a transaction a tree. The service runs one erasure of an account at a time: a call the deadline cut off
+  runs to its end, and the next call, given a place under the erasure ceiling (below), waits for it outside the
+  engine's threads, then finds the account erased and answers `204` at once. No two calls ever hold two of the
+  engine's threads for one account. Accounts share 64 such turns by a hash of their id, so a call may also wait out
+  another account's erasure that shares its turn.
 - **Erasure ceiling.** At most `max(1, workers / 4)` erasures run at once, whatever accounts they erase
   (`CallCeiling`, the type the forks' ceiling is). An erasure takes its place before it waits for its account's
   turn, and past the ceiling answers `503` `busy` at once, which the platform retries. The place is held by the

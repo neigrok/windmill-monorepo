@@ -287,7 +287,7 @@ arrives here or never; it seeds a NEW account and never renames an existing one.
 | Already signed in — the door was bound to the caller | `200` | `{ "user": {…}, "attached": true }` |
 | Signed in, that Apple ID opens another account with data | `409` | `{ "error": …, "code": "identity-taken" }` |
 | Signed in, the takeover's fence release moved: it outlasted its 30 s hold, a later link of the account that Apple ID opens took it over, or a release of it was answered | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; nothing moves |
-| Signed in, the roadmap service gave no answer to its footprint or fence | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }` + `Retry-After: 1`; nothing moves |
+| Signed in, the roadmap service gave no answer to its footprint or fence, or was busy | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }`, or `"the roadmap service is busy and did not answer the <footprint\|fence>"` for its own `503`, + `Retry-After: 1`; nothing moves |
 | Apple refused or did not answer within 3 s, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
 | Not configured (any of the four env vars missing) | `404` | `{ "error": "apple sign-in is not configured" }` |
 
@@ -422,13 +422,14 @@ Request `{ "token": "<the secret from an emailed URL>" }`, sent **while holding 
 | No caller | `401` | `{ "error": "sign in to link this account" }` |
 | The link's account still being erased | `503` | `{ "error": …, "code": "account-erasing" }` + `Retry-After: 1`; the link stays unspent |
 | The fold's fence release moved: it outlasted its 30 s hold, a later link of the caller's account took it over, or a release of it was answered | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; the link stays unspent |
-| The roadmap service gave no answer to the caller's footprint or fence | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }` + `Retry-After: 1`; the link stays unspent |
+| The roadmap service gave no answer to the caller's footprint or fence, or was busy | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }`, or `"the roadmap service is busy and did not answer the <footprint\|fence>"` for its own `503`, + `Retry-After: 1`; the link stays unspent |
 
 Whether the caller's account holds data is asked twice: before anything is written, and again in the one transaction
 that spends the link and folds the account, holding both accounts' rows, so data written in between refuses the fold
 `409` too. Only a fold that commits spends the link: a refusal, a failure and a busy answer leave it unspent. The
-caller's row is deleted on success, and its session with it — which is why a fresh one comes back in the reply. Its AI services answers go with the row; the device that held them gives them to the account it
-joined at sign-in, where that account is unasked ([AI services](#ai-services-get-v1meai-services-put-v1meai-servicesfeature)).
+caller's row is deleted on success, and its session with it — which is why a fresh one comes back in the reply. Its AI
+services answers go with the row; the device that held them gives them to the account it joined at sign-in, where that
+account is unasked ([AI services](#ai-services-get-v1meai-services-put-v1meai-servicesfeature)).
 
 Also on this surface: `PATCH /v1/me`,
 `GET /v1/sessions`, `DELETE /v1/sessions/{id}`, `DELETE /v1/sessions`, and Google's two redirects
@@ -595,22 +596,32 @@ The fence's release (`DELETE …/fence` with the same `{"order":N}`, the owed ki
 fence is asked, in a transaction of its own (`RoadmapOwing::fenceAsked`), due 30 s later (`OwedRoadmapCall::kFenceHoldMs`),
 long enough that a healthy link commits first. It takes over whatever release of the account is owed, held by another
 link, waiting on a backoff or claimed by a sweep. Its order is drawn once every owing of the account's release before
-it has committed, so it is above all of theirs and no two links share one. Then one of two endings:
+it has committed, so it is above all of theirs and no two links share one. Where the account's erasure is owed already
+nothing is owed: the link asks no fence and ends by the rows it locks. Then one of two endings:
 - **The drop commits.** Its transaction owes the account's erasure, which replaces its owed name, its plants and its
   release, and deletes the release at the version it was owed at (`RoadmapOwing::accountDropped`). Where that release
-  moved since, or the fence came back superseded, the drop rolls back and the door answers `503` with nothing changed
-  and its link unspent, worded from how the release moved, read from its row once (`RoadmapOwing::releaseMoved`):
+  moved before the link held the account's row (`RoadmapOwing::releaseMoved`, read before the fence is asked, so a
+  link overtaken while it waited on the row asks the service nothing), before the fence stood (it came back superseded,
+  `RoadmapOwing::fenceSuperseded`) or before the drop committed, the drop rolls back and the door answers `503` with
+  nothing changed and its link unspent, worded from how the release moved, read from the account's rows:
+  - **the erasure owed** (`ErasureOwed`): the account's final close owed its erasure in place of the release, so its
+    rows go once the service erased it;
   - **overtaken by a later link** (`OvertakenByLink`): the row owes a greater order, a later link of the account's,
     which took it over;
   - **the hold outlasted** (`HoldOutlasted`): the row still owes this link's order at a later version, so a sweep
     claimed it after the 30 s hold and its call may have lifted the fence already;
-  - **a release answered** (`ReleaseAnswered`): the row is gone, or made again since by an earlier link's ending, the
-    service having answered a release at this link's order or a later link's.
+  - **a release answered** (`ReleaseAnswered`): the row is gone, or made again since by an earlier link's ending, with
+    no erasure owed, the service having answered a release at this link's order or a later link's.
 - **Anything else** — a refusal (the probes or the service holding data), a fence that gave no answer, any failure, a
   rollback above — owes this link's release again, due at once, in a transaction of its own (`RoadmapOwing::accountKept`),
   as an upsert that makes the row again where a sweep finished it meanwhile and that leaves a row owing a greater order,
-  a later link's, as it is. While the account's erasure is owed, no release is owed beside it and one held goes: a
-  release that landed before the erasure would reopen the fence.
+  a later link's, as it is; `owed=now` is logged only where it wrote.
+
+Every owing of an account's release or erasure takes the account's release lock first, so it reads what the one before
+it committed: no release is ever owed beside an owed erasure, which a release landing first would undo by reopening the
+fence. A link that finds the erasure owed when it owes its release answers by the rows it locks: `401` "sign in to link
+this account" where an earlier link folded its account, `409` `identity-taken` where an earlier takeover moved the
+Apple ID, and `503` "… is being erased" while a final close's erasure is owed.
 
 A footprint or fence that gave no answer at all (a timeout, no connection) answers `503 unavailable` worded from the
 door and the fault, with Retry-After 1 s, and is no unexpected failure; any other answer that is no footprint fails the

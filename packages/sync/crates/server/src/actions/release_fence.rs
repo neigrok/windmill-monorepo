@@ -54,17 +54,27 @@ impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
 
         let released = released?;
         match &released {
+            Released::Lifted(_) => {
+                tracing::info!(order = order.get(), "an account's fence is released")
+            }
+            Released::Recorded(_) => tracing::info!(
+                order = order.get(),
+                "a release found no fence standing and keeps its order as the mark"
+            ),
             Released::Older { standing } => tracing::warn!(
                 sent = order.get(),
                 standing = standing.get(),
                 "a release older than the fence standing is ignored"
             ),
-            Released::Lifted(_)
-            | Released::Recorded(_)
-            | Released::Already { .. }
-            | Released::Erased => {
-                tracing::info!(order = order.get(), "an account's fence is released")
-            }
+            Released::Already { kept } => tracing::info!(
+                sent = order.get(),
+                kept = kept.get(),
+                "a release at or below the order kept is answered, nothing written"
+            ),
+            Released::Erased => tracing::info!(
+                order = order.get(),
+                "a release of an erased account is answered, nothing written"
+            ),
         }
         Ok(released)
     }

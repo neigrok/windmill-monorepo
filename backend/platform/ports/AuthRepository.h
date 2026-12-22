@@ -130,8 +130,8 @@ struct AuthRepository : SessionReplicas {
   // How a door that drops an account ended. Folded: the digests of the sessions the dropped account held, which went
   // with it. Refused: it holds data by then, or nothing can prove it empty. Gone: a concurrent link dropped it first.
   // Spent: a concurrent use of the link spent it first. ReleaseMoved: the release of the account's fence its link owed
-  // moved before the drop committed, or before its fence stood, so the same request may go through in a moment. The
-  // door's own writes all roll back but by Folded.
+  // moved before the link held the account's row, before its fence stood or before the drop committed, so the same
+  // request may go through in a moment. The door's own writes all roll back but by Folded.
   struct Folded {
     std::vector<std::string> revokedSessions;
   };
@@ -147,10 +147,13 @@ struct AuthRepository : SessionReplicas {
   struct OvertakenByLink {
     FenceOrder order;
   };
-  // The release is owed no more, its row gone or made again by an earlier link's ending: the service answered one at
-  // this link's order or a later link's.
+  // The release is owed no more, its row gone or made again by an earlier link's ending, with no erasure owed: the
+  // service answered one at this link's order or a later link's.
   struct ReleaseAnswered {};
-  using ReleaseMoved = std::variant<HoldOutlasted, OvertakenByLink, ReleaseAnswered>;
+  // The account's erasure is owed in place of its release, by its final close: it ends whatever fence the account has,
+  // and the account's rows go once the service erased it.
+  struct ErasureOwed {};
+  using ReleaseMoved = std::variant<HoldOutlasted, OvertakenByLink, ReleaseAnswered, ErasureOwed>;
   using TakeOverOutcome = std::variant<Folded, FoldRefused, ReleaseMoved>;
   using FoldOutcome = std::variant<Folded, FoldRefused, FoldedAccountGone, FoldLinkSpent, ReleaseMoved>;
 

@@ -875,16 +875,18 @@ drogon::HttpResponsePtr releaseMoved(const AuthRepository::ReleaseMoved& moved, 
   const std::string reason = std::visit(
       overloaded{
           [&](const AuthRepository::HoldOutlasted& outlasted) {
-            return "this link of " + dropped + " outlasted the " + std::to_string(outlasted.holdMs / 1000) +
-                   " s hold on its fence's release and was rolled back; try again";
+            return "this link of " + dropped + " took longer than " + std::to_string(outlasted.holdMs / 1000) +
+                   " s and was rolled back; try again";
           },
-          [&](const AuthRepository::OvertakenByLink& overtaken) {
-            return "a later link of " + dropped + " owes its fence's release, at order " +
-                   std::to_string(overtaken.order.value) + ", so this one was rolled back; try again in a moment";
+          [&](const AuthRepository::OvertakenByLink&) {
+            return "a later link of " + dropped + " is under way, so this one was rolled back; try again in a moment";
           },
           [&](const AuthRepository::ReleaseAnswered&) {
-            return "the roadmap service answered a release of the fence of " + dropped +
-                   ", this link's or a later link's, before this link committed, so it was rolled back; try again";
+            return "the roadmap service let " + dropped +
+                   " go before this link finished, so it was rolled back; try again";
+          },
+          [&](const AuthRepository::ErasureOwed&) {
+            return dropped + " is being erased, so this link was rolled back; try again in a moment";
           },
       },
       moved);

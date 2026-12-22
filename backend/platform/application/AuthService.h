@@ -128,8 +128,8 @@ public:
   bool removeApple(const UserId& userId);
 
   // Apple can leave another account only when its footprint is empty. `busy`: the release of that account's fence the
-  // takeover owed moved before the takeover committed or its fence stood, `releaseMoved` naming how; the takeover
-  // rolled back, so the same sign-in may go through in a moment.
+  // takeover owed moved before the takeover held the account's row, its fence stood or it committed, `releaseMoved`
+  // naming how; the takeover rolled back, so the same sign-in may go through in a moment.
   enum class AttachOutcome { attached, alreadyMine, takenByAnother, refused, busy };
   struct AttachResult {
     AttachOutcome outcome;
@@ -139,9 +139,9 @@ public:
 
   // Refused unless the caller's account holds nothing. `linked` carries a session for the surviving
   // account. `callerGone`: a concurrent link folded the caller's account first, and its session went with it. `busy`:
-  // the release of the caller's fence the fold owed moved before the fold committed or its fence stood, `releaseMoved`
-  // naming how; the fold rolled back and left the link unspent, though the account the link names was made or revived
-  // before it, as by a refusal of the fold.
+  // the release of the caller's fence the fold owed moved before the fold held the caller's row, its fence stood or it
+  // committed, `releaseMoved` naming how; the fold rolled back and left the link unspent, though the account the link
+  // names was made or revived before it, as by a refusal of the fold.
   enum class LinkOutcome { linked, sameAccount, notEmpty, badLink, erasing, callerGone, busy };
   struct LinkResult {
     LinkOutcome outcome;

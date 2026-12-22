@@ -59,10 +59,9 @@ impl FenceAsk {
 
     // Lifts a standing fence of this order or an earlier one, and keeps this order as the mark a late fence meets.
     pub fn release(&self, kept: Option<&AccountFence>, state: AccountState) -> Released {
-        let released = AccountFence::new(self.account.clone(), self.order, false);
-        match (state, kept) {
-            (AccountState::Erased, Some(_) | None) => Released::Erased,
-            (AccountState::Open | AccountState::Fenced, None) => Released::Recorded(released),
+        let lifts = match (state, kept) {
+            (AccountState::Erased, Some(_) | None) => return Released::Erased,
+            (AccountState::Open | AccountState::Fenced, None) => false,
             (AccountState::Open | AccountState::Fenced, Some(kept)) if kept.is_standing() => {
                 if self.order < kept.order() {
                     return Released::Older {
@@ -70,16 +69,23 @@ impl FenceAsk {
                     };
                 }
 
-                Released::Lifted(released)
+                true
             }
             (AccountState::Open | AccountState::Fenced, Some(kept)) => {
                 if self.order <= kept.order() {
                     return Released::Already { kept: kept.order() };
                 }
 
-                Released::Recorded(released)
+                false
             }
+        };
+
+        let released = AccountFence::new(self.account.clone(), self.order, false);
+        if lifts {
+            return Released::Lifted(released);
         }
+
+        Released::Recorded(released)
     }
 }
 
@@ -155,6 +161,7 @@ mod tests {
             ask(2).release(None, AccountState::Open),
             ask(3).release(Some(&fence(2, false)), AccountState::Open),
             ask(2).release(Some(&fence(2, false)), AccountState::Open),
+            ask(1).release(Some(&fence(2, false)), AccountState::Open),
             ask(2).release(None, AccountState::Erased),
         ];
 
@@ -168,6 +175,9 @@ mod tests {
                 },
                 Released::Recorded(fence(2, false)),
                 Released::Recorded(fence(3, false)),
+                Released::Already {
+                    kept: FenceOrder::new(2).unwrap()
+                },
                 Released::Already {
                     kept: FenceOrder::new(2).unwrap()
                 },

@@ -46,7 +46,8 @@ LockedFootprint PgAccountFootprint::lockAndCheck(pqxx::transaction_base& txn, co
                           return elsewhere_->fenceUnlessHolding(userId, release.order);
                         },
                         [&](const RoadmapOwing::NoFence&) {
-                          if (elsewhere_) throw std::logic_error("a footprint kept elsewhere is fenced under a release");
+                          if (elsewhere_)
+                            throw std::logic_error("a link whose account's erasure is owed asked the footprint");
                           return LockedFootprint::empty;
                         },
                     },

@@ -9,6 +9,21 @@
 
 namespace wm::roadmap_service {
 
+namespace {
+// The release a link asked its fence under: one that owes none, its account's erasure owed, asks no fence.
+const RoadmapOwing::FenceRelease& askedRelease(const RoadmapOwing::HeldRelease& held) {
+  return std::visit(overloaded{
+                        [](const RoadmapOwing::FenceRelease& release) -> const RoadmapOwing::FenceRelease& {
+                          return release;
+                        },
+                        [](const RoadmapOwing::NoFence&) -> const RoadmapOwing::FenceRelease& {
+                          throw std::logic_error("a link that owes no release asked a fence");
+                        },
+                    },
+                    held);
+}
+}
+
 PgRoadmapOwing::PgRoadmapOwing(std::shared_ptr<PgRoadmapCalls> calls) : calls_(std::move(calls)) {}
 
 RoadmapOwing::Ending PgRoadmapOwing::credentialsEnded(pqxx::work& txn, const std::vector<std::string>& ids) {
@@ -30,46 +45,52 @@ RoadmapOwing::Erasure PgRoadmapOwing::accountEnded(pqxx::work& txn, const UserId
 }
 
 RoadmapOwing::HeldRelease PgRoadmapOwing::fenceAsked(const UserId& account, UnixMs now) {
-  const OwedRoadmapCall held = calls_->oweHeldRelease(account, static_cast<std::int64_t>(now));
-  const FenceOrder order = held.fenceOrder();
+  const std::optional<OwedRoadmapCall> held = calls_->oweHeldRelease(account, static_cast<std::int64_t>(now));
+  if (!held) {
+    LOG_INFO << "roadmap call=release-fence owed=none erasure=owed";
+    return NoFence{};
+  }
 
+  const FenceOrder order = held->fenceOrder();
   LOG_INFO << "roadmap call=release-fence owed=held order=" << order.value;
-  return FenceRelease{held.id, held.version, order};
+  return FenceRelease{held->id, held->version, order};
 }
 
 void PgRoadmapOwing::accountKept(const UserId& account, const HeldRelease& held) {
   std::visit(overloaded{
                  [&](const FenceRelease& release) {
-                   calls_->oweReleaseNow(account, release.order);
+                   if (!calls_->oweReleaseNow(account, release.order)) return;
                    LOG_INFO << "roadmap call=release-fence owed=now order=" << release.order.value;
                  },
-                 [](const NoFence&) { throw std::logic_error("a roadmap service owes every fence it asks a release"); },
+                 // The account's erasure is owed, and it ends the account's fence.
+                 [](const NoFence&) {},
              },
              held);
 }
 
 std::optional<AuthRepository::ReleaseMoved> PgRoadmapOwing::accountDropped(pqxx::work& txn, const UserId& account,
                                                                            const HeldRelease& held) {
+  const FenceRelease& release = askedRelease(held);
+  if (calls_->removeRelease(txn, account, release.id, release.version)) {
+    calls_->oweErasure(txn, account);
+    return std::nullopt;
+  }
+
+  const std::optional<AuthRepository::ReleaseMoved> moved = releaseMoved(txn, account, held);
+  if (!moved) throw std::logic_error("a release that would not go at the version its link owed it reads as unmoved");
+  return moved;
+}
+
+std::optional<AuthRepository::ReleaseMoved> PgRoadmapOwing::releaseMoved(pqxx::work& txn, const UserId& account,
+                                                                         const HeldRelease& held) {
+  if (calls_->erasureOwed(txn, account)) {
+    LOG_WARN << "roadmap call=release-fence owed=erasure";
+    return AuthRepository::ErasureOwed{};
+  }
+
   return std::visit(
       overloaded{
           [&](const FenceRelease& release) -> std::optional<AuthRepository::ReleaseMoved> {
-            if (!calls_->removeRelease(txn, release.id, release.version)) return releaseMoved(txn, account, held);
-
-            calls_->oweErasure(txn, account);
-            return std::nullopt;
-          },
-          [](const NoFence&) -> std::optional<AuthRepository::ReleaseMoved> {
-            throw std::logic_error("a roadmap service owes every fence it asks a release");
-          },
-      },
-      held);
-}
-
-AuthRepository::ReleaseMoved PgRoadmapOwing::releaseMoved(pqxx::work& txn, const UserId& account,
-                                                          const HeldRelease& held) {
-  return std::visit(
-      overloaded{
-          [&](const FenceRelease& release) -> AuthRepository::ReleaseMoved {
             const std::optional<OwedRoadmapCall> owed = calls_->owedRelease(txn, account);
             const std::string order = " order=" + std::to_string(release.order.value);
 
@@ -90,17 +111,25 @@ AuthRepository::ReleaseMoved PgRoadmapOwing::releaseMoved(pqxx::work& txn, const
               return AuthRepository::HoldOutlasted{OwedRoadmapCall::kFenceHoldMs};
             }
 
-            LOG_ERROR << "roadmap call=release-fence owed=unmoved" << order;
-            throw std::runtime_error("the roadmap service keeps a fence of the account at order " +
-                                     std::to_string(release.order.value) +
-                                     " or above, though no link here owed its release since: roadmap_fence_orders is "
-                                     "behind the service's orders (RUNNING.md, restoring a database)");
+            return std::nullopt;
           },
-          [](const NoFence&) -> AuthRepository::ReleaseMoved {
-            throw std::logic_error("a roadmap service owes every fence it asks a release");
+          [](const NoFence&) -> std::optional<AuthRepository::ReleaseMoved> {
+            throw std::logic_error("the erasure owed when the link owed no release went while the link held the row");
           },
       },
       held);
+}
+
+AuthRepository::ReleaseMoved PgRoadmapOwing::fenceSuperseded(pqxx::work& txn, const UserId& account,
+                                                             const HeldRelease& held) {
+  if (const std::optional<AuthRepository::ReleaseMoved> moved = releaseMoved(txn, account, held)) return *moved;
+
+  const FenceRelease& release = askedRelease(held);
+  LOG_ERROR << "roadmap call=release-fence owed=unmoved order=" << release.order.value;
+  throw std::runtime_error("the roadmap service keeps a fence of the account at order " +
+                           std::to_string(release.order.value) +
+                           " or above, though no link here owed its release since: roadmap_fence_orders is behind the "
+                           "service's orders (RUNNING.md, restoring a database)");
 }
 
 std::vector<UserId> PgRoadmapOwing::erasuresOwed(pqxx::work& txn) { return calls_->erasuresOwed(txn); }

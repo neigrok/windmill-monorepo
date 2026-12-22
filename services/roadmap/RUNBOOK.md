@@ -121,9 +121,10 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
   behind a later link. The platform owes `DELETE …/fence` with the same order, which lifts a fence standing at that
   order or an earlier one, `204`, also with no fence standing; a release below the fence standing lifts nothing and
   is logged `WARN` with both orders. An account a link left fenced (its phone keeps asking to sign in, `select
-  fence_order from sync.account_fences where standing`) is released by hand with the `DELETE` at the standing
-  order; an erasure ends a fence too. Should the platform's `roadmap_fence_orders` go back (a restore), every fence
-  is refused until RUNNING.md's restore step sets it past `select max(fence_order) from sync.account_fences`.
+  fence_order from sync.account_fences where standing and mark = sha256(convert_to('<account>', 'UTF8'))`) is
+  released by hand with the `DELETE` at the standing order; an erasure ends a fence too. Should the platform's
+  `roadmap_fence_orders` go back (a restore), every fence is refused until RUNNING.md's restore step sets it past
+  `select max(fence_order) from sync.account_fences`.
 - `DELETE` erases the account for good, the library's rows and roadmap's own (activity, forks, listings, refreshes)
   in the same commits, closes its live sockets, and answers `204`, again for an account already erased. One erasure
   of an account runs at a time; another waits for it. A `503` or `500` may have come before anything was erased or
@@ -143,11 +144,12 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
   the request's stored answer never changes, so report it rather than resending.
 
 Every failure answers `{"code", "error"}`, a `401` included; the sentence of a `503`, a `500` or a `fork-failed`
-never says what failed, which the log line does. Each answer leaves one `roadmap.internal.<door>` line (`put_account`, `erase_account`,
-`account_footprint`, `fence_account`, `release_fence`, `revoke_credential`, `describe_signup_fork`, `plant_signup_fork`) with its `outcome` (`ok`,
-`refused`, `failed`, `transient` or `fault`, a failure and a fault at `ERROR`), its `status` and `micros`. A request without the secret, or
-with another, is answered `401` and leaves a `roadmap.internal.secret` line: on the `internal-doors` network that
-means the two services hold different secrets.
+never says what failed, which the log line does. Each answer leaves one `roadmap.internal.<door>` line
+(`put_account`, `erase_account`, `account_footprint`, `fence_account`, `release_fence`, `revoke_credential`,
+`describe_signup_fork`, `plant_signup_fork`) with its `outcome` (`ok`, `refused`, `failed`, `transient` or `fault`,
+a failure and a fault at `ERROR`), its `status` and `micros`. A request without the secret, or with another, is
+answered `401` and leaves a `roadmap.internal.secret` line: on the `internal-doors` network that means the two
+services hold different secrets.
 
 ## The public layer
 

@@ -526,12 +526,12 @@ alter table oauth_tokens add column if not exists rotated_ms bigint;
 -- fence carries, drawn from roadmap_fence_orders; owed in a transaction of its own before the link asks the fence, due
 -- after a hold, and again at once by every end of the link but the drop that owes the erasure in its place).
 -- `target` is otherwise the account's or the credential's id; one owed call of each kind per target, so one plant an
--- account and source, and a later name replaces a PUT not yet acknowledged. A call is due once `next_at_ms` has come, owed at 0 so at once;
--- a call that stopped (a 400) has none and waits for an operator. `attempts` counts the answers that left it owed, `last_outcome` is the last
--- one's word (`503`, `timeout`, …), and `version` moves with every write, so a sweep that claimed a call finishes it only
--- while no other has claimed it since. No row keeps a name or a plant past its acknowledgement or its account's erasure,
--- owed in its place. The kind check is named, so a later image that owes another kind replaces it by name; this one
--- leaves a kind it does not call alone.
+-- account and source, and a later name replaces a PUT not yet acknowledged. A call is due once `next_at_ms` has come,
+-- owed at 0 so at once; a call that stopped (a 400) has none and waits for an operator. `attempts` counts the answers
+-- that left it owed, `last_outcome` is the last one's word (`503`, `timeout`, …), and `version` moves with every write,
+-- so a sweep that claimed a call finishes it only while no other has claimed it since. No row keeps a name or a plant
+-- past its acknowledgement or its account's erasure, owed in its place. The kind check is named, so a later image that
+-- owes another kind replaces it by name; this one leaves a kind it does not call alone.
 create table if not exists owed_roadmap_calls (
   id           bigint generated always as identity primary key,
   kind         text not null

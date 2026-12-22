@@ -21,7 +21,11 @@ std::optional<AuthRepository::ReleaseMoved> OwingNothing::accountDropped(pqxx::w
   return std::nullopt;
 }
 
-AuthRepository::ReleaseMoved OwingNothing::releaseMoved(pqxx::work&, const UserId&, const HeldRelease&) {
+std::optional<AuthRepository::ReleaseMoved> OwingNothing::releaseMoved(pqxx::work&, const UserId&, const HeldRelease&) {
+  return std::nullopt;
+}
+
+AuthRepository::ReleaseMoved OwingNothing::fenceSuperseded(pqxx::work&, const UserId&, const HeldRelease&) {
   throw std::logic_error("no fence is asked with no roadmap service, so none comes back superseded");
 }
 

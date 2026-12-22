@@ -429,9 +429,10 @@ AuthRepository::TakeOverOutcome PgAuthRepository::takeOverIdentity(const Provide
     PgLease conn{*pool_};
     pqxx::work txn{*conn};
     if (lockFold(txn, from, to)) return FoldRefused{};
+    if (const std::optional<ReleaseMoved> releaseMoved = owing_->releaseMoved(txn, from, held)) return *releaseMoved;
     switch (footprint_->lockAndCheck(txn, from, held)) {
       case LockedFootprint::holds: return FoldRefused{};
-      case LockedFootprint::superseded: return owing_->releaseMoved(txn, from, held);
+      case LockedFootprint::superseded: return owing_->fenceSuperseded(txn, from, held);
       case LockedFootprint::empty: break;
     }
 
@@ -466,9 +467,11 @@ AuthRepository::FoldOutcome PgAuthRepository::foldAccount(const UserId& from, co
     const std::optional<UserId> gone = lockFold(txn, from, to);
     if (gone == from) return FoldedAccountGone{};
     if (gone) throw std::runtime_error("the account a link folds into is gone: " + gone->str());
+    // A link whose release moved before it held the rows ends here, asking the service nothing.
+    if (const std::optional<ReleaseMoved> releaseMoved = owing_->releaseMoved(txn, from, held)) return *releaseMoved;
     switch (footprint_->lockAndCheck(txn, from, held)) {
       case LockedFootprint::holds: return FoldRefused{};
-      case LockedFootprint::superseded: return owing_->releaseMoved(txn, from, held);
+      case LockedFootprint::superseded: return owing_->fenceSuperseded(txn, from, held);
       case LockedFootprint::empty: break;
     }
 

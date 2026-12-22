@@ -21,12 +21,13 @@ using HttpCallback = std::function<void(const drogon::HttpResponsePtr&)>;
 // `account-erasing` with Retry-After 1 s. Nothing it came with was spent, so the same request signs in once the service
 // has answered.
 drogon::HttpResponsePtr accountErasing();
-// A door that drops an account (`dropped` names it) met the release of its fence moved before it committed, or before
-// its fence stood (AuthService::LinkOutcome::busy, AttachOutcome::busy): 503 `unavailable` with Retry-After 1 s, worded
-// from how it moved. The door rolled back and a link stays unspent, so the same request may go through on a retry.
+// A door that drops an account (`dropped` names it) met the release of its fence moved before it held the account's
+// row, before its fence stood or before it committed (AuthService::LinkOutcome::busy, AttachOutcome::busy): 503
+// `unavailable` with Retry-After 1 s, worded from how it moved, naming no order. The door rolled back and a link stays
+// unspent, so the same request may go through on a retry.
 drogon::HttpResponsePtr releaseMoved(const AuthRepository::ReleaseMoved& moved, const std::string& dropped);
-// A door that drops an account met a footprint kept elsewhere that gave no answer: 503 `unavailable` with Retry-After
-// 1 s, worded from the door and its fault. Nothing was decided and a link stays unspent.
+// A door that drops an account met a footprint kept elsewhere that gave no answer or was busy: 503 `unavailable` with
+// Retry-After 1 s, worded from the door and its fault. Nothing was decided and a link stays unspent.
 drogon::HttpResponsePtr footprintUnanswered(const FootprintUnanswered& unanswered);
 
 // The REST surface for auth. The app door asks the same mint for a 6-digit code (`door: "app"` on

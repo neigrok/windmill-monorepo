@@ -32,7 +32,8 @@ public:
     std::int64_t version = 0;
     FenceOrder order;
   };
-  // With no roadmap service configured: a link asks no fence, so it owes no release.
+  // The link owes no release and asks no fence: no roadmap service is configured, or the account's erasure is owed
+  // already, which ends whatever fence it has there.
   struct NoFence {};
   using HeldRelease = std::variant<FenceRelease, NoFence>;
 
@@ -48,20 +49,24 @@ public:
   virtual Erasure accountEnded(pqxx::work& txn, const UserId& account) = 0;
   // A link at `now` is about to ask the account's fence: its release owed first under an order drawn for this link, in a
   // transaction of its own committed before the fence is asked, due once the link has had time to commit. It takes over
-  // whatever release of the account is owed, which carries a lower order.
+  // whatever release of the account is owed, which carries a lower order. NoFence where the account's erasure is owed.
   virtual HeldRelease fenceAsked(const UserId& account, UnixMs now) = 0;
   // The link that owed `held` ended without dropping the account: its release owed due at once, in a transaction of its
-  // own, whether or not its row is still there, unless a later link owes the account's release at a greater order.
+  // own, whether or not its row is still there, unless a later link owes the account's release at a greater order or
+  // the account's erasure is owed.
   virtual void accountKept(const UserId& account, const HeldRelease& held) = 0;
   // The link drops the account in `txn`: its end owed in place of the release the link owed, deleted only at the version
   // it was owed at. Where that release moved since, nothing is written and how it moved is answered.
   virtual std::optional<AuthRepository::ReleaseMoved> accountDropped(pqxx::work& txn, const UserId& account,
                                                                      const HeldRelease& held) = 0;
-  // How the release the link owed moved since, read from the account's row in `txn`, for a fence the service answered
-  // superseded. It throws where the row is as the link owed it: no later link here owes or sent a release, so the
-  // service keeps an order the platform's sequence has not reached, which went back.
-  virtual AuthRepository::ReleaseMoved releaseMoved(pqxx::work& txn, const UserId& account,
-                                                    const HeldRelease& held) = 0;
+  // How the release the link owed moved since, read from the account's rows in `txn` once the link holds the account's
+  // row and before it asks the fence; none where the release is as the link owed it.
+  virtual std::optional<AuthRepository::ReleaseMoved> releaseMoved(pqxx::work& txn, const UserId& account,
+                                                                   const HeldRelease& held) = 0;
+  // The same, for a fence the service answered superseded. It throws where the release is as the link owed it: no later
+  // link here owes or sent one, so the service keeps an order the platform's sequence has not reached, which went back.
+  virtual AuthRepository::ReleaseMoved fenceSuperseded(pqxx::work& txn, const UserId& account,
+                                                       const HeldRelease& held) = 0;
   // The accounts whose erasure is owed and not yet acknowledged.
   virtual std::vector<UserId> erasuresOwed(pqxx::work& txn) = 0;
 };
@@ -77,7 +82,10 @@ public:
   void accountKept(const UserId& account, const HeldRelease& held) override;
   std::optional<AuthRepository::ReleaseMoved> accountDropped(pqxx::work& txn, const UserId& account,
                                                              const HeldRelease& held) override;
-  AuthRepository::ReleaseMoved releaseMoved(pqxx::work& txn, const UserId& account, const HeldRelease& held) override;
+  std::optional<AuthRepository::ReleaseMoved> releaseMoved(pqxx::work& txn, const UserId& account,
+                                                           const HeldRelease& held) override;
+  AuthRepository::ReleaseMoved fenceSuperseded(pqxx::work& txn, const UserId& account,
+                                               const HeldRelease& held) override;
   std::vector<UserId> erasuresOwed(pqxx::work& txn) override;
 };
 

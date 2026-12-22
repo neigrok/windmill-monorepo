@@ -438,8 +438,8 @@ TEST(auth_a_link_whose_caller_another_tab_folded_first_asks_it_to_sign_in_again)
   CHECK_EQ((*late->getJsonObject())["error"].asString(), std::string("sign in to link this account"));
 }
 
-// A fold whose fence release moved before it committed answers a retryable 503 worded from how it moved and spends
-// nothing, so the same link links after; so does a footprint kept elsewhere that gave no answer.
+// A fold whose fence release moved before it committed answers a retryable 503 worded from how it moved, naming no
+// order, and spends nothing, so the same link links after; so does a footprint kept elsewhere that gave no answer.
 TEST(auth_a_link_whose_fence_release_moved_or_whose_footprint_gave_no_answer_answers_503_and_links_after) {
   Harness h;
   h.signIn("s-live", "ada@example.com");
@@ -454,6 +454,8 @@ TEST(auth_a_link_whose_fence_release_moved_or_whose_footprint_gave_no_answer_ans
   const drogon::HttpResponsePtr overtaken = link();
   h.authRepo.releaseMoved = AuthRepository::ReleaseAnswered{};
   const drogon::HttpResponsePtr answered = link();
+  h.authRepo.releaseMoved = AuthRepository::ErasureOwed{};
+  const drogon::HttpResponsePtr erasing = link();
   h.authRepo.releaseMoved = std::nullopt;
   h.footprint.unanswered = "the roadmap service did not answer the footprint: timeout";
   const drogon::HttpResponsePtr unanswered = link();
@@ -464,13 +466,14 @@ TEST(auth_a_link_whose_fence_release_moved_or_whose_footprint_gave_no_answer_ans
     return std::to_string(response->getStatusCode()) + " retry=" + response->getHeader("Retry-After") + " " +
            (*response->getJsonObject())["code"].asString() + ": " + (*response->getJsonObject())["error"].asString();
   };
-  CHECK_EQ(answer(outlasted), std::string("503 retry=1 unavailable: this link of this account outlasted the 30 s hold "
-                                          "on its fence's release and was rolled back; try again"));
-  CHECK_EQ(answer(overtaken), std::string("503 retry=1 unavailable: a later link of this account owes its fence's "
-                                          "release, at order 7, so this one was rolled back; try again in a moment"));
-  CHECK_EQ(answer(answered), std::string("503 retry=1 unavailable: the roadmap service answered a release of the fence "
-                                         "of this account, this link's or a later link's, before this link committed, "
-                                         "so it was rolled back; try again"));
+  CHECK_EQ(answer(outlasted), std::string("503 retry=1 unavailable: this link of this account took longer than 30 s "
+                                          "and was rolled back; try again"));
+  CHECK_EQ(answer(overtaken), std::string("503 retry=1 unavailable: a later link of this account is under way, so this "
+                                          "one was rolled back; try again in a moment"));
+  CHECK_EQ(answer(answered), std::string("503 retry=1 unavailable: the roadmap service let this account go before this "
+                                         "link finished, so it was rolled back; try again"));
+  CHECK_EQ(answer(erasing), std::string("503 retry=1 unavailable: this account is being erased, so this link was "
+                                        "rolled back; try again in a moment"));
   CHECK_EQ(answer(unanswered),
            std::string("503 retry=1 unavailable: the roadmap service did not answer the footprint: timeout"));
   CHECK_EQ(linked->getStatusCode(), drogon::k200OK);
@@ -1013,8 +1016,8 @@ TEST(auth_native_apple_a_takeover_whose_fence_release_moved_answers_503_and_move
   const auto busy = call(h, &AuthApi::appleNative, takeover);
 
   Json::Value expected(Json::objectValue);
-  expected["error"] = "a later link of the account that Apple ID opens owes its fence's release, at order 9, so this "
-                      "one was rolled back; try again in a moment";
+  expected["error"] = "a later link of the account that Apple ID opens is under way, so this one was rolled back; try "
+                      "again in a moment";
   expected["code"] = "unavailable";
   CHECK_EQ(busy->getStatusCode(), drogon::k503ServiceUnavailable);
   CHECK_EQ(busy->getHeader("Retry-After"), std::string("1"));

@@ -325,7 +325,7 @@ TEST(roadmap_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
   holds["holds"] = true;
   Json::Value empty(Json::objectValue);
   empty["holds"] = false;
-  PlayedDoor door{{PlayedDoor::reply(200, holds), PlayedDoor::reply(200, empty), PlayedDoor::raw(503, ""),
+  PlayedDoor door{{PlayedDoor::reply(200, holds), PlayedDoor::reply(200, empty), PlayedDoor::raw(500, ""),
                    PlayedDoor::raw(200, "PRIVATE not json"), PlayedDoor::raw(200, R"({"holds":"no"})")}};
   RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
 
@@ -345,7 +345,7 @@ TEST(roadmap_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
   CHECK(first);
   CHECK(!second);
   CHECK_EQ(failures, (std::vector<std::string>{
-                         "the roadmap service's footprint door answered 503, not 200",
+                         "the roadmap service's footprint door answered 500, not 200",
                          "the roadmap service's footprint door answered 200 with no JSON object",
                          "the roadmap service's footprint door answered 200 with no boolean holds"}));
   CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")),
@@ -353,7 +353,8 @@ TEST(roadmap_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
 }
 
 // The fence is the footprint's question asked by POST under the link's order, read as strictly: a link's locked ask,
-// never its pre-check. A refusal of the order answers superseded, and an ask nobody answered throws worded from it.
+// never its pre-check. Only the service's refusal of the order answers superseded; a busy service and an ask nobody
+// answered throw unanswered, worded from it.
 TEST(roadmap_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_from_a_whole_200_answer) {
   Json::Value holds(Json::objectValue);
   holds["holds"] = true;
@@ -362,15 +363,20 @@ TEST(roadmap_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_
   Json::Value superseded(Json::objectValue);
   superseded["code"] = "fence-superseded";
   superseded["error"] = "PRIVATE";
+  Json::Value conflict(Json::objectValue);
+  conflict["code"] = "conflict";
+  Json::Value busy(Json::objectValue);
+  busy["code"] = "busy";
   PlayedDoor door{{PlayedDoor::reply(200, fenced), PlayedDoor::reply(200, holds), PlayedDoor::reply(409, superseded),
-                   PlayedDoor::raw(404, ""), PlayedDoor::raw(200, R"({"holds":"no"})"), std::nullopt}};
+                   PlayedDoor::reply(409, conflict), PlayedDoor::reply(503, busy), PlayedDoor::raw(404, ""),
+                   PlayedDoor::raw(200, R"({"holds":"no"})"), std::nullopt}};
   RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
 
   const LockedFootprint first = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{5});
   const LockedFootprint second = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{6});
   const LockedFootprint third = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{7});
   std::vector<std::string> failures;
-  for (int asked = 0; asked < 3; ++asked) {
+  for (int asked = 0; asked < 5; ++asked) {
     try {
       client.fenceUnlessHolding(UserId{kAda}, FenceOrder{7});
       failures.push_back("answered");
@@ -386,10 +392,12 @@ TEST(roadmap_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_
   CHECK(second == LockedFootprint::holds);
   CHECK(third == LockedFootprint::superseded);
   CHECK_EQ(failures, (std::vector<std::string>{
+                         "the roadmap service's fence door answered 409, not 200",
+                         "unanswered: the roadmap service is busy and did not answer the fence",
                          "the roadmap service's fence door answered 404, not 200",
                          "the roadmap service's fence door answered 200 with no boolean holds",
                          "unanswered: the roadmap service did not answer the fence: timeout"}));
-  REQUIRE_EQ(requests.size(), std::size_t{6});
+  REQUIRE_EQ(requests.size(), std::size_t{8});
   CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")), "post /internal/accounts/" + kAda + "/fence http/1.1");
   CHECK((requests[0].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
   CHECK(requests[0].head.find("\r\ncontent-type: application/json") != std::string::npos);

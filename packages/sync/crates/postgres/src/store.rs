@@ -162,10 +162,6 @@ impl PgWrite {
         PgErasedAccounts::new(self.storage.connection())
     }
 
-    pub fn account_fences(&mut self) -> PgAccountFences<'_> {
-        PgAccountFences::new(self.storage.connection())
-    }
-
     // The write's own view, uncommitted rows included; under an import's exclusive claim nothing else commits.
     pub fn read_own(&mut self) -> PgRead<&mut PgConnection> {
         PgRead::new(self.storage.connection(), Arc::clone(&self.registry))
@@ -212,7 +208,7 @@ impl WriteTransaction for PgWrite {
     }
 
     fn fences(&mut self) -> PgAccountFences<'_> {
-        self.account_fences()
+        PgAccountFences::new(self.storage.connection())
     }
 
     async fn find_account_state(
@@ -271,7 +267,7 @@ impl WriteTransaction for PgWrite {
 
         self.accounts().write(&batch).await?;
         self.erased_accounts().write(&batch).await?;
-        self.account_fences().write(&batch).await?;
+        self.fences().write(&batch).await?;
         self.scopes().write(&batch).await?;
         self.scopes().delete_erased(&batch).await?;
         self.rows().write(&batch).await?;
