@@ -31,8 +31,9 @@ returns on 1 October. The words are made up.
 
 ## Five parts
 
-Talk draws five things and no sheet of its own. While a take runs the room's top bar is away, so the page, the Talk
-line and Stop stand alone (J.3); it comes back once the last words have settled.
+Talk draws five things and no sheet of its own. While a take runs the room menu is away from the top bar, so the page, the
+Talk line and Stop stand alone (J.3); it comes back once the last words have settled, and the foot of the page does not
+move for either.
 
 - **The button.** Talk stands beside Write in the bottom bar's one glass capsule, signed in or out
   (03T.01, 03T.02), as the `mic` symbol. It takes a tap and a hold, and both begin when the finger
@@ -306,5 +307,5 @@ One rule: the medium impact means the microphone is open.
 The [motion board](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=433-9482) gives each
 transition its duration, easing, haptic and Reduce Motion form, in the
 [motion language](../guidelines/motion-language.md)'s own values. Nothing waits for motion: a change
-of state is applied at once and the animation follows it. The top bar leaves and returns on the system's curve, and
+of state is applied at once and the animation follows it. The room menu leaves and returns on the system's curve, and
 with Reduce Motion as a fade; the bar's Undo and the passage's light leave together in 200 ms.

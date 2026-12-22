@@ -36,8 +36,9 @@ import XCTest
   }
 
   // The `finishing` board holds the take's end twelve seconds, so the screen is read while the take ends and not after.
-  // The top bar is away from the press until the take has ended (J.3). The Talk line is a capsule in the bar's row, opening from its leading edge up to Stop, and its state is VoiceOver's
-  // label, never drawn (R-19).
+  // The room menu is away from the press until the take has ended, and the foot of the page stands still as it returns (J.3,
+  // J.4). The Talk line is a capsule in the bar's row, opening from its leading edge up to Stop, and its state is
+  // VoiceOver's label, never drawn (R-19).
   func testAPressWritesTheWordsOnTodaysPageAndStopKeepsThemForTypingAfter() {
     let app = launch("finishing")
     let editor = app.textViews["journal-editor"], line = app.descendants(matching: .any)["talk-line"]
@@ -57,6 +58,7 @@ import XCTest
     XCTAssertLessThanOrEqual(line.frame.maxX, app.buttons["talk"].frame.minX, "The Talk line stays in the bar's row before Talk and Write")
     XCTAssertTrue(app.buttons["write-today"].exists && !app.buttons["write-today"].isEnabled, "Talk and Write wait, disabled, while the take ends")
     XCTAssertTrue(editor.value as? String == Self.settled, "VoiceOver reads the settled words alone while the last turn settles")
+    let foot = editor.frame.maxY
     XCTAssertTrue(undo(app).waitForExistence(timeout: 20))
     XCTAssertEqual(undo(app).label, "Undo")
     XCTAssertTrue(undo(app).waitForHittable(timeout: 5))
@@ -64,7 +66,8 @@ import XCTest
     XCTAssertFalse(band(app).exists, "The lit passage says what was added; no sentence stands")
     XCTAssertTrue(editor.waitForValue(Self.taken))
     XCTAssertFalse(line.exists)
-    XCTAssertTrue(app.buttons["room-menu"].waitForHittable(timeout: 5), "The top bar comes back")
+    XCTAssertTrue(app.buttons["room-menu"].waitForHittable(timeout: 5), "The room menu comes back")
+    XCTAssertEqual(editor.frame.maxY, foot, accuracy: 1, "The foot of the page stands still as the room menu returns")
 
     XCTAssertTrue(app.buttons["write-today"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
     app.buttons["write-today"].tap()

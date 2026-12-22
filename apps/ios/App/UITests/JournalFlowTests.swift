@@ -32,8 +32,8 @@ import XCTest
     XCTAssertEqual(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH %@", "journal-day-")).count, 0)
   }
 
-  // The top bar leaves with the keyboard and comes back with it, and the foot of the page stands where it stood (J.2).
-  func testTheTopBarLeavesWhileWritingAndThePageStandsWhereItStood() {
+  // The room menu leaves with the keyboard and comes back with it, and the foot of the page stands where it stood (J.2).
+  func testTheRoomMenuLeavesWhileWritingAndThePageStandsWhereItStood() {
     let app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", "journal-history"]
     app.launch()

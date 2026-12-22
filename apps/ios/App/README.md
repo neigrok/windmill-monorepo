@@ -1171,8 +1171,8 @@ no scale rows and no ratings on earlier pages; the stored values, the domain and
 the Keep offer follows the first kept page. The room (`JournalScreen`, Journal · iOS 05) is one
 `NavigationStack` with no tab bar: Talk and Write stand at the trailing end of the system's bottom bar, in one glass
 capsule on iOS 26 and the classic bar on iOS 18, Write disabled during read-only transitions, account sheets and while Talk
-holds the page. The top bar leaves while the person writes or a take runs and comes back after
-(`JournalScreen.topBarAway`). From anywhere in the canvas Write brings today into view and opens the keyboard at its end. Search (05.7P)
+holds the page. The room menu, the top bar's one item, leaves while the person writes or a take runs and comes back after
+(`JournalScreen.wordsGoIn`); the bar itself stays, empty, so the foot of the page stands still. From anywhere in the canvas Write brings today into view and opens the keyboard at its end. Search (05.7P)
 is not built. The room counts no words and draws no saved state: while saving works nothing
 shows. While writing, the keyboard's own bar, UIKit's toolbar since SwiftUI's keyboard toolbar never
 reaches the UIKit editor, holds Done alone, trailing. A save the phone could not make says so in ink

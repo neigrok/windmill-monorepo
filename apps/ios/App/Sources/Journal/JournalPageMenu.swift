@@ -9,7 +9,9 @@ import WindmillPlatform
 struct JournalPageMenu: ViewModifier {
   let model: JournalModel
   let page: JournalRoom.Day
+  let today: LocalDay
   let still: Bool
+  @Environment(\.dynamicTypeSize) private var typeSize
   @State private var asks = false
   @State private var confirmed = false
 
@@ -25,7 +27,7 @@ struct JournalPageMenu: ViewModifier {
         copy
         delete
       }
-      .confirmationDialog(Self.question(page.day, today: model.today), isPresented: $asks, titleVisibility: .visible) {
+      .confirmationDialog(Self.question(page.day, today: today), isPresented: $asks, titleVisibility: .visible) {
         Button("Delete Page", role: .destructive) {
           confirmed = true
           withAnimation(still ? nil : .default) { model.deletePage(page.day) }
@@ -54,13 +56,15 @@ struct JournalPageMenu: ViewModifier {
     Button("Delete Page", systemImage: "trash", role: .destructive) { asks = true }.disabled(model.editorReadOnly)
   }
 
-  // The page as the menu lifts it: its date and its first lines.
+  // The page as the menu lifts it: its date and its first lines, narrow enough for a 320 pt screen. UIKit lifts it a few
+  // points short, which the padding gives up rather than the last line; at accessibility sizes it shows fewer lines, so both
+  // of the menu's items stand on the screen under it.
   var card: some View {
     VStack(alignment: .leading, spacing: 10) {
       JournalDateStamp(day: page.day)
       Text(page.document.body).font(JournalType.body).lineSpacing(JournalType.lineSpacing).foregroundStyle(JournalPalette.ink)
-        .lineLimit(8)
-    }.padding(20).frame(width: 340, alignment: .leading).background(JournalPalette.card)
+        .lineLimit(typeSize.isAccessibilitySize ? 3 : 8).fixedSize(horizontal: false, vertical: !typeSize.isAccessibilitySize)
+    }.padding(20).frame(idealWidth: 300, maxWidth: 300, alignment: .leading).background(JournalPalette.card)
   }
 
   // The question names the day as a person says it, with its year once the year is not this one.

@@ -7,11 +7,12 @@ import WindmillPlatform
 nonisolated struct JournalWritingLayout: Equatable { let body: String; let contentHeight: CGFloat }
 
 // The journal room (Journal · iOS, Lighter): earlier pages above, today at the foot, Write in the bottom bar, echoes in their
-// sheet. The top bar leaves while the person writes or a take runs, so only the words and their way out stand.
+// sheet. The room menu leaves while the person writes or a take runs, so only the words and their way out stand.
 struct JournalScreen: View {
   @Bindable var model: JournalModel
   let app: AppModel
-  @State var inkFrames: [String: CGRect] = [:]
+  // The empty page's caret on screen while the first run's note is mounted, which its arrow points at.
+  @State var inkCaret: CGRect?
   @State var focused = false
   @State var writeRequest = 0
   @State var appendRequest = 0
@@ -47,13 +48,13 @@ struct JournalScreen: View {
   var body: some View {
     NavigationStack {
       journal
-        .toolbar(topBarAway ? .hidden : .visible, for: .navigationBar)
-        .animation(reduceMotion ? .easeOut(duration: 0.2) : .default, value: topBarAway)
+        .toolbar(model.compactAccountSheet ? .hidden : .visible, for: .navigationBar)
         .toolbar {
-          ToolbarItem(placement: .topBarLeading) {
-            RoomMenu(app: app, inkEnabled: inkMounted, inkFrames: $inkFrames)
+          if !wordsGoIn {
+            ToolbarItem(placement: .topBarLeading) { RoomMenu(app: app) }
           }
         }.roomBar(.journal)
+        .animation(reduceMotion ? .easeOut(duration: 0.2) : .default, value: wordsGoIn)
     }
     // The lock rises 10 pt above the bar's capsule over Talk while a hold is down (03T.21).
     .overlay {
@@ -69,8 +70,9 @@ struct JournalScreen: View {
     }
   }
 
-  // The top bar steps aside for an account sheet, the keyboard and a take, and comes back after each (J.2, J.3).
-  var topBarAway: Bool { model.compactAccountSheet || focused || model.talkLine != nil }
+  // The room menu steps aside for the keyboard and for a take, and comes back after each (J.2, J.3). The bar itself
+  // stays, empty: hiding it would shorten the canvas's top inset, and the page would jump up by its height.
+  var wordsGoIn: Bool { focused || model.talkLine != nil }
 
   var journal: some View {
     // Today is a read of the store's clock: the canvas takes it once per render, never once per page.
@@ -84,7 +86,7 @@ struct JournalScreen: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 40) {
           ForEach(model.room?.days.filter { $0.day < currentDay } ?? [], id: \.day) { day in
-            pastDay(day, echoesVisible: echoesVisible)
+            pastDay(day, today: currentDay, echoesVisible: echoesVisible)
           }
           today(echoesVisible: echoesVisible)
             .padding(.horizontal, 24).padding(.bottom, inkMounted ? Self.inkClearance : 24)
@@ -261,12 +263,12 @@ struct JournalScreen: View {
 
   // A read-only earlier page: its date, which holds the page's menu, its echo count, and its words. A tap on it writes
   // nothing and lets go of words selected on another page.
-  func pastDay(_ day: JournalRoom.Day, echoesVisible: Bool) -> some View {
+  func pastDay(_ day: JournalRoom.Day, today: LocalDay, echoesVisible: Bool) -> some View {
     VStack(alignment: .leading, spacing: 10) {
       dateRow(day.day, echoesVisible: echoesVisible) {
         JournalDateStamp(day: day.day).frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading)
           .contentShape(Rectangle())
-          .modifier(JournalPageMenu(model: model, page: day, still: reduceMotion))
+          .modifier(JournalPageMenu(model: model, page: day, today: today, still: reduceMotion))
           .accessibilityIdentifier("journal-date-\(day.day.text)")
           .padding(.vertical, -11)
       }
@@ -313,8 +315,8 @@ struct JournalScreen: View {
   }
 
   @ViewBuilder func inkNotes(origin: CGPoint) -> some View {
-    if inkMounted, let caret = inkFrames["caret"] {
-      InkNotes(caret: caret.offsetBy(dx: -origin.x, dy: -origin.y), visible: model.inkVisible && !focused && model.sheet == nil)
+    if inkMounted, let inkCaret {
+      InkNotes(caret: inkCaret.offsetBy(dx: -origin.x, dy: -origin.y), visible: model.inkVisible && !focused && model.sheet == nil)
     }
   }
 
@@ -344,7 +346,7 @@ struct JournalScreen: View {
             }
           }.accessibilityHidden(true).allowsHitTesting(false)
         }
-      }.inkAnchor("caret", enabled: inkMounted, frames: $inkFrames)
+      }.onGeometryChange(for: CGRect?.self) { [inkMounted] in inkMounted ? $0.frame(in: .global) : nil } action: { inkCaret = $0 }
       if !focused && model.keepDue {
         HStack {
           Image(systemName: "iphone").font(.system(size: 14)); Text("Only on this phone").font(ShellType.meta); Spacer()

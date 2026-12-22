@@ -18,7 +18,7 @@ final class JournalTalkCaptures: DesignCapture {
   // The bar's Undo, after a take the person ended.
   func undo(_ app: XCUIApplication) -> XCUIElement { app.buttons["talk-undo"] }
 
-  // 03T.01 at rest, 03T.12 listening after a tap, J.3 the words catching up with the top bar away, 03T.16 ending and J.4
+  // 03T.01 at rest, 03T.12 listening after a tap, J.3 the words catching up with the room menu away, 03T.16 ending and J.4
   // ended with Undo in the bar.
   func testATake() {
     for look in Look.both {
@@ -179,9 +179,9 @@ final class JournalTalkCaptures: DesignCapture {
     }
   }
 
-  // J.13 a take ended with Undo in the bar, at the largest text.
-  func testATakeEndedAtTheLargestText() {
-    captureBoard("journal-J.13-talk-ended", in: Look.bothAtAX5) { look in
+  // J.13 a take ended with Undo in the bar, at AX3.
+  func testATakeEndedAtAX3() {
+    captureBoard("journal-J.13-talk-ended", in: Look.bothAtAX3) { look in
       let app = board("words", look)
       app.buttons["talk"].tap()
       XCTAssertTrue(app.textViews["journal-editor"].waitForValue(Self.settled, timeout: 15))

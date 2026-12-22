@@ -128,7 +128,7 @@ final class JournalModel {
   // The ask over the journal (ai-consent.md): Talk's once a press has lifted, else the journal's own about Echoes.
   var aiAsk: AiAsk? { talkAsk ?? echoesAsk }
 
-  // The journal stands in front, nothing over it, while Echoes is unasked: its ask is owed, and first open's ink notes wait for it.
+  // The journal stands in front, nothing over it, while Echoes is unasked: its ask is owed, and first open's ink note waits for it.
   var echoesAskOwed: Bool { app != nil && inRoom && sheet == nil && aiServices.ask(at: .openJournal) != nil }
 
   // The ask about Echoes owed and held back by a read of the account's answers in flight: the page takes no input meanwhile.
@@ -141,7 +141,7 @@ final class JournalModel {
     echoesAsk = aiServices.ask(at: .openJournal)
   }
 
-  // The ask over the journal answered: Talk's goes, and the next press takes; the ink notes of a first open draw in after Echoes'.
+  // The ask over the journal answered: Talk's goes, and the next press takes; the ink note of a first open draws in after Echoes'.
   func aiAskAnswered(_ ask: AiAsk) {
     switch ask.feature {
     case .talk:
@@ -154,7 +154,7 @@ final class JournalModel {
     }
   }
 
-  // A board drawn past the first run: the ink notes count as shown, so they open over nothing.
+  // A board drawn past the first run: the ink note counts as shown, so it opens over nothing.
   func markInkShown() { preferences.set(true, forKey: "inkShown") }
 
   func liftInk() {
@@ -218,7 +218,7 @@ final class JournalModel {
     }
   }
 
-  // The first keystroke, and the first press of Talk that begins a take, lift the first run's notes: the ink notes go for
+  // The first keystroke, and the first press of Talk that begins a take, lift what the first run shows: the ink note goes for
   // this install and the placeholder retires in the journal's state, which syncs; each later one moves neither again. A
   // retirement that fails is reported and shows no line, as nothing the person wrote failed; the next one tries again.
   func liftFirstRunNotes() {

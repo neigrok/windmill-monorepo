@@ -1,12 +1,12 @@
 import XCTest
 
 final class JournalCaptures: DesignCapture {
-  // Journal · iOS 05.1A today with Write in the bottom bar, 05.2P reading back, J.2 writing with Done alone.
+  // Journal · iOS J.1 (by day J.12) today with Talk and Write in the bottom bar, 05.2P reading back, J.2 writing with Done alone.
   func today(_ look: Look) {
     let app = launch("journal-history", look)
     let write = app.buttons["write-today"]
     XCTAssertTrue(write.waitForExistence(timeout: 10))
-    capture("journal-05.1-today", look, app, settle: 1.5)
+    capture("journal-J.1-today", look, app, settle: 1.5)
     let scroll = app.scrollViews["journal-canvas"]
     for _ in 0..<2 { scroll.swipeDown(velocity: .slow) }
     capture("journal-05.2-reading-back", look, app, settle: 1.5)

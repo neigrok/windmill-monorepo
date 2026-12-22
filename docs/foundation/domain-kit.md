@@ -2471,7 +2471,8 @@ pages has all four fields retired and sees no re-onboarding.
   command. Its state delta, the bound save's content-clock device write and page command commit in one transaction;
   the command and companion delta are one atomic intent, so a refusal cannot admit only the
   retirement. The UI marks the first kept page only after that local transaction succeeds.
-  The privacy fact is "Only you. No prompts, no fields, nothing to fill in — write a line or a page."
+  The privacy fact is "Only you. No prompts, no fields, nothing to fill in — write a line or a page.", which the web
+  alone draws.
 - The mood and energy invitation is due after the first page is kept, while `scales` is pending.
   An answer or **Not now** retires `scales`; neither scale is required to keep a page.
 
