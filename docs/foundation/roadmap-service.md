@@ -190,7 +190,7 @@ receipt it answers. The plans:
 Ids a plan mints derive as today:
 - with a `requestId`, `t_` and the first 16 hex characters of `sha256(caller\nrequestId)`;
 - without one, random bytes from the engine's `Entropy`, since a call with no `requestId` is not
-  deduplicated (engine.md §6.3);
+  deduplicated (engine.md §6.3): a tree's id is the draw's last eight bytes as they come;
 - a fork's copies from `sha256(owner\nkey\nsource)`.
 
 A plan never stamps: admission mints every stamp.
@@ -491,9 +491,16 @@ whose holder C++ reads in a separate snapshot today.
 
 Today's MCP contract is data: `packages/api-contract/roadmap/mcp/transcript.jsonl` holds the world a session
 starts from and one line per call, with its arguments and the whole result the server answers. The C++ server
-replays it (`WireCorpusTest`), and the Rust endpoint replays it byte for byte. Where this design changes an answer
-(output schemas, the burned `active` status, the protocol fixes), the transcript changes in the same
-landing, and the review reads the difference.
+replays it (`WireCorpusTest`), and the Rust service replays it whole, byte for byte, through its own endpoint, edits
+and reads (`tests/api/public/mcp_transcript`). C++ still serves the contract, so the transcript does not change until
+the cut-over. Where this design changes an answer (output schemas, the burned `active` status, the protocol fixes),
+the service's answer is a line of `service-answers.jsonl` beside it, naming the change by the id the contract's README
+gives it, and the review reads that line. A difference that no line names fails the replay. At the cut-over the lines
+take their steps' places in the transcript.
+
+The replay runs on the memory store. Every tool's action is written against the engine's `Store`, no tool reads the
+product's own tables, and the engine's conformance corpora hold the memory store and PostgreSQL to the same answers;
+so it needs no database, and every plain `cargo test` runs it.
 
 ## §8 Doors
 
@@ -1135,9 +1142,11 @@ socket. Both replicas send the same session credential. Sign-in, sign-out and ac
 - **`domain`.** Unit tests, and the shared read vectors (`packages/api-contract/roadmap/domain`).
 - **`binding`.** The rails corpus (§6.1) through `sync_conformance`, over both stores, and the
   differential fuzz against the JS reference's roadmap product.
-- **`mcp`.** The transcript (§7.4) and the error contract: every refusal's sentence pinned once.
+- **`mcp`.** The protocol, and the error contract: every refusal's sentence is pinned once, by a step of the
+  transcript or by a test beside the sentence.
 - **`tests/api`.** One functional crate laid out as the routes are: sync through HTTP and the socket,
-  each REST route, the pages and the internal doors, on a real PostgreSQL, happy paths only.
+  each REST route, the pages and the internal doors, on a real PostgreSQL, happy paths only; and the MCP
+  transcript, whole, on the memory store (§7.4).
 - **The copy.** It runs against a dump of synthetic accounts taken from a C++ server seeded through
   its own doors, legacy `tree_ops` and the adopted demo included, beside that server's own answers to
   `get_tree`, `list_trees`, activity and the gallery (`tools/copy/fixture/generate.py`). Its tests stop it on an

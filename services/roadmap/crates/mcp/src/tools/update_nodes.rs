@@ -6,7 +6,7 @@ use domain::plans::planned::HueChoice;
 use domain::plans::update_nodes::{DescriptionEdit, LinksEdit, NodeEdit, NodeEdits, NodesUpdated};
 use domain::records::{Hue, Link, MarkStatus};
 use domain::values::{Links, StepDescription, StepIcon, StepLabel};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::arguments::{Arguments, Refusal, SentText};
 use crate::catalogue::Tool;
@@ -103,11 +103,7 @@ impl UpdateNodes {
             ("complete", MarkStatus::Complete),
             ("none", MarkStatus::Unmarked),
         ];
-        // `active` is the C++ door's old word for no mark, still taken and never listed.
-        let status = match row.value("status") {
-            Some(Value::String(old)) if old == "active" => Some(MarkStatus::Unmarked),
-            Some(_) | None => row.optional_one_of("status", &statuses)?,
-        };
+        let status = row.optional_one_of("status", &statuses)?;
         let out_of_order = row.optional_bool("outOfOrder")?;
 
         let mut too_long = Vec::new();
