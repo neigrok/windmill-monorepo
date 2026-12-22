@@ -427,10 +427,10 @@ and Android disagree.
   lists *Earlier records* (Android 05.1, 05.6). What counts as a new best is ruled for every surface by the shared
   vectors (`packages/api-contract/gym/domain/training-reads.json`, `ProgressRecords`): a movement's first estimate is its baseline, and a new best beats
   the best before it as the log states both, to 0.1 kg. Android Record uses the shared superseded-record
-  identities for Earlier records, excluding the standing best. Two iOS reads still compare exact estimates: the Record's **Earlier
-  records** and *Best e1RM* walk `MovementProgress.records`, so a step the log does not call a new
-  best can stand there at the same stated value as the best before it; and the receipt's *Personal
-  record* is the server's (`Review.cpp` `recordFor`), which needs a prior estimate but compares
+  identities for Earlier records, excluding the standing best. Two iOS reads still compare exact estimates: the Record's
+  *Estimated best* and its *Records* walk `MovementProgress.records`, so a step the log does not call a new
+  best can stand there at the same stated value as the best before it; and the receipt's
+  record is the server's (`Review.cpp` `recordFor`), which needs a prior estimate but compares
   exactly. Rule whether both follow the stated rule.
 - **9q · Where Weigh in sits (owner rulings, 2026-10-22; build).** Both phones float *Weigh in*
   bottom-end over The log: iOS as the labelled glass capsule (target 05.1), Android as the M3
@@ -612,13 +612,13 @@ and Android disagree.
 
   Deletes outside swipes keep their native form: context-menu *Delete routine*, *Delete set*,
   *Delete conversation*, *Discard workout*; the editor's *Delete routine*; the sheets' *Delete set*,
-  *Delete weigh-in*, *Delete note*; Inspect's *Discard workout*; and the receipt's top-corner
-  options menu with *Discard workout* and its confirmation.
+  *Delete weigh-in*, *Delete note*; Inspect's *Discard workout*; and *Discard Workout* in the menu
+  under the open workout's name, with its confirmation.
 - **10x · Log and editing differences between the build and canon.** These differences remain
   alongside the six flow contracts in 10y:
   - Workout detail's tiles share one card parted by hairlines (05.3), and the one session
-    constructor draws them so on Inspect too, where 07.2 draws one card without hairlines; the
-    receipt sets each tile on its own card, as 03.7 draws them. Settle one form for 05.3 and 07.2.
+    constructor draws them so on Inspect too, where 07.2 draws one card without hairlines.
+    Settle one form for 05.3 and 07.2.
   - The Equipment menu (05.10) draws Bodyweight third; the build lists it last, as Create movement
     does (Barbell, Dumbbells, Machine, Cable, Kettlebell, Bodyweight), from the one
     `MovementEquipment.choices`. Its basis help is the one `MovementEquipment.help`, so Edit
@@ -628,11 +628,14 @@ and Android disagree.
     the rest as the body, and a longer first line keeps the whole text in the body under a title cut
     at a word boundary with *…*, which is how it reaches the other surfaces. Coach's `save_note` and
     the rules are unchanged.
+  - Buttons are written both ways on iOS: *Add Movement*, *New Routine*, *Hide Workout* and *Discard Workout* on the
+    boards W.11 and R.19, *Add movement* in the workout, its menus and the movement picker, and *New routine*, *Edit
+    routine* and *Discard workout* elsewhere. Settle one case for every button.
 - **10y · Approved iOS Gym flow corrections.** The [six-flow handoff](../engineering/ios-gym-ui-flows.md)
   covers fresh Coach entry with retained history, stable tabs and composer; chronological and
   distinct Log entries with date headings and weigh-in separators; the compact weigh-in and native
-  graphical calendar; the compact workout ledger and movement picker; two full-width receipt actions
-  with the Coach crown and a top-corner Discard menu; and one movement form with inline targets. The affected
+  graphical calendar; the compact workout ledger and movement picker; the receipt's Coach, with its crown,
+  beside Done; and one movement form with inline targets. The affected
   Dark and Daylight boards have human approval. Designer runtime review accepts the captured states
   of all six flows; Coach and receipt large-text pixels are outside that review. Current delivery status
   lives on the Figma flows; scoped native and local-stack evidence is in the engineering handoff and PR. Dogfood
@@ -650,11 +653,8 @@ and Android disagree.
   routine change applies for next time), the in-flight plan edits (03.26–03.32), and the rest target
   outside the app on the expanded Island (04.6) and the compact Lock Screen card (04.7, task 69),
   neither of which says what is unsent. 04.3's expanded presentation draws a moving rest bar the build
-  does not carry; 04.6 is what it draws. Where 03.32 and the build differ, for the designer to settle:
-  the receipt's PLAN CHANGES card speaks the proposal card's diff language, so a changed set reads
-  *Set 1 · 8 × 10 kg → 8 × 12.5 kg* and every set line of a changed movement stands (03.32 draws
-  *10 × 8 → 12.5 × 8* and the changed set alone); and a reorder an applied Coach change made counts in
-  *‹n› changes* but draws no Moved block, since the plan's diff carries no order lines.
+  does not carry; 04.6 is what it draws. The receipt says each change under its movement
+  (W.13); a reorder alone still offers *Save to ‹routine›* and is said nowhere, since the plan's diff carries no order lines.
   Coach answers during an open workout on the web, iOS and Android alike.
 - **The rack's load is its field (owner ruling 2026-11-06; 03.23A 🚀 In production 2026-11-07).** Board
   03.23 in the Gym · iOS file (`vdmdiKWrmZoS1FtcvJRf6O`) drew the numeral turning into a field while the
@@ -726,8 +726,8 @@ and Android disagree.
   draw it: Gym [`1811:64816`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1811-64816) and Journal
   [`231:431`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=231-431), on the Figma variable
   `ios/radius/card`. The sections of the system's inset-grouped lists and forms keep the system's corners, about
-  26 pt on iOS 26 and 27 and 10 pt on iOS 18: Edit movement, workout detail, the Record's *Earlier records*, the
-  receipt's *Personal record* and *Performed*, Fix workout and the weigh-in. SwiftUI has no public API for a list
+  26 pt on iOS 26 and 27 and 10 pt on iOS 18: Edit movement, workout detail, the receipt's record and movements,
+  Fix workout and the weigh-in. SwiftUI has no public API for a list
   section's radius. For the designer: whether the boards draw those sections at the system's radius.
 
 ## Onboarding

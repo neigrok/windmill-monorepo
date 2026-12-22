@@ -34,6 +34,12 @@ between squat sets (04.6, 04.7).
 - **Toolbar.** Leading: one glass group (`ToolbarItemGroup`) holding *This workout*
   (`list.bullet.clipboard`, 03.4) and *Coach* (`bubble.left.and.bubble.right`, 08.54). Trailing:
   *Finish*.
+- **The workout's name is its menu** (W.11 `2392:17965`, open `2382:17503`): *Hide Workout* and, in system red,
+  *Discard Workout*, the two ways to leave a workout without finishing it. Hide keeps it running, its return in the tab
+  bar's accessory. Discard asks *Discard this workout?* with its count of sets, then finishes and removes it as one act
+  (`DiscardOpenSession`), so an app closed between the two leaves nothing half done; no receipt shows and the Live
+  Activity ends. It needs no network: the finish and the removal wait in order and are sent together. A set logged from
+  the Lock Screen while the question stands goes with the workout. *This workout* holds the movements and *Add movement* alone.
 - **Movement header.** The equipment symbol, the name and a `chevron.down`; the whole header is a
   native `Menu` (03.26, 03.27).
 - **Facts row.** The workout clock leads. Top right: the since-last-set clock, then the rest target
@@ -112,15 +118,25 @@ work. Plan edits touch movements with nothing logged, and add movements.
 
 ## The finish receipt
 
-When this workout's plan changed (03.32), the receipt carries one card under the facts: *PLAN
-CHANGES · {n} changes*, every edit against the routine — the lifter's and applied Coach workout
-proposals alike — in the proposal card's change rows, and one row
-*Save to {routine}* with a native switch, off by default. Done saves it through the routine save;
-otherwise nothing is written. The receipt keeps one primary. If the routine changed since the workout
-started, the switch gives way to *{routine} changed since you started.* When the phone cannot tell
-which routine revision the workout started from, the card lists the changes with neither the switch
-nor that sentence. The offer appears once, on
-this receipt; swiping the receipt away saves nothing.
+One `.large` sheet over the workout (W.13 `2369:17201`), all of it one list:
+
+- **The head.** *Well done.*, or *Ended early.* below four sets, over the workout in one line: *56 min · 15 sets ·
+  4,978 kg*, a fact only while it is known. The phone's first signed-out receipt adds *Only on this phone · Keep it* under it.
+- **The record**, once the log has reviewed the workout and only when it set one: the medal, *Pull-up 12.5 × 8* and
+  *Past 10 from 15 Oct*, in `gym/record`. Nothing holds its place while the review is read.
+- **The movements**, a line each in the order they were logged, then the ones planned and never begun, *Not started*,
+  then the ones taken out of the plan, *Removed*. The reading trails the name: *4 × 5 · 100*, or set by set where the
+  sets differ, *12.5 × 8 › 10 × 8*; it goes under the name where the two do not fit a line. Under the name, in the accent, what the workout
+  changed in its routine's plan, the lifter's edits and applied Coach proposals alike: *Added*, *Set 1 · 10 → 12.5*,
+  *3 × 8 · 60 → 4 × 8 · 60*, *Rest 1:30 → 2:00*. Under that, dim, the plan a movement fell short of, *Planned 3 × 8 · 16*,
+  or with no plan the last time, *Last time 3 × 5 · 100*; a movement that met its plan says nothing.
+- **Save to {routine}**, the list's last row, a native switch, off, where the plan changed. Done saves it through the
+  routine save; otherwise nothing is written. If the routine changed since the workout started, the switch gives way to
+  *{routine} changed since you started.* When the phone cannot tell which routine revision the workout started from,
+  neither shows. The offer appears once, on this receipt; swiping the receipt away saves nothing.
+- **The foot.** *Coach*, its crown before the word, beside the one primary, *Done*, which fills the rest of the line; at
+  accessibility sizes Coach stands over Done. Coach closes the receipt and sends *Check my last workout.* in a fresh
+  conversation. The receipt discards nothing: a finished workout is discarded from its page or The log.
 
 ## Coach during a workout
 
