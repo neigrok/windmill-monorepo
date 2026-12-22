@@ -126,6 +126,34 @@ struct LifecycleTests {
     #expect(rig.tokens.token(for: "A") == SessionToken("token-2"))
   }
 
+  // The same read and refusal for a sign-in as another account: decided again, it throws `signedIn` naming the account
+  // engine start bound, and the token it saved for its own goes with it rather than waiting for launch's cleanup.
+  @Test(.timeLimit(.minutes(1))) func aSignInAsAnotherAccountBesideABindNamesItAndDeletesItsOwnToken() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "lifecycle-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let reads = ReadPoint()
+    let rig = try Rig(crashPoints: reads.crashPoints, path: directory.appending(path: "store.sqlite").path, freshHelloFallback: false)
+    rig.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await rig.engine.signIn(account: "A", token: SessionToken("token-1")) }
+
+    let gate = Gate()
+    rig.transport.willAnswerHello(200, Self.hello(holds: [:], as: "A"), after: gate)
+    let starting = Task { await rig.engine.start() }
+    await gate.arrival()
+
+    reads.holdNext()
+    let signingIn = Task { try await rig.engine.signIn(account: "B", token: SessionToken("token-2")) }
+    await reads.held()
+    gate.open()
+    await starting.value
+    reads.release()
+
+    await #expect(throws: EngineError.signedIn(account: "A")) { try await signingIn.value }
+    #expect(try rig.engine.signedInAccount() == "A")
+    #expect(rig.tokens.accounts() == ["A"])
+  }
+
   @Test(.timeLimit(.minutes(1)), arguments: [false, true])
   func cancellingSignInDuringABindingCannotChangeTheReplica(_ adopting: Bool) async throws {
     let seats = SeatChanges(), gate = Gate(), rig = try Rig(bindings: [seats])
@@ -391,6 +419,21 @@ struct LifecycleTests {
     #expect(try await relaunched.resumeSignIn() == nil)
     #expect(try rig.replicas() == ["anon active entries: 1 new id"])
     try relaunched.cancelSignIn()
+  }
+
+  // An answer to a sign-in that engine start completed after the question was asked, its hello finding no records to ask
+  // about, completes it: the replica is bound to the account by that same sign-in, so nothing ended.
+  @Test func anAnswerToASignInEngineStartCompletedSinceIsComplete() async throws {
+    let rig = try Rig()
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "Offline")], gestureId: "g1"))
+    let session = try await rig.signIn("A", holds: ["probe": true])
+
+    rig.transport.willAnswerHello(200, Self.hello(holds: ["probe": false], as: "A"))
+    await rig.engine.start()
+    try await session.complete(["probe": .add])
+
+    #expect(session.isComplete)
+    #expect(try rig.replicas() == ["bound(A) active entries: 1 new id"])
   }
 
   // §7.12: a write planned under one seat lands in no other. A sign-in that binds the anon replica in place, one into a new

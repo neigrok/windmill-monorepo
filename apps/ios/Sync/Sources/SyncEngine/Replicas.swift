@@ -158,8 +158,9 @@ public final class SyncReplicas: Sendable {
     }
   }
 
-  static func same(_ account: String, _ seat: String?) -> Bool {
-    seat?.utf8.elementsEqual(account.utf8) == true
+  // Whether `other` names `account`: the one way the replicas compare accounts.
+  static func same(_ account: String, _ other: String?) -> Bool {
+    other?.utf8.elementsEqual(account.utf8) == true
   }
 
   // MARK: Sign-in (§7.10)
@@ -250,30 +251,29 @@ public final class SyncReplicas: Sendable {
     return JoinedSignIn(account: account, parts: parts, unchanged: [])
   }
 
-  // A Cancel of `signIn` leaves the device as it was before it: every replica still holding a sign-in as its account gives
-  // it up, the replica's copy of the account's token going, and every replica the sign-in bound itself signs out again
-  // with Keep, keeping the work from before. False, with nothing changed, when no replica holds the sign-in any longer:
-  // it completed, or was given up first.
+  // A Cancel of `signIn` leaves the device as it was before it, as `cancelSignIn(account:leaving:)` does, but for the
+  // replicas bound to the account before the sign-in reached them, which stay bound.
   public func cancel(_ signIn: JoinedSignIn) async throws -> Bool {
     signIn.cancel()
-    guard try abandonSignIns(of: signIn.account) else { return false }
-
-    for engine in signIn.bound {
-      guard try engine.signedInAccount()?.utf8.elementsEqual(signIn.account.utf8) == true else { continue }
-      let signOut = try await engine.signOut()
-      try await signOut.finish(.keep)
-    }
-    return true
+    return try await cancelSignIn(account: signIn.account, leaving: signIn.unchanged)
   }
 
   // A Cancel of the sign-in as `account` the app holds no `JoinedSignIn` of, one that threw part way: as `resumeSignIn()`
-  // reads it, every replica bound to the account was bound by it. The replicas bound are read once the pending sign-ins
-  // are given up, so one bound by its own engine start meanwhile is signed out too.
+  // reads it, every replica bound to the account was bound by it.
   public func cancelSignIn(account: String) async throws -> Bool {
-    guard try abandonSignIns(of: account) else { return false }
+    try await cancelSignIn(account: account, leaving: [])
+  }
 
-    let bound = try engines.filter { try $0.signedInAccount()?.utf8.elementsEqual(account.utf8) == true }
-    for engine in bound {
+  // Every replica still holding a sign-in as `account` gives it up, the replica's copy of the account's token going, and
+  // every replica bound to the account once they are given up, but for `unchanged`, signs out again with Keep, keeping
+  // the work from before; one bound by its own engine start meanwhile, a part that still asked a decision among them, is
+  // signed out too. False, with nothing changed, when no replica holds the sign-in any longer: it completed, or was given
+  // up first.
+  func cancelSignIn(account: String, leaving unchanged: [SyncEngine]) async throws -> Bool {
+    let abandoned = try abandonSignIns(of: account)
+    guard abandoned.held else { return false }
+
+    for engine in abandoned.bound where !unchanged.contains(where: { $0 === engine }) {
       let signOut = try await engine.signOut()
       try await signOut.finish(.keep)
     }
@@ -281,18 +281,21 @@ public final class SyncReplicas: Sendable {
   }
 
   // Every replica whose sign-in as `account` is pending gives it up, so no engine start resumes it, and its copy of the
-  // account's token goes. One whose sign-in bound since the read, which the store refuses to give up, has none left to
-  // give up. True when any held one.
-  func abandonSignIns(of account: String) throws -> Bool {
-    let holding = try engines.filter { try $0.pendingSignIn()?.utf8.elementsEqual(account.utf8) == true }
+  // account's token goes; one whose sign-in bound since the read, which the store refuses to give up, has none left to
+  // give up. Whether any held one, and the replicas bound to the account read once every one is given up: what is bound
+  // comes from no read older than the giving up, so a bind beside it is among them.
+  func abandonSignIns(of account: String) throws -> (held: Bool, bound: [SyncEngine]) {
+    let holding = try engines.filter { try Self.same(account, $0.pendingSignIn()) }
     for engine in holding {
       do {
         try engine.cancelSignIn(account: account)
       } catch let refusal as TransitionError {
-        guard try engine.signedInAccount()?.utf8.elementsEqual(account.utf8) == true else { throw refusal }
+        guard try Self.same(account, engine.signedInAccount()) else { throw refusal }
       }
     }
-    return !holding.isEmpty
+
+    let bound = try engines.filter { try Self.same(account, $0.signedInAccount()) }
+    return (held: !holding.isEmpty, bound: bound)
   }
 
   // Every replica follows the seat, then the replicas a sign-in or the seat left behind (§2.4 Product rails) join the
@@ -352,7 +355,7 @@ public final class SyncReplicas: Sendable {
   public func signOut() async throws -> JoinedSignOut {
     try await alignWithSeat()
     guard let account = try primary.signedInAccount() else { throw EngineError.notSignedIn }
-    let bound = try engines.filter { try $0.signedInAccount()?.utf8.elementsEqual(account.utf8) == true }
+    let bound = try engines.filter { try Self.same(account, $0.signedInAccount()) }
 
     let outcomes = await withTaskGroup(of: Result<SignOutSession, any Error>.self) { group in
       for engine in bound {
@@ -399,11 +402,6 @@ public final class JoinedSignIn: Sendable {
 
   public var isComplete: Bool { parts.allSatisfy(\.isComplete) }
 
-  // The replicas this sign-in bound itself: those it reached whose sign-in is complete, but for those bound before it.
-  var bound: [SyncEngine] {
-    parts.filter(\.isComplete).map(\.engine).filter { engine in !unchanged.contains { $0 === engine } }
-  }
-
   // Every answer, each replica given those of its own decisions, in order; a due decision with no answer throws
   // `decisionMissing` before any replica changes. A replica that throws ends the run there, those before it complete.
   public func complete(_ answers: [String: LineageAnswer]) async throws {
@@ -445,21 +443,19 @@ public final class JoinedSignOut: Sendable {
     return counts.reduce(0, +)
   }
 
-  // The finish on exactly the replicas the sign-out began on, each read again first with nothing written: a replica
-  // signed in as the account since throws `signOutMissed`, and one whose work changed throws as its own finish would,
-  // before any replica changes. Then every replica whose sign-in as the account never bound gives it up, and the parts
+  // The finish on exactly the replicas the sign-out began on, each read again first with nothing written: one whose work
+  // changed throws as its own finish would, before any replica changes. Then every replica whose sign-in as the account
+  // never bound gives it up, and a replica bound to the account by then that the sign-out never asked, signed in since
+  // it began or by its own engine start beside the giving up, throws `signOutMissed` before any part finishes. The parts
   // finish last to first, so the replica the shell reads leaves the account only once every other has; one that throws
   // ends the run there, and a new `signOut()` reaches what is still bound.
   public func finish(_ choice: SignOutChoice) async throws {
-    let unasked = replicas.engines.filter { engine in !parts.contains { $0.engine === engine } }
-    for engine in unasked {
-      guard try engine.signedInAccount()?.utf8.elementsEqual(account.utf8) == true else { continue }
-      throw EngineError.signOutMissed(composition: engine.registry.name)
-    }
-
     for part in parts { try await part.check(choice) }
 
-    _ = try replicas.abandonSignIns(of: account)
+    let abandoned = try replicas.abandonSignIns(of: account)
+    let unasked = abandoned.bound.filter { engine in !parts.contains { $0.engine === engine } }
+    if let missed = unasked.first { throw EngineError.signOutMissed(composition: missed.registry.name) }
+
     for part in parts.reversed() { try await part.finish(choice) }
   }
 
