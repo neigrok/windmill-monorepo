@@ -370,6 +370,12 @@ impl<F: fmt::Display> fmt::Display for CallRefusal<F> {
 
 impl<F: fmt::Debug + fmt::Display> Error for CallRefusal<F> {}
 
+// Why the founding command refused a roadmap its plan allowed: the id the call proposes was taken since the read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoadmapRefusal {
+    IdTaken,
+}
+
 // Why the planting command refused a subtree, by the code it answered: its step opens a tree, sits too deep, or is gone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SubtreeRefusal {

@@ -8,6 +8,7 @@ use domain::errors::{
     RootWrite, RowList, TextError, Unnamed,
 };
 use domain::ids::{FolderId, KindId, RequestId, StepId, TreeId, TreeSeq};
+use domain::intent::MetaRegister;
 use domain::plans::delete_node::Deletion;
 use domain::plans::planned::{BornLegend, Filing, Grant, SentKind};
 use domain::plans::pointers::Opens;
@@ -655,10 +656,7 @@ impl<'a> CallParts<'a> {
     // Where the caller reads what a call that stopped part way left, before he sends it again.
     pub fn reread(tool: Tool) -> &'static str {
         match tool {
-            Tool::CreateTree => {
-                "If list_trees does not show the roadmap, send create_tree again under a new requestId."
-            }
-            Tool::UpdateFolders | Tool::DeleteTree => {
+            Tool::CreateTree | Tool::UpdateFolders | Tool::DeleteTree => {
                 "Read your roadmaps and folders with list_trees before sending it again."
             }
             Tool::GetNodes
@@ -693,32 +691,35 @@ impl fmt::Display for CallParts<'_> {
             formatter.write_str(joint)?;
 
             match (self.tool, part) {
-                (Tool::CreateTree, EditPart::Account) => {
-                    formatter.write_str("the new roadmap's entry in your list")?;
-                }
-                (Tool::CreateTree, EditPart::Edited | EditPart::Reached(_)) => {
-                    formatter.write_str("its title and legend")?;
-                }
                 (Tool::CreateSubtree, EditPart::Account) => {
                     formatter.write_str("the subtree on its step")?;
                 }
-                (Tool::CreateSubtree, EditPart::Edited | EditPart::Reached(_)) => {
+                (Tool::CreateSubtree, EditPart::Edited(_) | EditPart::Reached(_)) => {
                     formatter.write_str("the subtree's legend")?;
                 }
                 (Tool::UpdateTree, EditPart::Account) => formatter.write_str("its folder")?,
-                (Tool::UpdateTree, EditPart::Edited) => {
-                    formatter.write_str("its title and guide")?
+                // A subtree's title is its holding step's label, so its own page writes its guide alone.
+                (Tool::UpdateTree, EditPart::Edited(meta)) => {
+                    let title = meta.contains(&MetaRegister::Title);
+                    let guide = meta.contains(&MetaRegister::Guide);
+                    match (title, guide) {
+                        (true, true) => formatter.write_str("its title and guide")?,
+                        (true, false) => formatter.write_str("its title")?,
+                        (false, true) => formatter.write_str("its guide")?,
+                        (false, false) => formatter.write_str("the tree")?,
+                    }
                 }
                 (Tool::UpdateTree, EditPart::Reached(_)) => {
                     formatter.write_str("its title on the step that holds it")?;
                 }
-                (Tool::CreateTree | Tool::CreateSubtree | Tool::UpdateTree, EditPart::Own) => {
+                (Tool::CreateSubtree | Tool::UpdateTree, EditPart::Own) => {
                     formatter.write_str("your own marks or pointers")?;
                 }
                 (
                     Tool::GetNodes
                     | Tool::UpdateNodes
                     | Tool::ChangeEdges
+                    | Tool::CreateTree
                     | Tool::ListTrees
                     | Tool::DeleteTree
                     | Tool::GetTree
@@ -735,7 +736,7 @@ impl fmt::Display for CallParts<'_> {
                     part,
                 ) => match part {
                     EditPart::Account => formatter.write_str("your list of roadmaps")?,
-                    EditPart::Edited => formatter.write_str("the tree")?,
+                    EditPart::Edited(_) => formatter.write_str("the tree")?,
                     EditPart::Reached(tree) => write!(formatter, "the tree \"{}\"", tree.text())?,
                     EditPart::Own => formatter.write_str("your own marks or pointers")?,
                 },
@@ -2172,6 +2173,10 @@ mod tests {
     #[test]
     fn a_write_refusal_names_what_the_caller_sends_next() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
+        let guide = EditPart::Edited(BTreeSet::from([MetaRegister::Guide]));
+        let title_and_guide =
+            EditPart::Edited(BTreeSet::from([MetaRegister::Title, MetaRegister::Guide]));
+
         let refusals = [
             (
                 Tool::ChangeEdges,
@@ -2194,7 +2199,7 @@ mod tests {
                 Refusal::EngineRefusedPartly {
                     tool: Tool::UpdateNodes,
                     code: "too-large".to_owned(),
-                    written: vec![EditPart::Edited],
+                    written: vec![EditPart::Edited(BTreeSet::new())],
                     refused: vec![EditPart::Own],
                 },
             ),
@@ -2204,7 +2209,7 @@ mod tests {
                     tool: Tool::UpdateTree,
                     code: "stale".to_owned(),
                     written: vec![EditPart::Account],
-                    refused: vec![EditPart::Reached(tree), EditPart::Edited],
+                    refused: vec![EditPart::Reached(tree), guide.clone()],
                 },
             ),
             (
@@ -2231,7 +2236,7 @@ mod tests {
                 Tool::DeleteNode,
                 Refusal::Busy {
                     tool: Tool::DeleteNode,
-                    resend: Resend::Finish(vec![EditPart::Edited, EditPart::Own]),
+                    resend: Resend::Finish(vec![EditPart::Edited(BTreeSet::new()), EditPart::Own]),
                 },
             ),
             (
@@ -2245,14 +2250,31 @@ mod tests {
                 Tool::DeleteNode,
                 Refusal::Busy {
                     tool: Tool::DeleteNode,
-                    resend: Resend::AfterReading(vec![EditPart::Edited, EditPart::Own]),
+                    resend: Resend::AfterReading(vec![
+                        EditPart::Edited(BTreeSet::new()),
+                        EditPart::Own,
+                    ]),
+                },
+            ),
+            (
+                Tool::UpdateTree,
+                Refusal::Busy {
+                    tool: Tool::UpdateTree,
+                    resend: Resend::AfterReading(vec![guide, EditPart::Reached(tree)]),
+                },
+            ),
+            (
+                Tool::UpdateTree,
+                Refusal::Busy {
+                    tool: Tool::UpdateTree,
+                    resend: Resend::Finish(vec![EditPart::Account, title_and_guide]),
                 },
             ),
             (
                 Tool::CreateTree,
                 Refusal::Busy {
                     tool: Tool::CreateTree,
-                    resend: Resend::AfterReading(vec![EditPart::Account, EditPart::Reached(tree)]),
+                    resend: Resend::Uncertain,
                 },
             ),
             (
@@ -2343,8 +2365,8 @@ mod tests {
                 "roadmap_update_nodes: the roadmap wrote the tree, then refused your own marks or pointers \
                  (too-large): that part was not written. Read the tree with get_tree before sending it again.",
                 "roadmap_update_tree: the roadmap wrote its folder, then refused its title on the step that holds it \
-                 and its title and guide (stale): those parts were not written. Read the tree with get_tree before \
-                 sending it again.",
+                 and its guide (stale): those parts were not written. Read the tree with get_tree before sending it \
+                 again.",
                 "roadmap_create_node: this requestId was answered before: the roadmap refused that send (too-large), \
                  which may have written part of it, and each send under it answers so. Read the tree with get_tree \
                  before sending it again.",
@@ -2362,10 +2384,14 @@ mod tests {
                 "roadmap_delete_node: the roadmap is busy just now, and this call, sent without a requestId, may have \
                  written the tree but not your own marks or pointers. Read the tree with get_tree before sending it \
                  again. Send it with a requestId, and a resend finishes what began.",
-                "roadmap_create_tree: the roadmap is busy just now, and this call, sent without a requestId, may have \
-                 written the new roadmap's entry in your list but not its title and legend. If list_trees does not \
-                 show the roadmap, send create_tree again under a new requestId. Send it with a requestId, and a \
-                 resend finishes what began.",
+                "roadmap_update_tree: the roadmap is busy just now, and this call, sent without a requestId, may have \
+                 written its guide but not its title on the step that holds it. Read the tree with get_tree before \
+                 sending it again. Send it with a requestId, and a resend finishes what began.",
+                "roadmap_update_tree: the roadmap is busy just now, and this call may have written its folder but not \
+                 its title and guide. Send the same call again with the same requestId in a moment and it finishes \
+                 what began.",
+                "roadmap_create_tree: the roadmap failed while writing this call, so it may have been written. Read \
+                 your roadmaps and folders with list_trees before sending it again.",
                 "roadmap_change_edges: the roadmap failed while writing this call, so it may have been written. Read \
                  the tree with get_tree before sending it again.",
                 "roadmap_update_folders: the roadmap failed while writing this call, so it may have been written. \
@@ -2399,6 +2425,8 @@ mod tests {
                 "refused",
                 "refused",
                 "refused",
+                "busy",
+                "busy",
                 "busy",
                 "busy",
                 "busy",

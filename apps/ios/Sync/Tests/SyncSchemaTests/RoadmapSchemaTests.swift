@@ -16,7 +16,7 @@ struct RoadmapSchemaTests {
     expected["registry"] = "roadmap"
 
     #expect(RoadmapSchema.registry.json == .object(expected))
-    #expect([RoadmapSchema.version, RoadmapSchema.registry.minVersion] == [17, 17] as [Int])
+    #expect([RoadmapSchema.version, RoadmapSchema.registry.minVersion] == [18, 17] as [Int])
     #expect(RoadmapSchema.registry.products.map(\.name) == ["roadmap"])
   }
 

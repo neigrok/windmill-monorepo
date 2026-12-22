@@ -1529,32 +1529,58 @@ impl RecordCodec {
         let text = |value: &str| Json::String(value.into());
 
         let mut registers = Vec::new();
-        for register in write.registers() {
-            let (name, value) = match register {
-                MetaRegister::Title => ("title", text(meta.title())),
-                MetaRegister::Guide => ("guide", text(meta.guide())),
-                MetaRegister::GuideInherited => {
-                    ("guideInherited", Json::Bool(meta.guide_inherited()))
-                }
-                MetaRegister::Visibility => ("visibility", text(meta.visibility().name())),
-                MetaRegister::Reach => ("reach", text(meta.reach().name())),
-                MetaRegister::Root => {
-                    let root = meta.root().map(|root| text(&root.text()));
-                    ("root", root.unwrap_or(Json::Null))
-                }
+        for &register in write.registers() {
+            let value = match register {
+                MetaRegister::Title => text(meta.title()),
+                MetaRegister::Guide => text(meta.guide()),
+                MetaRegister::GuideInherited => Json::Bool(meta.guide_inherited()),
+                MetaRegister::Visibility => text(meta.visibility().name()),
+                MetaRegister::Reach => text(meta.reach().name()),
+                MetaRegister::Root => meta.root().map_or(Json::Null, |root| text(&root.text())),
                 MetaRegister::Parent => {
-                    let parent = meta.parent().map(|parent| self.place(parent));
-                    ("parent", parent.unwrap_or(Json::Null))
+                    meta.parent().map_or(Json::Null, |parent| self.place(parent))
                 }
-                MetaRegister::Depth => ("depth", Json::Number(Number::count(meta.depth() as u64))),
+                MetaRegister::Depth => Json::Number(Number::count(meta.depth() as u64)),
                 MetaRegister::ForkedFrom => {
-                    let source = meta.forked_from().map(|source| text(&source.text()));
-                    ("forkedFrom", source.unwrap_or(Json::Null))
+                    meta.forked_from().map_or(Json::Null, |source| text(&source.text()))
                 }
             };
-            registers.push((name, value, WriteStamp::Minted));
+            registers.push((self.meta_field(register), value, WriteStamp::Minted));
         }
         self.registered(delta, RoadmapType::Meta, registers)
+    }
+
+    // The meta field a register writes, by the registry's name.
+    pub fn meta_field(&self, register: MetaRegister) -> &'static str {
+        match register {
+            MetaRegister::Title => "title",
+            MetaRegister::Guide => "guide",
+            MetaRegister::GuideInherited => "guideInherited",
+            MetaRegister::Visibility => "visibility",
+            MetaRegister::Reach => "reach",
+            MetaRegister::Root => "root",
+            MetaRegister::Parent => "parent",
+            MetaRegister::Depth => "depth",
+            MetaRegister::ForkedFrom => "forkedFrom",
+        }
+    }
+
+    // The meta register a field of the registry's name holds.
+    pub fn meta_register(&self, field: &str) -> Option<MetaRegister> {
+        MetaRegister::all().into_iter().find(|&register| self.meta_field(register) == field)
+    }
+
+    // The meta registers a planned delta sets, read back by their fields' names: none for a delta of another type.
+    pub fn written_meta(&self, delta: &Json) -> BTreeSet<MetaRegister> {
+        let meta = self.type_decl(RoadmapType::Meta).name();
+        if delta.get("t").and_then(Json::as_str) != Some(meta) {
+            return BTreeSet::new();
+        }
+
+        let Some(fields) = delta.get("f").and_then(Json::as_object) else {
+            return BTreeSet::new();
+        };
+        fields.members().iter().filter_map(|(field, _)| self.meta_register(field)).collect()
     }
 
     // A born type's every delta names its record's born, an update the one its row holds (identity.rs, `Op::new`).
@@ -1681,21 +1707,11 @@ impl RecordCodec {
     }
 
     pub fn meta_registers(&self, delta: &IntentDelta) -> Vec<MetaRegister> {
-        let named = [
-            ("title", MetaRegister::Title),
-            ("guide", MetaRegister::Guide),
-            ("guideInherited", MetaRegister::GuideInherited),
-            ("visibility", MetaRegister::Visibility),
-            ("reach", MetaRegister::Reach),
-            ("root", MetaRegister::Root),
-            ("parent", MetaRegister::Parent),
-            ("depth", MetaRegister::Depth),
-            ("forkedFrom", MetaRegister::ForkedFrom),
-        ];
-        let written = named.into_iter().filter(|(name, _)| {
-            delta.register_stamp(self.field(RoadmapType::Meta, name)).is_some()
+        let written = MetaRegister::all().into_iter().filter(|&register| {
+            let field = self.field(RoadmapType::Meta, self.meta_field(register));
+            delta.register_stamp(field).is_some()
         });
-        written.map(|(_, register)| register).collect()
+        written.collect()
     }
 
     pub fn step_registers(&self, delta: &IntentDelta) -> Vec<StepRegister> {
@@ -1893,21 +1909,42 @@ impl RecordCodec {
         effects
     }
 
-    // The write a command answers for the trees it plants: each at the server's born, its place at the server stamp.
+    // The write a command answers for each tree it plants or founds: born, a subtree's place, a filed root's folder.
     pub fn planted_writes(&self, changes: &Changes) -> Vec<WriteEntry> {
         let tree = self.type_decl(RoadmapType::Tree);
-        let parent = self.field(RoadmapType::Tree, "parent");
 
         let mut writes = Vec::new();
         for change in changes.changes() {
-            let Change::RoadmapPlanted { tree: planted, .. } = change else {
-                continue;
+            let (planted, field) = match change {
+                Change::RoadmapPlanted { tree, .. } => (tree, Some("parent")),
+                Change::RoadmapFounded { tree, folder } => (tree, folder.map(|_| "folder")),
+                Change::ReachWritten { .. }
+                | Change::GuideOwned { .. }
+                | Change::StepRevived { .. }
+                | Change::KindRevived { .. }
+                | Change::StepEnded { .. }
+                | Change::RoadmapEnded { .. }
+                | Change::MetaFounded { .. }
+                | Change::MetaPlanted { .. }
+                | Change::KindPlanted { .. }
+                | Change::BranchWritten { .. }
+                | Change::KindRecoloured { .. }
+                | Change::StepRecoloured { .. }
+                | Change::ThreadEnded { .. }
+                | Change::MessageEnded { .. }
+                | Change::ProposalEnded { .. }
+                | Change::WriteFateEnded { .. } => continue,
             };
             let entry = WriteEntry::new(Arc::clone(tree), RecordId::named(&planted.text()))
-                .with_born(WriteStamp::Minted)
-                .with_field(parent, WriteStamp::Minted);
+                .with_born(WriteStamp::Minted);
+            let entry = match field {
+                Some(name) => {
+                    entry.with_field(self.field(RoadmapType::Tree, name), WriteStamp::Minted)
+                }
+                None => Ok(entry),
+            };
             let Ok(entry) = entry else {
-                unreachable!("parent is one of tree's own fields");
+                unreachable!("parent and folder are tree's own fields");
             };
             writes.push(entry);
         }
@@ -1920,6 +1957,7 @@ impl RecordCodec {
         match change {
             Change::ReachWritten { tree, .. }
             | Change::GuideOwned { tree }
+            | Change::MetaFounded { tree, .. }
             | Change::MetaPlanted { tree, .. } => {
                 self.address(&self.tree_scope(*tree), RoadmapType::Meta, &meta)
             }
@@ -1938,7 +1976,9 @@ impl RecordCodec {
                 let id = RecordId::named(kind.id().as_str());
                 self.address(&self.tree_scope(*tree), RoadmapType::Kind, &id)
             }
-            Change::RoadmapEnded { tree } | Change::RoadmapPlanted { tree, .. } => {
+            Change::RoadmapEnded { tree }
+            | Change::RoadmapFounded { tree, .. }
+            | Change::RoadmapPlanted { tree, .. } => {
                 self.address(account, RoadmapType::Tree, &RecordId::named(&tree.text()))
             }
             Change::ThreadEnded { thread } => {
@@ -1986,6 +2026,11 @@ impl RecordCodec {
                 ),
                 (RoadmapType::Meta, "reach", text(reach.name())),
             ],
+            Change::MetaFounded { title, .. } => vec![(RoadmapType::Meta, "title", text(title))],
+            Change::RoadmapFounded { folder, .. } => folder
+                .iter()
+                .map(|folder| (RoadmapType::Tree, "folder", text(&folder.text())))
+                .collect(),
             Change::RoadmapPlanted { place, .. } => {
                 vec![(RoadmapType::Tree, "parent", self.place(place))]
             }
@@ -2022,7 +2067,9 @@ impl RecordCodec {
             Change::StepRevived { .. } | Change::KindRevived { .. } => {
                 delta.with_life(LifeState::Alive, WriteStamp::Minted)
             }
-            Change::RoadmapPlanted { .. } | Change::KindPlanted { .. } => {
+            Change::RoadmapFounded { .. }
+            | Change::RoadmapPlanted { .. }
+            | Change::KindPlanted { .. } => {
                 delta.with_born(WriteStamp::Minted).with_life(LifeState::Alive, WriteStamp::Minted)
             }
             Change::StepEnded { .. }
@@ -2033,6 +2080,7 @@ impl RecordCodec {
             | Change::WriteFateEnded { .. } => delta.with_life(LifeState::Dead, WriteStamp::Minted),
             Change::ReachWritten { .. }
             | Change::GuideOwned { .. }
+            | Change::MetaFounded { .. }
             | Change::MetaPlanted { .. }
             | Change::BranchWritten { .. }
             | Change::KindRecoloured { .. }

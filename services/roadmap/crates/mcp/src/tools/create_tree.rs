@@ -1,5 +1,4 @@
-use actions::create_tree::CreateTree as Creating;
-use actions::edits::{AccountReplies, Sending};
+use actions::edits::Sending;
 use domain::plans::create_tree::{NewTree, TreeCreated};
 use domain::plans::planned::{BornLegend, SentKind};
 use domain::values::{KindLabel, TreeTitle};
@@ -7,12 +6,11 @@ use serde_json::{Value, json};
 
 use crate::arguments::{Arguments, Refusal, SentText};
 use crate::catalogue::Tool;
-use crate::wire::WireText;
 use domain::addresses::AppOrigin;
 
 // `create_tree`: a top-level roadmap of the caller's, born with the legend sent or the default one, filed where asked.
 pub struct CreateTree {
-    edit: Creating,
+    tree: NewTree,
     sending: Sending,
     origin: AppOrigin,
 }
@@ -35,23 +33,22 @@ impl CreateTree {
 
         let sending = Sending::new(arguments.sent_but_request()).with_request(request);
         Ok(CreateTree {
-            edit: Creating::new(tree),
+            tree,
             sending,
             origin: origin.clone(),
         })
     }
 
-    pub fn edit(&self) -> &Creating {
-        &self.edit
+    pub fn tree(&self) -> &NewTree {
+        &self.tree
     }
 
     pub fn sending(&self) -> &Sending {
         &self.sending
     }
-}
 
-impl AccountReplies<TreeCreated> for CreateTree {
-    fn reply(&self, receipt: &TreeCreated) -> String {
+    // The roadmap the call founded: its id, its page and the kinds it was born with.
+    pub fn answer(&self, receipt: &TreeCreated) -> Value {
         let kinds: Vec<Value> = receipt
             .legend()
             .kinds()
@@ -62,11 +59,10 @@ impl AccountReplies<TreeCreated> for CreateTree {
             })
             .collect();
 
-        let reply = json!({
+        json!({
             "treeId": receipt.tree().text(),
             "url": self.origin.tree_url(receipt.tree(), true),
             "kinds": kinds,
-        });
-        WireText::new(&reply).into_string()
+        })
     }
 }

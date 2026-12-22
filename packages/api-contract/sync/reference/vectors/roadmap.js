@@ -3,7 +3,7 @@
 // the owner's workspace, Coach's records, and the caps and bounds the registry states.
 // roadmap/client.json: one device committing roadmap's commands offline and settling by the server's answers.
 // Roadmap's rails (roadmap-service.md §6.1) run both again under their own composition, admit.json with the folder's
-// cases.
+// cases and roadmap.createRoadmap's.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -535,6 +535,28 @@ function folders({ stateOf, stateWith, admitted, after }) {
   ];
 }
 
+// Roadmap's rails: a server door's top-level roadmap made whole in one intent, so a call cut short leaves nothing of it.
+// No replica sends the command. A folder deleted elsewhere is taken as any filing takes it.
+function foundings({ stateOf, stateWith, admitted }) {
+  const base = stateOf(world());
+  const filed = stateWith((scopes) => scopes[ACCOUNT].rows.push(rec('folder', WORK, 7, { ...alive(a(1800)), f: { name: ['Work', a(1800)] } })));
+  const gone = stateWith((scopes) => scopes[ACCOUNT].rows.push(rec('folder', WORK, 7, { born: a(1800), life: ['dead', a(2000)] })));
+  const legend = [
+    { id: 'sailing', hue: 'sky', label: 'Sailing', description: 'Time on the water', ord: 'a0' },
+    { id: 'theory', hue: 'plum', label: 'Theory', description: 'Knots and charts', ord: 'a1' },
+  ];
+  const found = (args) => command('self/roadmap', 'roadmap.createRoadmap', { tree: NEW, title: 'Learn to sail', kinds: legend, ...args });
+  return [
+    admitted('createRoadmap makes a root whole: its record, its meta\'s title and the kinds it is born with', base, found({}), DOOR),
+    admitted('createRoadmap files the root in the folder it names', filed, found({ folder: WORK }), DOOR),
+    admitted('createRoadmap in a folder deleted elsewhere is admitted, and the root reads as in no folder', gone, found({ folder: WORK }), DOOR),
+    admitted('createRoadmap under a taken id is refused id-taken', base, found({ tree: Y }), DOOR),
+    admitted('createRoadmap from a replica is refused forbidden', base, found({})),
+    admitted('createRoadmap with a kind whose label is past 24 characters is refused invalid', base,
+      found({ kinds: [{ ...legend[0], label: 'Sailing on open water at night' }] }), DOOR),
+  ];
+}
+
 // ── roadmap/client.json ───────────────────────────────────────────────────────────────────────────────
 
 const REPLICA = OWNER.replica;
@@ -776,11 +798,11 @@ export function files() {
   };
 }
 
-// Roadmap's rails corpus (roadmap/sync/corpus): every case again under the rails registry, and the folder's.
+// Roadmap's rails corpus (roadmap/sync/corpus): every case again under the rails registry, the folder's and the made root's.
 export function railsFiles() {
   const rails = bench(railsRegistry);
   return {
-    'admit.json': [...admissions(rails), ...folders(rails)],
+    'admit.json': [...admissions(rails), ...folders(rails), ...foundings(rails)],
     'client.json': clients(rails),
   };
 }

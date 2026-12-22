@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use actions::calls::CallCeiling;
 use actions::create_subtree::CreateSubtree;
+use actions::create_tree::CreateTree;
 use actions::describe_fork::DescribeFork;
 use actions::edit_account::EditAccount;
 use actions::edit_tree::EditTree;
@@ -348,7 +349,7 @@ impl Service {
                 Arc::clone(&allowance),
             )
         };
-        // A planting runs under its own ceiling, as forks do; ids a call sends no requestId for come from the host.
+        // Foundings and plantings run under their own ceiling, as forks do; ids sent with no requestId are the host's.
         let planting_ceiling = Arc::new(CallCeiling::new(workers.get()));
         let edits = StoreEdits::new(
             EditTree::new(Arc::clone(&mcp_store), edit_calls(), Arc::clone(&codec)),
@@ -357,6 +358,13 @@ impl Service {
                 edit_calls(),
                 Arc::clone(&codec),
                 Arc::new(OsEntropy),
+            ),
+            CreateTree::new(
+                Arc::clone(&mcp_store),
+                edit_calls(),
+                Arc::clone(&codec),
+                Arc::new(OsEntropy),
+                Arc::clone(&planting_ceiling),
             ),
             CreateSubtree::new(
                 mcp_store,

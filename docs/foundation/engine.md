@@ -17,7 +17,7 @@ and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journa
 server and the C++ binding.
 
 **Registry contract:** The composed source registry is version 16 with minimum version 16. Roadmap's rails compose
-their own registry at version 17, minimum 17 (§2.4 Product rails). Gym's
+their own registry at version 18, minimum 17 (§2.4 Product rails). Gym's
 finite normalized loads carry no registry bound; gym's binding holds every load a write sets within ±2,000 kg
 (A.2, Load bound), and a load stored past it stands. Exact zero is a load and an absent target remains
 last time. Derived volume and estimates are explicit null when unavailable. Older clients must
@@ -557,7 +557,7 @@ The engine applies:
 A product's **rails** are a deployment that serves one composition: its own service, store and process, its
 door base and its live socket. The C++ server serves the shared composition `windmill`, version 16, which composes
 gym, journal and roadmap. Roadmap's rails serve the composition `roadmap`
-(`packages/api-contract/roadmap/sync/composition.json`, version 17, minimum 17) from a service of its own
+(`packages/api-contract/roadmap/sync/composition.json`, version 18, minimum 17) from a service of its own
 ([roadmap-service.md](roadmap-service.md)). A client keeps one store for each rails it syncs with, with its own
 replicas, door base and live socket, and each store speaks its rails' composition alone.
 

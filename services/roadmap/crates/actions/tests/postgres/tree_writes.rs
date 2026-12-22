@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::iter;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
@@ -10,7 +11,7 @@ use actions::delete_tree::DeleteTree;
 use actions::edit_account::EditAccount;
 use actions::edit_tree::EditTree;
 use actions::edits::{AccountReplies, Landed, Replies, Sending};
-use actions::errors::{CallFailure, EditFailure};
+use actions::errors::{CallFailure, EditFailure, EditPart, Resend};
 use actions::reads::{Reads, StoreReads};
 use actions::remove_kind::RemoveKind;
 use actions::update_folders::UpdateFolders;
@@ -24,6 +25,7 @@ use binding::calls::planned::{
 use binding::codec::RecordCodec;
 use domain::folders::SentFolderName;
 use domain::ids::{AccountId, Entropy, IdSeed, KindId, RequestId, StepId};
+use domain::intent::MetaRegister;
 use domain::plans::create_subtree::NewSubtree;
 use domain::plans::create_tree::{NewTree, TreeCreated};
 use domain::plans::delete_tree::RoadmapRemoval;
@@ -37,6 +39,7 @@ use domain::reads::head::Around;
 use domain::records::{Hue, Life};
 use domain::values::{GuideText, KindLabel, TreeTitle};
 use sqlx::postgres::PgPoolOptions;
+use sync_conformance::families::cut_store::{Cut, Cuts};
 use sync_conformance::postgres::InPostgres;
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId as EngineAccount;
@@ -46,10 +49,11 @@ use sync_server::errors::{RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::product::Locked;
+use sync_server::ports::store::{ReadTransaction, Store};
 
 use crate::edit_tree::Racing;
 use crate::support::{
-    Engine, EngineCalls, admit_as, anns_roadmap, engine, json, tree, with_postgres,
+    Engine, EngineCalls, admit_as, anns_roadmap, engine, json, public_roadmaps, tree, with_postgres,
 };
 
 // Fills each draw with its own count, 1 first, so a test names the ids a call minted by the draw it took.
@@ -88,14 +92,8 @@ impl<R> Replies<R> for LandedAt {
     }
 }
 
-// The roadmap a creation made.
+// What a folders call made.
 struct Made;
-
-impl AccountReplies<TreeCreated> for Made {
-    fn reply(&self, receipt: &TreeCreated) -> String {
-        format!("made {}", receipt.tree().text())
-    }
-}
 
 impl AccountReplies<Vec<FolderAnswer>> for Made {
     fn reply(&self, receipt: &Vec<FolderAnswer>) -> String {
@@ -121,15 +119,16 @@ impl AccountReplies<Vec<FolderAnswer>> for Made {
     }
 }
 
-// The service's three edits over one store of the test database's own.
+// The service's four edits over one store of the test database's own.
 struct Edits<C> {
     tree: EditTree<PgStore, C>,
     account: EditAccount<PgStore, C>,
+    root: CreateTree<PgStore, C>,
     subtree: CreateSubtree<PgStore, C>,
 }
 
 impl<C: PlannedCalls + ServerCalls> Edits<C> {
-    fn new(stores: &InPostgres, calls: [C; 3], entropy: Arc<CountingEntropy>) -> Self {
+    fn new(stores: &InPostgres, calls: [C; 4], entropy: Arc<CountingEntropy>) -> Self {
         let binding = RoadmapBinding::new().unwrap();
         let codec = Arc::clone(binding.codec());
         let store = Arc::new(PgStore::new(
@@ -137,7 +136,7 @@ impl<C: PlannedCalls + ServerCalls> Edits<C> {
             PgPoolOptions::new().max_connections(2),
             Arc::clone(binding.registry()),
         ));
-        let [tree_calls, account_calls, subtree_calls] = calls;
+        let [tree_calls, account_calls, root_calls, subtree_calls] = calls;
 
         Self {
             tree: EditTree::new(Arc::clone(&store), tree_calls, Arc::clone(&codec)),
@@ -146,6 +145,13 @@ impl<C: PlannedCalls + ServerCalls> Edits<C> {
                 account_calls,
                 Arc::clone(&codec),
                 Arc::clone(&entropy) as Arc<dyn EntropySource>,
+            ),
+            root: CreateTree::new(
+                Arc::clone(&store),
+                root_calls,
+                Arc::clone(&codec),
+                Arc::clone(&entropy) as Arc<dyn EntropySource>,
+                Arc::new(CallCeiling::new(1)),
             ),
             subtree: CreateSubtree::new(
                 store,
@@ -279,7 +285,7 @@ impl PlannedCalls for CutOnce<'_, '_> {
         let account = EngineAccount::new(caller.as_str()).unwrap();
         let progress = CallProgress::new();
         let admits = CutAdmits {
-            admits: PlannedAdmits::new(&*call, &progress),
+            admits: PlannedAdmits::new(self.calls.codec(), &*call, &progress),
         };
         let request = request.map(RequestId::as_str);
         let engine = self.calls.engine().engine();
@@ -370,13 +376,14 @@ impl ServerCalls for CutBuiltOnce<'_, '_> {
     }
 }
 
-// What Ann reads back of her roadmaps once the edits landed.
+// What an account's owner reads back of his roadmaps once the edits landed.
 struct Readback {
     reads: StoreReads<PgStore>,
+    owner: Caller,
 }
 
 impl Readback {
-    fn new(stores: &InPostgres) -> Self {
+    fn new(stores: &InPostgres, owner: &str) -> Self {
         let binding = RoadmapBinding::new().unwrap();
         let store = Arc::new(PgStore::new(
             stores.relay().options().clone(),
@@ -386,13 +393,13 @@ impl Readback {
 
         Self {
             reads: StoreReads::new(store, Arc::clone(binding.codec())),
+            owner: Caller::new(AccountId::new(owner), &[Grant::Read]),
         }
     }
 
     // A tree's legend as its owner reads it: each living kind with its hue and label.
     async fn legend(&self, id: &str) -> Vec<String> {
-        let ann = Caller::new(AccountId::new("A"), &[Grant::Read]);
-        let read = self.reads.read_tree(&ann, tree(id), Around::Tree).await.unwrap();
+        let read = self.reads.read_tree(&self.owner, tree(id), Around::Tree).await.unwrap();
 
         read.roadmap()
             .present_kinds()
@@ -411,8 +418,7 @@ impl Readback {
 
     // A tree's standing steps as its owner reads them, by id with their labels, then the seq it stands at.
     async fn steps(&self, id: &str) -> Vec<String> {
-        let ann = Caller::new(AccountId::new("A"), &[Grant::Read]);
-        let read = self.reads.read_tree(&ann, tree(id), Around::Tree).await.unwrap();
+        let read = self.reads.read_tree(&self.owner, tree(id), Around::Tree).await.unwrap();
 
         let mut steps: Vec<String> = read
             .roadmap()
@@ -426,10 +432,9 @@ impl Readback {
         steps
     }
 
-    // Ann's top-level roadmaps as list_trees lists them: id, title and the folder each is filed in.
+    // The owner's top-level roadmaps as list_trees lists them: id, title and the folder each is filed in.
     async fn roadmaps(&self) -> Vec<String> {
-        let ann = Caller::new(AccountId::new("A"), &[Grant::Read]);
-        let summaries = self.reads.list_trees(&ann).await.unwrap();
+        let summaries = self.reads.list_trees(&self.owner).await.unwrap();
 
         let mut listed: Vec<String> = summaries
             .summaries()
@@ -485,12 +490,11 @@ fn recolor(id: &str, hue: Hue) -> UpdateKind {
     UpdateKind::new(tree("t_0000000000000001"), edit)
 }
 
-fn big_roadmap() -> CreateTree {
-    let tree = NewTree::new(
+fn big_roadmap() -> NewTree {
+    NewTree::new(
         TreeTitle::new("Big roadmap").unwrap(),
         BornLegend::genesis(),
-    );
-    CreateTree::new(tree)
+    )
 }
 
 fn planting(step: &str) -> NewSubtree {
@@ -508,6 +512,14 @@ fn planted(answer: Result<SubtreeAnswer, EditFailure>) -> String {
             answer.placed().parent().tree().text(),
             answer.parent_seq().value()
         ),
+        Err(failure) => format!("failed: {failure}"),
+    }
+}
+
+// A founding's answer as the tool words it: the roadmap it made.
+fn founded(created: Result<TreeCreated, EditFailure>) -> String {
+    match created {
+        Ok(created) => format!("made {}", created.tree().text()),
         Err(failure) => format!("failed: {failure}"),
     }
 }
@@ -579,16 +591,17 @@ async fn each_tree_tool_lands_its_write_and_a_delete_of_what_is_gone_answers_as_
             EngineCalls::new(&engine),
             EngineCalls::new(&engine),
             EngineCalls::new(&engine),
+            EngineCalls::new(&engine),
         ];
         let edits = Edits::new(stores, calls, Arc::new(CountingEntropy::new()));
-        let readback = Readback::new(stores);
+        let readback = Readback::new(stores, "A");
         let writer = writer();
         let owner = owner();
         let home = tree("t_0000000000000001");
 
-        let made = edits.account.run(&writer, &sent("create"), &big_roadmap(), &Made).await;
+        let made = edits.root.run(&writer, &sent("create"), &big_roadmap()).await;
         let big = minted(1);
-        assert_eq!(answered(made), format!("made {big}"));
+        assert_eq!(founded(made), format!("made {big}"));
         assert_eq!(
             readback.legend(&big).await,
             [
@@ -700,15 +713,16 @@ async fn a_resend_under_its_request_writes_once_and_a_tool_past_its_grant_writes
             EngineCalls::new(&engine),
             EngineCalls::new(&engine),
             EngineCalls::new(&engine),
+            EngineCalls::new(&engine),
         ];
         let edits = Edits::new(stores, calls, Arc::new(CountingEntropy::new()));
-        let readback = Readback::new(stores);
+        let readback = Readback::new(stores, "A");
         let writer = writer();
         let home = tree("t_0000000000000001");
 
         let creating = requested("create", "req-1");
-        let made = edits.account.run(&writer, &creating, &big_roadmap(), &Made).await;
-        let made_again = edits.account.run(&writer, &creating, &big_roadmap(), &Made).await;
+        let made = edits.root.run(&writer, &creating, &big_roadmap()).await;
+        let made_again = edits.root.run(&writer, &creating, &big_roadmap()).await;
 
         let adding = requested("add", "req-2");
         let learn = add("learn", Hue::Sky);
@@ -724,7 +738,7 @@ async fn a_resend_under_its_request_writes_once_and_a_tool_past_its_grant_writes
         let made_tree = requested_tree("req-1");
         let made_subtree = requested_tree("req-3");
         assert_eq!(
-            [answered(made), answered(made_again)],
+            [founded(made), founded(made_again)],
             [format!("made {made_tree}"), format!("made {made_tree}")]
         );
         assert_eq!(
@@ -747,12 +761,12 @@ async fn a_resend_under_its_request_writes_once_and_a_tool_past_its_grant_writes
         let deleted = edits.tree.run(&writer, &sent("delete"), &deletion, &LandedAt).await;
         let reader = ann(&[Grant::Read]);
         let made_by_reader =
-            edits.account.run(&reader, &sent("create"), &big_roadmap(), &Made).await;
+            edits.root.run(&reader, &requested("create", "req-reader"), &big_roadmap()).await;
         assert_eq!(
             [
                 answered(removed),
                 answered(deleted),
-                answered(made_by_reader)
+                founded(made_by_reader)
             ],
             [
                 "failed: the connection holds no delete grant",
@@ -786,6 +800,7 @@ async fn a_call_without_a_request_spends_one_draw_whatever_it_answers_and_one_un
             EngineCalls::new(&engine),
             EngineCalls::new(&engine),
             EngineCalls::new(&engine),
+            EngineCalls::new(&engine),
         ];
         let entropy = Arc::new(CountingEntropy::new());
         let edits = Edits::new(stores, calls, Arc::clone(&entropy));
@@ -801,7 +816,7 @@ async fn a_call_without_a_request_spends_one_draw_whatever_it_answers_and_one_un
         let kept = edits.subtree.run(&writer, &sent("plant"), home, &under_a).await;
         let sending = requested("plant", "req-b");
         let requested_b = edits.subtree.run(&writer, &sending, home, &planting("b")).await;
-        let made = edits.account.run(&writer, &sent("create"), &big_roadmap(), &Made).await;
+        let made = edits.root.run(&writer, &sent("create"), &big_roadmap()).await;
 
         assert_eq!(
             [
@@ -810,7 +825,7 @@ async fn a_call_without_a_request_spends_one_draw_whatever_it_answers_and_one_un
                 planted(created),
                 planted(kept),
                 planted(requested_b),
-                answered(made)
+                founded(made)
             ],
             [
                 "failed: no tree t_00000000000000ff the caller may read".to_owned(),
@@ -847,9 +862,10 @@ async fn update_kind_answers_a_removed_kind_as_absent_and_writes_nothing() {
                 EngineCalls::new(&engine),
                 EngineCalls::new(&engine),
                 EngineCalls::new(&engine),
+                EngineCalls::new(&engine),
             ];
             let edits = Edits::new(stores, calls, Arc::new(CountingEntropy::new()));
-            let readback = Readback::new(stores);
+            let readback = Readback::new(stores, "A");
 
             let unspare = RemoveKind::new(tree("t_0000000000000001"), kind("spare"));
             let removed = edits.tree.run(&owner(), &sent("remove"), &unspare, &LandedAt).await;
@@ -875,7 +891,7 @@ async fn update_kind_answers_a_removed_kind_as_absent_and_writes_nothing() {
 async fn two_kinds_added_to_one_legend_at_once_both_land_or_the_second_is_refused_its_taken_hue() {
     with_postgres("tree_writes_race", async |stores, _tables, _options| {
         let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
-        let readback = Readback::new(stores);
+        let readback = Readback::new(stores, "A");
         let drawn = r#"{"scope": "tree/t_0000000000000001", "d": [{"t": "kind", "id": "draw", "born": null,
             "life": ["alive", null], "f": {"hue": ["sky", null], "label": ["Draw", null],
             "ord": ["a5", null]}}]}"#;
@@ -925,9 +941,10 @@ async fn an_update_cut_after_its_filing_answers_that_it_filed_the_roadmap_and_di
             EngineCalls::new(&engine),
             EngineCalls::new(&engine),
             EngineCalls::new(&engine),
+            EngineCalls::new(&engine),
         ];
         let edits = Edits::new(stores, calls, Arc::new(CountingEntropy::new()));
-        let readback = Readback::new(stores);
+        let readback = Readback::new(stores, "A");
         let writer = writer();
         let home = tree("t_0000000000000001");
 
@@ -985,66 +1002,62 @@ async fn an_update_cut_after_its_filing_answers_that_it_filed_the_roadmap_and_di
     .await;
 }
 
-// create_tree mints its id from its one draw: a replan keeps it, and a call cut between its admits leaves no roadmap.
+// create_tree founds its roadmap in one admit: its commit cut leaves Bob's empty account empty for sign-in.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_created_tree_keeps_its_one_draw_through_a_replan_and_a_cut_one_lists_no_roadmap() {
-    with_postgres("tree_writes_create_cut", async |stores, _tables, _options| {
+async fn a_founding_cut_at_its_commit_leaves_an_empty_account_empty_and_its_resend_founds_one_roadmap()
+ {
+    with_postgres("tree_writes_founding_cut", async |stores, _tables, _options| {
         let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
-        let entropy = Arc::new(CountingEntropy::new());
-        let readback = Readback::new(stores);
-        let writer = writer();
+        let readback = Readback::new(stores, "B");
+        let bob = Caller::new(AccountId::new("B"), &[Grant::Read, Grant::Write]);
 
-        let phone_folder = json(
-            r#"{"scope": "self/roadmap", "d": [{"t": "folder", "id": "f_00000000000000aa", "born": null,
-                "life": ["alive", null], "f": {"name": ["Phone folder", null]}}]}"#,
-        );
-        let racing = EditAccount::new(
+        let founding = CreateTree::new(
             pg_store(stores),
-            Racing::new(EngineCalls::new(&engine), vec![phone_folder], false),
+            EngineCalls::new(&engine),
             codec(),
-            Arc::clone(&entropy) as Arc<dyn EntropySource>,
+            Arc::new(CountingEntropy::new()) as Arc<dyn EntropySource>,
+            Arc::new(CallCeiling::new(1)),
         );
-        let replanned = racing.run(&writer, &sent("create"), &big_roadmap(), &Made).await;
+        let sending = requested("create", "req-create");
+        let store = engine.engine().store();
+        let cut_commit = Cuts::new().with_cut(1, Cut::Transient);
+        let cut = store.run(cut_commit, founding.run(&bob, &sending, &big_roadmap())).await.unwrap();
 
-        let cutting = EditAccount::new(
-            pg_store(stores),
-            CutOnce::new(EngineCalls::new(&engine)),
-            codec(),
-            Arc::clone(&entropy) as Arc<dyn EntropySource>,
-        );
-        let cut = cutting.run(&writer, &sent("create"), &big_roadmap(), &Made).await;
-        let after_the_cut = readback.roadmaps().await;
-        let made_again = cutting.run(&writer, &sent("create"), &big_roadmap(), &Made).await;
+        let mut read = store.read().await.unwrap();
+        let held_after_the_cut = read.holds_account_data(&EngineAccount::new("B").unwrap()).await.unwrap();
+        drop(read);
+        let listed_after_the_cut = readback.roadmaps().await;
 
+        let resent = store.run(Cuts::new(), founding.run(&bob, &sending, &big_roadmap())).await.unwrap();
+        let resent_again = founding.run(&bob, &sending, &big_roadmap()).await;
+
+        let request = RequestId::new("req-create").unwrap();
+        let made = IdSeed::new(&AccountId::new("B"), Some(&request), Entropy::new([0; 16])).tree().text();
         assert_eq!(
-            [answered(replanned), answered(cut), answered(made_again)],
+            [founded(cut), founded(resent), founded(resent_again)],
             [
-                format!("made {}", minted(1)),
-                format!(
-                    "failed: the engine was busy and the edit, sent without a request, may have written the \
-                     caller's account but not the tree {}",
-                    minted(2)
-                ),
-                format!("made {}", minted(3)),
+                "failed: the engine failed as it wrote the edit, which may have been written whole".to_owned(),
+                format!("made {made}"),
+                format!("made {made}"),
             ]
         );
         assert_eq!(
-            after_the_cut,
-            [
-                "t_0000000000000001 \"Reading\" in None".to_owned(),
-                format!("{} \"Big roadmap\" in None", minted(1)),
-            ]
+            (held_after_the_cut, listed_after_the_cut),
+            (false, Vec::<String>::new())
         );
         assert_eq!(
             readback.roadmaps().await,
+            [format!("{made} \"Big roadmap\" in None")]
+        );
+        assert_eq!(
+            readback.legend(&made).await,
             [
-                "t_0000000000000001 \"Reading\" in None".to_owned(),
-                format!("{} \"Big roadmap\" in None", minted(1)),
-                format!("{} \"Big roadmap\" in None", minted(3)),
+                "build terracotta \"Build\" \"Things you make\"",
+                "learn olive \"Learn\" \"Things you figure out\"",
+                "milestone gold \"Milestone\" \"Moments that matter\""
             ]
         );
-        assert_eq!(entropy.drawn(), 3);
     })
     .await;
 }
@@ -1056,7 +1069,7 @@ async fn a_requested_planting_finishes_its_legend_on_a_resend_and_answers_after_
     with_postgres("tree_writes_planting_resent", async |stores, _tables, _options| {
         let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
         let entropy = Arc::new(CountingEntropy::new());
-        let readback = Readback::new(stores);
+        let readback = Readback::new(stores, "A");
         let writer = writer();
         let home = tree("t_0000000000000001");
 
@@ -1150,7 +1163,7 @@ async fn two_plantings_of_one_step_at_once_plant_one_subtree_with_the_legend_of_
         async |stores, _tables, _options| {
             let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
             let entropy = Arc::new(CountingEntropy::new());
-            let readback = Readback::new(stores);
+            let readback = Readback::new(stores, "A");
             let writer = writer();
             let home = tree("t_0000000000000001");
 
@@ -1199,15 +1212,16 @@ async fn two_plantings_of_one_step_at_once_plant_one_subtree_with_the_legend_of_
     .await;
 }
 
-// update_tree on a subtree renames the step that holds it, and replans past a phone edit of that holder.
+// update_tree on a subtree renames its holding step, replans past a phone edit, and a cut names the guide unwritten.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_subtree_renamed_renames_its_holding_step_and_replans_past_a_phone_edit_of_the_holder() {
+async fn a_subtree_renamed_renames_its_holding_step_replans_past_a_phone_edit_and_cut_names_its_guide_unwritten()
+ {
     with_postgres(
         "tree_writes_subtree_renamed",
         async |stores, _tables, _options| {
             let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
-            let readback = Readback::new(stores);
+            let readback = Readback::new(stores, "A");
             let writer = writer();
             let inner = tree("t_0000000000000002");
 
@@ -1222,18 +1236,38 @@ async fn a_subtree_renamed_renames_its_holding_step_and_replans_past_a_phone_edi
             let renaming = UpdateTree::new(inner, TreeChange::new(title, None, None).unwrap());
             let raced = racing.run(&writer, &sent("race"), &renaming, &LandedAt).await;
 
+            let cutting = racing_edits(stores, CutOnce::new(EngineCalls::new(&engine)));
+            let title = Some(TreeTitle::new("Cut inner").unwrap());
+            let guide = Some(GuideText::new("Inner guide").unwrap());
+            let reguiding = UpdateTree::new(inner, TreeChange::new(title, guide, None).unwrap());
+            let sending = requested("reguide", "req-reguide");
+            let cut = cutting.run(&writer, &sending, &reguiding, &LandedAt).await;
+            let cut_parts = match cut {
+                Err(EditFailure::Busy(Resend::Finish(parts))) => parts,
+                other => unreachable!("a cut after the holder's step answers busy, not {other:?}"),
+            };
+            past_the_lease(&engine);
+            let resent = cutting.run(&writer, &sending, &reguiding, &LandedAt).await;
+
             assert_eq!(
-                [answered(renamed), answered(raced)],
-                ["landed at 1", "landed at 1"]
+                [answered(renamed), answered(raced), answered(resent)],
+                ["landed at 1", "landed at 1", "landed at 2"]
+            );
+            assert_eq!(
+                cut_parts,
+                [
+                    EditPart::Reached(tree("t_0000000000000001")),
+                    EditPart::Edited(BTreeSet::from([MetaRegister::Guide]))
+                ]
             );
             assert_eq!(
                 readback.steps("t_0000000000000001").await,
                 [
                     "a \"Big task\"",
                     "b \"Small task\"",
-                    "c \"Raced inner\"",
+                    "c \"Cut inner\"",
                     "z \"Phone task\"",
-                    "seq 4"
+                    "seq 5"
                 ]
             );
         },
@@ -1251,21 +1285,22 @@ async fn a_delete_and_a_folders_delete_count_what_they_remove_as_it_stands_when_
             EngineCalls::new(&engine),
             EngineCalls::new(&engine),
             EngineCalls::new(&engine),
+            EngineCalls::new(&engine),
         ];
         let edits = Edits::new(stores, calls, Arc::new(CountingEntropy::new()));
-        let readback = Readback::new(stores);
+        let readback = Readback::new(stores, "A");
         let writer = writer();
 
         let creating_big = requested("create", "req-big");
-        let made_big = edits.account.run(&writer, &creating_big, &big_roadmap(), &Made).await;
+        let made_big = edits.root.run(&writer, &creating_big, &big_roadmap()).await;
         let creating_other = requested("create", "req-other");
-        let made_other = edits.account.run(&writer, &creating_other, &big_roadmap(), &Made).await;
+        let made_other = edits.root.run(&writer, &creating_other, &big_roadmap()).await;
         let big = requested_tree("req-big");
         let other = requested_tree("req-other");
         admit_as(&engine, "A", &phone_step(&big, "o")).await;
         admit_as(&engine, "A", &phone_step(&other, "p")).await;
         assert_eq!(
-            [answered(made_big), answered(made_other)],
+            [founded(made_big), founded(made_other)],
             [format!("made {big}"), format!("made {other}")]
         );
 
@@ -1315,4 +1350,86 @@ async fn a_delete_and_a_folders_delete_count_what_they_remove_as_it_stands_when_
         );
     })
     .await;
+}
+
+// Ann's private roadmap deleted, then a folder of her `count` public ones: what each removed and its statements.
+async fn deletes_counted(stores: &InPostgres, count: u64) -> [String; 2] {
+    let vectors = json(&public_roadmaps(count));
+    let state = vectors.as_array().unwrap()[0].get("input").unwrap().get("state").unwrap();
+    let engine = engine(stores, state).await;
+    let calls = [
+        EngineCalls::new(&engine),
+        EngineCalls::new(&engine),
+        EngineCalls::new(&engine),
+        EngineCalls::new(&engine),
+    ];
+    let edits = Edits::new(stores, calls, Arc::new(CountingEntropy::new()));
+    let owner = owner();
+    let public: BTreeSet<_> =
+        (1..=count).map(|roadmap| tree(&format!("t_{roadmap:016x}"))).collect();
+
+    let request = RequestId::new("req-folder").unwrap();
+    let folder = IdSeed::new(&AccountId::new("A"), Some(&request), Entropy::new([0; 16])).folder(0);
+    let name = SentFolderName::new("Big folder").unwrap();
+    let filed = public.iter().map(|&roadmap| FolderRow::File {
+        tree: roadmap,
+        filing: Filing::Into(folder),
+    });
+    let rows = iter::once(FolderRow::Create(NewFolder::new(name, None))).chain(filed).collect();
+    let filing = UpdateFolders::new(FolderRows::new(rows).unwrap());
+    edits.account.run(&owner, &requested("folders", "req-folder"), &filing, &Made).await.unwrap();
+
+    stores.relay().take();
+    let deletion = DeleteTree::new(tree("t_0000000000000fff"));
+    let deleted = edits.tree.run(&owner, &sent("delete"), &deletion, &Counted).await;
+    let deleted_in = stores.relay().take().statements();
+
+    let emptied = FolderDeletion::new(folder, public);
+    let rows = FolderRows::new(vec![FolderRow::Delete(emptied)]).unwrap();
+    let folder_deleted = edits
+        .account
+        .run(
+            &owner,
+            &sent("folders"),
+            &UpdateFolders::new(rows),
+            &Counted,
+        )
+        .await;
+    let folder_deleted_in = stores.relay().take().statements();
+
+    [
+        format!("{} in {deleted_in} statements", answered(deleted)),
+        format!(
+            "{} in {folder_deleted_in} statements",
+            answered(folder_deleted)
+        ),
+    ]
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_delete_and_a_folders_delete_cost_the_same_statements_whatever_the_account_holds() {
+    let mut counted = Vec::new();
+    for count in [1, 60] {
+        let test_name = format!("tree_writes_deletes_{count}_roadmaps");
+        let deletes = with_postgres(&test_name, async |stores, _tables, _options| {
+            deletes_counted(stores, count).await
+        })
+        .await;
+        counted.push(deletes);
+    }
+
+    assert_eq!(
+        counted,
+        [
+            [
+                "removed 0 subtrees and 1 steps, opened from [] in 26 statements",
+                "deleted 1 folders and removed 0 subtrees and 1 steps, opened from [] in 21 statements"
+            ],
+            [
+                "removed 0 subtrees and 1 steps, opened from [] in 26 statements",
+                "deleted 1 folders and removed 0 subtrees and 60 steps, opened from [] in 21 statements"
+            ]
+        ]
+    );
 }

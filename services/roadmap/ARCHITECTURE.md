@@ -215,7 +215,7 @@ alone.
   code (`WireRefusals`).
 - **Discovery** (`discovery.rs`): the owner's trees, branches and openers, read through the `OwnerReads` port.
   `StoredOwnerReads` reads them from the write transaction until the `roadmap` schema keeps them.
-- **Commands** (`commands/`): one file per command, `create_subtree.rs`, `recolour_kind.rs`,
+- **Commands** (`commands/`): one file per command, `create_roadmap.rs`, `create_subtree.rs`, `recolour_kind.rs`,
   `undo_create_roadmap.rs`, `undo_create_subtree.rs` and `redo_create_subtree.rs`, and `dispatch.rs`, which
   binds each registry name to its command exhaustively.
 - **Sources** (`stored_sources.rs`): `StoredSources::find`, the roadmaps a gallery page's forks were copied from,
@@ -362,21 +362,27 @@ a kept admit whose own scope moved, an edit replanned on its caller's account mo
 mark landing once while the owner writes the tree, the replay of a stored refusal, an answer lost after its
 commit, and the three-plan bound.
 
-`EditAccount` (`edit_account.rs`) runs any `AccountEdit` on the caller's own account, one file each (`create_tree.rs`,
-`update_folders.rs`): it draws the call's id seed once, before it reads, reads the whole account with its folders,
-plans, reads the heads of the account and of every scope the plan writes, and makes an `AccountCall` whose first admit
-names the account, planning again on a decline as `EditTree` does. `CreateSubtree` (`create_subtree.rs`) draws its
-seed the same way, reads the holder as a tree edit does and plans it in the domain for its refusals and the answer's
+`EditAccount` (`edit_account.rs`) runs an `AccountEdit` on the caller's own account (`update_folders.rs`): it draws
+the call's id seed once, before it reads, reads the whole account with its folders, plans, reads the heads of the
+account and of every scope the plan writes, and makes an `AccountCall` whose first admit names the account, planning
+again on a decline as `EditTree` does. `CreateTree` (`create_tree.rs`) draws its seed and reads the account the same
+way, plans the `Founding` in the domain, and makes the `RoadmapCall` through the `ServerCalls` port: one admit of the
+`roadmap.createRoadmap` command founds the roadmap whole, its record in the account and its title and legend in its
+own scope, so a call cut before it lands leaves nothing, and a plan refused under a request declines as a
+planting's does. `CreateSubtree` (`create_subtree.rs`) draws its seed the same way, reads the holder as a tree edit
+does and plans it in the domain for its refusals and the answer's
 place, then makes the `SubtreeCall` through the `ServerCalls` port under a `CallPlace` of its own ceiling: the
 `roadmap.createSubtree` command plants the subtree whole, and the sent legend follows in a stage. A planting the
 command refuses once the plan passed comes back as `SubtreeRefused`, worded from the step and the depth cap. A plan
 refused under a request still calls, opening `SubtreeOpening::Declines`, so a planting its request stored answers
 first (`SubtreeCreated::stored`) and the plan's refusal only where none is stored. A send that may have written
-part of its call names the parts (`EditPart`) its tool words. `tests/postgres/tree_writes.rs` pins each tool's
-landing and read-back, a delete of what is gone, a resend's one write, a tool past its grant, the ids a call without
-a request spends, a removed kind refused to `update_kind`, two kinds added to one legend at once, calls cut between
-their admits and finished or answered after, a replan keeping its seed, two plantings at once, a subtree renamed
-under a racing holder edit, and a delete's counts raced by a phone.
+part of its call names the parts (`EditPart`) its tool words, each by what its admit writes: the scope, and for the
+edited tree the registers of its meta (`AdmitPart`, read from the plan's deltas and stored with the first admit).
+`tests/postgres/tree_writes.rs` pins each tool's landing and read-back, a delete of what is gone, a resend's one
+write, a tool past its grant, the ids a call without a request spends, a removed kind refused to `update_kind`, two
+kinds added to one legend at once, calls cut between their admits and finished or answered after, a founding cut at
+its commit leaving an empty account empty, two plantings at once, a subtree renamed under a racing holder edit, a
+delete's counts raced by a phone, and the statements a delete and a folder's delete cost at 1 and 60 roadmaps.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`

@@ -708,7 +708,7 @@ pub enum CommandRefusal {
         root: TreeId,
     },
     TreeIdTaken {
-        subtree: TreeId,
+        tree: TreeId,
     },
     UncreatedTree {
         tree: TreeId,
@@ -749,8 +749,8 @@ impl fmt::Display for CommandRefusal {
                 root.text(),
                 named.text()
             ),
-            CommandRefusal::TreeIdTaken { subtree } => {
-                write!(formatter, "the tree id {} is taken", subtree.text())
+            CommandRefusal::TreeIdTaken { tree } => {
+                write!(formatter, "the tree id {} is taken", tree.text())
             }
             CommandRefusal::UncreatedTree { tree } => {
                 write!(

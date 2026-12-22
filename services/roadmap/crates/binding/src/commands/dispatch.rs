@@ -10,6 +10,7 @@ use sync_server::ports::product::{
 };
 
 use crate::codec::RecordCodec;
+use crate::commands::create_roadmap::CreateRoadmap;
 use crate::commands::create_subtree::CreateSubtree;
 use crate::commands::recolour_kind::RecolourKind;
 use crate::commands::redo_create_subtree::RedoCreateSubtree;
@@ -21,16 +22,18 @@ use crate::reached::ReachedScopes;
 // Roadmap's own commands; capture and restore are the engine's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoadmapCommand {
+    CreateRoadmap,
     CreateSubtree,
     RecolourKind,
 }
 
 impl ProductCommand for RoadmapCommand {
-    const ALL: &'static [Self] = &[Self::CreateSubtree, Self::RecolourKind];
+    const ALL: &'static [Self] = &[Self::CreateRoadmap, Self::CreateSubtree, Self::RecolourKind];
     const INVERSE: bool = false;
 
     fn name(self) -> &'static str {
         match self {
+            Self::CreateRoadmap => "roadmap.createRoadmap",
             Self::CreateSubtree => "roadmap.createSubtree",
             Self::RecolourKind => "roadmap.recolourKind",
         }
@@ -65,6 +68,7 @@ impl ProductCommand for RoadmapInverse {
 pub struct RoadmapCommands {
     table: CommandTable<RoadmapCommand>,
     codec: Arc<RecordCodec>,
+    create_roadmap: CreateRoadmap,
     create_subtree: CreateSubtree,
     recolour_kind: RecolourKind,
 }
@@ -79,6 +83,7 @@ impl RoadmapCommands {
 
         Ok(Self {
             table,
+            create_roadmap: CreateRoadmap::new(Arc::clone(&codec), Arc::clone(&refusals)),
             create_subtree: CreateSubtree::new(Arc::clone(&codec), reached, Arc::clone(&refusals)),
             recolour_kind: RecolourKind::new(Arc::clone(&codec), refusals),
             codec,
@@ -113,7 +118,7 @@ impl<T: Send> Commands<T> for RoadmapCommands {
     ) -> Result<Option<Row>, RuleError> {
         match self.command(call) {
             RoadmapCommand::CreateSubtree => self.create_subtree.find_replay(call, own).await,
-            RoadmapCommand::RecolourKind => Ok(None),
+            RoadmapCommand::CreateRoadmap | RoadmapCommand::RecolourKind => Ok(None),
         }
     }
 
@@ -123,6 +128,7 @@ impl<T: Send> Commands<T> for RoadmapCommands {
         discovery: &mut D,
     ) -> Result<Declared, RuleError> {
         match self.command(call) {
+            RoadmapCommand::CreateRoadmap => self.create_roadmap.declare(call, discovery).await,
             RoadmapCommand::CreateSubtree => self.create_subtree.declare(call, discovery).await,
             RoadmapCommand::RecolourKind => Ok(Declared::default()),
         }
@@ -136,6 +142,7 @@ impl<T: Send> Commands<T> for RoadmapCommands {
     ) -> Result<CommandOutcome, RuleError> {
         match self.command(call) {
             RoadmapCommand::CreateSubtree => self.create_subtree.replay(call, replay, locked).await,
+            RoadmapCommand::CreateRoadmap => unreachable!("createRoadmap has no replay rule"),
             RoadmapCommand::RecolourKind => unreachable!("recolourKind has no replay rule"),
         }
     }
@@ -146,6 +153,7 @@ impl<T: Send> Commands<T> for RoadmapCommands {
         locked: &mut L,
     ) -> Result<CommandOutcome, RuleError> {
         match self.command(call) {
+            RoadmapCommand::CreateRoadmap => self.create_roadmap.run(call, locked).await,
             RoadmapCommand::CreateSubtree => self.create_subtree.run(call, locked).await,
             RoadmapCommand::RecolourKind => self.recolour_kind.run(call, locked).await,
         }

@@ -1211,6 +1211,7 @@ mod tests {
     use domain::account::Account;
     use domain::ids::{AccountId, Entropy, FracKey, IdSeed, KindId, StepId, TreeId, TreeSeq};
     use domain::plans::create_subtree;
+    use domain::plans::create_tree::{self, TreeCreated};
     use domain::plans::planned::Caller;
     use domain::reads::reading::TreeRead;
     use domain::reads::summaries::{TreeDates, TreeSummaries};
@@ -1523,8 +1524,8 @@ mod tests {
                             "kinds": [{"id": "build", "hue": "terracotta", "label": "Build"}, {"id": "learn", "hue": "olive"}],
                         });
                         let call = CreateTree::new(&Arguments::new(&sent).unwrap(), &origin).unwrap();
-                        let planned = call.edit().plan(account(), &writer, &seed).unwrap();
-                        serde_json::from_str(&call.reply(planned.receipt())).unwrap()
+                        let founding = create_tree::plan(&account(), &writer, &seed, call.tree()).unwrap();
+                        call.answer(&TreeCreated::new(founding.tree(), call.tree().legend().clone()))
                     }
                     Tool::CreateSubtree => {
                         let sent = json!({

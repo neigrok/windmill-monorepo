@@ -100,13 +100,13 @@ is retired.
   field.
 - **Busy has five sentences, each naming the caller's next move** (new; the transcript has no busy step). A call
   writes in parts, one after another, and each tool names its parts in its own terms: a graph edit writes `the tree`,
-  then `your own marks or pointers`; `roadmap_create_tree` writes `the new roadmap's entry in your list`, then `its
-  title and legend`; `roadmap_create_subtree` writes `the subtree on its step`, then `the subtree's legend`;
-  `roadmap_update_tree` writes `its folder`, `its title on the step that holds it` and `its title and guide`. Where
+  then `your own marks or pointers`; `roadmap_create_subtree` writes `the subtree on its step`, then `the subtree's
+  legend`; `roadmap_update_tree` writes `its folder`, `its title on the step that holds it` and its own page, named
+  by what that page's part writes: `its title and guide`, `its title`, or `its guide` (a subtree's title is its
+  holding step's label, so a subtree's page writes its guide alone). `roadmap_create_tree` writes in one part. Where
   the caller reads what a call left, written `<reread>` below, is the tool's too: `Read the tree with get_tree before
-  sending it again.`, `Read your roadmaps and folders with list_trees before sending it again.` for
-  `roadmap_update_folders` and `roadmap_delete_tree`, and `If list_trees does not show the roadmap, send create_tree
-  again under a new requestId.` for `roadmap_create_tree`.
+  sending it again.`, and `Read your roadmaps and folders with list_trees before sending it again.` for
+  `roadmap_create_tree`, `roadmap_update_folders` and `roadmap_delete_tree`.
   - nothing was written: `<tool>: the roadmap is busy just now and nothing was written. Send the same call again in a
     moment.` It also answers a call whose tree moved under each of its three plans.
   - a part may have landed, sent with a `requestId`: `<tool>: the roadmap is busy just now, and this call may have
@@ -122,8 +122,7 @@ is retired.
     failed while writing this call, so it may have been written. <reread>`
 - **A write lands its parts one after another, not together** (the C++ door wrote them together, or not at all).
   Between two, a reader may see the first without the rest: a graph edit's tree without the caller's marks or
-  pointers, a new roadmap's entry in the caller's account without the roadmap, which `list_trees` then does not show,
-  or a subtree on its step without its legend. Each path that stops between them says so:
+  pointers, or a subtree on its step without its legend. Each path that stops between them says so:
   - the roadmap refused a later part: `<tool>: the roadmap wrote <parts>, then refused <parts> (<code>): that part
     was not written. <reread>`, `those parts were` where it refused more than one.
   - a tree the call's pointers open was deleted between the two: `<tool>: the tree "<id>" this call opens was deleted
@@ -136,9 +135,9 @@ is retired.
     this requestId was answered before: the roadmap refused that send (<code>), which may have written part of it,
     and each send under it answers so. <reread>` A deleted opened tree still answers its own sentence.
 
-  `roadmap_create_tree` would land whole in one admit only through a command the server alone sends, and a new
-  command in the sync registry reaches every client's generated command catalog, so it keeps its two parts until
-  that command is decided.
+  `roadmap_create_tree` lands whole or not at all: one admit of `roadmap.createRoadmap`, a command only the server
+  sends, writes the roadmap's entry in the caller's account, its title and its legend together. A call cut before it
+  lands leaves nothing, so an account that held nothing still holds nothing.
 - **A dry run's `opensError` says it applied nothing**: `Some steps own a subtree, which each opens whatever its
   opens holds: their opens would be left as it is — those ids are listed in opensRefused. This dry run applied
   nothing. To open another roadmap from this tree, set opens on a step that owns no subtree.` A landed call answers

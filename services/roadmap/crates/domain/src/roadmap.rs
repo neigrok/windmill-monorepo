@@ -132,7 +132,9 @@ impl Roadmap {
                 | Change::StepEnded { .. }
                 | Change::KindRevived { .. }
                 | Change::RoadmapEnded { .. }
+                | Change::RoadmapFounded { .. }
                 | Change::RoadmapPlanted { .. }
+                | Change::MetaFounded { .. }
                 | Change::MetaPlanted { .. }
                 | Change::KindPlanted { .. }
                 | Change::BranchWritten { .. }

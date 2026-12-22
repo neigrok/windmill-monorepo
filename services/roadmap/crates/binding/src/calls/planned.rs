@@ -4,7 +4,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use domain::ids::{TreeId, TreeSeq};
-use domain::intent::Writes;
+use domain::intent::{MetaRegister, Writes};
 use domain::records::Life;
 use sync_core::clock::EpochMs;
 use sync_core::id::{ScopeKey, ScopePlace, ScopeRef, TreeId as ScopeTree};
@@ -197,6 +197,12 @@ impl PlannedAdmit {
         &self.deltas
     }
 
+    // What the admit writes, as its deltas say: its scope, and the meta registers it sets there.
+    pub fn part(&self, codec: &RecordCodec) -> AdmitPart {
+        let meta = self.deltas.iter().flat_map(|delta| codec.written_meta(delta)).collect();
+        AdmitPart::new(AdmitScope::new(&self.scope), meta)
+    }
+
     pub fn to_json(&self) -> Json {
         let text = |text: &str| Json::String(text.into());
         let trees = self.trees.iter().map(|tree| text(tree.as_str())).collect();
@@ -254,13 +260,13 @@ impl CallPlan {
         }
     }
 
-    // The scopes the plan's admits write rows in, in landing order: what a send that failed may have written.
-    pub fn writing_scopes(&self) -> Vec<AdmitScope> {
+    // What the plan's admits write, in landing order: what a send that failed may have written.
+    pub fn writing_parts(&self, codec: &RecordCodec) -> Vec<AdmitPart> {
         match self {
             CallPlan::Admits { first, kept, .. } => {
                 let admits = iter::once(first).chain(kept);
                 let writing = admits.filter(|admit| !admit.deltas().is_empty());
-                writing.map(|admit| AdmitScope::new(admit.scope())).collect()
+                writing.map(|admit| admit.part(codec)).collect()
             }
             CallPlan::Declined { .. } => Vec::new(),
         }
@@ -291,13 +297,72 @@ impl AdmitScope {
             ScopeRef::Device(_) => unreachable!("a roadmap call admits no device scope"),
         }
     }
+
+    pub fn reference(self, codec: &RecordCodec) -> ScopeRef {
+        match self {
+            AdmitScope::Account => {
+                let Ok(account) = ScopeRef::new("self/roadmap") else {
+                    unreachable!("the caller's roadmap scope is a scope reference");
+                };
+                account
+            }
+            AdmitScope::Tree(tree) => ScopeRef::Tree(codec.scope_tree(tree)),
+            AdmitScope::Overlay(tree) => ScopeRef::Overlay(codec.scope_tree(tree)),
+        }
+    }
 }
 
-// How far one send's admits got: how many landed, the scope each admit it ran writes, and whether the first declined.
+// What one admit of a call writes, as the domain names it: its scope, and the registers of a tree's meta it sets there.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AdmitPart {
+    scope: AdmitScope,
+    meta: BTreeSet<MetaRegister>,
+}
+
+impl AdmitPart {
+    const SCOPE: &str = "scope";
+    const META: &str = "meta";
+
+    pub fn new(scope: AdmitScope, meta: BTreeSet<MetaRegister>) -> Self {
+        Self { scope, meta }
+    }
+
+    pub fn scope(&self) -> AdmitScope {
+        self.scope
+    }
+
+    pub fn meta(&self) -> &BTreeSet<MetaRegister> {
+        &self.meta
+    }
+
+    pub fn to_json(&self, codec: &RecordCodec) -> Json {
+        let text = |text: &str| Json::String(text.into());
+        let meta = self.meta.iter().map(|&register| text(codec.meta_field(register))).collect();
+        let part = BTreeMap::from([
+            (
+                Box::from(Self::SCOPE),
+                text(&self.scope.reference(codec).to_string()),
+            ),
+            (Box::from(Self::META), Json::Array(meta)),
+        ]);
+        Json::Object(Object::new(part))
+    }
+
+    pub fn decode(codec: &RecordCodec, stored: &Json) -> Option<AdmitPart> {
+        let scope = ScopeRef::new(stored.get(Self::SCOPE)?.as_str()?).ok()?;
+        let fields = stored.get(Self::META)?.as_array()?.iter();
+        let meta =
+            fields.map(|field| codec.meta_register(field.as_str()?)).collect::<Option<_>>()?;
+
+        Some(AdmitPart::new(AdmitScope::new(&scope), meta))
+    }
+}
+
+// How far one send's admits got: how many landed, what each admit it ran writes, and whether the first declined.
 #[derive(Debug, Default)]
 pub struct CallProgress {
     landed: AtomicUsize,
-    writing: OnceLock<Vec<Option<AdmitScope>>>,
+    writing: OnceLock<Vec<Option<AdmitPart>>>,
     declined: AtomicBool,
 }
 
@@ -315,12 +380,12 @@ impl CallProgress {
     }
 }
 
-// What a refused call wrote: the scopes its admits landed and did not, as this send counted, or unknown, replayed.
+// What a refused call wrote: the parts its admits landed and did not, as this send counted, or unknown, replayed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LandedAdmits {
     Counted {
-        written: Vec<AdmitScope>,
-        unwritten: Vec<AdmitScope>,
+        written: Vec<AdmitPart>,
+        unwritten: Vec<AdmitPart>,
     },
     Replayed,
 }
@@ -355,13 +420,18 @@ pub enum PlannedFailure {
 
 // The library's admits of a planned call: its first, then those the first kept, whichever send's plan made them.
 pub struct PlannedAdmits<'c, C> {
+    codec: &'c RecordCodec,
     call: &'c C,
     progress: &'c CallProgress,
 }
 
 impl<'c, C: PlannedCall> PlannedAdmits<'c, C> {
-    pub fn new(call: &'c C, progress: &'c CallProgress) -> Self {
-        Self { call, progress }
+    pub fn new(codec: &'c RecordCodec, call: &'c C, progress: &'c CallProgress) -> Self {
+        Self {
+            codec,
+            call,
+            progress,
+        }
     }
 
     // What the engine said of the call, fresh or stored: its reply, why an admit was refused, or why it failed.
@@ -393,8 +463,8 @@ impl<'c, C: PlannedCall> PlannedAdmits<'c, C> {
                     let writing = self.progress.writing.get().map_or(&[][..], Vec::as_slice);
                     let (written, unwritten) = writing.split_at(landed.min(writing.len()));
                     LandedAdmits::Counted {
-                        written: written.iter().flatten().copied().collect(),
-                        unwritten: unwritten.iter().flatten().copied().collect(),
+                        written: written.iter().flatten().cloned().collect(),
+                        unwritten: unwritten.iter().flatten().cloned().collect(),
                     }
                 }
             };
@@ -421,6 +491,7 @@ impl<'c, T, C: PlannedCall> CallAdmits<T> for PlannedAdmits<'c, C> {
                 kept,
                 reply,
             } => PlannedBuilder::Pinned {
+                codec: self.codec,
                 admit: first,
                 heads,
                 kept,
@@ -439,14 +510,13 @@ impl<'c, T, C: PlannedCall> CallAdmits<T> for PlannedAdmits<'c, C> {
 
         let detail = results.first()?.get("detail")?;
         let kept = detail.get(CallPlan::KEPT)?.as_array()?;
-        // The admits the first send planned, whichever send runs them: the first's stored scope, then those it kept.
+        // The admits the first send planned, whichever send runs them: the first's stored part, then those it kept.
         self.progress.writing.get_or_init(|| {
-            let first = detail.get(CallPlan::FIRST).and_then(Json::as_str);
-            let first = first.and_then(|scope| ScopeRef::new(scope).ok());
-            let first = first.as_ref().map(AdmitScope::new);
+            let first = detail.get(CallPlan::FIRST);
+            let first = first.and_then(|part| AdmitPart::decode(self.codec, part));
             let kept = kept.iter().map(|admit| {
                 let admit = PlannedAdmit::decode(admit)?;
-                (!admit.deltas().is_empty()).then(|| AdmitScope::new(admit.scope()))
+                (!admit.deltas().is_empty()).then(|| admit.part(self.codec))
             });
             iter::once(first).chain(kept).collect()
         });
@@ -465,6 +535,7 @@ impl<'c, T, C: PlannedCall> CallAdmits<T> for PlannedAdmits<'c, C> {
 // One admit of a planned call: the first, a refused plan's declining one, or one the first kept; each pins its scope.
 pub enum PlannedBuilder<'c> {
     Pinned {
+        codec: &'c RecordCodec,
         admit: &'c PlannedAdmit,
         heads: &'c ReadHeads,
         kept: &'c [PlannedAdmit],
@@ -507,6 +578,7 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
                 return Err(progress.decline(locked.own_scope().key().clone()));
             }
             Self::Pinned {
+                codec,
                 admit,
                 heads,
                 kept,
@@ -545,8 +617,8 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
                     (Box::from(CallPlan::HEADS), heads.to_json()),
                 ]);
                 if !admit.deltas().is_empty() {
-                    let scope = Json::String(admit.scope().to_string().into());
-                    detail.insert(Box::from(CallPlan::FIRST), scope);
+                    let part = admit.part(codec).to_json(codec);
+                    detail.insert(Box::from(CallPlan::FIRST), part);
                 }
                 (*admit, detail)
             }
@@ -597,6 +669,8 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
 mod tests {
     use std::collections::BTreeSet;
 
+    use domain::intent::Write;
+    use domain::records::Meta;
     use sync_server::admission::result::IntentResult;
     use sync_server::errors::AdapterReport;
 
@@ -609,6 +683,7 @@ mod tests {
     fn a_send_answers_its_decline_apart_from_a_failure_a_replayed_refusal_and_one_after_the_stored_first_admit()
      {
         let binding = RoadmapBinding::new().unwrap();
+        let codec = binding.codec();
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let edited = EditedTree::new(tree, true, BTreeSet::new());
         let call = EditCall::declined(binding.codec(), "update_nodes", "{}", &edited);
@@ -623,36 +698,43 @@ mod tests {
 
         let declining = CallProgress::new();
         let _declined = declining.decline(ScopeKey::tree(&binding.codec().scope_tree(tree)));
-        let declined = PlannedAdmits::new(&call, &declining).answer(lost());
+        let declined = PlannedAdmits::new(codec, &call, &declining).answer(lost());
 
         let progress = CallProgress::new();
-        let admits = PlannedAdmits::new(&call, &progress);
+        let admits = PlannedAdmits::new(codec, &call, &progress);
         let failed = admits.answer(lost());
         let refused = admits.answer(Ok(Admitted::Answered(too_large.clone())));
         let replayed = admits.answer(Ok(Admitted::Stored(too_large.to_json())));
 
         let resent = CallProgress::new();
-        let resent_admits = PlannedAdmits::new(&call, &resent);
-        let tree_admit = PlannedAdmit::new(
+        let resent_admits = PlannedAdmits::new(codec, &call, &resent);
+        let guided = Meta::new("Inner".to_owned()).with_guide("Big guide".to_owned());
+        let guide_delta = codec.meta_write_delta(&Write::new(guided, &[MetaRegister::Guide]));
+        let subtree_admit = PlannedAdmit::new(
+            ScopeRef::new("tree/t_0000000000000002").unwrap(),
+            Vec::new(),
+            vec![guide_delta.to_json()],
+        );
+        let holder_admit = PlannedAdmit::new(
             ScopeRef::new("tree/t_0000000000000001").unwrap(),
             Vec::new(),
             vec![Json::Null],
         );
         let pinning_admit = PlannedAdmit::new(
-            ScopeRef::new("tree/t_0000000000000002").unwrap(),
+            ScopeRef::new("tree/t_0000000000000003").unwrap(),
             Vec::new(),
             Vec::new(),
         );
         let stored_detail = BTreeMap::from([
             (
                 Box::from(CallPlan::FIRST),
-                Json::String("self/roadmap".into()),
+                subtree_admit.part(codec).to_json(codec),
             ),
             (Box::from(CallPlan::REPLY), Json::String("{}".into())),
             (Box::from(CallPlan::HEADS), ReadHeads::default().to_json()),
             (
                 Box::from(CallPlan::KEPT),
-                Json::Array(Box::from([tree_admit.to_json(), pinning_admit.to_json()])),
+                Json::Array(Box::from([holder_admit.to_json(), pinning_admit.to_json()])),
             ),
         ]);
         let stored_first = Json::Object(Object::new(BTreeMap::from([(
@@ -666,13 +748,22 @@ mod tests {
             |answer| match answer {
                 Ok(CallAnswer::Refused(CallRefusal::Own(refused))) => match refused.landed() {
                     LandedAdmits::Counted { written, unwritten } => {
-                        let named = |scopes: &[AdmitScope]| {
-                            let names: Vec<String> = scopes
+                        let named = |parts: &[AdmitPart]| {
+                            let names: Vec<String> = parts
                                 .iter()
-                                .map(|scope| match scope {
-                                    AdmitScope::Account => "account".to_owned(),
-                                    AdmitScope::Tree(tree) => tree.text(),
-                                    AdmitScope::Overlay(tree) => format!("overlay {}", tree.text()),
+                                .map(|part| {
+                                    let scope = match part.scope() {
+                                        AdmitScope::Account => "account".to_owned(),
+                                        AdmitScope::Tree(tree) => tree.text(),
+                                        AdmitScope::Overlay(tree) => {
+                                            format!("overlay {}", tree.text())
+                                        }
+                                    };
+                                    let meta = part
+                                        .meta()
+                                        .iter()
+                                        .map(|&register| codec.meta_field(register));
+                                    format!("{scope} {:?}", meta.collect::<Vec<_>>())
                                 })
                                 .collect();
                             names.join(" ")
@@ -699,7 +790,7 @@ mod tests {
                  (postgres: connection lost)",
                 "too-large after [], not []",
                 "too-large replayed",
-                "stale after [account], not [t_0000000000000001]",
+                "stale after [t_0000000000000002 [\"guide\"]], not [t_0000000000000001 []]",
             ]
         );
     }

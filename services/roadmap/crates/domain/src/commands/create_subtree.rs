@@ -1,17 +1,10 @@
 use crate::changes::{Change, Changes};
 use crate::errors::CommandRefusal;
-use crate::ids::{StepId, TreeId};
+use crate::ids::{ProposedId, StepId, TreeId};
 use crate::plans::planned::BornLegend;
 use crate::records::{Life, Meta, Parent, Step, Tree, Visibility};
 use crate::roadmap::Roadmap;
 use crate::rules::writes::subtree_depth;
-
-// Whether the id a call proposes for a new tree names no record yet, alive, dead or spent.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ProposedId {
-    Free,
-    Taken,
-}
 
 // `roadmap.createSubtree {tree, root, step, subtree}`: a proposed `subtree` under `tree`'s `step`, `root` its root.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,9 +100,7 @@ impl Planting {
         match proposed {
             ProposedId::Free => {}
             ProposedId::Taken => {
-                return Err(CommandRefusal::TreeIdTaken {
-                    subtree: self.subtree,
-                });
+                return Err(CommandRefusal::TreeIdTaken { tree: self.subtree });
             }
         }
 
@@ -340,7 +331,7 @@ mod tests {
                     named: tree(1),
                     root: tree(7),
                 }),
-                Err(CommandRefusal::TreeIdTaken { subtree: tree(2) }),
+                Err(CommandRefusal::TreeIdTaken { tree: tree(2) }),
             ]
         );
     }

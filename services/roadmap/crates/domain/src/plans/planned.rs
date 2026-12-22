@@ -484,6 +484,16 @@ impl Filing {
         }
     }
 
+    // The folder the filing names, refused where the account holds no such folder.
+    pub fn held_folder(self, account: &Account) -> Result<Option<FolderId>, PlanError> {
+        match self {
+            Filing::Into(folder) if account.folders().read_as(folder).is_none() => {
+                Err(PlanError::NoSuchFolder { folder })
+            }
+            Filing::Into(_) | Filing::Out => Ok(self.folder()),
+        }
+    }
+
     pub fn tree_write(
         self,
         account: &Account,
@@ -491,18 +501,12 @@ impl Filing {
     ) -> Result<Option<Write<Tree>>, PlanError> {
         account.branches().refuse_subtree(tree, RootWrite::Folder).map_err(PlanError::from)?;
 
-        match self {
-            Filing::Into(folder) if account.folders().read_as(folder).is_none() => {
-                return Err(PlanError::NoSuchFolder { folder });
-            }
-            Filing::Into(_) | Filing::Out => {}
-        }
-
-        if tree.folder() == self.folder() {
+        let folder = self.held_folder(account)?;
+        if tree.folder() == folder {
             return Ok(None);
         }
 
-        let filed = tree.clone().with_folder(self.folder());
+        let filed = tree.clone().with_folder(folder);
         Ok(Some(Write::new(filed, &[TreeRegister::Folder])))
     }
 }

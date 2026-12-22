@@ -184,11 +184,12 @@ impl<T: ToolCalls> PlannedCalls for EngineCalls<T> {
 
         let request = request.map(|request| request.as_str().to_owned());
         let engine = Arc::clone(&self.engine);
+        let codec = Arc::clone(&self.codec);
         let admitting = engine_caller.clone();
         // Boxed, as the engine's call state is large.
         let work = Box::pin(async move {
             let progress = CallProgress::new();
-            let admits = PlannedAdmits::new(&*call, &progress);
+            let admits = PlannedAdmits::new(&codec, &*call, &progress);
             let tool = call.tool();
             let admitted = engine.call(&admitting, request.as_deref(), tool, call.args(), &admits);
             admits.answer(admitted.await).map_err(CallFailure::from)

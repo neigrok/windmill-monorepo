@@ -114,8 +114,8 @@ impl<S: Store, C: PlannedCalls> EditAccount<S, C> {
                 }
                 CallFailure::Caller(_) => return Err(EditFailure::Call(failure)),
                 CallFailure::Call(_) => {
-                    let scopes = call.plan().writing_scopes().into_iter();
-                    let writing = scopes.map(|scope| EditPart::new(None, scope)).collect();
+                    let parts = call.plan().writing_parts(&self.codec);
+                    let writing = parts.iter().map(|part| EditPart::new(None, part)).collect();
                     return Err(EditFailure::Busy(Resend::after_failure(
                         writing,
                         sending.request(),

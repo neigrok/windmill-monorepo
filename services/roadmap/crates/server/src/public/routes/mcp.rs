@@ -191,6 +191,7 @@ mod tests {
     use domain::addresses::AppOrigin;
     use domain::ids::{AccountId, FracKey, StepId, TreeId, TreeSeq};
     use domain::plans::create_subtree::NewSubtree;
+    use domain::plans::create_tree::{NewTree, TreeCreated};
     use domain::plans::planned::{Caller, Grant};
     use domain::reads::head::Around;
     use domain::reads::reading::TreeRead;
@@ -253,6 +254,15 @@ mod tests {
             _edit: &E,
             _replies: &P,
         ) -> Result<String, EditFailure> {
+            Err(EditFailure::Busy(Resend::Same))
+        }
+
+        async fn create_tree(
+            &self,
+            _caller: &Caller,
+            _sending: &Sending,
+            _tree: &NewTree,
+        ) -> Result<TreeCreated, EditFailure> {
             Err(EditFailure::Busy(Resend::Same))
         }
 

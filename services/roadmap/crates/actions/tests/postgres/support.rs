@@ -290,7 +290,7 @@ impl PlannedCalls for EngineCalls<'_, '_> {
     ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
         let caller = EngineAccount::new(caller.as_str()).unwrap();
         let progress = CallProgress::new();
-        let admits = PlannedAdmits::new(&*call, &progress);
+        let admits = PlannedAdmits::new(&self.codec, &*call, &progress);
         let request = request.map(RequestId::as_str);
 
         let called = self.engine.engine().call(&caller, request, call.tool(), call.args(), &admits);

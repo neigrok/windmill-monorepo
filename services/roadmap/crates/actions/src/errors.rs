@@ -1,10 +1,14 @@
+use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
-use binding::calls::planned::{AdmitScope, CallPlan, LandedAdmits, PlannedFailure, PlannedRefusal};
+use binding::calls::planned::{
+    AdmitPart, AdmitScope, CallPlan, LandedAdmits, PlannedFailure, PlannedRefusal,
+};
 use binding::errors::{CallRefusal, StoredAccountError, StoredRefusal};
 use domain::errors::{ForkError, PlanError, RefreshError};
 use domain::ids::{AccountId, RequestId, StepId, TreeId, TreeSeq};
+use domain::intent::MetaRegister;
 use sync_server::errors::{CallError, EngineRefusal, StoreFault};
 use sync_server::refusal::RefusalCode;
 
@@ -319,21 +323,21 @@ impl fmt::Display for SubtreeRefused {
 
 impl Error for SubtreeRefused {}
 
-// One part of an edit's call, by the scope its admit writes: his account, the edited tree, another tree, or his own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// One part of an edit's call, by what its admit writes: his account, the edited tree's meta, another tree, or his own.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum EditPart {
     Account,
-    Edited,
+    Edited(BTreeSet<MetaRegister>),
     Reached(TreeId),
     Own,
 }
 
 impl EditPart {
-    pub fn new(edited: Option<TreeId>, scope: AdmitScope) -> EditPart {
-        match scope {
+    pub fn new(edited: Option<TreeId>, part: &AdmitPart) -> EditPart {
+        match part.scope() {
             AdmitScope::Account => EditPart::Account,
             AdmitScope::Overlay(_) => EditPart::Own,
-            AdmitScope::Tree(tree) if edited == Some(tree) => EditPart::Edited,
+            AdmitScope::Tree(tree) if edited == Some(tree) => EditPart::Edited(part.meta().clone()),
             AdmitScope::Tree(tree) => EditPart::Reached(tree),
         }
     }
@@ -343,7 +347,7 @@ impl fmt::Display for EditPart {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             EditPart::Account => formatter.write_str("the caller's account"),
-            EditPart::Edited => formatter.write_str("the edit's tree"),
+            EditPart::Edited(_) => formatter.write_str("the edit's tree"),
             EditPart::Reached(tree) => write!(formatter, "the tree {}", tree.text()),
             EditPart::Own => formatter.write_str("the caller's marks or pointers"),
         }
@@ -501,7 +505,7 @@ impl EditFailure {
                 match refused.landed() {
                     LandedAdmits::Counted { written, .. } if written.is_empty() => {}
                     LandedAdmits::Counted { written, unwritten } => {
-                        let part = |scope: &AdmitScope| EditPart::new(tree, *scope);
+                        let part = |part: &AdmitPart| EditPart::new(tree, part);
                         return EditFailure::RefusedPartly {
                             code: stored.code().into(),
                             written: written.iter().map(part).collect(),
@@ -567,9 +571,13 @@ mod tests {
             .into(),
         ));
         let stale = StoredRefusal::new("stale", Some(&gone));
+        let parts = |scopes: &[AdmitScope]| {
+            let parts = scopes.iter().map(|&scope| AdmitPart::new(scope, BTreeSet::new()));
+            parts.collect()
+        };
         let counted = |written: &[AdmitScope], unwritten: &[AdmitScope]| LandedAdmits::Counted {
-            written: written.to_vec(),
-            unwritten: unwritten.to_vec(),
+            written: parts(written),
+            unwritten: parts(unwritten),
         };
 
         let refusals = [

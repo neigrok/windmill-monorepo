@@ -68,10 +68,10 @@ import struct SyncModelServer.ServerState
     ])
     #expect(try described(replicas(.own, SyncSchema.registry, RoadmapSchema.registry, service)) == [
       #"shared windmill 16 ["gym", "journal"] https://api.example.com"#,
-      #"roadmap roadmap 17 ["roadmap"] http://127.0.0.1:18106/roadmap"#,
+      #"roadmap roadmap 18 ["roadmap"] http://127.0.0.1:18106/roadmap"#,
     ])
     #expect(try described(replicas(.own, SyncSchema.registry, RoadmapSchema.registry, nil)).last
-      == #"roadmap roadmap 17 ["roadmap"] https://api.example.com/roadmap"#)
+      == #"roadmap roadmap 18 ["roadmap"] https://api.example.com/roadmap"#)
 
     let gym = try Registry(json: ["registry": "gym", "version": 16, "minVersion": 16, "products": ["gym": [:]], "types": [], "commands": []])
     #expect(try replicas(.own, SyncSchema.registry, gym, nil).map { $0.products.sorted() } == [["journal", "roadmap"], ["gym"]])
@@ -88,7 +88,7 @@ import struct SyncModelServer.ServerState
   }
 
   // The app's transports speak §9 to each recipe's server under its registry's version: roadmap's at its rails' doors at
-  // 17, the shared one's at the platform's at 16.
+  // 18, the shared one's at the platform's at 16.
   @Test func eachReplicaSpeaksToItsOwnDoorsAtItsOwnVersion() async throws {
     SyncDoors.requests.withLock { $0 = [] }
     let configuration = URLSessionConfiguration.ephemeral
@@ -101,7 +101,7 @@ import struct SyncModelServer.ServerState
     }
 
     #expect(SyncDoors.requests.withLock { $0 } == [
-      "http://127.0.0.1:8091/v1/sync/hello 16", "http://127.0.0.1:18106/roadmap/v1/sync/hello 17",
+      "http://127.0.0.1:8091/v1/sync/hello 16", "http://127.0.0.1:18106/roadmap/v1/sync/hello 18",
     ])
   }
 

@@ -216,7 +216,7 @@ impl PlannedCalls for CutOnce<'_, '_> {
         let account = EngineAccount::new(caller.as_str()).unwrap();
         let progress = CallProgress::new();
         let admits = CutAdmits {
-            admits: PlannedAdmits::new(&*call, &progress),
+            admits: PlannedAdmits::new(self.calls.codec(), &*call, &progress),
         };
         let request = request.map(RequestId::as_str);
         let engine = self.calls.engine().engine();

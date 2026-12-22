@@ -1,7 +1,8 @@
 // Roadmap's server rules (engine.md Appendix A.1): its commands and their inverses, the life a change to a step or a
 // kind carries, a root's visibility and the reach of its branch, the end of a roadmap with Coach's records about it, the
 // owner's workspace and Coach's records; and, on roadmap's rails, that only a root takes a folder (roadmap-service.md
-// §5.5). corpus/README.md states the same rules, and roadmap/sync/corpus/README.md the folder's.
+// §5.5) and the server's command that makes a root whole. corpus/README.md states the same rules, and
+// roadmap/sync/corpus/README.md the rails' own.
 
 import { DEFAULT_KINDS } from '../../../genesis.js';
 import { compareBytes, utf8 } from '../core/encoding.js';
@@ -246,6 +247,8 @@ export class RoadmapProduct {
     if (ctx.scopeKey !== account) return [];
     const input = cmd?.args?.input;
     switch (cmd?.name) {
+      case 'roadmap.createRoadmap':
+        return [`tree:${cmd.args.tree}`];
       case 'roadmap.createSubtree':
         keys.add(`tree:${cmd.args.tree}`).add(`tree:${cmd.args.subtree}`).add(overlayOf(ctx, cmd.args.tree));
         branch(cmd.args.tree, cmd.args.step);
@@ -282,6 +285,8 @@ export class RoadmapProduct {
 
   runCommand(ctx, cmd) {
     switch (cmd.name) {
+      case 'roadmap.createRoadmap':
+        return this.createRoadmap(ctx, cmd.args);
       case 'roadmap.createSubtree':
         return this.createSubtree(ctx, cmd.args);
       case 'roadmap.recolourKind':
@@ -295,6 +300,22 @@ export class RoadmapProduct {
       default:
         throw new Refusal('invalid');
     }
+  }
+
+  // Rails: a root whole, as a server door makes one in one intent: its `tree` record, in `folder` where one is named, and
+  // into its scope its meta's `title` and the `kinds` it is born with. A taken id is refused; a folder deleted elsewhere is
+  // taken as any filing takes it, reading as no folder.
+  createRoadmap(ctx, { tree, title, folder, kinds }) {
+    if (ctx.idState('tree', tree).state !== 'none') throw new Refusal('id-taken');
+    const filed = folder === undefined ? {} : { f: { folder: [folder, null] } };
+    const born = kinds.map(({ id, ...values }) => ({
+      t: 'kind', id, born: null, life: ['alive', null], f: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, [value, null]])),
+    }));
+    return {
+      deltas: [{ t: 'tree', id: tree, born: null, life: ['alive', null], ...filed }],
+      into: [{ scopeKey: `tree:${tree}`, deltas: [{ t: 'meta', id: 'meta', f: { title: [title, null] } }, ...born] }],
+      write: [{ t: 'tree', id: tree, born: null, ...(folder === undefined ? {} : { f: { folder: null } }) }],
+    };
   }
 
   // §4 a subtree under a step: its `tree` record with its place, its meta and genesis kinds, and the step's `branch`.

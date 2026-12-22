@@ -5,12 +5,14 @@ use domain::account::Account;
 use domain::errors::PlanError;
 use domain::ids::{AccountId, Entropy, IdSeed, RequestId, TreeId, TreeSeq};
 use domain::plans::create_subtree::NewSubtree;
+use domain::plans::create_tree::{NewTree, TreeCreated};
 use domain::plans::planned::{Caller, Planned};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::store::Store;
 
 use crate::calls::{PlannedCalls, ServerCalls};
 use crate::create_subtree::{CreateSubtree, SubtreeAnswer};
+use crate::create_tree::CreateTree;
 use crate::edit_account::EditAccount;
 use crate::edit_tree::EditTree;
 use crate::errors::EditFailure;
@@ -154,6 +156,13 @@ pub trait Edits: Send + Sync {
         replies: &P,
     ) -> impl Future<Output = Result<String, EditFailure>> + Send;
 
+    fn create_tree(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        tree: &NewTree,
+    ) -> impl Future<Output = Result<TreeCreated, EditFailure>> + Send;
+
     fn create_subtree(
         &self,
         caller: &Caller,
@@ -163,10 +172,11 @@ pub trait Edits: Send + Sync {
     ) -> impl Future<Output = Result<SubtreeAnswer, EditFailure>> + Send;
 }
 
-// The edits a door runs over the service's store and engine: one tree's, the caller's account's, and a planting.
+// The edits a door runs over the service's store and engine: a tree's, the caller's account's, a founding, a planting.
 pub struct StoreEdits<S, C> {
     tree: EditTree<S, C>,
     account: EditAccount<S, C>,
+    root: CreateTree<S, C>,
     subtree: CreateSubtree<S, C>,
 }
 
@@ -174,11 +184,13 @@ impl<S, C> StoreEdits<S, C> {
     pub fn new(
         tree: EditTree<S, C>,
         account: EditAccount<S, C>,
+        root: CreateTree<S, C>,
         subtree: CreateSubtree<S, C>,
     ) -> Self {
         Self {
             tree,
             account,
+            root,
             subtree,
         }
     }
@@ -203,6 +215,15 @@ impl<S: Store, C: PlannedCalls + ServerCalls> Edits for StoreEdits<S, C> {
         replies: &P,
     ) -> impl Future<Output = Result<String, EditFailure>> + Send {
         self.account.run(caller, sending, edit, replies)
+    }
+
+    fn create_tree(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        tree: &NewTree,
+    ) -> impl Future<Output = Result<TreeCreated, EditFailure>> + Send {
+        self.root.run(caller, sending, tree)
     }
 
     fn create_subtree(

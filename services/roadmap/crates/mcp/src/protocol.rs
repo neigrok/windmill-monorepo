@@ -862,7 +862,11 @@ impl<R: Reads, W: Edits> Endpoint<R, W> {
             }
             Tool::CreateTree => {
                 let call = CreateTree::new(&arguments, &self.origin)?;
-                self.answer_account_edit(tool, caller, call.sending(), call.edit(), &call).await
+                let founding = self.edits.create_tree(caller, call.sending(), call.tree());
+                let created =
+                    Box::pin(founding).await.map_err(|failure| CallFailure::edit(tool, failure))?;
+
+                Ok(call.answer(&created))
             }
             Tool::UpdateFolders => {
                 let call = UpdateFolders::new(&arguments)?;
@@ -928,6 +932,7 @@ mod tests {
     use domain::account::Account;
     use domain::ids::{AccountId, Entropy, FracKey, IdSeed, KindId, StepId, TreeId, TreeSeq};
     use domain::plans::create_subtree::{self, NewSubtree};
+    use domain::plans::create_tree::{self, NewTree, TreeCreated};
     use domain::plans::planned::Grant;
     use domain::reads::reading::TreeRead;
     use domain::reads::summaries::TreeSummaries;
@@ -1143,6 +1148,18 @@ mod tests {
             let planned = edit.plan(self.account(), caller, &seed)?;
 
             Ok(replies.reply(planned.receipt()))
+        }
+
+        async fn create_tree(
+            &self,
+            caller: &Caller,
+            sending: &Sending,
+            tree: &NewTree,
+        ) -> Result<TreeCreated, EditFailure> {
+            let seed = IdSeed::new(caller.account(), sending.request(), Entropy::new([0; 16]));
+            let founding = create_tree::plan(&self.account(), caller, &seed, tree)?;
+
+            Ok(TreeCreated::new(founding.tree(), tree.legend().clone()))
         }
 
         async fn create_subtree(
