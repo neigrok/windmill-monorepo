@@ -94,6 +94,7 @@
   "shell.oauth.review": "Посмотри, какой доступ запрашивает этот инструмент.",
   "shell.oauth.takingBack": "Возвращаем тебя…",
   "shell.oauth.title": "Подключить {client}",
+  "shell.oauth.titleLocal": "Подключить инструмент на этом компьютере",
   "shell.oauth.unknownClientBody": "Эта ссылка для приложения, регистрации которого Windmill не видел. Начни заново из своего MCP-клиента.",
   "shell.oauth.unknownClientTitle": "Мы не знаем это приложение",
   "shell.oauth.unreachableBody": "Проверь подключение и попробуй снова — ничего не авторизовано.",

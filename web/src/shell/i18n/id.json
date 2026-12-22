@@ -94,6 +94,7 @@
   "shell.oauth.review": "Tinjau akses yang diminta alat ini.",
   "shell.oauth.takingBack": "Mengantarmu kembali…",
   "shell.oauth.title": "Hubungkan {client}",
+  "shell.oauth.titleLocal": "Hubungkan alat di komputer ini",
   "shell.oauth.unknownClientBody": "Tautan ini untuk aplikasi yang belum pernah terdaftar di Windmill. Mulai lagi dari klien MCP-mu.",
   "shell.oauth.unknownClientTitle": "Kami tidak mengenali aplikasi ini",
   "shell.oauth.unreachableBody": "Periksa koneksimu lalu coba lagi — tidak ada yang diotorisasi.",
