@@ -307,7 +307,7 @@ final class WorkoutCaptures: DesignCapture {
       XCTAssertTrue(app.navigationBars["Swap Pull-up"].waitForExistence(timeout: 5))
       return app
     }
-    captureBoard("03.32-receipt-plan-changes", settle: 2) { look in
+    captureBoard("W.13-finish-receipt", in: Look.both + Look.bothAtAX5, settle: 2) { look in
       let (app, menu) = inFlight(look, "workout-inflight")
       XCTAssertTrue(menu.waitForValue("Pull-up")); menu.tap()
       XCTAssertTrue(app.buttons["Edit sets"].waitForExistence(timeout: 5)); app.buttons["Edit sets"].tap()
@@ -464,8 +464,7 @@ final class WorkoutCaptures: DesignCapture {
   func testHiddenWorkout() {
     for look in Look.both {
       let app = launch("workout-planned", look)
-      XCTAssertTrue(app.buttons["workout-assembly"].waitForExistence(timeout: 10)); app.buttons["workout-assembly"].tap()
-      XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
+      app.chooseFromWorkoutTitle("workout-hide")
       XCTAssertTrue(app.buttons["gym-hidden-workout"].waitForExistence(timeout: 5))
       capture("gym-hidden-workout-accessory", look, app, settle: 1.5)
       open(.log, app)
@@ -473,29 +472,23 @@ final class WorkoutCaptures: DesignCapture {
     }
   }
 
-  func testReceiptActions() {
+  // W.11: the workout's name opens Hide Workout and Discard Workout, and Discard asks first.
+  func testTitleMenu() {
     for look in Look.both {
       let app = launch("workout-planned", look)
-      XCTAssertTrue(app.textFields["workout-load"].waitForExistence(timeout: 10))
-      app.typeLoad("105")
-      app.buttons["workout-log"].tap()
-      app.descendants(matching: .any)["workout-current-set"].swipeLeft()
-      XCTAssertTrue(app.movementHeader("Romanian Deadlift").waitForExistence(timeout: 5))
-      app.buttons["workout-finish"].tap()
-      XCTAssertTrue(app.buttons["Done"].waitForExistence(timeout: 10))
-      app.swipeUp()
-      capture("gym-workout-finish-receipt-actions", look, app)
-      app.buttons["workout-receipt-options"].tap()
-      XCTAssertTrue(app.buttons["Discard workout"].waitForExistence(timeout: 5))
-      capture("03.18-finish-options", look, app)
-      app.buttons["Discard workout"].tap()
+      let bar = app.navigationBars.containing(.button, identifier: "workout-assembly").firstMatch
+      XCTAssertTrue(bar.waitForExistence(timeout: 15))
+      bar.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", bar.identifier)).firstMatch.tap()
+      XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5) && app.buttons["workout-discard"].exists)
+      capture("W.11-title-menu", look, app)
+      app.buttons["workout-discard"].tap()
       XCTAssertTrue(app.alerts["Discard this workout?"].waitForExistence(timeout: 5))
-      capture("03.19-finish-discard-confirmation", look, app)
+      capture("W.11-discard-question", look, app)
     }
   }
 
   // 03.7: four squat sets and a deadlift set read Well done.; 03.15: the same, the phone's first receipt, suggests Keep once;
-  // 03.8: finishing on two sets reads Ended early. with the deadlift not started.
+  // 03.8: finishing on two sets reads Ended early. with the deadlift Not started.
   func testReceipt() {
     captureBoard("03.7-finish-receipt", settle: 1.5) { look in
       let app = launch("workout-planned", look)
@@ -521,16 +514,16 @@ final class WorkoutCaptures: DesignCapture {
     captureBoard("03.8-ended-early", settle: 1.5) { look in
       let app = launch("workout-planned", look)
       XCTAssertTrue(app.buttons["workout-finish"].waitForExistence(timeout: 10)); app.buttons["workout-finish"].tap()
-      XCTAssertTrue(app.staticTexts["not started"].waitForExistence(timeout: 10))
+      XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Not started")).firstMatch.waitForExistence(timeout: 10))
       return app
     }
   }
 
-  // A workout that set a record: the receipt's Personal record card under the workout's tiles.
+  // A workout that set a record: the receipt says it over the movements.
   func testRecord() {
     for look in Look.both {
       let app = launch("workout-record", look)
-      XCTAssertTrue(app.staticTexts["Personal record"].waitForExistence(timeout: 15))
+      XCTAssertTrue(app.descendants(matching: .any)["workout-receipt-record"].waitForExistence(timeout: 15))
       capture("gym-workout-finish-receipt-record", look, app)
     }
   }

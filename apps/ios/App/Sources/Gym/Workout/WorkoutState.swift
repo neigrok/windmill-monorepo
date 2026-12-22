@@ -650,11 +650,17 @@ struct LogWorkoutSet: Action {
     guard receipt != nil else { return }
     receipt = nil; if handoff == nil { handoff = .detail(sessionId) }; message = nil
   }
-  func accountChanged() {
-    gym.coachUnavailable = false
+  // Discard removes the workout its question named, open here or finished elsewhere since, as one act: none of it waits
+  // here after, not a rack save, a receipt or a way out.
+  func discard(_ id: ID<Session>) {
+    guard let result = gym.run(DiscardOpenSession(id)), result.refusal == nil else { message = gym.error; return }
+    if sessionId == id { clear() }
+  }
+  func accountChanged() { gym.coachUnavailable = false; clear(); restore() }
+  private func clear() {
     sessionId = nil; walk = WorkoutWalk(); drafts = [:]; offerSession = nil; offerSets = []
     restoreRack(weightKg: Prefill.emptyBarKg, reps: Prefill.emptyBarReps); paging = false
-    receipt = nil; receiptOwed = false; predictedFinish = nil; handoff = nil; message = nil; finishQueued = false; restore()
+    receipt = nil; receiptOwed = false; predictedFinish = nil; handoff = nil; message = nil; finishQueued = false
   }
 }
 

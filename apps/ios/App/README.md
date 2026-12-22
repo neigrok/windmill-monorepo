@@ -1018,21 +1018,26 @@ the whole entry once on ✓ as `ReviseWorkoutPlan` operations; Add movement, rem
 minted again, and the rack prefills again only when the edit moved the selected movement's current slot and the lifter
 has not touched the rack since its last prefill.
 
-The finished-workout receipt places 👑 Share with Coach and the primary Done action in two full-width rows.
-A native top-trailing options menu offers Discard workout and its actual-set-count confirmation.
-The bottom actions use 52-point minimum heights and 12-point separation, growing with text; the menu
-and actions are disabled during account transitions. The menu uses UIKit `UIButton` / `UIMenu`, with
-open events from `.menuActionTriggered`. The approved gold crown is the original-color
-`gym/coach-crown` image asset. Keep and review retry remain in the scrollable receipt content. Signed
-out, the phone's first receipt suggests Keep once (03.15): *Only on this phone · Keep it* under the
-tiles. The phone keeps that workout's id in its preferences, so the same receipt drawn again still
-suggests it and no later receipt does, signed out or in. A workout whose plan changed carries *PLAN CHANGES*
-under the tiles, with a *Save to ‹routine›* switch that Done commits through `SaveRoutinePlan` while the routine stands
-at its revision at the start.
+The open workout's name is a `toolbarTitleMenu`: Hide Workout, and Discard Workout behind the actual-set-count question.
+`WorkoutState.discard` runs `DiscardOpenSession`, which finishes and removes the workout as one act, so it lands whole or
+not at all, offline and signed out too; the cover closes, the Live Activity ends and no receipt shows.
+
+The finished-workout receipt is one list: the outcome over the workout in one line, the record the review names, a line
+per movement (`WorkoutReceiptData.lines`) with what the workout changed in its plan and what it compares with, and the
+*Save to ‹routine›* switch that Done commits through `SaveRoutinePlan` while the routine stands at its revision at the
+start. Coach, with the original-color `gym/coach-crown` image asset, stands beside the primary Done at 52-point minimum
+heights, 12 points apart, over it at accessibility sizes; both are disabled during account transitions. Keep and review retry
+remain in the scrollable content. Signed out, the phone's first receipt suggests Keep once (03.15): *Only on this phone ·
+Keep it* under the facts. The phone keeps that workout's id in its preferences, so the same receipt drawn again still
+suggests it and no later receipt does, signed out or in.
+
+A movement's record (`Log/MovementRecordScreen.swift`) and Bodyweight (`Log/BodyweightScreen.swift`) are one page twice:
+one number, `LogDatedChart` over its `ChartWindowRow` (the window's menu beside what it holds, which a scrubbed point's
+reading replaces), and one plain list.
 
 `GymRoom` keeps `WorkoutScreen` as its full-screen cover through finish and receipt and, on
 dismissal, consumes the workout's handoff once: a finished workout's detail opens in The log, the
-receipt's Keep it opens it there with Keep over it, Share with Coach sends *Check my last workout.* in a new conversation (a
+receipt's Keep it opens it there with Keep over it, Coach sends *Check my last workout.* in a new conversation (a
 handoff belongs to the account it was asked under, so the sign-in it waited for keeps it), and
 the movement picker's written-program door opens You signed out or paused, Coach otherwise.
 `gym.startWorkout(routineId:)` never joins an open workout (`joinOpenSession: false`); with one

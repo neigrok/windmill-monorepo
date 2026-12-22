@@ -790,17 +790,18 @@ struct StorePastBound: Action {
     #expect(try #require(workout.receipt).sets.map(\.weightKg) == [60, 80, 70, 90, 50])
   }
 
-  @Test func receiptNamesTheWorkoutWithNounTilesAndItsMovementsInLoggedOrder() throws {
+  @Test func receiptTellsTheWorkoutInOneLineAndItsMovementsInLoggedOrder() throws {
     let (_, gym) = try fixture(), session = finished(gym)
     let sets = [value(gym, session: session, exercise: second, weight: 100, at: Instant(ms: start.ms + 10_000)),
                 value(gym, session: session, weight: 80, at: Instant(ms: start.ms + 30_000)),
                 value(gym, session: session, weight: 85, at: Instant(ms: start.ms + 40_000))]
     let receipt = WorkoutReceiptData(session: session, sets: sets.reversed())
     #expect(receipt.sets == sets && receipt.title == "Ended early.")
-    #expect(receipt.subtitle(GymDate(gym.dates.moment, locale: Locale(identifier: "en_US"))) == "Free workout · Sat, Sep 26")
-    #expect(FactTiles(SessionReadout(session: receipt.session, sets: receipt.sets, catalogue: gym.catalogue)).facts == [FactTiles.Fact(value: "1m", label: "Duration"), FactTiles.Fact(value: "3", label: "Sets"),
-                                                 FactTiles.Fact(value: "1325 kg", label: "Volume")])
-    #expect(receipt.performed.map(\.exerciseId) == [second, first] && receipt.performed.map(\.reading) == ["1 × 5 · 100", "2 × 5 · 80–85"])
+    #expect(receipt.facts(gym.catalogue) == "1 min · 3 sets · 1,325 kg")
+    #expect(receipt.lines == [
+      WorkoutReceiptData.Line(exerciseId: second, readings: ["1 × 5 · 100"], change: nil, comparison: nil),
+      WorkoutReceiptData.Line(exerciseId: first, readings: ["80 × 5", "85 × 5"], change: nil, comparison: nil),
+    ])
   }
 
   // A row keeps its place as sets are logged: the set takes over the current row, the next planned row becomes current with
@@ -1011,7 +1012,8 @@ struct StorePastBound: Action {
     #expect(workout.logSet())
     workout.finish()
     let receipt = try #require(workout.receipt)
-    #expect(receipt.performed.map(\.exerciseId) == [first, second, third] && receipt.performed.map(\.reading) == ["1 × 5 · 40", "not started", "not started"])
+    #expect(receipt.lines.map(\.exerciseId) == [first, second, third] && receipt.lines.map(\.readings) == [["1 × 5 · 40"], ["Not started"], ["Not started"]])
+    #expect(receipt.lines.map(\.change) == ["2 × 5 · 40 → 3 × 3–5 · 40–50", nil, "Added"])
   }
 
   @Test func aLoggedMovementRefusesEveryPlanEditAndSaysWhy() throws {
@@ -1719,15 +1721,80 @@ struct StorePastBound: Action {
             == ["Ended early.", "Ended early.", "Well done.", "Ended early.", "Well done.", "Ended early.", "Well done."])
   }
 
-  // Performed reads each begun movement in the order its first set was logged, then each planned movement never begun.
-  @Test func receiptReadsPerformedInLoggedOrderAndNamesAPlannedMovementNotStarted() throws {
+  // The receipt's list reads each begun movement in the order its first set was logged, then each planned movement never begun.
+  @Test func receiptListsMovementsInLoggedOrderAndSaysAPlannedOneNeverStarted() throws {
     let (_, gym) = try fixture(), plan = try routine(gym, scheme: [SetTarget(reps: 5, weightKg: 80)])
     let session = finished(gym, routine: plan), foreign = finished(gym)
     let a = value(gym, session: session, weight: 40, reps: 5, at: Instant(ms: start.ms + 10))
     let b = value(gym, session: session, weight: 40, reps: 5, at: Instant(ms: start.ms + 30))
     let receipt = WorkoutReceiptData(session: session, sets: [b, value(gym, session: foreign), a])
     #expect(receipt.sets == [a, b])
-    #expect(receipt.performed.map(\.exerciseId) == [first, second] && receipt.performed.map(\.reading) == ["2 × 5 · 40", "not started"])
+    #expect(receipt.lines.map(\.exerciseId) == [first, second] && receipt.lines.map(\.readings) == [["2 × 5 · 40"], ["Not started"]])
+  }
+
+  // What the workout changed in its routine's plan is said under each movement, and a movement it took out keeps a line, last.
+  @Test func receiptSaysUnderEachMovementWhatTheWorkoutChangedInItsPlan() throws {
+    let (_, gym) = try fixture(), routineID = gym.runner.mint(Routine.self)
+    let pyramid = [SetTarget(reps: 10, weightKg: 10), SetTarget(reps: 8, weightKg: 12.5)]
+    let routine = Routine(id: routineID, name: "Pull", entries: [
+      RoutineEntry(exerciseId: first, sets: pyramid), RoutineEntry(exerciseId: second, sets: [SetTarget(reps: 5, weightKg: 60)], restSeconds: 90),
+    ], revision: 1)
+    let plan = SessionPlan(routine: "Pull", entries: [
+      RoutineEntry(exerciseId: first, sets: [SetTarget(reps: 10, weightKg: 12.5), SetTarget(reps: 6, weightKg: 15)]),
+      RoutineEntry(exerciseId: third, sets: [SetTarget(reps: 12)]),
+    ])
+    let session = Session(id: gym.runner.mint(Session.self), startedAt: start, finishedAt: Instant(ms: start.ms + 60_000), closedBy: "finish",
+                          routineId: routineID, plan: plan, planRevision: 2, routineRevision: 1)
+
+    let receipt = WorkoutReceiptData(session: session, sets: [value(gym, session: session, exercise: third, weight: 0, reps: 12)], routine: routine)
+
+    #expect(receipt.lines == [
+      WorkoutReceiptData.Line(exerciseId: third, readings: ["1 × 12"], change: "Added", comparison: nil),
+      WorkoutReceiptData.Line(exerciseId: first, readings: ["Not started"], change: "Set 1 · 10 → 12.5, Set 2 · 12.5 × 8 → 15 × 6", comparison: nil),
+      WorkoutReceiptData.Line(exerciseId: second, readings: [], change: "Removed", comparison: nil),
+    ])
+  }
+
+  @Test func aPlanChangeReadsInOneLine() {
+    let straight = { (sets: Int, reps: Int, kg: Double, rest: Int?) in
+      EntryTargets(sets: Array(repeating: SetTarget(reps: reps, weightKg: kg), count: sets), restSeconds: rest)
+    }
+    let sentence = { (before: EntryTargets, after: EntryTargets) in
+      RoutineChange(kind: "retargeted", exerciseId: ID("bench-press"), before: before, after: after).sentence
+    }
+    #expect(sentence(straight(3, 8, 60, nil), straight(4, 8, 62.5, nil)) == "3 × 8 · 60 → 4 × 8 · 62.5")
+    #expect(sentence(straight(3, 8, 60, 90), straight(3, 8, 60, 120)) == "Rest 1:30 → 2:00")
+    #expect(sentence(straight(3, 8, 60, nil), straight(3, 6, 60, 120)) == "3 × 8 · 60 → 3 × 6 · 60, Rest default → 2:00")
+    #expect(RoutineChange(kind: "kept", exerciseId: ID("bench-press")).sentence == nil)
+  }
+
+  // Discard finishes and removes the open workout as one act: its page has nothing left to show, no receipt stands, the rack
+  // it kept is gone and the next workout starts clean.
+  @Test func discardingTheOpenWorkoutLeavesNoReceiptAndNoWorkoutBehind() throws {
+    let recorder = TelemetryRecorder(), (harness, gym) = try fixture(anonymous: false, telemetry: recorder)
+    let workout = try begin(gym), id = try #require(workout.sessionId)
+    #expect(workout.logSet())
+    harness.sync(); gym.refresh(); workout.reconcile()
+
+    workout.discard(id)
+
+    #expect(gym.openSession == nil && gym.sessions.isEmpty)
+    #expect(workout.sessionId == nil && workout.receipt == nil && workout.handoff == nil && workout.message == nil && !workout.isPresented)
+    harness.sync(); gym.refresh(); workout.reconcile()
+    #expect(try harness.notices(GymRefusal.self).isEmpty && gym.sessions.isEmpty && gym.sets.isEmpty && workout.receipt == nil)
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_session_finished" }.isEmpty })
+    #expect(try begin(gym).sets.isEmpty)
+  }
+
+  @Test func aDiscardThatCannotBeWrittenKeepsTheWorkoutOpenAndSaysSo() throws {
+    let (harness, gym) = try fixture(), workout = try begin(gym), id = try #require(workout.sessionId)
+    #expect(workout.logSet())
+    harness.failNextCommit()
+
+    workout.discard(id)
+
+    #expect(gym.openSession?.id == id && workout.sessionId == id && workout.sets.count == 1 && workout.receipt == nil)
+    #expect(workout.message != nil && workout.message == gym.error)
   }
 
   // The receipt's switch saves this workout's plan as its routine, only on Done with the switch on and only while the routine
@@ -1784,15 +1851,11 @@ struct StorePastBound: Action {
     #expect(recorder.entries.withLock { $0.filter { $0.name == "gym_receipt_plan_saved" }.map(\.properties) } == [["outcome": "refused"]])
   }
 
-  @Test func reviewDecodesPlanLastTimePerformedAndMixedComparison() throws {
-    let data = Data(#"{"against":{"routine":"Private routine","movements":[{"exerciseId":"one","now":{"sets":2,"reps":4,"weightKg":40},"planned":{"sets":[{"reps":5,"weightKg":40},{"reps":5,"weightKg":40}]}},{"exerciseId":"two","now":{"sets":3,"reps":6,"weightKg":60},"before":{"sets":2,"reps":5,"weightKg":55},"planned":{}},{"exerciseId":"three","now":{"sets":1,"reps":10,"weightKg":0}}]}}"#.utf8)
+  // A movement that met its plan compares with nothing, one that fell short names its plan, one with no plan its last time.
+  @Test func reviewComparesAMovementWithThePlanItMissedOrItsLastTime() throws {
+    let data = Data(#"{"against":{"routine":"Private routine","movements":[{"exerciseId":"one","now":{"sets":2,"reps":4,"weightKg":40},"planned":{"sets":[{"reps":5,"weightKg":40},{"reps":5,"weightKg":40}]}},{"exerciseId":"two","now":{"sets":3,"reps":6,"weightKg":60},"before":{"sets":2,"reps":5,"weightKg":55},"planned":{}},{"exerciseId":"three","now":{"sets":1,"reps":10,"weightKg":0}},{"exerciseId":"four","now":{"sets":2,"reps":5,"weightKg":42.5},"before":{"sets":2,"reps":5,"weightKg":40},"planned":{"sets":[{"reps":5,"weightKg":40},{"reps":5,"weightKg":40}]}}]}}"#.utf8)
     let review = try JSONDecoder().decode(WorkoutReview.self, from: data), against = try #require(review.against)
-    #expect(against.title == "Comparison" && against.movements.map(\.source) == ["Plan", "Last time", "Performed"])
-    #expect(against.movements.map(\.detail) == ["planned 2 × 5 · 40 — did 2 × 4 · 40", "2 × 5 · 55 → 3 × 6 · 60", "1 × 10"])
-    for (index, title) in ["Against plan", "Against last Private routine", "Performed"].enumerated() {
-      let single = WorkoutReview.Against(routine: "Private routine", movements: [against.movements[index]])
-      #expect(single.title == title)
-    }
+    #expect(against.movements.map(\.comparison) == ["Planned 2 × 5 · 40", "Last time 2 × 5 · 55", nil, nil])
   }
 
   @Test(arguments: ["e1rm", "heaviest", "reps-at-weight", "unknown"])
@@ -1803,12 +1866,12 @@ struct StorePastBound: Action {
     let review = try JSONDecoder().decode(WorkoutReview.self, from: JSONSerialization.data(withJSONObject: object))
     let record = try #require(review.record), name = gym.catalogue.find(first)?.name ?? "Movement"
     let dates = GymDate(Moment(now: Instant(ms: start.ms + 86_400_000), zone: FixedZone(offsetSeconds: 0)))
-    let sentences = ["e1rm": "\(name) e1RM 100 kg — past 90 from yesterday.", "heaviest": "\(name) 100 kg × 8 — past 90 from yesterday.",
-                     "reps-at-weight": "\(name) 8 reps at 80 kg — past 90 from yesterday."]
-    #expect(record.sentence(gym.catalogue, dates: dates) == sentences[kind])
+    let records = ["e1rm": "\(name) e1RM 100", "heaviest": "\(name) 100 × 8", "reps-at-weight": "\(name) 8 reps at 80"]
+    let lines = record.lines(gym.catalogue, dates: dates)
+    #expect(lines?.record == records[kind] && lines?.past == (kind == "unknown" ? nil : "Past 90 from yesterday"))
     let missing = WorkoutReview.Record(kind: kind, exerciseId: first.record.string ?? "", value: 100, weightKg: 80,
                                         reps: 8, previous: nil, previousAt: nil)
-    #expect(missing.sentence(gym.catalogue, dates: dates) == nil)
+    #expect(missing.lines(gym.catalogue, dates: dates) == nil)
   }
 
   @Test(arguments: ["now", "before"])
@@ -1862,7 +1925,7 @@ struct StorePastBound: Action {
     #expect(movement.now.sets == 21 && movement.now.reading == "21 × 500 · 500")
     #expect(movement.before?.reading == "1 × 1 · −500")
     #expect(movement.planned?.scheme == [SetTarget(reps: 1, weightKg: -500), SetTarget(reps: 100, weightKg: 500), SetTarget(), SetTarget(weightKg: 0)])
-    #expect(!movement.detail.isEmpty)
+    #expect(movement.comparison == nil)
   }
 
   @Test func reviewPreservesFiniteLargeLoadsAndDerivedMetrics() throws {

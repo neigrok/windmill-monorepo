@@ -146,8 +146,7 @@ final class RoutinesCaptures: DesignCapture {
   func testEmptySignedIn() {
     for look in Look.both {
       let app = launch("workout-notice", look)
-      XCTAssertTrue(app.buttons["workout-assembly"].waitForExistence(timeout: 10)); app.buttons["workout-assembly"].tap()
-      XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
+      app.chooseFromWorkoutTitle("workout-hide")
       XCTAssertTrue(app.buttons["new-routine"].waitForExistence(timeout: 10))
       for _ in 0..<3 where app.buttons["Dismiss message"].exists { app.buttons["Dismiss message"].firstMatch.tap() }
       capture("gym-routines-empty-signed-in", look, app)
@@ -167,7 +166,8 @@ final class RoutinesCaptures: DesignCapture {
       app.buttons["new-routine"].tap()
       let name = app.textFields["routine-name"]
       XCTAssertTrue(name.waitForExistence(timeout: 5))
-      capture("02L.2-routine-editor-new", look, app)
+      XCTAssertFalse(app.staticTexts["Movements"].exists, "An empty routine draws no heading")
+      capture("R.19-new-routine", look, app)
       name.tap(); name.typeText("Push A\n")
       addMovement(app, "bench-press", searching: "Bench") { app.plan(sets: 3, reps: 8, load: "60", rest: "2:00") }
       addMovement(app, "incline-dumbbell-press", searching: "Incline dumbbell") {
@@ -270,13 +270,13 @@ final class RoutinesCaptures: DesignCapture {
       XCTAssertTrue(app.staticTexts["Sets: 4"].exists)
       app.buttons["gym-movement-editor-cancel"].tap()
       XCTAssertTrue(movementName.waitForNonExistence(timeout: 5))
-      app.navigationBars["New routine"].buttons["Cancel"].tap()
+      app.navigationBars["New Routine"].buttons["Cancel"].tap()
       XCTAssertTrue(app.buttons["Discard"].waitForExistence(timeout: 5)); app.buttons["Discard"].tap()
       XCTAssertTrue(app.staticTexts["No routines yet"].waitForExistence(timeout: 5))
     }
   }
 
-  // Add movement, pick one from the catalogue — searched for when it is not among the six — plan it on the form, and add
+  // Add Movement, pick one from the catalogue — searched for when it is not among the six — plan it on the form, and add
   // it to the routine.
   func addMovement(_ app: XCUIApplication, _ id: String, searching query: String? = nil, planning plan: () -> Void) {
     app.buttons["add-movement"].tap()

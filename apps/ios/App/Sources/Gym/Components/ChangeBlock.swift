@@ -3,7 +3,8 @@ import GymDomain
 
 // The diff language Coach's cards share: each change a block — its kind, what it changes, and one line per field. A
 // proposal draws it with stock parts (08.2P): the kind's circled symbol leading the movement, LabeledContent fields and its
-// decisions in one row. The drafts card, a made movement and the workout receipt keep the block with its kind word.
+// decisions in one row. The drafts card and a made movement keep the block with its kind word; the workout receipt says a
+// change in one line under its movement.
 
 extension ProposalDiff.Kind {
   var word: String {
@@ -39,6 +40,43 @@ extension ProposalDiff.Kind {
     case .moved: GymPalette.inkDim
     default: GymPalette.accent
     }
+  }
+}
+
+@MainActor extension RoutineChange {
+  // A change in one line, as the finish receipt says it: *Added*, *Removed*, or what a movement's targets became; nothing for a
+  // movement left as it was.
+  var sentence: String? {
+    switch kind {
+    case "added": return ProposalDiff.Kind.added.word
+    case "removed": return ProposalDiff.Kind.removed.word
+    case "retargeted": return [retargeted, rested].compactMap { $0 }.joined(separator: ", ")
+    default: return nil
+    }
+  }
+
+  // *Set 1 · 10 → 12.5* where some of the same number of sets changed, the load alone while the reps stand; otherwise the
+  // whole scheme, *3 × 8 · 60 → 4 × 8 · 60*.
+  private var retargeted: String? {
+    let old = before?.sets ?? [], new = after?.sets ?? []
+    guard old != new else { return nil }
+    guard old.count == new.count, !(SetTarget.straight(old) && SetTarget.straight(new)) else {
+      return "\(GymReadout.target(old)) → \(GymReadout.target(new))"
+    }
+    return zip(old, new).enumerated().filter { $0.element.0 != $0.element.1 }.map { index, set in
+      let (from, to) = set
+      let reading = { (target: SetTarget) in from.reps == to.reps ? target.weightKg.map { GymReadout.weight($0) } ?? GymReadout.last : GymReadout.setTarget(target) }
+      return String(localized: "Set \(String(index + 1))", locale: .app, comment: "A set by its place: Set 3") + " · \(reading(from)) → \(reading(to))"
+    }.joined(separator: ", ")
+  }
+
+  // *Rest 1:30 → 2:00*, a movement with no rest of its own keeping the default.
+  private var rested: String? {
+    guard before?.restSeconds != after?.restSeconds else { return nil }
+    let reading = { (seconds: Int?) in
+      seconds.map { WorkoutClocks.reading(Int64($0) * 1_000) } ?? String(localized: "gym-readout.default-rest", defaultValue: "default", comment: "The rest the app sets by default, inside a line: Rest default → 2:00")
+    }
+    return String(localized: "Rest \(reading(before?.restSeconds)) → \(reading(after?.restSeconds))", comment: "What a workout changed in a movement's rest: Rest 1:30 → 2:00")
   }
 }
 
