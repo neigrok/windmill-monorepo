@@ -146,6 +146,9 @@ contents. Native acceptance and a same-key update check precede publication. See
   [ARCHITECTURE.md](services/analytics/ARCHITECTURE.md).
   [The roadmap service](docs/foundation/roadmap-service.md), roadmap's backend rewritten in Rust, is being
   built; what exists is in its [ARCHITECTURE.md](services/roadmap/ARCHITECTURE.md).
+  [The journal service](docs/foundation/journal-service.md), the journal's backend moved to a Rust service of its own,
+  is designed and not built.
+  [The gym service](docs/foundation/gym-service.md), gym's backend rewritten in Rust, is designed and being built.
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
   is designed and not built.
   [The Coach engine](docs/foundation/coach-engine.md) supplies product-neutral device turn libraries
