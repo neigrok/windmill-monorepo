@@ -52,25 +52,46 @@ extension ID where E == RoadmapEntry {
   public var overlay: ScopeRef { .overlay(description) }
   // The key of the device's row saying it made the roadmap, which its create writes and `RoadmapTree` reads.
   public var made: String { "made:\(description)" }
+
+  // The roadmap and every subtree under it, the nearest first, as the account's list draws them.
+  func withSubtrees(in account: Reader) throws -> [Self] {
+    let roadmaps = try account.repository(RoadmapEntry.self).all(in: .drawn)
+    var under = [self]
+    var next = 0
+    while next < under.count {
+      for each in roadmaps where each.parent?.tree == under[next] && !under.contains(each.id) { under.append(each.id) }
+      next += 1
+    }
+    return under
+  }
 }
 
 extension RoadmapEntry {
   // Engine §7.7 write map step 1's keys for roadmap: a subtree the server joined to the one another device planted under the
-  // same step first. The device's note of what it added there follows to the joined subtree, where its steps went, and
-  // where a note of the joined subtree stands already the two become one (`mergeDeviceRow`), so the device still tells of
-  // each step it added; its row saying it made the subtree goes, as this device did not make the joined one and reads it
-  // as read only once it has pulled it.
+  // same step first. The device's note of what it added there, and the drafts of its steps, follow to the joined subtree,
+  // where the steps went, and where a row of the joined subtree stands already the two become one (`mergeDeviceRow`), so
+  // the device still tells of each step it added and keeps each draft; its row saying it made the subtree goes, as this
+  // device did not make the joined one and reads it as read only once it has pulled it.
   public static let renameDeviceKey: DeviceKeyRename = { product, key, type, from, to in
     guard product == "roadmap", type == Self.type else { return key }
     let minted = ID<RoadmapEntry>(from), joined = ID<RoadmapEntry>(to)
     if key == minted.made { return nil }
+    if key == StepDrafts.key(of: minted) { return StepDrafts.key(of: joined) }
     return key == LandingNote.key(of: minted) ? LandingNote.key(of: joined) : key
   }
 
   public static let mergeDeviceRow: DeviceRowMerge = { product, key, kept, moved in
-    guard product == "roadmap", key.hasPrefix(LandingNote.keyPrefix) else { return kept }
+    guard product == "roadmap" else { return kept }
+    if key.hasPrefix(StepDrafts.keyPrefix) { return StepDrafts(row: kept).joining(StepDrafts(row: moved)).json ?? kept }
+    guard key.hasPrefix(LandingNote.keyPrefix) else { return kept }
     let note = LandingNote(row: moved)
     return LandingNote(row: kept).adding(nodes: note.nodes, edges: note.edges, revived: note.revived, names: note.names).json
+  }
+
+  // The device's rows that hold words a person has not confirmed: a sign-out counts each and asks before it discards them.
+  public static let pendingWork: PendingDeviceWork = { product, rows in
+    guard product == "roadmap" else { return [] }
+    return rows.members.map(\.key).filter { $0.hasPrefix(StepDrafts.keyPrefix) }
   }
 }
 
@@ -362,7 +383,8 @@ public struct CreateRoadmap: ActAction {
 public struct DeleteRoadmap: ActAction {
   public struct Loaded {
     let roadmap: RoadmapEntry?
-    // The device's rows of the roadmap and of each subtree under it, tree by tree: its note, then that it made it.
+    // The device's rows of the roadmap and of each subtree under it, tree by tree: its note, that it made it, and the
+    // drafts of its steps.
     let rows: [String]
     let conversations: [ID<CoachThread>]
     let messages: [CoachMessage]
@@ -377,14 +399,7 @@ public struct DeleteRoadmap: ActAction {
 
   public func load(_ read: ActReader) throws -> Loaded {
     try read.inScope(RoadmapEntry.scope) { (account: Reader) throws -> Loaded in
-      let entries = account.repository(RoadmapEntry.self)
-      let roadmaps = try entries.all(in: .drawn)
-      var under = [tree]
-      var next = 0
-      while next < under.count {
-        for each in roadmaps where each.parent?.tree == under[next] && !under.contains(each.id) { under.append(each.id) }
-        next += 1
-      }
+      let under = try tree.withSubtrees(in: account)
       let trees = Set(under.map(\.record.description))
       // The drawn Coach records about the roadmap or a subtree under it, in id order. A record this build cannot read names
       // no roadmap it can tell, so the delete leaves it to the server's rule (engine A.1) and goes on.
@@ -393,8 +408,8 @@ public struct DeleteRoadmap: ActAction {
       let proposals = try account.repository(CoachProposal.self).records(in: .drawn).filter(\.isVisible)
         .compactMap { try? CoachProposal(Fields($0)) }.filter { $0.treeId.map(trees.contains) ?? false }.map(\.id).sorted()
       let messages = try conversations.flatMap { try account.repository(CoachMessage.self).children(of: $0, via: "threadId", in: .stored) }
-      let rows = try under.flatMap { [LandingNote.key(of: $0), $0.made] }.filter { try account.device($0) != nil }
-      return Loaded(roadmap: try entries.find(tree, in: .drawn), rows: rows,
+      let rows = try under.flatMap { [LandingNote.key(of: $0), $0.made, StepDrafts.key(of: $0)] }.filter { try account.device($0) != nil }
+      return Loaded(roadmap: try account.repository(RoadmapEntry.self).find(tree, in: .drawn), rows: rows,
                     conversations: conversations, messages: messages, proposals: proposals)
     }
   }
