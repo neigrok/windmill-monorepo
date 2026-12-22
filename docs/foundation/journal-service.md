@@ -81,6 +81,7 @@ Three things make its move harder than roadmap's:
 - **Rails of its own:** composition `journal`, version 17, which hello names (engine.md §2.4 Product rails).
 - **Owed derivations** that outlive a restart (§7).
 - **Carrying a product from one store of a device to another** (§10), by the build that brings version 17.
+- **Whole words only:** where two texts of a day meet, one is already part of the other only in whole words (R-15, E-2).
 
 ### §2.3 Dirty shapes, and the cleaner ones chosen
 
@@ -147,7 +148,9 @@ service shell taken out of `services/roadmap` (§16, `service-shell`), as teleme
 
 ### §5.1 Pages (`pages`)
 
-Every type is built by `::new` from values that meet A.3, and a refused one names the bound that refused it.
+Every type is built by `::new` from values that meet A.3, and a refused one names the bound that refused it. What a
+page already holds is read as it is and not judged, since an adopted page may stand past a bound (engine.md D.2):
+`HeldDocument` is such a document, and `Page::held` such a page.
 
 | Type | Holds |
 |---|---|
@@ -155,15 +158,19 @@ Every type is built by `::new` from values that meet A.3, and a refused one name
 | `Body` | text of at most 131,072 UTF-8 bytes, kept byte for byte |
 | `Rating` | an integer 0–10. No rating means unanswered, and zero is an answer |
 | `Document` | body, mood, energy and source. A body with no writing makes the empty document: `""`, no ratings, typed |
-| `DocumentStamp` | `{ms, counter, actor}`, ordered as D-1. Never an envelope stamp |
-| `ContentClock` | the server's own clock for stamps it mints, actor `srv` |
-| `Page` | a day, its document and its stamp |
-| `Claim`, `ClaimReceipt` | a signed-out page sent to an account once, and the proof that it was |
+| `HeldDocument` | a document as a page holds it, not judged: an adopted one may be longer than a `Body`, or blank with ratings. Only a `Document` can be saved |
+| `ClockPair` | `{ms, counter}`: what a content clock keeps and a content stamp begins with |
+| `DocumentStamp` | a `ClockPair` and its actor, `{ms, counter, actor}`, ordered as D-1. Never an envelope stamp |
+| `ContentClock` | the server's own clock for stamps it mints: a `ClockPair`, actor `srv` |
+| `Page` | a day, its `HeldDocument` and its stamp |
+| `Claim` | what a signed-out device wrote on a day, and the claim's id. It names no day: the day is the page's it is laid on |
+| `ClaimReceipt` | the proof that a claim reached the account: its id, the day and the minted stamp. The binding stores the arguments' digest beside it |
 
 The operations are the two commands' steps, each a pure function:
 
 ```rust
 impl Page {
+    pub fn first(day: Day, document: Document, stamp: DocumentStamp) -> Page;
     pub fn save(self, document: Document, stamp: DocumentStamp) -> SaveOutcome;
     pub fn claim(self, claim: &Claim, clock: ContentClock, now: EpochMillis) -> Result<ClaimOutcome, ClaimRefusal>;
 }
@@ -176,10 +183,11 @@ pub enum SaveOutcome {
 
 - `save` answers `Stands` where the held stamp is equal or later, and nothing is written.
 - `claim` joins the two bodies by A.3's four cases in one function, `Document::joined`, and mints a stamp strictly
-  above the page's.
+  above the page's. The page's text is already part of the claim's only in whole words (E-2).
 - A day without a page takes any valid stamp, the unset one `{0, 0, ""}` among them, so the binding tells "no page" from an
-  empty page of that stamp before it calls `save`.
+  empty page of that stamp: a day's first save is `Page::first`, and never `save`. A claim there meets `Page::empty`.
 - "No writing" is one function over engine.md §6.11's whitespace set, and every reader uses it.
+- `Debug` prints a body's length, and never a word or a rating (P-5).
 
 ### §5.2 Echoes (`echoes`)
 
@@ -575,8 +583,12 @@ and the iPhone. Android carries no journal.
     and the next would give signed-out pages to the account without asking.
 - **The web's shared store goes to version 5** (R-13), as engine.md §7.8 asks of a bundle whose products change. An older tab
   then lets go of the store, and cannot hold up the carry by keeping the lead.
+- **E-2 Whole words only** (R-15). In A.3's `claimPage` step 2, `here` contains the account's trimmed text only where that
+  text starts and ends at whitespace (engine.md §6.11's set) or at an edge of `here`; any occurrence may be the one. The
+  server's join and both apps' own (`claimBody`) take it at version 17. The C++ server and version 16 keep today's rule, any
+  run of letters. The vectors gain the cases that tell the two apart, since today's hold none.
 
-Nothing else changes: hello, admission and refusals stay as they are.
+Nothing else changes: hello, refusals and the rest of admission stay as they are.
 
 ### §10.2 The carry on a device
 
@@ -623,11 +635,12 @@ fits decides:
 | The service's page carries | Then |
 |---|---|
 | the stamp last confirmed here (or the service has no page), or the stamp of one of these saves | nobody else wrote: the document is saved, unless the page already equals it |
-| any other stamp, or the stamp last confirmed is not known; and its text already holds the whole of the row's, trimmed as `claimPage` step 2 trims | the page's text stands (R-14), and the scales are settled by `claimPage` step 3 |
+| any other stamp, or the stamp last confirmed is not known; and its text already holds the whole of the row's, trimmed and in whole words, as `claimPage` step 2 asks (E-2) | the page's text stands (R-14), and the scales are settled by `claimPage` step 3 |
 | the same, and its text does not | **the texts are joined** by `claimPage` step 2, the account's first, and the scales by its step 3; the result is saved |
 
 The save takes a content stamp above both, as A.3's reconciliation of a claim does, and the row goes in that transaction.
-A joined page may repeat lines both texts hold. That is the price of losing none (R-12).
+A joined page may repeat lines both texts hold, and a text cut mid-word shows twice. That is the price of losing none
+(R-12, R-15).
 
 - **Too long to join.** A result over 131,072 bytes is not saved. The row stays, both texts are kept, and the page shows as not
   backed up until it is shortened.
@@ -712,8 +725,9 @@ After a week without a fault that would call for its tables, the C++ journal goe
   echoes. A tampered row stops it with the target empty.
 - **The carry,** in one shared vector file for web and iPhone: signed out, signed in, dormant, offline, cut short after each
   step, failed and tried again, run a second time over late saves, and a claim in doubt. For an unsent page: untouched since,
-  already admitted, written on another device since, held whole by the service's page, shortened, too long to join and then
-  edited, first written after the copy, met by a claim of the same day, and one whose last confirmed stamp is not known.
+  already admitted, written on another device since, held whole by the service's page, held there only inside a longer word,
+  shortened, too long to join and then edited, first written after the copy, met by a claim of the same day, and one whose
+  last confirmed stamp is not known.
 - **A sign-in, a sign-out with Keep and one with Discard,** each between a failed carry and the next.
 - **Old tabs,** in real browsers: an old tab open and visible while a version 17 tab opens the store.
 - **`journal`** (the tree's node): a claim made on one device reads back on another, through Caddy.
@@ -731,7 +745,8 @@ After a week without a fault that would call for its tables, the C++ journal goe
 | R-12 | An unsent page meets a later one of the same day | The texts are joined |
 | R-10 | Which page is derived first in a backlog? | The newest: every page is cut first, then judged from the newest back |
 | R-13 | What of a web tab on the old bundle, once version 17 opens the store? | It is shut out: it keeps what it saved, and saves nothing typed after |
-| R-14 | The service's page already holds the whole of an unsent text | The page stands, and nothing is added |
+| R-14 | The service's page already holds the whole of an unsent text, as R-15 counts it | The page stands, and nothing is added |
+| R-15 | When is a text already part of the other? | From version 17, in whole words only: where it starts and ends at whitespace or at an edge of the other. So "no" is part of "oh no", and not of "I know" or "no, thanks". The C++ server and version 16 keep today's rule, any run of letters. The cost: a text cut mid-word shows twice |
 
 **Proposed.** Each stands as written unless the owner says otherwise:
 
@@ -765,7 +780,7 @@ One node a pull request, under `move-journal`. A node starts when all it needs i
 | Node | Needs | May start before roadmap's cut-over |
 |---|---|---|
 | `census`: §15's, one workflow with gym's | nothing: the owner gave their word on 2026-12-22 | yes |
-| `journal-law`: E-1 in engine.md, the rails registry and corpus | nothing | yes |
+| `journal-law`: E-1 and E-2 in engine.md, the rails registry and corpus | nothing | yes |
 | `revision-budget`: L-1 and L-2, and L-3 if the census asks for it | `library-ready` | yes |
 | `sync-rows`: `windmill_sync_rows`, one with gym's | L-2's form | yes |
 | `pages` | nothing | yes |
