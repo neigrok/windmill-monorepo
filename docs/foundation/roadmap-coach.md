@@ -33,8 +33,9 @@ question on the web and the iPhone counts the conversations (§11). What a turn 
 and receipts among them, and History's read are built on both domains (`turnRecords.js`, `TurnRecords.swift`, proven by
 `turn-records-actions.json`), and the iPhone claims the context's vectors too. On the iPhone a turn runs in every build,
 signed in and signed out: Coach in the room runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
-copy, with its composer, a photo, conversation, receipts and Undo, History and What Coach Read, and proposals: the card, the
-review drawing the changes on the Graph and listing them, and Apply as one act with Undo (`apps/ios/App/Sources/Roadmap/Coach/`).
+copy, with its composer, a photo, conversation and receipts, History and What Coach Read, and proposals: the card, the
+review drawing the changes on the Graph and listing them, and Apply as one act (`apps/ios/App/Sources/Roadmap/Coach/`),
+with no Undo there of a write, of an Apply or of a fill ([Roadmap on iOS](roadmap-ios.md) R-17).
 The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; the iPhone's New step form offers it,
 where Coach fills the form's draft and the form's Create writes the step (§8). The web's form has no composer.
 On the web a turn runs for everyone, signed in and signed out: the page's Coach (`web/src/products/roadmap/coach/roadmapCoach.js`)
@@ -471,7 +472,7 @@ person's next Undo takes back their own act.
   doors made, so it is saved, sent, retried, merged and refused exactly as the person's is.
 - A change Coach makes is the person's own on the wire and in the room's Activity; the receipt in
   the conversation is what says Coach made it. (R-7)
-- A direct write leaves a receipt and offers Undo in the room's band for 6 s. Undo reverts that one
+- A direct write leaves a receipt, and on the web offers Undo in the room's band for 6 s. Undo reverts that one
   act. It spares anything written since: for a change to structure, a later write of the same field;
   for a subtask it added, the person's change of the item since, and otherwise the item goes again; for
   a mark, a mark the person has set on the step since, and otherwise the step's mark goes back to what
@@ -697,7 +698,7 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
 4. The record becomes `applied`, and the row is removed (`SettleApplying`), in a write of its own. The
    record's state is no entry of the act, so an Undo in the act's hold cancels the act and leaves the
    state as it is.
-5. Undo is offered for 6 s in the room's band: the kit's Undo of the act, across structure and marks.
+5. On the web Undo is offered for 6 s in the room's band: the kit's Undo of the act, across structure and marks.
    A held Apply is cancelled in place; any other is restored, drawn at once and settled as its writes
    are. The Undo reads the legend as it would leave it, each kind the act recoloured back on its hue
    and each kind it made taken away, and is refused, taking nothing back, only where a kind outside
@@ -941,19 +942,18 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
     proposal in (`applied`, `rejected`, `stale`, `replaced`), and `door`, where it was decided (`card`, `review`); an Apply
     that writes nothing tells it with `door` and `code`: the refusal's (`roadmap-unavailable`, `roadmap-not-ready`, `gone`),
     or `already-decided` where another device decided the proposal first; and
-    `roadmap_coach_write_undone`, which the tool host tells for each Undo of a direct write, since an
+    `roadmap_coach_write_undone`, on the web, which the tool host tells for each Undo of a direct write, since an
     Undo runs outside a turn, with the ability and what the Undo came to once the engine has settled
     it, or, on a signed-out device's own copy, which sends nothing until a sign-in adds its work, as the
     device draws it, though the server may still skip it then:
     `undone`, `skipped` where a later write stood in its way, or `unavailable` where the room no
     longer holds the write;
-  - `roadmap_proposal_undone`, with `outcome`, what the Undo of an applied proposal came to in the
+  - `roadmap_proposal_undone`, on the web, with `outcome`, what the Undo of an applied proposal came to in the
     same words, `undone`, `skipped` or `unavailable` (`ProposalUndone`'s answer), told by the surface
     that offered the Undo;
   - `roadmap_coach_draft`, of the New step form's draft (§6.2), with `step`: `requested`, a sentence sent from the form,
-    with `via`, `typed` or `suggestion`; `filled`, a turn that filled the draft ended, with `fields`, how many it
-    changed; `undone`, the band's Undo put them back; and `retired`, a hand edit of a field Coach wrote took the band
-    away. Create's own event says whether a field it writes still holds what Coach filled.
+    with `via`, `typed` or `suggestion`; and `filled`, a turn that filled the draft ended, with `fields`, how many it
+    changed. Create's own event says whether a field it writes still holds what Coach filled.
 - A direct write tells the room's Activity the row the room's own Board tells of the same change,
   the person's own (R-7) and told silently, since the person is in the conversation, not on the
   canvas: a new name, `renamed`, as the Board's step document tells it. The room tells no row of a
@@ -975,10 +975,8 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
   as `roadmap-replica-write` and the tool host answers `roadmap-not-ready`; on the iPhone the room's
   act runner throws it out of the tool host, so the turn ends `failed` with `host-fault`, reported as
   `agent-host`.
-- An Undo of a direct write runs outside a turn, so a failure of it is reported under the room's own
-  write-failure operation: on the web by the room's session, as `roadmap-replica-write`, and on the
-  iPhone, where the tool host throws it to its caller, by the wiring that calls it, as `roadmap_write`
-  with the write `coachUndo`.
+- An Undo of a direct write, on the web, runs outside a turn, so a failure of it is reported under the room's own
+  write-failure operation, by the room's session, as `roadmap-replica-write`.
 - The backend logs nothing of a turn but the pass it signed.
 - The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`), the web's in `web/OBSERVABILITY.md`:
   what a turn tells there (`roadmap_coach_turn`, `roadmap_coach_ability`, `roadmap_coach_ask_refused`, `roadmap_coach_stopped`,

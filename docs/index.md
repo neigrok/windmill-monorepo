@@ -99,7 +99,7 @@ Outstanding design gaps are tracked in the [consistency ledger](design/consisten
 
 ## Roadmap · iOS
 
-Roadmap · iOS: [the room](design/ios/roadmap.md), 🚀 In production but section 11, Coach in the room, 🔨 In dev; every board approved by the owner on 2026-11-21, section 14's on 2026-12-12 — page [Roadmap · iOS](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=648-2) in the Roadmap file: Start here, 00 to 14 and the kit. Code: `apps/ios/App/Sources/Roadmap/`.
+Roadmap · iOS: [the room](design/ios/roadmap.md), 🔨 In dev: the lighter room and one step, sections [F](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-34609) and [S](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-34811), approved by the owner on 2026-12-22, over the boards approved on 2026-11-21 and section 14's on 2026-12-12 — page [Roadmap · iOS](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=648-2) in the Roadmap file: Start here, 00 to 14 and the kit. Code: `apps/ios/App/Sources/Roadmap/`.
 Roadmap Coach: [rules ✅ ruled by the owner 2026-11-08](design/roadmap-coach.md). The web's boards are on the page [Roadmap Coach](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=668-5126) in the Roadmap file; the iPhone's are [section 11](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) of Roadmap · iOS, 🔨 In dev, its chat in prose [section 11T](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1980-42340), approved on 2026-12-22. The roadmap's chat with Coach on iOS, web desktop and web phone; on the web it is open to everyone, signed in or out.
 
 ## Journal · iOS
