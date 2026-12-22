@@ -1,3 +1,4 @@
+import Foundation
 import SyncAPI
 import SyncCore
 import SyncEngine
@@ -93,6 +94,36 @@ struct LifecycleTests {
     #expect(try rig.meta().account == nil)
     #expect(try rig.outbox() == ["g1/0 ready"])
     #expect(try rig.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == "A")
+  }
+
+  // A sign-in decides from one read of what the replica holds. A pending sign-in as the same account, bound by engine
+  // start while that read is held, makes the store refuse the sign-in as one from bound; it is decided again from what
+  // the replica holds then, so it re-authenticates under the new token rather than throwing the store's refusal.
+  @Test(.timeLimit(.minutes(1))) func aSignInBesideABindOfItsAccountReauthenticatesUnderItsToken() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "lifecycle-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let reads = ReadPoint()
+    let rig = try Rig(crashPoints: reads.crashPoints, path: directory.appending(path: "store.sqlite").path, freshHelloFallback: false)
+    rig.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await rig.engine.signIn(account: "A", token: SessionToken("token-1")) }
+
+    let gate = Gate()
+    rig.transport.willAnswerHello(200, Self.hello(holds: [:], as: "A"), after: gate)
+    let starting = Task { await rig.engine.start() }
+    await gate.arrival()
+
+    reads.holdNext()
+    let signingIn = Task { try await rig.engine.signIn(account: "A", token: SessionToken("token-2")) }
+    await reads.held()
+    gate.open()
+    await starting.value
+    reads.release()
+    let signIn = try await signingIn.value
+
+    #expect(signIn.isComplete)
+    #expect(try rig.engine.signedInAccount() == "A")
+    #expect(rig.tokens.token(for: "A") == SessionToken("token-2"))
   }
 
   @Test(.timeLimit(.minutes(1)), arguments: [false, true])

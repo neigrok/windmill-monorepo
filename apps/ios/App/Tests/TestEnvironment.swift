@@ -41,8 +41,9 @@ nonisolated final class LoopbackGuard: URLProtocol, @unchecked Sendable {
     let original = unsafeBitCast(method_getImplementation(method), to: Setter.self)
     let guarded: @convention(block) (AnyObject, NSArray?) -> Void = { configuration, classes in
       let given = ((classes as? [AnyClass]) ?? []).filter { $0 != LoopbackGuard.self }
-      let ours = given.filter { [Bundle.tests, Bundle.main].contains(Bundle(for: $0)) }
-      let system = given.filter { ![Bundle.tests, Bundle.main].contains(Bundle(for: $0)) }
+      let ourBundles = [Bundle.tests, Bundle.main]
+      let ours = given.filter { ourBundles.contains(Bundle(for: $0)) }
+      let system = given.filter { !ourBundles.contains(Bundle(for: $0)) }
       original(configuration, setter, (ours + [LoopbackGuard.self] + system) as NSArray)
     }
     method_setImplementation(method, imp_implementationWithBlock(guarded))

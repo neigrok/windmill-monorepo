@@ -172,23 +172,28 @@ public final class SyncReplicas: Sendable {
   // seat stopped and not bound is left out before anything of it changes, and one whose own sign-in hello finds a stop
   // gives that sign-in up there: either stays behind for `catchUp()` once the stop clears. A replica whose sign-in throws
   // otherwise ends the run there: those before it stay as they reached, pending or bound, for `resumeSignIn()` or a Cancel.
+  // Each replica's part is decided from one read of what it holds (`SyncEngine.heldAccount()`).
   public func signIn(account: String, token: SessionToken) async throws -> JoinedSignIn {
     try await alignWithSeat()
+    var bound: [SyncEngine] = []
+    var continuing: [SyncEngine] = []
     for engine in engines {
-      if let current = try engine.signedInAccount(), !current.utf8.elementsEqual(account.utf8) {
-        throw EngineError.signedIn(account: current)
+      switch try engine.heldAccount() {
+      case .bound(let current):
+        guard Self.same(current, account) else { throw EngineError.signedIn(account: current) }
+        bound.append(engine)
+      case .signingIn(let pending) where Self.same(pending, account) && engine.compositionStop == nil:
+        continuing.append(engine)
+      case .signingIn, nil:
+        continue
       }
     }
-    if let stop = primary.compositionStop, try primary.signedInAccount() == nil { throw EngineError.compositionStopped(stop) }
+    if let stop = primary.compositionStop, !bound.contains(where: { $0 === primary }) { throw EngineError.compositionStopped(stop) }
 
     // A replica bound to the account while another still holds a sign-in as it pending was bound by that sign-in, which
     // this one goes on with; otherwise it was bound before, and a Cancel leaves it. A stopped replica's pending sign-in is
     // not one this sign-in goes on with: it leaves that replica out.
-    let continuing = try engines.contains { engine in
-      try engine.compositionStop == nil && engine.pendingSignIn()?.utf8.elementsEqual(account.utf8) == true
-    }
-    let bound = try engines.filter { try $0.signedInAccount() != nil }
-    let unchanged = continuing ? [] : bound
+    let unchanged = continuing.isEmpty ? bound : []
 
     var parts: [SignInSession] = []
     for engine in engines where engine.compositionStop == nil || bound.contains(where: { $0 === engine }) {
@@ -206,37 +211,42 @@ public final class SyncReplicas: Sendable {
   // The pending sign-in, resumed with a new hello on every replica whose pending sign-in names the account the first of
   // them names, one no hello holds stopped before one a hello does; beside it, every replica already bound to that
   // account, which this sign-in bound. Every replica follows the seat first, as at a sign-in, so each resumes under the
-  // seat's token. A replica a stop holds, found before its hello or at it, keeps its sign-in pending and still under way:
-  // when the resume reached no replica whose sign-in is pending, the stop is thrown, as a server out of reach is, and
-  // nothing reads the sign-in as complete. Nil when no replica holds a pending sign-in.
+  // seat's token, and each replica's part is decided from one read of what it holds, so one its own engine start binds
+  // meanwhile is a part either way. A replica a stop holds, found before its hello or at it, keeps its sign-in pending and
+  // still under way: when the resume reached no replica whose sign-in is pending, the stop is thrown, as a server out of
+  // reach is, and nothing reads the sign-in as complete. Nil when no replica holds a pending sign-in.
   public func resumeSignIn() async throws -> JoinedSignIn? {
     try await alignWithSeat()
     let reached = engines.filter { $0.compositionStop == nil }
     let stopped = engines.filter { $0.compositionStop != nil }
     guard let account = try (reached + stopped).compactMap({ try $0.pendingSignIn() }).first else { return nil }
-    let bound = try engines.filter { try $0.signedInAccount()?.utf8.elementsEqual(account.utf8) == true }
 
     var parts: [SignInSession] = []
+    var resumed = false
+    var stops: [HelloStop] = []
     for engine in engines {
-      if bound.contains(where: { $0 === engine }) {
+      switch try engine.heldAccount() {
+      case .bound(let bound) where Self.same(bound, account):
         parts.append(SignInSession(engine: engine, account: account, holdsRecords: [:], decisions: nil))
-        continue
-      }
-      guard engine.compositionStop == nil, try engine.pendingSignIn()?.utf8.elementsEqual(account.utf8) == true else { continue }
-
-      do {
-        guard let part = try await engine.resumeSignIn() else { continue }
-        parts.append(part)
-      } catch EngineError.compositionStopped {
+      case .signingIn(let pending) where Self.same(pending, account):
+        if let stop = engine.compositionStop {
+          stops.append(stop)
+          continue
+        }
+        do {
+          let part = try await engine.continueSignIn(as: account)
+          parts.append(part)
+          resumed = true
+        } catch EngineError.compositionStopped(let stop) {
+          stops.append(stop)
+        }
+      case .bound, .signingIn, nil:
         continue
       }
     }
 
-    // No part beyond the bound replicas' own: no pending sign-in was reached.
-    let held = try engines.filter { try $0.pendingSignIn()?.utf8.elementsEqual(account.utf8) == true }
-    if parts.count == bound.count, let stop = held.compactMap(\.compositionStop).first {
-      throw EngineError.compositionStopped(stop)
-    }
+    // No pending sign-in was reached: a stop held each, found before its hello or at it.
+    if !resumed, let stop = stops.first { throw EngineError.compositionStopped(stop) }
     return JoinedSignIn(account: account, parts: parts, unchanged: [])
   }
 
@@ -246,21 +256,24 @@ public final class SyncReplicas: Sendable {
   // it completed, or was given up first.
   public func cancel(_ signIn: JoinedSignIn) async throws -> Bool {
     signIn.cancel()
-    return try await cancelSignIn(account: signIn.account, signingOut: signIn.bound)
+    guard try abandonSignIns(of: signIn.account) else { return false }
+
+    for engine in signIn.bound {
+      guard try engine.signedInAccount()?.utf8.elementsEqual(signIn.account.utf8) == true else { continue }
+      let signOut = try await engine.signOut()
+      try await signOut.finish(.keep)
+    }
+    return true
   }
 
   // A Cancel of the sign-in as `account` the app holds no `JoinedSignIn` of, one that threw part way: as `resumeSignIn()`
-  // reads it, every replica bound to the account was bound by it.
+  // reads it, every replica bound to the account was bound by it. The replicas bound are read once the pending sign-ins
+  // are given up, so one bound by its own engine start meanwhile is signed out too.
   public func cancelSignIn(account: String) async throws -> Bool {
-    let bound = try engines.filter { try $0.signedInAccount()?.utf8.elementsEqual(account.utf8) == true }
-    return try await cancelSignIn(account: account, signingOut: bound)
-  }
-
-  func cancelSignIn(account: String, signingOut bound: [SyncEngine]) async throws -> Bool {
     guard try abandonSignIns(of: account) else { return false }
 
+    let bound = try engines.filter { try $0.signedInAccount()?.utf8.elementsEqual(account.utf8) == true }
     for engine in bound {
-      guard try engine.signedInAccount()?.utf8.elementsEqual(account.utf8) == true else { continue }
       let signOut = try await engine.signOut()
       try await signOut.finish(.keep)
     }
@@ -268,10 +281,17 @@ public final class SyncReplicas: Sendable {
   }
 
   // Every replica whose sign-in as `account` is pending gives it up, so no engine start resumes it, and its copy of the
-  // account's token goes. True when any held one.
+  // account's token goes. One whose sign-in bound since the read, which the store refuses to give up, has none left to
+  // give up. True when any held one.
   func abandonSignIns(of account: String) throws -> Bool {
     let holding = try engines.filter { try $0.pendingSignIn()?.utf8.elementsEqual(account.utf8) == true }
-    for engine in holding { try engine.cancelSignIn(account: account) }
+    for engine in holding {
+      do {
+        try engine.cancelSignIn(account: account)
+      } catch let refusal as TransitionError {
+        guard try engine.signedInAccount()?.utf8.elementsEqual(account.utf8) == true else { throw refusal }
+      }
+    }
     return !holding.isEmpty
   }
 

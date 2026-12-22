@@ -1,3 +1,4 @@
+import Foundation
 import SyncAPI
 import SyncCore
 @testable import SyncEngine
@@ -178,6 +179,40 @@ struct ReplicasTests {
     #expect([shelf.tokens.accounts(), probe.tokens.accounts()] == [[], []])
   }
 
+  // A Cancel of a sign-in that threw part way reads the replicas bound to the account once their pending sign-ins are
+  // given up: rails, bound by its own engine start while the Cancel's read of its sign-in is held, is signed out beside
+  // the seat's sign-in given up, the store's refusal to give up a sign-in that bound being no failure. Read bound first,
+  // rails read as unbound and then as not pending, and stayed bound apart from the seat.
+  @Test(.timeLimit(.minutes(1))) func aCancelOfASignInThatThrewPartWaySignsOutAReplicaBoundBesideIt() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "replicas-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let reads = ReadPoint()
+    let shelf = try Rig(registry: Rig.shelf, freshHelloFallback: false)
+    let probe = try Rig(crashPoints: reads.crashPoints, path: directory.appending(path: "probe.sqlite").path, freshHelloFallback: false)
+    shelf.transport.willAnswerHello(502)
+    probe.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await shelf.engine.signIn(account: "A", token: SessionToken("token-1")) }
+    await #expect(throws: EngineError.unreachable) { try await probe.engine.signIn(account: "A", token: SessionToken("token-1")) }
+    let replicas = try SyncReplicas([shelf.engine, probe.engine])
+
+    let gate = Gate()
+    probe.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.probe), after: gate)
+    let starting = Task { await probe.engine.start() }
+    await gate.arrival()
+
+    reads.holdNext()
+    let cancelling = Task { try await replicas.cancelSignIn(account: "A") }
+    await reads.held()
+    gate.open()
+    await starting.value
+    reads.release()
+
+    #expect(try await cancelling.value)
+    #expect(try [shelf.engine.pendingSignIn(), probe.engine.signedInAccount()] == [nil, nil])
+    #expect([shelf.tokens.accounts(), probe.tokens.accounts()] == [[], []])
+  }
+
   // A stop the sign-in's own hello finds (the store at 17 still waits for its first named hello) gives that replica's
   // sign-in up, its copy of the token with it, while the other signs in; the prober asks the stopped store again. Nothing
   // of that sign-in stays to be read as under way: once the stop clears, a sign-in again whose replica asks a decision is
@@ -260,6 +295,95 @@ struct ReplicasTests {
     }
     #expect(try primary.engine.pendingSignIn() == "A")
     #expect(primary.tokens.token(for: "A") == SessionToken("token-1"))
+  }
+
+  // A resume that reaches one replica's pending sign-in throws no stop for another a stop holds: the one reached is the
+  // part, and the stopped one keeps its sign-in pending, still under way, for once its stop clears.
+  @Test func aResumeReachingOneReplicaThrowsNoStopForTheOneAStopHolds() async throws {
+    let shelf = try Rig(registry: Rig.shelf, freshHelloFallback: false)
+    let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+    shelf.transport.willAnswerHello(502)
+    rails.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await shelf.engine.signIn(account: "A", token: SessionToken("token-1")) }
+    await #expect(throws: EngineError.unreachable) { try await rails.engine.signIn(account: "A", token: SessionToken("token-1")) }
+    rails.transport.willAnswerHello(200, HelloTests.hello(composition: "roadmap", as: "A"))
+    await rails.engine.start()
+    let replicas = try SyncReplicas([shelf.engine, rails.engine])
+
+    shelf.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf))
+    let resumed = try #require(try await replicas.resumeSignIn())
+
+    #expect(resumed.isComplete)
+    #expect(resumed.parts.map(\.engine.registry.name) == ["shelf"])
+    #expect(try [shelf.engine.signedInAccount(), rails.engine.pendingSignIn()] == ["A", "A"])
+  }
+
+  // A resume decides each replica's part from one read of what it holds. Rails, signing in beside a seat whose sign-in
+  // asks a decision, bound by its own engine start while the seat's hello is out, reads as bound: it is a part, and the
+  // person's Cancel signs it out with the seat. Read as two, bound before the seat's hello and pending after it, rails
+  // read as neither, and the Cancel left it bound apart from the seat.
+  @Test(.timeLimit(.minutes(1))) func aReplicaItsOwnStartBindsDuringTheSeatsResumeIsSignedOutByTheCancel() async throws {
+    let seat = try Rig(freshHelloFallback: false)
+    try seat.commit(Gesture(changes: [Rig.card("card0001", "Offline")], gestureId: "g1"))
+    let rails = try Rig(registry: Rig.shelf, freshHelloFallback: false)
+    seat.transport.willAnswerHello(502)
+    rails.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await seat.engine.signIn(account: "A", token: SessionToken("token-1")) }
+    await #expect(throws: EngineError.unreachable) { try await rails.engine.signIn(account: "A", token: SessionToken("token-1")) }
+    let replicas = try SyncReplicas([seat.engine, rails.engine])
+
+    let railsHello = Gate()
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf), after: railsHello)
+    let starting = Task { await rails.engine.start() }
+    await railsHello.arrival()
+
+    let seatHello = Gate()
+    seat.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.probe, holds: true), after: seatHello)
+    let resuming = Task { try await replicas.resumeSignIn() }
+    await seatHello.arrival()
+    railsHello.open()
+    await starting.value
+    seatHello.open()
+    let resumed = try #require(try await resuming.value)
+
+    #expect(resumed.parts.map(\.engine.registry.name) == ["probe", "shelf"])
+    #expect(try await replicas.cancel(resumed))
+    #expect(try [seat.engine.signedInAccount(), rails.engine.signedInAccount()] == [nil, nil])
+  }
+
+  // The other side of that read: rails reads as signing in, its resume's hello is heard, and its own engine start binds
+  // it while the resume waits to write (held at the seat change its product prepares for). That sign-in completed beside
+  // the resume, so it is rails' part, complete, not a sign-in that ended.
+  @Test(.timeLimit(.minutes(1))) func aSignInItsOwnStartCompletesBeforeTheResumeWritesIsAPartComplete() async throws {
+    let seat = try Rig(registry: Rig.shelf, freshHelloFallback: false)
+    let seatChanges = SeatChanges()
+    let rails = try Rig(bindings: [seatChanges], freshHelloFallback: false)
+    seat.transport.willAnswerHello(502)
+    rails.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await seat.engine.signIn(account: "A", token: SessionToken("token-1")) }
+    await #expect(throws: EngineError.unreachable) { try await rails.engine.signIn(account: "A", token: SessionToken("token-1")) }
+    let replicas = try SyncReplicas([seat.engine, rails.engine])
+
+    let startHello = Gate()
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.probe), after: startHello)
+    let starting = Task { await rails.engine.start() }
+    await startHello.arrival()
+
+    seat.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.shelf))
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: Rig.probe))
+    let resumeWrite = Gate()
+    seatChanges.gate.withLock { $0 = resumeWrite }
+    let resuming = Task { try await replicas.resumeSignIn() }
+    await resumeWrite.arrival()
+    seatChanges.gate.withLock { $0 = nil }
+    startHello.open()
+    await starting.value
+    resumeWrite.open()
+    let resumed = try #require(try await resuming.value)
+
+    #expect(resumed.isComplete)
+    #expect(resumed.parts.map(\.engine.registry.name) == ["shelf", "probe"])
+    #expect(try [seat.engine.signedInAccount(), rails.engine.signedInAccount()] == ["A", "A"])
   }
 
   // A sign-in again hands its token to every replica bound to the account, one a hello holds stopped among them, without a
@@ -485,50 +609,100 @@ struct ReplicasTests {
     #expect([shared.tokens.token(for: "A"), rails.tokens.token(for: "A")] == [SessionToken("token-A2"), SessionToken("token-A2")])
   }
 
-  // The re-key decides from one read of what a replica holds, so a pending sign-in's bind landing beside it reads as one
-  // state or the other: raced 100 times, rails always ends under the seat's token and nothing throws. Read as two, bound
-  // and then pending, the bind fell between them in 237 and 382 runs of 400 (re-check 1 of #782).
-  @Test(.timeLimit(.minutes(2))) func aReKeyRacingAPendingSignInsBindAlwaysLeavesTheSeatsToken() async throws {
-    var outcomes: [String] = []
-    for _ in 0..<100 {
-      let shared = try Rig(account: "A", token: SessionToken("token-A1"), registry: Rig.shelf, freshHelloFallback: false)
-      let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
-      rails.transport.willAnswerHello(502)
-      await #expect(throws: EngineError.unreachable) { try await rails.engine.signIn(account: "A", token: SessionToken("token-A1")) }
-      let replicas = try SyncReplicas([shared.engine, rails.engine])
+  // The re-key decides from one read of what a replica holds: a pending sign-in's bind landing while that read is held
+  // finds rails signing in by the list's read and bound by the take's, so rails ends bound under the seat's token. Read as
+  // two, bound and then pending, the bind falls between them, rails reads as holding none and keeps the token the seat
+  // replaced.
+  @Test(.timeLimit(.minutes(1))) func aBindLandingBesideTheReKeysReadStillLeavesRailsUnderTheSeatsToken() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "replicas-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let reads = ReadPoint()
+    let shared = try Rig(account: "A", token: SessionToken("token-A1"), registry: Rig.shelf, freshHelloFallback: false)
+    let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), crashPoints: reads.crashPoints,
+                        path: directory.appending(path: "rails.sqlite").path, freshHelloFallback: false)
+    rails.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await rails.engine.signIn(account: "A", token: SessionToken("token-A1")) }
+    let replicas = try SyncReplicas([shared.engine, rails.engine])
 
-      let gate = Gate()
-      rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: rails.engine.registry), after: gate)
-      let starting = Task { await rails.engine.start() }
-      await gate.arrival()
-      try shared.engine.reauthenticate(token: SessionToken("token-A2"))
+    let gate = Gate()
+    rails.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: rails.engine.registry), after: gate)
+    let starting = Task { await rails.engine.start() }
+    await gate.arrival()
+    try shared.engine.reauthenticate(token: SessionToken("token-A2"))
 
-      async let refusal: String? = { () async -> String? in
-        do {
-          try await replicas.alignWithSeat()
-          return nil
-        } catch {
-          return "\(error)"
-        }
-      }()
-      gate.open()
-      let refused = await refusal
-      await starting.value
+    reads.holdNext()
+    let aligning = Task { try await replicas.alignWithSeat() }
+    await reads.held()
+    gate.open()
+    await starting.value
+    reads.release()
+    try await aligning.value
 
-      outcomes.append(refused ?? rails.tokens.token(for: "A")?.value ?? "none")
-    }
-
-    #expect(outcomes == Array(repeating: "token-A2", count: 100))
+    #expect(try rails.engine.signedInAccount() == "A")
+    #expect(rails.tokens.token(for: "A") == SessionToken("token-A2"))
   }
 
-  // A re-key reaching a replica that holds no account by then, its sign-in given up since the list read it pending, is
-  // refused from what it read, and saves no token.
-  @Test func aReKeyOfAReplicaHoldingNoAccountIsRefusedAndSavesNothing() throws {
+  // The seat's own account is one read too: the seat's pending sign-in binding while the list's read of it is held reads
+  // as the seat signing in as A, so rails' sign-in pending as A under the seat's token stays. Read as two, the seat reads
+  // as holding none, and rails' sign-in is given up as another account's.
+  @Test(.timeLimit(.minutes(1))) func aSeatBindingBesideTheListsReadOfItLeavesRailsSignInPending() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "replicas-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let reads = ReadPoint()
+    let shared = try Rig(registry: Rig.shelf, crashPoints: reads.crashPoints, path: directory.appending(path: "shared.sqlite").path,
+                         freshHelloFallback: false)
     let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), freshHelloFallback: false)
+    shared.transport.willAnswerHello(502)
+    rails.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await shared.engine.signIn(account: "A", token: SessionToken("token-A1")) }
+    await #expect(throws: EngineError.unreachable) { try await rails.engine.signIn(account: "A", token: SessionToken("token-A1")) }
+    let replicas = try SyncReplicas([shared.engine, rails.engine])
 
-    #expect(throws: ReplicasError.holdsNoAccount(composition: "probe")) { try rails.engine.takeToken(SessionToken("token-A2")) }
-    #expect(ReplicasError.holdsNoAccount(composition: "probe").description
-      == "probe holds no account, bound or signing in, so it has none to take the seat's token for")
+    let gate = Gate()
+    shared.transport.willAnswerHello(200, Self.signedIn(as: "A", registry: shared.engine.registry), after: gate)
+    let starting = Task { await shared.engine.start() }
+    await gate.arrival()
+
+    reads.holdNext()
+    let aligning = Task { try await replicas.alignWithSeat() }
+    await reads.held()
+    gate.open()
+    await starting.value
+    reads.release()
+    try await aligning.value
+
+    #expect(try shared.engine.signedInAccount() == "A")
+    #expect(try rails.engine.pendingSignIn() == "A")
+    #expect(rails.tokens.token(for: "A") == SessionToken("token-A1"))
+  }
+
+  // A re-key reaching a replica that holds no account by then, its sign-in given up while the list's read of it was held,
+  // takes nothing: that replica already keeps the seat's rule, so the person's sign-out begins, and no token is left for
+  // an account rails no longer holds.
+  @Test(.timeLimit(.minutes(1))) func aSignInGivenUpBesideTheReKeysReadLeavesTheSignOutToBegin() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: "replicas-\(UUID().uuidString)", directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let reads = ReadPoint()
+    let shared = try Rig(account: "A", token: SessionToken("token-A2"), registry: Rig.shelf, freshHelloFallback: false)
+    let rails = try Rig(registry: Rig.probe.composed(atVersionOf: ["version": 17]), crashPoints: reads.crashPoints,
+                        path: directory.appending(path: "rails.sqlite").path, freshHelloFallback: false)
+    rails.transport.willAnswerHello(502)
+    await #expect(throws: EngineError.unreachable) { try await rails.engine.signIn(account: "A", token: SessionToken("token-A1")) }
+    let replicas = try SyncReplicas([shared.engine, rails.engine])
+    try shared.engine.reauthenticate(token: SessionToken("token-A3"))
+
+    reads.holdNext()
+    let signingOut = Task { try await replicas.signOut() }
+    await reads.held()
+    try rails.engine.cancelSignIn(account: "A")
+    reads.release()
+    let signOut = try await signingOut.value
+
+    #expect(signOut.parts.map(\.engine.registry.name) == ["shelf"])
+    #expect(try [rails.engine.signedInAccount(), rails.engine.pendingSignIn()] == [nil, nil])
     #expect(rails.tokens.accounts() == [])
   }
 
