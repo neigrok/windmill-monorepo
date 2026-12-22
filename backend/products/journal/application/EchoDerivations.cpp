@@ -24,10 +24,12 @@ EchoDerivations::EchoDerivations(EchoSweep& sweep, Clock& clock, LiveDerivationR
 void EchoDerivations::start() {
   heartbeat_.start(kDrainFirstTickSeconds, kDrainTickSeconds, [this] {
     const EchoLiveReport report = drain(clock_.nowMs());
-    if (report.derived > 0 || report.failed > 0 || report.refused > 0 || report.aiDeferred > 0 || report.withheld > 0)
+    if (report.derived > 0 || report.failed > 0 || report.refused > 0 || report.aiDeferred > 0 || report.moved > 0 ||
+        report.withheld > 0)
       LOG_INFO << "journal echo live: " << report.derived << " derived, " << report.failed
                << " failed, " << report.refused << " refused, " << report.deferred
                << " deferred to the repair pass, " << report.aiDeferred << " deferred by the AI service, "
+               << report.moved << " moved during their pass, "
                << report.withheld << " withheld, "
                << report.queueFull << " saves past the queue bound";
   });
@@ -120,16 +122,17 @@ EchoLiveReport EchoDerivations::drain(std::uint64_t nowMs) {
     }
 
     const EchoSweepReport outcome = sweep_.derivePage(page.user, page.day);
-    const int answered = outcome.pagesDerived + outcome.pagesFailed + outcome.pagesRefused;
+    const int bought = outcome.pagesDerived + outcome.pagesFailed + outcome.pagesRefused + outcome.pagesMoved;
     report.derived += outcome.pagesDerived;
     report.failed += outcome.pagesFailed;
     report.refused += outcome.pagesRefused;
-    report.aiDeferred += outcome.pagesDeferred;
+    report.aiDeferred += outcome.pagesDeferred - outcome.pagesMoved;
+    report.moved += outcome.pagesMoved;
     report.withheld += outcome.pagesWithheld;
-    if (answered == 0 && outcome.pagesDeferred == 0 && outcome.pagesWithheld == 0) ++report.alreadyDerived;
+    if (bought == 0 && outcome.pagesDeferred == 0 && outcome.pagesWithheld == 0) ++report.alreadyDerived;
 
     // The cap counts what was bought; a page the AI service deferred, a page withheld and a page not due spent nothing.
-    if (answered == 0) continue;
+    if (bought == 0) continue;
     std::lock_guard<std::mutex> guard{lock_};
     ++spent_.try_emplace(key, Spent{0, nowMs}).first->second.derivations;
     ++userSpent_.try_emplace(page.user.str(), Spent{0, nowMs}).first->second.derivations;

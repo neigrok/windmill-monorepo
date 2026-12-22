@@ -1,5 +1,6 @@
 #pragma once
 
+#include "products/journal/adapters/postgres/PgEchoRepository.h"
 #include "products/journal/sync/JournalProduct.h"
 #include "products/journal/sync/JournalRules.h"
 
@@ -16,7 +17,7 @@ public:
 
 class PgJournalType final : public sync::TypeStore {
 public:
-  explicit PgJournalType(const sync::TypeDef& type);
+  PgJournalType(const sync::TypeDef& type, PgPageEchoes& echoes);
   const sync::TypeDef& def() const override { return type_; }
   std::map<std::string, sync::Row> rows(sync::SyncTxn&, const sync::ScopeKey&, const std::vector<sync::RecordId>&, sync::RowLock lock) override;
   std::set<std::string> elsewhere(sync::SyncTxn&, const sync::ScopeKey&, const std::vector<sync::RecordId>&) override { return {}; }
@@ -34,6 +35,7 @@ private:
   std::string keysetWhere(pqxx::params& params, const sync::ScopeKey& scope, const sync::FeedQuery& query) const;
 
   const sync::TypeDef& type_;
+  PgPageEchoes& echoes_;
   std::string table_;
   std::string idOrder_;
   std::string visibleWhere_;
@@ -46,6 +48,7 @@ public:
 
 private:
   PgJournalState state_;
+  PgPageEchoes echoes_;
   std::vector<std::unique_ptr<PgJournalType>> stores_;
   JournalProduct product_;
 };

@@ -64,7 +64,8 @@ std::string select(const std::string& type) {
 
 }
 
-PgJournalType::PgJournalType(const TypeDef& type) : type_(type), table_(type.name == "page" ? "journal_page" : "journal_sync_state") {
+PgJournalType::PgJournalType(const TypeDef& type, PgPageEchoes& echoes)
+    : type_(type), echoes_(echoes), table_(type.name == "page" ? "journal_page" : "journal_sync_state") {
   if (type.name != "page" && type.name != "journalState") throw std::logic_error("unsupported journal type " + type.name);
   idOrder_ = idOrder(type.name == "page" ? "day::text" : "'journalState'::text", false);
   // §7.6 visible(r) where the rows sit: a page while its body holds a non-blank text (visibleWhen [body]); the
@@ -155,6 +156,7 @@ void PgJournalType::apply(SyncTxn& txn, const ScopeKey& scope, const std::vector
     sql.exec("insert into " + table_ + "(" + columns + ") values(" + slots + ") on conflict(user_id" + (type_.name == "page" ? std::string(",day") : std::string()) + ") do update set " + updates, params);
   }
   pruneRevisions(txn, scope, days, archiveNow);
+  for (const std::string& day : days.emptied) echoes_.erase(txn, scope.account(), LocalDate(day));
 }
 
 void PgJournalType::pruneRevisions(SyncTxn& txn, const ScopeKey& scope, const RevisedDays& days, Ms now) {
@@ -231,7 +233,7 @@ void PgJournalState::saveClock(SyncTxn& txn, const ScopeKey& scope, const Json::
 }
 
 PgJournal::PgJournal(const Registry& registry) : product_(state_) {
-  for (const TypeDef& type : registry.types()) if (type.scope == RegistryScope{ScopeKind::product, "journal"}) stores_.push_back(std::make_unique<PgJournalType>(type));
+  for (const TypeDef& type : registry.types()) if (type.scope == RegistryScope{ScopeKind::product, "journal"}) stores_.push_back(std::make_unique<PgJournalType>(type, echoes_));
 }
 
 void PgJournal::bindTo(SyncCatalog& catalog) {
