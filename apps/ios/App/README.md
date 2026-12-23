@@ -869,8 +869,8 @@ refusal/error/readFailed, and the one unsent rule: signed out nothing is unsent;
 `unsentSets(_:)` and `sessionIsUnsent(_:)` mark what the log has not confirmed while no connection, a paused session
 or a refused push holds it back. Use `run(_:)` for GymDomain actions, `save(_:)` for drafts,
 `dismissNotice(_:)`, and `refresh()`. `refresh()` reads the room as one `GymRead` (`Sources/Gym/GymRead.swift`), which lists
-each type once as the phone holds it and once as the room draws it, so what a view shows of a proposal comes from the
-model and not from the store. Between `start()` and `stop()` the room is read when a record or a refusal of the log
+each type once as the phone holds it and once as the room draws it; only a proposal not yet decided loads more, what the
+domain judges it by. What a view shows of a proposal comes from the model and not from the store. Between `start()` and `stop()` the room is read when a record or a refusal of the log
 changes, when the account or its pause does, and, while a finish, a decision, a removal's receipt or a saved workout waits
 on the log (`awaitsLog`), when the log settles any entry. The connection, the pushes and another room's writes read
 nothing. Each minute moves the log's moment over the records already read; a new day and an open workout gone stale are
