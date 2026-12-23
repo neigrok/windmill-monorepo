@@ -15,7 +15,7 @@ use crate::decode::{Command, Stopped};
 
 #[test]
 fn a_page_is_saved_and_claimed_as_the_corpus_expects_and_the_rest_is_the_binding_s() {
-    let cases = corpus("sync/corpus/journal/admit.json");
+    let cases = corpus("journal/sync/corpus/admit.json");
 
     let mut left_to_the_binding = Vec::new();
     for case in &cases {
@@ -29,7 +29,7 @@ fn a_page_is_saved_and_claimed_as_the_corpus_expects_and_the_rest_is_the_binding
         assert_eq!(admission, Admission::expected(case), "{name}");
     }
 
-    assert_eq!(cases.len(), 76);
+    assert_eq!(cases.len(), 134);
     assert_eq!(
         left_to_the_binding,
         [
@@ -51,6 +51,8 @@ fn a_page_is_saved_and_claimed_as_the_corpus_expects_and_the_rest_is_the_binding
             "claim prototype id hasOwnProperty changed conflicts",
             "claim prototype id __proto__ replay",
             "claim prototype id __proto__ changed conflicts",
+            "a claim answered before its day was cleared, and asked again after it, writes nothing",
+            "a save that says nothing of its page is invalid",
         ]
     );
 }

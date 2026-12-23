@@ -302,8 +302,9 @@ test('gym\'s rails compose their registry alone at version 17, minimum 17: the s
 });
 
 // Journal's rails compose journal's registry alone, at version 17 and minimum 17: the shared journal registry with one more
-// device row, the unsent page of a day (A.3), which never leaves the device.
-test('journal\'s rails compose their registry alone at version 17, minimum 17: the shared journal registry with the unsent page\'s device row', () => {
+// device row, the unsent page of a day, which never leaves the device, and with what a clearing had seen: the page a save
+// names in `over`, and the page a clearing was made on in `clearedOver` (A.3).
+test('journal\'s rails compose their registry alone at version 17, minimum 17: the shared journal registry with the unsent page\'s device row, a save\'s over and a page\'s clearedOver', () => {
   const composition = readRails('journal', 'composition.json');
   assert.deepEqual(composition, { composition: 'journal', registries: ['journal.registry.json'] });
   const rails = readRails('journal', 'journal.registry.json');
@@ -338,9 +339,17 @@ test('journal\'s rails compose their registry alone at version 17, minimum 17: t
       },
     },
   });
+
+  const earlier = structuredClone({ ...rails, products: { journal: { ...rails.products.journal, device } } });
+  const { args } = earlier.commands.find((command) => command.name === 'journal.savePage');
+  const { fields } = earlier.types.find((type) => type.type === 'page');
+  assert.deepEqual(args.over, { type: 'json', domain: { ...stamp, nullable: true } });
+  assert.deepEqual(fields.clearedOver, { kind: 'lww', writer: 'server', domain: { ...stamp, nullable: true } });
+  delete args.over;
+  delete fields.clearedOver;
+
   const shared = PRODUCTS.find((registry) => registry.registry === 'journal');
-  const products = { journal: { ...rails.products.journal, device } };
-  assert.deepEqual({ ...rails, products }, { ...shared, $schema: '../../sync/registry.schema.json', version: 17, minVersion: 17 });
+  assert.deepEqual(earlier, { ...shared, $schema: '../../sync/registry.schema.json', version: 17, minVersion: 17 });
 });
 
 test('gym authoritative metadata preserves server writers, frozen values and unknown creation counts', () => {

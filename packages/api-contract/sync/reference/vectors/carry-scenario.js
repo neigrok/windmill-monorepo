@@ -12,6 +12,7 @@ import { nextPush } from "../client/sender.js";
 import { reconcile, subscriptionsOf } from "../client/subscriptions.js";
 import { commit } from "../client/commit.js";
 import { isClaimKey } from "../journal/claims.js";
+import { confirmedPage, keepsUnsentPages } from "../journal/day.js";
 import { drawnPages, keepDraft, onClaimPushResponse, reconcilePendingClaim, settleUnsentPages, writePage } from "../journal/client.js";
 import { journalHooks } from "../journal/hooks.js";
 import { nextDocumentStamp } from "../journal/product.js";
@@ -268,28 +269,35 @@ export class Scenario {
     return this;
   }
 
-  // A page another device of the account saves now, on the server journal lives on.
-  elsewhere(body, { day = DAY, account = "A", ...scales } = {}) {
+  // A page another device of the account saves now, on the server journal lives on. It was written `over` the page that
+  // stands, unless the stamp of an earlier one is given.
+  elsewhere(body, { day = DAY, account = "A", over, ...scales } = {}) {
     this.now += 1000;
     this.elsewheres[account] = (this.elsewheres[account] ?? 0) + 1;
-    const observed = this.serve("own").state.row(scopeKey(account), "page", day)?.f.documentStamp[0];
-    const args = { day, ...document(body, scales), stamp: nextDocumentStamp({ observed, now: this.now, actor: "web:writer" }) };
+    const standing = this.standing(day, account)?.stamp ?? null;
+    const args = { day, ...document(body, scales), stamp: nextDocumentStamp({ observed: standing, now: this.now, actor: "web:writer" }) };
+    if (keepsUnsentPages(this.serve("own").registry)) args.over = over === undefined ? standing : over;
     const { body: answer } = this.answered("own", undefined, push, { replica: `rp_0000000000000000000000000000000${account.toLowerCase()}`, account, ackThrough: 0,
       intents: [{ n: this.elsewheres[account], scope: "self/journal", cmd: { name: "journal.savePage", args } }] }, account);
     assert.equal(answer.results[0].s, "ok", "the other device's save lands");
     return this;
   }
 
-  // What the server holds of a day.
-  served(day = DAY, account = "A") {
+  // The page the server holds of a day, or null.
+  standing(day = DAY, account = "A") {
     const state = this.servers?.own ?? this.older;
-    return state.row(scopeKey(account), "page", day)?.x.body.text;
+    return confirmedPage(state.rowsOf(scopeKey(account)), day);
+  }
+
+  // Its text.
+  served(day, account) {
+    return this.standing(day, account)?.document.body;
   }
 
   // The older versions the server keeps of a day, the last replaced first.
   versions(day = DAY, account = "A") {
     const state = this.servers?.own ?? this.older;
-    return (state.revisions[scopeKey(account)] ?? []).filter(({ id }) => id === day).map(({ text }) => text);
+    return (state.revisions[scopeKey(account)] ?? []).filter(({ id }) => id === day).sort((a, b) => b.rev - a.rev).map(({ text }) => text);
   }
 
   // One of the two stores is gone from the disk, and the app begins it anew.

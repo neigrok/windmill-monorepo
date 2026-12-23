@@ -161,7 +161,7 @@ page already holds is read as it is and not judged, since an adopted page may st
 | `ClockPair` | `{ms, counter}`: what a content clock keeps and a content stamp begins with |
 | `DocumentStamp` | a `ClockPair` and its actor, `{ms, counter, actor}`, ordered as D-1. Never an envelope stamp |
 | `ContentClock` | the server's own clock for stamps it mints: a `ClockPair`, actor `srv` |
-| `Page` | a day, its `HeldDocument` and its stamp |
+| `Page` | a day, its `HeldDocument` and its stamp; and on a page a clearing left blank, the stamp of the page it was made on |
 | `Claim` | what a signed-out device wrote on a day, and the claim's id. It names no day: the day is the page's it is laid on |
 | `ClaimReceipt` | the proof that a claim reached the account: its id, the day and the minted stamp. The binding stores the arguments' digest beside it |
 
@@ -169,8 +169,8 @@ The operations are the two commands' steps, each a pure function:
 
 ```rust
 impl Page {
-    pub fn first(day: Day, document: Document, stamp: DocumentStamp) -> Page;
-    pub fn save(self, document: Document, stamp: DocumentStamp) -> SaveOutcome;
+    pub fn first(day: Day, document: Document, stamp: DocumentStamp, over: Option<DocumentStamp>) -> Page;
+    pub fn save(self, document: Document, stamp: DocumentStamp, over: Option<&DocumentStamp>) -> SaveOutcome;
     pub fn claim(self, claim: &Claim, clock: ContentClock, now: EpochMillis) -> Result<ClaimOutcome, ClaimRefusal>;
 }
 
@@ -180,7 +180,9 @@ pub enum SaveOutcome {
 }
 ```
 
-- `save` answers `Stands` where the held stamp is equal or later, and nothing is written.
+- `save` answers `Stands` where the held stamp is equal or later, and nothing is written. So it does where a blank document
+  is saved `over` another page than the one that holds the day's writing. A blank page stands against saved words only up to
+  the stamp it was cleared over (A.3, "What a clearing had seen").
 - `claim` joins the two bodies by A.3's four cases in one function, `Document::joined`, and mints a stamp strictly
   above the page's. The page's text is already part of the claim's only in whole words (E-2).
 - A day without a page takes any valid stamp, the unset one `{0, 0, ""}` among them, so the binding tells "no page" from an
@@ -218,11 +220,12 @@ The pipeline's parts move one to one, each a file under one name:
 
 - `packages/api-contract/journal/sync/journal.registry.json` and `composition.json` (name `journal`), at version 17,
   minimum 17, beside roadmap's of the same shape. The types, fields, commands, device rows and the code `claim-conflict`
-  are the shared registry's at version 16, unchanged, but for one new device row, `unsentPage:<day>` (§10.2), which is
-  never sent.
+  are the shared registry's at version 16, unchanged, but for three additions: the device row `unsentPage:<day>` (§10.2),
+  which is never sent; the argument `over` of `journal.savePage`; and the field `clearedOver` of a page. The last two say
+  what a delete had seen (R-16, R-18).
 - The shared composition drops journal in the same release (gym-service.md §3).
-- `corpus/` holds journal's vectors: `admit.json` (76 cases) and `revisions.json` (7), claimed by the service through
-  `sync_conformance`. The three client files (`claim-edit`, `client`, `content-clock`) are the apps'.
+- `corpus/` holds journal's vectors: `admit.json` and `revisions.json`, claimed by the service through `sync_conformance`,
+  and every case of both must run. The three client files (`claim-edit`, `client`, `content-clock`) are the apps'.
 
 ### §6.2 Rules and commands
 
@@ -232,6 +235,9 @@ The pipeline's parts move one to one, each a file under one name:
   `TextReplacement` with `archive_nonempty` true, and the outgoing content stamp and the admission's time (`documentStamp`,
   `archivedAt`) as its archive metadata, as the reference has it. The budget reads the revision's own time (L-1), which is
   the same instant.
+- **What a clearing had seen.** The binding hands a save's `over` to `pages` as it came, null or a content stamp, and writes
+  the page's `clearedOver` in the same row on every admission, null on a page with writing. A page copied without the field
+  goes to `pages` as `None`. A save without the argument is `invalid`, as the engine refuses any missing one.
 - **A claim's replay** is `Commands::find_replay`: the receipt is read by `(account, claim_id)`. The same arguments
   answer `ok` and write nothing; others are `claim-conflict`.
 - **INV-2 A receipt from C++ is honoured.** The arguments' digest is computed as the C++ server computed it, so a claim
@@ -631,6 +637,10 @@ and the iPhone. Android carries no journal.
   text starts and ends at whitespace (engine.md §6.11's set) or at an edge of `here`; any occurrence may be the one. The
   server's join and both apps' own (`claimBody`) take it at version 17. The C++ server and version 16 keep today's rule, any
   run of letters. The vectors gain the cases that tell the two apart, since today's hold none.
+- **E-3 A delete erases only what its device had received** (R-16, R-18), whichever reaches the service first, the delete or
+  the words. Every `savePage` names the page it was written on, and a cleared page keeps the stamp of the page its clearing
+  was made on (A.3, "What a clearing had seen"). The C++ server and version 16 keep today's rule: a delete erases
+  everything written before it (R-17).
 
 Nothing else changes: hello, refusals and the rest of admission stay as they are.
 
@@ -678,7 +688,7 @@ claim settled on the device. The row holds:
 - `latest` and `stamp`: the document as last written, and its content stamp;
 - `seen`: the content stamps of the pages whose writing it holds, which are the page last confirmed here and these saves;
 - `over`: the texts it was written over, each by its rev or whole. Signing out with Keep deletes the confirmed rows, and
-  `over` still tells what this device had seen.
+  `over` still tells what this device had seen. It is not the `over` of a save, which is a content stamp.
 
 Once that pull is complete, one local transaction settles the row against the page the service holds. The first line that
 fits decides:
@@ -686,16 +696,22 @@ fits decides:
 | The service's page | Then | Outcome |
 |---|---|---|
 | there is none, or its stamp is in `seen` | nobody else wrote: the document is saved, unless the page already equals it | `saved`, or `already` |
-| it holds no text, and its stamp is above the row's | a clearing erases what was written before it (R-18): the day is blank, and nothing is sent | `cleared` |
+| it holds no text, and its `clearedOver` is the row's stamp; or it has none, and its own stamp is above the row's | the delete was made on this very writing, or up to version 16, where it erases all written before it: the day is blank, and nothing is sent | `cleared` |
 | its text is one of `over` | only its scales changed since: the row's text is saved, with the scales of `claimPage` step 3 | `saved` |
 | it holds text, and the row holds none | nobody deletes words they never saw (R-16): the page stands, and nothing is sent | `unseen` |
 | its text already holds the whole of the row's, trimmed and in whole words, as `claimPage` step 2 asks (E-2) | the page's text stands (R-14), and the scales are settled by `claimPage` step 3 | `held` |
 | it does not | **the texts are joined** by `claimPage` step 2, the account's first, and the scales by its step 3; the result is saved | `joined` |
 
-The save takes a content stamp above both, as A.3's reconciliation of a claim does, and the row goes in that transaction.
+The save takes a content stamp above both, as A.3's reconciliation of a claim does, its `over` is the stamp of the page the
+row was settled over, and the row goes in that transaction. So writing that waited here while another device deleted the
+day comes back (R-18), unless that delete was made on it.
 A joined page may repeat lines both texts hold, and a text cut mid-word shows twice. That is the price of losing none
 (R-12, R-15).
 
+- **A save once no row stands** names in `over` the page its text was written over: the one the room last took from the
+  store, or the day's own save before it. An editor that keeps its text while a newer page is pulled goes on naming the page
+  it showed. A delete takes the place of the day's saves that have not been sent, and their first one's `over` with it. Sent
+  after them it would name the edit, and the edit had already replaced words this device never received.
 - **Too long to join.** A result over 131,072 bytes is not saved. The row stays, both texts are kept, and the page shows as not
   backed up until it is shortened.
 - **Every reader of a day reads the editor's draft of it first,** and otherwise the day's parts: the room, its write state,
@@ -789,7 +805,11 @@ After a week without a fault that would call for its tables, the C++ journal goe
   settled in turn, some already answered by the C++ server.
 - **A clearing,** in the same file: here, elsewhere, before and after the unsent page was written, over words never seen,
   and beside a claim that waits, is on its way or was answered. `admit.json` has what the service keeps: a cleared day none
-  of its older versions, whatever claim comes after.
+  of its older versions, whatever claim comes after; and a page or a waiting save the clearing had not seen, in either order,
+  from one device and from two, with each sent again.
+- **What no delete takes,** in random play: two devices write and delete, online and off. No word a deleting device had not
+  received is gone from both the page and its older versions, whether the delete or the word arrives first, but where that
+  device's own save, sent before the delete, had replaced the page it stood on.
 - **A sign-in, a sign-out with Keep and one with Discard,** each between a failed carry and the next.
 - **Old tabs,** in real browsers: an old tab open and visible while a version 17 tab opens the store.
 - **`journal`** (the tree's node): a claim made on one device reads back on another, through Caddy.
@@ -809,8 +829,9 @@ After a week without a fault that would call for its tables, the C++ journal goe
 | R-13 | What of a web tab on the old bundle, once version 17 opens the store? | It is shut out: it keeps what it saved, and saves nothing typed after |
 | R-14 | The service's page already holds the whole of an unsent text, as R-15 counts it | The page stands, and nothing is added |
 | R-15 | When is a text already part of the other? | From version 17, in whole words only: where it starts and ends at whitespace or at an edge of the other. So "no" is part of "oh no", and not of "I know" or "no, thanks". The C++ server and version 16 keep today's rule, any run of letters. The cost: a text cut mid-word shows twice |
-| R-16 | What does a delete made offline erase? | Only what that device could see. Words of another device that it never received stay (2026-12-23) |
+| R-16 | What does a delete erase? | Only what its device could see. Words of another device that it never received stay. It holds for every delete from version 17 on, whether it waits in an unsent page or goes at once (2026-12-23) |
 | R-17 | Version 16 can lose such words, in a rare case. Is it mended there? | No. Version 17 mends it (2026-12-23) |
+| R-18 | Words wait unsent on one device, and another device, which never saw them, deletes the day later | The words stay, and the day comes back whole when they arrive: with them, whatever deleted text that save still holds (2026-12-23) |
 
 **Proposed.** Each stands as written unless the owner says otherwise:
 
@@ -821,14 +842,12 @@ After a week without a fault that would call for its tables, the C++ journal goe
 | R-6 | One PostgreSQL, or one for each service? | One container, a database and role for journal, as three services have | One each: stronger separation, more memory on a 3.8 GB host |
 | R-7 | Who signs Echoes' passes? | The platform, one for each call (§7.4) | Journal, with a key of its own: one hop less, and a second place that can sign |
 | R-9 | How long are overwritten pages kept? | A.3's rule, which needs L-1 | The newest 10 of each day, forever: no library change, but erased writing would stay past 90 days |
-| R-18 | Words wait unsent on one device, and another device, which never saw them, deletes the day later | The day is blank: a delete erases what was written before it, as both versions' servers have it. R-16 is about a delete that waits, not about words that wait | The words stay, as in R-16, and the person deletes the day once more |
 
 **Open.** Nothing is built for these yet:
 
 | | Today | Proposed |
 |---|---|---|
-| R-19 | A draft that comes in at a sign-in or a second run is drawn in place of its day. It hides the day's writing, and saving it replaces text the person was not shown. The web does the same today | Keep such a draft apart where its day holds writing, as a draft of another day is kept, and draw the day |
-| R-20 | R-16 holds while a delete stands in an unsent page (§10.2). Once the first pull is complete, a delete goes as an ordinary save. Made offline, it still replaces words of another device it never received, and the service erases their older versions with them | A delete names the content stamp of the page it was made on, and the service empties the page only while it carries that stamp |
+| R-19 | A draft that comes in at a sign-in or a second run is drawn in place of its day. It hides the day's writing, and saving it, or deleting the day, replaces text the person was not shown. The web does the same today | Keep such a draft apart where its day holds writing, as a draft of another day is kept, and draw the day |
 
 ## §15 Facts to establish first
 

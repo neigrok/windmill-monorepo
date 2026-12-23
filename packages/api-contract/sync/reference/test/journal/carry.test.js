@@ -118,6 +118,37 @@ test("beside a day in parts, the service keeps no older version once the day hel
   ]);
 });
 
+test("a delete in journal's own store erases the page it was made on, with its older versions, and no words its device had not received, whichever comes first", () => {
+  const inUse = () => new Scenario().elsewhere("Secret text").carry().switched().signIn("own").sync("own");
+  const left = (phone) => {
+    phone.sync("own");
+    return [phone.served(), phone.versions()];
+  };
+
+  const seen = inUse().elsewhere("Secret text and more").sync("own").write("");
+  const unseen = inUse().elsewhere("Secret text and more").write("");
+  const editedUnsent = inUse().elsewhere("Secret text and more").write("Secret text edited").write("");
+  const editedAndSent = inUse().elsewhere("Secret text and more").write("Secret text edited");
+  editedAndSent.push("own");
+  editedAndSent.write("");
+  const cleared = inUse().elsewhere("").write("");
+  const waiting = inUse().write("Secret text and tea").elsewhere("");
+  const waitingFirst = inUse().write("Secret text and tea");
+  const loaded = waitingFirst.standing().stamp;
+  waitingFirst.push("own");
+  waitingFirst.elsewhere("", { over: loaded });
+
+  assert.deepEqual([seen, unseen, editedUnsent, editedAndSent, cleared, waiting, waitingFirst].map(left), [
+    ["", []],
+    ["Secret text and more", ["Secret text"]],
+    ["Secret text and more", ["Secret text"]],
+    ["", []],
+    ["", []],
+    ["Secret text and tea", []],
+    ["Secret text and tea", ["Secret text"]],
+  ]);
+});
+
 test("a day cleared before the rule keeps its older versions through the carry, though this device cleared it too, until it is cleared again", () => {
   const phone = new Scenario().elsewhere("Secret text").elsewhere("Secret text and more").signIn("shared", OLDER).sync("shared", OLDER);
   const { revisions } = phone.older;
@@ -151,6 +182,21 @@ test("where two stores meet, the higher content clock and the take heard later s
   const later = { contentClock: { ms: 2000, counter: 1 }, talkTake: take(2000) };
 
   assert.deepEqual([adoptDeviceRows("journal", later, earlier), adoptDeviceRows("journal", earlier, later)], [later, later]);
+});
+
+test("the text two unsent pages make together takes the next content stamp, which the clock observes", () => {
+  const { adoptDeviceRows } = journalHooks(journalRailsRegistry);
+  const holding = (body, ms) => ({
+    contentClock: { ms, counter: 0 },
+    "unsentPage:2026-10-01": { latest: { body, mood: null, energy: null, source: "typed" }, stamp: { ms, counter: 0, actor: "r_a" }, seen: [], over: [] },
+  });
+
+  assert.deepEqual(adoptDeviceRows("journal", holding("Small task", 2000), holding("Big task", 1000)), {
+    contentClock: { ms: 2000, counter: 1 },
+    "unsentPage:2026-10-01": {
+      latest: { body: "Big task\n\nSmall task", mood: null, energy: null, source: "typed" }, stamp: { ms: 2000, counter: 1, actor: "r_a" }, seen: [], over: [],
+    },
+  });
 });
 
 test("a day's claims stand in the order they were written, answered by this epoch, by an earlier one, or by none", () => {

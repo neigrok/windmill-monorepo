@@ -2,7 +2,8 @@
 // pages, leaves drafts, signs in and out of two accounts, loses the network, answers and a whole store, has the app killed at
 // any step, puts an older build back, and the servers switch once. A word they wrote stands on a page or on the device until
 // they take it back, or until one of the few rules a word is lost by takes it; no page leaves the screen, no word reaches
-// another person, and nothing takes effect twice.
+// another person, and nothing takes effect twice. From version 17 a delete takes no word its device had not received, whether
+// the word or the delete arrives first, but for words that had left the page already.
 
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -11,6 +12,7 @@ import { scopeDigest } from "../../core/digest.js";
 import { jcs } from "../../core/jcs.js";
 import { checkDomain } from "../../core/values.js";
 import { isClaimKey, isDraftKey } from "../../journal/claims.js";
+import { confirmedPage } from "../../journal/day.js";
 import { compareDocumentStamps } from "../../journal/product.js";
 import { Rng } from "../../vectors/fixtures.js";
 import { Scenario } from "../../vectors/carry-scenario.js";
@@ -24,7 +26,9 @@ const ACCOUNTS = ["A", "B"];
 const DAYS = ["2026-10-01", "2026-10-02"];
 const EVENTS = ["write", "clear", "draft", "elsewhere", "restart", "answer lost", "sign-in", "sign-in resumed", "sign-in between runs",
   "sign-out keep", "sign-out discard", "sign-out keep between runs", "sign-out discard between runs", "shared store lost", "own store lost",
-  "lost: to a later save", "lost: to a save sent before the page was pulled", "lost: cleared since", "lost: under a draft", "settled saved", "settled already",
+  "web deleted offline", "web deleted where words wait", "web deleted a page written on since", "phone deleted", "phone deleted a page written on since", "phone deleted what its sent save had replaced",
+  "a save came back over a delete that had not seen it", "an unsent page stood over a delete that had not seen it",
+  "lost: to a later save", "lost: to a save sent before the page was pulled", "lost: under a draft", "settled saved", "settled already",
   "settled held", "settled joined", "settled cleared", "settled unseen", "carry nothing 3",
   ...["copy", "add"].flatMap((kind) => [0, 1, 2, 3].map((commits) => `carry ${kind} ${commits}`))];
 
@@ -38,6 +42,8 @@ class Play {
     this.build = "older";
     // At times the person writes on this phone alone, whose app is only ever updated: then no word a page took back returns.
     this.isAlone = this.rng.chance(0.3);
+    // At other times journal has moved before the play begins, and the phone and the web write and delete on its service.
+    this.hasMoved = !this.isAlone && this.rng.chance(0.4);
     this.isOnline = true;
     this.word = 0;
     this.owed = new Set();
@@ -46,6 +52,21 @@ class Play {
     this.writtenOver = new Map();
     this.effects = new Map();
     this.seen = {};
+    // What the phone had shown its person when each text was written, by content stamp, when each save was first sent, and
+    // what took each word off a server's page: a save of this phone by its stamp, or null for another writer's.
+    this.moment = 0;
+    this.shown = new Set();
+    this.shownAt = new Map();
+    this.sentAt = new Map();
+    this.takenBy = new Map();
+    // The page the web last loaded of each day, which it may go offline with, and all the words it received of an account.
+    this.loaded = new Map();
+    this.received = new Map(ACCOUNTS.map((account) => [account, new Set()]));
+    // Each clearing of version 17 by content stamp: the stamp of the page it was made on, and the words its device had received.
+    this.clearings = new Map();
+    if (!this.hasMoved) return;
+    this.scenario.signIn("shared", { build: "older" }).sync("shared", { build: "older" }).switched().carry().sync("own");
+    this.build = "carry";
   }
 
   count(event) {
@@ -146,8 +167,8 @@ class Play {
   // words the writer saw and took back are owed no longer. Neither a draft nor a page written signed out is empty.
   composed(seen, reader, mayClear) {
     const before = words(seen);
-    const kind = this.rng.int(8);
-    if (kind === 7 && mayClear && before.length > 0) {
+    const kind = this.rng.int(this.hasMoved ? 10 : 8);
+    if (kind >= 7 && mayClear && before.length > 0) {
       for (const word of before) this.owed.delete(word);
       this.count("clear");
       return "";
@@ -177,9 +198,13 @@ class Play {
     const confirmed = replica.confirmedRow(SCOPE, "page", day)?.x.body.text ?? "";
     const held = this.written({ replicas: [replica] }).filter((text) => text.day === day && !text.isDraft).map((text) => text.body);
     const beneath = seen?.from === "draft" ? words([confirmed, ...held].join(" ")) : [];
-    const erased = this.build === "carry" && seen === undefined ? words(replica.device.journal?.[`unsentPage:${day}`]?.latest.body ?? "") : [];
 
+    // A day drawn from a draft hides its page, which goes with it (journal-service.md R-19).
+    for (const word of beneath) this.shown.add(word);
     const { reader } = this;
+    const page = replica.confirmedRow(SCOPE, "page", day);
+    const row = replica.device.journal?.[`unsentPage:${day}`];
+    const erased = this.build === "carry" && seen === undefined && row ? this.takenByClearing(page, row) : [];
     const body = this.composed(seen?.body ?? "", reader, reader !== "signed out");
     const claimId = `claim_${String(this.rng.int(1e8)).padStart(8, "0")}`;
     this.scenario.write(body, { day, claimId, ...this.ofBuild, mood: this.rng.pick([null, 3]) });
@@ -199,16 +224,92 @@ class Play {
     this.count("draft");
   }
 
-  // The web writes over the page its server holds, and at times what the phone shows its reader is typed there again.
+  // The web writes over the page its server holds, and at times what the phone shows its reader is typed there again. From
+  // version 17 it may also delete, offline, the page it last loaded, which the phone may have written on since.
   elsewhere() {
     if (this.isAlone) return;
     const day = this.rng.pick(DAYS);
     const account = this.rng.pick(ACCOUNTS);
-    const served = this.scenario.served(day, account) ?? "";
+    const { scenario } = this;
+    const loaded = this.loaded.get(`${account} ${day}`);
+    if (scenario.servers !== null && loaded && this.rng.chance(0.4)) return this.deletedOffline(day, account, loaded);
+
+    const served = scenario.served(day, account) ?? "";
     const shown = this.reader === account ? this.read().find((page) => page.day === day)?.body ?? "" : "";
     const seen = this.rng.chance(0.3) ? `${served} ${shown}` : served;
-    this.scenario.elsewhere(this.composed(seen, account, true), { day, account });
+    const before = scenario.standing(day, account);
+    const body = this.composed(seen, account, true);
+    scenario.elsewhere(body, { day, account });
+    this.noteElsewhere(day, account, seen, body, before);
+    if (this.rng.chance(0.5)) this.loaded.set(`${account} ${day}`, scenario.standing(day, account));
     this.count("elsewhere");
+  }
+
+  // The web deletes a day whose words wait on the phone, over the page its server holds.
+  deletedWhereWordsWait() {
+    const { scenario } = this;
+    const { activeReplica } = this.stores.own;
+    const { meta, device } = activeReplica;
+    const queued = activeReplica.entries().map(({ intent }) => intent.cmd).filter((cmd) => cmd?.name === "journal.savePage").map(({ args }) => args.day);
+    const day = DAYS.find((one) => (queued.includes(one) || device.journal?.[`unsentPage:${one}`]) && scenario.served(one, meta.account));
+    if (this.isAlone || meta.state !== "bound" || day === undefined) return;
+
+    const before = scenario.standing(day, meta.account);
+    const seen = before.document.body;
+    for (const word of words(seen)) this.owed.delete(word);
+    scenario.elsewhere("", { day, account: meta.account });
+    this.noteElsewhere(day, meta.account, seen, "", before);
+    this.count("web deleted where words wait");
+  }
+
+  // The web saved `body` over the text it saw.
+  noteElsewhere(day, account, seen, body, before) {
+    const { scenario } = this;
+    this.noteTaken(account, new Map([[day, before?.document.body ?? ""]]));
+
+    const received = this.received.get(account);
+    for (const word of words(`${seen} ${body}`)) received.add(word);
+    if (body === "" && scenario.servers !== null) this.noteClearing(scenario.standing(day, account).stamp, before?.stamp ?? null, received, before);
+  }
+
+  deletedOffline(day, account, loaded) {
+    const { scenario } = this;
+    const before = [scenario.standing(day, account), scenario.versions(day, account)];
+    const isWrittenOn = jcs(before[0].stamp) !== jcs(loaded.stamp);
+    if (!isWrittenOn) for (const word of words(loaded.document.body)) this.owed.delete(word);
+
+    scenario.elsewhere("", { day, account, over: loaded.stamp });
+    if (isWrittenOn && before[0].document.body !== "")
+      assert.deepEqual([scenario.standing(day, account), scenario.versions(day, account)], before, "a page the web never loaded stands");
+    else {
+      this.noteTaken(account, new Map([[day, before[0].document.body]]));
+      this.noteClearing(scenario.standing(day, account).stamp, loaded.stamp, this.received.get(account), before[0]);
+    }
+    this.loaded.delete(`${account} ${day}`);
+    this.count(isWrittenOn ? "web deleted a page written on since" : "web deleted offline");
+  }
+
+  // A clearing made on the page `over`, which left a day blank where `before` stood. Over a blank page it takes no more.
+  noteClearing(stamp, over, received, before) {
+    const wasBlank = before !== null && before.document.body === "";
+    const earlier = wasBlank ? this.clearings.get(jcs(before.stamp)) ?? { over: before.stamp, received: [] } : { over, received: [] };
+    this.clearings.set(jcs(stamp), { over: earlier.over, received: new Set([...earlier.received, ...received]) });
+  }
+
+  // The words of an unsent page a clearing may take: those its device had received, and up to version 16 all written before it.
+  takenByClearing(page, { stamp, latest }) {
+    if (page?.x.body.text !== "") return [];
+    const clearing = this.clearings.get(jcs(page.f.documentStamp[0]));
+    const isBefore = compareDocumentStamps(stamp, page.f.documentStamp[0]) < 0;
+    return words(latest.body).filter((word) => (clearing ? clearing.received.has(word) : isBefore));
+  }
+
+  // The words the last exchange took off an account's pages, and by whose save.
+  noteTaken(account, bodies, saves = new Map()) {
+    for (const [day, body] of bodies) {
+      const left = words(this.scenario.served(day, account) ?? "");
+      for (const word of words(body)) if (!left.includes(word)) this.takenBy.set(word, saves.get(day) ?? null);
+    }
   }
 
   exchange() {
@@ -246,6 +347,7 @@ class Play {
     }
 
     const rows = Object.entries(structuredClone(activeReplica.device.journal ?? {})).filter(([key]) => key.startsWith("unsentPage:"));
+    this.noteSaves();
     const outcomes = this.scenario.step({ op: "settle", store }) ?? [];
     for (const { outcome } of outcomes) this.count(`settled ${outcome}`);
 
@@ -253,25 +355,35 @@ class Play {
       if (Object.hasOwn(activeReplica.device.journal, key)) continue;
       const day = key.slice("unsentPage:".length);
       const page = activeReplica.confirmedRow(SCOPE, "page", day);
-      const isClearedSince = page?.x.body.text === "" && compareDocumentStamps(row.stamp, page.f.documentStamp[0]) < 0;
-      if (isClearedSince) this.lose(words(row.latest.body), "cleared since");
+      const taken = this.takenByClearing(page, row);
+      this.lose(taken, "cleared since");
 
       const saved = activeReplica.entries().map(({ intent }) => intent.cmd).filter((cmd) => cmd?.name === "journal.savePage" && cmd.args.day === day).at(-1);
+      // The save was written when the row was, whatever this device was shown since.
+      if (saved && !this.shownAt.has(jcs(saved.args.stamp))) this.shownAt.set(jcs(saved.args.stamp), this.shownAt.get(jcs(row.stamp)));
+      const isCleared = page !== undefined && this.clearings.has(jcs(page.f.documentStamp[0])) && compareDocumentStamps(row.stamp, page.f.documentStamp[0]) < 0;
+      if (saved && isCleared && words(saved.args.body).some((word) => !taken.includes(word))) this.count("an unsent page stood over a delete that had not seen it");
       if (row.latest.body === "" && saved) this.lose(words(page?.x.body.text ?? "").filter((word) => !words(saved.args.body).includes(word)), "cleared since");
     }
   }
 
-  // What each queued save was written over, by content stamp.
+  // What each queued save was written over, by content stamp, and what the phone had shown when it or a row was written.
   noteSaves() {
     for (const store of this.livingStores) {
       for (const replica of store.replicas) {
+        const rows = Object.entries(replica.device.journal ?? {}).filter(([key]) => key.startsWith("unsentPage:")).map(([, { stamp }]) => stamp);
+        const saves = replica.entries().filter(({ intent }) => intent.cmd?.name === "journal.savePage").map(({ intent }) => intent.cmd.args.stamp);
+        for (const stamp of [...rows, ...saves]) if (!this.shownAt.has(jcs(stamp))) this.shownAt.set(jcs(stamp), { at: (this.moment += 1), words: new Set(this.shown) });
+
         const queued = new Map();
         for (const { intent } of replica.entries()) {
           if (intent.cmd?.name !== "journal.savePage") continue;
           const { day, stamp } = intent.cmd.args;
-          const page = replica.confirmedRow(SCOPE, "page", day);
-          // A save written while another of its day waits is written over that one, which the screen drew.
-          const over = queued.get(day) ?? (page ? [jcs(page.f.documentStamp[0])] : []);
+          const page = replica.confirmedRow(SCOPE, "page", day)?.f.documentStamp[0] ?? null;
+          // A save written while another of its day waits is written over that one, which the screen drew. An older build's
+          // names no page.
+          const { over: named = page } = intent.cmd.args;
+          const over = queued.get(day) ?? (named === null ? [] : [jcs(named)]);
           if (!this.writtenOver.has(jcs(stamp))) this.writtenOver.set(jcs(stamp), over);
           queued.set(day, [...this.writtenOver.get(jcs(stamp)), jcs(stamp)]);
         }
@@ -293,6 +405,18 @@ class Play {
     if (response === null || (store === "shared" && !build)) return response;
 
     const after = store === "own" ? scenario.servers.own : scenario.older;
+    const saves = this.stores.requests[store].intents.map(({ cmd }) => cmd).filter((cmd) => cmd?.name === "journal.savePage").map(({ args }) => args);
+    for (const { stamp } of saves) if (!this.sentAt.has(jcs(stamp))) this.sentAt.set(jcs(stamp), (this.moment += 1));
+    if (store === "own") for (const args of saves) this.checkDelete(key, args, saves, before, after);
+    this.noteTaken(this.stores[store].activeReplica.meta.account, new Map([...pageBefore].map(([day, { body }]) => [day, body])),
+      new Map(saves.map(({ day, stamp }) => [day, jcs(stamp)]).reverse()));
+    if (store === "own") for (const { day, stamp, over } of saves.filter((save) => save.body === "")) {
+      if (jcs(after.row(key, "page", day).f.documentStamp[0]) !== jcs(stamp)) continue;
+      // Made on a save sent with it, it found that save's page.
+      const isOverSent = saves.some((save) => save.day === day && save.body !== "" && jcs(save.stamp) === jcs(over));
+      this.noteClearing(stamp, over, this.shownAt.get(jcs(stamp)).words, isOverSent ? null : confirmedPage(before.rowsOf(key), day));
+    }
+
     for (const { cmd } of this.stores.requests[store].intents) {
       if (cmd === undefined) continue;
       const isClaim = cmd.name === "journal.claimPage";
@@ -305,12 +429,44 @@ class Play {
       if (isClaim) continue;
 
       const isAdmitted = response.body.results?.some(({ s }) => s === "ok");
-      if (isAdmitted && !stands) this.lose(words(cmd.args.body), "to a later save");
+      if (isAdmitted && !stands) {
+        const clearing = this.clearings.get(jcs(page.f.documentStamp[0]));
+        const hasSeenPage = !clearing || (clearing.over !== null && compareDocumentStamps(cmd.args.stamp, clearing.over) <= 0);
+        this.lose(words(cmd.args.body).filter((word) => hasSeenPage || clearing.received.has(word)), "to a later save");
+      }
+      if (landed && replaced?.body === "" && compareDocumentStamps(cmd.args.stamp, JSON.parse(replaced.stamp)) < 0) this.count("a save came back over a delete that had not seen it");
       if (landed && replaced && !this.writtenOver.get(effect).includes(replaced.stamp))
         this.lose(words(replaced.body).filter((word) => !words(cmd.args.body).includes(word)), "to a save sent before the page was pulled");
     }
     if (isLost) this.count("answer lost");
     return response;
+  }
+
+  // The ruling on a delete (journal-service.md R-16): of the words it erased from the page and its older versions, the phone
+  // had shown each one when the delete was written, or it had left the page by another writer's save, or by one of its own
+  // that was already sent.
+  checkDelete(key, { day, body, stamp }, saves, before, after) {
+    const replaced = before.row(key, "page", day);
+    if (body !== "" || !replaced || replaced.x.body.text === "") return;
+    if (jcs(after.row(key, "page", day).f.documentStamp[0]) !== jcs(stamp)) {
+      this.count("phone deleted a page written on since");
+      return;
+    }
+
+    const written = this.shownAt.get(jcs(stamp));
+    const wasSent = (save) => this.sentAt.get(save) < written.at;
+    const standing = words(replaced.x.body.text).filter((word) => !written.words.has(word));
+    const earlier = saves.filter((save) => save.day === day && save.stamp !== stamp && wasSent(jcs(save.stamp)));
+    if (standing.length > 0) this.count("phone deleted what its sent save had replaced");
+    assert.ok(standing.length === 0 || earlier.length > 0, `the delete of ${day} took ${standing} off the page, never shown here`);
+
+    const versions = words((before.revisions[key] ?? []).filter(({ id }) => id === day).map(({ text }) => text).join(" "));
+    for (const word of versions.filter((one) => !words(replaced.x.body.text).includes(one) && !written.words.has(one))) {
+      const by = this.takenBy.get(word);
+      if (by) this.count("phone deleted what its sent save had replaced");
+      assert.ok(!by || wasSent(by), `the delete of ${day} took ${word} from its older versions, never shown here`);
+    }
+    this.count("phone deleted");
   }
 
   // What was written signed out becomes the account's, unless it is discarded, which is asked only where the account has pages.
@@ -375,7 +531,7 @@ class Play {
   restart() {
     this.scenario.restart();
     this.count("restart");
-    if (this.rng.chance(0.5) && !(this.isAlone && this.build === "carry")) this.build = this.build === "older" ? "carry" : "older";
+    if (this.rng.chance(0.5) && !((this.isAlone || this.hasMoved) && this.build === "carry")) this.build = this.build === "older" ? "carry" : "older";
     if (this.build === "older") return;
     this.carry(this.rng.pick([0, 1, 2, 3, 3, 3]));
   }
@@ -385,14 +541,11 @@ class Play {
   carry(commits) {
     const { reader } = this;
     const drawnBefore = this.read();
-    const textsBefore = this.livingStores.flatMap((store) => this.written(store));
     const kind = this.scenario.step({ op: "carry", commits });
     this.count(`carry ${kind} ${kind === "nothing" ? 3 : commits}`);
 
     const cleared = (day) => this.stores.own.replicas.some((replica) => (
       replica.device.journal?.[`unsentPage:${day}`]?.latest.body === "" || replica.confirmedRow(SCOPE, "page", day)?.x.body.text === ""));
-    const textsAfter = new Set(this.livingStores.flatMap((store) => this.written(store)).flatMap(({ body }) => words(body)));
-    for (const { day, body } of textsBefore) if (cleared(day)) this.lose(words(body).filter((word) => !textsAfter.has(word)), "cleared since");
 
     if (this.reader === reader) {
       const drawn = new Map(this.read().map((page) => [page.day, page]));
@@ -426,6 +579,7 @@ class Play {
 
     const { reader } = this;
     const drawn = this.read();
+    for (const { body } of drawn) for (const word of words(body)) this.shown.add(word);
     for (const { day, body } of drawn) for (const word of words(body)) assert.ok(this.readers.get(word).has(reader), `${reader} reads ${word} of ${day} after ${what}`);
     // Up to version 16 two claims of a day settle over each other, which can bring back what the page took back.
     if (this.build === "older") for (const { body } of drawn) for (const word of words(body)) this.takenBack.delete(word);
@@ -476,7 +630,8 @@ class Play {
     const moves = [
       ["write", 5, () => this.write()],
       ["draft", 0.4, () => this.draft()],
-      ["elsewhere", 1.2, () => this.elsewhere()],
+      ["elsewhere", this.hasMoved ? 4 : 1.2, () => this.elsewhere()],
+      ["deletedWhereWordsWait", 4, () => this.deletedWhereWordsWait()],
       ["exchange", 9, () => this.exchange()],
       ["restart", 2, () => this.restart()],
       ["signIn", 1.2, () => this.signIn()],

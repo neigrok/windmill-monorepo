@@ -10,7 +10,6 @@ import { utf8 } from "../core/encoding.js";
 import { Cursor } from "../core/wire.js";
 import { EDITOR_DRAFT_KEY, isClaimKey, pendingClaimKey, reconciledClaim, recoveryKey } from "./claims.js";
 import { DayWriting, keepsUnsentPages } from "./day.js";
-import { journalHooks } from "./hooks.js";
 import { BLANK_DOCUMENT, DOCUMENT_FIELDS as fields, argsDocument as document, isBlank, rowDocument } from "./join.js";
 import { MAX_PAGE_BYTES, nextDocumentStamp } from "./product.js";
 import { UnsentPage, dayOfUnsentPage, isUnsentPageKey, unsentPageKey } from "./unsent.js";
@@ -93,21 +92,13 @@ export function keepDraft(replica, ctx, day, written) {
 // The one writer of a bound replica's page: the editor, Talk, and a claim or an unsent page settled here. `first` is the
 // day's first part, and it goes as a `savePage` with the claims the page already ends with. In journal's own store it goes to
 // the day's unsent page until the first pull is complete, while the day's row stands, and while a claim of the day is on its
-// way, since the service stamps a claim above every save it finds. The row first takes in what is queued for the day.
-// `local` and `changes` go in the same transaction.
+// way, since the service stamps a claim above every save it finds. There a save also names, by its content stamp, the page
+// it was written over. `local` and `changes` go in the same transaction.
 function saveDocument(replica, ctx, day, first, { changes = [], local = {} } = {}) {
   const { registry } = ctx;
-  const left = () => {
-    const holding = replica.holding("journal");
-    const rows = Object.fromEntries(Object.entries({ ...holding.rows, ...local }).filter(([, row]) => row !== null));
-    return new DayWriting({ ...holding, rows }, day, registry);
-  };
-  const { unsent, claimUnderWay } = left();
-  const goesToRow = keepsUnsentPages(registry) && (!firstPullComplete(replica, SCOPE, [SCOPE]) || unsent !== undefined || claimUnderWay !== undefined);
-  const key = unsentPageKey(day);
-  if (goesToRow) turnEntriesIntoRows(replica, { ...ctx, ...journalHooks(registry) }, "journal", { [key]: null });
-
-  const writing = left();
+  const holding = replica.holding("journal");
+  const rows = Object.fromEntries(Object.entries({ ...holding.rows, ...local }).filter(([, row]) => row !== null));
+  const writing = new DayWriting({ ...holding, rows }, day, registry);
   const { page } = writing.account;
   const stamp = nextDocumentStamp({
     pair: replica.deviceRows("journal").contentClock,
@@ -115,16 +106,34 @@ function saveDocument(replica, ctx, day, first, { changes = [], local = {} } = {
     now: ctx.deviceNow + replica.meta.serverOffsetMs, actor: ctx.actor,
   });
   const contentClock = { ms: stamp.ms, counter: stamp.counter };
-  if (goesToRow) {
-    const row = { ...UnsentPage.writtenOver(page, writing.unsent, first, stamp) };
-    return commit(replica, ctx, SCOPE, changes, { local: { ...local, [key]: row, contentClock } });
-  }
   const written = writing.pageWith(first);
+  if (writing.isShared) {
+    return commit(replica, ctx, SCOPE, changes, {
+      cmd: { name: "journal.savePage", args: { day, ...written, stamp } }, predict: prediction(day, written), local: { ...local, contentClock },
+    });
+  }
+
+  if (!firstPullComplete(replica, SCOPE, [SCOPE]) || writing.unsent !== undefined || writing.claimUnderWay !== undefined) {
+    const row = { ...UnsentPage.writtenOver(page, writing.unsent, first, stamp) };
+    return commit(replica, ctx, SCOPE, changes, { local: { ...local, [unsentPageKey(day)]: row, contentClock } });
+  }
+
+  // Sent after an edit, a clearing would erase what the edit had replaced unseen. So it takes the place of those not sent, and
+  // the service judges it by the page the first of them was written over.
+  const replaced = isBlank(written.body) ? writing.unsentSaves : [];
+  const over = replaced.length > 0 ? replaced[0].intent.cmd.args.over : writing.page?.stamp ?? null;
+  withdrawSaves(replica, ctx, replaced);
   return commit(replica, ctx, SCOPE, changes, {
-    cmd: { name: "journal.savePage", args: { day, ...written, stamp } },
-    predict: prediction(day, written, keepsUnsentPages(registry) ? page?.document.body ?? "" : undefined),
+    cmd: { name: "journal.savePage", args: { day, ...written, stamp, over } },
+    predict: prediction(day, written, page?.document.body ?? ""),
     local: { ...local, contentClock },
   });
+}
+
+// Takes saves that were not sent out of the queue. What else their entries hold is still sent.
+function withdrawSaves(replica, ctx, saves) {
+  const intents = Object.fromEntries(saves.map(({ localId, intent: { cmd, ...rest } }) => [localId, rest]));
+  turnEntriesIntoRows(replica, { ...ctx, entriesToRows: (product, { rows }) => ({ rows, intents }) }, "journal");
 }
 
 // The product hook and the generic result handling belong to the same local transaction.

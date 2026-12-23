@@ -354,7 +354,8 @@
                             "ms": 1760000004000,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
-                          }
+                          },
+                          "over": null
                         }
                       },
                       "gestureId": "g2"
@@ -409,7 +410,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -523,7 +525,8 @@
                             "ms": 1760000004000,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
-                          }
+                          },
+                          "over": null
                         }
                       },
                       "gestureId": "g2"
@@ -605,6 +608,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -642,7 +649,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -670,7 +677,8 @@
                             "ms": 1760000004000,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
-                          }
+                          },
+                          "over": null
                         }
                       },
                       "gestureId": "g2"
@@ -767,6 +775,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -804,7 +816,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -877,6 +889,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -914,7 +930,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -980,6 +996,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100000:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100000,
@@ -1017,7 +1037,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                 "booted": true
               }
             },
@@ -1053,7 +1073,7 @@
             "state": "alive",
             "seq": 2,
             "counters": {},
-            "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee"
+            "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1"
           }
         },
         "rows": {
@@ -1062,6 +1082,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100000:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100000,
@@ -1123,7 +1147,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "75cc4b986d32e2101b9cdd3bf2dffd83ce00c68857f3bd73d54992e533bfea60",
+              "digest": "faf077a82f5342e960d2cd25efc6ceacca4b70f8186e7c4896ca2e7e6164daef",
               "result": {
                 "s": "ok",
                 "seq": 2,
@@ -1184,7 +1208,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -1211,7 +1236,8 @@
                   "ms": 1760000004000,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
-                }
+                },
+                "over": null
               }
             },
             "gestureId": "g2",
@@ -1939,7 +1965,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -2263,6 +2290,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -2300,7 +2331,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -2388,6 +2419,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -2425,7 +2460,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -2453,6 +2488,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -2514,7 +2554,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -2567,6 +2608,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -2604,7 +2649,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -2632,6 +2677,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -2659,7 +2709,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "77e2b42080f621b60f9fa637295a6871a23fa70bbcaed7576604ef2fb1d2935a",
+                    "digest": "465ff2cfef2d0288ea67a1437d99e0fe976d2422bc5e0f9a12bc93e36b4755d9",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -2740,6 +2790,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -2777,7 +2831,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39",
+                    "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060",
                     "booted": true
                   }
                 },
@@ -2843,6 +2897,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -2880,7 +2938,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39",
+                "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060",
                 "booted": true
               }
             },
@@ -2916,7 +2974,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39"
+            "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060"
           }
         },
         "rows": {
@@ -2925,6 +2983,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -2999,7 +3061,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "77e2b42080f621b60f9fa637295a6871a23fa70bbcaed7576604ef2fb1d2935a",
+              "digest": "465ff2cfef2d0288ea67a1437d99e0fe976d2422bc5e0f9a12bc93e36b4755d9",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -3011,7 +3073,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -3071,7 +3134,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -3098,6 +3162,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -3126,7 +3195,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -3797,7 +3867,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -4121,6 +4192,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -4158,7 +4233,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
-                    "digest": "e7257d42cc4c732aa93a51d9d6e2c909133e548638cecda544d8abb2a456032b",
+                    "digest": "a2c7d357981ee88b7f2b6e3a939e57366e60d17ac84c87162d2d3cdcb58ca765",
                     "booted": true
                   }
                 },
@@ -4246,6 +4321,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -4283,7 +4362,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
-                    "digest": "e7257d42cc4c732aa93a51d9d6e2c909133e548638cecda544d8abb2a456032b",
+                    "digest": "a2c7d357981ee88b7f2b6e3a939e57366e60d17ac84c87162d2d3cdcb58ca765",
                     "booted": true
                   }
                 },
@@ -4311,6 +4390,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -4372,7 +4456,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -4425,6 +4510,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -4462,7 +4551,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
-                    "digest": "e7257d42cc4c732aa93a51d9d6e2c909133e548638cecda544d8abb2a456032b",
+                    "digest": "a2c7d357981ee88b7f2b6e3a939e57366e60d17ac84c87162d2d3cdcb58ca765",
                     "booted": true
                   }
                 },
@@ -4490,6 +4579,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -4517,7 +4611,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "045f7c5ed837c3e1dda8aa671b51f3c31fdb57da9d2ca8747e80ad6283ac57d5",
+                    "digest": "511586af4cdf29e84e73d0b83f30a0cba34f6c5087f29bdca9d45fcd23643b1b",
                     "resultSeq": 2,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -4598,6 +4692,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -4635,7 +4733,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "a51f282e80feca7f9ce88a84043caadf416c1e31ea2957afc96dd4a4556b50a4",
+                    "digest": "78408745a142b64064e2d8c814630d8c181ad336151bafdbdc22f193c958bc2f",
                     "booted": true
                   }
                 },
@@ -4701,6 +4799,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -4738,7 +4840,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                "digest": "a51f282e80feca7f9ce88a84043caadf416c1e31ea2957afc96dd4a4556b50a4",
+                "digest": "78408745a142b64064e2d8c814630d8c181ad336151bafdbdc22f193c958bc2f",
                 "booted": true
               }
             },
@@ -4774,7 +4876,7 @@
             "state": "alive",
             "seq": 2,
             "counters": {},
-            "digest": "a51f282e80feca7f9ce88a84043caadf416c1e31ea2957afc96dd4a4556b50a4"
+            "digest": "78408745a142b64064e2d8c814630d8c181ad336151bafdbdc22f193c958bc2f"
           }
         },
         "rows": {
@@ -4783,6 +4885,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -4844,7 +4950,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "045f7c5ed837c3e1dda8aa671b51f3c31fdb57da9d2ca8747e80ad6283ac57d5",
+              "digest": "511586af4cdf29e84e73d0b83f30a0cba34f6c5087f29bdca9d45fcd23643b1b",
               "result": {
                 "s": "ok",
                 "seq": 2,
@@ -4856,7 +4962,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -4916,7 +5023,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -4943,6 +5051,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -4971,7 +5084,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -6365,7 +6479,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -6725,6 +6840,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -6762,7 +6881,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -6868,6 +6987,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -6905,7 +7028,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -6933,6 +7056,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -7012,7 +7140,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -7065,6 +7194,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -7102,7 +7235,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -7130,6 +7263,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -7157,7 +7295,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "77e2b42080f621b60f9fa637295a6871a23fa70bbcaed7576604ef2fb1d2935a",
+                    "digest": "465ff2cfef2d0288ea67a1437d99e0fe976d2422bc5e0f9a12bc93e36b4755d9",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -7256,6 +7394,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -7293,7 +7435,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39",
+                    "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060",
                     "booted": true
                   }
                 },
@@ -7377,6 +7519,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -7414,7 +7560,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39",
+                "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060",
                 "booted": true
               }
             },
@@ -7468,7 +7614,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39"
+            "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060"
           }
         },
         "rows": {
@@ -7477,6 +7623,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -7551,7 +7701,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "77e2b42080f621b60f9fa637295a6871a23fa70bbcaed7576604ef2fb1d2935a",
+              "digest": "465ff2cfef2d0288ea67a1437d99e0fe976d2422bc5e0f9a12bc93e36b4755d9",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -7563,7 +7713,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -7623,7 +7774,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -7650,6 +7802,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -7678,7 +7835,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -8390,7 +8548,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -8714,6 +8873,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -8751,7 +8914,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -8842,6 +9005,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -8879,7 +9046,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -9252,6 +9419,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -9289,7 +9460,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -9399,6 +9570,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -9436,7 +9611,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -9464,6 +9639,11 @@
                             "ms": 1760000100013,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -9543,7 +9723,8 @@
                         "mood": "1760000100013:0:srv",
                         "energy": "1760000100013:0:srv",
                         "source": "1760000100013:0:srv",
-                        "documentStamp": "1760000100013:0:srv"
+                        "documentStamp": "1760000100013:0:srv",
+                        "clearedOver": "1760000100013:0:srv"
                       }
                     }
                   ]
@@ -9600,6 +9781,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -9637,7 +9822,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -9665,6 +9850,11 @@
                             "ms": 1760000100013,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -9692,7 +9882,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "0af9bcd2593a6e685a349fb3104ac681feb51a8c7c54df518fb8e45bf8a4de81",
+                    "digest": "4947987d5c1244a9b025d0f8efd4cece477c0b4a006e595ab5e975b35230178d",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -9795,6 +9985,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100013:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100013,
@@ -9832,7 +10026,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "a9fb09fa572c492d45bc998fdfa86080005a8fe74b679ea356ee3da53df3bb73",
+                    "digest": "4192d5a677f03ec55c9a03739e7f3e3a2013058957a924f61bb27bd2739225aa",
                     "booted": true
                   }
                 },
@@ -9920,6 +10114,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100013:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100013,
@@ -9957,7 +10155,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "a9fb09fa572c492d45bc998fdfa86080005a8fe74b679ea356ee3da53df3bb73",
+                "digest": "4192d5a677f03ec55c9a03739e7f3e3a2013058957a924f61bb27bd2739225aa",
                 "booted": true
               }
             },
@@ -10011,7 +10209,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "a9fb09fa572c492d45bc998fdfa86080005a8fe74b679ea356ee3da53df3bb73"
+            "digest": "4192d5a677f03ec55c9a03739e7f3e3a2013058957a924f61bb27bd2739225aa"
           }
         },
         "rows": {
@@ -10020,6 +10218,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100013:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100013,
@@ -10094,7 +10296,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "0af9bcd2593a6e685a349fb3104ac681feb51a8c7c54df518fb8e45bf8a4de81",
+              "digest": "4947987d5c1244a9b025d0f8efd4cece477c0b4a006e595ab5e975b35230178d",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -10106,7 +10308,8 @@
                       "mood": "1760000100013:0:srv",
                       "energy": "1760000100013:0:srv",
                       "source": "1760000100013:0:srv",
-                      "documentStamp": "1760000100013:0:srv"
+                      "documentStamp": "1760000100013:0:srv",
+                      "clearedOver": "1760000100013:0:srv"
                     }
                   }
                 ]
@@ -10166,7 +10369,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -10193,6 +10397,11 @@
                   "ms": 1760000100013,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -10221,7 +10430,8 @@
                     "mood": "1760000100013:0:srv",
                     "energy": "1760000100013:0:srv",
                     "source": "1760000100013:0:srv",
-                    "documentStamp": "1760000100013:0:srv"
+                    "documentStamp": "1760000100013:0:srv",
+                    "clearedOver": "1760000100013:0:srv"
                   }
                 }
               ]
@@ -12296,7 +12506,8 @@
                         "mood": "1760000100001:0:srv",
                         "energy": "1760000100001:0:srv",
                         "source": "1760000100001:0:srv",
-                        "documentStamp": "1760000100001:0:srv"
+                        "documentStamp": "1760000100001:0:srv",
+                        "clearedOver": "1760000100001:0:srv"
                       }
                     }
                   ]
@@ -12673,6 +12884,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100001:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100001,
@@ -12710,7 +12925,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "8bfa4bd8de2cb85cdbd80bf7386912e0b881387b3312dd507d2c333837259d81",
+                    "digest": "76134826c6772dd01152ab5ba58569aa3d79cf3eb4ab28ad213d05127d815ceb",
                     "booted": true
                   }
                 },
@@ -12817,6 +13032,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100001:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100001,
@@ -12854,7 +13073,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "8bfa4bd8de2cb85cdbd80bf7386912e0b881387b3312dd507d2c333837259d81",
+                    "digest": "76134826c6772dd01152ab5ba58569aa3d79cf3eb4ab28ad213d05127d815ceb",
                     "booted": true
                   }
                 },
@@ -12882,6 +13101,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100001,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -12943,7 +13167,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -13013,6 +13238,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100001:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100001,
@@ -13050,7 +13279,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "8bfa4bd8de2cb85cdbd80bf7386912e0b881387b3312dd507d2c333837259d81",
+                    "digest": "76134826c6772dd01152ab5ba58569aa3d79cf3eb4ab28ad213d05127d815ceb",
                     "booted": true
                   }
                 },
@@ -13078,6 +13307,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100001,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -13105,7 +13339,7 @@
                       }
                     ],
                     "n": 3,
-                    "digest": "34854b4402e5ad772adb8c6bec89622cf39bb3d2168eed5621cc6dc1f6718a05",
+                    "digest": "3d1e58c3b07e2e64670d1f19a7a66eed03fe5bb5af1a77ef5279de93d84084b7",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -13203,6 +13437,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -13240,7 +13478,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "c9c150a23f2c3ba479909970570173e5e62a5cbeaf93b1fbe7eb2408939055ff",
+                    "digest": "7224978f6dde494cce4ca2da8abda0f367a8050e16f6ae1815dfac1132225926",
                     "booted": true
                   }
                 },
@@ -13323,6 +13561,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -13360,7 +13602,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "c9c150a23f2c3ba479909970570173e5e62a5cbeaf93b1fbe7eb2408939055ff",
+                "digest": "7224978f6dde494cce4ca2da8abda0f367a8050e16f6ae1815dfac1132225926",
                 "booted": true
               }
             },
@@ -13396,7 +13638,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "c9c150a23f2c3ba479909970570173e5e62a5cbeaf93b1fbe7eb2408939055ff"
+            "digest": "7224978f6dde494cce4ca2da8abda0f367a8050e16f6ae1815dfac1132225926"
           }
         },
         "rows": {
@@ -13418,6 +13660,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -13492,7 +13738,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 3,
-              "digest": "34854b4402e5ad772adb8c6bec89622cf39bb3d2168eed5621cc6dc1f6718a05",
+              "digest": "3d1e58c3b07e2e64670d1f19a7a66eed03fe5bb5af1a77ef5279de93d84084b7",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -13504,7 +13750,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -13564,7 +13811,8 @@
                     "mood": "1760000100001:0:srv",
                     "energy": "1760000100001:0:srv",
                     "source": "1760000100001:0:srv",
-                    "documentStamp": "1760000100001:0:srv"
+                    "documentStamp": "1760000100001:0:srv",
+                    "clearedOver": "1760000100001:0:srv"
                   }
                 }
               ]
@@ -13591,6 +13839,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100001,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -13619,7 +13872,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -14354,6 +14608,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -14391,7 +14649,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -14524,6 +14782,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -14561,7 +14823,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -14676,7 +14938,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -14725,6 +14988,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -14762,7 +15029,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -14850,6 +15117,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -14887,7 +15158,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -14915,6 +15186,11 @@
                             "ms": 1760000100001,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -14976,7 +15252,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -15029,6 +15306,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -15066,7 +15347,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -15094,6 +15375,11 @@
                             "ms": 1760000100001,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -15121,7 +15407,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "a3c875fb3d07b1723b7131a61c396808069572ecc384dd6acaf0999001cb90e4",
+                    "digest": "3be928e4465035c0cd2550ee29ca7bf9764cf5aecf34d535a7a90e775ae09170",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -15202,6 +15488,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100001,
@@ -15239,7 +15529,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "356eb54d0f40d5fa93241083f39c99542af61f412d1528e554fb4d0fe0c77cef",
+                    "digest": "daa5856246aa27a0ff74ab6c43e6699141f17a4d32a4240b57628c0010661b0e",
                     "booted": true
                   }
                 },
@@ -15305,6 +15595,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100001,
@@ -15342,7 +15636,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "356eb54d0f40d5fa93241083f39c99542af61f412d1528e554fb4d0fe0c77cef",
+                "digest": "daa5856246aa27a0ff74ab6c43e6699141f17a4d32a4240b57628c0010661b0e",
                 "booted": true
               }
             },
@@ -15378,7 +15672,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "356eb54d0f40d5fa93241083f39c99542af61f412d1528e554fb4d0fe0c77cef"
+            "digest": "daa5856246aa27a0ff74ab6c43e6699141f17a4d32a4240b57628c0010661b0e"
           }
         },
         "rows": {
@@ -15387,6 +15681,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100001,
@@ -15461,7 +15759,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "a3c875fb3d07b1723b7131a61c396808069572ecc384dd6acaf0999001cb90e4",
+              "digest": "3be928e4465035c0cd2550ee29ca7bf9764cf5aecf34d535a7a90e775ae09170",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -15473,7 +15771,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -15533,7 +15832,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -15560,6 +15860,11 @@
                   "ms": 1760000100001,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -15588,7 +15893,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -16324,6 +16630,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -16361,7 +16671,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -16494,6 +16804,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -16531,7 +16845,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -16646,7 +16960,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -16695,6 +17010,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -16732,7 +17051,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -16820,6 +17139,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -16857,7 +17180,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": null,
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -16983,6 +17306,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -17020,7 +17347,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": null,
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -17148,6 +17475,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -17185,7 +17516,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMiIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -17281,6 +17612,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -17318,7 +17653,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMiIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -17346,6 +17681,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -17407,7 +17747,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -17468,6 +17809,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -17505,7 +17850,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMiIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -17533,6 +17878,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -17560,7 +17910,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "ee694d243743fe3c8f79027c09bd62f0ce7ac73c3762fc47b5e213a0f5a3dedb",
+                    "digest": "81211a8bc8243625a5e01fa3532b0b04541f16eb83e5c2728e8dc54d82aaf23f",
                     "resultSeq": 3,
                     "resultEpoch": "ep-2",
                     "writeTargets": [
@@ -17649,6 +17999,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -17686,7 +18040,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMiIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39",
+                    "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060",
                     "booted": true
                   }
                 },
@@ -17760,6 +18114,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -17797,7 +18155,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMiIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39",
+                "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060",
                 "booted": true
               }
             },
@@ -17833,7 +18191,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39"
+            "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060"
           }
         },
         "rows": {
@@ -17842,6 +18200,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -17932,7 +18294,8 @@
                       "mood": "1760000100000:0:srv",
                       "energy": "1760000100000:0:srv",
                       "source": "1760000100000:0:srv",
-                      "documentStamp": "1760000100000:0:srv"
+                      "documentStamp": "1760000100000:0:srv",
+                      "clearedOver": "1760000100000:0:srv"
                     }
                   }
                 ]
@@ -17943,7 +18306,7 @@
           "rp_00000000000000000000000000000002": [
             {
               "n": 2,
-              "digest": "ee694d243743fe3c8f79027c09bd62f0ce7ac73c3762fc47b5e213a0f5a3dedb",
+              "digest": "81211a8bc8243625a5e01fa3532b0b04541f16eb83e5c2728e8dc54d82aaf23f",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -17955,7 +18318,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -18015,7 +18379,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -18042,6 +18407,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -18070,7 +18440,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -18782,7 +19153,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -19106,6 +19478,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -19143,7 +19519,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -19227,6 +19603,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -19264,7 +19644,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -19286,6 +19666,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       }
@@ -19377,6 +19762,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -19414,7 +19803,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -19442,6 +19831,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -19487,6 +19881,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       }
@@ -19528,7 +19927,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -19581,6 +19981,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -19618,7 +20022,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -19646,6 +20050,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -19673,7 +20082,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "ee694d243743fe3c8f79027c09bd62f0ce7ac73c3762fc47b5e213a0f5a3dedb",
+                    "digest": "81211a8bc8243625a5e01fa3532b0b04541f16eb83e5c2728e8dc54d82aaf23f",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -19703,6 +20112,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       }
@@ -19779,6 +20193,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -19816,7 +20234,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39",
+                    "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060",
                     "booted": true
                   }
                 },
@@ -19838,6 +20256,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       }
@@ -19907,6 +20330,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -19944,7 +20371,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39",
+                "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060",
                 "booted": true
               }
             },
@@ -19966,6 +20393,11 @@
                         "ms": 1760000100003,
                         "counter": 0,
                         "actor": "r_aaaaaaaaaaaa"
+                      },
+                      "over": {
+                        "ms": 1760000100000,
+                        "counter": 0,
+                        "actor": "srv"
                       }
                     }
                   }
@@ -20005,7 +20437,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "2ef43a8bdcf80e23dc29837f0b4fcb3f8af038717ef7fe61527a0b35c1772d39"
+            "digest": "d75781790baa1bcc30e58ce93f0bf84d0c6de0c0e65afa7d806e933e60093060"
           }
         },
         "rows": {
@@ -20014,6 +20446,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -20088,7 +20524,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "ee694d243743fe3c8f79027c09bd62f0ce7ac73c3762fc47b5e213a0f5a3dedb",
+              "digest": "81211a8bc8243625a5e01fa3532b0b04541f16eb83e5c2728e8dc54d82aaf23f",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -20100,7 +20536,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -20160,7 +20597,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -20187,6 +20625,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -20215,7 +20658,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -20815,7 +21259,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -21141,6 +21586,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -21178,7 +21627,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -21267,6 +21716,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -21304,7 +21757,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -21332,6 +21785,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -21397,7 +21855,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -21450,6 +21909,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -21487,7 +21950,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -21515,6 +21978,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -21546,7 +22014,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "56c59a962fa92e86ee2895f2cc41662750c8fe97e0edcab1fa64b219727f930a",
+                    "digest": "2207bf45d4e19cc1cab446154eeae9e38e8e6a10d2e9f1b0b657b403f50883ea",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -21627,6 +22095,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -21664,7 +22136,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "7b7fea60af478c829ff487b6279cdc9925880004a23a5354c1a1bfe2005f88cb",
+                    "digest": "cbd508ec2a8cbcd0b1c4cf5c6a27d5b2c3d5874438cab96487c169525d868ef1",
                     "booted": true
                   }
                 },
@@ -21730,6 +22202,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -21767,7 +22243,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "7b7fea60af478c829ff487b6279cdc9925880004a23a5354c1a1bfe2005f88cb",
+                "digest": "cbd508ec2a8cbcd0b1c4cf5c6a27d5b2c3d5874438cab96487c169525d868ef1",
                 "booted": true
               }
             },
@@ -21803,7 +22279,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "7b7fea60af478c829ff487b6279cdc9925880004a23a5354c1a1bfe2005f88cb"
+            "digest": "cbd508ec2a8cbcd0b1c4cf5c6a27d5b2c3d5874438cab96487c169525d868ef1"
           }
         },
         "rows": {
@@ -21812,6 +22288,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -21886,7 +22366,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "56c59a962fa92e86ee2895f2cc41662750c8fe97e0edcab1fa64b219727f930a",
+              "digest": "2207bf45d4e19cc1cab446154eeae9e38e8e6a10d2e9f1b0b657b403f50883ea",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -21898,7 +22378,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -21958,7 +22439,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -21985,6 +22467,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -22013,7 +22500,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -22721,7 +23209,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -23043,6 +23532,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -23080,7 +23573,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -23167,6 +23660,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -23204,7 +23701,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -23303,6 +23800,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -23340,7 +23841,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -23451,6 +23952,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -23488,7 +23993,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "316b6bd79435a3d0a1e02ddc4a4ae220d8c6939c7196e11dedea6683de923a45",
+                    "digest": "e40276b3c2249c4c23b5240bf1ad07f5fc8a4f9e3595feb6a290742b22808c48",
                     "booted": true
                   }
                 }
@@ -23559,6 +24064,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100000:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100000,
@@ -23596,7 +24105,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "316b6bd79435a3d0a1e02ddc4a4ae220d8c6939c7196e11dedea6683de923a45",
+                "digest": "e40276b3c2249c4c23b5240bf1ad07f5fc8a4f9e3595feb6a290742b22808c48",
                 "booted": true
               }
             }
@@ -23624,7 +24133,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "316b6bd79435a3d0a1e02ddc4a4ae220d8c6939c7196e11dedea6683de923a45"
+            "digest": "e40276b3c2249c4c23b5240bf1ad07f5fc8a4f9e3595feb6a290742b22808c48"
           }
         },
         "rows": {
@@ -23646,6 +24155,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100000:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100000,
@@ -23767,7 +24280,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -25193,7 +25707,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -25551,6 +26066,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -25588,7 +26107,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -25693,6 +26212,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -25730,7 +26253,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -25847,6 +26370,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -25884,7 +26411,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -26013,6 +26540,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -26050,7 +26581,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "316b6bd79435a3d0a1e02ddc4a4ae220d8c6939c7196e11dedea6683de923a45",
+                    "digest": "e40276b3c2249c4c23b5240bf1ad07f5fc8a4f9e3595feb6a290742b22808c48",
                     "booted": true
                   }
                 }
@@ -26139,6 +26670,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100000:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100000,
@@ -26176,7 +26711,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "316b6bd79435a3d0a1e02ddc4a4ae220d8c6939c7196e11dedea6683de923a45",
+                "digest": "e40276b3c2249c4c23b5240bf1ad07f5fc8a4f9e3595feb6a290742b22808c48",
                 "booted": true
               }
             }
@@ -26222,7 +26757,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "316b6bd79435a3d0a1e02ddc4a4ae220d8c6939c7196e11dedea6683de923a45"
+            "digest": "e40276b3c2249c4c23b5240bf1ad07f5fc8a4f9e3595feb6a290742b22808c48"
           }
         },
         "rows": {
@@ -26244,6 +26779,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100000:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100000,
@@ -26365,7 +26904,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -27002,7 +27542,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -27326,6 +27867,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760010000000,
@@ -27363,7 +27908,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "9f017cd5c27409b3528d5b978117022af277f2fbcdf20fed1ce5d95502191ede",
+                    "digest": "37b05ac7ddc42fefeec6d45616fa71ace99e6b75cf4b4152ff6b973c98d5e110",
                     "booted": true
                   }
                 },
@@ -27451,6 +27996,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760010000000,
@@ -27488,7 +28037,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "9f017cd5c27409b3528d5b978117022af277f2fbcdf20fed1ce5d95502191ede",
+                    "digest": "37b05ac7ddc42fefeec6d45616fa71ace99e6b75cf4b4152ff6b973c98d5e110",
                     "booted": true
                   }
                 },
@@ -27516,6 +28065,11 @@
                             "ms": 1760010000000,
                             "counter": 2,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760010000000,
+                            "counter": 1,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -27577,7 +28131,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -27630,6 +28185,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760010000000,
@@ -27667,7 +28226,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "9f017cd5c27409b3528d5b978117022af277f2fbcdf20fed1ce5d95502191ede",
+                    "digest": "37b05ac7ddc42fefeec6d45616fa71ace99e6b75cf4b4152ff6b973c98d5e110",
                     "booted": true
                   }
                 },
@@ -27695,6 +28254,11 @@
                             "ms": 1760010000000,
                             "counter": 2,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760010000000,
+                            "counter": 1,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -27722,7 +28286,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "318dc59b76ed614fa284611d320e6c02c62b977fef68ac7aeeaba8007d97728f",
+                    "digest": "a90ca44a97fb183d979431f98bd7e16a963b3d2666e714b35df5c94f4414e92c",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -27803,6 +28367,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760010000000,
@@ -27840,7 +28408,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "caa99083f91c8ee40576ad104de242c2d8faebf56162155c24222f50d1242224",
+                    "digest": "c2c05eb74392dd5cfeeb860f0812a34738a9df0383fa418e6d2b6effde1a35f7",
                     "booted": true
                   }
                 },
@@ -27906,6 +28474,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760010000000,
@@ -27943,7 +28515,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "caa99083f91c8ee40576ad104de242c2d8faebf56162155c24222f50d1242224",
+                "digest": "c2c05eb74392dd5cfeeb860f0812a34738a9df0383fa418e6d2b6effde1a35f7",
                 "booted": true
               }
             },
@@ -27979,7 +28551,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "caa99083f91c8ee40576ad104de242c2d8faebf56162155c24222f50d1242224"
+            "digest": "c2c05eb74392dd5cfeeb860f0812a34738a9df0383fa418e6d2b6effde1a35f7"
           }
         },
         "rows": {
@@ -27988,6 +28560,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760010000000,
@@ -28062,7 +28638,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "318dc59b76ed614fa284611d320e6c02c62b977fef68ac7aeeaba8007d97728f",
+              "digest": "a90ca44a97fb183d979431f98bd7e16a963b3d2666e714b35df5c94f4414e92c",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -28074,7 +28650,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -28134,7 +28711,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -28161,6 +28739,11 @@
                   "ms": 1760010000000,
                   "counter": 2,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760010000000,
+                  "counter": 1,
+                  "actor": "srv"
                 }
               }
             },
@@ -28189,7 +28772,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -28789,7 +29373,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -29115,6 +29700,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -29152,7 +29741,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "8dffa828926480817257c1bfa7322d31a22d0ab9fe9a5e4418777d4a14c6b277",
+                    "digest": "dd6fdc4c0d3ed822c3d91826d321adab8340fb30f6f277b5437895b6e7f994fb",
                     "booted": true
                   }
                 },
@@ -29241,6 +29830,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -29278,7 +29871,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "8dffa828926480817257c1bfa7322d31a22d0ab9fe9a5e4418777d4a14c6b277",
+                    "digest": "dd6fdc4c0d3ed822c3d91826d321adab8340fb30f6f277b5437895b6e7f994fb",
                     "booted": true
                   }
                 },
@@ -29306,6 +29899,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -29367,7 +29965,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -29420,6 +30019,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -29457,7 +30060,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "8dffa828926480817257c1bfa7322d31a22d0ab9fe9a5e4418777d4a14c6b277",
+                    "digest": "dd6fdc4c0d3ed822c3d91826d321adab8340fb30f6f277b5437895b6e7f994fb",
                     "booted": true
                   }
                 },
@@ -29485,6 +30088,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -29512,7 +30120,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "e3cd61b6aaf5fcd578f88a498be4cef4647a93079f080add82d185ec36caf3e9",
+                    "digest": "05dba2a1a17c726a684f490cfff34692e81cc4eebeef0677ae69ae79b811c871",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -29593,6 +30201,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -29630,7 +30242,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "7d0542aa39e26aa4d90e2c9611c6b18d6315d03ca81a8b6c9438fb426e3578d6",
+                    "digest": "51bca3c0a2efc6a303f2acef038a630fcc03d7be6fbe6afb92f39af8a7b6b446",
                     "booted": true
                   }
                 },
@@ -29696,6 +30308,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -29733,7 +30349,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "7d0542aa39e26aa4d90e2c9611c6b18d6315d03ca81a8b6c9438fb426e3578d6",
+                "digest": "51bca3c0a2efc6a303f2acef038a630fcc03d7be6fbe6afb92f39af8a7b6b446",
                 "booted": true
               }
             },
@@ -29769,7 +30385,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "7d0542aa39e26aa4d90e2c9611c6b18d6315d03ca81a8b6c9438fb426e3578d6"
+            "digest": "51bca3c0a2efc6a303f2acef038a630fcc03d7be6fbe6afb92f39af8a7b6b446"
           }
         },
         "rows": {
@@ -29778,6 +30394,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -29852,7 +30472,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "e3cd61b6aaf5fcd578f88a498be4cef4647a93079f080add82d185ec36caf3e9",
+              "digest": "05dba2a1a17c726a684f490cfff34692e81cc4eebeef0677ae69ae79b811c871",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -29864,7 +30484,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -29924,7 +30545,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -29951,6 +30573,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -29979,7 +30606,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -30533,7 +31161,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -30855,6 +31484,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -30892,7 +31525,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
-                    "digest": "8e260b68d13ae672aac048bc7fc1355c0bc1f2f4b8bf6d71469942ed77148ad1",
+                    "digest": "072d756a41b8ba0aff24f70d0cb7134fa68fa95474b78714f3eb74384cd2e283",
                     "booted": true
                   }
                 },
@@ -30979,6 +31612,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -31016,7 +31653,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
-                    "digest": "8e260b68d13ae672aac048bc7fc1355c0bc1f2f4b8bf6d71469942ed77148ad1",
+                    "digest": "072d756a41b8ba0aff24f70d0cb7134fa68fa95474b78714f3eb74384cd2e283",
                     "booted": true
                   }
                 },
@@ -31044,6 +31681,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -31105,7 +31747,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -31158,6 +31801,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -31195,7 +31842,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
-                    "digest": "8e260b68d13ae672aac048bc7fc1355c0bc1f2f4b8bf6d71469942ed77148ad1",
+                    "digest": "072d756a41b8ba0aff24f70d0cb7134fa68fa95474b78714f3eb74384cd2e283",
                     "booted": true
                   }
                 },
@@ -31223,6 +31870,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -31250,7 +31902,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "5d0db1efa35d953a2f852f62f4df44ef48f6dc17ad0af470d6fa4f4c43ea4d04",
+                    "digest": "38c2b2c1d738700126c856270ad9b4f014ebb1d412118ad7a8e5418febbf25ff",
                     "resultSeq": 2,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -31331,6 +31983,14 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -31368,7 +32028,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "df31307930947199aa05ebbcfc0ea79ac65c34aa33f0b656dcb7d9f1d4aa1e49",
+                    "digest": "908dd9ce3fb1dd39ecff64d827215cce4a4d6dc3711ae499a9204b6da3add06c",
                     "booted": true
                   }
                 },
@@ -31434,6 +32094,14 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      {
+                        "ms": 1760000100000,
+                        "counter": 0,
+                        "actor": "srv"
+                      },
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -31471,7 +32139,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                "digest": "df31307930947199aa05ebbcfc0ea79ac65c34aa33f0b656dcb7d9f1d4aa1e49",
+                "digest": "908dd9ce3fb1dd39ecff64d827215cce4a4d6dc3711ae499a9204b6da3add06c",
                 "booted": true
               }
             },
@@ -31507,7 +32175,7 @@
             "state": "alive",
             "seq": 2,
             "counters": {},
-            "digest": "df31307930947199aa05ebbcfc0ea79ac65c34aa33f0b656dcb7d9f1d4aa1e49"
+            "digest": "908dd9ce3fb1dd39ecff64d827215cce4a4d6dc3711ae499a9204b6da3add06c"
           }
         },
         "rows": {
@@ -31516,6 +32184,14 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  {
+                    "ms": 1760000100000,
+                    "counter": 0,
+                    "actor": "srv"
+                  },
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -31560,7 +32236,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "5d0db1efa35d953a2f852f62f4df44ef48f6dc17ad0af470d6fa4f4c43ea4d04",
+              "digest": "38c2b2c1d738700126c856270ad9b4f014ebb1d412118ad7a8e5418febbf25ff",
               "result": {
                 "s": "ok",
                 "seq": 2,
@@ -31572,7 +32248,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -31632,7 +32309,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -31659,6 +32337,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -31687,7 +32370,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -32281,7 +32965,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -32603,6 +33288,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -32640,7 +33329,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "cccd5e108db3ee132a0ff23b08a459011cecade280fe018e090b60fbb292211a",
+                    "digest": "743cefeaeec5f37f03a4bb2baa577b96e6873d616880c6d00c7eefba70524f7d",
                     "booted": true
                   }
                 },
@@ -32727,6 +33416,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -32764,7 +33457,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "cccd5e108db3ee132a0ff23b08a459011cecade280fe018e090b60fbb292211a",
+                    "digest": "743cefeaeec5f37f03a4bb2baa577b96e6873d616880c6d00c7eefba70524f7d",
                     "booted": true
                   }
                 },
@@ -32792,6 +33485,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -32861,7 +33559,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -32914,6 +33613,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -32951,7 +33654,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "cccd5e108db3ee132a0ff23b08a459011cecade280fe018e090b60fbb292211a",
+                    "digest": "743cefeaeec5f37f03a4bb2baa577b96e6873d616880c6d00c7eefba70524f7d",
                     "booted": true
                   }
                 },
@@ -32979,6 +33682,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -33014,7 +33722,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "5d0db1efa35d953a2f852f62f4df44ef48f6dc17ad0af470d6fa4f4c43ea4d04",
+                    "digest": "38c2b2c1d738700126c856270ad9b4f014ebb1d412118ad7a8e5418febbf25ff",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -33095,6 +33803,14 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -33132,7 +33848,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "97723778f0762adaaa054f320c2c9ecdda2bb84f48550b33645f0aed6d5cefb7",
+                    "digest": "2394aa9858ec1393d84119f03f7debd182da1fce1a235c2144324c4950d312bb",
                     "booted": true
                   }
                 },
@@ -33198,6 +33914,14 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      {
+                        "ms": 1760000100000,
+                        "counter": 0,
+                        "actor": "srv"
+                      },
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -33235,7 +33959,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "97723778f0762adaaa054f320c2c9ecdda2bb84f48550b33645f0aed6d5cefb7",
+                "digest": "2394aa9858ec1393d84119f03f7debd182da1fce1a235c2144324c4950d312bb",
                 "booted": true
               }
             },
@@ -33271,7 +33995,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "97723778f0762adaaa054f320c2c9ecdda2bb84f48550b33645f0aed6d5cefb7"
+            "digest": "2394aa9858ec1393d84119f03f7debd182da1fce1a235c2144324c4950d312bb"
           }
         },
         "rows": {
@@ -33280,6 +34004,14 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  {
+                    "ms": 1760000100000,
+                    "counter": 0,
+                    "actor": "srv"
+                  },
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -33324,7 +34056,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "5d0db1efa35d953a2f852f62f4df44ef48f6dc17ad0af470d6fa4f4c43ea4d04",
+              "digest": "38c2b2c1d738700126c856270ad9b4f014ebb1d412118ad7a8e5418febbf25ff",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -33336,7 +34068,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -33396,7 +34129,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -33423,6 +34157,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -33451,7 +34190,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -34051,7 +34791,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -34377,6 +35118,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -34414,7 +35159,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -34503,6 +35248,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -34540,7 +35289,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -34568,6 +35317,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -34633,7 +35387,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -34686,6 +35441,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -34723,7 +35482,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "dedbd031295d380db411b6af84fb4d7dc2f976d3df84f1eda7f2a16a43e290ee",
+                    "digest": "9172db0d574c308935e6acdf2c5d7352e6bd32d5a3840f865c98af1187d0e2f1",
                     "booted": true
                   }
                 },
@@ -34751,6 +35510,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -34782,7 +35546,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "e3cd61b6aaf5fcd578f88a498be4cef4647a93079f080add82d185ec36caf3e9",
+                    "digest": "05dba2a1a17c726a684f490cfff34692e81cc4eebeef0677ae69ae79b811c871",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -34863,6 +35627,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -34900,7 +35668,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "7d0542aa39e26aa4d90e2c9611c6b18d6315d03ca81a8b6c9438fb426e3578d6",
+                    "digest": "51bca3c0a2efc6a303f2acef038a630fcc03d7be6fbe6afb92f39af8a7b6b446",
                     "booted": true
                   }
                 },
@@ -34966,6 +35734,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -35003,7 +35775,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "7d0542aa39e26aa4d90e2c9611c6b18d6315d03ca81a8b6c9438fb426e3578d6",
+                "digest": "51bca3c0a2efc6a303f2acef038a630fcc03d7be6fbe6afb92f39af8a7b6b446",
                 "booted": true
               }
             },
@@ -35039,7 +35811,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "7d0542aa39e26aa4d90e2c9611c6b18d6315d03ca81a8b6c9438fb426e3578d6"
+            "digest": "51bca3c0a2efc6a303f2acef038a630fcc03d7be6fbe6afb92f39af8a7b6b446"
           }
         },
         "rows": {
@@ -35048,6 +35820,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -35122,7 +35898,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "e3cd61b6aaf5fcd578f88a498be4cef4647a93079f080add82d185ec36caf3e9",
+              "digest": "05dba2a1a17c726a684f490cfff34692e81cc4eebeef0677ae69ae79b811c871",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -35134,7 +35910,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -35194,7 +35971,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -35221,6 +35999,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -35249,7 +36032,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -35956,7 +36740,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -36278,6 +37063,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -36315,7 +37104,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "6719da20abefdbe0b104e88e3bad66af4b9c5194610e2bddba1422b68265b00c",
+                    "digest": "546ab7b98191da0c5b399a204c7676f666ad2d1a285ae59e332b46b76e52f3aa",
                     "booted": true
                   }
                 },
@@ -36402,6 +37191,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -36439,7 +37232,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "6719da20abefdbe0b104e88e3bad66af4b9c5194610e2bddba1422b68265b00c",
+                    "digest": "546ab7b98191da0c5b399a204c7676f666ad2d1a285ae59e332b46b76e52f3aa",
                     "booted": true
                   }
                 },
@@ -36467,6 +37260,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -36522,7 +37320,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -36575,6 +37374,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -36612,7 +37415,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "6719da20abefdbe0b104e88e3bad66af4b9c5194610e2bddba1422b68265b00c",
+                    "digest": "546ab7b98191da0c5b399a204c7676f666ad2d1a285ae59e332b46b76e52f3aa",
                     "booted": true
                   }
                 },
@@ -36640,6 +37443,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -36661,7 +37469,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "9f05d9be3b680094740ff12b19d85d8eb5309cc2b6fd92e558b5746ccfa4e559",
+                    "digest": "61f8c21890436c58cf417e69e405800d5a2e0eb2dc9d36419dada5925d0df4bf",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -36742,6 +37550,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -36779,7 +37591,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "4b1070b42c4c8dd86087eecf2008d24bfcf81a4a7a89c29c6c0fbc3afdacb331",
+                    "digest": "7f464ff53345f96728de5ba2aecbe890de8fe0956bb897cfd89bc80f09be6948",
                     "booted": true
                   }
                 },
@@ -36845,6 +37657,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -36882,7 +37698,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "4b1070b42c4c8dd86087eecf2008d24bfcf81a4a7a89c29c6c0fbc3afdacb331",
+                "digest": "7f464ff53345f96728de5ba2aecbe890de8fe0956bb897cfd89bc80f09be6948",
                 "booted": true
               }
             },
@@ -36918,7 +37734,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "4b1070b42c4c8dd86087eecf2008d24bfcf81a4a7a89c29c6c0fbc3afdacb331"
+            "digest": "7f464ff53345f96728de5ba2aecbe890de8fe0956bb897cfd89bc80f09be6948"
           }
         },
         "rows": {
@@ -36927,6 +37743,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -37001,7 +37821,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "9f05d9be3b680094740ff12b19d85d8eb5309cc2b6fd92e558b5746ccfa4e559",
+              "digest": "61f8c21890436c58cf417e69e405800d5a2e0eb2dc9d36419dada5925d0df4bf",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -37013,7 +37833,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -37073,7 +37894,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -37100,6 +37922,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -37128,7 +37955,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]
@@ -37835,7 +38663,8 @@
                         "mood": "1760000100000:0:srv",
                         "energy": "1760000100000:0:srv",
                         "source": "1760000100000:0:srv",
-                        "documentStamp": "1760000100000:0:srv"
+                        "documentStamp": "1760000100000:0:srv",
+                        "clearedOver": "1760000100000:0:srv"
                       }
                     }
                   ]
@@ -38157,6 +38986,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -38194,7 +39027,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "6719da20abefdbe0b104e88e3bad66af4b9c5194610e2bddba1422b68265b00c",
+                    "digest": "546ab7b98191da0c5b399a204c7676f666ad2d1a285ae59e332b46b76e52f3aa",
                     "booted": true
                   }
                 },
@@ -38281,6 +39114,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -38318,7 +39155,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "6719da20abefdbe0b104e88e3bad66af4b9c5194610e2bddba1422b68265b00c",
+                    "digest": "546ab7b98191da0c5b399a204c7676f666ad2d1a285ae59e332b46b76e52f3aa",
                     "booted": true
                   }
                 },
@@ -38346,6 +39183,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -38401,7 +39243,8 @@
                         "mood": "1760000100003:0:srv",
                         "energy": "1760000100003:0:srv",
                         "source": "1760000100003:0:srv",
-                        "documentStamp": "1760000100003:0:srv"
+                        "documentStamp": "1760000100003:0:srv",
+                        "clearedOver": "1760000100003:0:srv"
                       }
                     }
                   ]
@@ -38454,6 +39297,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100000:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100000,
@@ -38491,7 +39338,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6Mn0",
-                    "digest": "6719da20abefdbe0b104e88e3bad66af4b9c5194610e2bddba1422b68265b00c",
+                    "digest": "546ab7b98191da0c5b399a204c7676f666ad2d1a285ae59e332b46b76e52f3aa",
                     "booted": true
                   }
                 },
@@ -38519,6 +39366,11 @@
                             "ms": 1760000100003,
                             "counter": 0,
                             "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "over": {
+                            "ms": 1760000100000,
+                            "counter": 0,
+                            "actor": "srv"
                           }
                         }
                       },
@@ -38540,7 +39392,7 @@
                       }
                     ],
                     "n": 2,
-                    "digest": "68139531e66d3bc578d7a1124bdcf59a6577e547cf2acfdde2a13486bcb930be",
+                    "digest": "02365bdcd3db8506b1fbf08d19d8a775305c5371d9a9e98d30e1639e50ed591d",
                     "resultSeq": 3,
                     "resultEpoch": "ep-1",
                     "writeTargets": [
@@ -38621,6 +39473,10 @@
                       "t": "page",
                       "id": "2026-10-01",
                       "f": {
+                        "clearedOver": [
+                          null,
+                          "1760000100003:0:srv"
+                        ],
                         "documentStamp": [
                           {
                             "ms": 1760000100003,
@@ -38658,7 +39514,7 @@
                 "cursors": {
                   "self/journal": {
                     "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                    "digest": "4b18a3e7515096412e0d25b16e281e45d53dd6159265144d1cdf9ab26dc0a9b1",
+                    "digest": "72bc906d77d36c0b63b5575baa07c70b78a330104a4d486c4565f6e8f9cdca9d",
                     "booted": true
                   }
                 },
@@ -38724,6 +39580,10 @@
                   "t": "page",
                   "id": "2026-10-01",
                   "f": {
+                    "clearedOver": [
+                      null,
+                      "1760000100003:0:srv"
+                    ],
                     "documentStamp": [
                       {
                         "ms": 1760000100003,
@@ -38761,7 +39621,7 @@
             "cursors": {
               "self/journal": {
                 "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6M30",
-                "digest": "4b18a3e7515096412e0d25b16e281e45d53dd6159265144d1cdf9ab26dc0a9b1",
+                "digest": "72bc906d77d36c0b63b5575baa07c70b78a330104a4d486c4565f6e8f9cdca9d",
                 "booted": true
               }
             },
@@ -38797,7 +39657,7 @@
             "state": "alive",
             "seq": 3,
             "counters": {},
-            "digest": "4b18a3e7515096412e0d25b16e281e45d53dd6159265144d1cdf9ab26dc0a9b1"
+            "digest": "72bc906d77d36c0b63b5575baa07c70b78a330104a4d486c4565f6e8f9cdca9d"
           }
         },
         "rows": {
@@ -38806,6 +39666,10 @@
               "t": "page",
               "id": "2026-10-01",
               "f": {
+                "clearedOver": [
+                  null,
+                  "1760000100003:0:srv"
+                ],
                 "documentStamp": [
                   {
                     "ms": 1760000100003,
@@ -38880,7 +39744,7 @@
           "rp_00000000000000000000000000000001": [
             {
               "n": 2,
-              "digest": "68139531e66d3bc578d7a1124bdcf59a6577e547cf2acfdde2a13486bcb930be",
+              "digest": "02365bdcd3db8506b1fbf08d19d8a775305c5371d9a9e98d30e1639e50ed591d",
               "result": {
                 "s": "ok",
                 "seq": 3,
@@ -38892,7 +39756,8 @@
                       "mood": "1760000100003:0:srv",
                       "energy": "1760000100003:0:srv",
                       "source": "1760000100003:0:srv",
-                      "documentStamp": "1760000100003:0:srv"
+                      "documentStamp": "1760000100003:0:srv",
+                      "clearedOver": "1760000100003:0:srv"
                     }
                   }
                 ]
@@ -38952,7 +39817,8 @@
                     "mood": "1760000100000:0:srv",
                     "energy": "1760000100000:0:srv",
                     "source": "1760000100000:0:srv",
-                    "documentStamp": "1760000100000:0:srv"
+                    "documentStamp": "1760000100000:0:srv",
+                    "clearedOver": "1760000100000:0:srv"
                   }
                 }
               ]
@@ -38979,6 +39845,11 @@
                   "ms": 1760000100003,
                   "counter": 0,
                   "actor": "r_aaaaaaaaaaaa"
+                },
+                "over": {
+                  "ms": 1760000100000,
+                  "counter": 0,
+                  "actor": "srv"
                 }
               }
             },
@@ -39007,7 +39878,8 @@
                     "mood": "1760000100003:0:srv",
                     "energy": "1760000100003:0:srv",
                     "source": "1760000100003:0:srv",
-                    "documentStamp": "1760000100003:0:srv"
+                    "documentStamp": "1760000100003:0:srv",
+                    "clearedOver": "1760000100003:0:srv"
                   }
                 }
               ]

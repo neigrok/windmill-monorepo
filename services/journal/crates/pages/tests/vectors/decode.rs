@@ -39,6 +39,7 @@ pub enum Command {
         day: Day,
         document: Document,
         stamp: DocumentStamp,
+        over: Option<DocumentStamp>,
     },
     Claim {
         day: Day,
@@ -63,10 +64,12 @@ impl Command {
             }
             None => {
                 let stamp = stamp(&args["stamp"])?;
+                let over = over(&args["over"])?;
                 Ok(Command::Save {
                     day,
                     document,
                     stamp,
+                    over,
                 })
             }
         }
@@ -75,6 +78,15 @@ impl Command {
 
 pub fn stamp(value: &Value) -> Result<DocumentStamp, Stopped> {
     Ok(DocumentStamp::new(pair(value)?, text(&value["actor"])?)?)
+}
+
+// The stamp of the page a save was written on, which the device's own cases do not name yet.
+pub fn over(value: &Value) -> Result<Option<DocumentStamp>, Stopped> {
+    if value.is_null() {
+        return Ok(None);
+    }
+
+    Ok(Some(stamp(value)?))
 }
 
 pub fn pair(value: &Value) -> Result<ClockPair, Stopped> {

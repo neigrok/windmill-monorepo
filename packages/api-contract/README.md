@@ -165,8 +165,8 @@ them. [gym/sync/corpus/README.md](gym/sync/corpus/README.md) has what they add t
 
 Journal's sync rails ([journal-service.md](../../docs/foundation/journal-service.md) §6.1): the registry
 `journal.registry.json`, version 17, minimum 17, which is `sync/journal.registry.json` with one more device row, the
-unsent page of a day; its composition `journal` in `composition.json`; and `corpus/`, the vectors the sync reference
-generates for them. [journal/sync/corpus/README.md](journal/sync/corpus/README.md) has what they add to the shared
+unsent page of a day, and with a save's `over` and a page's `clearedOver`, which say what a clearing had seen; its
+composition `journal` in `composition.json`; and `corpus/`, the vectors the sync reference generates for them. [journal/sync/corpus/README.md](journal/sync/corpus/README.md) has what they add to the shared
 journal vectors, the carry between two stores among them.
 
 ## `genesis.js`

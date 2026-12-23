@@ -143,6 +143,12 @@ const laterRuns = () => {
       phone.restart().carry(1).restart().carry().read();
       return arrives(phone.switched());
     }],
+    ["a second run cut short after it added, and the older build then shortened what it took: the shorter text stands", () => {
+      const phone = carried().restart().write("Morning walk late words", OLDER).begin();
+      phone.restart().carry(1).restart().write("Morning walk late", OLDER);
+      phone.restart().carry().read();
+      return arrives(phone.switched());
+    }],
     ["a second run: what the older build pulled since is drawn before anything is pulled", () => {
       const phone = carried().restart().elsewhere("Written elsewhere");
       phone.sync("shared", OLDER).begin();
@@ -417,8 +423,8 @@ const unsentPages = () => {
   ];
 };
 
-// A page cleared on one side while the other still holds writing of it. The clearing erases what was written before it, and
-// nobody deletes words they never saw.
+// A page cleared on one side while the other still holds writing of it. Nobody deletes words they never saw, whichever side
+// they wait on, but for a clearing made up to version 16, which says nothing of what it had seen and erases all before it.
 const clearings = () => {
   const keeps = (phone) => phone.signOut("shared", "keep", OLDER);
   const carriedOver = (phone, ...signIns) => {
@@ -441,9 +447,27 @@ const clearings = () => {
     return phone;
   };
   return [
-    ["cleared elsewhere after the unsent page was written: the day is blank", () => carriedOver(secret().write("Secret text and more", OLDER).begin().switched().elsewhere(""))],
-    ["cleared elsewhere after the unsent page was written, before a sign-out with Keep: the day is blank", () => (
+    ["cleared elsewhere after the unsent page was written, by a device that had not seen it: it stands whole", () => carriedOver(secret().write("Secret text and more", OLDER).begin().switched().elsewhere(""))],
+    ["cleared elsewhere after the unsent page was written, by a device that had not seen it, before a sign-out with Keep: it stands whole", () => (
       carriedOver(keeps(secret().write("Secret text and more", OLDER)).begin().switched().elsewhere(""), {}))],
+    ["cleared elsewhere over the unsent page itself, which the old server had taken, its answer lost: the day is blank", () => {
+      const phone = secret().write("Secret text and more", OLDER);
+      phone.push("shared", { ...OLDER, isLost: true });
+      return carriedOver(phone.begin().switched().elsewhere(""));
+    }],
+    ["cleared elsewhere over the unsent page itself, and more was written on it here since: it stands whole", () => {
+      const phone = secret().write("Secret text and more", OLDER);
+      phone.push("shared", { ...OLDER, isLost: true });
+      return carriedOver(phone.write("Secret text and more still", OLDER).begin().switched().elsewhere(""));
+    }],
+    ["cleared elsewhere up to version 16, after the unsent page was written: that clearing says nothing of what it had seen, and the day is blank", () => (
+      carriedOver(secret().write("Secret text and more", OLDER).elsewhere("").begin().switched()))],
+    ["cleared elsewhere over an older build's late save, which this store took in beside words of its own: they stand", () => {
+      const phone = secret().carry().write("Written first").restart();
+      phone.sync("shared", OLDER).write("Secret text and late words", OLDER);
+      phone.push("shared", OLDER);
+      return carriedOver(phone.begin().switched().restart().elsewhere(""));
+    }],
     ["cleared elsewhere before the unsent page was written: the unsent page stands whole", () => {
       const phone = secret().switched().elsewhere("").write("Secret text and more", OLDER).begin();
       return carriedOver(phone);
@@ -454,18 +478,18 @@ const clearings = () => {
     ["cleared here after another device wrote words this one never saw: those words stay", () => carriedOver(secret().switched().elsewhere("Written elsewhere").write("", OLDER).begin())],
     ["cleared here after another device wrote words this one never saw, before a sign-out with Keep: those words stay", () => (
       carriedOver(keeps(secret().switched().elsewhere("Written elsewhere").write("", OLDER)).begin(), {}))],
-    ["cleared elsewhere, and confirmed here, after an older build's late save: the day stays blank", () => {
+    ["cleared elsewhere, and confirmed here, over the page an older build's late save was written on: that save stands", () => {
       const phone = lateSave().elsewhere("").sync("own").begin();
       return carriedOver(phone.restart());
     }],
-    ["cleared here, and sent, after an older build's late save: the day stays blank", () => carriedOver(lateSave().write("").sync("own").begin().restart())],
-    ["cleared here, and not yet sent, after an older build's late save: the day is blank", () => carriedOver(lateSave().write("").begin().restart())],
-    ["cleared in an older build after journal's store took writing of the day: the day is blank", () => {
+    ["cleared here, and sent, where an older build's late save was not drawn: that save stands", () => carriedOver(lateSave().write("").sync("own").begin().restart())],
+    ["cleared here, and not yet sent, where an older build's late save was not drawn: that save stands", () => carriedOver(lateSave().write("").begin().restart())],
+    ["cleared in an older build, which draws nothing of what journal's store took since: that writing stands", () => {
       const phone = secret().carry().write("Secret text and more").restart();
       phone.sync("shared", OLDER).write("", OLDER).begin().switched();
       return carriedOver(phone.restart());
     }],
-    ["cleared elsewhere after an unsent page a claim meets: the claim alone", () => (
+    ["cleared elsewhere by a device that had seen neither an unsent page nor the claim that meets it: both stand", () => (
       carriedOver(keeps(secret().write("Secret text and more", OLDER)).write("Evening", OLDER).begin().switched().elsewhere(""), ADD))],
     ["cleared elsewhere while a late claim waits: the claim alone, which took in no page", () => {
       const phone = keeps(secret().carry().restart()).write("Evening", OLDER).signIn("shared", { ...OLDER, ...ADD }).switched().sync("own").begin();
@@ -503,10 +527,62 @@ const clearings = () => {
       phone.push("shared", { ...OLDER, isLost: true });
       return carriedOver(phone.begin().switched().elsewhere(""));
     }],
-    ["cleared elsewhere while an unsent page is too long to join: the day is blank", () => {
+    ["cleared elsewhere while an unsent page is too long to join: the page it did not fit beside is gone, and it is saved", () => {
       const phone = secret().write("a".repeat(TOO_LONG - 8), OLDER).begin().switched().elsewhere("Written elsewhere");
       phone.carry().sync("own").elsewhere("");
       return arrives(phone);
+    }],
+  ];
+};
+
+// A delete in journal's own store, once its first pull is complete, erases only what stood on the page it was made on. "Secret
+// text and more" is another device's, and reaches this one after the delete.
+const deletes = () => {
+  const inUse = () => signedIn(["Secret text"]).switched().carry().sync("own").begin();
+  const writtenOn = (phone) => phone.elsewhere("Secret text and more");
+  const keptAndBack = (phone) => phone.signOut("own", "keep").signIn("own");
+  return [
+    ["deleted here after another device wrote on: the page stays, and is drawn again", () => arrives(writtenOn(inUse()).write("").read())],
+    ["edited here and deleted, neither sent: the delete goes in the edit's place, and the day is blank", () => arrives(inUse().write("Secret text edited").write("").read())],
+    ["edited here and deleted, neither sent, after another device wrote on: that device's page stays", () => (
+      arrives(writtenOn(inUse()).write("Secret text edited").write("").read()))],
+    ["edited here and deleted, neither sent, the other device's page pulled in between and never drawn: that page stays", () => {
+      const phone = writtenOn(inUse().write("Secret text edited"));
+      phone.pull("own");
+      return arrives(phone.read().write("").read());
+    }],
+    ["edited here and deleted, neither sent, then a sign-out with Keep: the delete still names the page the edit was written on, and the day is blank", () => (
+      arrives(keptAndBack(inUse().write("Secret text edited").write("")).read()))],
+    ["edited here and deleted, neither sent, after another device wrote on, then a sign-out with Keep: that device's page stays", () => (
+      arrives(keptAndBack(writtenOn(inUse()).write("Secret text edited").write("")).read()))],
+    ["deleted here, written again and deleted again, nothing sent: one delete, over the page that stands", () => arrives(inUse().write("").write("New words").write("").read())],
+    ["edited here, sent, and deleted: the delete names the edit, and the day is blank", () => {
+      const phone = inUse().write("Secret text edited");
+      phone.push("own");
+      return arrives(phone.write("").read());
+    }],
+    ["edited here, sent over another device's page, and deleted before that page was pulled: the edit had replaced it, and the day is blank", () => {
+      const phone = writtenOn(inUse()).write("Secret text edited");
+      phone.push("own", { isLost: true });
+      return arrives(phone.write("").read());
+    }],
+    ["written here, unsent when another device deleted the day: the words come back whole, and a delete here then takes them", () => {
+      const phone = inUse().write("Secret text and tea").elsewhere("").sync("own").read();
+      return arrives(phone.write("").read());
+    }],
+    ["written here twice, unsent when another device deleted the day: the last text stands, and the first is an older version", () => (
+      arrives(inUse().write("Secret text and tea").write("Secret text and coffee").elsewhere("").read()))],
+    ["written and deleted here, neither sent, where another device deleted the day too: the day stays blank", () => (
+      arrives(inUse().write("Secret text and tea").elsewhere("").write("").read()))],
+    ["an unsent edit that retired an invitation, and a delete in its place: the invitation is retired all the same", () => (
+      arrives(inUse().write("Secret text edited", { retirements: { scales: "retired" } }).write("").read()))],
+    ["words taken out of a page saved but not yet pulled, while a claim of the day is on its way: they stay out", () => {
+      const phone = inUse().write("Secret text and more").signOut("own", "keep").write("Evening").signIn("own", ADD);
+      phone.pull("own");
+      phone.step({ op: "settle", store: "own" });
+      phone.push("own");
+      phone.push("own");
+      return arrives(phone.write("Secret text\n\nEvening").read());
     }],
   ];
 };
@@ -569,6 +645,6 @@ const accountChanges = () => [
 ];
 
 export function files() {
-  const cases = [...theCarry(), ...laterRuns(), ...claims(), ...unsentPages(), ...clearings(), ...claimMeetsRow(), ...accountChanges()];
+  const cases = [...theCarry(), ...laterRuns(), ...claims(), ...unsentPages(), ...clearings(), ...deletes(), ...claimMeetsRow(), ...accountChanges()];
   return { "carry.json": cases.map(([name, play]) => play().vector(name)) };
 }

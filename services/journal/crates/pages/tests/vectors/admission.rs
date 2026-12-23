@@ -17,6 +17,10 @@ pub enum Admission {
 impl Admission {
     pub fn new(input: &Value) -> Result<Admission, Stopped> {
         let command = &input["intent"]["cmd"];
+        let is_save = command["name"] == "journal.savePage";
+        if is_save && command["args"].get("over").is_none() {
+            return Err(Stopped::BeforeTheRules);
+        }
         let mut deltas = input["intent"]["d"].as_array().into_iter().flatten();
         if command.is_null() || deltas.any(|delta| delta["t"] == "page") {
             return Err(Stopped::BeforeTheRules);
@@ -28,9 +32,10 @@ impl Admission {
                 day,
                 document,
                 stamp,
+                over,
             } => Ok(Admission::Saved(match account.page(day) {
-                Some(page) => page.save(document, stamp),
-                None => SaveOutcome::Replaced(Page::first(day, document, stamp)),
+                Some(page) => page.save(document, stamp, over.as_ref()),
+                None => SaveOutcome::Replaced(Page::first(day, document, stamp, over)),
             })),
             Command::Claim { day, claim } => {
                 if account.receipt(claim.id()).is_some() {
@@ -95,7 +100,9 @@ impl Account<'_> {
             decode::source(&registers["source"][0]).unwrap(),
         );
         let stamp = decode::stamp(&registers["documentStamp"][0]).unwrap();
-        Some(Page::held(day, document, stamp))
+        let cleared_over =
+            registers.get("clearedOver").and_then(|register| decode::over(&register[0]).unwrap());
+        Some(Page::held(day, document, stamp, cleared_over))
     }
 
     fn receipt(&self, claim_id: &ClaimId) -> Option<ClaimReceipt> {

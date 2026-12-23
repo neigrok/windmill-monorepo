@@ -878,14 +878,129 @@ function railsErasures() {
   ];
 }
 
-// Journal's rails corpus (journal/sync/corpus): every shared case's input answered again under the rails registry, then
-// its own.
+// What a clearing may say of the page it was written over, and what the service then leaves of the page and its older
+// versions. "Account words." is written by another device over "Second words.".
+function railsClearings() {
+  const standing = content(NOW - 200);
+  const before = content(NOW - 1998);
+  const own = content(NOW - 50, 0, "ios:writer");
+  const clearing = (edit) => save({ body: "", ...edit });
+  const words = rewritten("Account words.");
+  const saved = admission("saved", save({ body: "Own words.", stamp: own }), words).expect.state;
+  const adopted = state([page({ f: regs({ mood: 6, energy: 3, source: "typed", documentStamp: content(0, 0, "") }, `${NOW - 200}:0:srv`) })]);
+  const malformed = content(NOW, 0, "bad\u0001actor");
+  return [
+    ["a clearing over a page another device has written on since writes nothing, and every older version stays", clearing({ body: " \n", over: before }), words],
+    ["a clearing of a day its device held no page of writes nothing where the day has one", clearing({ over: null }), words],
+    ["a clearing over its device's own save, which lost to a later page, writes nothing", clearing({ over: content(NOW - 300, 0, "ios:writer") }), words],
+    ["a clearing over its device's own save, which was refused, writes nothing over the page that save was written on", clearing({ over: content(NOW - 150, 0, "ios:writer") }), words],
+    ["a clearing over its device's own save that stands erases what that save had replaced", clearing({ over: own, stamp: content(NOW, 0, "ios:writer") }), saved],
+    ["a clearing over an adopted page names the unset stamp", clearing({ over: content(0, 0, "") }), adopted],
+    ["a clearing that names a page the day no longer has leaves the marker", clearing({ over: before })],
+    ["a clearing over another page than the blank one that stands moves the marker, and erases the older versions still there", clearing({ over: before }), rewritten("")],
+    ["written words replace the page that stands, whichever they name", save({ over: null }), words],
+    ["a page name that is no content stamp is invalid", save({ over: malformed }), words],
+    ["a save that would lose is still refused for a page name that is no content stamp", save({ stamp: before, over: malformed }), words],
+    ["a save that says nothing of its page is invalid", save(), words],
+    ["an over-long body that names no content stamp is too large", save({ body: "x".repeat(131073), over: malformed }), words],
+  ].map(([name, intent, on]) => admission(name, intent, on ?? state()));
+}
+
+// A page cleared from version 17 on keeps what its clearing had seen, and stands against no save written after that. "Account
+// words." is the page the clearing was made on. "Words" waited unsent on one device when another cleared the day, and "Later
+// words" on a third.
+function railsReturns() {
+  const [waiting, later, cleared, again] = [150, 120, 50, 10].map((ago) => content(NOW - ago, 0, "ios:writer"));
+  const standing = content(NOW - 200);
+  const steps = [];
+  const then = (name, intent, on) => {
+    const step = admittedUnder(journalRailsRegistry, name, { state: on, origin: ORIGIN, intent, serverNow: NOW });
+    steps.push(step);
+    return step.expect.state;
+  };
+  const clearing = save({ body: "", stamp: cleared, over: standing });
+  const words = save({ body: "Words", stamp: waiting, over: standing });
+  const laterWords = save({ body: "Later words", stamp: later, over: standing });
+  const markerMoved = save({ body: "", stamp: again, over: cleared });
+  const claimed = claim({ body: "Evening" });
+
+  const blank = then("a clearing keeps the content stamp of the page it was made on", clearing, rewritten("Account words."));
+  const back = then("a save its clearing had not seen brings the page back whole, under the save's own stamp", words, blank);
+  then("the same save sent again writes nothing", words, back);
+  then("the clearing sent again after the page came back writes nothing", clearing, back);
+  then("a clearing that arrives after the save it had not seen writes nothing, and the same page stands", clearing,
+    then("a save its clearing had not seen lands first", words, rewritten("Account words.")));
+  const blankAgain = then("a second clearing, made on the page that came back, erases it", save({ body: "", stamp: again, over: waiting }), back);
+  then("a save the second clearing had seen writes nothing", words, blankAgain);
+  then("a save sent again that the first clearing was made on writes nothing", save({ body: "Account words.", stamp: standing, over: null }), blank);
+  then("a save older than the page a clearing was made on writes nothing", save({ body: "Words", stamp: content(NOW - 300), over: null }), blank);
+
+  then("of two saves a clearing had not seen the later stands, and the earlier is an older version", laterWords, back);
+  then("of two saves a clearing had not seen the earlier writes nothing after the later", words,
+    then("the later of two saves a clearing had not seen brings its page back", laterWords, blank));
+
+  then("a clearing that had seen no page keeps the unset stamp", save({ body: "", stamp: cleared, over: null }), state());
+  then("a clearing that had seen no page stands against no save", save({ body: "Words", stamp: waiting, over: null }), steps.at(-1).expect.state);
+  const moved = then("a clearing over a blank page moves the marker, and takes nothing more", markerMoved, blank);
+  then("a save neither clearing had seen brings the page back", words, moved);
+  then("a clearing older than the blank page writes nothing", save({ body: "", stamp: later, over: standing }), blank);
+  then("a blank claim over a blank page takes nothing more", claim({ body: " \n" }), blank);
+  then("words written after a clearing stand against a save written before them", words,
+    then("a claim over a cleared page stands alone, and the page keeps nothing of the clearing", claimed, blank));
+
+  const { state: older } = admission("cleared up to version 16", save({ body: "", stamp: cleared }), rewritten("Account words.")).expect;
+  then("a page cleared up to version 16 names nothing, and stands against every save written before it", words, older);
+  const olderMoved = then("a clearing over a page cleared up to version 16 keeps that page's stamp", markerMoved, older);
+  then("a save written before a page cleared up to version 16 writes nothing after a second clearing either", words, olderMoved);
+  then("a save written between the two brings the page back", save({ body: "Words", stamp: content(NOW - 30), over: null }), olderMoved);
+  return steps;
+}
+
+// A save as version 17 sends it. A shared case's names the page that stands, or none where the day has none.
+function namingItsPage({ name, input }) {
+  const { state: before, intent } = input;
+  if (intent.cmd?.name !== "journal.savePage") return { name, input };
+  const { args } = intent.cmd;
+  const over = new ServerState(before).row(KEY, "page", args.day)?.f.documentStamp[0] ?? null;
+  return { name, input: { ...input, intent: { ...intent, cmd: { ...intent.cmd, args: { over, ...args } } } } };
+}
+
+// The same for the saves a device commits here, each on a day it holds no page of.
+function committingOverNone({ name, input }) {
+  const steps = input.steps.map((step) => {
+    const cmd = step.opts?.cmd;
+    if (cmd?.name !== "journal.savePage") return step;
+    return { ...step, opts: { ...step.opts, cmd: { ...cmd, args: { ...cmd.args, over: null } } } };
+  });
+  return { name, input: { ...input, steps } };
+}
+
+// What version 16 holds or sends in place of a version 17 value, wherever a sample has one: its saves name no page, and its
+// pages keep nothing of a clearing.
+export function asSixteen(value) {
+  if (Array.isArray(value)) return value.map(asSixteen);
+  if (value === null || typeof value !== "object") return value;
+  const { clearedOver, ...held } = value;
+  if (held.name === "journal.savePage") delete (held.args = { ...held.args }).over;
+  return Object.fromEntries(Object.entries(held).map(([key, part]) => [key, asSixteen(part)]));
+}
+
+// Both versions' digests cover what only one of them holds.
+export function withoutDigests(value) {
+  if (Array.isArray(value)) return value.map(withoutDigests);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).filter(([key]) => key !== "digest").map(([key, part]) => [key, withoutDigests(part)]));
+}
+
+// Journal's rails corpus (journal/sync/corpus): every shared case's input answered again under the rails registry, its saves
+// naming their page, then its own.
 export function railsFiles() {
   const under = (judge, vectors) => vectors.map(({ name, input }) => judge(journalRailsRegistry, name, input));
+  const admissions = [...[...admissionVectors(), ...railsAdmissions(), ...railsErasures()].map(namingItsPage), ...railsClearings(), ...railsReturns()];
   return {
-    "admit.json": under(admittedUnder, [...admissionVectors(), ...railsAdmissions(), ...railsErasures()]),
+    "admit.json": under(admittedUnder, admissions),
     "revisions.json": revisionVectors(),
     "content-clock.json": clockVectors(),
-    "client.json": under(clientUnder, clientVectors()),
+    "client.json": under(clientUnder, clientVectors().map(committingOverNone)),
   };
 }

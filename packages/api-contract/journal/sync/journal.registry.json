@@ -322,6 +322,38 @@
               }
             }
           }
+        },
+        "clearedOver": {
+          "kind": "lww",
+          "writer": "server",
+          "domain": {
+            "type": "object",
+            "required": [
+              "ms",
+              "counter",
+              "actor"
+            ],
+            "properties": {
+              "ms": {
+                "type": "number",
+                "integer": true,
+                "min": 0,
+                "max": 9007199254740991
+              },
+              "counter": {
+                "type": "number",
+                "integer": true,
+                "min": 0,
+                "max": 4294967295
+              },
+              "actor": {
+                "type": "string",
+                "unit": "bytes",
+                "max": 64
+              }
+            },
+            "nullable": true
+          }
         }
       },
       "visibleWhen": [
@@ -455,6 +487,37 @@
                 "max": 64
               }
             }
+          }
+        },
+        "over": {
+          "type": "json",
+          "domain": {
+            "type": "object",
+            "required": [
+              "ms",
+              "counter",
+              "actor"
+            ],
+            "properties": {
+              "ms": {
+                "type": "number",
+                "integer": true,
+                "min": 0,
+                "max": 9007199254740991
+              },
+              "counter": {
+                "type": "number",
+                "integer": true,
+                "min": 0,
+                "max": 4294967295
+              },
+              "actor": {
+                "type": "string",
+                "unit": "bytes",
+                "max": 64
+              }
+            },
+            "nullable": true
           }
         }
       },

@@ -8,6 +8,7 @@ import { PageJoin } from "./join.js";
 import { compareDocumentStamps } from "./product.js";
 import { UnsentPage, isUnsentPageKey, unsentPageKey } from "./unsent.js";
 
+const laterClock = (a, b) => ((b.ms - a.ms || b.counter - a.counter) > 0 ? { ms: b.ms, counter: b.counter } : a);
 const heardAt = ({ sessions }) => Math.max(0, ...sessions.map((session) => session.heardAt));
 
 // The device rows that hold work no entry carries, by key.
@@ -27,9 +28,12 @@ function adoptedRows(incoming, kept, registry) {
   for (const key of met) {
     const here = kept[key];
     const late = incoming[key];
-    if (isUnsentPageKey(key)) rows[key] = { ...new UnsentPage(here).joinedWith(late, join) };
+    if (isUnsentPageKey(key)) {
+      rows[key] = { ...new UnsentPage(here).joinedWith(new UnsentPage(late), join) };
+      rows.contentClock = laterClock(rows.contentClock, rows[key].stamp);
+    }
     if (isClaimKey(key) && late.touched.length > 0) rows[key] = claimEdited(here, here.touched.length > 0 ? join.both(here.latest, late.latest) : late.latest);
-    if (key === "contentClock" && (late.ms - here.ms || late.counter - here.counter) > 0) rows[key] = late;
+    if (key === "contentClock") rows[key] = laterClock(rows[key], late);
     // A device runs one take at a time, so the one heard later is the one still open.
     if (key === "talkTake" && heardAt(late) > heardAt(here)) rows[key] = late;
   }
@@ -50,12 +54,14 @@ function rowsOfEntries({ entries, rows, confirmed, meeting }, registry) {
     // A save that left the text alone predicts none, and was written over what it holds.
     const base = predict?.[0]?.x?.body.base ?? { text: cmd.args.body };
     const page = confirmedPage(confirmed, cmd.args.day);
+    // An older build's save names no page: it was written over the confirmed one where that holds its base.
     const isOver = page !== null && (base.rev === undefined ? base.text === page.document.body : base.rev === page.rev)
       && compareDocumentStamps(page.stamp, stamp) < 0;
+    const { over = isOver ? page.stamp : null } = cmd.args;
     // The claims the save was sent with stand beside the row.
     const { document: latest } = new DayWriting({ entries: [entry], rows, confirmed, notices: [], epoch: null }, cmd.args.day, registry).account.page;
     next[key] = { ...(next[key] ? new UnsentPage(next[key]).withSave(latest, stamp)
-      : new UnsentPage({ latest, stamp, seen: isOver ? [page.stamp, stamp] : [stamp], over: [base] })) };
+      : new UnsentPage({ latest, stamp, seen: over === null ? [stamp] : [over, stamp], over: [base] })) };
     intents[localId] = rest;
   }
   return { rows: next, intents };

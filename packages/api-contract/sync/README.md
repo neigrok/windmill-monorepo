@@ -134,7 +134,7 @@ bundle.
 | `server/push.js`, `server/pull.js`, `server/requests.js` | §6.2 and §6.6, §6.7 and §6.8 and §9.2, §6.3 |
 | `probe/product.js` | the probe's product rules (its Appendix A) |
 | `gym/product.js` | gym's product rules and R118 metadata (A.2) |
-| `journal/product.js` | journal's whole-page save and claim rules, content clock and audit pruning (A.3) |
+| `journal/product.js` | journal's whole-page save and claim rules, what a clearing had seen, content clock and audit pruning (A.3) |
 | `journal/join.js` | how two texts of a day become one page (A.3 claimPage steps 2 and 3): any run of letters up to version 16, whole words from 17 |
 | `journal/claims.js` | the device rows under `pendingClaim:` (A.3): the claims, the editor's draft, and how a landed claim is settled |
 | `journal/unsent.js` | the unsent page of a day (A.3): its row, how two of them join, and its settle table |

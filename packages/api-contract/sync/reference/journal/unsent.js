@@ -2,7 +2,7 @@
 // holds is known. Its row is `unsentPage:<day>`.
 
 import { BLANK_DOCUMENT, isBlank, normalized } from "./join.js";
-import { compareDocumentStamps } from "./product.js";
+import { compareDocumentStamps, nextDocumentStamp } from "./product.js";
 
 const PREFIX = "unsentPage:";
 export const unsentPageKey = (day) => `${PREFIX}${day}`;
@@ -37,29 +37,38 @@ export class UnsentPage {
     return new UnsentPage({ ...written, seen: union(this.seen, [stamp]), over: this.over });
   }
 
-  // Two rows of one day: the one here takes in a later run's, unless it knows it already. A clearing erases what was
-  // written before it.
+  // Whether this row was written with the other's writing before it.
+  hasSeen(other) {
+    return [other.stamp, ...other.seen].every((stamp) => holdsStamp([this.stamp, ...this.seen], stamp));
+  }
+
+  // Two rows of one day: the one here takes in a later run's. The one that has seen the other stands. Where neither has, the
+  // texts are joined, and a clearing takes nothing. A text neither row held was never sent, so it takes the next content stamp.
   joinedWith(late, join) {
-    if ([late.stamp, ...late.seen].every((stamp) => holdsStamp([this.stamp, ...this.seen], stamp))) return this;
+    if (this.hasSeen(late)) return this;
+    if (late.hasSeen(this)) return late;
+
+    const latest = join.both(this.latest, late.latest);
     const last = compareDocumentStamps(this.stamp, late.stamp) < 0 ? late : this;
-    const isCleared = isBlank(this.latest.body) || isBlank(late.latest.body);
+    const holder = [last, this, late].find((row) => row.latest.body === latest.body);
     return new UnsentPage({
-      latest: isCleared ? last.latest : join.both(this.latest, late.latest),
-      stamp: last.stamp,
+      latest,
+      stamp: holder?.stamp ?? nextDocumentStamp({ pair: last.stamp, now: last.stamp.ms, actor: last.stamp.actor }),
       seen: union(this.seen, late.seen),
       over: [...this.over, ...late.over],
     });
   }
 
-  // The settle table: what the day becomes over `page`, `{document, stamp, rev}` or null for none. The first line that fits
+  // The settle table: what the day becomes over `page`, as `confirmedPage` reads it or null for none. The first line that fits
   // decides.
   settledOver(page, join) {
     const latest = normalized(this.latest);
     if (page === null || (page.stamp && holdsStamp(this.seen, page.stamp))) return { outcome: "saved", document: latest };
 
-    const { document, stamp, rev } = page;
-    const isClearedSince = isBlank(document.body) && stamp && compareDocumentStamps(this.stamp, stamp) < 0;
-    if (isClearedSince) return { outcome: "cleared", document };
+    const { document, stamp, rev, clearedOver } = page;
+    // A clearing takes this writing only where it was made on it. One that names nothing takes all written before it.
+    const hasSeenThis = clearedOver ? compareDocumentStamps(this.stamp, clearedOver) === 0 : stamp && compareDocumentStamps(this.stamp, stamp) < 0;
+    if (isBlank(document.body) && hasSeenThis) return { outcome: "cleared", document };
 
     const isTextSeen = this.over.some((base) => (base.rev === undefined ? base.text === document.body : base.rev === rev));
     if (isTextSeen) return { outcome: "saved", document: normalized({ ...join.document(document, latest), body: latest.body }) };

@@ -14,10 +14,11 @@ const SCALES = DOCUMENT_FIELDS.filter((name) => name !== "body");
 // first by key that no refusal ended, and only without one from its page.
 export const keepsUnsentPages = (registry) => registry.products.journal.device.unsentPage !== undefined;
 
-// The page of a day among the scope's confirmed rows, with its content stamp and its body's rev, or null.
+// The page of a day among the scope's confirmed rows, or null: its document, its content stamp, its body's rev, and on a page
+// cleared from version 17 on what its clearing had seen.
 export function confirmedPage(rows, day) {
   const row = rows.find(({ t, id }) => t === "page" && id === day);
-  return row === undefined ? null : { document: rowDocument(row), stamp: row.f.documentStamp[0], rev: row.x.body.rev };
+  return row === undefined ? null : { document: rowDocument(row), stamp: row.f.documentStamp[0], rev: row.x.body.rev, clearedOver: row.f.clearedOver?.[0] ?? null };
 }
 
 export class DayWriting {
@@ -30,6 +31,7 @@ export class DayWriting {
     this.rows = rows;
     this.join = new PageJoin(registry);
     this.isShared = !keepsUnsentPages(registry);
+    this.unsentSaves = saves.filter(({ state }) => state === "ready");
     this.awaitsSave = saves.some(({ state }) => state !== "acked");
     this.confirmed = confirmedPage(confirmed, day);
     this.page = queued ? { document: argsDocument(queued), stamp: queued.stamp } : this.confirmed;

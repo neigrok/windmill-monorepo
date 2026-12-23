@@ -55,6 +55,15 @@ export function compareDocumentStamps(a, b) {
   );
 }
 
+const UNSET_STAMP = Object.freeze({ ms: 0, counter: 0, actor: "" });
+
+// The content stamp up to which a stored page stands against written saves. A blank page stands against what its clearing had
+// seen, the unset stamp where that was nothing; one that names nothing, as version 16 leaves it, against all before it.
+function standsUpTo(page) {
+  const stamp = page.f.documentStamp[0];
+  return isBlank(page.x.body.text) ? page.f.clearedOver?.[0] ?? stamp : stamp;
+}
+
 // The content clock observes a page's payload, never the engine's envelope clock.
 export function nextDocumentStamp({
   pair = { ms: 0, counter: 0 },
@@ -110,12 +119,20 @@ export class JournalProduct {
     if (ctx.deltas.some((delta) => delta.t === "page"))
       throw new Refusal("invalid");
     if (cmd.name === "journal.savePage") {
-      if (!isDocumentStamp(cmd.args.stamp)) throw new Refusal("invalid");
-      const current = ctx.stored("page", cmd.args.day);
-      if (
-        current &&
-        compareDocumentStamps(cmd.args.stamp, current.f.documentStamp[0]) <= 0
-      )
+      const { day, body, stamp, over } = cmd.args;
+      if (!isDocumentStamp(stamp)) throw new Refusal("invalid");
+      // Version 16 names no page: a clearing there empties whatever stands.
+      const namesPage = over !== undefined;
+      if (namesPage && over !== null && !isDocumentStamp(over))
+        throw new Refusal("invalid");
+      const current = ctx.stored("page", day);
+      if (current === undefined) return this.replace(ctx, cmd.args);
+      const standing = current.f.documentStamp[0];
+      const bound = isBlank(body) ? standing : standsUpTo(current);
+      if (compareDocumentStamps(stamp, bound) <= 0)
+        return { deltas: [], write: [] };
+      const clearsWriting = isBlank(body) && !isBlank(current.x.body.text);
+      if (clearsWriting && namesPage && jcs(over) !== jcs(standing))
         return { deltas: [], write: [] };
       return this.replace(ctx, cmd.args);
     }
@@ -156,6 +173,10 @@ export class JournalProduct {
       names.map((name) => [name, [args[name], null]]),
     );
     f.documentStamp = [args.stamp, null];
+    if (ctx.registry.type("page").field("clearedOver")) {
+      const clearedOver = current ? standsUpTo(current) : args.over ?? UNSET_STAMP;
+      f.clearedOver = [isBlank(args.body) ? clearedOver : null, null];
+    }
     const archive = {
       archivedAt: ctx.serverNow,
       documentStamp: current?.f.documentStamp[0],

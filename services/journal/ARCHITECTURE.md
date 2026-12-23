@@ -22,6 +22,8 @@ Echoes, storage, the actions and the doors come later; until they do, nothing ca
 - **Claim** (`claim.rs`): what a signed-out device wrote on a day, and the receipt that it reached the account.
 - **Page** (`page.rs`): `held`, a page as its row holds it; `first`, a day's first save; `save` and `claim`, each a
   pure step from the page that stands to what is to be stored. A write is stored only through the last three.
+  `save` takes the stamp of the page the save was written on. So a clearing empties that page and no other, and the
+  blank page keeps that stamp in `cleared_over`: up to it, and no further, it stands against saved words.
 - **Errors** (`errors.rs`): a value outside its bound, a body too long, a clock at its end, and why a claim is
   refused. No message repeats a person's words or ratings.
 
@@ -31,7 +33,7 @@ digest of a claim's raw arguments, by which it tells a retry from another claim 
 ## Tests
 
 Each rule is pinned beside its code. `tests/vectors` claims the cases a page's rules decide in
-[admit.json](../../packages/api-contract/sync/corpus/journal/admit.json) and
+[admit.json](../../packages/api-contract/journal/sync/corpus/admit.json), version 17's, and
 [values.json](../../packages/api-contract/journal/domain/values.json), and names each case it leaves to the engine
 or its binding.
 

@@ -11,21 +11,32 @@ Their shapes, conventions, constants and journal's binding are the engine corpus
 
 | File | Role | What it holds |
 |---|---|---|
-| `admit.json` | server | Every case of `sync/corpus/journal/admit.json`, in its order and with its outcome, then the whole words, a save's order of refusals, and the older versions of a day cleared before or after a claim of it, or before the server knew the rule. |
+| `admit.json` | server | Every case of `sync/corpus/journal/admit.json`, in its order and with its outcome, its saves naming the page that stands. Then the whole words, a save's order of refusals, the older versions of a day cleared before or after a claim of it, or before the server knew the rule, and what a clearing had seen (below). |
 | `revisions.json` | server | The cases of `sync/corpus/journal/revisions.json`. |
 | `claim-edit.json` | client | Every case of `sync/corpus/journal/claim-edit.json`, then two reconciliations that whole words decide. |
 | `client.json`, `content-clock.json` | client | The cases of the shared files of those names. |
 | `carry.json` | client | The carry from the shared store to journal's own, and the unsent pages it leaves (below). |
 
-The registry differs from the shared one in one device row, `unsentPage:<day>`, which is `localOnly` and never sent.
+The registry differs from the shared one in the device row `unsentPage:<day>`, which is `localOnly` and never sent, in the
+argument `over` of `journal.savePage` and in the field `clearedOver` of a page.
 
 ## Whole words
 
 From version 17 a text is already part of another only where it stands there between whitespace or the other's edges
-(engine.md A.3, `claimPage` step 2). Up to version 16 any run of letters is enough. Version 16 answers every case here as
-version 17 does, but for the claims and the reconciliation whose account text stands only inside a longer word;
-`sync/reference/test/journal/rails.test.js` names them, and `sync/reference/test/fuzz/journal-rails.test.js` finds no other
-difference over random histories. In one of them version 17 refuses `too-large` a join that version 16 never makes.
+(engine.md A.3, `claimPage` step 2). Up to version 16 any run of letters is enough. In one case version 17 refuses
+`too-large` a join that version 16 never makes.
+
+## What a clearing had seen
+
+From version 17 a save names in `over` the content stamp of the page it was written on, and a page a clearing left blank keeps
+in `clearedOver` that of the page the clearing was made on (engine.md A.3, "What a clearing had seen"). The cases have a
+clearing meet the page it was made on, another, and none; a waiting save above, at and below what the clearing had seen; the
+waiting saves of two devices, in either order; each command sent again after the page came back; a second clearing, over that
+page or over the blank one; and a page cleared up to version 16, which has no `clearedOver`.
+
+Version 16 answers every case here as version 17 does, but for those that whole words decide, or what a clearing had seen, or
+an `over` that is missing or no content stamp. `sync/reference/test/journal/rails.test.js` names them, and
+`sync/reference/test/fuzz/journal-rails.test.js` finds no other difference over random histories.
 
 ## The carry
 
@@ -67,10 +78,12 @@ or `already` where a `saved` page equals the one the service holds, or `too-long
 The cases are the carry signed out, signed in, dormant and offline, cut short after each transaction, failed and tried
 again, and run again over what an older build wrote since; drafts; every claim of a day, sent, edited and settled one after
 the other, some answered by the old server; every line of the unsent page's settling; a day cleared here or elsewhere, in
-part or whole, beside a claim that waits, is on its way or was answered; and signed-out work beside a signed-in seat,
-whichever run finds it. A device never sees the older versions its server keeps: `admit.json` has those.
+part or whole, beside a claim that waits, is on its way or was answered; a delete made here over words another device wrote
+since, beside saves that were sent and that were not, and words that waited here while another device deleted the day; and
+signed-out work beside a signed-in seat, whichever run finds it. A device never sees the older versions its server keeps: `admit.json` has those.
 
 `sync/reference/test/fuzz/carry.test.js` plays the same steps at random, with drafts, clearings, two accounts, another
 device, lost answers and a store that is lost. It holds that a word stands somewhere until something the law names lets it
 go, that the screen shows what was written, that a word taken back does not return, that a cleared day keeps no older
-version, that nobody reads another seat's words, and that nothing takes effect twice.
+version, that nobody reads another seat's words, and that nothing takes effect twice. Both devices delete, online and off, and
+no delete of version 17 takes a word its device had not received, whether the word or the delete arrives first.

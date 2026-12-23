@@ -8,6 +8,7 @@ import { onPullResponse, pullRequest } from "../client/puller.js";
 import { nextPush, onPushResponse } from "../client/sender.js";
 import { pendingClaimKey } from "../journal/claims.js";
 import { editPendingClaim, onClaimPushResponse, queueClaim, reconcilePendingClaim } from "../journal/client.js";
+import { keepsUnsentPages } from "../journal/day.js";
 import { pendingJournalWork } from "../journal/hooks.js";
 import { nextDocumentStamp } from "../journal/product.js";
 import { pull } from "../server/pull.js";
@@ -55,7 +56,7 @@ export function runClaimEdit(input, registry = journalRegistry) {
   snapshot("claimSent", request);
   if (input.strategy === "eager") {
     const stamp = nextDocumentStamp({ now: now + editAt, actor: ACTOR });
-    const { claimId, ...args } = { ...claim, ...edit, stamp };
+    const { claimId, ...args } = { ...claim, ...edit, stamp, ...(keepsUnsentPages(registry) ? { over: null } : {}) };
     snapshot("editCommit", commit(device.activeReplica, ctx(editAt), "self/journal", [], {
       cmd: { name: "journal.savePage", args },
       predict: [{ op: "write", t: "page", id: day, x: { body: edit.body } }],
