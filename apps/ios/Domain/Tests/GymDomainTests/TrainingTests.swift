@@ -317,11 +317,59 @@ struct TrainingTests {
     #expect(try a.notices(GymRefusal.self).isEmpty)
     #expect(try b.notices(GymRefusal.self).map(\.refusal) == [GymRefusal(Refused(.unknownRecord, subject: Self.sessionID.ref, path: .notice))])
     let log = try b.runner.read(Session.scope) { try TrainingLog($0) }
-    #expect(try b.notices(GymRefusal.self).map { $0.isAnswered(by: log) } == [true])
+    #expect(try b.notices(GymRefusal.self).map { PhoneFinishes().answers($0, in: log) } == [true])
 
     // The same refusal on a phone that still draws the workout is news there.
     let held = TrainingLog(sessions: [Session(id: Self.sessionID, startedAt: Instant(ms: Self.now))], sets: [], moment: log.moment, catalogue: log.catalogue)
-    #expect(try b.notices(GymRefusal.self).map { $0.isAnswered(by: held) } == [false])
+    #expect(try b.notices(GymRefusal.self).map { PhoneFinishes().answers($0, in: held) } == [false])
+  }
+
+  // The refusals of a finish and of a discard's finish read the same. What this phone drew while the finish waited tells them
+  // apart: a workout it finished is news, one it discarded is not, nor one it discarded after finishing it.
+  @Test func aRefusedFinishIsNewsOnlyWhereTheWorkoutWasFinishedAndNotDiscarded() throws {
+    let a = Self.phone(holdRemovals: false), b = a.device()
+    try Self.exercise(a)
+    var finishes = PhoneFinishes()
+    let told = {
+      let read = try b.runner.read(Session.scope) { (try TrainingLog($0), try $0.queuedFinishes(), try $0.removedFinishes()) }
+      let notices = try b.notices(GymRefusal.self)
+      finishes.follow(read.0, queued: read.1, removed: read.2, notices: notices)
+      return notices.filter { !$0.notice.isDismissed && !finishes.answers($0, in: read.0) }.compactMap(\.subject?.id.description)
+    }
+    let workoutOnBoth = { (id: String) throws -> ID<Session> in
+      let id = try Self.start(a, id: ID(RecordID(id)))
+      a.sync()
+      return id
+    }
+
+    let finished = try workoutOnBoth("finished-here")
+    _ = try b.runner.run(FinishSession(id: finished))
+    #expect(try told() == [] && finishes.workouts == [finished])
+    _ = try a.runner.runAct(DiscardOpenSession(finished))
+    a.sync()
+    #expect(try told() == ["finished-here"] && finishes.workouts == [finished])
+
+    let discarded = try workoutOnBoth("discarded-here")
+    _ = try b.runner.runAct(DiscardOpenSession(discarded))
+    #expect(try told() == ["finished-here"] && finishes.workouts == [finished])
+    _ = try a.runner.runAct(DiscardOpenSession(discarded))
+    a.sync()
+    #expect(try told() == ["finished-here"] && finishes.workouts == [finished])
+
+    let both = try workoutOnBoth("finished-then-discarded")
+    _ = try b.runner.run(FinishSession(id: both))
+    #expect(try told() == ["finished-here"] && finishes.workouts == [finished, both])
+    _ = try b.runner.run(DiscardSession(both))
+    #expect(try told() == ["finished-here"] && finishes.workouts == [finished])
+    _ = try a.runner.runAct(DiscardOpenSession(both))
+    a.sync()
+    #expect(try told() == ["finished-here"] && finishes.workouts == [finished])
+
+    let taken = try workoutOnBoth("finish-taken")
+    _ = try b.runner.run(FinishSession(id: taken))
+    #expect(try told() == ["finished-here"] && finishes.workouts == [finished, taken])
+    a.sync()
+    #expect(try told() == ["finished-here"] && finishes.workouts == [finished])
   }
 
   @Test func importReceiptDistinguishesAnOmittedAndAnEmptyNoteDespiteIdenticalPrediction() throws {

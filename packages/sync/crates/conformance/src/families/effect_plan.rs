@@ -14,7 +14,8 @@ use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Change, CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, OwnScope, ResolvedPart, Rules, ServerDelta, TextReplacement, WriteStamp,
+    HistoryWrite, IntentView, Locked, OwnScope, ResolvedPart, Rules, ServerDelta, TextReplacement,
+    WriteStamp,
 };
 
 // An admit vector's `effectPlan` added to the probe; a wire no server delta holds stands as a delta step 8 refuses.
@@ -116,11 +117,14 @@ impl EffectPlan {
                 let fault = RecordFault::NotAString(text.clone());
                 return Err(RecordError::new("text", fault));
             };
-            let nonempty = write.get("archiveNonempty") == Some(&Json::Bool(true));
             let archive = write.get("archive").and_then(Json::as_object).cloned();
+            let archive = archive.unwrap_or_default();
+            let history = match write.get("archiveNonempty") {
+                Some(Json::Bool(true)) => HistoryWrite::ArchiveNonempty(archive),
+                Some(_) | None => HistoryWrite::Archive(archive),
+            };
 
-            let replacement = TextReplacement::new(text, nonempty, archive.unwrap_or_default());
-            command = command.with_replacement(field, replacement)?;
+            command = command.with_replacement(field, TextReplacement::new(text, history))?;
         }
         Ok(command)
     }

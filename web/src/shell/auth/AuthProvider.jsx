@@ -40,9 +40,12 @@ function remember(user, cleared = hinted().cleared) {
 // their own, as a signed-out one's, learns when the server is out of reach (the engine's `connection`). It answers
 // `fetchMe`'s read.
 function readAccount(replicas) {
-  return fetchMe({ heard: (answered) => {
-    for (const { engine } of replicas.sessions) if (engine && !engine.closed) engine.answered(answered);
-  } });
+  return fetchMe({
+    pushedReplicaKeys: replicas.sessions.map((session) => session.pushedReplicaKey),
+    heard: (answered) => {
+      for (const { engine } of replicas.sessions) if (engine && !engine.closed) engine.answered(answered);
+    },
+  });
 }
 // The provider opens every replica of the device (`replicas`) once for this document, and wires what an account change
 // across them (`ReplicaTransitions`) decides into the shell's state; the seat's replica (`replicas.seat`) answers who holds
@@ -268,8 +271,8 @@ export default function AuthProvider({ replicas, aiServices = pageAiServices(API
     }
     if (me) {
       settleSignIn(await transitions.continueSignIn(me, confirmedRevision));
-      // Each store hears the replica its composition's session last pushed for, and finds itself cleared by it.
-      for (const session of replicas.sessions) await session.engine.sessionReplica(me.id, read.pushedReplicas[session.registry.name]);
+      // Each store hears the replica the session last pushed for to its rails, and finds itself cleared by it.
+      for (const session of replicas.sessions) await session.engine.sessionReplica(me.id, read.pushedReplicas[session.pushedReplicaKey]);
       return me;
     }
     const ended = signedOut || Boolean(seat.previousAccount && engine.device.activeReplica.meta.state === 'anon');

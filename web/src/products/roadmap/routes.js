@@ -13,6 +13,7 @@ import { YOUR_ROADMAPS } from './identity/HeldDeletion.js';
 import { roomHashOf } from './coach/coachAddress.js';
 import { rewriteDeviceValue } from './domain/carryLedger.js';
 import { mergeDeviceRow, renameDeviceKey } from './domain/records.js';
+import { roadmapRails } from './rails.js';
 
 const StepDraftNotice = lazy(() => import('./step/StepDraftProvider.jsx').then((m) => ({ default: m.StepDraftNotice })));
 const RoadmapSession = lazy(() => import('./RoadmapSession.jsx').then((m) => ({ default: m.RoadmapSession })));
@@ -110,6 +111,7 @@ export const roadmapRoutes = {
     Provider: RoadmapSession, Notice: StepDraftNotice, invalidateAccount: invalidateStepDraftSession,
     modules: ['src/products/roadmap/RoadmapSession.jsx', 'src/products/roadmap/step/StepDraftProvider.jsx'],
   },
+  rails: roadmapRails(),
   sync: {
     rewriteDeviceValue,
     renameDeviceKey,

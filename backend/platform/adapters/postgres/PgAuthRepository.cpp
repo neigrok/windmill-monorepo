@@ -207,15 +207,20 @@ ClosureReceipt PgAuthRepository::closureReceipt(const UserId& userId, const Acco
   return {ClosureOutcome::closed, rows[0]["closes_ms"].as<UnixMs>(), rows[0]["expires_ms"].as<UnixMs>()};
 }
 
-bool PgAuthRepository::reviveUser(const UserId& userId, UnixMs now) {
+AuthRepository::Revival PgAuthRepository::reviveUser(const UserId& userId, UnixMs now) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
+  // The update waits out a final close that holds the row, and holds it from then on, so the statement after it reads
+  // every erasure owed before this revive and none can be owed until it commits.
   const pqxx::result revived = txn.exec_params(
       "UPDATE users SET deleted_at = NULL, closes_at = NULL WHERE id = $1::uuid AND deleted_at IS NOT NULL "
       "AND (closes_at IS NULL OR closes_at > to_timestamp($2::double precision / 1000.0))",
       userId.str(), static_cast<long long>(now));
+  if (revived.affected_rows() == 0) return Revival::refused;
+  if (owing_->erasureOwed(txn, userId)) return Revival::erasureOwed;
+
   txn.commit();
-  return revived.affected_rows() != 0;
+  return Revival::revived;
 }
 
 std::vector<UserId> PgAuthRepository::finalClosedAccounts(UnixMs now, int limit) {
@@ -354,11 +359,14 @@ bool PgAuthRepository::tryBindIdentity(const ProviderIdentity& identity, const U
   return !rows.empty();
 }
 
-std::optional<User> PgAuthRepository::signInApple(const ProviderIdentity& identity, const UserId& userId,
-    const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) {
+std::variant<std::optional<User>, AuthRepository::ErasureOwed> PgAuthRepository::signInApple(
+    const ProviderIdentity& identity, const UserId& userId, const std::string& sessionDigest, UnixMs expiresAt,
+    const std::string& userAgent, UnixMs now) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   if (txn.exec_params("SELECT id FROM users WHERE id=$1::uuid FOR UPDATE", userId.str()).empty()) return std::nullopt;
+  if (owing_->erasureOwed(txn, userId)) return ErasureOwed{};
+
   const auto bound = txn.exec_params(kBindAppleDoor, identity.subject, userId.str(), identity.email.value,
       trustOf(identity) == AddressTrust::appOnly, sealKeyOf(identity.appleRefreshToken),
       sealedBoxOf(identity.appleRefreshToken));
@@ -576,6 +584,7 @@ AppleTicketResult PgAuthRepository::redeemAppleTicket(const std::string& digest,
       if (linking) txn.commit();
       return {AppleTicketOutcome::noAccount, std::nullopt};
     }
+    if (owing_->erasureOwed(txn, *target)) return {AppleTicketOutcome::erasureOwed, std::nullopt};
   } else {
     const auto added = txn.exec_params(
         "INSERT INTO users(id,email,name) VALUES(gen_random_uuid(),$1,$2) ON CONFLICT(email) DO NOTHING RETURNING id::text",

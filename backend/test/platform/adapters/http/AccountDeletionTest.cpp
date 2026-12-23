@@ -113,7 +113,7 @@ TEST(account_deletion_lost_response_recovers_without_session_and_replays_never_r
   CHECK(h.repo.sessions.empty());
 
   h.clock.now += 1000;
-  CHECK(h.repo.reviveUser(h.account, h.clock.now));
+  CHECK(h.repo.reviveUser(h.account, h.clock.now) == AuthRepository::Revival::revived);
   h.repo.insertSession(h.tokens.digestOf("s-restored"), h.account, h.clock.now + 1000000, "", h.clock.now);
   const auto replay = h.call(true, h.input, "s-restored");
   CHECK_EQ(*replay->getJsonObject(), expected);
@@ -230,7 +230,7 @@ TEST(account_deletion_line_counts_the_api_keys_each_close_revoked_and_names_none
   CHECK(h.keys.keys.empty());
 
   h.clock.now += 1000;
-  CHECK(h.repo.reviveUser(h.account, h.clock.now));
+  CHECK(h.repo.reviveUser(h.account, h.clock.now) == AuthRepository::Revival::revived);
   h.repo.insertSession(h.tokens.digestOf("s-restored"), h.account, h.clock.now + 1000000, "", h.clock.now);
   h.keys.insert("restored-key", h.account, "Desktop", h.clock.now, h.tokens.digestOf("s-restored"));
   CHECK_EQ(h.call(true, h.input, "s-restored")->statusCode(), drogon::k200OK);

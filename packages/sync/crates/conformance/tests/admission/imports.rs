@@ -479,7 +479,7 @@ async fn columns(pool: &PgPool) -> Vec<String> {
 }
 
 // A store's tables as an exporter writes them.
-fn exported(registry: &Registry, tables: &Tables<MemoryProbeTables>) -> Vec<u8> {
+pub(crate) fn exported(registry: &Registry, tables: &Tables<MemoryProbeTables>) -> Vec<u8> {
     let mut writer = ImportWriter::new(Vec::new(), registry);
     for account in tables.accounts().all() {
         writer.write(&ImportEntry::Account(account.clone())).unwrap();

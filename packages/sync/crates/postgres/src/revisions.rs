@@ -30,7 +30,7 @@ impl<'t> PgRevisions<'t> {
     const PAST_LATEST: &'static str = "
              pruned as (
                select *
-               from unnest($11::text[], $12::text[], $13::bytea[], $14::text[], $15::bigint[])
+               from unnest($15::text[], $16::text[], $17::bytea[], $18::text[], $19::bigint[])
                     as p(scope, type, id, field, latest)
              ),
              landed as (
@@ -64,11 +64,11 @@ impl<'t> PgRevisions<'t> {
                where ranked.newer > ranked.latest
              )";
 
-    // `BudgetPrune::find_past` over each scope's whole range of the key, which holds all it weighs.
+    // `BudgetPrune::find_past` over each scope's whole range of the key, which holds all it weighs, forgotten texts aside.
     const PAST_BUDGET: &'static str = "
              replaced as (
                select *
-               from unnest($11::text[], $12::text[], $13::bytea[], $14::text[])
+               from unnest($15::text[], $16::text[], $17::bytea[], $18::text[])
                     as r(scope, type, id, field)
              ),
              landed as (
@@ -84,6 +84,10 @@ impl<'t> PgRevisions<'t> {
                  where (w.scope, w.type, w.id, w.field, w.rev)
                        = (r.scope, v.type, v.id, v.field, v.rev)
                )
+               and not exists (
+                 select from forgotten g
+                 where (g.scope, g.type, g.id, g.field) = (r.scope, v.type, v.id, v.field)
+               )
                union all
                select w.scope, w.type, w.id, w.field, w.rev, w.archived_at, octet_length(w.text)
                from written w
@@ -94,7 +98,7 @@ impl<'t> PgRevisions<'t> {
                       r.field is not null and row_number() over (
                         partition by l.scope, l.type, l.id, l.field
                         order by l.archived_at desc, l.rev desc
-                      ) > $15 as past_field
+                      ) > $19 as past_field
                from landed l
                left join replaced r
                  on (r.scope, r.type, r.id, r.field) = (l.scope, l.type, l.id, l.field)
@@ -114,8 +118,8 @@ impl<'t> PgRevisions<'t> {
              past as (
                select w.scope, w.type, w.id, w.field, w.rev
                from weighed w
-               where w.past_field or w.scope_count > $16 or w.scope_bytes > $17
-                  or w.archived_at < $18
+               where w.past_field or w.scope_count > $20 or w.scope_bytes > $21
+                  or w.archived_at < $22
              )";
 
     pub(crate) fn new(connection: &'t mut PgConnection, registry: &'t Registry) -> Self {
@@ -141,9 +145,9 @@ impl<'t> PgRevisions<'t> {
         rows.iter().map(|row| RevisionColumns::decode(self.registry, row)).collect()
     }
 
-    // Drops and puts, then the prune's cut of the histories as the puts leave them: one statement.
+    // Drops and puts, then the texts forgotten whole, then the prune's cut of what that leaves: one statement.
     pub async fn write(&mut self, batch: &Batch) -> Result<(), StoreFault> {
-        if batch.revisions().is_empty() && batch.revision_prune().is_none() {
+        if !batch.writes_revisions() {
             return Ok(());
         }
 
@@ -151,12 +155,17 @@ impl<'t> PgRevisions<'t> {
         for (key, write) in batch.revisions() {
             columns.push(key, write);
         }
+        let mut forgotten = TextFieldColumns::new(self.registry);
+        for field in batch.forgotten_texts() {
+            forgotten.push(field);
+        }
+        let write_past = |past: &str| {
+            let statement = RevisionColumns::write_statement(past);
+            forgotten.bind(columns.bind(sqlx::query(AssertSqlSafe(statement))))
+        };
 
         let write = match batch.revision_prune() {
-            None => {
-                let statement = RevisionColumns::write_statement(Self::PAST_NOTHING);
-                columns.bind(sqlx::query(AssertSqlSafe(statement)))
-            }
+            None => write_past(Self::PAST_NOTHING),
             Some(RevisionPrune::Latest(latest_by_field)) => {
                 let mut pruned = TextFieldColumns::new(self.registry);
                 let mut latest = Vec::new();
@@ -165,9 +174,7 @@ impl<'t> PgRevisions<'t> {
                     latest.push(i64::try_from(*kept).unwrap_or(i64::MAX));
                 }
 
-                let statement = RevisionColumns::write_statement(Self::PAST_LATEST);
-                let write = columns.bind(sqlx::query(AssertSqlSafe(statement)));
-                pruned.bind(write).bind(latest)
+                pruned.bind(write_past(Self::PAST_LATEST)).bind(latest)
             }
             Some(RevisionPrune::Within(prune)) => {
                 let mut replaced = TextFieldColumns::new(self.registry);
@@ -178,10 +185,8 @@ impl<'t> PgRevisions<'t> {
                 let bytes_per_scope = budget.bytes_per_scope().get();
                 let since = prune.horizon().map(|horizon| horizon.at().get().cast_signed());
 
-                let statement = RevisionColumns::write_statement(Self::PAST_BUDGET);
-                let write = columns.bind(sqlx::query(AssertSqlSafe(statement)));
                 replaced
-                    .bind(write)
+                    .bind(write_past(Self::PAST_BUDGET))
                     .bind(i64::try_from(budget.latest_per_field()).unwrap_or(i64::MAX))
                     .bind(i64::try_from(budget.latest_per_scope()).unwrap_or(i64::MAX))
                     .bind(i64::try_from(bytes_per_scope).unwrap_or(i64::MAX))
@@ -354,15 +359,24 @@ impl<'k> RevisionColumns<'k> {
             .bind(self.archived_ats)
     }
 
-    // Drops, puts and removes what `past` names; `offset 0` keeps each lookup a probe, where a join may read the table.
+    // Drops, puts, and removes each forgotten text's own range and what `past` names; `offset 0` keeps a lookup a probe.
     pub fn write_statement(past: &str) -> String {
         format!(
-            "with written as (
+            "with forgotten as (
+               select *
+               from unnest($11::text[], $12::text[], $13::bytea[], $14::text[])
+                    as g(scope, type, id, field)
+             ),
+             written as (
                select *
                from unnest($1::text[], $2::text[], $3::bytea[], $4::text[], $5::bigint[],
                            $6::bytea[], $7::bytea[], $8::text[], $9::bytea[], $10::bigint[])
                     as w(scope, type, id, field, rev, text, text_hash, archive, archive_hash,
                          archived_at)
+               where not exists (
+                 select from forgotten g
+                 where (g.scope, g.type, g.id, g.field) = (w.scope, w.type, w.id, w.field)
+               )
              ),
              {past},
              removed as (
@@ -378,6 +392,15 @@ impl<'k> RevisionColumns<'k> {
                    select v.ctid as place from sync.text_revisions v
                    where v.scope_id = (select s.id from sync.scopes s where s.key = d.scope)
                      and v.type = d.type and v.id = d.id and v.field = d.field and v.rev = d.rev
+                   offset 0
+                 ) as f
+                 union all
+                 select f.place
+                 from forgotten g
+                 cross join lateral (
+                   select v.ctid as place from sync.text_revisions v
+                   where v.scope_id = (select s.id from sync.scopes s where s.key = g.scope)
+                     and v.type = g.type and v.id = g.id and v.field = g.field
                    offset 0
                  ) as f
                ))

@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
-use std::net::SocketAddr;
 use std::num::{NonZeroU16, NonZeroUsize};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -10,8 +9,9 @@ use sentry::types::Dsn;
 use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use subtle::ConstantTimeEq;
-use sync_core::limits::LOCK_TIMEOUT;
-use url::Url;
+use sync_core::limits::{ByteCount, LOCK_TIMEOUT};
+use sync_http::allowance::Allowance;
+use url::{Host, Url};
 
 use crate::errors::ConfigError;
 
@@ -49,22 +49,52 @@ impl Variables {
         value.parse().map_err(|_| ConfigError::NotACount(name))
     }
 
-    pub fn socket_address(
+    pub fn mebibytes(
+        &self,
+        name: &'static str,
+        default: NonZeroU16,
+    ) -> Result<ByteCount, ConfigError> {
+        let mebibytes = self.count(name, default)?;
+        Ok(ByteCount::new(usize::from(mebibytes.get()) * 1_048_576))
+    }
+
+    pub fn listen_address(
         &self,
         name: &'static str,
         default: &str,
-    ) -> Result<SocketAddr, ConfigError> {
+    ) -> Result<ListenAddress, ConfigError> {
         let value = self.optional(name)?.unwrap_or(default);
-        value.parse().map_err(|_| ConfigError::NotASocketAddress(name))
+        ListenAddress::new(name, value)
+    }
+}
+
+// Where a listener binds, a host and a port: its host is an IP, or a name on the container's network, resolved as it binds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListenAddress(String);
+
+impl ListenAddress {
+    pub fn new(variable: &'static str, value: &str) -> Result<Self, ConfigError> {
+        let Some((host, port)) = value.rsplit_once(':') else {
+            return Err(ConfigError::NotAListenAddress(variable));
+        };
+        Host::parse(host).map_err(|_| ConfigError::NotAListenAddress(variable))?;
+        port.parse::<u16>().map_err(|_| ConfigError::NotAListenAddress(variable))?;
+
+        Ok(Self(value.to_owned()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
     }
 }
 
 // The environment read once as the service starts; the composition root hands each part its own piece.
 pub struct Config {
-    public_address: SocketAddr,
-    internal_address: SocketAddr,
+    public_address: ListenAddress,
+    internal_address: ListenAddress,
     internal_secret: Secret,
     database: DatabaseConfig,
+    doors_held: ByteCount,
     origins: AllowedOrigins,
     mcp: McpConfig,
     platform: PlatformConfig,
@@ -75,15 +105,27 @@ pub struct Config {
 impl Config {
     pub const PUBLIC_ADDRESS: &str = "0.0.0.0:8086";
     pub const INTERNAL_ADDRESS: &str = "0.0.0.0:8087";
+    pub const DOORS_HELD_MIB: NonZeroU16 = match NonZeroU16::new(256) {
+        Some(mebibytes) => mebibytes,
+        None => unreachable!(),
+    };
 
     pub fn new(variables: &Variables) -> Result<Self, ConfigError> {
         let public_address =
-            variables.socket_address("ROADMAP_PUBLIC_ADDRESS", Self::PUBLIC_ADDRESS)?;
+            variables.listen_address("ROADMAP_PUBLIC_ADDRESS", Self::PUBLIC_ADDRESS)?;
         let internal_address =
-            variables.socket_address("ROADMAP_INTERNAL_ADDRESS", Self::INTERNAL_ADDRESS)?;
+            variables.listen_address("ROADMAP_INTERNAL_ADDRESS", Self::INTERNAL_ADDRESS)?;
         let internal_secret = Secret::new(variables.required("ROADMAP_INTERNAL_SECRET")?);
 
         let database = DatabaseConfig::new(variables)?;
+        let doors_held = variables.mebibytes("ROADMAP_DOORS_HELD_MIB", Self::DOORS_HELD_MIB)?;
+        if doors_held < Allowance::CLIENT_HELD {
+            return Err(ConfigError::HoldsNoWholeAnswer {
+                variable: "ROADMAP_DOORS_HELD_MIB",
+                longest: Allowance::CLIENT_HELD,
+            });
+        }
+
         let origins = AllowedOrigins::new(variables)?;
         let mcp = McpConfig::new(variables)?;
         let web_root = PathBuf::from(variables.required("WINDMILL_WEB_ROOT")?);
@@ -93,6 +135,7 @@ impl Config {
             internal_address,
             internal_secret,
             database,
+            doors_held,
             origins,
             mcp,
             platform: PlatformConfig::new(variables)?,
@@ -101,12 +144,12 @@ impl Config {
         })
     }
 
-    pub fn public_address(&self) -> SocketAddr {
-        self.public_address
+    pub fn public_address(&self) -> &ListenAddress {
+        &self.public_address
     }
 
-    pub fn internal_address(&self) -> SocketAddr {
-        self.internal_address
+    pub fn internal_address(&self) -> &ListenAddress {
+        &self.internal_address
     }
 
     // What the C++ backend presents as its bearer to every internal door but `/health`.
@@ -116,6 +159,11 @@ impl Config {
 
     pub fn database(&self) -> &DatabaseConfig {
         &self.database
+    }
+
+    // What the doors' exchanges may hold in memory at once, their bodies and answers not yet sent.
+    pub fn doors_held(&self) -> ByteCount {
+        self.doors_held
     }
 
     pub fn origins(&self) -> &AllowedOrigins {
@@ -446,8 +494,10 @@ mod tests {
                 "ROADMAP_DATABASE_URL",
                 "postgresql://roadmap:secret@db:5432/windmill_roadmap",
             ),
-            ("ROADMAP_PUBLIC_ADDRESS", "127.0.0.1:9086"),
+            ("ROADMAP_PUBLIC_ADDRESS", "[::1]:9086"),
+            ("ROADMAP_INTERNAL_ADDRESS", "roadmap-internal:8087"),
             ("ROADMAP_ENGINE_CONNECTIONS", "16"),
+            ("ROADMAP_DOORS_HELD_MIB", "128"),
             ("WINDMILL_APP_URL", "https://windmill.works/"),
             ("WINDMILL_API_URL", "https://api.windmill.works/"),
             (
@@ -467,10 +517,10 @@ mod tests {
 
         let database = config.database();
         let addresses =
-            [config.public_address(), config.internal_address()].map(|address| address.to_string());
+            [config.public_address(), config.internal_address()].map(ListenAddress::as_str);
         let origins: Vec<&str> =
             config.origins().values().iter().map(|origin| origin.to_str().unwrap()).collect();
-        assert_eq!(addresses, ["127.0.0.1:9086", "0.0.0.0:8087"]);
+        assert_eq!(addresses, ["[::1]:9086", "roadmap-internal:8087"]);
         assert_eq!(
             [
                 database.engine_connections().get(),
@@ -478,6 +528,7 @@ mod tests {
             ],
             [16, 4]
         );
+        assert_eq!(config.doors_held(), ByteCount::new(134_217_728));
         assert_eq!(database.connect().get_database(), Some("windmill_roadmap"));
         assert_eq!(
             database.connect().get_application_name(),
@@ -517,14 +568,20 @@ mod tests {
             ("ROADMAP_INTERNAL_SECRET", "Big internal secret"),
             ("WINDMILL_WEB_ROOT", "/srv/windmill-web"),
         ];
-        let changes: [(&str, Option<OsString>); 10] = [
+        let changes: [(&str, Option<OsString>); 13] = [
             ("ROADMAP_DATABASE_URL", None),
             (
                 "ROADMAP_DATABASE_URL",
                 Some("mysql://db/windmill_roadmap".into()),
             ),
             ("ROADMAP_ENGINE_CONNECTIONS", Some("0".into())),
+            ("ROADMAP_DOORS_HELD_MIB", Some("67".into())),
             ("ROADMAP_INTERNAL_ADDRESS", Some("localhost".into())),
+            ("ROADMAP_INTERNAL_ADDRESS", Some("big host:8087".into())),
+            (
+                "ROADMAP_PUBLIC_ADDRESS",
+                Some("roadmap-internal:80870".into()),
+            ),
             (
                 "WINDMILL_ALLOWED_ORIGINS",
                 Some("https://Windmill.works".into()),
@@ -561,7 +618,10 @@ mod tests {
                 "ROADMAP_DATABASE_URL is not set",
                 "ROADMAP_DATABASE_URL is not a PostgreSQL URL, such as postgresql://user:password@host:5432/database",
                 "ROADMAP_ENGINE_CONNECTIONS is not a whole number above 0",
-                "ROADMAP_INTERNAL_ADDRESS is not an address and a port, such as 0.0.0.0:8086",
+                "ROADMAP_DOORS_HELD_MIB is below 68, the MiB the longest answer a door gives takes",
+                "ROADMAP_INTERNAL_ADDRESS is not a host and a port, such as 0.0.0.0:8086",
+                "ROADMAP_INTERNAL_ADDRESS is not a host and a port, such as 0.0.0.0:8086",
+                "ROADMAP_PUBLIC_ADDRESS is not a host and a port, such as 0.0.0.0:8086",
                 "WINDMILL_ALLOWED_ORIGINS names something other than an origin as a browser sends it: a scheme, a \
                  lowercase host and a port at most, such as https://windmill.works",
                 "WINDMILL_ALLOWED_ORIGINS names something other than an origin as a browser sends it: a scheme, a \

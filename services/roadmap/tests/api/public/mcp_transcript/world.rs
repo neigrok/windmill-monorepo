@@ -59,6 +59,7 @@ type Calls = EngineCalls<
 // The fixture's world served as the service serves it, over the memory store: its engine, calls, edits and endpoint.
 pub struct World {
     endpoint: Endpoint<StoreReads<SharedStore>, StoreEdits<SharedStore, Calls>>,
+    clock: Arc<SteppedClock>,
 }
 
 impl World {
@@ -139,9 +140,11 @@ impl World {
         let reads = StoreReads::new(door_store, codec);
         let world = World {
             endpoint: Endpoint::new(reads, edits, AppOrigin::new(fixture.app_origin())),
+            clock: Arc::clone(&clock),
         };
 
         for roadmap in fixture.roadmaps() {
+            clock.start_at(roadmap.created_at());
             ids.start_at(roadmap.id());
             world.found(roadmap).await;
         }
@@ -189,6 +192,7 @@ impl World {
         let mut answers = Vec::new();
         for step in transcript.steps() {
             answers.push(world.answer(step.caller(), step.method(), step.params()).await);
+            world.clock.advance();
         }
         answers
     }
@@ -261,28 +265,32 @@ impl Store for SharedStore {
     }
 }
 
-// The fixture's clock: each reading is one step after the one before it.
+// The fixture's clock: it stands while a call runs, and the replay moves it a step on after each.
 struct SteppedClock {
-    next: AtomicU64,
+    now_ms: AtomicU64,
     step_ms: u64,
 }
 
 impl SteppedClock {
     fn new(step_ms: u64) -> Self {
         Self {
-            next: AtomicU64::new(step_ms),
+            now_ms: AtomicU64::new(0),
             step_ms,
         }
     }
 
     fn start_at(&self, now_ms: u64) {
-        self.next.store(now_ms, Ordering::SeqCst);
+        self.now_ms.store(now_ms, Ordering::SeqCst);
+    }
+
+    fn advance(&self) {
+        self.now_ms.fetch_add(self.step_ms, Ordering::SeqCst);
     }
 }
 
 impl Clock for SteppedClock {
     fn now(&self) -> EpochMs {
-        EpochMs::new(self.next.fetch_add(self.step_ms, Ordering::SeqCst)).unwrap()
+        EpochMs::new(self.now_ms.load(Ordering::SeqCst)).unwrap()
     }
 }
 

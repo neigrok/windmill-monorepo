@@ -249,6 +249,14 @@ Google's callback, whose code Google has spent already, bounces to `/?signin=acc
 door words; a callback refused otherwise bounces to `/?signin=google_failed`. The call is made
 within a second and retried from 1 s doubling to 5 min.
 
+An owed erasure is never undone by a sign-in, whatever its clock read. A sign-in that read the close as not yet final may
+reach the account after the sweep, on a later clock, owed its erasure. Every owing of an erasure holds the account's
+`users` row, and so does every revive (`reviveUser`, `signInApple`, `redeemAppleTicket`), which asks
+`RoadmapOwing::erasureOwed` once it holds the row, before it commits: whichever holds the row first decides. A revive that
+came first leaves the sweep a standing account and nothing to owe; one that came second rolls back and the sign-in answers
+the same `503 account-erasing`. An account is revived before its link or code is spent, and in the transaction that
+spends an Apple ticket, so what the refused sign-in came with is unspent.
+
 Rows that a foreign key to `users` does not cascade from are named in
 `PgAuthRepository::eraseAccount` (the sync engine, telemetry, billing, org membership, and feedback:
 the account's own, plus feedback left signed out with its address; an open account's feedback
@@ -623,7 +631,9 @@ erasure, which a release landing first would undo by reopening the fence. And no
 lock to reach, so a fold and a later link of its account never deadlock. A link that finds the erasure owed when it owes its release answers by the rows it locks: `401` "sign in to link
 this account" where an earlier link folded its account, `409` `identity-taken` where an earlier takeover moved the
 Apple ID, and `503` "… is being erased" while a final close's erasure is owed. An erasure the service answers before
-the link holds those rows leaves none, so the link answers `401` and the takeover `409` then too.
+the link holds those rows leaves none, so the link answers `401` and the takeover `409` then too. Were the row to
+outlast that answer, the link still answers `503` "… is being erased": it holds no release to drop the account in place
+of, and its retry owes one.
 
 A footprint or fence that gave no answer at all (a timeout, no connection) answers `503 unavailable` worded from the
 door and the fault, with Retry-After 1 s, and is no unexpected failure; any other answer that is no footprint fails the
@@ -726,8 +736,8 @@ its session secret; an insert failure rolls back the binding and revival.
 | `WINDMILL_COOKIE_RETIRED_DOMAINS` | Every `Domain` the deployment set the session cookie in before the current one, comma-separated. Add the old one here whenever `WINDMILL_COOKIE_DOMAIN` changes | compose: `${WINDMILL_COOKIE_RETIRED_DOMAINS:-}`, from the GitHub variable of the same name; empty |
 | `WINDMILL_ALLOWED_ORIGINS` | Extra credentialed-CORS origins beside the app's own, comma-separated | — |
 | `ROADMAP_PLATFORM_SECRET` | The bearer the roadmap service presents to the internal listener's doors ([RUNNING.md](RUNNING.md) §4); set, it opens that listener, and it opens every path under `/internal/`. No whitespace or control characters; no minimum length, so generate it as `openssl rand -hex 32` | — (listener off) |
-| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, a sign-up's fork is described by it, and a link asks it for the account's footprint. Node `deploy` sets them to the service on `internal-doors`; production sets neither yet. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
-| `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; node `deploy` sets `server-internal:8081`, the server's alias on `internal-doors`; production sets no secret yet, so the listener is off there. Set without the secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
+| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, a sign-up's fork is described by it, and a link asks it for the account's footprint. Production sets neither until the cut-over, which sets them to the service on `internal-doors`. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
+| `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; production sets `server-internal:8081`, the server's alias on `internal-doors`, while its secret is set. Set without the secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in; unset → the routes bounce to the app | — |
 | `APPLE_CLIENT_ID` | The bundle identifier Sign in with Apple is issued for | — |
 | `APPLE_NATIVE_ENABLED` | Mount the native Apple identity-token door when exactly `1` and `APPLE_CLIENT_ID` is configured | off |

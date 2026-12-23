@@ -6,6 +6,7 @@
 #include <future>
 #include <string>
 #include <thread>
+#include <variant>
 #include <vector>
 
 using namespace wm;
@@ -80,6 +81,10 @@ struct Fixture {
   AppleTicketResult redeem(const std::string& digest = "pg-apple-ticket", const std::optional<UserId>& target = std::nullopt,
                            const std::string& session = "pg-apple-session") {
     return repo.redeemAppleTicket(digest, now, target, "Sam Gold", session, sessionExpiry(now), "phone");
+  }
+  // A sign-in through `door` on `mine`, whose erasure nothing owes.
+  std::optional<User> signIn(const ProviderIdentity& door, const std::string& session) {
+    return std::get<std::optional<User>>(repo.signInApple(door, mine.id, session, sessionExpiry(now), "", now));
   }
 };
 }
@@ -302,12 +307,12 @@ TEST(pg_apple_matched_email_session_failure_rolls_back_binding_and_revival) {
   f.repo.insertSession("pg-apple-duplicate-session", f.other.id, sessionExpiry(f.now), "", f.now);
   bool failed = false;
   try {
-    f.repo.signInApple(f.identity, f.mine.id, "pg-apple-duplicate-session", sessionExpiry(f.now), "", f.now);
+    f.signIn(f.identity, "pg-apple-duplicate-session");
   } catch (const pqxx::unique_violation&) { failed = true; }
   CHECK(failed);
   CHECK(!f.repo.findIdentity(Provider::apple, f.identity.subject));
   CHECK(f.repo.findUserById(f.mine.id)->deletedAt);
-  const auto signedIn = f.repo.signInApple(f.identity, f.mine.id, "pg-apple-matched-session", sessionExpiry(f.now), "", f.now);
+  const std::optional<User> signedIn = f.signIn(f.identity, "pg-apple-matched-session");
   REQUIRE(signedIn);
   CHECK(!signedIn->deletedAt);
   CHECK(f.repo.findIdentity(Provider::apple, f.identity.subject));
@@ -461,11 +466,11 @@ TEST(pg_apple_a_door_keeps_the_newest_sealed_token_and_a_sign_in_that_brings_non
   auto second = f.identity;
   second.appleRefreshToken = SealedSecret{"pg-apple-key", "second-box"};
 
-  REQUIRE(f.repo.signInApple(first, f.mine.id, "pg-apple-s1", sessionExpiry(f.now), "", f.now));
+  REQUIRE(f.signIn(first, "pg-apple-s1"));
   const std::string afterFirst = Fixture::kept(f.identity.subject);
-  REQUIRE(f.repo.signInApple(second, f.mine.id, "pg-apple-s2", sessionExpiry(f.now), "", f.now));
+  REQUIRE(f.signIn(second, "pg-apple-s2"));
   const std::string afterSecond = Fixture::kept(f.identity.subject);
-  REQUIRE(f.repo.signInApple(f.identity, f.mine.id, "pg-apple-s3", sessionExpiry(f.now), "", f.now));
+  REQUIRE(f.signIn(f.identity, "pg-apple-s3"));
   const std::string afterNone = Fixture::kept(f.identity.subject);
   const bool boundElsewhere = f.repo.tryBindIdentity(first, f.other.id);
 

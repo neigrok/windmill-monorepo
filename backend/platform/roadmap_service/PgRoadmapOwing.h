@@ -34,6 +34,7 @@ public:
                                                            const HeldRelease& held) override;
   AuthRepository::ReleaseMoved fenceSuperseded(pqxx::work& txn, const UserId& account,
                                                const HeldRelease& held) override;
+  bool erasureOwed(pqxx::work& txn, const UserId& account) override;
   std::vector<UserId> erasuresOwed(pqxx::work& txn) override;
 
 private:

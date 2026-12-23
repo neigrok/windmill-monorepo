@@ -1020,7 +1020,9 @@ has not touched the rack since its last prefill.
 
 The open workout's name is a `toolbarTitleMenu`: Hide Workout, and Discard Workout behind the actual-set-count question.
 `WorkoutState.discard` runs `DiscardOpenSession`, which finishes and removes the workout as one act, so it lands whole or
-not at all, offline and signed out too; the cover closes, the Live Activity ends and no receipt shows.
+not at all, offline and signed out too; the cover closes, the Live Activity ends and no receipt shows. A workout another
+device removed before this phone's finish arrived is told as *This is no longer available.* where Finish ended it here, and
+not where this phone discarded it too (`PhoneFinishes`).
 
 The finished-workout receipt is one list: the outcome over the workout in one line, the record the review names, a line
 per movement (`WorkoutReceiptData.lines`) with what the workout changed in its plan and what it compares with, and the
@@ -1043,7 +1045,8 @@ the movement picker's written-program door opens You signed out or paused, Coach
 `gym.startWorkout(routineId:)` never joins an open workout (`joinOpenSession: false`); with one
 open, the start is refused and the open workout returns. The device row `rack:<session-id>` holds
 the workout's movement order, selected movement and hidden status; a start the server joins to the workout already
-open, as one an earlier build queued can be, takes the row to the joined session (`WorkoutWalk.renameDeviceKey`). Lifting above the plan only
+open, as one an earlier build queued can be, takes the row to the joined session (`WorkoutWalk.renameDeviceKey`). A closing
+receipt forgets every walk but the open workout's (`ForgetPastWalks`). Lifting above the plan only
 logs the set; a routine's targets change in the routine editor, through Coach's proposals or through the receipt's
 Save to ‹routine›. A set logged before the clock passes the latest set completes 1 ms
 after it, so every surface draws sets in logged order. Before the engine changes the replica,
@@ -1194,8 +1197,13 @@ reaches the UIKit editor, holds Done alone, trailing. A save the phone could not
 under the page with its cloud symbol, and a borderless *Try again* while the writing waits unsaved. A save sends the words alone (`SaveWords`): the page keeps the ratings the phone
 holds for it at that moment, another surface's included, and its source when it is `spoken`; a page emptied of words
 is removed whole. While the person writes, the editor takes the page the store holds only where it holds no writing itself or
-its day's claim has just joined the account's page (`JournalModel.refresh`), so the next words are never saved over a page
-that is not on the screen. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
+its words have just joined the account's page (`JournalModel.refresh`), by their claim or by a save, so the next words are
+never saved over a page that is not on the screen. The text view tells each change with the text it held before it
+(`JournalBodyText.didType`): where that is not the page's, as before it has drawn a page that came or while an input method
+holds words marked, the change is an edit of the words it shows, which join the page once. A save says which page its
+words were typed over where that is not the account's own (`typedOver`): on a phone signed in that has not read today yet they join the account's page and never replace
+it, and emptied again they leave it alone. The draft keeps that page, so what a relaunch finds is saved the same way; a draft
+that names none, as an older build's, joins. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
 though a save has taken them as they stood: claims and the page wait until they are finished.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
@@ -1245,7 +1253,8 @@ suffix exercises the journal's Reduce Motion scroll.
 Focus and dismissal emit the bounded `first_run_choice` actions `write` and `done_writing` on the
 `journal` screen, without page content. When the local day changes at
 midnight or after a timezone change, the whole open draft, including its saved prefix, carries into
-today and is combined with today's existing page. Yesterday's saved page stays intact. The carried words are typed on
+today and is combined with today's existing page; words an input method still holds stay as they are, and their save joins them
+to what today holds, the account's page or a claim. Yesterday's saved page stays intact. The carried words are typed on
 today's page, which is `spoken` only when Talk has written into it. The draft is
 persisted on each edit in the active replica before autosave, and is restored across backgrounding,
 termination and relaunch. An over-limit combined page stays as a durable draft until shortened.

@@ -5,10 +5,10 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 
 ## §0 Status and scope
 
-**Status:** Designed, not built. Roadmap runs inside the C++ backend (`backend/products/roadmap`),
-on the shared sync engine. The build tree is opened by the step `rewrite-roadmap-s-backend` of the
-Windmill tree (`t_9362d9bc883e0a1e`), and each of its nodes lands as one pull request. The parity
-survey and the owner's decisions of 2026-12-12 are in the doc
+**Status:** Built and deployed dark (§11, step 1); not cut over. Until the cut-over roadmap runs inside the C++
+backend (`backend/products/roadmap`), on the shared sync engine. The build tree is opened by the step
+`rewrite-roadmap-s-backend` of the Windmill tree (`t_9362d9bc883e0a1e`), and each of its nodes lands as one pull
+request. The parity survey and the owner's decisions of 2026-12-12 are in the doc
 [Roadmap feature parity](https://claude.ai/artifact/XrkQHYADzq8CYsCwArYukP).
 
 **Scope:** `services/roadmap` is a Rust service that owns everything roadmap keeps on a server:
@@ -458,10 +458,10 @@ whose holder C++ reads in a separate snapshot today.
   and not the marks or pointers; a tree the pointers open deleted between them answers the same, naming
   the tree; a call cut off answers `busy` with "may have written the tree". A resend under a `requestId`
   already answered replays that answer, and the send cannot count what landed before it: a deleted tree
-  answers as it did, and any other refusal says the earlier send may have written the tree, so read it
-  with `get_tree` before a new edit. Only a refusal this send counted before any admit landed says nothing
-  was written. A call of one admit whose answer is lost, a connection dropped after its commit among them,
-  answers that it may have been written.
+  answers as it did, whether the call edits it or its pointers open it, and any other refusal says the
+  earlier send may have written the tree, so read it with `get_tree` before a new edit. Only a refusal this
+  send counted before any admit landed says nothing was written. A call of one admit whose answer is lost, a
+  connection dropped after its commit among them, answers that it may have been written.
 - **Each admit decides from what its lock shows.** Every admit pins its own scope at the head the plan
   read, and the plan reads the head of every scope an admit of it can write: the edited tree, the caller's
   account and his overlay of the tree. The first admit pins every other scope the plan read too: each tree
@@ -493,9 +493,10 @@ Today's MCP contract is data: `packages/api-contract/roadmap/mcp/transcript.json
 starts from and one line per call, with its arguments and the whole result the server answers. The C++ server
 replays it (`WireCorpusTest`), and the Rust service replays it whole, byte for byte, through its own endpoint, edits
 and reads (`tests/api/public/mcp_transcript`). C++ still serves the contract, so the transcript does not change until
-the cut-over. Where this design changes an answer (output schemas, the burned `active` status, the protocol fixes),
-the service's answer is a line of `service-answers.jsonl` beside it, naming the change by the id the contract's README
-gives it, and the review reads that line. A difference that no line names fails the replay. At the cut-over the lines
+the cut-over. Where this design changes an answer (output schemas, a refusal's public name, a dry run under a
+`requestId`), the service's answer is a line of `service-answers.jsonl` beside it, naming the change by the id the
+contract's README gives it, and the review reads that line. A difference that no line names fails the replay, and so
+does a tool, an argument or a listed value of the catalogue that no successful step sends. At the cut-over the lines
 take their steps' places in the transcript.
 
 The replay runs on the memory store. Every tool's action is written against the engine's `Store`, no tool reads the
@@ -521,13 +522,17 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
   superuser. In use at most: the C++ backend 20, subscriptions 9 (its pool of 8 and its health check), AI 8,
   analytics 8 (one for each loop that asks the database, and one that reads the backend's). This service
   holds 13: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
-  no pool lends since the claim lives as long as that session. That is 58 of 97.
-- **What they may hold:** 256 MiB to start with, set by the container's memory. Beside it the container
+  no pool lends since the claim lives as long as that session. That is 58 of 97. Dark, it makes 2 workers
+  and holds 7.
+- **What they may hold:** 256 MiB to start with, set by the container's memory (`ROADMAP_DOORS_HELD_MIB`). Beside it the container
   needs room for the answers being made (at worst one of 68 MiB for each of 8 workers) and for
   the connections' buffers (128 MiB at worst). The worst of it measured 934 MiB for the whole container
   (sync-server.md §11), with 63 MiB of the 256 not taken, and neither live sockets nor this service's own
   routes in it, so 1 GiB leaves no room. The host also carries PostgreSQL, the C++ backend, the AI service
-  (1 280 MiB) and the others, so a smaller container takes fewer workers, not less room for each.
+  (1 280 MiB) and the others, so a smaller container takes fewer workers, not less room for each. Dark, the
+  service has 2 workers, 128 MiB and a container of 512 MiB. The host has no room for 8 workers beside the AI
+  service at its limit; 4 workers, 256 MiB and 768 MiB fit
+  ([RUNBOOK.md](../../services/roadmap/RUNBOOK.md#memory) has the sums and what was measured).
 - **The client's address:** `CF-Connecting-IP`. It can be trusted because Caddy refuses whatever does not
   come from Cloudflare (`cloudflare_only`), Cloudflare writes it over a client's own, and only Caddy reaches
   the service's public listener. Each of the three is a condition: a service published any other way names
@@ -541,7 +546,7 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
     body's prefix at most unless its zone is set otherwise, which this repository does not say.
   - **What mends it:** `request_buffers` of a little over 2 MiB in this service's `reverse_proxy`. Caddy then
     connects only once it has the whole body, so a slow one costs Caddy's memory and none of the service's
-    connections. It comes with the service's own block in the Caddyfile.
+    connections. The service's block in the Caddyfile sets it.
 
 **The service's own layer** stands in front of every public route, the sync doors among them, as the C++
 backend's does today:
@@ -846,7 +851,9 @@ service's.
     service keeps a name only over one of a lower order: the late old name is answered `204` and dropped. A name
     kept before orders existed, or brought by the copy (§9), holds order 0, below every name the platform sends.
   - A sign-in that meets an account whose `DELETE` is owed is refused `503` with `Retry-After: 1` and spends nothing
-    it came with: the account holds its address until the service erased it (backend/AUTH.md).
+    it came with: the account holds its address until the service erased it (backend/AUTH.md). So is one whose clock
+    read the close as not yet final: a revive reads whether the `DELETE` is owed under the account's row, which every
+    owing of one holds, so no account stands whose roadmaps the service was told to erase.
   - A footprint is asked inside the link door's request and never owed. Anything but a `200` fails the link:
     a footprint that did not answer is never read as `{"holds": false}`. A transient answer to a footprint or a fence
     (no answer, or the service's own `503`) answers the link a retryable `503`, its link unspent and nothing
@@ -1113,10 +1120,14 @@ socket. Both replicas send the same session credential. Sign-in, sign-out and ac
 
 ## §11 Cut-over
 
-1. **Dark launch.** The service is deployed dark, with an empty database and no Caddy route. TestFlight
-   holds an iPhone build with the second replica, and the web build is ready.
+1. **Dark launch.** The service is deployed dark, on an empty database of its own. Its paths (§8.1) are written in the
+   Caddyfile behind one switch, `ROADMAP_ROUTES`, which is `off`, so Caddy sends it nothing; and the C++ backend is
+   not told of it, so it is owed no call (§8.5). TestFlight holds an iPhone build with the second replica, and the
+   web build is ready.
 2. **Drain.** The owner opens web and iPhone and lets every roadmap edit send.
-3. **Window opens.** Deploy the C++ build that withholds roadmap, together with the Caddy routes (§8).
+3. **Window opens.** Deploy the C++ build that withholds roadmap, with `ROADMAP_ROUTES` set to `on` (§8). That deploy
+   also gives the C++ backend `ROADMAP_INTERNAL_URL` and `ROADMAP_INTERNAL_SECRET`, moves the rollback floor
+   (`backend/RUNNING.md`), raises the service's workers and memory (§8.1), and adds `windmill_roadmap` to the backup.
    The C++ roadmap tables are left as they are.
 4. **Copy.** Run the copy (§9) and read its report.
 5. **Smoke.** Run hello and pull through Caddy, and MCP `get_tree`, on the owner's roadmaps.

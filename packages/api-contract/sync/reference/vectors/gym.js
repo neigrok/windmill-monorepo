@@ -1,6 +1,6 @@
 // gym/admit.json: §6.1 admission of one intent against a gym server state, under gym.registry.json and
 // gym's binding (A.2). Gym's rails (gym-service.md §6.1) run every case again under their own composition, with the cases
-// of the conversation a proposal names and of a seed's first name.
+// of the conversation a proposal names, of a seed's first name and of a create that lacks a register.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -9,6 +9,7 @@ import { ZERO_DIGEST, replaceRow } from '../core/digest.js';
 import { Registry } from '../core/registry.js';
 import { compactRow, isAlive } from '../core/rows.js';
 import { GymProduct } from '../gym/product.js';
+import { GymRailsProduct } from '../gym/rails.js';
 import { admit } from '../server/admit.js';
 import { ServerState } from '../server/state.js';
 import { ACTOR, composedRegistry, vector } from './fixtures.js';
@@ -16,6 +17,7 @@ import { ACTOR, composedRegistry, vector } from './fixtures.js';
 export const gymRegistry = new Registry(JSON.parse(readFileSync(new URL('../../gym.registry.json', import.meta.url), 'utf8')));
 export const gymRailsRegistry = composedRegistry(new URL('../../../gym/sync/', import.meta.url));
 export const gymProduct = new GymProduct();
+export const gymRailsProduct = new GymRailsProduct();
 
 const H = 3_600_000;
 const T = 1_760_000_000_000;
@@ -57,12 +59,12 @@ function gymState({ rows = {}, spent = {}, product = {} } = {}) {
   return new ServerState(json).toJSON();
 }
 
-function admittedUnder(registry, name, { state, origin = A, intent, serverNow = NOW }) {
-  const outcome = admit({ state: new ServerState(state), registry, product: gymProduct, origin, intent, serverNow, limits: CONSTANTS });
+function admittedUnder(registry, product, name, { state, origin = A, intent, serverNow = NOW }) {
+  const outcome = admit({ state: new ServerState(state), registry, product, origin, intent, serverNow, limits: CONSTANTS });
   return vector(name, { state, origin, intent, serverNow }, { result: outcome.result, state: outcome.state.toJSON() });
 }
 
-const admitted = (name, input) => admittedUnder(gymRegistry, name, input);
+const admitted = (name, input) => admittedUnder(gymRegistry, gymProduct, name, input);
 
 const gym = (d, extra = {}) => ({ scope: 'self/gym', ...(d ? { d } : {}), ...extra });
 const cmd = (name, args, extra) => gym(undefined, { cmd: { name, args }, ...extra });
@@ -975,6 +977,18 @@ function firstSeedNames() {
   ];
 }
 
+// A create that lacks a register gym reads its record by (A.2 "Whole creates"), which version 16 admits: named for what the
+// rails answer it.
+function partialCreates() {
+  const at = s(T + 9 * H);
+  const set = { sessionId: 'session0002', exerciseId: 'back-squat', weightKg: 85, note: '', completedAt: T + 9 * H };
+  return [
+    admitted('a set created without its reps is refused invalid', { state: base({ a: [openWorkout()] }), intent: gym([create('set', 'set00000002', at, set)]) }),
+    admitted('a movement created without its pattern is refused invalid', { state: base(), intent: gym([create('exercise', 'kbswing001', at, { name: 'Swing', equipment: 'kettlebell', stepKg: 4 })]) }),
+    admitted('a routine created without a name is refused invalid', { state: base(), intent: gym([create('routine', 'routine0002', at, { position: 1, entries: [{ exerciseId: 'bench-press' }] })]) }),
+  ];
+}
+
 function admissions() {
   return [...weighins(), ...catalog(), ...sets(), ...routines(), ...proposals(), ...sessions(), ...notes(), ...names(), ...historicalNames(), ...adversarial(), ...metadata(), ...conversations(), ...workoutPlans(), ...workoutProposals(), ...lastSets(), ...loadFloors(), ...loadBounds()];
 }
@@ -985,6 +999,6 @@ export function files() {
 
 // Gym's rails corpus (gym/sync/corpus): every shared case's input answered again under the rails registry, then its own.
 export function railsFiles() {
-  const cases = [...admissions(), ...proposalConversations(), ...firstSeedNames()];
-  return { 'admit.json': cases.map(({ name, input }) => admittedUnder(gymRailsRegistry, name, input)) };
+  const cases = [...admissions(), ...proposalConversations(), ...firstSeedNames(), ...partialCreates()];
+  return { 'admit.json': cases.map(({ name, input }) => admittedUnder(gymRailsRegistry, gymRailsProduct, name, input)) };
 }

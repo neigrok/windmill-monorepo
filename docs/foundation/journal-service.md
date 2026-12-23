@@ -232,9 +232,9 @@ The pipeline's parts move one to one, each a file under one name:
 - **Rules.** A page is written by its two commands alone; any other delta of type `page` is `invalid`, from either
   origin. `journalState` is client-written and ranked, so the library's own checks cover it.
 - **`journal.savePage`** and **`journal.claimPage`** run A.3's steps over `pages`. Body is written as the library's
-  `TextReplacement` with `archive_nonempty` true, and the outgoing content stamp and the admission's time (`documentStamp`,
-  `archivedAt`) as its archive metadata, as the reference has it. The budget reads the revision's own time (L-1), which is
-  the same instant.
+  `TextReplacement`: `HistoryWrite::ArchiveNonempty`, with the outgoing content stamp and the admission's time
+  (`documentStamp`, `archivedAt`) as its archive metadata, as the reference has it. The budget reads the revision's own
+  time (L-1), which is the same instant. A page left with no writing takes `HistoryWrite::Forget` instead (L-4).
 - **What a clearing had seen.** The binding hands a save's `over` to `pages` as it came, null or a content stamp, and writes
   the page's `clearedOver` in the same row on every admission, null on a page with writing. A page copied without the field
   goes to `pages` as `None`. A save without the argument is `invalid`, as the engine refuses any missing one.
@@ -275,11 +275,10 @@ Both are one pull request in `packages/sync`, where changes go one at a time (§
 
 - **L-4.** A write can drop a record's revisions. A save or claim that leaves a page with no writing erases every revision
   of its day in the same batch and archives nothing (the owner, 2026-12-23). A budget cannot say this, and no binding can
-  do it: `sync.*` is closed to a product's SQL ([sync-server.md](sync-server.md)). So the product says it in the write it
-  returns, and the store carries it out.
+  do it: `sync.*` is closed to a product's SQL. So the product says it in the write it returns, a replacement's
+  `HistoryWrite::Forget`, which leaves every other day's revisions ([sync-server.md](sync-server.md) §6.4, Forgotten texts).
 
-L-4 is a unit of its own after `revision-budget`. Without it a deleted page's text would outlive the switch, so
-`revisions.json` and `admit.json` gate it.
+Without L-4 a deleted page's text would outlive the switch, so `revisions.json` and `admit.json` gate the binding.
 
 No door reads a revision: it is the operator's way to give someone back a page that was overwritten.
 R-9 offers a simpler rule.
@@ -323,6 +322,7 @@ pub struct EchoPage {
     derived: Option<PipelineVersions>,
     judged: RecentJudgements<4>,
     attempts: u32,
+    unanswered: u32,
     version: Version,
 }
 
@@ -357,7 +357,8 @@ nothing. The page's row keeps it, so a claim means the same after a restart.
 
 `cut` names the body and the versions the page's stored passages were cut from. A page whose `cut` is not its content's is cut
 before it is judged. `opened_bytes` is the body's size at the save that opened the wait. `judged` holds the times of the page's
-last four judgements.
+last four judgements. `attempts` counts the tries that failed by the page's own fault, `unanswered` the calls in a row that
+got no answer (§7.4).
 
 `EchoAccount` holds the person's answer about Echoes with the time it was given, until when the account is held back,
 what it spent in the last day, and how many pages of a backlog it cut this month. Both are versioned entities: a write names the version it loaded, and a lost race is an
@@ -394,22 +395,29 @@ Each step is an action, and none holds a database connection while a model is as
 
 1. **`ClaimDerivation`** picks the account served longest ago among those whose Echoes is on, that are not held back
    and have a page ready. Of its ready pages it takes (R-10):
-   - one saved in the last day;
-   - then, while cuts are left this month, the newest page not yet cut, to be cut alone;
-   - then the newest page that is cut and still to be judged. One due only because the account's history changed waits
-     while any due page is not cut;
-   - last, in the same two turns, the pages due by their version. With more than a month's cuts of them, no page due by its
-     history is looked at until the last of those months.
+   - one saved in the last day, or in the last two once a call for it has gone without an answer: its tries at 0, 6 and 30
+     hours (§7.4) then all come before the backlog, so a page asked about in a day without answers takes none of the month's
+     cuts. One that an outage of more than a day kept from being asked about waits for them with the backlog;
+   - then, while cuts are left this month, the newest page not yet cut, to be cut alone, and after those the ones due by
+     their version;
+   - then the newest page that is cut and still to be judged, and last the ones due by their version. One due only because
+     the account's history changed waits while any page that is ready is not cut.
+
+   All cuts come before all judgements, or a page would be judged again after the cut of each page it echoes. A page that
+   is put off holds up no other: once it is cut, the later pages are looked at again. With more than a month's cuts to
+   make, no page due by its history is looked at until the last of those months. A page whose passages only need placing
+   by a new embedder takes none of the month's cuts, and one without writing is never owed (§6.4).
 
    It claims the page with `echo_page.claim(now)`. **A claim is known by its end**, 60 minutes on: one that lapsed, or whose
-   page's body was saved meanwhile, takes no answer. A save of the source alone leaves the answer under way good.
+   page's body was saved meanwhile, takes no answer, and a save that left no writing is such a save. A save of the source
+   alone leaves the answer under way good.
 2. **`CutPage`** loads the claimed page's body through the engine, cuts it, embeds what is new, and stores the passages and
    `cut` in one transaction. The cut is paid for, so a judgement that fails later does not buy it again, as today. Where
    only the embedder's version moved, the stored passages are embedded again and no cut is bought.
 3. **`JudgePage`** loads the page's passages and the account's newest 20,000, retrieves, selects and asks the curator, and
    stores the echoes and the page's new state in one transaction. An echo that names a passage cleared meanwhile is left
    out: the echo page of each day it points at is locked first, in day order, its own included, and the span must still
-   stand.
+   stand. The page is not looked at again for that alone.
 
 If the page was saved meanwhile, its row has moved on, either write is refused, and the page is due already. So **INV-3: no
 passage and no echo is stored from a body the page no longer has.**
@@ -445,14 +453,20 @@ since there are no passes:
 | completed | settled, `Derived` | |
 | declined | settled, `Declined`; its echoes go | |
 | the page's own failure: cut short, rejected, too large, invalid, or an answer that cannot be read | due in 6 h, one attempt counted; at the sixth in a row it rests | told to Sentry |
-| the provider failed (`provider_failed`), or the embedder did | due in 6 h, no attempt: an outage must not put good pages to rest, nor one bad page hold up the others | the worker pauses as below, and told to Sentry |
-| `result_gone`, `call_unknown` | due in 6 h, no attempt; asked again under a new `callId`, and paid for again | |
-| the account's own refusal | due, no attempt | the account is held back: 6 h for `subject_exhausted`, 1 min for the others |
+| the provider failed (`provider_failed`), or the embedder did | due after the wait below, no attempt: an outage must not put good pages to rest, nor one bad page hold up the others | the worker pauses as below, and told to Sentry |
+| `result_gone`, `call_unknown` | due after the wait below, no attempt; asked again under a new `callId`, and paid for again | |
+| the account's own refusal | due, no attempt, and the judgement is given back | the account is held back: 6 h for `subject_exhausted`, 1 min for the others |
 | the service's own refusal, or the service was not reached | due, no attempt, and the judgement is given back | the worker pauses 10 min, doubling to 6 h |
-| the call was made and no answer came | due in 6 h, no attempt; the judgement counts, since it may be paid for. At once, the newest page of a backlog would take the whole month's cuts | the same pause |
+| the call was made and no answer came | due after the wait below, no attempt; the judgement counts, since it may be paid for | the same pause |
 | `pass_expired` | the platform signs once more, and the call goes again under the same `callId` | a second one is a refused pass |
-| a refused pass, or an answer no background call should get | due, no attempt | the same pause, and told to Sentry |
+| a refused pass, or an answer no background call should get | due, no attempt, and the judgement is given back | the same pause, and told to Sentry |
 | `feature_unasked`, `feature_off`, or `404` for an account that is gone | due, no attempt, and the judgement is given back | the account's Echoes is off until the platform says otherwise. Where the person has answered since the claim, their answer stands |
+
+**A page that gets no answer waits longer each time:** 6 hours, then a day, then a week, and a week each time after, for a
+cut as for a judgement. Otherwise one such page would take most of a month's cuts. It never rests, since the fault may not
+be its own. Any answer starts the waits over, one that cannot be read included, and so does a save of its body. A refusal
+before the call was made does not count, and a change on another page does not shorten the wait. The page's row keeps how
+many calls in a row got no answer.
 
 A resting page reopens on a new body or version. Today one that never settled is paid for on every pass; here it rests too.
 
@@ -740,9 +754,9 @@ A joined page may repeat lines both texts hold, and a text cut mid-word shows tw
 
 ### §10.4 In each app
 
-- **Both shells name roadmap's rails today.** Products come to declare their rails (name, base, registry), and the shells
-  build their stores from that list (§16, `rails-declared`). Roadmap's build flag may stay as it is.
-- **Web:** `replicas.js`, `apiBase.js`, `AuthClient`'s `pushedReplicas` and the schema bundle gain journal. The nudge panel, its
+- **The iPhone's shell names roadmap's rails today.** Products come to declare their rails (name, base, registry), and the
+  shells build their stores from that list (§16, `rails-declared`), as the web's does. Roadmap's build flag may stay as it is.
+- **Web:** journal declares its rails (`products/journal/rails.js`). The nudge panel, its
   hook, its API calls and its strings in eight languages go. The first version 17 tab to open the store runs the carry
   under the store's start lock, before any engine starts, and tells the others over the store's channel.
 - **iPhone:** a schema target for `journal`, its store and Keychain service. `AppRuntime` gives gym and journal one engine

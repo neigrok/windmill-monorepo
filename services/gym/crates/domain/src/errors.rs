@@ -234,6 +234,52 @@ impl fmt::Display for RecordRef {
     }
 }
 
+// What a refusal tells whoever sent the write: the word the wire answers by, and the value it names beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reason<'a> {
+    Invalid,
+    UnknownRecord,
+    RecordDead,
+    IdTaken,
+    UnknownMovement,
+    BadInstant,
+    WorkoutFinished,
+    WorkoutOpen,
+    WorkoutOverlap { crossed: &'a WorkoutId },
+    WorkoutHeld,
+    PlanLogged(&'a MovementId),
+    ProposalSettled { state: &'static str },
+    ProposalSuperseded(Outdated),
+    MessageFinal,
+}
+
+impl Reason<'_> {
+    // The words of the reasons that carry a value, for whoever resolves a word before there is a value.
+    pub const WORKOUT_OVERLAP: &'static str = "session-overlap";
+    pub const PLAN_LOGGED: &'static str = "plan-logged";
+    pub const PROPOSAL_SETTLED: &'static str = "proposal-settled";
+    pub const PROPOSAL_SUPERSEDED: &'static str = "proposal-superseded";
+
+    pub fn code(self) -> &'static str {
+        match self {
+            Reason::Invalid => "invalid",
+            Reason::UnknownRecord => "unknown-record",
+            Reason::RecordDead => "record-dead",
+            Reason::IdTaken => "id-taken",
+            Reason::UnknownMovement => "unknown-exercise",
+            Reason::BadInstant => "bad-instant",
+            Reason::WorkoutFinished => "session-finished",
+            Reason::WorkoutOpen => "session-open",
+            Reason::WorkoutOverlap { .. } => Self::WORKOUT_OVERLAP,
+            Reason::WorkoutHeld => "payload-conflict",
+            Reason::PlanLogged(_) => Self::PLAN_LOGGED,
+            Reason::ProposalSettled { .. } => Self::PROPOSAL_SETTLED,
+            Reason::ProposalSuperseded(_) => Self::PROPOSAL_SUPERSEDED,
+            Reason::MessageFinal => "message-final",
+        }
+    }
+}
+
 // Why a write is refused, one variant for each decision; `code` is the word the wire answers it by.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Refusal {
@@ -343,6 +389,10 @@ pub enum Refusal {
 
 impl Refusal {
     pub fn code(&self) -> &'static str {
+        self.reason().code()
+    }
+
+    pub fn reason(&self) -> Reason<'_> {
         match self {
             Refusal::ServerField(_)
             | Refusal::MissingRegister { .. }
@@ -375,24 +425,24 @@ impl Refusal {
             | Refusal::LifterRegister(_)
             | Refusal::QuestionLength { .. }
             | Refusal::AnswerUnsigned(_)
-            | Refusal::MessageShape(_) => "invalid",
-            Refusal::UnknownRecord(_) => "unknown-record",
-            Refusal::RecordDead(_) => "record-dead",
-            Refusal::UnknownMovement(_) => "unknown-exercise",
-            Refusal::WorkoutFinished(_) => "session-finished",
-            Refusal::WorkoutOpen(_) => "session-open",
-            Refusal::WorkoutOverlap { .. } => "session-overlap",
-            Refusal::WorkoutHeld(_) => "payload-conflict",
-            Refusal::WorkoutIdTaken(_) => "id-taken",
+            | Refusal::MessageShape(_) => Reason::Invalid,
+            Refusal::UnknownRecord(_) => Reason::UnknownRecord,
+            Refusal::RecordDead(_) => Reason::RecordDead,
+            Refusal::UnknownMovement(_) => Reason::UnknownMovement,
+            Refusal::WorkoutFinished(_) => Reason::WorkoutFinished,
+            Refusal::WorkoutOpen(_) => Reason::WorkoutOpen,
+            Refusal::WorkoutOverlap { crossed } => Reason::WorkoutOverlap { crossed },
+            Refusal::WorkoutHeld(_) => Reason::WorkoutHeld,
+            Refusal::WorkoutIdTaken(_) => Reason::IdTaken,
             Refusal::FinishBeforeStart { .. }
             | Refusal::FinishAhead { .. }
             | Refusal::FinishUndated { .. }
             | Refusal::SetOutsideWorkout { .. }
-            | Refusal::WeighInAhead { .. } => "bad-instant",
-            Refusal::PlanLogged(_) => "plan-logged",
-            Refusal::ProposalSettled { .. } => "proposal-settled",
-            Refusal::ProposalSuperseded(_) => "proposal-superseded",
-            Refusal::MessageFinal { .. } => "message-final",
+            | Refusal::WeighInAhead { .. } => Reason::BadInstant,
+            Refusal::PlanLogged(movement) => Reason::PlanLogged(movement),
+            Refusal::ProposalSettled { state } => Reason::ProposalSettled { state },
+            Refusal::ProposalSuperseded(outdated) => Reason::ProposalSuperseded(*outdated),
+            Refusal::MessageFinal { .. } => Reason::MessageFinal,
         }
     }
 }

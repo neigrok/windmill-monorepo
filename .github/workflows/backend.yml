@@ -1,6 +1,6 @@
 name: Backend CI/CD
 
-# The backend, embedder, subscriptions, AI and analytics images share one package and commit identity.
+# The backend, embedder, subscriptions, AI, analytics and roadmap images share one package and commit identity.
 # Each Rust service runs its own reusable CI workflow; every check gates all published images.
 
 on:
@@ -12,6 +12,8 @@ on:
       - 'services/subscriptions/**'
       - 'services/ai/**'
       - 'services/analytics/**'
+      - 'services/roadmap/**'
+      - 'packages/sync/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/sync/*.registry.json'
       - 'packages/api-contract/sync/composition.json'
@@ -21,6 +23,7 @@ on:
       - 'packages/api-contract/gym/domain/coach-message.schema.json'
       - 'packages/api-contract/roadmap/domain/**'
       - 'packages/api-contract/roadmap/mcp/**'
+      - 'packages/api-contract/roadmap/sync/**'
       - 'packages/api-contract/genesis.js'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
@@ -31,13 +34,18 @@ on:
       - '.github/workflows/subscriptions.yml'
       - '.github/workflows/ai.yml'
       - '.github/workflows/analytics.yml'
+      - '.github/workflows/roadmap.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
       - '!services/ai/**/*.md'
       - '!services/analytics/**/*.md'
+      - '!services/roadmap/**/*.md'
+      - 'services/roadmap/crates/mcp/src/quickstart.md'
+      - '!packages/sync/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
       - '!packages/api-contract/roadmap/mcp/**/*.md'
+      - '!packages/api-contract/roadmap/sync/**/*.md'
   # A pull request runs here too when it changes the web sync engine, which the restore proof drives, or a contract
   # file the backend's tests read.
   pull_request:
@@ -47,6 +55,8 @@ on:
       - 'services/subscriptions/**'
       - 'services/ai/**'
       - 'services/analytics/**'
+      - 'services/roadmap/**'
+      - 'packages/sync/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/sync/*.registry.json'
       - 'packages/api-contract/sync/composition.json'
@@ -56,6 +66,7 @@ on:
       - 'packages/api-contract/gym/domain/coach-message.schema.json'
       - 'packages/api-contract/roadmap/domain/**'
       - 'packages/api-contract/roadmap/mcp/**'
+      - 'packages/api-contract/roadmap/sync/**'
       - 'packages/api-contract/genesis.js'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
@@ -69,13 +80,18 @@ on:
       - '.github/workflows/subscriptions.yml'
       - '.github/workflows/ai.yml'
       - '.github/workflows/analytics.yml'
+      - '.github/workflows/roadmap.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
       - '!services/subscriptions/**/*.md'
       - '!services/ai/**/*.md'
       - '!services/analytics/**/*.md'
+      - '!services/roadmap/**/*.md'
+      - 'services/roadmap/crates/mcp/src/quickstart.md'
+      - '!packages/sync/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
       - '!packages/api-contract/roadmap/mcp/**/*.md'
+      - '!packages/api-contract/roadmap/sync/**/*.md'
   workflow_dispatch:
 
 concurrency:
@@ -414,8 +430,11 @@ jobs:
   analytics:
     uses: ./.github/workflows/analytics.yml
 
+  roadmap:
+    uses: ./.github/workflows/roadmap.yml
+
   build-and-push:
-    needs: [check, test, postgres, period-grants-on-windmill-ai, e2e, subscriptions-db, subscriptions, ai, analytics]
+    needs: [check, test, postgres, period-grants-on-windmill-ai, e2e, subscriptions-db, subscriptions, ai, analytics, roadmap]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -486,3 +505,16 @@ jobs:
             ${{ env.IMAGE }}:analytics-latest
           cache-from: type=gha,scope=analytics
           cache-to: type=gha,mode=max,scope=analytics
+      - uses: docker/build-push-action@v7
+        with:
+          context: services/roadmap
+          build-contexts: |
+            sync=packages/sync
+            contract=packages/api-contract
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:roadmap-${{ github.sha }}
+            ${{ env.IMAGE }}:roadmap-latest
+          cache-from: type=gha,scope=roadmap
+          cache-to: type=gha,mode=max,scope=roadmap

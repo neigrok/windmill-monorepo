@@ -3,7 +3,7 @@
 
 import { Opening } from '../model/Opening.js';
 import { ProgressLattice } from '../model/ProgressMarks.js';
-import { ROADMAP_API_BASE } from '../../../shell/apiBase.js';
+import { ROADMAP_API_BASE } from '../rails.js';
 import { BoundaryFailure, reportInvalidProgressMark, pageWatching, reportRoadmapFailure } from '../reportFailure.js';
 
 export class HttpTreeRepository {

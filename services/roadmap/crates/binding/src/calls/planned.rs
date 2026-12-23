@@ -159,6 +159,15 @@ impl PlannedAdmit {
         account.into_iter().chain(roadmaps).chain(overlays).collect()
     }
 
+    // An admit of the caller's own account that writes nothing: it stands whatever became of any tree.
+    pub fn writeless() -> PlannedAdmit {
+        let Ok(account) = ScopeRef::new("self/roadmap") else {
+            unreachable!("the caller's roadmap scope is a scope reference");
+        };
+
+        PlannedAdmit::new(account, Vec::new(), Vec::new())
+    }
+
     // The same admit pinning every scope its plan read but its own and those `written` by admits that pin them.
     pub fn pinning(self, heads: &ReadHeads, written: &[&ScopeRef]) -> Self {
         let mut trees = self.trees;
@@ -249,6 +258,13 @@ impl CallPlan {
     pub const KEPT: &str = "kept";
     pub const HEADS: &str = "heads";
     pub const GONE: &str = "tree";
+
+    // A refused plan's: its admit declines, unstored, so only a reply its request stored before answers the call.
+    pub fn declined() -> CallPlan {
+        CallPlan::Declined {
+            admit: PlannedAdmit::writeless(),
+        }
+    }
 
     // The seq the edited tree stands at once a plan's call lands: one past the head it read where the plan writes it.
     pub fn landing_seq(tree: TreeId, read_at: TreeSeq, writes: &Writes) -> TreeSeq {
@@ -667,15 +683,13 @@ impl<T> IntentBuilder<T> for PlannedBuilder<'_> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
     use domain::intent::Write;
     use domain::records::Meta;
     use sync_server::admission::result::IntentResult;
     use sync_server::errors::AdapterReport;
 
     use crate::binding::RoadmapBinding;
-    use crate::calls::edit::{EditCall, EditedTree};
+    use crate::calls::edit::EditCall;
 
     use super::*;
 
@@ -685,8 +699,7 @@ mod tests {
         let binding = RoadmapBinding::new().unwrap();
         let codec = binding.codec();
         let tree = TreeId::new("t_0000000000000001").unwrap();
-        let edited = EditedTree::new(tree, true, BTreeSet::new());
-        let call = EditCall::declined(binding.codec(), "update_nodes", "{}", &edited);
+        let call = EditCall::declined("update_nodes", "{}");
         let lost = || {
             let report = AdapterReport::new("postgres", "connection lost");
             Err(CallError::Transient(StoreFault::Transient(

@@ -4262,6 +4262,14 @@ sessions created by the same intent, retaining their `plan` and `historyRoutineI
 same-key proposal creates, each supersedes stored and earlier created pending proposals; the last
 create is pending.
 
+**Whole creates** (`check`, from version 17). A create carries every register gym reads its record by: a routine's
+`name` and `entries`; an exercise's `name`, `pattern`, `equipment` and `stepKg`; a session's `startedAt`; a set's
+`sessionId`, `exerciseId`, `weightKg`, `reps` and `completedAt`; a note's `title`; a proposal's `routineId`, `intent`,
+`door` and `changes`; a workout proposal's `sessionId`, `door` and `changes`; a thread's `title`; a message's
+`threadId`, `role` and `at`. One that lacks any is `invalid`, a set that lacks its `exerciseId` but not its `sessionId`
+`unknown-exercise`, record by record in intent order and before every other rule of `check`. Version 16 asks only for
+those the table names.
+
 **Display names.** `routine.name`, `exercise.name`, `exerciseName.name`, `note.title` and a revision's
 `proposedName` are blank when they hold nothing but whitespace, the set §6.11 tokenises on. A create
 or a write setting a blank name register is `invalid`, including a newer stamp carrying the same
@@ -4626,7 +4634,7 @@ the day's draft, is saved into the pending record first, and the reconciliation 
   the latest source is touched and `spoken`, otherwise `typed`. A device cannot tell a confirmed
   `spoken` that its own claim lent from one the account lent, so a claim whose own page was spoken
   reconciles `spoken` also after its words are taken back; nothing writes `spoken` signed out
-  ([Journal Talk](journal-talk.md) R-4), so no claim's own page is spoken. A reconciled body that holds
+  ([Journal Talk](journal-talk.md) R-4), so only Talk on a day not yet read makes such a claim. A reconciled body that holds
   no text saves the emptied page of save step 3: body `""`, null scales and source `typed`. Retained
   first-run retirements accompany the save.
 - Observe the confirmed `documentStamp` and durable content clock and mint a content stamp
@@ -4728,6 +4736,8 @@ parts, whose first part is a refused save newer than the day's queued saves, uns
 unsent page settled over the page, else the page. So an unsent page hides an older refused save, and not a newer one. A
 day whose parts hold no text is not drawn. In §7.10's pending work each unsent page, each draft and each recovery counts
 as one item, beside the claims counted above.
+
+**A day not yet read.** Up to version 16, on a bound replica whose first pull of the scope is not complete (`CursorRec.booted`, §7.9), a day it holds nothing for, no save of its own on the way included, is written as signed out: words are a claim the account joins, and none send nothing. Words typed before the pull and saved after it join the page it brought by `claimPage` step 2, as edits of the page they were typed over; so do a take's, over its own page as it last saved it. A draft kept on the device names the page it was typed over, so its words join the same way after a relaunch; one that names none joins as well.
 
 **First run.** The UI follows Journal's first-run principle in
 [brand foundations](../design/brand-foundations.md) and the first-run boards on

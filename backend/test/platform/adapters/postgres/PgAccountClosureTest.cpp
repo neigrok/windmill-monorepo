@@ -203,7 +203,7 @@ TEST(pg_account_closure_historical_receipt_does_not_reclose_a_restored_account_a
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());
-  CHECK(h.auth.reviveUser(h.account, h.now + 1000));
+  CHECK(h.auth.reviveUser(h.account, h.now + 1000) == AuthRepository::Revival::revived);
   h.auth.insertSession("closure-restored", h.account, h.now + 1000000, "", h.now + 1000);
   CHECK_EQ(h.close(h.auth, h.operation, "closure-restored", h.now + 1000).receipt, h.expected());
   CHECK_FALSE(h.auth.findUserById(h.account)->deletedAt.has_value());
@@ -224,7 +224,7 @@ TEST(pg_account_closure_expiry_and_retention_never_admit_an_old_operation_again)
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());
-  CHECK(h.auth.reviveUser(h.account, h.now + 1000));
+  CHECK(h.auth.reviveUser(h.account, h.now + 1000) == AuthRepository::Revival::revived);
   const auto expiredAt = h.expected().expiresAt;
   h.auth.insertSession("closure-restored", h.account, expiredAt + 1000000, "", expiredAt);
   CHECK_EQ(h.auth.closureReceipt(h.account, h.operation, expiredAt - 1), h.expected());
@@ -251,7 +251,7 @@ TEST(pg_account_closure_rejects_consumed_oauth_code_and_refresh_even_after_resto
   CHECK_FALSE(h.oauth->insertCode("revoked-consent", *code, "closure-session", h.now));
   CHECK_FALSE(h.oauth->insertToken("late-code", "late-code-refresh", exchange, h.now + 2000000, h.now));
   CHECK_EQ(h.oauth->refresh("closure-refresh", "closure-test-client", late, h.now).outcome, RefreshOutcome::unknown);
-  CHECK(h.auth.reviveUser(h.account, h.now + 1000));
+  CHECK(h.auth.reviveUser(h.account, h.now + 1000) == AuthRepository::Revival::revived);
   CHECK_FALSE(h.oauth->insertToken("late-code", "late-code-refresh", exchange, h.now + 2000000, h.now + 1000));
   CHECK_EQ(h.oauth->refresh("closure-refresh", "closure-test-client", late, h.now + 1000).outcome,
            RefreshOutcome::unknown);
@@ -296,7 +296,7 @@ TEST(pg_account_closure_and_concurrent_oauth_insert_leave_no_usable_late_token) 
   mint.get();
   CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, 1}));
   CHECK_FALSE(h.oauth->findAccessToken("concurrent-token"));
-  CHECK(h.auth.reviveUser(h.account, h.now + 1000));
+  CHECK(h.auth.reviveUser(h.account, h.now + 1000) == AuthRepository::Revival::revived);
   CHECK_FALSE(h.oauth->findAccessToken("concurrent-token"));
   CHECK_EQ(h.oauth->refresh("concurrent-refresh", "closure-test-client", h.next, h.now + 1000).outcome,
            RefreshOutcome::unknown);
@@ -313,7 +313,7 @@ TEST(pg_account_closure_legacy_close_leaves_no_token_usable_after_restoration) {
   CHECK_FALSE(h.oauth->findAccessToken("legacy-late"));
   CHECK_EQ(h.oauth->refresh("legacy-refresh", "closure-test-client", h.next, h.now).outcome,
            RefreshOutcome::unknown);
-  CHECK(h.auth.reviveUser(h.account, h.now + 1000));
+  CHECK(h.auth.reviveUser(h.account, h.now + 1000) == AuthRepository::Revival::revived);
   CHECK_FALSE(h.oauth->findAccessToken("legacy-late"));
   CHECK_EQ(h.oauth->refresh("legacy-refresh", "closure-test-client", h.next, h.now + 1000).outcome,
            RefreshOutcome::unknown);
@@ -354,7 +354,7 @@ TEST(pg_account_closure_schema_fences_existing_closed_accounts_idempotently) {
   CHECK_FALSE(h.oauth->findAccessToken("closure-token"));
   CHECK_EQ(h.oauth->refresh("closure-refresh", "closure-test-client", h.next, h.now).outcome,
            RefreshOutcome::unknown);
-  CHECK(h.auth.reviveUser(h.account, h.now + 1000));
+  CHECK(h.auth.reviveUser(h.account, h.now + 1000) == AuthRepository::Revival::revived);
   CHECK_FALSE(h.oauth->findAccessToken("closure-token"));
   CHECK_EQ(h.oauth->refresh("closure-refresh", "closure-test-client", h.next, h.now + 1000).outcome,
            RefreshOutcome::unknown);
@@ -437,6 +437,31 @@ TEST(pg_account_closure_takes_every_api_key_and_a_sign_in_within_the_grace_bring
   CHECK_EQ(caller->user, h.account);
 }
 
+// Two sign-ins at once at an account within its grace: the one that waits on the other's revive opens the account that
+// one left standing, and answers that it made none.
+TEST(pg_account_closure_a_sign_in_queued_behind_another_s_revive_opens_the_account_it_left_standing) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
+  ClosureDatabase h;
+  AccountDoors doors{h};
+  h.auth.closeAccount(h.account, h.now, closesAt(h.now));
+
+  PgLease blocker{*pgTestPool()};
+  pqxx::work first{*blocker};
+  first.exec_params("UPDATE users SET deleted_at = NULL, closes_at = NULL WHERE id = $1::uuid", h.account.str());
+  auto second = std::async(std::launch::async, [&] {
+    return completed(doors.auth.completeProvider(
+        ProviderIdentity{Provider::google, "closure-google", Email{"closure-pg@example.com"}, "Sam", true, false}));
+  });
+  REQUIRE(h.lockWaitersReach(1));
+  first.commit();
+
+  const std::optional<AuthService::ProviderSignIn> opened = second.get();
+  REQUIRE(opened.has_value());
+  CHECK_EQ(opened->signedIn.user.id, h.account);
+  CHECK_FALSE(opened->created);
+  CHECK_FALSE(opened->signedIn.user.deletedAt.has_value());
+}
+
 TEST(pg_account_closure_receipt_replayed_after_a_sign_in_leaves_the_new_api_key_working) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   ClosureDatabase h;
@@ -482,7 +507,7 @@ TEST(pg_account_closure_refused_for_its_clock_its_session_or_its_proof_takes_no_
   CHECK(h.keys->findActiveKey("closure-key", h.now).has_value());
 
   CHECK_EQ(h.close(h.auth, h.operation, "closure-session", h.now).receipt, h.expected());
-  CHECK(h.auth.reviveUser(h.account, h.now + 1000));
+  CHECK(h.auth.reviveUser(h.account, h.now + 1000) == AuthRepository::Revival::revived);
   h.auth.insertSession("closure-restored", h.account, h.now + 1000000, "", h.now + 1000);
   REQUIRE(h.keys->insert("closure-restored-key", h.account, "Desktop", h.now + 1000, "closure-restored"));
   auto conflicting = h.operation;
@@ -515,7 +540,7 @@ TEST(pg_account_closure_a_key_mint_queued_behind_a_close_stores_nothing) {
     CHECK_EQ(close.get(), closesAt(h.now));
     CHECK_FALSE(mint.get().has_value());
     CHECK_EQ(h.rows(), (std::vector<long long>{0, 0, 0, 0, 0, receipted ? 1 : 0}));
-    CHECK(h.auth.reviveUser(h.account, h.now + 1000));
+    CHECK(h.auth.reviveUser(h.account, h.now + 1000) == AuthRepository::Revival::revived);
     CHECK_FALSE(h.keys->findActiveKey("closure-raced-key", h.now + 1000).has_value());
   }
 }

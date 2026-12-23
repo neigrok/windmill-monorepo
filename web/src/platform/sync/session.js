@@ -5,14 +5,15 @@ import { BrowserSyncEngine } from './engine.js';
 // account it settled, null while there is none.
 export const UNOPENED_SESSION = Object.freeze({ engine: null, ready: false, signedIn: null, account: null, online: true, error: false });
 
-// One replica of the device: a composition's store, named `storeName`, synced with its rails at `base`, for the
-// `products` it serves. Its owner, the shell's auth provider, opens it with what it
-// supplies: cookie cleanup, and the products' preparation before networking starts.
+// One replica of the device, for the `products` it serves. The rest is its rails, as a product declares them: the
+// composition's `registry`, the `storeName` of its store, the `base` it syncs under, and the `pushedReplicaKey` under which
+// `/v1/me` names the replica the account's session last pushed for there. Its owner, the shell's auth provider, opens it
+// with what it supplies: cookie cleanup, and the products' preparation before networking starts.
 export class SyncSession {
-  constructor({ registry, storeName, base, products }) {
+  constructor({ registry, storeName, base, pushedReplicaKey, products }) {
     const strangers = products.filter((product) => !registry.products[product]);
     if (strangers.length) throw new Error(`the composition ${registry.name} has no product ${strangers.join(', ')}`);
-    Object.assign(this, { registry, storeName, base, products });
+    Object.assign(this, { registry, storeName, base, pushedReplicaKey, products });
     this.listeners = new Set();
     this.snapshot = UNOPENED_SESSION;
   }
