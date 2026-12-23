@@ -129,8 +129,8 @@ export class HeldPage {
     if (!save.admits(this)) return this;
     const spoken = save.documentOver(this.page);
     if (spoken === null) return new HeldPage(this.page, save.mark, this.claimed);
-    if (this.claimed || this.page === null || save.typedOver === null) return new HeldPage(spoken, save.mark, this.claimed);
-    return new HeldPage(PendingClaim.reconcile(this.page, { base: save.typedOver, latest: spoken }), save.mark);
+    if (this.page === null || save.typedOver === null) return new HeldPage(spoken, save.mark, this.claimed);
+    return new HeldPage(PendingClaim.reconcile(this.page, { base: save.typedOver, latest: spoken }), save.mark, this.claimed);
   }
 }
 
@@ -278,9 +278,9 @@ export class SaveSpoken {
     if (spoken === null) return JournalWriting.write(markAlone, null);
     const saved = new SavePage({ day: this.day, document: spoken, typedOver: this.typedOver }).decide(loaded, ids);
     if (saved.kind === 'refuse') return saved;
-    if (saved.kind === 'unchanged') return JournalWriting.write(markAlone, saved.result);
+    if (saved.kind === 'unchanged') return JournalWriting.write(markAlone, saved.result.claimId);
     saved.plan.device(TalkMark.key, this.mark?.json ?? null);
-    return JournalWriting.write(saved.plan, saved.result);
+    return JournalWriting.write(saved.plan, saved.result.claimId);
   }
 
   // The page as spoken, with the ratings of the page the device holds; null where the mark is written alone.

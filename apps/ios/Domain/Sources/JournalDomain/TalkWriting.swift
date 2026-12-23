@@ -90,8 +90,8 @@ public struct HeldPage: Sendable, LengthsOnly {
   func applying(_ save: SaveSpoken) -> HeldPage {
     guard save.admits(self) else { return self }
     guard let spoken = save.document(over: page) else { return HeldPage(page: page, mark: save.mark, claimed: claimed) }
-    guard !claimed, let page, let typedOver = save.typedOver else { return HeldPage(page: spoken, mark: save.mark, claimed: claimed) }
-    return HeldPage(page: PendingClaim.reconcile(page, base: typedOver, latest: spoken), mark: save.mark)
+    guard let page, let typedOver = save.typedOver else { return HeldPage(page: spoken, mark: save.mark, claimed: claimed) }
+    return HeldPage(page: PendingClaim.reconcile(page, base: typedOver, latest: spoken), mark: save.mark, claimed: claimed)
   }
 
   public var description: String { "HeldPage(\(text.utf8.count) bytes, \(mark == nil ? "no mark" : "a mark"))" }
@@ -221,10 +221,10 @@ public struct SaveSpoken: Action, LengthsOnly {
     markAlone.device(TalkMark.key, mark?.json)
     guard let document = document(over: loaded.held) else { return .write(markAlone, nil) }
     switch try SavePage(day: day, document: document, typedOver: typedOver).decide(loaded, ids: ids) {
-    case .write(var plan, let claim):
+    case .write(var plan, let saved):
       plan.device(TalkMark.key, mark?.json)
-      return .write(plan, claim)
-    case .unchanged(let claim): return .write(markAlone, claim)
+      return .write(plan, saved.claimId)
+    case .unchanged(let saved): return .write(markAlone, saved.claimId)
     case .refuse(let refusal): return .refuse(refusal)
     }
   }

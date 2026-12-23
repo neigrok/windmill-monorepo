@@ -66,25 +66,33 @@ struct JournalRulesTests {
     switch try vector.input.member("action").asString() {
     case "SavePage":
       actual = try Self.decision(SavePage(day: Self.day(input), document: PageDocument(json: input.member("document")),
-        retiring: Self.retirements(input), typedOver: input["typedOver"].map(PageDocument.init(json:))), vector, result: { .of($0) })
+        retiring: Self.retirements(input), typedOver: input["typedOver"].map(PageDocument.init(json:))), vector, result: Self.saved)
     case "SaveWords":
       actual = try Self.decision(SaveWords(day: Self.day(input), body: input.member("body").asString(),
         source: input.member("source").asString(), retiring: Self.retirements(input),
-        typedOver: input["typedOver"].map(PageDocument.init(json:))), vector, result: { .of($0) })
+        typedOver: input["typedOver"].map(PageDocument.init(json:))), vector, result: Self.saved)
     case "DeletePage":
       actual = try Self.decision(DeletePage(day: Self.day(input)), vector, result: { _ in .null })
     case "ClaimPage":
       actual = try Self.decision(ClaimPage(day: Self.day(input), document: PageDocument(json: input.member("document")),
-        retiring: Self.retirements(input)), vector, result: { .of($0) })
+        retiring: Self.retirements(input)), vector, result: Self.saved)
     case "ReconcileClaim":
       actual = try Self.decision(ReconcileClaim(day: Self.day(input), claimId: input.member("claimId").asString(),
         unsaved: input["unsaved"]?.asBool() ?? false),
         vector, result: JSON.bool)
+    case "PreserveEditorDraft":
+      let typedOver = try input.member("typedOver")
+      actual = try Self.decision(PreserveEditorDraft(day: Self.day(input), document: PageDocument(json: input.member("document")),
+        typedOver: typedOver.isNull ? nil : PageDocument(json: typedOver)), vector, result: { _ in .null })
     case "RetireJournalInvitation":
       actual = try Self.decision(RetireJournalInvitation(input.member("field").asString()), vector, result: { _ in .null })
     case let name: throw ContractError("no journal action \(name)")
     }
     #expect(actual == vector.expect, "\(vector)\n  got    \(actual.jcsText)\n  expect \(vector.expect.jcsText)")
+  }
+
+  static func saved(_ page: SavedPage) -> JSON {
+    ["claimId": .of(page.claimId), "typedOver": page.typedOver.map { .object(fields: $0.fields) } ?? .null]
   }
 
   static func value(_ vector: Vector) throws -> JSON {
@@ -105,6 +113,8 @@ struct JournalRulesTests {
       let adopted = try EditorDraft.adopt(incoming.isNull ? nil : EditorDraft(json: incoming),
         current: current.isNull ? nil : EditorDraft(json: current))
       return ["current": adopted.current?.json ?? .null, "recovered": adopted.recovered?.json ?? .null]
+    case "EditorDraft.typedOver":
+      return ["typedOver": try EditorDraft(json: input.member("draft")).typedOver.map { .object(fields: $0.fields) } ?? .null]
     case "deviceRow":
       let name = try input.member("row").asString()
       guard let row = SyncSchema.registry.product("journal")?.device.first(where: { $0.name == name }), let value = row.value else {

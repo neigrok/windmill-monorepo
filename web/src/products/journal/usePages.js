@@ -4,7 +4,7 @@ import { useSyncRecords, useSyncReplica, useSyncSession } from '../../platform/s
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
 import { localDay, watchLocalDay } from './localDay.js';
-import { claimedPage, holdClaims, isWritten, journalRoom, pagesOf, recoveredDrafts, retireInvitation, savePage, SCOPE } from './pages.js';
+import { holdClaims, isWritten, journalRoom, pagesOf, pageTypedOver, recoveredDrafts, retireInvitation, savePage, SCOPE } from './pages.js';
 import { PageDocument } from './domain/page.js';
 import { EditorDraft, JournalWriting } from './domain/writing.js';
 
@@ -67,9 +67,8 @@ export function usePages() {
     }
 
     if (drafts.current.has(standing)) return null;
-    const unshown = { day: writing.doc.day, ...new PageDocument().fields() };
     const kept = { binding: standing, account: writing.account, doc: writing.doc, saved: false, failed: true,
-      typedOver: Promise.resolve(typedOver ?? unshown), typedUnder: writing.binding };
+      typedOver: Promise.resolve(typedOver ?? new PageDocument()), typedUnder: writing.binding };
     drafts.current.set(standing, kept);
     setEditor(kept); setFailure(true);
     return null;
@@ -155,7 +154,11 @@ export function usePages() {
     const doc = { day: today, body: current.body, mood: current.mood, energy: current.energy, source: 'typed',
       ...(current.day !== today ? { body: JournalWriting.claimBody(destination.body, current.body) } : {}), [field]: value };
     const sent = sentBefore(previous);
-    const typedOver = sent?.saving ?? previous?.typedOver ?? Promise.resolve(claimedPage(engine, today));
+    let typedOver = sent?.saving ?? previous?.typedOver;
+    if (!typedOver || current.day !== today) {
+      const standing = pageTypedOver(engine, today);
+      typedOver = Promise.resolve(typedOver).then(() => standing);
+    }
     const writing = { binding, account, doc, saved: false, carriedFrom, priorDraft, typedOver };
     if (field === 'body') stage(writing, sent);
     else persist(writing, sent);
@@ -176,7 +179,9 @@ export function usePages() {
     if (writing && !writing.pending && !writing.typedUnder && writing.doc.day !== today) {
       const destination = pagesOf(engine).find((page) => page.day === today) ?? { body: '' };
       const doc = { ...writing.doc, day: today, body: JournalWriting.claimBody(destination.body, writing.doc.body) };
-      persist({ binding, account, doc, saved: false, carriedFrom: writing.doc.day, typedOver: writing.typedOver,
+      const standing = pageTypedOver(engine, today);
+      persist({ binding, account, doc, saved: false, carriedFrom: writing.doc.day,
+        typedOver: Promise.resolve(writing.typedOver).then(() => standing),
         priorDraft: retained?.day === writing.doc.day ? retained : null }, sentBefore(writing));
       return;
     }

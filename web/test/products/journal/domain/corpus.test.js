@@ -7,7 +7,7 @@ import { LocalDay } from '../../../../src/platform/domain-kit/time.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { JournalRefusals, JournalRules, refusalForm } from '../../../../src/products/journal/domain/journalRules.js';
 import { PageDocument } from '../../../../src/products/journal/domain/page.js';
-import { ClaimPage, DeletePage, ReconcileClaim, RetireJournalInvitation, SavePage, SaveWords } from '../../../../src/products/journal/domain/writing.js';
+import { ClaimPage, DeletePage, PreserveEditorDraft, ReconcileClaim, RetireJournalInvitation, SavePage, SaveWords } from '../../../../src/products/journal/domain/writing.js';
 import { SaveSpoken, TalkMark } from '../../../../src/products/journal/domain/talkWriting.js';
 import { RegistryCheck, RuleBookCheck, RuleBookParity } from '../../../platform/domain-kit/checks.js';
 import { Contract, ContractError, withRecordsReversed } from '../../../platform/domain-kit/vectors.js';
@@ -40,10 +40,12 @@ const handlers = {
       case 'DeletePage': action = new DeletePage(input.input); break;
       case 'ClaimPage': action = new ClaimPage(input.input); break;
       case 'ReconcileClaim': action = new ReconcileClaim(input.input); break;
+      case 'PreserveEditorDraft': action = new PreserveEditorDraft(input.input); break;
       case 'RetireJournalInvitation': action = new RetireJournalInvitation(input.input); break;
       default: throw new ContractError(`unclaimed journal action ${input.action}`);
     }
-    return corpus.decision(action, vector, (result) => result, refusalForm);
+    const saves = ['SavePage', 'SaveWords', 'ClaimPage'].includes(input.action);
+    return corpus.decision(action, vector, (result) => (saves ? { ...result, typedOver: result.typedOver?.fields() ?? null } : result), refusalForm);
   },
   [spokenFile]: (vector) => {
     const { action, input } = vector.input;

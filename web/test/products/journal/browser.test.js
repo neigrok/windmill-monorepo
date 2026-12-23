@@ -30,7 +30,7 @@ const fixture = `
       minSchema: registry.minVersion, holdsRecords: Object.fromEntries(Object.keys(registry.products).map((product) => [product, false])) } },
     timing: { send: { wall: at, mono: at, boot: 'test' }, recv: { wall: at, mono: at, boot: 'test' } } };
   }
-  export async function open(name, { carry = false, legacy = null } = {}) {
+  export async function open(name, { carry = false, legacy = null, unread = false } = {}) {
     const storeName = new StoreName(name);
     replicas = new SyncReplicas([new SyncSession({ registry, storeName, base: '', products: Object.keys(registry.products) })]);
     window.replicas = replicas;
@@ -51,6 +51,7 @@ const fixture = `
       await engine.write(null, (device) => {
         const replica = device.activeReplica;
         replica.meta.state = 'bound'; replica.meta.account = 'A'; replica.meta.serverEpoch = 'ep-1';
+        if (unread) return;
         replica.cursorOf('self/journal').booted = true;
         if (!replica.confirmedRow('self/journal', 'page', localDay())) replica.putConfirmed('self/journal', {
           t: 'page', id: localDay(), seq: 1, rc: 1, ru: 1,
@@ -996,6 +997,36 @@ test('Chromium: words typed as a joining save lands, before the joined page is d
       sent: ['account text\n\nNew words', 'account text\n\nNew words and more'] });
   } finally { await context.close(); }
 });
+
+for (const olderBuild of [false, true]) {
+  test(`Chromium: words too long to save on a day not read yet join the account's page once shortened after a reload${olderBuild ? ', kept by an older build too' : ''}`, async () => {
+    await ready;
+    const context = await browser.newContext();
+    try {
+      const name = 'journal-unread-draft';
+      const page = await open(context, name, null, { unread: true });
+      const pasted = 'x'.repeat(131073);
+      await page.getByRole('textbox', { name: 'Body' }).fill(pasted);
+      await page.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
+      if (olderBuild) await page.evaluate(() => engine.write(null, (device) => {
+        const rows = device.activeReplica.deviceRows('journal');
+        const { day, document: words } = rows['pendingClaim:__editorDraft__'];
+        rows['pendingClaim:__editorDraft__'] = { day, document: words };
+      }, ['self/journal']));
+
+      await reopen(page, name);
+      await body(page, pasted);
+      await page.getByRole('textbox', { name: 'Body' }).fill('Shortened words');
+      await saves(page, 1);
+      await body(page, 'account text\n\nShortened words');
+
+      await page.getByRole('textbox', { name: 'Body' }).fill('account text\n\nShortened words, and more');
+      await saves(page, 2);
+      assert.deepEqual(await claimedDay(page), { shown: 'account text\n\nShortened words, and more', claim: null, account: 'account text',
+        sent: ['account text\n\nShortened words', 'account text\n\nShortened words, and more'] });
+    } finally { await context.close(); }
+  });
+}
 
 test('Chromium: unmounting the editor sends the staged body', async () => {
   await ready;

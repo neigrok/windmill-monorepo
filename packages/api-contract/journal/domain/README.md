@@ -13,8 +13,8 @@ value/action scene with its records reversed.
 | File | Cases |
 |---|---|
 | `rules.json` | One complete rule book: two entity facts and 18 rules |
-| `values.json` | 176 cases: bound specs, both command checks, state, content stamps and clocks, pending edits, contribution reconciliation, the page an editor takes, draft adoption and Talk's mark |
-| `page-actions.json` | 90 cases: bound and anonymous saves, days not yet read, words over a page's ratings and source, pages deleted, retirements, supersession, retained edits, confirmation proofs and reconciliation |
+| `values.json` | 180 cases: bound specs, both command checks, state, content stamps and clocks, pending edits, contribution reconciliation, the page an editor takes, draft adoption, the page a draft was typed over and Talk's mark |
+| `page-actions.json` | 94 cases: bound and anonymous saves, days not yet read, drafts kept, words over a page's ratings and source, pages deleted, retirements, supersession, retained edits, confirmation proofs and reconciliation |
 | `echo-quotes.json` | 17 cases: NFC-equivalent quotations, original-body UTF-16 anchors, occurrence selection and real edits |
 
 `rules.json` is the gym corpus's `{entities,rules}` object. The other files are arrays of
@@ -40,6 +40,7 @@ and expected text, not an implementation-generated digest or abbreviated body.
 | `{op:"PendingClaim.edit",pending,document,retiring}` | `{pending}` |
 | `{op:"JournalWriting.editorTakesPage",document,unsaved}` | `{takes}`: whether an editor holding `document`, with typing no save has taken or without, takes the page the store holds |
 | `{op:"EditorDraft.adopt",incoming,current}` | `{current,recovered}`; each member is a complete draft or null |
+| `{op:"EditorDraft.typedOver",draft}` | `{typedOver}`: the page the draft was typed over, null where that was the account's own |
 | `{op:"deviceRow",row,value}` | `{admitted}`: whether the value domain the registry declares for the device row `row` admits `value` |
 
 Command `args` are the complete engine arguments: `day` and the four document fields, plus
@@ -84,7 +85,10 @@ and replace the complete latest document. Reverting an edited field still counts
 writes. Receipt ids from the deterministic test id source stand for the production CSPRNG ids;
 these fixtures do not test entropy.
 
-A draft is `{day,document:{body,mood,energy,source}}`. Adoption keeps the destination's current
+A draft is `{day,document,typedOver?}`, both pages complete documents. `typedOver` is the page the draft was typed over: null
+where that was the account's own, which a save of the draft replaces, and left out where it held nothing. A draft without
+the member, an older build's included, is read the second way: its words join whatever page stands, which may double words
+and never loses any. Adoption carries the member and compares day and document alone. It keeps the destination's current
 draft, or transfers the incoming draft when the destination is empty. Distinct incoming writing
 is returned as `recovered` without overriding the current draft. Exact day and document byte
 equality suppresses a duplicate recovery; different days, explicit zero/null scales, source and
@@ -118,9 +122,10 @@ in that result's epoch. A drawn prediction alone is never a confirmed joined row
 
 | Action | Input | Result |
 |---|---|---|
-| `SavePage`, `ClaimPage` | `{day,document,retiring?}`, and for `SavePage` `typedOver?`, the claimed page the words were typed over | Claim id for anonymous, unread or retained pending work; null for an ordinary bound save |
+| `SavePage`, `ClaimPage` | `{day,document,retiring?}`, and for `SavePage` `typedOver?`, the page the words were typed over where that was not the account's own | `{claimId,typedOver}`: the claim id for anonymous, unread or retained pending work, null for an ordinary bound save; and the page the next words are typed over, the document saved, null where that is the account's own |
 | `SaveWords` | `{day,body,source,retiring?,typedOver?}` | As `SavePage`, saving the words over the day's page as the device holds it: the pending claim's latest for its day, else the drawn page, else none. The save keeps that page's ratings, and its source when it is `spoken`; otherwise it saves the source it is handed. A body with no text removes the page whole: no ratings, source `typed` |
 | `DeletePage` | `{day}` | null. Unchanged for a day that holds no page and no draft; refused with `journal.day`, `future`, for a day after today |
+| `PreserveEditorDraft` | `{day,document,typedOver}` | null |
 | `RetireJournalInvitation` | `{field}` | null |
 | `ReconcileClaim` | `{day,claimId,unsaved?}` | true once reconciled, confirmed without edits, or, for a refused claim whose latest page has no text, removed; false while waiting, for typing no save has taken included, refusing unsafe reconciliation, or replaying an old-epoch receipt |
 
@@ -153,9 +158,11 @@ its companion delta into the same atomic intent.
   that this one has not pulled. Clearing real words, and `DeletePage` over them, still save the emptied page.
 - **A day not yet read (A.3).** Signed in, before the first pull has ended, a save of a day the device holds nothing for is a
   claim, as it is signed out: the account joins the words to a page this device never showed. A save of its own still on the
-  way holds the day, and the next save follows it. `typedOver` is the claimed page the words were typed over, blank on an unread
-  day. It counts only where no claim stands and the account's page has come since: the words then join that page, account first,
-  as edits of `typedOver`, so words that joined it already replace themselves. Where that leaves the page as it is, nothing is sent.
+  way holds the day, and the next save follows it. `typedOver` is the page the words were typed over, blank on an unread
+  day. The words are worked into the page that stands at the save, the account's or a claim's, as edits of `typedOver`: they
+  join a page they were not typed over, the standing page first, and words that joined it already replace themselves. Where that
+  leaves the account's page as it is, nothing is sent. A draft keeps the page it was typed over, so what a relaunch finds is
+  saved no differently.
 - **Pending edits (C.3, A.3).** Binding or a refusal does not grant permission to enqueue a fresh
   same-day save or claim. Edits remain under their original pending receipt until safe reconciliation;
   a new claim could append the original words twice. The retained field set records byte changes,
@@ -215,10 +222,10 @@ and echo-quotation expectation; no surface supplies expected values.
 | Corpus | Comparisons |
 |---|---:|
 | `rules.json` | 1 |
-| `values.json` | 176 |
-| `page-actions.json` | 80 |
+| `values.json` | 180 |
+| `page-actions.json` | 94 |
 | `echo-quotes.json` | 17 |
-| Total | 274 |
+| Total | 292 |
 
 The web domain applies the rulings throughout its commands, editor actions and reconciliation:
 

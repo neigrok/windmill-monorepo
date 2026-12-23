@@ -672,8 +672,9 @@ import WindmillPlatform
     #expect(try account.read(Journal.scope) { try JournalRoom($0).days.map(\.document.body) } == [joined + ". More."])
   }
 
-  // The day turns under a composition: the input method keeps its words, and finished they join the page the new day holds.
-  @Test func wordsComposedAcrossMidnightJoinTheNewDaysPage() throws {
+  // The day turns under a composition: the input method keeps its words, and finished they join what the new day holds, the
+  // account's page or a claim of this phone's own, written there before its clock was set back.
+  @Test(arguments: [false, true]) func wordsComposedAcrossMidnightJoinWhatTheNewDayHolds(claimStands: Bool) throws {
     let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
                                   rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                                   deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
@@ -687,14 +688,56 @@ import WindmillPlatform
     model.type("Evening \u{306B}"); #expect(model.save())
 
     elsewhere.advance(ms: 43_260_000)
-    _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Morning words.")))
-    elsewhere.sync(); model.refresh()
+    if claimStands {
+      let written = PendingClaim(day: try here.moment().today, claimId: "morning-words", document: PageDocument(body: "Morning words."), retirements: [:])
+      _ = try phone.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: written.key, value: written.json)]))
+    } else {
+      _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Morning words.")))
+      elsewhere.sync()
+    }
+    model.refresh()
     #expect(model.document.body == "Evening \u{306B}")
 
     model.type("Evening \u{65E5}\u{672C}"); model.composing = false
     #expect(model.save())
     #expect(model.document.body == "Morning words.\n\nEvening \u{65E5}\u{672C}")
     #expect(model.room?.days.map(\.document.body) == ["Evening \u{306B}", "Morning words.\n\nEvening \u{65E5}\u{672C}"])
+  }
+
+  // The app ends before what is typed on a day it has not read is saved, and the account's page arrives before it is opened
+  // again: the draft says what it was typed over, so its words join that page and an emptied one leaves it as it is. A draft
+  // an older build kept does not say, and joins too.
+  @Test(arguments: ["Early words", ""], [false, true])
+  func aDraftFoundAtARelaunchJoinsTheAccountsPage(typed: String, olderBuild: Bool) throws {
+    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
+                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let account = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    elsewhere.sync()
+    _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Account words.", mood: 4)))
+    elsewhere.sync(); elsewhere.advance(ms: 60_000)
+
+    let phone = elsewhere.device()
+    let here = ActionRunner(replica: phone.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    let ended = try JournalModel(runner: here, preferences: preferences, aiServices: .answered(on: []))
+    ended.editing = true
+    ended.type("Early words"); ended.type(typed)
+    ended.saveTask?.cancel()
+    if olderBuild {
+      let draft: JSON = ["day": .string(ended.editorDay.text), "document": .object(JSON.Object(uniqueKeysWithValues: PageDocument(body: typed).fields.map { ($0.key, $0.value) }))]
+      _ = try phone.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: EditorDraft.key, value: draft)]))
+    }
+    elsewhere.sync()
+
+    let reopened = try JournalModel(runner: here, preferences: preferences, aiServices: .answered(on: []))
+    #expect(reopened.document.body == typed && reopened.dirty)
+    reopened.background()
+    elsewhere.sync(); reopened.refresh(); elsewhere.sync()
+
+    let kept = PageDocument(body: typed.isEmpty ? "Account words." : "Account words.\n\nEarly words", mood: 4)
+    #expect(reopened.document == kept && !reopened.dirty && reopened.room?.days.map(\.document) == [kept])
+    #expect(try account.read(Journal.scope) { try JournalRoom($0).days.map(\.document) } == [kept])
   }
 
   // Nobody clears a page this phone never showed: words written before the day was read and emptied again leave the account's.

@@ -100,7 +100,7 @@ final class JournalModel {
       editorDay = draft.day
       document = draft.document
       dirty = true
-      typedOver = try runner.read(Journal.scope) { try JournalWriteState($0, day: draft.day).claimed }
+      typedOver = draft.typedOver
     }
     refresh()
   }
@@ -267,14 +267,13 @@ final class JournalModel {
       let wasFirst = room?.state.firstPage == "pending"
       // The phone types words alone; the domain keeps the page's ratings, and its source when Talk has written into it.
       switch try runner.run(SaveWords(day: editorDay, body: document.body, retiring: retiring, typedOver: typedOver)) {
-      case .committed, .unchanged:
+      case .committed(let saved, _), .unchanged(let saved):
         if document.isWritten && editorDay == today && document.body != previousBody { telemetry.event("journal_line_saved", properties: ["day_kind": "today"]) }
         dirty = false; error = nil
         if wasFirst && document.isWritten { firstKept = true }
-        // Saved over a page not the account's own, these words are what the next stand over there, and the page may hold more.
-        let joins = typedOver != nil
-        if joins { typedOver = document }
-        refresh(throughEditing: joins); return true
+        typedOver = saved.typedOver
+        // The page may hold more than these words where they joined it.
+        refresh(throughEditing: typedOver != nil); return true
       case .refused(let refusal):
         if reporting { telemetry.event("journal_save_refused", properties: ["reason": Self.reason(refusal)]) }
         error = String(localized: "This page couldn't be saved. Your writing stays in the editor."); dirty = true; return false
@@ -314,7 +313,7 @@ final class JournalModel {
 
   @discardableResult func preserveDraft() -> Bool {
     do {
-      switch try runner.run(PreserveEditorDraft(day: editorDay, document: document)) {
+      switch try runner.run(PreserveEditorDraft(day: editorDay, document: document, typedOver: typedOver)) {
       case .committed, .unchanged: return true
       case .refused: break
       }
@@ -332,8 +331,9 @@ final class JournalModel {
     typedOver = claimed
     if dirty || (editing && document.isWritten) {
       if composing {
-        // The input method still holds these words, so they stay as they are and their save joins them to today's page.
-        typedOver = claimed ?? PageDocument()
+        // The input method still holds these words, so they stay as they are, typed over none of today's page, and their save
+        // joins them to it.
+        typedOver = PageDocument()
       } else {
         document.body = JournalWriting.claimBody(destination.body, document.body)
         document.mood = document.mood ?? destination.mood; document.energy = document.energy ?? destination.energy

@@ -1192,7 +1192,8 @@ is removed whole. While the person writes, the editor takes the page the store h
 its words have just joined the account's page (`JournalModel.refresh`), by their claim or by a save, so the next words are
 never saved over a page that is not on the screen. A save says which page its words were typed over where that is not the
 account's own (`typedOver`): on a phone signed in that has not read today yet they join the account's page and never replace
-it, and emptied again they leave it alone. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
+it, and emptied again they leave it alone. The draft keeps that page, so what a relaunch finds is saved the same way; a draft
+that names none, as an older build's, joins. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
 though a save has taken them as they stood: claims and the page wait until they are finished.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
@@ -1242,7 +1243,8 @@ suffix exercises the journal's Reduce Motion scroll.
 Focus and dismissal emit the bounded `first_run_choice` actions `write` and `done_writing` on the
 `journal` screen, without page content. When the local day changes at
 midnight or after a timezone change, the whole open draft, including its saved prefix, carries into
-today and is combined with today's existing page. Yesterday's saved page stays intact. The carried words are typed on
+today and is combined with today's existing page; words an input method still holds stay as they are, and their save joins them
+to what today holds, the account's page or a claim. Yesterday's saved page stays intact. The carried words are typed on
 today's page, which is `spoken` only when Talk has written into it. The draft is
 persisted on each edit in the active replica before autosave, and is restored across backgrounding,
 termination and relaunch. An over-limit combined page stays as a durable draft until shortened.
