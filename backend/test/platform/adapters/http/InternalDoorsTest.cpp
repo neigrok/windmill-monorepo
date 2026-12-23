@@ -6,13 +6,16 @@
 #include "platform/application/McpKeyService.h"
 #include "platform/application/OAuthService.h"
 #include "platform/domain/sync/Jcs.h"
+#include "platform/product_services/ServiceSettings.h"
 
 #include "test/DrogonLoopback.h"
 #include "test/PgTestPool.h"
 #include "test/platform/Fakes.h"
+#include "test/platform/ai_consent/FakeAiConsent.h"
 #include "test/testing.h"
 
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -25,24 +28,31 @@ using namespace wm::fake;
 
 namespace {
 
-// The doors the roadmap service calls, over whichever stores hold the platform's sessions, keys and grants, with the
-// authorization server that issues OAuth tokens beside them. Each door's answer reads as it crossed the wire: its status
-// and its body, a JSON one in its canonical text.
+// The doors the product services call, over whichever stores hold the platform's sessions, keys, grants and answers, with
+// the authorization server that issues OAuth tokens beside them; john.owner@example.com is one of Windmill's owners. Each
+// door's answer reads as it crossed the wire: its status and its body, a JSON one in its canonical text.
 struct Platform {
   Platform(AuthRepository& sessions, McpKeyRepository& keys, OAuthRepository& oauth)
       : auth(std::make_shared<AuthService>(sessions, email, tokens, clock, footprint, revocations,
                                            "https://windmill.works")),
         authorization(oauth, tokens, clock),
         mcpKeys(keys, tokens, clock),
-        doors(std::make_shared<CredentialResolution>(*auth, mcpKeys, authorization,
-                                                     "https://api.windmill.works/roadmap/mcp"),
-              auth) {}
+        doors(std::make_shared<CredentialResolution>(
+                  *auth, mcpKeys, authorization,
+                  std::make_shared<Entitlements>(entitlementCopy, clock, EmailList{"john.owner@example.com"}),
+                  std::map<ProductService, std::string>{
+                      {ProductService::roadmap, "https://api.windmill.works/roadmap/mcp"},
+                      {ProductService::gym, "https://api.windmill.works/mcp"}}),
+              auth, std::make_shared<SignServerPass>(sessions, consent, passes, clock)) {}
 
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
   FakeSessionRevocations revocations;
+  FakeEntitlementCopy entitlementCopy;
+  FakeAiConsent consent;
+  AiPasses passes{"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", "test-rfc8032", "development", R"({"gym.coach":1})"};
   std::shared_ptr<AuthService> auth;
   OAuthService authorization;
   McpKeyService mcpKeys;
@@ -54,28 +64,38 @@ struct Platform {
     return status + " " + sync::jcs(sync::parseJson(answer->body()));
   }
 
-  std::string resolve(const std::string& body) {
+  std::string resolveBody(const std::string& body, ProductService asker = ProductService::roadmap) {
     drogon::HttpResponsePtr answer;
     doors.resolveCredential(
         test::DrogonLoopback::received("POST", "/internal/credentials/resolve",
                                        {"Host: server", "Content-Type: application/json"}, body),
-        [&answer](const drogon::HttpResponsePtr& sent) { answer = sent; });
+        [&answer](const drogon::HttpResponsePtr& sent) { answer = sent; }, asker);
     return wire(answer);
   }
 
-  std::string resolve(const std::string& token, const std::string& audience) {
+  std::string resolve(const std::string& token, const std::string& audience,
+                      ProductService asker = ProductService::roadmap) {
     Json::Value body(Json::objectValue);
     body["token"] = token;
     body["audience"] = audience;
-    return resolve(sync::jcs(body));
+    return resolveBody(sync::jcs(body), asker);
   }
 
-  std::string recordReplica(const std::string& sessionId, const std::string& body) {
+  std::string recordReplica(const std::string& sessionId, const std::string& body,
+                            ProductService asker = ProductService::roadmap) {
     drogon::HttpResponsePtr answer;
-    doors.recordRoadmapReplica(
-        test::DrogonLoopback::received("PUT", "/internal/sessions/" + sessionId + "/replicas/roadmap",
+    doors.recordReplica(
+        test::DrogonLoopback::received("PUT", "/internal/sessions/" + sessionId + "/replicas/" + productServiceName(asker),
                                        {"Host: server", "Content-Type: application/json"}, body),
-        [&answer](const drogon::HttpResponsePtr& sent) { answer = sent; }, sessionId);
+        [&answer](const drogon::HttpResponsePtr& sent) { answer = sent; }, asker, sessionId);
+    return wire(answer);
+  }
+
+  std::string signPass(const std::string& body) {
+    drogon::HttpResponsePtr answer;
+    doors.signAiPass(test::DrogonLoopback::received("POST", "/internal/ai-passes",
+                                                    {"Host: server", "Content-Type: application/json"}, body),
+                     [&answer](const drogon::HttpResponsePtr& sent) { answer = sent; }, ProductService::journal);
     return wire(answer);
   }
 
@@ -108,9 +128,9 @@ TEST(internal_listener_serves_its_doors_alone_and_asks_every_door_but_health_for
   const std::uint16_t here = sent("GET", "/health", {})->localAddr().toPort();
   const std::uint16_t elsewhere = here == 65535 ? 65534 : here + 1;
   const std::optional<InternalListener> internal =
-      InternalListener::from(("127.0.0.1:" + std::to_string(here)).c_str(), "test-secret", 1);
+      InternalListener::from(("127.0.0.1:" + std::to_string(here)).c_str(), {{ProductService::roadmap, "test-secret"}}, 1);
   const std::optional<InternalListener> publicSide =
-      InternalListener::from(("127.0.0.1:" + std::to_string(elsewhere)).c_str(), "test-secret", 1);
+      InternalListener::from(("127.0.0.1:" + std::to_string(elsewhere)).c_str(), {{ProductService::roadmap, "test-secret"}}, 1);
   REQUIRE(internal);
   REQUIRE(publicSide);
 
@@ -142,8 +162,8 @@ TEST(internal_listener_serves_its_doors_alone_and_asks_every_door_but_health_for
 TEST(a_guarded_door_answers_only_a_request_that_reached_its_listener_s_port) {
   struct Door {
     std::string asked;
-    void record(const drogon::HttpRequestPtr&, HttpCallback&& cb, const std::string& sessionId) {
-      asked += sessionId + " ";
+    void record(const drogon::HttpRequestPtr&, HttpCallback&& cb, ProductService asker, const std::string& sessionId) {
+      asked += productServiceName(asker) + " " + sessionId + " ";
       auto recorded = drogon::HttpResponse::newHttpResponse();
       recorded->setStatusCode(drogon::k204NoContent);
       cb(recorded);
@@ -154,9 +174,9 @@ TEST(a_guarded_door_answers_only_a_request_that_reached_its_listener_s_port) {
   const std::uint16_t here = request->localAddr().toPort();
   const std::uint16_t elsewhere = here == 65535 ? 65534 : here + 1;
   const std::optional<InternalListener> internal =
-      InternalListener::from(("127.0.0.1:" + std::to_string(here)).c_str(), "test-secret", 1);
+      InternalListener::from(("127.0.0.1:" + std::to_string(here)).c_str(), {{ProductService::roadmap, "test-secret"}}, 1);
   const std::optional<InternalListener> other =
-      InternalListener::from(("127.0.0.1:" + std::to_string(elsewhere)).c_str(), "test-secret", 1);
+      InternalListener::from(("127.0.0.1:" + std::to_string(elsewhere)).c_str(), {{ProductService::roadmap, "test-secret"}}, 1);
   REQUIRE(internal);
   REQUIRE(other);
   const auto door = std::make_shared<Door>();
@@ -166,17 +186,64 @@ TEST(a_guarded_door_answers_only_a_request_that_reached_its_listener_s_port) {
     return std::to_string(answer->statusCode()) + std::string(answer->body());
   };
 
-  CHECK_EQ(answered(other->guarded(door, &Door::record)), "404");
+  CHECK_EQ(answered(other->guarded({ProductService::roadmap}, door, &Door::record)), "404");
   CHECK_EQ(door->asked, "");
 
-  CHECK_EQ(answered(internal->guarded(door, &Door::record)), "204");
-  CHECK_EQ(door->asked, "sess1 ");
+  CHECK_EQ(answered(internal->guarded({ProductService::roadmap}, door, &Door::record)), "204");
+  CHECK_EQ(door->asked, "roadmap sess1 ");
+}
+
+// The secret a request presents says which service asks: it opens the doors registered for that service, and one that is
+// another service's answers it 401 and is never asked.
+TEST(a_service_s_secret_opens_its_own_doors_and_no_other_service_s) {
+  struct Door {
+    std::string asked;
+    void ask(const drogon::HttpRequestPtr&, HttpCallback&& cb, ProductService asker) {
+      asked += productServiceName(asker) + " ";
+      auto answered = drogon::HttpResponse::newHttpResponse();
+      answered->setStatusCode(drogon::k204NoContent);
+      cb(answered);
+    }
+  };
+  const std::uint16_t here =
+      test::DrogonLoopback::received("GET", "/health", {"Host: server:8081"})->localAddr().toPort();
+  const std::optional<InternalListener> listener =
+      InternalListener::from(("127.0.0.1:" + std::to_string(here)).c_str(),
+                             {{ProductService::roadmap, "roadmap-secret"},
+                              {ProductService::gym, "gym-secret"},
+                              {ProductService::journal, "journal-secret"}},
+                             1);
+  REQUIRE(listener);
+  const auto door = std::make_shared<Door>();
+  const auto asked = [&listener, &door](const std::vector<ProductService>& askers, const std::string& secret) {
+    const drogon::HttpRequestPtr request = test::DrogonLoopback::received(
+        "POST", "/internal/ai-passes", {"Host: server:8081", "Authorization: Bearer " + secret});
+    drogon::HttpResponsePtr answer = listener->admit(request);
+    if (!answer)
+      listener->guarded(askers, door, &Door::ask)(request,
+                                                  [&answer](const drogon::HttpResponsePtr& sent) { answer = sent; });
+    return std::to_string(answer->statusCode()) + std::string(answer->body());
+  };
+  const std::vector<std::string> secrets{"roadmap-secret", "gym-secret", "journal-secret", "another-secret"};
+
+  std::string everyService;
+  for (const std::string& secret : secrets) everyService += asked(listener->askers(), secret) + " ";
+  CHECK_EQ(everyService, "204 204 204 401 ");
+  CHECK_EQ(door->asked, "roadmap gym journal ");
+
+  std::string journalAlone;
+  for (const std::string& secret : secrets) journalAlone += asked({ProductService::journal}, secret) + " ";
+  CHECK_EQ(journalAlone, "401 401 204 401 ");
+  CHECK_EQ(door->asked, "roadmap gym journal journal ");
 }
 
 TEST(internal_listener_opens_with_its_secret_and_refuses_an_address_it_cannot_listen_on) {
   const auto opened = [](const char* address, const char* secret, int publicPort) -> std::string {
     try {
-      const std::optional<InternalListener> listener = InternalListener::from(address, secret, publicPort);
+      const product_services::ServiceSettings settings =
+          product_services::ServiceSettings::from({{ProductService::roadmap, nullptr, nullptr, secret}});
+      const std::optional<InternalListener> listener =
+          InternalListener::from(address, settings.platformSecrets, publicPort);
       if (!listener) return "off";
       return listener->host() + " " + std::to_string(listener->port());
     } catch (const std::invalid_argument& refused) {
@@ -193,7 +260,8 @@ TEST(internal_listener_opens_with_its_secret_and_refuses_an_address_it_cannot_li
   CHECK_EQ(opened("localhost:9081", "test-secret", 8080), "127.0.0.1 9081");
 
   CHECK_EQ(opened("0.0.0.0:9081", nullptr, 8080),
-           "ROADMAP_PLATFORM_SECRET is required with WINDMILL_INTERNAL_ADDRESS: its doors take no request without it");
+           "ROADMAP_PLATFORM_SECRET, GYM_PLATFORM_SECRET or JOURNAL_PLATFORM_SECRET is required with "
+           "WINDMILL_INTERNAL_ADDRESS: its doors take no request without a service's secret");
   CHECK_EQ(opened("no-such-host.invalid:8081", "test-secret", 8080),
            "WINDMILL_INTERNAL_ADDRESS names a host that resolves to no address to listen on");
   CHECK_EQ(opened(":8081", "test-secret", 8080), notAnAddress);
@@ -257,6 +325,58 @@ TEST(resolve_door_answers_what_each_credential_is_to_each_audience) {
 
   CHECK_EQ(platform.resolve("s-nobody", "mcp"), unknown);
   CHECK_EQ(platform.resolve("", "app"), unknown);
+}
+
+// A session reads the same to every service, but journal alone is told whether its account is an owner's; an MCP
+// credential resolves for the service whose MCP resource it is good for, and for journal, which has none, not at all.
+TEST(resolve_door_answers_each_service_what_it_may_know_of_a_credential) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  const UnixMs now = platform.clock.now;
+  const auto eachService = [&platform](const std::string& token, const std::string& audience) {
+    std::vector<std::string> answers;
+    for (const ProductService asker : kProductServices) answers.push_back(platform.resolve(token, audience, asker));
+    return answers;
+  };
+
+  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
+  const User owner = sessions.createUser(Email{"john.owner@example.com"}, "John Owner");
+  sessions.insertSession("d-session", john.id, now + 1'000'000, "", now);
+  sessions.insertSession("d-owner-session", owner.id, now + 1'000'000, "", now);
+  keys.insert("d-key", john.id, "Laptop", now, "d-session");
+  oauth.registerClient(OAuthClient{"claude", {"https://client.example/cb"}, "Claude"});
+  oauth.registerClient(OAuthClient{"cursor", {"https://client.example/cb"}, "Cursor"});
+  const OAuthService::Tokens roadmap =
+      platform.connect("claude", john.id, "d-session", "https://api.windmill.works/roadmap/mcp", "roadmap:read gym:read");
+  const OAuthService::Tokens gym =
+      platform.connect("cursor", john.id, "d-session", "https://api.windmill.works/mcp", "roadmap:read gym:read");
+  const std::string unknown = R"(200 {"kind":"unknown"})";
+
+  CHECK_EQ(eachService("s-session", "app"),
+           (std::vector<std::string>{
+               R"(200 {"account":"u1","expiresAt":1707776000000,"id":"sess1","kind":"session"})",
+               R"(200 {"account":"u1","expiresAt":1707776000000,"id":"sess1","kind":"session"})",
+               R"(200 {"account":"u1","expiresAt":1707776000000,"id":"sess1","kind":"session","owner":false})"}));
+  CHECK_EQ(eachService("s-owner-session", "app"),
+           (std::vector<std::string>{
+               R"(200 {"account":"u2","expiresAt":1707776000000,"id":"sess2","kind":"session"})",
+               R"(200 {"account":"u2","expiresAt":1707776000000,"id":"sess2","kind":"session"})",
+               R"(200 {"account":"u2","expiresAt":1707776000000,"id":"sess2","kind":"session","owner":true})"}));
+
+  CHECK_EQ(eachService("s-key", "mcp"),
+           (std::vector<std::string>{
+               R"(200 {"account":"u1","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"key1","kind":"mcpKey"})",
+               R"(200 {"account":"u1","grants":["gym:read","gym:write","gym:delete"],"id":"key1","kind":"mcpKey"})", unknown}));
+  CHECK_EQ(eachService(roadmap.accessToken, "mcp"),
+           (std::vector<std::string>{
+               R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read"],"id":"grant1","kind":"oauthToken"})",
+               unknown, unknown}));
+  CHECK_EQ(eachService(gym.accessToken, "mcp"),
+           (std::vector<std::string>{
+               unknown, R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:read"],"id":"grant2","kind":"oauthToken"})",
+               unknown}));
 }
 
 TEST(resolve_door_answers_unknown_for_a_credential_expired_revoked_rotated_or_of_a_closed_account) {
@@ -390,14 +510,14 @@ TEST(internal_doors_answer_health_open_and_a_malformed_request_400_with_no_body)
                         [&health](const drogon::HttpResponsePtr& sent) { health = sent; });
   CHECK_EQ(Platform::wire(health), R"(200 {"status":"serving"})");
 
-  CHECK_EQ(platform.resolve(R"({"token":"s-session","audience":"app","asked":"by a newer service"})"),
+  CHECK_EQ(platform.resolveBody(R"({"token":"s-session","audience":"app","asked":"by a newer service"})"),
            R"(200 {"account":"u1","expiresAt":1707776000000,"id":"sess1","kind":"session"})");
-  CHECK_EQ(platform.resolve(R"({"token":"s-session","audience":"web"})"), "400");
-  CHECK_EQ(platform.resolve(R"({"token":"s-session"})"), "400");
-  CHECK_EQ(platform.resolve(R"({"token":7,"audience":"app"})"), "400");
-  CHECK_EQ(platform.resolve(R"({"token":"s-session","token":"s-other","audience":"app"})"), "400");
-  CHECK_EQ(platform.resolve(R"(["s-session","app"])"), "400");
-  CHECK_EQ(platform.resolve("token=s-session&audience=app"), "400");
+  CHECK_EQ(platform.resolveBody(R"({"token":"s-session","audience":"web"})"), "400");
+  CHECK_EQ(platform.resolveBody(R"({"token":"s-session"})"), "400");
+  CHECK_EQ(platform.resolveBody(R"({"token":7,"audience":"app"})"), "400");
+  CHECK_EQ(platform.resolveBody(R"({"token":"s-session","token":"s-other","audience":"app"})"), "400");
+  CHECK_EQ(platform.resolveBody(R"(["s-session","app"])"), "400");
+  CHECK_EQ(platform.resolveBody("token=s-session&audience=app"), "400");
 
   CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0123456789ABCDEF0123456789ABCDEF"})"), "400");
   CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"0123456789abcdef0123456789abcdef"})"), "400");
@@ -449,6 +569,80 @@ TEST(replica_door_records_a_live_session_s_roadmap_replica_and_v1_me_answers_it_
   platform.clock.now = now + 1'000;
   CHECK_EQ(platform.recordReplica("sess2", R"({"replica":"rp_0000000000000000000000000000000d"})"), "404");
   CHECK(sessions.sessions.at("d-short-session").roadmapReplica == std::nullopt);
+}
+
+// Gym's door writes the replica the platform's own sync writes, journal's one of its own, which /v1/me names once a
+// session has one.
+TEST(replica_door_records_gym_s_replica_as_the_sync_replica_and_journal_s_in_its_own_place) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  AuthApi account(platform.auth, nullptr, false, SessionCookieScopes{"", ""});
+  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
+  sessions.insertSession("d-session", john.id, platform.clock.now + 1'000'000, "", platform.clock.now);
+
+  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000a"})", ProductService::gym),
+           "204");
+  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000b"})", ProductService::journal),
+           "204");
+
+  drogon::HttpResponsePtr me;
+  account.me(test::DrogonLoopback::received("GET", "/v1/me", {"Host: server", "Cookie: wm_session=s-session"}),
+             [&me](const drogon::HttpResponsePtr& sent) { me = sent; });
+  CHECK_EQ(Platform::wire(me),
+           R"(200 {"journalReplica":"rp_0000000000000000000000000000000b","roadmapReplica":null,)"
+           R"("signInMethods":[{"email":"john.doe@example.com","kind":"email"}],)"
+           R"("syncReplica":"rp_0000000000000000000000000000000a",)"
+           R"("user":{"email":"john.doe@example.com","id":"u1","name":"John Doe"}})");
+}
+
+// A pass is signed only for a standing account whose own answer for Echoes is on; the two answers that are not are told
+// apart, and an account that ended, one closed and still in its grace among them, is simply not there.
+TEST(pass_door_signs_for_an_account_whose_echoes_are_on_and_says_why_it_does_not) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  const auto stand = [&sessions](const std::string& id, std::optional<UnixMs> deletedAt) {
+    sessions.usersById[id] = User{UserId{id}, Email{id + "@example.com"}, "John Doe", deletedAt, std::nullopt};
+  };
+  const auto passFor = [&platform](const std::string& account, const std::string& feature) {
+    return platform.signPass(R"({"account":")" + account + R"(","feature":")" + feature + R"("})");
+  };
+  const std::string on = "a5500000-0000-4000-8000-000000000011";
+  const std::string off = "a5500000-0000-4000-8000-000000000012";
+  const std::string unasked = "a5500000-0000-4000-8000-000000000013";
+  const std::string closed = "a5500000-0000-4000-8000-000000000014";
+  stand(on, std::nullopt);
+  stand(off, std::nullopt);
+  stand(unasked, std::nullopt);
+  stand(closed, platform.clock.now);
+  platform.consent.answer(UserId{on}, AiFeature::echoes, AiAnswer::on);
+  platform.consent.answer(UserId{off}, AiFeature::echoes, AiAnswer::off);
+  platform.consent.answer(UserId{unasked}, AiFeature::coach, AiAnswer::on);
+  platform.consent.answer(UserId{closed}, AiFeature::echoes, AiAnswer::on);
+
+  CHECK_EQ(passFor(on, "echoes"),
+           R"(200 {"expiresAt":1700000600000,"pass":")" + platform.passes.serverPass(UserId{on}, 1'700'000'000'000) +
+               R"("})");
+  CHECK_EQ(passFor(off, "echoes"), R"(409 {"code":"feature_off"})");
+  CHECK_EQ(passFor(unasked, "echoes"), R"(409 {"code":"feature_unasked"})");
+  CHECK_EQ(passFor(closed, "echoes"), "404");
+  CHECK_EQ(passFor("a5500000-0000-4000-8000-0000000000ff", "echoes"), "404");
+  CHECK_EQ(passFor("john", "echoes"), "404");
+
+  CHECK_EQ(passFor(unasked, "coach"), "400");
+  CHECK_EQ(passFor(on, "journal"), "400");
+  CHECK_EQ(platform.signPass(R"({"account":")" + on + R"("})"), "400");
+  CHECK_EQ(platform.signPass("account=" + on), "400");
+
+  InternalDoorsApi unsigning(nullptr, platform.auth, nullptr);
+  drogon::HttpResponsePtr answer;
+  unsigning.signAiPass(test::DrogonLoopback::received("POST", "/internal/ai-passes", {"Host: server"},
+                                                      R"({"account":")" + on + R"(","feature":"echoes"})"),
+                       [&answer](const drogon::HttpResponsePtr& sent) { answer = sent; }, ProductService::journal);
+  CHECK_EQ(Platform::wire(answer), "503");
 }
 
 // Over the platform's own tables: each kind is named by its row's id, an OAuth token by its grant's across a rotation,
@@ -540,7 +734,7 @@ TEST(pg_resolve_door_names_each_credential_by_its_row_stamps_its_use_and_fences_
   exec("DELETE FROM oauth_clients WHERE client_id=$1", "internal-doors-client");
 }
 
-TEST(pg_replica_door_records_a_live_session_s_roadmap_replica_in_its_own_column) {
+TEST(pg_replica_door_records_a_live_session_s_replica_in_its_service_s_own_column) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   FakeMcpKeyRepository keys;
   FakeOAuthRepository oauth;
@@ -556,7 +750,7 @@ TEST(pg_replica_door_records_a_live_session_s_roadmap_replica_in_its_own_column)
   };
   const auto replicas = [&platform](const std::string& digest) {
     const PushedReplicas pushed = platform.auth->replicasOf(digest);
-    return pushed.sync.value_or("none") + " " + pushed.roadmap.value_or("none");
+    return pushed.sync.value_or("none") + " " + pushed.roadmap.value_or("none") + " " + pushed.journal.value_or("none");
   };
 
   exec("DELETE FROM users WHERE id=$1::uuid", john.str());
@@ -571,17 +765,24 @@ TEST(pg_replica_door_records_a_live_session_s_roadmap_replica_in_its_own_column)
 
   CHECK_EQ(platform.recordReplica(live, R"({"replica":"rp_0000000000000000000000000000000a"})"), "204");
   CHECK_EQ(platform.recordReplica(live, R"({"replica":"rp_0000000000000000000000000000000a"})"), "204");
-  CHECK_EQ(replicas("d-internal-replica"), "none rp_0000000000000000000000000000000a");
+  CHECK_EQ(replicas("d-internal-replica"), "none rp_0000000000000000000000000000000a none");
   CHECK(sessions.recordSyncReplica("d-internal-replica", john, "rp_0000000000000000000000000000000b") ==
         SessionReplicas::Recorded::changed);
-  CHECK_EQ(replicas("d-internal-replica"), "rp_0000000000000000000000000000000b rp_0000000000000000000000000000000a");
+  CHECK_EQ(replicas("d-internal-replica"),
+           "rp_0000000000000000000000000000000b rp_0000000000000000000000000000000a none");
+
+  CHECK_EQ(platform.recordReplica(live, R"({"replica":"rp_0000000000000000000000000000000d"})", ProductService::gym), "204");
+  CHECK_EQ(platform.recordReplica(live, R"({"replica":"rp_0000000000000000000000000000000e"})", ProductService::journal),
+           "204");
+  CHECK_EQ(replicas("d-internal-replica"),
+           "rp_0000000000000000000000000000000d rp_0000000000000000000000000000000a rp_0000000000000000000000000000000e");
 
   CHECK_EQ(platform.recordReplica(ended, R"({"replica":"rp_0000000000000000000000000000000c"})"), "404");
   CHECK_EQ(platform.recordReplica(expired, R"({"replica":"rp_0000000000000000000000000000000c"})"), "404");
   CHECK_EQ(platform.recordReplica("a5500000-0000-4000-8000-0000000000ff", R"({"replica":"rp_0000000000000000000000000000000c"})"),
            "404");
   CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000c"})"), "404");
-  CHECK_EQ(replicas("d-internal-replica-expired"), "none none");
+  CHECK_EQ(replicas("d-internal-replica-expired"), "none none none");
 
   exec("DELETE FROM users WHERE id=$1::uuid", john.str());
 }

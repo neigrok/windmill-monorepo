@@ -24,8 +24,8 @@ def free_port():
         return probe.getsockname()[1]
 
 
-class PlayedRoadmapService:
-    # The roadmap service's internal doors and Resend's mail door on loopback (roadmap-service.md §8.5): every
+class PlayedService:
+    # A product service's internal doors and Resend's mail door on loopback (roadmap-service.md §8.5): every
     # request kept as its method, path and the bearer it carried, and its body beside it, each answered after `hang`
     # seconds with the status and JSON `replies` holds for its method and path, or else with the status `answer` holds
     # at the time and, where `receipts` holds its path, that JSON.
@@ -85,9 +85,11 @@ class PlayedRoadmapService:
 
 
 @unittest.skipUnless(os.environ.get("WM_PG_TEST"), "SKIP: set WM_PG_TEST and DATABASE_URL for Postgres cases")
-class RoadmapCallsTest(unittest.TestCase):
-    # The real server with a roadmap service configured: a sign-out owes the service its session's revocation, called
-    # with the service's secret until the service acknowledges it, across a restart; a sign-in at the address of an
+class OwedCallsTest(unittest.TestCase):
+    # The real server with roadmap's service configured alone, and in one case with gym's and journal's beside it: a
+    # sign-out owes the service its session's revocation, called with the service's secret until the service acknowledges
+    # it, across a restart; the same is owed to each of three, each under its own secret, and the session goes once the
+    # last has acknowledged it; a sign-in at the address of an
     # account whose erasure is owed waits for the service with its link unspent; a fork sign-up owes its plant until
     # the service plants it, across a restart, answering with the copy only when its own attempt is planted; and fork
     # sign-ins against a service that hangs answer plain by their deadline while the server answers everything else, and
@@ -106,15 +108,15 @@ class RoadmapCallsTest(unittest.TestCase):
         self.database = os.environ.get("DATABASE_URL")
         self.assertTrue(self.database, "WM_PG_TEST requires DATABASE_URL")
         self.user = str(uuid.uuid4())
-        self.session = "roadmap-calls-" + uuid.uuid4().hex
+        self.session = "service-calls-" + uuid.uuid4().hex
         self.secret = "roadmap-" + uuid.uuid4().hex
-        self.sql("delete from owed_roadmap_calls")
-        self.sql(f"insert into users (id, email) values ('{self.user}', 'roadmap-calls-{self.user[:12]}@example.test')")
+        self.sql("delete from owed_service_calls")
+        self.sql(f"insert into users (id, email) values ('{self.user}', 'service-calls-{self.user[:12]}@example.test')")
         self.digest = hashlib.sha256(self.session.encode()).hexdigest()
         self.session_id = self.sql(
             f"insert into sessions (token_hash, user_id, expires_ms) values ('{self.digest}', '{self.user}', "
             "(extract(epoch from now()) * 1000)::bigint + 3600000) returning id")
-        self.service = PlayedRoadmapService()
+        self.service = PlayedService()
         self.server = None
         self.logs = []
         self.passed = False
@@ -131,17 +133,18 @@ class RoadmapCallsTest(unittest.TestCase):
                 os.unlink(log.name)
             else:
                 print(f"a server's log is kept at {log.name}", file=sys.stderr)
-        self.sql("delete from owed_roadmap_calls")
+        self.sql("delete from owed_service_calls")
         self.sql(f"delete from users where id = '{self.user}'")
 
-    def start(self):
+    def start(self, services=None):
         port = free_port()
-        log = tempfile.NamedTemporaryFile(prefix="roadmap-calls-", suffix=".log", delete=False)
+        log = tempfile.NamedTemporaryFile(prefix="service-calls-", suffix=".log", delete=False)
         self.logs.append(log)
         environment = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "DATABASE_URL": self.database,
                        "PORT": str(port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_ALLOWED_ORIGINS": ORIGIN,
                        "ROADMAP_INTERNAL_URL": self.service.url(), "ROADMAP_INTERNAL_SECRET": self.secret,
-                       "RESEND_API_KEY": "roadmap-calls-test-key", "RESEND_BASE_URL": self.service.url()}
+                       "RESEND_API_KEY": "service-calls-test-key", "RESEND_BASE_URL": self.service.url(),
+                       **(services or {})}
         self.server = subprocess.Popen([SERVER], stdout=log, stderr=subprocess.STDOUT, env=environment)
         until = time.time() + 120
         while True:
@@ -180,7 +183,7 @@ class RoadmapCallsTest(unittest.TestCase):
         return answer.status, answer.getheader("Retry-After"), json.loads(body)
 
     def owe_link(self, email, fork_source):
-        link = "roadmap-calls-link-" + uuid.uuid4().hex
+        link = "service-calls-link-" + uuid.uuid4().hex
         digest = hashlib.sha256(link.encode()).hexdigest()
         self.sql(f"insert into magic_links (token_hash, email, created_ms, expires_ms, fork_source) values ('{digest}', "
                  f"'{email}', (extract(epoch from now()) * 1000)::bigint, (extract(epoch from now()) * 1000)::bigint + "
@@ -214,7 +217,7 @@ class RoadmapCallsTest(unittest.TestCase):
 
         unanswered = self.service.taken()
         self.service.answer = 204
-        self.assertEqual(self.sql("select kind || ' ' || target || ' ' || (attempts > 0)::text from owed_roadmap_calls"),
+        self.assertEqual(self.sql("select kind || ' ' || target || ' ' || (attempts > 0)::text from owed_service_calls"),
                          f"revoke-credential {self.session_id} true")
         self.start()
         self.wait_for(lambda: self.revoked_session() == "gone", "the acknowledged session was deleted")
@@ -223,7 +226,7 @@ class RoadmapCallsTest(unittest.TestCase):
         revoke = ("POST", f"/internal/credentials/{self.session_id}/revoke", f"Bearer {self.secret}")
         self.assertEqual(set(unanswered), {revoke})
         self.assertEqual(self.service.taken()[len(unanswered):], [revoke])
-        self.assertEqual(self.sql("select count(*) from owed_roadmap_calls"), "0")
+        self.assertEqual(self.sql("select count(*) from owed_service_calls"), "0")
         logged = self.logged()
         self.assertEqual(re.findall(r"roadmap call=(\S+) answer=(\S+) outcome=(\S+) attempt=1 ", logged),
                          [("revoke-credential", "503", "owed")])
@@ -231,14 +234,53 @@ class RoadmapCallsTest(unittest.TestCase):
         self.assertEqual([marker for marker in (self.session, self.secret, self.session_id) if marker in logged], [])
         self.passed = True
 
+    def test_a_sign_out_is_owed_to_each_service_under_its_own_secret_and_the_session_goes_once_the_last_acknowledges(self):
+        gym, journal = PlayedService(), PlayedService()
+        self.addCleanup(gym.close)
+        self.addCleanup(journal.close)
+        gym_secret, journal_secret = "gym-" + uuid.uuid4().hex, "journal-" + uuid.uuid4().hex
+        self.service.answer = gym.answer = 204
+        port = self.start({"GYM_INTERNAL_URL": gym.url(), "GYM_INTERNAL_SECRET": gym_secret,
+                           "JOURNAL_INTERNAL_URL": journal.url(), "JOURNAL_INTERNAL_SECRET": journal_secret})
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        connection.request("PUT", "/v1/me/ai-services/echoes", body=json.dumps({"answer": "on", "answeredAt": 1000}),
+                           headers={"Content-Type": "application/json", "Authorization": f"Bearer {self.session}"})
+        answered = connection.getresponse()
+        answered.read()
+        connection.request("POST", "/v1/auth/logout", headers={"Authorization": f"Bearer {self.session}"})
+        signed_out = connection.getresponse()
+        signed_out.read()
+        connection.close()
+        self.assertEqual((answered.status, signed_out.status), (200, 204))
+        self.wait_for(lambda: self.sql("select count(*) from owed_service_calls where acknowledged") == "2",
+                      "two services acknowledged the sign-out")
+        while_owed = self.revoked_session()
+
+        journal.answer = 204
+        self.wait_for(lambda: self.revoked_session() == "gone", "the session went once the last service acknowledged it")
+        self.wait_for(lambda: self.sql("select count(*) from owed_service_calls") == "0", "nothing was left owed")
+        self.stop()
+
+        self.assertEqual(while_owed, "true")
+        revoke = ("POST", f"/internal/credentials/{self.session_id}/revoke")
+        self.assertEqual(self.service.taken(), [(*revoke, f"Bearer {self.secret}")])
+        self.assertEqual(gym.taken(), [(*revoke, f"Bearer {gym_secret}")])
+        self.assertEqual(set(journal.taken()), {(*revoke, f"Bearer {journal_secret}"),
+                                                ("PUT", f"/internal/accounts/{self.user}/echoes", f"Bearer {journal_secret}")})
+        self.assertEqual(set(journal.sent(f"/internal/accounts/{self.user}/echoes")), {'{"answeredAt":1000,"on":true}'})
+        logged = self.logged()
+        self.assertEqual([marker for marker in (self.secret, gym_secret, journal_secret, self.session_id) if marker in logged],
+                         [])
+        self.passed = True
+
     def test_a_link_fences_under_its_locks_a_refused_link_releases_its_fence_and_each_name_outranks_the_last(self):
         dropped = self.user
         refused = str(uuid.uuid4())
-        refused_session = "roadmap-calls-" + uuid.uuid4().hex
-        kept = f"roadmap-calls-kept-{uuid.uuid4().hex[:12]}@example.test"
+        refused_session = "service-calls-" + uuid.uuid4().hex
+        kept = f"service-calls-kept-{uuid.uuid4().hex[:12]}@example.test"
         self.addCleanup(self.sql, f"delete from users where id = '{refused}' or email = '{kept}'")
         self.addCleanup(self.sql, f"delete from magic_links where email = '{kept}'")
-        self.sql(f"insert into users (id, email) values ('{refused}', 'roadmap-calls-{refused[:12]}@example.test')")
+        self.sql(f"insert into users (id, email) values ('{refused}', 'service-calls-{refused[:12]}@example.test')")
         self.sql(f"insert into sessions (token_hash, user_id, expires_ms) values "
                  f"('{hashlib.sha256(refused_session.encode()).hexdigest()}', '{refused}', "
                  "(extract(epoch from now()) * 1000)::bigint + 3600000)")
@@ -268,7 +310,7 @@ class RoadmapCallsTest(unittest.TestCase):
         renamed.read()
         connection.close()
         self.wait_for(lambda: len(self.service.sent(f"/internal/accounts/{account}")) == 2, "the new name was sent")
-        self.wait_for(lambda: self.sql("select count(*) from owed_roadmap_calls") == "0", "every call was acknowledged")
+        self.wait_for(lambda: self.sql("select count(*) from owed_service_calls") == "0", "every call was acknowledged")
         self.stop()
 
         self.assertEqual((linked[0], linked[1]["linked"]), (200, True))
@@ -312,7 +354,7 @@ class RoadmapCallsTest(unittest.TestCase):
 
     def test_a_sign_in_that_meets_an_owed_erasure_answers_503_and_signs_in_with_the_same_link_once_it_is_erased(self):
         closed = str(uuid.uuid4())
-        email = f"roadmap-calls-closed-{closed[:12]}@example.test"
+        email = f"service-calls-closed-{closed[:12]}@example.test"
         self.addCleanup(self.sql, f"delete from users where email = '{email}'")
         self.sql(f"insert into users (id, email, name, deleted_at, closes_at) values ('{closed}', '{email}', 'Closed', "
                  "now() - interval '31 days', now() - interval '1 hour')")
@@ -323,7 +365,7 @@ class RoadmapCallsTest(unittest.TestCase):
         self.assertEqual((refused[0], refused[1], refused[2].get("code")), (503, "1", "account-erasing"))
         self.assertEqual(self.sql(f"select (consumed_ms is null)::text from magic_links where token_hash = '{digest}'"),
                          "true")
-        self.assertEqual(self.sql(f"select kind from owed_roadmap_calls where target = '{closed}'"), "erase-account")
+        self.assertEqual(self.sql(f"select kind from owed_service_calls where target = '{closed}'"), "erase-account")
 
         self.service.answer = 204
         self.wait_for(lambda: self.sql(f"select count(*) from users where id = '{closed}'") == "0",
@@ -341,7 +383,7 @@ class RoadmapCallsTest(unittest.TestCase):
     def test_a_fork_sign_up_owes_its_plant_until_the_service_plants_it_across_a_restart(self):
         source = "t_" + uuid.uuid4().hex[:16]
         copy = "t_" + uuid.uuid4().hex[:16]
-        email = f"roadmap-calls-fork-{uuid.uuid4().hex[:12]}@example.test"
+        email = f"service-calls-fork-{uuid.uuid4().hex[:12]}@example.test"
         self.addCleanup(self.sql, f"delete from users where email = '{email}'")
         self.service.receipts = {"/internal/signup-forks": json.dumps({"tree": copy})}
         first_link, first_digest = self.owe_link(email, source)
@@ -350,14 +392,14 @@ class RoadmapCallsTest(unittest.TestCase):
         busy = self.verify(port, first_link)
         account = busy[2]["user"]["id"]
         self.assertEqual((busy[0], "forkedTree" in busy[2]), (200, False))
-        self.assertEqual(self.sql("select target || ' ' || body || ' ' || (attempts > 0)::text from owed_roadmap_calls "
+        self.assertEqual(self.sql("select target || ' ' || body || ' ' || (attempts > 0)::text from owed_service_calls "
                                   "where kind = 'plant-signup-fork'"),
                          f'{account}/{source} {{"account":"{account}","source":"{source}"}} true')
         self.stop()
 
         self.service.answer = 200
         port = self.start()
-        self.wait_for(lambda: self.sql("select count(*) from owed_roadmap_calls where kind = 'plant-signup-fork'") == "0",
+        self.wait_for(lambda: self.sql("select count(*) from owed_service_calls where kind = 'plant-signup-fork'") == "0",
                       "the plant ended once the service planted it")
         planted_by_the_sweep = len(self.service.sent("/internal/signup-forks"))
         second_link, second_digest = self.owe_link(email, source)
@@ -370,7 +412,7 @@ class RoadmapCallsTest(unittest.TestCase):
         self.assertEqual(self.service.sent("/internal/signup-forks"), [plant] * (planted_by_the_sweep + 1))
         self.assertEqual({asked for asked in self.service.taken() if asked[1] == "/internal/signup-forks"},
                          {("POST", "/internal/signup-forks", f"Bearer {self.secret}")})
-        self.assertEqual(self.sql("select count(*) from owed_roadmap_calls where kind = 'plant-signup-fork'"), "0")
+        self.assertEqual(self.sql("select count(*) from owed_service_calls where kind = 'plant-signup-fork'"), "0")
         logged = self.logged()
         self.assertEqual(re.findall(r"roadmap call=plant-signup-fork answer=(\S+) outcome=(\S+) attempt=1 ", logged),
                          [("503", "owed"), ("200", "done")])
@@ -381,7 +423,7 @@ class RoadmapCallsTest(unittest.TestCase):
 
     def test_fork_sign_ins_against_a_hanging_service_answer_plain_by_the_deadline_and_hold_no_io_thread(self):
         self.service.hang = 6
-        emails = [f"roadmap-calls-hang-{uuid.uuid4().hex[:12]}@example.test" for _ in range(24)]
+        emails = [f"service-calls-hang-{uuid.uuid4().hex[:12]}@example.test" for _ in range(24)]
         for email in emails:
             self.addCleanup(self.sql, f"delete from users where email = '{email}'")
         sources = ["t_" + uuid.uuid4().hex[:16] for _ in emails]
@@ -421,15 +463,15 @@ class RoadmapCallsTest(unittest.TestCase):
         self.assertGreater(turned_away, 0)
         self.assertEqual(len(answers) - len(waited), turned_away)
         self.assertLess(max(waited), 10)
-        self.assertEqual(self.sql("select count(*) from owed_roadmap_calls where kind = 'plant-signup-fork'"), "24")
+        self.assertEqual(self.sql("select count(*) from owed_service_calls where kind = 'plant-signup-fork'"), "24")
 
         self.assertEqual([marker for marker in links + sources + [self.secret] if marker in logged], [])
         self.passed = True
 
     def test_a_stop_answers_every_fork_sign_in_waiting_on_its_plant_and_leaves_the_plants_owed(self):
         self.service.hang = 6
-        emails = [f"roadmap-calls-stop-{uuid.uuid4().hex[:12]}@example.test" for _ in range(6)]
-        linked = f"roadmap-calls-stop-link-{uuid.uuid4().hex[:12]}@example.test"
+        emails = [f"service-calls-stop-{uuid.uuid4().hex[:12]}@example.test" for _ in range(6)]
+        linked = f"service-calls-stop-link-{uuid.uuid4().hex[:12]}@example.test"
         for email in emails + [linked]:
             self.addCleanup(self.sql, f"delete from users where email = '{email}'")
         self.addCleanup(self.sql, f"delete from magic_links where email = '{linked}'")
@@ -465,7 +507,7 @@ class RoadmapCallsTest(unittest.TestCase):
         for follower in followers:
             follower.start()
         self.wait_for(lambda: len(self.service.sent("/internal/signup-forks")) == 4, "four plants in flight")
-        self.wait_for(lambda: self.sql("select count(*) from owed_roadmap_calls "
+        self.wait_for(lambda: self.sql("select count(*) from owed_service_calls "
                                        "where kind = 'plant-signup-fork'") == "6", "six plants owed")
 
         # The link's write waits 2 s on a lock across the stop: only a stop that waits for it leaves its link.
@@ -486,7 +528,7 @@ class RoadmapCallsTest(unittest.TestCase):
 
         self.assertEqual(answers, [(200, True, False)] * 6)
         self.assertEqual(self.sql("select string_agg(attempts || ' ' || coalesce(nullif(last_outcome, ''), '-'), ', ' "
-                                  "order by attempts, last_outcome) from owed_roadmap_calls "
+                                  "order by attempts, last_outcome) from owed_service_calls "
                                   "where kind = 'plant-signup-fork'"),
                          "0 -, 0 -, 1 stopping, 1 stopping, 1 stopping, 1 stopping")
 

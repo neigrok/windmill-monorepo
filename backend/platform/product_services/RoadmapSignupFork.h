@@ -2,8 +2,8 @@
 
 #include "platform/application/WorkerPool.h"
 #include "platform/ports/SignupFork.h"
-#include "platform/roadmap_service/RoadmapCallAttempts.h"
-#include "platform/roadmap_service/RoadmapCalls.h"
+#include "platform/product_services/CallAttempts.h"
+#include "platform/product_services/OwedCalls.h"
 
 #include <trantor/net/EventLoop.h>
 
@@ -11,12 +11,12 @@
 #include <optional>
 #include <string>
 
-namespace wm::roadmap_service {
+namespace wm::product_services {
 
 // The sign-up fork of a backend with the roadmap service configured: the service describes it and plants it.
-class ServiceSignupFork final : public SignupFork {
+class RoadmapSignupFork final : public SignupFork {
 public:
-  ServiceSignupFork(RoadmapCallAttempts& attempts, RoadmapDoors& doors, WorkerPool& descriptionWorkers,
+  RoadmapSignupFork(CallAttempts& attempts, SignupForkDoor& door, WorkerPool& descriptionWorkers,
                     WorkerPool& plantWorkers, trantor::EventLoop& deadlines, std::chrono::milliseconds plantDeadline);
 
   // The service's words asked on `descriptionWorkers`, never an IO thread; workers that refuse or stop describe none.
@@ -30,8 +30,8 @@ private:
   // The plant made once now while unclaimed: the copy on a `200` naming one, else none and the sweep's to finish.
   std::optional<std::string> made(const std::string& source, const UserId& user);
 
-  RoadmapCallAttempts& attempts_;
-  RoadmapDoors& doors_;
+  CallAttempts& attempts_;
+  SignupForkDoor& door_;
   WorkerPool& descriptionWorkers_;
   WorkerPool& plantWorkers_;
   trantor::EventLoop& deadlines_;

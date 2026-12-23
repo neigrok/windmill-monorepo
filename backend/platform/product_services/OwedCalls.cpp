@@ -1,11 +1,11 @@
-#include "platform/roadmap_service/RoadmapCalls.h"
+#include "platform/product_services/OwedCalls.h"
 
 #include "platform/adapters/json/JsonText.h"
 
 #include <algorithm>
 #include <stdexcept>
 
-namespace wm::roadmap_service {
+namespace wm::product_services {
 
 std::string_view kindName(CallKind kind) {
   switch (kind) {
@@ -14,6 +14,7 @@ std::string_view kindName(CallKind kind) {
     case CallKind::revokeCredential: return "revoke-credential";
     case CallKind::plantSignupFork: return "plant-signup-fork";
     case CallKind::releaseFence: return "release-fence";
+    case CallKind::putEchoes: return "put-echoes";
   }
   return "";
 }
@@ -24,13 +25,20 @@ std::optional<CallKind> kindFrom(std::string_view name) {
   if (name == "revoke-credential") return CallKind::revokeCredential;
   if (name == "plant-signup-fork") return CallKind::plantSignupFork;
   if (name == "release-fence") return CallKind::releaseFence;
+  if (name == "put-echoes") return CallKind::putEchoes;
   return std::nullopt;
 }
 
-std::vector<CallKind> kindsOf(Lane lane) {
+std::vector<CallKind> calledKinds(ProductService service, Lane lane) {
   switch (lane) {
-    case Lane::prompt: return {CallKind::putAccount, CallKind::revokeCredential, CallKind::releaseFence};
-    case Lane::plants: return {CallKind::plantSignupFork};
+    case Lane::prompt: {
+      std::vector<CallKind> kinds{CallKind::putAccount, CallKind::revokeCredential, CallKind::releaseFence};
+      if (service == ProductService::journal) kinds.push_back(CallKind::putEchoes);
+      return kinds;
+    }
+    case Lane::plants:
+      if (service != ProductService::roadmap) return {};
+      return {CallKind::plantSignupFork};
     case Lane::erasures: return {CallKind::eraseAccount};
   }
   return {};
@@ -52,45 +60,53 @@ std::string DoorAnswer::code() const {
   return code;
 }
 
-std::string OwedRoadmapCall::plantTarget(const UserId& account, const std::string& source) {
+std::string OwedCall::plantTarget(const UserId& account, const std::string& source) {
   return plantTargetPrefix(account) + source;
 }
 
-std::string OwedRoadmapCall::plantTargetPrefix(const UserId& account) {
+std::string OwedCall::plantTargetPrefix(const UserId& account) {
   return account.str() + "/";
 }
 
-std::string OwedRoadmapCall::fenceBody(FenceOrder order) {
+std::string OwedCall::fenceBody(FenceOrder order) {
   Json::Value body(Json::objectValue);
   body["order"] = Json::Int64{order.value};
   return dump(body);
 }
 
-FenceOrder OwedRoadmapCall::fenceOrder() const {
+std::string OwedCall::echoesBody(bool on, UnixMs answeredAtMs) {
+  Json::Value body(Json::objectValue);
+  body["on"] = on;
+  body["answeredAt"] = Json::Int64{static_cast<std::int64_t>(answeredAtMs)};
+  return dump(body);
+}
+
+FenceOrder OwedCall::fenceOrder() const {
   const std::optional<Json::Value> read = parseWhole(body);
   if (kind != CallKind::releaseFence || !read || !read->isObject() || !(*read)["order"].isInt64())
     throw std::logic_error("an owed call that is no fence's release carries no fence order");
   return FenceOrder{(*read)["order"].asInt64()};
 }
 
-std::int64_t OwedRoadmapCall::deadlineMs() const {
+std::int64_t OwedCall::deadlineMs() const {
   switch (kind) {
     case CallKind::eraseAccount: return 30'000;
     case CallKind::plantSignupFork: return kPlantDeadlineMs;
     case CallKind::putAccount:
     case CallKind::revokeCredential:
-    case CallKind::releaseFence: return 2'000;
+    case CallKind::releaseFence:
+    case CallKind::putEchoes: return 2'000;
   }
   return 2'000;
 }
 
-OwedRoadmapCall OwedRoadmapCall::claimed(std::int64_t nowMs) const {
-  OwedRoadmapCall claim = *this;
+OwedCall OwedCall::claimed(std::int64_t nowMs) const {
+  OwedCall claim = *this;
   claim.nextAtMs = nowMs + deadlineMs() + kLeaseSlackMs;
   return claim;
 }
 
-Verdict OwedRoadmapCall::verdictOn(const DoorAnswer& answer) const {
+Verdict OwedCall::verdictOn(const DoorAnswer& answer) const {
   if (!answer.status) return Verdict::transient;
 
   const int status = *answer.status;
@@ -98,6 +114,7 @@ Verdict OwedRoadmapCall::verdictOn(const DoorAnswer& answer) const {
 
   switch (kind) {
     case CallKind::putAccount:
+    case CallKind::putEchoes:
       if (status == 204 || status == 410) return Verdict::done;
       if (status == 400) return Verdict::stopped;
       return Verdict::fault;
@@ -116,19 +133,24 @@ Verdict OwedRoadmapCall::verdictOn(const DoorAnswer& answer) const {
   return Verdict::fault;
 }
 
-OwedRoadmapCall OwedRoadmapCall::retried(const DoorAnswer& answer, std::int64_t nowMs) const {
+bool OwedCall::completes(const std::vector<OwedCall>& ending) const {
+  return std::all_of(ending.begin(), ending.end(),
+                     [this](const OwedCall& call) { return call.id == id || call.acknowledged; });
+}
+
+OwedCall OwedCall::retried(const DoorAnswer& answer, std::int64_t nowMs) const {
   std::int64_t wait = kFirstWaitMs;
   for (int doubled = 0; doubled < attempts && wait < kLongestWaitMs; ++doubled) wait *= 2;
 
-  OwedRoadmapCall owed = *this;
+  OwedCall owed = *this;
   owed.attempts = attempts + 1;
   owed.nextAtMs = nowMs + std::min(wait, kLongestWaitMs);
   owed.lastOutcome = answer.word();
   return owed;
 }
 
-OwedRoadmapCall OwedRoadmapCall::stopped(const DoorAnswer& answer) const {
-  OwedRoadmapCall parked = *this;
+OwedCall OwedCall::stopped(const DoorAnswer& answer) const {
+  OwedCall parked = *this;
   parked.attempts = attempts + 1;
   parked.nextAtMs = std::nullopt;
   parked.lastOutcome = answer.word();

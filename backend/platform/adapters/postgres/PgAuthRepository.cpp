@@ -15,7 +15,7 @@ namespace wm {
 
 PgAuthRepository::PgAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<PgAccountFootprint> footprint,
                                    std::vector<AccountErasure> productErasures, std::shared_ptr<PgOAuthRepository> oauth,
-                                   std::shared_ptr<PgMcpKeyRepository> keys, std::shared_ptr<RoadmapOwing> owing)
+                                   std::shared_ptr<PgMcpKeyRepository> keys, std::shared_ptr<ServiceOwing> owing)
     : pool_(std::move(pool)), footprint_(std::move(footprint)), productErasures_(std::move(productErasures)),
       owing_(owing ? std::move(owing) : std::make_shared<OwingNothing>()),
       oauth_(oauth ? std::move(oauth) : std::make_shared<PgOAuthRepository>(pool_, owing_)),
@@ -36,6 +36,15 @@ User userFrom(const auto& row) {
 const char* kUserColumns =
     "id::text, email::text, name, (extract(epoch from deleted_at) * 1000)::bigint AS deleted_ms, "
     "(extract(epoch from closes_at) * 1000)::bigint AS closes_ms";
+// The column of a session's row each service's replica is recorded in: gym's is the one the platform's own sync writes.
+std::string replicaColumn(ProductService service) {
+  switch (service) {
+    case ProductService::roadmap: return "roadmap_replica";
+    case ProductService::gym: return "sync_replica";
+    case ProductService::journal: return "journal_replica";
+  }
+  throw std::logic_error("a session keeps no replica of an unknown service");
+}
 // The token_hash of every row a statement answered.
 std::vector<std::string> digestsOf(const pqxx::result& rows) {
   std::vector<std::string> digests;
@@ -93,7 +102,7 @@ User PgAuthRepository::createUser(const Email& email, const std::string& name) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   // Two first sign-ins at one address race here; the loser answers the account the winner made, and only the winner owes
-  // the roadmap service the new account's name.
+  // the product services the new account's name.
   pqxx::result rows = txn.exec_params(
       "INSERT INTO users (id, email, name) VALUES (gen_random_uuid(), $1, $2) "
       "ON CONFLICT (email) DO UPDATE SET email = users.email "
@@ -128,10 +137,10 @@ std::vector<std::string> PgAuthRepository::endSessions(pqxx::work& txn, const pq
   for (const auto& row : selected) ids.push_back(row["id"].template as<std::string>());
 
   switch (owing_->credentialsEnded(txn, ids)) {
-    case RoadmapOwing::Ending::now:
+    case ServiceOwing::Ending::now:
       for (const std::string& id : ids) txn.exec_params("DELETE FROM sessions WHERE id = $1::uuid", id);
       break;
-    case RoadmapOwing::Ending::marked:
+    case ServiceOwing::Ending::marked:
       for (const std::string& id : ids)
         txn.exec_params("UPDATE sessions SET revoked_ms = (extract(epoch from clock_timestamp()) * 1000)::bigint "
                         "WHERE id = $1::uuid",
@@ -226,7 +235,7 @@ AuthRepository::Revival PgAuthRepository::reviveUser(const UserId& userId, UnixM
 std::vector<UserId> PgAuthRepository::finalClosedAccounts(UnixMs now, int limit) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  // An account whose erasure is owed is the roadmap service's to answer: left out, so it never fills the limit.
+  // An account whose erasure is owed is the product services' to answer: left out, so it never fills the limit.
   Json::Value owed(Json::arrayValue);
   for (const UserId& account : owing_->erasuresOwed(txn)) owed.append(account.str());
 
@@ -250,7 +259,7 @@ AuthRepository::AccountEnd PgAuthRepository::endAccount(const UserId& userId, Un
   return endFinalClose(userId, now, *owing_);
 }
 
-AuthRepository::AccountEnd PgAuthRepository::endFinalClose(const UserId& userId, UnixMs now, RoadmapOwing& owing) {
+AuthRepository::AccountEnd PgAuthRepository::endFinalClose(const UserId& userId, UnixMs now, ServiceOwing& owing) {
   std::vector<std::vector<std::string>> erasedKeys(productErasures_.size());
   {
     PgLease conn{*pool_};
@@ -269,10 +278,10 @@ AuthRepository::AccountEnd PgAuthRepository::endFinalClose(const UserId& userId,
     const std::string email = locked[0][0].as<std::string>();
 
     switch (owing.accountEnded(txn, userId)) {
-      case RoadmapOwing::Erasure::owed:
+      case ServiceOwing::Erasure::owed:
         txn.commit();
         return AccountEnd::owed;
-      case RoadmapOwing::Erasure::now:
+      case ServiceOwing::Erasure::now:
         break;
     }
 
@@ -404,22 +413,22 @@ bool PgAuthRepository::unbindIdentity(Provider provider, const UserId& userId) {
 
 template <typename Outcome, typename Drop>
 Outcome PgAuthRepository::fenced(const UserId& dropped, UnixMs now, const Drop& drop) {
-  const RoadmapOwing::HeldRelease held = owing_->fenceAsked(dropped, now);
+  const ServiceOwing::HeldReleases held = owing_->fencesAsked(dropped, now);
 
   std::optional<Outcome> outcome;
   try {
     outcome = drop(held);
   } catch (...) {
-    // A throw, a fence that gave no answer among them, keeps the account and whatever fence it raised.
+    // A throw, a fence that gave no answer among them, keeps the account and whatever fences it raised.
     owing_->accountKept(dropped, held);
     throw;
   }
 
   const auto releaseAtOnce = [&] { owing_->accountKept(dropped, held); };
   std::visit(overloaded{
-                 // The drop's commit owed the account's erasure in place of its release.
+                 // The drop's commit owed the account's erasure in place of its releases.
                  [](const Folded&) {},
-                 // Every other end keeps the account: the release comes due at once rather than after its hold.
+                 // Every other end keeps the account: the releases come due at once rather than after their hold.
                  [&](const FoldRefused&) { releaseAtOnce(); },
                  [&](const FoldedAccountGone&) { releaseAtOnce(); },
                  [&](const FoldLinkSpent&) { releaseAtOnce(); },
@@ -433,16 +442,15 @@ AuthRepository::TakeOverOutcome PgAuthRepository::takeOverIdentity(const Provide
                                                                    const UserId& to, UnixMs now) {
   if (!footprint_ || from == to) return FoldRefused{};
 
-  return fenced<TakeOverOutcome>(from, now, [&](const RoadmapOwing::HeldRelease& held) -> TakeOverOutcome {
+  return fenced<TakeOverOutcome>(from, now, [&](const ServiceOwing::HeldReleases& held) -> TakeOverOutcome {
     PgLease conn{*pool_};
     pqxx::work txn{*conn};
     if (lockFold(txn, from, to)) return FoldRefused{};
     if (const std::optional<ReleaseMoved> releaseMoved = owing_->releaseMoved(txn, from, held)) return *releaseMoved;
-    switch (footprint_->lockAndCheck(txn, from, held)) {
-      case LockedFootprint::holds: return FoldRefused{};
-      case LockedFootprint::superseded: return owing_->fenceSuperseded(txn, from, held);
-      case LockedFootprint::empty: break;
-    }
+    const LockedFootprint footprint = footprint_->lockAndCheck(txn, from, held);
+    if (std::holds_alternative<AccountHolds>(footprint)) return FoldRefused{};
+    if (const auto* superseded = std::get_if<FenceSuperseded>(&footprint))
+      return owing_->fenceSuperseded(txn, from, held, superseded->service);
 
     const auto moved = txn.exec_params(
         "UPDATE user_identities SET user_id=$3::uuid, seal_key=coalesce($4,seal_key), "
@@ -463,7 +471,7 @@ AuthRepository::FoldOutcome PgAuthRepository::foldAccount(const UserId& from, co
                                                           const std::string& linkDigest, UnixMs now) {
   if (!footprint_ || from == to) return FoldRefused{};
 
-  return fenced<FoldOutcome>(from, now, [&](const RoadmapOwing::HeldRelease& held) -> FoldOutcome {
+  return fenced<FoldOutcome>(from, now, [&](const ServiceOwing::HeldReleases& held) -> FoldOutcome {
     PgLease conn{*pool_};
     pqxx::work txn{*conn};
     // The link first, as every spend of a link is taken before the accounts it reaches.
@@ -475,13 +483,12 @@ AuthRepository::FoldOutcome PgAuthRepository::foldAccount(const UserId& from, co
     const std::optional<UserId> gone = lockFold(txn, from, to);
     if (gone == from) return FoldedAccountGone{};
     if (gone) throw std::runtime_error("the account a link folds into is gone: " + gone->str());
-    // A link whose release moved before it held the rows ends here, asking the service nothing.
+    // A link whose releases moved before it held the rows ends here, asking no service.
     if (const std::optional<ReleaseMoved> releaseMoved = owing_->releaseMoved(txn, from, held)) return *releaseMoved;
-    switch (footprint_->lockAndCheck(txn, from, held)) {
-      case LockedFootprint::holds: return FoldRefused{};
-      case LockedFootprint::superseded: return owing_->fenceSuperseded(txn, from, held);
-      case LockedFootprint::empty: break;
-    }
+    const LockedFootprint footprint = footprint_->lockAndCheck(txn, from, held);
+    if (std::holds_alternative<AccountHolds>(footprint)) return FoldRefused{};
+    if (const auto* superseded = std::get_if<FenceSuperseded>(&footprint))
+      return owing_->fenceSuperseded(txn, from, held, superseded->service);
 
     // The destination may already hold a door for the same provider; the (provider, subject) pair is the key and only
     // the folded account's own doors move, so a collision is impossible.
@@ -721,18 +728,21 @@ std::optional<StoredSession> PgAuthRepository::findSession(const std::string& di
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   pqxx::result rows = txn.exec_params(
-      "SELECT id::text, user_id::text, expires_ms, sync_replica, roadmap_replica FROM sessions "
+      "SELECT id::text, user_id::text, expires_ms, sync_replica, roadmap_replica, journal_replica FROM sessions "
       "WHERE token_hash = $1 AND revoked_ms IS NULL",
       digest);
   if (rows.empty()) return std::nullopt;
 
   const auto& row = rows[0];
-  const auto syncReplica = row["sync_replica"];
-  const auto roadmapReplica = row["roadmap_replica"];
-  return StoredSession{row["id"].as<std::string>(), UserId{row["user_id"].as<std::string>()},
+  const auto replica = [&row](const char* column) {
+    return row[column].is_null() ? std::nullopt : std::optional(row[column].as<std::string>());
+  };
+  return StoredSession{row["id"].as<std::string>(),
+                       UserId{row["user_id"].as<std::string>()},
                        static_cast<UnixMs>(row["expires_ms"].as<long long>()),
-                       syncReplica.is_null() ? std::nullopt : std::optional(syncReplica.as<std::string>()),
-                       roadmapReplica.is_null() ? std::nullopt : std::optional(roadmapReplica.as<std::string>())};
+                       replica("sync_replica"),
+                       replica("roadmap_replica"),
+                       replica("journal_replica")};
 }
 
 bool PgAuthRepository::refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
@@ -771,15 +781,16 @@ SessionReplicas::Recorded PgAuthRepository::recordSyncReplica(const std::string&
   return Recorded::changed;
 }
 
-bool PgAuthRepository::recordRoadmapReplica(const std::string& sessionId, const std::string& replica, UnixMs now) {
+bool PgAuthRepository::recordServiceReplica(ProductService service, const std::string& sessionId,
+                                            const std::string& replica, UnixMs now) {
   // A session's id is a uuid, so text that is none names no session, and never reaches the cast.
   if (!isUuid(sessionId)) return false;
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result recorded = txn.exec_params(
-      "UPDATE sessions SET roadmap_replica = $2 WHERE id = $1::uuid AND expires_ms > $3 AND revoked_ms IS NULL", sessionId,
-      replica,
-      static_cast<long long>(now));
+      "UPDATE sessions SET " + replicaColumn(service) +
+          " = $2 WHERE id = $1::uuid AND expires_ms > $3 AND revoked_ms IS NULL",
+      sessionId, replica, static_cast<long long>(now));
   txn.commit();
   return recorded.affected_rows() != 0;
 }

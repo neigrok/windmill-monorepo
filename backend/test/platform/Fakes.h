@@ -168,6 +168,7 @@ struct FakeAuthRepository : AuthRepository {
     UnixMs createdAtMs = 0;
     std::optional<std::string> syncReplica;
     std::optional<std::string> roadmapReplica;
+    std::optional<std::string> journalReplica;
   };
   std::map<std::string, LinkRow> links;             // digest -> row
   std::map<std::string, SessionRecord> sessions;    // digest -> record
@@ -481,7 +482,7 @@ struct FakeAuthRepository : AuthRepository {
     auto it = sessions.find(digest);
     if (it == sessions.end()) return std::nullopt;
     return StoredSession{it->second.id, it->second.user, it->second.expiresAt, it->second.syncReplica,
-                         it->second.roadmapReplica};
+                         it->second.roadmapReplica, it->second.journalReplica};
   }
   bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
                       const std::string& userAgent) override {
@@ -500,10 +501,15 @@ struct FakeAuthRepository : AuthRepository {
     it->second.syncReplica = replica;
     return Recorded::changed;
   }
-  bool recordRoadmapReplica(const std::string& sessionId, const std::string& replica, UnixMs now) override {
+  bool recordServiceReplica(ProductService service, const std::string& sessionId, const std::string& replica,
+                            UnixMs now) override {
     for (auto& [digest, record] : sessions) {
       if (record.id != sessionId || sessionExpired(record.expiresAt, now)) continue;
-      record.roadmapReplica = replica;
+      switch (service) {
+        case ProductService::roadmap: record.roadmapReplica = replica; break;
+        case ProductService::gym: record.syncReplica = replica; break;
+        case ProductService::journal: record.journalReplica = replica; break;
+      }
       return true;
     }
     return false;
@@ -637,7 +643,7 @@ struct FakeOAuthRepository : OAuthRepository {
     return AccessToken{token->second, grant->second.id};
   }
   // `rejectToken` plays an account whose generation moved on: nothing rotates. Whether the token's grant is revoked is
-  // the Postgres store's to hold against a refresh (PgRoadmapCallsTest).
+  // the Postgres store's to hold against a refresh (PgOwedCallsTest).
   RefreshRotation refresh(const std::string& digest, const std::string& clientId, const RefreshedPair& pair,
                           UnixMs now) override {
     if (rejectToken) return RefreshRotation{RefreshOutcome::unknown, std::nullopt};

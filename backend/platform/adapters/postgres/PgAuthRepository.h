@@ -4,9 +4,9 @@
 #include "platform/adapters/postgres/PgAccountFootprint.h"
 #include "platform/adapters/postgres/PgMcpKeyRepository.h"
 #include "platform/adapters/postgres/PgOAuthRepository.h"
-#include "platform/adapters/postgres/RoadmapOwing.h"
+#include "platform/adapters/postgres/ServiceOwing.h"
 #include "platform/ports/AuthRepository.h"
-#include "platform/ports/RoadmapAcknowledgements.h"
+#include "platform/ports/ServiceAcknowledgements.h"
 
 #include <functional>
 #include <memory>
@@ -29,11 +29,11 @@ struct AccountErasure {
 // Postgres-backed accounts, magic links, and sessions. Times the domain owns (expiry, the
 // rate window) are stored as epoch-millisecond bigints, so the adapter passes UnixMs
 // through untouched; created_at timestamptz columns stay only for human inspection.
-// Every change the roadmap service must hear of goes through `owing` in the change's own transaction: a new account's
-// name and each rename, an account's end, and each session, key and grant that ends, each repository acting on its own
-// rows by the answer. With a roadmap service configured, it finishes here what the service acknowledged, a key's and a
-// grant's through `keys` and `oauth`.
-class PgAuthRepository : public AuthRepository, public RoadmapAcknowledgements {
+// Every change a product service must hear of goes through `owing` in the change's own transaction: a new account's name
+// and each rename, an account's end, and each session, key and grant that ends, each repository acting on its own rows by
+// the answer. With a service configured, it finishes here what every service acknowledged, a key's and a grant's through
+// `keys` and `oauth`.
+class PgAuthRepository : public AuthRepository, public ServiceAcknowledgements {
 public:
   // `productErasures` name every product's rows the users row's own cascade does not reach; the platform's own are
   // erased here. A close revokes the account's connected tools through `oauth` and its API keys through `keys`, either
@@ -44,7 +44,7 @@ public:
                             std::vector<AccountErasure> productErasures = {},
                             std::shared_ptr<PgOAuthRepository> oauth = nullptr,
                             std::shared_ptr<PgMcpKeyRepository> keys = nullptr,
-                            std::shared_ptr<RoadmapOwing> owing = nullptr);
+                            std::shared_ptr<ServiceOwing> owing = nullptr);
 
   std::optional<User> findUserByEmail(const Email& email) override;
   std::optional<User> findUserById(const UserId& id) override;
@@ -98,7 +98,8 @@ public:
                       const std::string& userAgent) override;
   void deleteSession(const std::string& digest) override;
   Recorded recordSyncReplica(const std::string& sessionDigest, const UserId& account, const std::string& replica) override;
-  bool recordRoadmapReplica(const std::string& sessionId, const std::string& replica, UnixMs now) override;
+  bool recordServiceReplica(ProductService service, const std::string& sessionId, const std::string& replica,
+                            UnixMs now) override;
 
   std::vector<SessionRow> listSessions(const UserId& userId) override;
   std::optional<std::string> revokeSession(const UserId& userId, const std::string& sessionId) override;
@@ -120,12 +121,12 @@ private:
   Outcome fenced(const UserId& dropped, UnixMs now, const Drop& drop);
   // The account `userId` names ended as `owing` answers, in one transaction under its row's lock, once its close is final
   // at `now`: erased, or its erasure owed and nothing erased.
-  AccountEnd endFinalClose(const UserId& userId, UnixMs now, RoadmapOwing& owing);
+  AccountEnd endFinalClose(const UserId& userId, UnixMs now, ServiceOwing& owing);
 
   std::shared_ptr<PgPool> pool_;
   std::shared_ptr<PgAccountFootprint> footprint_;
   std::vector<AccountErasure> productErasures_;
-  std::shared_ptr<RoadmapOwing> owing_;
+  std::shared_ptr<ServiceOwing> owing_;
   std::shared_ptr<PgOAuthRepository> oauth_;
   std::shared_ptr<PgMcpKeyRepository> keys_;
 };

@@ -60,19 +60,21 @@ add_library(windmill_platform
   platform/ai_consent/PgAiConsent.cpp
   platform/ai_consent/AiConsentApi.cpp
   platform/ai_passes/AiPasses.cpp
+  platform/ai_passes/SignServerPass.cpp
   platform/ai_passes/AiPassApi.cpp
   platform/ai_service/AiGrantsClient.cpp
   platform/ai_service/AiServiceClient.cpp
   platform/ai_installations/AiInstallations.cpp
   platform/ai_installations/PgAiInstallations.cpp
   platform/ai_installations/AiInstallationApi.cpp
-  platform/roadmap_service/PgRoadmapCalls.cpp
-  platform/roadmap_service/PgRoadmapOwing.cpp
-  platform/roadmap_service/RoadmapCalls.cpp
-  platform/roadmap_service/RoadmapCallAttempts.cpp
-  platform/roadmap_service/RoadmapCallSweep.cpp
-  platform/roadmap_service/RoadmapDoorsClient.cpp
-  platform/roadmap_service/ServiceSignupFork.cpp
+  platform/product_services/PgOwedCalls.cpp
+  platform/product_services/PgServiceOwing.cpp
+  platform/product_services/OwedCalls.cpp
+  platform/product_services/CallAttempts.cpp
+  platform/product_services/CallSweep.cpp
+  platform/product_services/ServiceDoorsClient.cpp
+  platform/product_services/ServiceSettings.cpp
+  platform/product_services/RoadmapSignupFork.cpp
   platform/subscriptions/Feed.cpp
   platform/subscriptions/FeedFollower.cpp
   platform/subscriptions/GrantRecorder.cpp
@@ -87,6 +89,7 @@ add_library(windmill_platform
   platform/subscriptions/UnbindSweep.cpp
   platform/subscriptions/WindmillOne.cpp
   platform/domain/Auth.cpp
+  platform/domain/ProductService.cpp
   platform/domain/Mail.cpp
   platform/domain/MailArming.cpp
   platform/domain/OAuth.cpp
@@ -390,6 +393,7 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/http/EventsApi.cpp
   platform/adapters/http/FeedbackApi.cpp
   platform/adapters/http/InternalDoors.cpp
+  platform/adapters/http/SyncStop.cpp
   platform/adapters/http/VendorCall.cpp
   platform/adapters/postgres/PgPool.cpp
   platform/adapters/postgres/PgAuthRepository.cpp
@@ -397,7 +401,7 @@ target_sources(windmill_platform PRIVATE
   platform/adapters/postgres/PgAccountFootprint.cpp
   platform/adapters/postgres/PgOAuthRepository.cpp
   platform/adapters/postgres/PgMcpKeyRepository.cpp
-  platform/adapters/postgres/RoadmapOwing.cpp
+  platform/adapters/postgres/ServiceOwing.cpp
   platform/adapters/postgres/PgEventRepository.cpp
   platform/adapters/postgres/PgFeedbackRepository.cpp
   platform/adapters/postgres/PgServerErrorRepository.cpp
@@ -559,11 +563,16 @@ set_tests_properties(retired_routes PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
 add_test(NAME internal_listener COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_SOURCE_DIR}/test/platform/infra/internal_listener_test.py $<TARGET_FILE:windmill_server>)
 set_tests_properties(internal_listener PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
-# The real server with a roadmap service configured, under WM_PG_TEST: a sign-out owes the service its session's
+# The real server with a product service configured, under WM_PG_TEST: a sign-out owes the service its session's
 # revocation, called with the service's secret until a 204 acknowledges it, across a restart (roadmap-service.md §8.5).
-add_test(NAME roadmap_calls COMMAND ${Python3_EXECUTABLE}
-  ${CMAKE_SOURCE_DIR}/test/platform/infra/roadmap_calls_test.py $<TARGET_FILE:windmill_server>)
-set_tests_properties(roadmap_calls PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+add_test(NAME service_calls COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/service_calls_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(service_calls PROPERTIES TIMEOUT 300 RUN_SERIAL TRUE)
+# The real server started with the product services' settings unset, in part, whole or equal, and, under WM_PG_TEST, with
+# its sync engine stopped for gym and journal (RUNNING.md §4).
+add_test(NAME service_settings COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_SOURCE_DIR}/test/platform/infra/service_settings_test.py $<TARGET_FILE:windmill_server>)
+set_tests_properties(service_settings PROPERTIES TIMEOUT 600 RUN_SERIAL TRUE)
 # The real server with Sign in with Apple's settings malformed, which refuses to start naming the variable, and under
 # WM_PG_TEST unset or in part, which starts and says in one line which is unset (AUTH.md, Apple's tokens).
 add_test(NAME apple_settings COMMAND ${Python3_EXECUTABLE}
@@ -661,12 +670,14 @@ add_executable(windmill_adapters_tests
   test/platform/adapters/http/OAuthApiTest.cpp
   test/platform/adapters/http/McpKeyApiTest.cpp
   test/platform/adapters/http/InternalDoorsTest.cpp
+  test/platform/adapters/http/SyncStopTest.cpp
   test/platform/ai_passes/AiPassesTest.cpp
   test/platform/ai_passes/AiPassApiTest.cpp
   test/platform/ai_service/AiGrantsClientTest.cpp
   test/platform/ai_service/AiServiceClientTest.cpp
-  test/platform/roadmap_service/PgRoadmapCallsTest.cpp
-  test/platform/roadmap_service/RoadmapCallsTest.cpp
+  test/platform/product_services/PgOwedCallsTest.cpp
+  test/platform/product_services/PgSeveralServicesTest.cpp
+  test/platform/product_services/OwedCallsTest.cpp
   test/platform/ai_consent/AiConsentApiTest.cpp
   test/platform/ai_consent/PgAiConsentTest.cpp
   test/platform/ai_installations/AiInstallationApiTest.cpp

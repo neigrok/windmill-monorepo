@@ -38,18 +38,19 @@ struct LiveSession {
   UnixMs expiresAt = 0;
 };
 
-// The replicas a session last pushed for (SessionReplicas): the platform's sync, and roadmap's as the roadmap service
-// reports it. Each nullopt before its first.
+// The replicas a session last pushed for (SessionReplicas): the platform's sync, which gym's service takes over, and
+// roadmap's and journal's as their services report them. Each nullopt before its first.
 struct PushedReplicas {
   std::optional<std::string> sync;
   std::optional<std::string> roadmap;
+  std::optional<std::string> journal;
 };
 
 // Holds no policy of its own: lifetimes, limits, the name cap and the close grace live in
 // domain/Auth. Every session it revokes is told to `revocations` once its row is gone. A close is
 // revived by a sign-in within its grace, without the credentials the close revoked; past it, the
 // account is erased, by the sign-in that meets it first or by eraseFinalCloses.
-// Where that erasure is owed to the roadmap service, the account holds its address until the service erased it: a
+// Where that erasure is owed to a product service, the account holds its address until every service erased it: a
 // sign-in that meets it answers AccountErasing in place of its result, before it spends the credential it came with, so
 // its retry signs in.
 class AuthService {
@@ -72,7 +73,7 @@ public:
     User user;
     std::string sessionSecret;
   };
-  // A sign-in met an account whose erasure is owed to the roadmap service: refused until the service erased it, with
+  // A sign-in met an account whose erasure is owed to a product service: refused until every service erased it, with
   // nothing it came with spent.
   struct AccountErasing {};
   // What a sign-in came to, or AccountErasing in its place.
@@ -167,9 +168,9 @@ public:
   // The replicas the session whose token's digest is `sessionDigest` last pushed for (web-device-parity.md §7, Cleared;
   // roadmap-service.md §8.2); none when there is no such session.
   PushedReplicas replicasOf(const std::string& sessionDigest);
-  // The session whose id is `sessionId` last pushed roadmap for `replica`, as the roadmap service reports it. False, with
-  // nothing written, when no live session has that id.
-  bool recordRoadmapReplica(const std::string& sessionId, const std::string& replica);
+  // The session whose id is `sessionId` last pushed `service`'s product for `replica`, as the service reports it. False,
+  // with nothing written, when no live session has that id.
+  bool recordServiceReplica(ProductService service, const std::string& sessionId, const std::string& replica);
   void signOut(const std::string& sessionDigest);
 
   // nullopt is a blank or over-cap name; the updated user otherwise.
@@ -194,13 +195,13 @@ public:
       const std::string& proof, UnixMs requestedAt);
 
   // Erases accounts whose close is final, the earliest first and at most `limit`, each with every
-  // database row any product keys to it, or owes the roadmap service their erasure first. Answers how many went here;
+  // database row any product keys to it, or owes the product services their erasure first. Answers how many went here;
   // one that fails is reported and the rest still go.
   int eraseFinalCloses(int limit);
 
 private:
   // The account a sign-in meets: the one found unless its close is final, and then erased here and none is met; or
-  // AccountErasing where that erasure is owed to the roadmap service instead.
+  // AccountErasing where that erasure is owed to a product service instead.
   using Met = UnlessErasing<std::optional<User>>;
   Met unlessFinal(std::optional<User> found, UnixMs now);
   // The account a sign-in opens: the one unlessFinal meets, its within-grace close cleared, before the sign-in spends

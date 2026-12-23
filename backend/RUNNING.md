@@ -108,18 +108,20 @@ routes of roadmap's own sync are retired (`products/roadmap/routes.cpp`): `/v1/s
 
 ### The internal listener
 
-`ROADMAP_PLATFORM_SECRET` opens a second listener, where the roadmap service calls the platform
-([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.5): at `WINDMILL_INTERNAL_ADDRESS`, a host and a port
-(an IPv6 host in brackets), `127.0.0.1:8081` when unset. The host is resolved once, at start, to the address the
-listener binds: of a name's several, the first IPv4 one, as the subscription service takes its own. It is the address
-the service's `ROADMAP_PLATFORM_URL` names, and the service presents the same secret. Without the secret the listener
-is off. An address without the secret, one that is not a host and a port, a host that resolves to nothing, or `PORT`'s
-own port refuses to start, naming the variable and never its value.
+`ROADMAP_PLATFORM_SECRET`, `GYM_PLATFORM_SECRET` and `JOURNAL_PLATFORM_SECRET`, any of them, open a second listener,
+where the product services call the platform ([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.5,
+[gym-service.md](../docs/foundation/gym-service.md) §8.4, [journal-service.md](../docs/foundation/journal-service.md)
+§8.4): at `WINDMILL_INTERNAL_ADDRESS`, a host and a port (an IPv6 host in brackets), `127.0.0.1:8081` when unset. The
+host is resolved once, at start, to the address the listener binds: of a name's several, the first IPv4 one, as the
+subscription service takes its own. It is the address each service's own `<SERVICE>_PLATFORM_URL` names. Without a secret
+the listener is off. An address without one, one that is not a host and a port, a host that resolves to nothing, or
+`PORT`'s own port refuses to start, naming the variable and never its value.
 
-The secret is the one the roadmap service holds: it opens every path under `/internal/`, so a second service that calls
-the platform there needs a secret of its own first. Neither side sets a minimum length; the backend refuses a secret
-holding whitespace or a control character, so one generated as `SUBSCRIPTIONS_INTERNAL_TOKEN` is
-(`openssl rand -hex 32`) passes both.
+Each service holds a secret of its own, and the secret says which service asks: it opens that service's doors and no
+other's. So two equal secrets refuse to start, naming both variables, wherever they are set: among the three here and the
+three of the calls the platform owes (below). Neither side sets a minimum length; the backend refuses a secret holding
+whitespace or a control character, so one generated as `SUBSCRIPTIONS_INTERNAL_TOKEN` is (`openssl rand -hex 32`) passes
+both.
 
 In production the GitHub secret `ROADMAP_PLATFORM_SECRET`, 64 lowercase hex characters, opens it
 ([deploy/README.md](deploy/README.md#the-roadmap-service)). Compose gives the `server` service the alias
@@ -129,21 +131,31 @@ http://server-internal:8081` and the same secret. The alias resolves on that net
 service off it reaches the doors. An empty secret leaves the listener off. A secret set without the address binds `127.0.0.1:8081` inside
 the container, which no other container reaches.
 
-It serves three paths, and the public listener serves none of them (`404`):
+It serves these paths, a service's own only while its secret is set, and the public listener serves none of them (`404`):
 
 - `GET /health`, open: `200 {"status":"serving"}` while the process serves. It asks nothing of the database.
 - `POST /internal/credentials/resolve`: what a token is to the audience that asks, `app` or `mcp`. A session answers to
-  either; a personal MCP key, and an OAuth token bound to `<WINDMILL_API_URL>/roadmap/mcp`, to `mcp` alone. Anything
-  else answers `{"kind":"unknown"}`. A resolution is a use: a session resolved for `app` rolls forward as the
+  either, and journal, which gives an owner more curations, is told whether its account is an owner's (`owner`,
+  `WINDMILL_OWNER_EMAILS`); a personal MCP key, and an OAuth token bound to the asking service's own MCP resource, to `mcp`
+  alone, with the grants on that service's product: `<WINDMILL_API_URL>/roadmap/mcp` for roadmap, the backend's own
+  MCP address, `/mcp`, for gym, and none for journal, which has no MCP. Anything else answers `{"kind":"unknown"}`.
+  A resolution is a use: a session resolved for `app` rolls forward as the
   platform's own requests roll it (one asked about for `mcp`, which MCP refuses, is only read), and a key or an OAuth
   grant stamps its last use, at most once a minute.
-- `PUT /internal/sessions/{sid}/replicas/roadmap`: records the roadmap replica a session pushed for on
-  `sessions.roadmap_replica`, which `GET /v1/me` answers as `roadmapReplica`. `204`, or `404` when the session is gone,
-  which is no fault and logs below WARN.
+- `PUT /internal/sessions/{sid}/replicas/<service>`, for the service that asks: records the replica a session pushed for,
+  roadmap's on `sessions.roadmap_replica`, gym's on `sync_replica`, the one this backend's own sync writes, and journal's
+  on `journal_replica`. `GET /v1/me` answers them as `roadmapReplica`, `syncReplica` and `journalReplica`, the last only
+  for a session that has one. `204`, or `404` when the session is gone, which is no fault and logs below WARN.
+- `POST /internal/ai-passes`, journal's alone: a pass for one background model call for an account
+  (`{"account": …, "feature": "echoes"}`), signed under `AI_PASS_PRIVATE_SEED` only where the account's answer for Echoes,
+  read now, is on. `200 {"pass": …, "expiresAt": …}`; `409 {"code": "feature_unasked"}` or `{"code": "feature_off"}` as
+  the person answered; `404` for an account that is gone or closed, its 30 days not yet over among them; `400` for any
+  other feature; `503` where the backend signs no passes.
 
-Each door asks for `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>`, compared in constant time, and answers `401`
-with no body without it, before CORS, the rate limiter or a write's observation reads the request. Every other path
-there answers `404`, and each door also answers `404` to a request that reached another listener's port.
+Each door asks for `Authorization: Bearer <the service's PLATFORM_SECRET>`, compared in constant time, and answers `401`
+with no body without one, before CORS, the rate limiter or a write's observation reads the request, and `401` to another
+service's secret. Every other path there answers `404`, and each door also answers `404` to a request that reached
+another listener's port.
 
 ```sh
 DATABASE_URL="postgresql:///windmill?host=/tmp" PORT=8088 \
@@ -156,16 +168,36 @@ curl -sS http://127.0.0.1:8081/internal/credentials/resolve -H 'Authorization: B
 The roadmap service runs against it with `ROADMAP_PLATFORM_URL=http://127.0.0.1:8081` and the same
 `ROADMAP_PLATFORM_SECRET` (`services/roadmap/RUNBOOK.md`).
 
-### The calls owed to the roadmap service
+### The calls owed to the product services
 
 `ROADMAP_INTERNAL_URL`, the roadmap service's internal listener as an http(s) origin (`http://127.0.0.1:8087` locally),
 and `ROADMAP_INTERNAL_SECRET`, the bearer its doors take, turn on the calls the platform owes it
-([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.5). Both or neither: one without the other, a URL that is
-no origin, or a secret holding whitespace or a control character refuses to start, naming the variable and never its
-value. With both set:
+([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.5); `GYM_INTERNAL_URL` and `GYM_INTERNAL_SECRET`, and
+`JOURNAL_INTERNAL_URL` and `JOURNAL_INTERNAL_SECRET`, do the same for theirs. Both of a service's or neither: one without
+the other, a URL that is no origin, or a secret holding whitespace, a control character or another variable's value
+refuses to start, naming the variable and never its value. Everything below is said of one service and holds for each that
+is configured, on its own: one that is down holds back no call of another's. Four things differ between them or join them:
 
-- every change the service must hear of owes it a call in the change's own transaction, a row of `owed_roadmap_calls`:
-  a new account's name and each rename (`PUT /internal/accounts/{id}`, one owed an account, the latest name replacing one
+- **What each is owed.** The plant of a sign-up's fork, and its description, are roadmap's alone. The person's answer about
+  Echoes is journal's alone (`PUT /internal/accounts/{id}/echoes`, `{"answeredAt": …, "on": …}`), owed in the transaction
+  that records the answer, one an account, the latest in place of one not yet acknowledged. An answer given no later than
+  the last recorded, in the same millisecond or on a clock that stepped back, is neither recorded nor owed, so what journal
+  hears only rises. It is not sent while the account's name is still owed to journal, which knows no such account yet.
+- **An ending is over once every configured service has acknowledged it.** An account's erasure and a credential's
+  revocation are owed to each service; a `204` marks that service's call `acknowledged` and leaves it standing while
+  another's is not, and the last one deletes the platform's own rows and then every call of the ending. Meanwhile the
+  session, key or grant stays marked and the account's address stays refused, as for one service. A service configured
+  while an ending waits is owed it too, and one whose settings were taken away again still holds its endings back (below).
+- **A link asks every configured service**, roadmap first, then gym, then journal, at the footprint and at the fence, all
+  its fences under one order. Where one of them holds data, refuses or gives no answer, the link ends and the release of
+  every fence it may have taken is owed at once; a release to a service that never held the fence does nothing there. So a
+  link waits on as many answers as there are services, 2 s each at most.
+- **Lines and threads carry the service's name**: `gym call=…`, `journal-calls`.
+
+For each configured service:
+
+- every change the service must hear of owes it a call in the change's own transaction, a row of `owed_service_calls`
+  that names the service: a new account's name and each rename (`PUT /internal/accounts/{id}`, one owed an account, the latest name replacing one
   not yet acknowledged, its body `{"name": …, "order": …}` with an order drawn anew from the `roadmap_name_orders`
   sequence each time a name is owed and sent as owed on every attempt, so the service keeps a later name over an earlier
   one whichever lands last), the erasure of an account whose close turned final or that a link drops
@@ -212,17 +244,18 @@ value. With both set:
   most): the request waits on it 5 s at most. A `200` names the copy (`forkedTree`); anything else, or the deadline
   passing first, answers a plain sign-in and leaves the plant to the sweep, and workers too full to take it answer plain
   at once. Both pools are set in `main.cpp`;
-- `RoadmapCallSweep` makes every due call each second from start, a restart's owed ones included, in three lanes on
+- `CallSweep`, one a service, makes every due call each second from start, a restart's owed ones included, in lanes on
   threads of their own: `roadmap-calls` for the `PUT`s, revocations and fence releases, `roadmap-plants` for the plants,
   `roadmap-erasures` for the `DELETE`s, so a sign-out's revocation never waits behind a plant's 5 s or an erasure's
-  30 s. `RoadmapCallAttempts` makes each attempt, the sweep's and a sign-in's: it claims the call in one write, calls
+  30 s. `CallAttempts` makes each attempt, the sweep's and a sign-in's: it claims the call in one write, calls
   with the door's deadline (2 s, 5 s for a plant, 30 s for an erasure), and finishes it with the version it claimed. The
   sweep claims a due call over the version it read, which any claim since has moved; a sign-in claims its plant only
   while it is at version 0, which every claim moves past and owing it again keeps. An answer that ends a call deletes it
   once its follow-up ran; one that leaves it owed moves it by a wait from 1 s doubling to 5 min; a `400` of a `PUT`, a
   `DELETE` or a release parks it, reported, for an operator. One line an attempt,
-  `roadmap call=<kind> answer=<status or fault> [code=<the service's code>] outcome=<done|owed|stopped> attempt=<n>
-  <ms>ms`, names no id, name or secret. A plant's `409` ends it at its code's level: `fork-failed` an error (a bug of
+  `roadmap call=<kind> answer=<status or fault> [code=<the service's code>] outcome=<done|acknowledged|owed|stopped>
+  attempt=<n> <ms>ms`, names no id, name or secret; `acknowledged` is an ending that still waits for another service, and a
+  `-moved` after an outcome says the row had moved since it was claimed, so nothing was written. A plant's `409` ends it at its code's level: `fork-failed` an error (a bug of
   ours), `source-moved` and `copy-gone` a warning (the person gets no copy), the rest info;
 - a row of a kind this image does not call, one a later image owes and a rollback left, is left alone: each pass of
   `roadmap-calls` reports how many are due, once, and makes every other call;
@@ -237,15 +270,40 @@ value. With both set:
   the account it links to is made if it was new, and the fence's release is owed again at once.
 
 A parked call (`next_at_ms` null, `last_outcome` `400`) waits for an operator: mend what the service refused, then make
-it due again, and the next pass calls it:
+it due again, and the next pass calls it. An acknowledged call has a null `next_at_ms` too, and waits for another service's,
+not for an operator:
 
 ```sh
-psql "$DATABASE_URL" -c "select id, kind, attempts, last_outcome from owed_roadmap_calls where next_at_ms is null"
-psql "$DATABASE_URL" -c "update owed_roadmap_calls set next_at_ms = 0 where id = <id>"
+psql "$DATABASE_URL" -c "select id, service, kind, attempts, last_outcome from owed_service_calls where next_at_ms is null and not acknowledged"
+psql "$DATABASE_URL" -c "update owed_service_calls set next_at_ms = 0 where id = <id>"
 ```
 
-With neither set, nothing is owed and every credential goes at once, as before the service. A call owed while they were
-set waits, with every row it marked, until they are set again.
+With no service configured, nothing is owed and every credential goes at once, as before the services. A call owed while a
+service was configured waits, with every row it marked, until its settings are set again, and an ending waits with it
+whichever other services acknowledged theirs.
+
+Nothing is owed to a service for what happened while its settings were unset: it never hears which accounts ended, nor which
+names and answers about Echoes are new, and it would keep the ended accounts' data for good. So before setting them again,
+empty its data and copy it again. Or keep its data and, as soon as the settings are set, owe it the erasure of every account
+it holds and this database does not. A `users` table restored from a backup lacks accounts that still stand, and this would
+erase them there, so read first how many there are, with `select count(*) from held where not exists (…)` as the last command:
+
+```sh
+psql "$SERVICE_DATABASE_URL" -tAc "select id from sync.accounts union select owner from sync.scopes" |
+  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "create temp table held (id text)" -c "\copy held from pstdin" \
+    -c "insert into owed_service_calls (service, kind, target, next_at_ms) select '<service>', 'erase-account', id, 0 from held where not exists (select 1 from users where users.id::text = held.id) on conflict do nothing"
+```
+
+Where a service is taken away for good, or its data given up, drop what it is owed and let the others' endings finish, with
+the settings already gone. The sessions, keys and grants already revoked stay marked and unusable:
+
+```sh
+psql "$DATABASE_URL" -c "begin; delete from owed_service_calls where service = '<service>'; update owed_service_calls set acknowledged = false, next_at_ms = 0, version = version + 1 where acknowledged; commit"
+```
+
+A database an image before `owed_service_calls` served may hold calls in that image's table, `owed_roadmap_calls`. The
+first start with roadmap configured moves them over as roadmap's, with their attempts and waits, before anything is owed;
+a call owed in both keeps the body with the greater order.
 
 Restoring a database, the platform's from a backup or into a new one, can move both order sequences back below orders
 the service keeps: renames would then be dropped as older, and every link would fail on `409 fence-superseded`. Before
@@ -264,7 +322,7 @@ psql "$DATABASE_URL" -c "select setval('roadmap_name_orders', greatest(<names> +
 psql "$DATABASE_URL" -c "select setval('roadmap_fence_orders', greatest(<fences> + 1, (select last_value from roadmap_fence_orders)))"
 ```
 
-Production sets neither while the roadmap service stands dark: with them the backend would describe and plant every
+Production sets none of these while the services stand dark: with roadmap's two the backend would describe and plant every
 fork at sign-up in the service's empty store, and owe it calls. The cut-over sets them: the `server` service takes
 `ROADMAP_INTERNAL_URL: http://roadmap-internal:8087`, the service's alias on `internal-doors`, and the
 `ROADMAP_INTERNAL_SECRET` the service already holds.
@@ -272,7 +330,11 @@ fork at sign-up in the service's empty store, and owe it calls. The cut-over set
 The switch turned on mid-life, at the cut-over, covers what is changed from that start alone: a credential ended before
 it was deleted then and owes nothing; an account made or renamed before it owes no `PUT`, so the copy
 (`copy-workflow`) carries every account's name; an account erased before it is gone here and was never at the service.
-Turned off again, it leaves its marked rows unusable and its owed calls waiting.
+Turned off again, it leaves its marked rows unusable and its owed calls waiting. The same holds of gym's and journal's: each
+one's copy carries the name of every account that stands then, a closed one still in its 30 days too, since only its
+erasure will be owed; and journal's copy carries every recorded answer about Echoes with its `answeredAt`, which no call
+sends again. Neither carries an account already erased or folded away, nor a credential that already ended. An ending owed
+to another service and not yet over at that start is owed to the new one too.
 
 An image older than the latest that owes a call kind is unsafe once the switch is on, so `cutover`, which sets the two
 variables, moves `IMAGE_FLOOR` in `.github/workflows/deploy.yml` in the same change to that image, today the merge of
@@ -287,8 +349,33 @@ the footprint's fence, and no rollback reaches below it:
 ```sh
 DATABASE_URL="postgresql:///windmill?host=/tmp" PORT=8088 \
   ROADMAP_INTERNAL_URL=http://127.0.0.1:8087 ROADMAP_INTERNAL_SECRET=dev-internal-secret ./build/windmill_server
-psql "postgresql:///windmill?host=/tmp" -c 'select kind, attempts, next_at_ms, last_outcome from owed_roadmap_calls'
+psql "postgresql:///windmill?host=/tmp" -c 'select service, kind, attempts, next_at_ms, last_outcome, acknowledged from owed_service_calls'
 ```
+
+### Stopping the sync engine for gym and journal
+
+`WINDMILL_SYNC_STOPPED=1` stops this backend's sync engine for the day gym's and journal's data moves to their services
+([gym-service.md](../docs/foundation/gym-service.md) §11, [journal-service.md](../docs/foundation/journal-service.md)
+§11). Unset, the engine runs. Any other value refuses to start, so a value meant to stop it never leaves it running
+unnoticed. So does a stop without gym's and journal's services both configured (`GYM_INTERNAL_URL` and `_SECRET`,
+`JOURNAL_INTERNAL_URL` and `_SECRET`), naming the variables that are missing: a service without them would never be told
+of an account erased while the engine is stopped, and would keep the copy it had already made of that person's data for
+good. The stop takes effect at a start, and one warning says it stands (`sync engine: stopped`).
+
+While it stands:
+
+- `/v1/sync` and `/v1/sync/live`, `/v1/gym`, `/v1/journal`, `/v1/admin/journal` and the MCP path answer `503` with
+  `Retry-After: 30` before the rate limits and before anything reads the caller's session. Under `/v1/sync` the body is the
+  engine's own `unavailable` with `retryAfterMs`, which both the web and the iPhone wait out; the others carry a sentence
+  and `code: unavailable`. A preflight is answered as ever.
+- None of gym's or journal's background work runs: the nudge sweep, the echo sweep with its catch-ups, the live echo
+  derivations with the page watcher and the feed that fill them, and the live sync sockets are not started. Gym has no
+  worker of its own.
+- Sign-in, the account, feedback, subscriptions, roadmap's own doors and every other sweep go on, the closed-account sweep
+  among them, so an account whose 30 days end is still erased, here and at every configured service.
+
+While gym's and journal's services are configured and not yet serving, a link that folds one account into another is
+refused with "try again in a moment", since it needs their fences; a sign-in without a link asks them nothing.
 
 ### The subscription service
 
@@ -607,8 +694,8 @@ read, `GET /v1/ai/allowance`, the same way: each answers 410 with one WARN compl
 `401` with no CORS header and no write line; the public listener answers `404` to every door and `/health`, however the
 path is spelled; the internal one answers `404` to `GET /v1/me` and to the sync socket's upgrade; one resolution and one
 replica report land, and a report for a gone session logs below WARN. No line names the session, its id, the replica or
-the secret.
-`roadmap_calls` runs only under `WM_PG_TEST`: it starts `windmill_server` with `ROADMAP_INTERNAL_URL` naming a played
+the secret. With three services' secrets, each opens its own replica door and no other's, and journal's alone the pass door.
+`service_calls` runs only under `WM_PG_TEST`: it starts `windmill_server` with `ROADMAP_INTERNAL_URL` naming a played
 roadmap service on loopback and signs a session out. The session reads as gone at once and stays in its row, revoked;
 the service is asked to revoke it with `ROADMAP_INTERNAL_SECRET` and the session's id and answers `503`, so the call
 stays owed across a restart; the restarted server asks again, the service answers `204`, and the row goes. A sign-up
@@ -616,7 +703,14 @@ through a fork link owes its plant: the service answers `503`, so the sign-in an
 across a restart; the restarted server plants it with the same body once the service answers `200`, the row goes, and a
 second follow of the fork answers with the copy. One line an attempt names the call's kind, the answer and the outcome,
 and no line names the session, its id, the link, the source, the copy or the secret.
-A link asks `POST …/fence`, a refused one's `DELETE …/fence` arrives, and each name's `order` outranks the last.
+A link asks `POST …/fence`, a refused one's `DELETE …/fence` arrives, and each name's `order` outranks the last. With
+gym's and journal's services beside roadmap's, a sign-out is asked of each under its own secret, and the session goes once
+the last has acknowledged it.
+`service_settings` starts `windmill_server` with half a service, two equal secrets or an address with no secret, over a
+database nobody answers at: it exits 1 with one line naming the variables and never a value. Under `WM_PG_TEST` it also
+starts it with no service, with roadmap's alone and with all three, and with the sync engine stopped: gym's, journal's and
+MCP's doors and the live socket's upgrade answer `503`, none of their background work starts, and a person signs in, reads
+the gallery and closes the account.
 `apple_settings` starts `windmill_server` with Sign in with Apple's settings malformed, over a database nobody answers
 at: it exits 1 with one line naming the variable (`AUTH.md`, Apple's tokens). Under `WM_PG_TEST` it also starts it over
 `DATABASE_URL` with them unset or in part: it serves, and one line says which setting is unset. Its output never carries
@@ -648,7 +742,7 @@ psql -h /tmp -d wm_rest_test -v ON_ERROR_STOP=1 -f db/schema.sql
 psql -h /tmp -d wm_sync_test -v ON_ERROR_STOP=1 -f db/schema.sql -f db/probe.sql
 WM_PG_TEST=1 DATABASE_URL="postgresql:///wm_rest_test?host=/tmp" \
   WM_SYNC_DATABASE_URL="postgresql:///wm_sync_test?host=/tmp" \
-  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes|internal_listener|roadmap_calls|apple_settings)$' -V
+  ctest --test-dir build -R '^(domain|sync|adapters|period_grants|mcp|sync_epoch|subtree_inventory|roadmap_seed_demo|server_stop|retired_routes|internal_listener|service_calls|service_settings|apple_settings)$' -V
 ```
 
 `period_grants` follows feed pages into `period_grants`, drives the grant sweep through
@@ -723,7 +817,7 @@ dropdb -h /tmp wm_sync_test
 
 The Docker build's `test` stage runs `ctest` with no database beside it, so its Postgres cases skip. Backend CI's
 `postgres` job runs them over the builder stage the `build` job compiled: the `domain`, `mcp`, `sync`, `adapters`,
-`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes`, `internal_listener`, `roadmap_calls`, `server_stop` and `apple_settings` tests under `WM_PG_TEST`, dealt
+`period_grants`, `sync_epoch`, `subtree_inventory`, `roadmap_seed_demo`, `retired_routes`, `internal_listener`, `service_calls`, `service_settings`, `server_stop` and `apple_settings` tests under `WM_PG_TEST`, dealt
 over three runners because the suites share tables, each against a Postgres 16 service of its own with the same
 two-database setup above (`windmill_test` for `DATABASE_URL`, `windmill_sync_test` for `WM_SYNC_DATABASE_URL`). Its
 `e2e` job serves the stage's own `windmill_server_probe` on a sync database and runs

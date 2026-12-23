@@ -360,7 +360,7 @@ AuthRepository::AccountEnd AuthService::erase(const UserId& userId, UnixMs now, 
         return end;
       case AuthRepository::AccountEnd::owed:
         observation.wrote();
-        LOG_INFO << "auth: closed account's erasure owed to the roadmap service, its grace over door=" << door
+        LOG_INFO << "auth: closed account's erasure owed to each product service, its grace over door=" << door
                  << " user=" << userId.str() << " request_id=" << observation.requestId();
         observation.finish();
         return end;
@@ -449,11 +449,12 @@ PushedReplicas AuthService::replicasOf(const std::string& sessionDigest) {
   if (sessionDigest.empty()) return {};
   const std::optional<StoredSession> session = repo_.findSession(sessionDigest);
   if (!session) return {};
-  return PushedReplicas{session->syncReplica, session->roadmapReplica};
+  return PushedReplicas{session->syncReplica, session->roadmapReplica, session->journalReplica};
 }
 
-bool AuthService::recordRoadmapReplica(const std::string& sessionId, const std::string& replica) {
-  return repo_.recordRoadmapReplica(sessionId, replica, clock_.nowMs());
+bool AuthService::recordServiceReplica(ProductService service, const std::string& sessionId,
+                                       const std::string& replica) {
+  return repo_.recordServiceReplica(service, sessionId, replica, clock_.nowMs());
 }
 
 void AuthService::signOut(const std::string& sessionDigest) {

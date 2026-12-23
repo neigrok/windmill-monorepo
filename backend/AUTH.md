@@ -65,7 +65,7 @@ link rode in with a `forkOf`; a fork that cannot be planted degrades to a plain 
 blocking the door. With the roadmap service configured, the session's transaction owes the plant
 (one an account and source) and the answer makes it once: `forkedTree` comes from its `200`, and a
 busy or slow service answers a plain sign-in while the plant stays owed and the copy arrives by
-sync ([RUNNING.md](RUNNING.md) §4, the calls owed to the roadmap service). The request waits on the
+sync ([RUNNING.md](RUNNING.md) §4, the calls owed to the product services). The request waits on the
 plant 5 s at most and holds no IO thread meanwhile: the plant runs on workers of its own, and when they are too
 full to take it the sign-in answers plain at once. A server told to stop answers every sign-in still waiting plain,
 before it stops serving, the plant left owed.
@@ -122,16 +122,18 @@ row. The phones ignore it.
 `roadmapReplica` is the same for roadmap, which the roadmap service syncs: the replica this session last pushed roadmap
 for, `null` until its first. The service reports it through the internal listener's
 `PUT /internal/sessions/{sid}/replicas/roadmap` ([roadmap-service.md](../docs/foundation/roadmap-service.md) §8.2, §8.5),
-which records it on `sessions.roadmap_replica`, beside `sync_replica` and gone with the row.
+which records it on `sessions.roadmap_replica`, beside `sync_replica` and gone with the row. Gym's and journal's services
+report theirs the same way, under `…/replicas/gym` and `…/replicas/journal`: gym's is `syncReplica`, so a browser compares
+what it always has, and journal's is `journalReplica`, which the answer carries only for a session that has one.
 
 ### `POST /v1/auth/logout`
 
 Ends the session of every token the request sends, each token proof of its session, whatever shape the
 credentials take: two session cookies, a cookie and another account's bearer, a token whose session has
-expired, whose row goes too. Every session, key and grant ends by one path: with no roadmap service configured
-its row goes at once; with one, the row is marked revoked in the same transaction, which owes the service its
-revocation, and goes once the service acknowledged it. Marked, it is gone to every reader here, and no refresh
-revives it ([RUNNING.md](RUNNING.md) §4, the calls owed to the roadmap service). It expires the cookie in every one of its scopes (Frontend integration)
+expired, whose row goes too. Every session, key and grant ends by one path: with no product service configured
+its row goes at once; with one or more, the row is marked revoked in the same transaction, which owes each service its
+revocation, and goes once every one has acknowledged it. Marked, it is gone to every reader here, and no refresh
+revives it ([RUNNING.md](RUNNING.md) §4, the calls owed to the product services). It expires the cookie in every one of its scopes (Frontend integration)
 and answers `204` to every request, one whose credentials carry no token included (none, another
 scheme, a bare `wm_session`, an empty `Bearer`), which ends nothing.
 
@@ -240,19 +242,19 @@ existed was promised an unlimited undo; the deploy that adds the column dates it
 deploy, never sooner than its own 30, and until a deploy dates it no close without a `closes_at`
 is final.
 
-With a roadmap service configured, an account whose close turned final first owes the service its erasure
+With product services configured, an account whose close turned final first owes each of them its erasure
 (`DELETE /internal/accounts/{id}`), in a transaction that read the close final under the account's lock, and its rows
-here, its address and doors included, go only once the service answered `204`. A sign-in that meets that account
+here, its address and doors included, go only once every one has answered `204`. A sign-in that meets that account
 meanwhile, by link, code, Apple or the link door, answers `503 { "code": "account-erasing" }` with `Retry-After: 1`
 before it spends the link, code or Apple ticket it came with, so the same request signs in once the erasure is done;
 Google's callback, whose code Google has spent already, bounces to `/?signin=account-erasing`, which the web's sign-in
 door words; a callback refused otherwise bounces to `/?signin=google_failed`. The call is made
 within a second and retried from 1 s doubling to 5 min.
 
-An owed erasure is never undone by a sign-in, whatever its clock read. A sign-in that read the close as not yet final may
+An owed erasure is never undone by a sign-in, whatever its clock read and however many of the services have answered. A sign-in that read the close as not yet final may
 reach the account after the sweep, on a later clock, owed its erasure. Every owing of an erasure holds the account's
 `users` row, and so does every revive (`reviveUser`, `signInApple`, `redeemAppleTicket`), which asks
-`RoadmapOwing::erasureOwed` once it holds the row, before it commits: whichever holds the row first decides. A revive that
+`ServiceOwing::erasureOwed` once it holds the row, before it commits: whichever holds the row first decides. A revive that
 came first leaves the sweep a standing account and nothing to owe; one that came second rolls back and the sign-in answers
 the same `503 account-erasing`. An account is revived before its link or code is spent, and in the transaction that
 spends an Apple ticket, so what the refused sign-in came with is unspent.
@@ -295,7 +297,7 @@ arrives here or never; it seeds a NEW account and never renames an existing one.
 | Already signed in — the door was bound to the caller | `200` | `{ "user": {…}, "attached": true }` |
 | Signed in, that Apple ID opens another account with data | `409` | `{ "error": …, "code": "identity-taken" }` |
 | Signed in, the takeover's fence release moved: it outlasted its 30 s hold, a later link of the account that Apple ID opens took it over, a release of it was answered, or that account's erasure is owed | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; nothing moves |
-| Signed in, the roadmap service gave no answer to its footprint or fence, or was busy or stopping | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }`, or `"the roadmap service is busy or stopping and did not answer the <footprint\|fence>"` for its own `503`, + `Retry-After: 1`; nothing moves |
+| Signed in, a product service gave no answer to its footprint or fence, or was busy or stopping | `503` | `{ "error": "the <service> service did not answer the <footprint\|fence>: <fault>; try again in a moment", "code": "unavailable" }`, or `"the <service> service is busy or stopping and did not answer the <footprint\|fence>; try again in a moment"` for its own `503`, + `Retry-After: 1`; nothing moves |
 | Apple refused or did not answer within 3 s, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
 | Not configured (any of the four env vars missing) | `404` | `{ "error": "apple sign-in is not configured" }` |
 
@@ -396,7 +398,9 @@ answers as they stand after it. The last answer given wins: one whose `answeredA
 changes nothing, and the reply carries what is stored, which the device adopts. An unasked feature takes any answer. An
 `answeredAt` more than five minutes ahead of the server's clock counts as given at the server's now, so a device clock
 far ahead cannot hold an answer above every later one. The store keeps the same guard under racing writes: a row is
-replaced only by a later answer (`ai_consent`, `PgAiConsent`).
+replaced only by a later answer (`ai_consent`, `PgAiConsent`). With journal's service configured, an answer about Echoes
+that is stored is owed to it in the same transaction ([RUNNING.md](RUNNING.md) §4, the calls owed to the product
+services).
 
 | Refusal | Code | When |
 | --- | --- | --- |
@@ -430,7 +434,7 @@ Request `{ "token": "<the secret from an emailed URL>" }`, sent **while holding 
 | No caller | `401` | `{ "error": "sign in to link this account" }` |
 | The link's account still being erased | `503` | `{ "error": …, "code": "account-erasing" }` + `Retry-After: 1`; the link stays unspent |
 | The fold's fence release moved: it outlasted its 30 s hold, a later link of the caller's account took it over, a release of it was answered, or that account's erasure is owed | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; the link stays unspent |
-| The roadmap service gave no answer to the caller's footprint or fence, or was busy or stopping | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }`, or `"the roadmap service is busy or stopping and did not answer the <footprint\|fence>"` for its own `503`, + `Retry-After: 1`; the link stays unspent |
+| A product service gave no answer to the caller's footprint or fence, or was busy or stopping | `503` | `{ "error": "the <service> service did not answer the <footprint\|fence>: <fault>; try again in a moment", "code": "unavailable" }`, or `"the <service> service is busy or stopping and did not answer the <footprint\|fence>; try again in a moment"` for its own `503`, + `Retry-After: 1`; the link stays unspent |
 
 Whether the caller's account holds data is asked twice: before anything is written, and again in the one transaction
 that spends the link and folds the account, holding both accounts' rows, so data written in between refuses the fold
@@ -582,8 +586,10 @@ MCP/OAuth credentials and sync state. Child-only tables are covered by their own
 `apple_tickets` are pending credentials without user ownership. `events` and `server_errors` are telemetry,
 excluded from emptiness.
 
-With a roadmap service configured, an account the probes find empty is asked of the service too
-(roadmap-service.md §8.5), and an answer that is no `200` with a boolean `holds` fails the link, never reads as empty.
+With product services configured, an account the probes find empty is asked of each of them too, roadmap first, then gym,
+then journal (roadmap-service.md §8.5), and an answer that is no `200` with a boolean `holds` fails the link, never reads
+as empty. What follows is said of one service; a link draws one order for all its fences, folds only where every service
+fenced, and otherwise owes the release of each at once, whichever of them refused or gave no answer.
 Each door that drops an account, the email link and the Apple takeover, asks it twice:
 - before it writes anything, unlocked, at `GET …/footprint`, which changes nothing, so a plain refusal fences nothing;
 - only where the platform's own probes find it empty, in the transaction that drops the account, with both accounts'
@@ -601,16 +607,16 @@ later fence or release of the account reached the service first. The link rolls 
 (RUNNING.md, restoring a database): the link fails and the failure is reported.
 
 The fence's release (`DELETE …/fence` with the same `{"order":N}`, the owed kind `release-fence`) is owed before the
-fence is asked, in a transaction of its own (`RoadmapOwing::fenceAsked`), due 30 s later (`OwedRoadmapCall::kFenceHoldMs`),
+fence is asked, in a transaction of its own (`ServiceOwing::fencesAsked`), due 30 s later (`OwedCall::kFenceHoldMs`),
 long enough that a healthy link commits first. It takes over whatever release of the account is owed, held by another
 link, waiting on a backoff or claimed by a sweep. Its order is drawn once every owing of the account's release before
 it has committed, so it is above all of theirs and no two links share one. Where the account's erasure is owed already
 nothing is owed: the link asks no fence and ends by the rows it locks. Then one of two endings:
 - **The drop commits.** Its transaction owes the account's erasure, which replaces its owed name, its plants and its
-  release, and deletes the release at the version it was owed at (`RoadmapOwing::accountDropped`). Where that release
-  moved before the link held the account's row (`RoadmapOwing::releaseMoved`, read before the fence is asked, so a
+  release, and deletes the release at the version it was owed at (`ServiceOwing::accountDropped`). Where that release
+  moved before the link held the account's row (`ServiceOwing::releaseMoved`, read before the fence is asked, so a
   link overtaken while it waited on the row asks the service nothing), before the fence stood (it came back superseded,
-  `RoadmapOwing::fenceSuperseded`) or before the drop committed, the drop rolls back and the door answers `503` with
+  `ServiceOwing::fenceSuperseded`) or before the drop committed, the drop rolls back and the door answers `503` with
   nothing changed and its link unspent, worded from how the release moved, read from the account's rows:
   - **the erasure owed** (`ErasureOwed`): the account's final close owed its erasure in place of the release, so its
     rows go once the service erased it;
@@ -621,7 +627,7 @@ nothing is owed: the link asks no fence and ends by the rows it locks. Then one 
   - **a release answered** (`ReleaseAnswered`): the row is gone, or made again since by an earlier link's ending, with
     no erasure owed, the service having answered a release at this link's order or a later link's.
 - **Anything else** — a refusal (the probes or the service holding data), a fence that gave no answer, any failure, a
-  rollback above — owes this link's release again, due at once, in a transaction of its own (`RoadmapOwing::accountKept`),
+  rollback above — owes this link's release again, due at once, in a transaction of its own (`ServiceOwing::accountKept`),
   as an upsert that makes the row again where a sweep finished it meanwhile and that leaves a row owing a greater order,
   a later link's, as it is; `owed=now` is logged only where it wrote.
 
@@ -639,8 +645,8 @@ A footprint or fence that gave no answer at all (a timeout, no connection) answe
 door and the fault, with Retry-After 1 s, and is no unexpected failure; any other answer that is no footprint fails the
 link as an internal error and is reported.
 
-A link that deletes the account owes the service its erasure and the revocation of every credential it held, in the
-deleting transaction. With no roadmap service, nothing is asked of it and nothing is owed.
+A link that deletes the account owes each service its erasure and the revocation of every credential it held, in the
+deleting transaction. With no product service configured, nothing is asked and nothing is owed.
 
 Apple POST doors and verify-code with an Apple ticket require the `application/json` media-type essence. Requests
 carrying cookies must supply an Origin from the same allowlist used for credentialed CORS;
@@ -735,9 +741,11 @@ its session secret; an insert failure rolls back the binding and revival.
 | `WINDMILL_COOKIE_DOMAIN` | Cookie `Domain`; empty = host-only. Every sign-in and sign-out also expires the cookie in each other scope: host-only, and each retired `Domain`. A `Domain` the server refuses (Frontend integration) stops it at startup | compose: `${DOMAIN_APP}` |
 | `WINDMILL_COOKIE_RETIRED_DOMAINS` | Every `Domain` the deployment set the session cookie in before the current one, comma-separated. Add the old one here whenever `WINDMILL_COOKIE_DOMAIN` changes | compose: `${WINDMILL_COOKIE_RETIRED_DOMAINS:-}`, from the GitHub variable of the same name; empty |
 | `WINDMILL_ALLOWED_ORIGINS` | Extra credentialed-CORS origins beside the app's own, comma-separated | — |
-| `ROADMAP_PLATFORM_SECRET` | The bearer the roadmap service presents to the internal listener's doors ([RUNNING.md](RUNNING.md) §4); set, it opens that listener, and it opens every path under `/internal/`. No whitespace or control characters; no minimum length, so generate it as `openssl rand -hex 32` | — (listener off) |
+| `ROADMAP_PLATFORM_SECRET` · `GYM_PLATFORM_SECRET` · `JOURNAL_PLATFORM_SECRET` | The bearer each product service presents to the internal listener's doors ([RUNNING.md](RUNNING.md) §4); any one set opens that listener, and each opens its own service's doors alone. No whitespace or control characters, and no two of these and the three below equal; no minimum length, so generate each as `openssl rand -hex 32` | — (listener off) |
+| `GYM_INTERNAL_URL` · `GYM_INTERNAL_SECRET`, `JOURNAL_INTERNAL_URL` · `JOURNAL_INTERNAL_SECRET` | The same as roadmap's two below, for gym's and journal's services, under the same rules: names, renames, erasures, revocations and fences are asked of and owed to each, and journal is owed each answer about Echoes too. No service of theirs runs yet, so production has neither | — (nothing owed to them) |
 | `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, a sign-up's fork is described by it, and a link asks it for the account's footprint. Production sets neither until the cut-over, which sets them to the service on `internal-doors`. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
-| `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; production sets `server-internal:8081`, the server's alias on `internal-doors`, while its secret is set. Set without the secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
+| `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; production sets `server-internal:8081`, the server's alias on `internal-doors`, while its secret is set. Set without any service's secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
+| `WINDMILL_SYNC_STOPPED` | `1` stops the sync engine for gym and journal, for the day their data moves ([RUNNING.md](RUNNING.md) §4): their doors and MCP answer `503` and none of their background work runs, while sign-in and account deletion go on. It needs gym's and journal's `*_INTERNAL_URL` and `*_INTERNAL_SECRET`: without them, and with any other value, the server refuses to start | — (the engine runs) |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in; unset → the routes bounce to the app | — |
 | `APPLE_CLIENT_ID` | The bundle identifier Sign in with Apple is issued for | — |
 | `APPLE_NATIVE_ENABLED` | Mount the native Apple identity-token door when exactly `1` and `APPLE_CLIENT_ID` is configured | off |

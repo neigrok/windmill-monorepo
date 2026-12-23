@@ -1,4 +1,4 @@
-#include "platform/roadmap_service/ServiceSignupFork.h"
+#include "platform/product_services/RoadmapSignupFork.h"
 
 #include "platform/adapters/json/JsonText.h"
 
@@ -12,7 +12,7 @@
 #include <typeinfo>
 #include <utility>
 
-namespace wm::roadmap_service {
+namespace wm::product_services {
 
 namespace {
 // The sign-in's answer, handed on once by whichever ends first: its plant, its deadline or a pool that took no more.
@@ -45,13 +45,13 @@ std::string describeLine(const DoorAnswer& answer, const char* outcome, std::chr
 }
 }
 
-ServiceSignupFork::ServiceSignupFork(RoadmapCallAttempts& attempts, RoadmapDoors& doors, WorkerPool& descriptionWorkers,
+RoadmapSignupFork::RoadmapSignupFork(CallAttempts& attempts, SignupForkDoor& door, WorkerPool& descriptionWorkers,
                                      WorkerPool& plantWorkers, trantor::EventLoop& deadlines,
                                      std::chrono::milliseconds plantDeadline)
-    : attempts_(attempts), doors_(doors), descriptionWorkers_(descriptionWorkers), plantWorkers_(plantWorkers),
+    : attempts_(attempts), door_(door), descriptionWorkers_(descriptionWorkers), plantWorkers_(plantWorkers),
       deadlines_(deadlines), plantDeadline_(plantDeadline) {}
 
-void ServiceSignupFork::describe(const std::string& source, Described described) {
+void RoadmapSignupFork::describe(const std::string& source, Described described) {
   const auto answer = std::make_shared<Described>(std::move(described));
 
   const WorkerPool::Offered offered = descriptionWorkers_.offer([this, source, answer] {
@@ -74,7 +74,7 @@ void ServiceSignupFork::describe(const std::string& source, Described described)
   }
 }
 
-void ServiceSignupFork::plant(const std::string& source, const UserId& user, Planted planted) {
+void RoadmapSignupFork::plant(const std::string& source, const UserId& user, Planted planted) {
   const auto answer = std::make_shared<SignInAnswer>(std::move(planted));
 
   const WorkerPool::Offered offered = plantWorkers_.offer([this, source, user, answer] {
@@ -108,9 +108,9 @@ void ServiceSignupFork::plant(const std::string& source, const UserId& user, Pla
   });
 }
 
-std::optional<ForkDescription> ServiceSignupFork::description(const std::string& source) {
+std::optional<ForkDescription> RoadmapSignupFork::description(const std::string& source) {
   const auto began = std::chrono::steady_clock::now();
-  const DoorAnswer answer = doors_.describe(source);
+  const DoorAnswer answer = door_.describe(source);
 
   if (answer.status == 404 || answer.status == 400) {
     LOG_INFO << describeLine(answer, "none", began);
@@ -137,7 +137,7 @@ std::optional<ForkDescription> ServiceSignupFork::description(const std::string&
   return ForkDescription{(*words)["title"].asString(), (*words)["meta"].asString()};
 }
 
-std::optional<std::string> ServiceSignupFork::made(const std::string& source, const UserId& user) {
+std::optional<std::string> RoadmapSignupFork::made(const std::string& source, const UserId& user) {
   std::optional<DoorAnswer> answer;
   try {
     answer = attempts_.attemptUnclaimedPlant(user, source);

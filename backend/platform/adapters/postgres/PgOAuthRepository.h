@@ -2,7 +2,7 @@
 
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/ports/OAuthRepository.h"
-#include "platform/adapters/postgres/RoadmapOwing.h"
+#include "platform/adapters/postgres/ServiceOwing.h"
 
 #include <memory>
 #include <string>
@@ -13,11 +13,11 @@ namespace wm {
 // DELETE ... RETURNING and a refresh token with UPDATE ... RETURNING, so either way exactly one
 // caller spends a row; the refresh row stays behind as a tombstone so its reuse is recognisable. A revoked grant's codes
 // go at once, and the grant ends with its tokens as `owing` answers: gone at once, or marked, serving and refreshing no
-// token, and dropped once the roadmap service acknowledged its revocation. A grant approved again is a new one. Every
+// token, and dropped once every product service acknowledged its revocation. A grant approved again is a new one. Every
 // writer of a grant's tokens holds the grant's row, after the account's, so a refresh and a revocation never interleave.
 class PgOAuthRepository : public OAuthRepository {
 public:
-  explicit PgOAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<RoadmapOwing> owing = nullptr);
+  explicit PgOAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<ServiceOwing> owing = nullptr);
 
   void registerClient(const OAuthClient& client) override;
   std::optional<OAuthClient> findClient(const std::string& clientId) override;
@@ -46,7 +46,7 @@ private:
   void endGrants(pqxx::work& txn, const pqxx::result& selected);
 
   std::shared_ptr<PgPool> pool_;
-  std::shared_ptr<RoadmapOwing> owing_;
+  std::shared_ptr<ServiceOwing> owing_;
 };
 
 }

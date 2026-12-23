@@ -30,6 +30,10 @@ AiConsent PgAiConsent::load(const UserId& account) {
 bool PgAiConsent::save(const UserId& account, AiFeature feature, const FeatureAnswer& answer, UnixMs storedAtMs) {
   PgLease connection{*pool_};
   pqxx::work txn{*connection};
+  // The account's row first, which the insert's own key would hold after it: an account's end holds the row before it
+  // deletes the answer or owes the erasure, so the two take their turns.
+  txn.exec("SELECT 1 FROM users WHERE id = $1::uuid FOR KEY SHARE", pqxx::params{account.str()});
+
   const pqxx::result stored = txn.exec(
       "INSERT INTO ai_consent (user_id, feature, answer, answered_at_ms, stored_at_ms) "
       "VALUES ($1::uuid, $2, $3, $4, $5) "
@@ -38,6 +42,7 @@ bool PgAiConsent::save(const UserId& account, AiFeature feature, const FeatureAn
       pqxx::params{account.str(), std::string(aiFeatureName(feature)), std::string(aiAnswerName(answer.answer)),
                    static_cast<long long>(answer.answeredAtMs), static_cast<long long>(storedAtMs)});
   if (stored.affected_rows() == 0) return false;
+  if (feature == AiFeature::echoes) owing_->echoesAnswered(txn, account, answer);
 
   txn.commit();
   markCurrentWrite();

@@ -455,7 +455,8 @@ since there are no passes:
 | the call was made and no answer came | due after the wait below, no attempt; the judgement counts, since it may be paid for | the same pause |
 | `pass_expired` | the platform signs once more, and the call goes again under the same `callId` | a second one is a refused pass |
 | a refused pass, or an answer no background call should get | due, no attempt, and the judgement is given back | the same pause, and told to Sentry |
-| `feature_unasked`, `feature_off`, or `404` for an account that is gone | due, no attempt, and the judgement is given back | the account's Echoes is off until the platform says otherwise. Where the person has answered since the claim, their answer stands |
+| `feature_unasked` or `feature_off` | due, no attempt, and the judgement is given back | the account's Echoes is off until the platform says otherwise. Where the person has answered since the claim, their answer stands |
+| `404`: no account stands by that id now, which a closed one in its grace gets too | due, no attempt, and the judgement is given back | the stored answer is left alone, and the account is held back 6 h: it may be revived, and the platform owes no answer for that. If it really ends, its `DELETE` settles it |
 
 **A page that gets no answer waits longer each time:** 6 hours, then a day, then a week, and a week each time after, for a
 cut as for a judgement. Otherwise one such page would take most of a month's cuts. It never rests, since the fault may not
@@ -557,7 +558,7 @@ The journal service calls, on the platform:
 |---|---|
 | `POST /internal/credentials/resolve` | as roadmap's, with `owner` (C-3) |
 | `PUT /internal/sessions/{sid}/replicas/journal` | as roadmap's |
-| `POST /internal/ai-passes` with `{"account": "u-42", "feature": "echoes"}` | `200` `{"pass": "…", "expiresAt": …}`; `409` with `feature_unasked` or `feature_off`; `404` for an account that is gone |
+| `POST /internal/ai-passes` with `{"account": "u-42", "feature": "echoes"}` | `200` `{"pass": "…", "expiresAt": …}`; `409` with `feature_unasked` or `feature_off`; `404` for an account that is gone, or closed and in its grace |
 
 **When the calls begin.** The platform starts to owe journal its calls at the stop, before the dump, and the service opens its
 internal doors only after the import. So an answer about Echoes or an erasure given during the window reaches it, and none

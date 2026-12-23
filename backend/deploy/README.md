@@ -638,6 +638,27 @@ service serves its pages from it and does not start on a host where the web was 
   ```
 - **A deploy was cut off and left the server `Created`:** `docker compose up -d --no-deps --pull never server`, then
   deploy again.
+- **A rollback to an image before `owed_service_calls`** (the table of the calls the server owes every product service;
+  [RUNNING.md](../RUNNING.md) §4): until the cut-over gives the server `ROADMAP_INTERNAL_URL` it owes no call, so nothing
+  is needed. After it, the older image reads its own table, `owed_roadmap_calls`, and never makes the calls the newer one
+  left: a revoked session would stay in its row and an erased account's address stay refused. Once the older image runs,
+  hand them back:
+
+  ```sh
+  docker compose exec -T db psql -v ON_ERROR_STOP=1 -U windmill windmill <<'SQL'
+  begin;
+  insert into owed_roadmap_calls (kind, target, body, attempts, next_at_ms, last_outcome)
+    select kind, target, body, attempts, case when acknowledged then 0 else next_at_ms end, last_outcome
+    from owed_service_calls where service = 'roadmap' order by id
+    on conflict (kind, target) do nothing;
+  delete from owed_service_calls where service = 'roadmap';
+  commit;
+  SQL
+  ```
+
+  Going forward again needs nothing: the newer image takes them over as it starts. The older one knows no gym or journal
+  service and would tell them of no ended session and no erased account, so once either is configured no rollback reaches
+  below the newer: `IMAGE_FLOOR` in `deploy.yml` moves with that switch.
 - **To take the service away while the server serves:** delete the three secrets, deploy, then
   `docker compose stop roadmap`. It needs no revert.
 - **To take the commit back:** a `provision.sh` whose ledger list lacks `windmill_roadmap` fails every ledger's one-shot
