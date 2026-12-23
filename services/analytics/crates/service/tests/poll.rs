@@ -389,9 +389,10 @@ async fn a_reading_its_own_database_cannot_keep_is_logged_as_the_stores_failure_
         }
     }
     let parsed = lines.parsed();
+    // The clock's loop connects too, and either may be refused first.
     let refused = parsed
         .iter()
-        .position(|line| line["operation"] == "store.connect")
+        .position(|line| line["operation"] == "store.connect" && line["door"] == "poll")
         .unwrap();
     let mut first_refusal = parsed[refused].clone();
     let fields = first_refusal.as_object_mut().unwrap();
