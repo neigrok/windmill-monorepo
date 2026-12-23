@@ -7,8 +7,9 @@ name: Gym CI
 # each device's Coach answers. The service builds against the sync-server library in packages/sync and the crates
 # every product's service shares in packages/service. The differential runs the JS reference's gym under Node: it
 # draws histories of writes over a fixed list of seeds and admits each, and the engine with gym's binding must
-# answer each as it does, on the memory store and on Postgres. Then the image, built and run once beside a Postgres
-# and once as the production compose runs it, on the database the deploy provisions for it. Backend CI publishes it.
+# answer each as it does, on the memory store and on Postgres. The copy's tests run it over a database of the C++
+# server's schema, in backend/db. Then the image, built and run once beside a Postgres and once as the production
+# compose runs it, on the database the deploy provisions for it. Backend CI publishes it.
 
 on:
   push:
@@ -25,6 +26,8 @@ on:
       - 'packages/api-contract/gym/abilities-3/**'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/*.json'
+      - 'backend/db/schema.sql'
+      - 'backend/db/old_products.sql'
       - 'backend/deploy/docker-compose.yml'
       - 'backend/deploy/gym-db/**'
       - 'backend/deploy/subscriptions-db/**'
@@ -47,6 +50,8 @@ on:
       - 'packages/api-contract/gym/abilities-3/**'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/*.json'
+      - 'backend/db/schema.sql'
+      - 'backend/db/old_products.sql'
       - 'backend/deploy/docker-compose.yml'
       - 'backend/deploy/gym-db/**'
       - 'backend/deploy/subscriptions-db/**'

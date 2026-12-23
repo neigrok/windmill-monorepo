@@ -1207,9 +1207,9 @@ class DeployProductionTest(unittest.TestCase):
         self.state(vpsOpsLock="released")
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, "NOTE another operation holds the host (~/windmill/.vps-ops.lock): a roadmap copy, its "
-                             "start-roadmap, or an earlier deploy still running there; the deploy waits for it to end, "
-                             "10 minutes at most\n" + PROVISIONED + "\n" + DEPLOYED, ""))
+                         (0, "NOTE another operation holds the host (~/windmill/.vps-ops.lock): a copy of product "
+                             "data or an earlier deploy still running there; the deploy waits for it to end, 10 minutes "
+                             "at most\n" + PROVISIONED + "\n" + DEPLOYED, ""))
         self.assertEqual(self.state()["locks"], [["-n", "9"], ["-w", "600", "9"]])
         self.assertTrue((self.work / ".vps-ops.lock").is_file())
 
@@ -1218,12 +1218,12 @@ class DeployProductionTest(unittest.TestCase):
         uploaded = self.files()
         result = self.deploy()
         self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (1, "NOTE another operation holds the host (~/windmill/.vps-ops.lock): a roadmap copy, its "
-                             "start-roadmap, or an earlier deploy still running there; the deploy waits for it to end, "
-                             "10 minutes at most\n",
+                         (1, "NOTE another operation holds the host (~/windmill/.vps-ops.lock): a copy of product "
+                             "data or an earlier deploy still running there; the deploy waits for it to end, 10 minutes "
+                             "at most\n",
                           "FAIL another operation still holds the host (~/windmill/.vps-ops.lock) after 10 minutes: a "
-                          "roadmap copy, its start-roadmap, or an earlier deploy still running there; nothing was "
-                          "deployed, so run Deploy to VPS again once it has ended\n"))
+                          "copy of product data or an earlier deploy still running there; nothing was deployed, "
+                          "so run Deploy to VPS again once it has ended\n"))
         self.assertEqual(self.files(), uploaded)
         self.assertEqual(self.state()["commands"], [["compose", "version"]])
 

@@ -73,7 +73,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Promote the candidate files, prove Caddy loaded them, verify the ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
 | Read the AI service's operator door: a principal, the calls that carry a callId, one call, the calls since an instant, or the shared budgets (by hand; reads only, sealed) | `/.github/workflows/ops-ai-ledger.yml` |
-| Copy roadmap's data from the C++ database into the roadmap service's, or rehearse it, or start the roadmap service a copy left stopped (by hand, from `main`, never beside a deploy; sealed) | `/.github/workflows/ops-roadmap-copy.yml`, `/services/roadmap/tools/copy/host/` |
+| Copy roadmap's, gym's and journal's data from the C++ database into their services', all three or none, or rehearse it (by hand, from `main` or `rust-services`, never beside a deploy; sealed) | `/.github/workflows/ops-roadmap-copy.yml`, `/tools/products-copy/` |
 | Pause the site or lift the pause (by hand) | `/.github/workflows/ops-maintenance.yml` |
 | What each unit's images are built from, and its fingerprint at a commit, which the deploy renders | `deploy/image_inputs.py` |
 | TLS + reverse proxy, and the test that drives it against stand-ins for all public upstreams | `deploy/Caddyfile`, `test/deploy/caddyfile_routes_test.py` |
@@ -620,13 +620,12 @@ gym is there; `deploy_production_test.py` refuses one that a list lacks:
 
 ## The host's lock
 
-`~/windmill/.vps-ops.lock` keeps three operations apart. Each takes it with `flock` and holds it to its end:
+`~/windmill/.vps-ops.lock` keeps two operations apart. Each takes it with `flock` and holds it to its end:
 
 - `deploy-production.sh` takes it before it touches compose or any image. When it is held, the deploy says so in a
   `NOTE` line and waits 10 minutes at most, then fails having changed nothing.
-- Ops · roadmap copy's run on the host (`services/roadmap/tools/copy/host/copy-roadmap.sh`) takes it for its whole run,
-  which goes on to its end when its connection is lost, and refuses when it is held.
-- Its action `start-roadmap` (`start-roadmap.sh`) takes it to start the service, and refuses when it is held.
+- Ops · roadmap copy's run on the host (`tools/products-copy/copy-products.sh`) takes it for its whole run, which goes on
+  to its end when its connection is lost, and refuses when it is held.
 
 One other operation on the host does not take it: Ops · VPS disk's `clean`, which prunes images no container uses. Only
 GitHub keeps it apart from a copy, by the group `vps-ops` they share, and only while the copy is connected.
@@ -1029,36 +1028,34 @@ password, over rules and live files that would lock the backend out, stopped or 
 touches `pg_hba.conf` and run again after each kill, and stopped a second time while it puts the file it
 found back.
 
-## Open the roadmap copy's bundle
+## Open a copy's bundle
 
-**Ops · roadmap copy** (`ops-roadmap-copy.yml`) runs roadmap's copy on the host; what it does, its inputs and its
-refusals are in [the roadmap service's runbook](../../services/roadmap/RUNBOOK.md#copy-roadmaps-data). The copy's
-report names scopes and ids, and the copy's own lines may quote a value, so the runner seals both to
-`.github/ops/inventory-recipient.pem` as they arrive. The job log shows the host's sentences once its run has ended,
-the sealed file's sha256 and whether the run ended clean, nothing else. The bundle is padded to 4 MiB, so its size says
-nothing of how much roadmap holds; a report with differences enough to outgrow it grows it by whole MiBs. It is kept
-even when the copy stopped, since the report says where and why. Action `start-roadmap`'s bundle holds `run.log` alone.
+**Ops · roadmap copy** (`ops-roadmap-copy.yml`) runs the copy of roadmap's, gym's and journal's data on the host; what it
+does, its inputs and its refusals are in [tools/products-copy](../../tools/products-copy/README.md). The reports name
+scopes and ids, and a command's own error may quote a value, so the runner seals both to
+`.github/ops/inventory-recipient.pem` as they arrive. The job log shows the host's sentences once its run has ended, the
+sealed file's sha256 and whether the run ended clean, nothing else. The bundle is padded to 4 MiB, so its size says nothing
+of how much was copied; reports long enough to outgrow it grow it by whole MiBs. It is kept even when a copy stopped, since
+its report says where and why.
 
 The certificate is public; its private key is the owner's and is kept out of the repository. The artifact
-`roadmap-copy-<run id>-<attempt>` keeps `bundle.pem` for a day, and this repository's artifacts are public: download it
+`products-copy-<run id>-<attempt>` keeps `bundle.pem` for a day, and this repository's artifacts are public: download it
 into a new folder, delete it at once
 (`gh api -X DELETE repos/<owner>/<repo>/actions/artifacts/<artifact id>`) and check its sha256 against the log's. Then
 decrypt it to a file before reading it: `tar` stops at the archive's end, before the padding, and the pipe would cut
 `openssl` short.
 
 ```sh
-cd "$(mktemp -d)" && gh run download <run id> -n roadmap-copy-<run id>-<attempt>
+cd "$(mktemp -d)" && gh run download <run id> -n products-copy-<run id>-<attempt>
 shasum -a 256 bundle.pem
 openssl smime -decrypt -inform PEM -inkey <key> -in bundle.pem -out bundle.tar
-tar -xf bundle.tar
+tar -xf bundle.tar && ls products-copy
 ```
 
-`report.json` is the copy's report: its `outcome` (`rehearsed`, `committed` or `stopped`) and each step's, the stopped
-step's `code`, the counts by scope, the audit, what verify held and compared, and every difference by read, key and
-JSON pointer. It is absent when the run stopped before the copy ran. `run.log` holds every command the host ran, in
-order, and each sentence with its time: the size of the tables restored, the memory and disk the run counted on, the
-dump and restore, the capture with the scratch C++ server's own log, the service's stop and start, and the copy's own
-line on stderr.
+`roadmap.json`, `gym.json` and `journal.json` are the copies' reports, each empty when its copy never ran or was killed; the runbook says
+[how to read them](../../tools/products-copy/README.md#the-reports). `run.log` holds every command the host ran, in order,
+and each sentence with its time: the memory and disk the run counted on, the restore, the C++ server's own log, and the
+line on stderr of each copy that stopped.
 
 ## Read the AI ledger
 
