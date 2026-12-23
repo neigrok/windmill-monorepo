@@ -22,9 +22,9 @@ struct RoadmapKinds: View {
 // Kinds (Roadmap · iOS 06.1 to 06.5b), a page of Roadmap Details, or the sheet over the step form: the roadmap's legend
 // under its name, each entry with its disc, name, description and how many steps wear it, pushing its page; Add Kind
 // while a hue is free, which makes a kind at once and opens it with Name focused, and the footer that says why it is gone
-// at six. Edit is the system's edit mode, whose delete control, like a row's swipe, removes a kind no step wears at once,
-// and the footer then says why the others have none. It lists the roadmap it was raised over, and nothing once the room
-// has left it.
+// at six. Edit is the system's edit mode, whose delete control, like a row's swipe, asks once and removes a kind no step
+// wears, and the footer then says why the others have none. It lists the roadmap it was raised over, and nothing once the
+// room has left it.
 struct KindsList<Page: Hashable>: View {
   let sheet: KindsSheet
   // The stack the list stands on, and a kind's page on it.
@@ -55,14 +55,18 @@ struct KindsList<Page: Hashable>: View {
   }
 
   func list(_ open: RoadmapModel.OpenRoadmap) -> some View {
-    let entries = open.legend.entries.filter { !sheet.room.removedKinds.contains($0.id) }
+    let entries = open.legend.entries
     return List {
       Section {
         ForEach(entries) { entry in
           NavigationLink(value: page(entry.id)) { row(entry) }.deleteDisabled(!entry.removable)
-            .accessibilityIdentifier("roadmap-kinds-row")
+            // With no destructive role, whose row the system slides away before the question is answered.
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+              if entry.removable { Button("Delete", systemImage: "trash") { sheet.askDelete(entry) }.tint(RoomColors.destructive) }
+            }
+            .modifier(DeleteKindQuestion(roadmap: sheet.room, kind: entry.id)).accessibilityIdentifier("roadmap-kinds-row")
         }.onDelete { places in
-          for place in places where entries.indices.contains(place) { sheet.remove(entries[place].id) }
+          if let place = places.first, entries.indices.contains(place) { sheet.askDelete(entries[place]) }
         }
         if open.legend.freeHue != nil {
           Button("Add Kind", systemImage: "plus") { added = sheet.addKind() }.foregroundStyle(RoadmapPalette.accent)

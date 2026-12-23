@@ -98,15 +98,17 @@ final class KindsSheet: Identifiable {
     return .hue(hue)
   }
 
-  // Delete in the list's edit mode, or a row's swipe: a kind no step wears goes at once, with no question. It answers
-  // whether the kind went; only then does the list let its row go.
-  @discardableResult
-  func remove(_ subject: RoadmapLegend.Subject) -> Bool {
-    guard let open, let kind = open.legend.entry(subject)?.kind, open.legend.entry(subject)?.removable == true,
-          room.write(DeleteKind(tree: tree, kind: DomainKit.ID(RecordID(kind.id))), as: "RemoveKind").committed != nil else { return false }
-    room.removedKinds.insert(subject)
+  // Delete in the list's edit mode, or a row's swipe, asks on the kind's row: its name and its description go with it.
+  func askDelete(_ entry: RoadmapLegend.Entry) {
+    room.question = .kind(entry, in: self)
+  }
+
+  // The question answered Delete Kind: a kind no step wears goes, and its row once the phone's copy is read without it.
+  func remove(_ subject: RoadmapLegend.Subject) {
+    guard let entry = open?.legend.entry(subject), let kind = entry.kind, entry.removable,
+          room.write(DeleteKind(tree: tree, kind: DomainKit.ID(RecordID(kind.id))), as: "RemoveKind").committed != nil else { return }
+
     room.telemetry.event("roadmap_board_edit", properties: ["step": "saved", "legend": "remove"])
-    return true
   }
 }
 

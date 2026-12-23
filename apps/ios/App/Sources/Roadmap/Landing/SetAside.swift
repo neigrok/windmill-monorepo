@@ -252,7 +252,7 @@ struct SetAsideSheet: View {
         .accessibilityElement(children: .combine).accessibilityIdentifier("roadmap-set-aside-row")
       Menu {
         Button("Copy", systemImage: "doc.on.clipboard") { roadmap.copy(change, by: .menu) }
-        Button("Discard", systemImage: "trash", role: .destructive) { roadmap.discard(change, by: .menu) }
+        DestructiveItem(word: "Discard") { roadmap.discard(change, by: .menu) }
       } label: {
         Image(systemName: "ellipsis").foregroundStyle(RoadmapPalette.accent)
           .frame(minWidth: RoomSpace.minimumTarget, minHeight: RoomSpace.minimumTarget).contentShape(Rectangle())

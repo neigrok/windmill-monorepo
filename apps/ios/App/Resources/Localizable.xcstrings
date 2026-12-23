@@ -33916,7 +33916,7 @@
       }
     },
     "Delete %@?" : {
-      "comment" : "The question a delete asks, with the name of the step or of the roadmap",
+      "comment" : "The question a delete asks, with the name of the step, the kind or the roadmap",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -34304,6 +34304,52 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Delete Kind" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ধরন মুছুন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kategorie löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar tipo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer le type"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hapus jenis"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir tipo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить тип"
           }
         }
       }
@@ -36264,6 +36310,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Закончить"
+          }
+        }
+      }
+    },
+    "Done. Use the Reset action to take it back." : {
+      "comment" : "VoiceOver, once a step is completed on the Board: its row stays in its place for now, and its Reset action takes the completion back",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "সম্পন্ন হয়েছে। ফেরাতে “রিসেট” অ্যাকশন ব্যবহার করুন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erledigt. Mit der Aktion „Zurücksetzen“ machst du es rückgängig."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hecho. Usa la acción Restablecer para deshacerlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terminé. L’action Réinitialiser permet de revenir en arrière."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Selesai. Gunakan tindakan Atur ulang untuk membatalkannya."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Concluída. Use a ação Redefinir para desfazer."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Готово. Действие «Сбросить» вернёт всё как было."
           }
         }
       }

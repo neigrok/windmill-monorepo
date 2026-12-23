@@ -59,7 +59,7 @@ struct RoadmapRoom: View {
       } description: {
         Text("Plan a goal as steps that unlock each other.").foregroundStyle(RoadmapPalette.inkDim)
       } actions: {
-        Button("New Roadmap") { roadmap.nameRoadmap(from: .empty) }.buttonStyle(RoomSecondaryStyle()).accessibilityIdentifier("roadmap-new")
+        Button("New Roadmap") { roadmap.nameRoadmap(from: .empty) }.buttonStyle(RoomSecondaryStyle(room: .roadmap, alone: true)).accessibilityIdentifier("roadmap-new")
       }.roadmapFoot(roadmap) {}
     case .failed: FailedRead(roadmap: roadmap)
     }
@@ -76,7 +76,7 @@ struct RoadmapRoom: View {
       } description: {
         Text("The copy on this iPhone couldn’t be read.").foregroundStyle(RoadmapPalette.inkDim)
       } actions: {
-        Button("Try Again") { roadmap.root.retry() }.buttonStyle(RoomSecondaryStyle()).accessibilityIdentifier("roadmap-try-again")
+        Button("Try Again") { roadmap.root.retry() }.buttonStyle(RoomSecondaryStyle(room: .roadmap, alone: true)).accessibilityIdentifier("roadmap-try-again")
       }
     }
   }
@@ -149,6 +149,7 @@ struct RoadmapViews: View {
   let open: RoadmapModel.OpenRoadmap
   // The address a reader's cover hands out.
   var link: URL?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     let graph = roadmap.view(of: open) == .graph
@@ -163,7 +164,7 @@ struct RoadmapViews: View {
             let title = graph ? String(localized: "Show Board") : String(localized: "Show Graph")
             let symbol = graph ? "list.bullet" : "point.3.connected.trianglepath.dotted"
             Button { roadmap.show(graph ? .board : .graph) } label: {
-              Label(title, systemImage: symbol).contentTransition(.symbolEffect(.replace))
+              Label(title, systemImage: symbol).contentTransition(RoomMotion.symbol(reduceMotion: reduceMotion))
             }.disabled(open.board.overall.total == 0).heldAtBarSize(Label(title, systemImage: symbol)).accessibilityIdentifier("roadmap-view")
           }
         }
@@ -194,6 +195,13 @@ struct RoomSheets: ViewModifier {
         case .impact: .impact
         case nil: nil
         }
+      }
+      .onChange(of: roadmap.root.said) { _, said in
+        guard let said else { return }
+        // It is heard whole, over what VoiceOver reads of the row it stands on.
+        var words = AttributedString(said.words)
+        words.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(words).post()
       }
       // A landing line is announced as its band is drawn (`RoadmapModel.drew`), which may be later than it stands.
       .onChange(of: roadmap.band) { _, band in

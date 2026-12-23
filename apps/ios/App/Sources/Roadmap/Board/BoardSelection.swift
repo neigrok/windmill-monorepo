@@ -8,8 +8,9 @@ import SyncCore
 // list, started by Select in a row's menu or Select Steps in the title menu, and ended by the checkmark or by an act.
 // Recolor moves every step chosen to one of the six kinds, as the web's `BulkRecolor`, and Delete N Steps asks once and
 // deletes them, as the web's `BulkDelete`, each one gesture through the room's write door. A roadmap keeps a starting step:
-// Delete on a selection that holds every one says so over itself, and Recolor still works. What is chosen is what the Board
-// shows: a step the Board stops showing leaves the selection, as the web's selection drops it.
+// Delete on a selection that holds every one, as it is asked or as a sync left it by the answer, says so over itself, and
+// Recolor still works. What is chosen is what the Board shows: a step the Board stops showing leaves the selection, as the
+// web's selection drops it.
 @Observable @MainActor
 final class BoardSelection {
   // The gesture that started it, as its event names it: a row's long-press menu, or the title menu; and what ended it,
@@ -91,17 +92,21 @@ final class BoardSelection {
   // Delete N Steps asks once, on the button, or says there why it cannot.
   func askDelete() {
     let rows = rows
-    guard let open, !rows.isEmpty else { return }
-    guard !open.effects(of: steps).takesEveryStart else {
-      room.refusing = .deletedSteps
-      return room.telemetry.event("roadmap_board_bulk", properties: ["step": "delete_refused", "reason": "last_root"])
-    }
+    guard let open, !rows.isEmpty, leavesAStart(rows, in: open) else { return }
     room.question = .steps(rows)
+  }
+
+  // Whether the roadmap keeps a starting step once these go. Where it would keep none, Delete N Steps says so.
+  func leavesAStart(_ rows: [RoadmapModel.Row], in open: RoadmapModel.OpenRoadmap) -> Bool {
+    guard open.effects(of: rows.map(\.id)).takesEveryStart else { return true }
+    room.refusing = .deletedSteps
+    room.telemetry.event("roadmap_board_bulk", properties: ["step": "delete_refused", "reason": "last_root"])
+    return false
   }
 
   // The question answered Delete N Steps: every step chosen goes in one gesture, and the selection ends.
   func delete(_ rows: [RoadmapModel.Row]) {
-    guard let open, !rows.isEmpty, !open.effects(of: rows.map(\.id)).takesEveryStart else { return }
+    guard let open, !rows.isEmpty, leavesAStart(rows, in: open) else { return }
     let acts = rows.map { (row: RoadmapModel.Row) -> AnyActAction<RoadmapRefusal> in
       AnyActAction(DeleteStep(tree: open.id, step: DomainKit.ID(RecordID(row.id))))
     }

@@ -85,16 +85,26 @@ extension RoadmapModel {
   }
 }
 
-// The words of a control that refused a gesture at a limit, over that control (Roadmap · iOS F.28, F.29), felt as the
-// system's error.
+// A menu's item that takes something away (Roadmap · iOS F.8): the room's tint, which reaches a menu's symbols, leaves this
+// one the red of its words.
+struct DestructiveItem: View {
+  let word: LocalizedStringResource
+  let action: () -> Void
+
+  var body: some View {
+    Button(role: .destructive, action: action) { Label { Text(word) } icon: { Image(systemName: "trash") } }.tint(RoomColors.destructive)
+  }
+}
+
+// The words of a control that refused a gesture at a limit, over that control, which stays in sight (Roadmap · iOS F.28,
+// F.29), felt as the system's error.
 struct RefusedHere: ViewModifier {
   let roadmap: RoadmapModel
   let control: RoadmapModel.Refusing
-  var edge = Edge.bottom
 
   func body(content: Content) -> some View {
     let refused = roadmap.refusing == control
-    content.popover(isPresented: Binding(get: { refused }, set: { if !$0, roadmap.refusing == control { roadmap.refusing = nil } }), arrowEdge: edge) {
+    content.popover(isPresented: Binding(get: { refused }, set: { if !$0, roadmap.refusing == control { roadmap.refusing = nil } }), arrowEdge: .bottom) {
       Text(control.limit.words).font(.subheadline).foregroundStyle(RoadmapPalette.ink)
         .fixedSize(horizontal: false, vertical: true).padding(RoomSpace.inset)
         .presentationCompactAdaptation(.popover).accessibilityIdentifier("roadmap-refused")

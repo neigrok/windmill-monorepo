@@ -72,7 +72,7 @@ struct RoadmapGuide: View {
     } description: {
       Text("What are you working toward?").foregroundStyle(RoadmapPalette.inkDim)
     } actions: {
-      Button("Add Guide") { sheet.edit(via: .add) }.buttonStyle(RoomSecondaryStyle()).tint(RoadmapPalette.accent)
+      Button("Add Guide") { sheet.edit(via: .add) }.buttonStyle(RoomSecondaryStyle(room: .roadmap, alone: true))
         .accessibilityIdentifier("roadmap-guide-add")
     }
   }

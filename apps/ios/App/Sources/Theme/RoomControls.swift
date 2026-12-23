@@ -20,12 +20,14 @@ struct RoomPrimaryStyle: PrimitiveButtonStyle {
 }
 
 // A secondary: the system's regular glass, bordered before iOS 26. Given a room, its label takes the room's ink rather
-// than the page's accent tint, or system red under the destructive role.
+// than the page's accent tint, or system red under the destructive role. `alone`, as the one button under a page's own
+// words (nothing here yet, all done, could not be read), it takes the room's accent, whatever the tint around it.
 struct RoomSecondaryStyle: PrimitiveButtonStyle {
   var room: RoomColors?
+  var alone = false
 
   @ViewBuilder func makeBody(configuration: Configuration) -> some View {
-    if let room { regular(Button(configuration)).tint(configuration.role == .destructive ? RoomColors.destructive : room.ink) }
+    if let room { regular(Button(configuration)).tint(configuration.role == .destructive ? RoomColors.destructive : alone ? room.accent : room.ink) }
     else { regular(Button(configuration)) }
   }
 

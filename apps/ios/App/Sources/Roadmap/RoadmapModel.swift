@@ -308,6 +308,13 @@ final class RoadmapModel {
     case pasteRefused
   }
 
+  // What VoiceOver says of an act the room shows where it stands, with how many it has said, so the same words are said
+  // twice.
+  struct Said: Equatable {
+    let words: String
+    let count: Int
+  }
+
   // What the hand feels of an act the room shows where it stands, with how many it has felt, so the same act done twice is
   // felt twice.
   struct Felt: Equatable {
@@ -360,7 +367,6 @@ final class RoadmapModel {
       if let selected, shown?.step(selected) == nil { self.selected = nil }
       note?.follow()
       if let shown { reading.read(shown, shown: view(of: shown)) }
-      if !removedKinds.isEmpty { removedKinds = removedKinds.filter { shown?.legend.entry($0) != nil } }
       activities = [:]
       completions = nil
       guard !path.isEmpty else { return }
@@ -403,8 +409,9 @@ final class RoadmapModel {
   // shows and ends as its own.
   var band: Band? { root.stackBand }
   private(set) var stackBand: Band?
-  // The last act the hand felt: one for the stack too.
+  // The last act the hand felt, and the last VoiceOver said: one for the stack too.
   private(set) var felt: Felt?
+  private(set) var said: Said?
   // The delete question standing where it was asked.
   var question: Question?
   // The control that refused a gesture at a limit, while its words stand over it.
@@ -444,9 +451,6 @@ final class RoadmapModel {
   var selection: BoardSelection?
   // The Kinds sheet stands open over the step form, whose roadmap's kinds it changes.
   var kinds: KindsSheet?
-  // The kinds removed that the phone's copy is still read with: the list lets a row go as its delete is written, as the
-  // system's edit mode asks, and the copy follows a moment later. A read without the kind ends it.
-  var removedKinds: Set<RoadmapLegend.Subject> = []
   // What the root's room tells once of a change that met one made elsewhere, and keeps of what could not land
   // (`Landing/`).
   let landed = Landed()
@@ -1025,17 +1029,19 @@ final class RoadmapModel {
   }
 
   // Complete: the step's mark in the person's overlay. On the Board its row stays where it is for a moment, its ring filled
-  // (F.5), and the steps it brings up next then climb onto the card. The step's page tells its acts as the web's step page
-  // does.
+  // (F.5), which VoiceOver says with the way to take it back, and the steps it brings up next then climb onto the card. The
+  // step's page tells its acts as the web's step page does.
   func complete(_ row: Row, by door: Door) {
     guard let open = shown else { return }
-    let stood = door == .page ? nil : reading.shown(in: open).groups
+    let stood = door == .page ? nil : reading.shown(in: open)
     guard write(MarkStep.complete(tree: open.id, step: ID(RecordID(row.id))), as: "mark").committed != nil else { return }
 
     feel(.success)
     guard let stood else { return telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "complete"]) }
     telemetry.event("roadmap_board_complete", properties: ["door": door.rawValue])
-    reading.settling.completed(row.id, among: stood, unlocks: open.graph.unlocks(row.id))
+    reading.settling.completed(row.id, on: stood, unlocks: open.graph.unlocks(row.id))
+    say(String(localized: "Done. Use the Reset action to take it back.",
+               comment: "VoiceOver, once a step is completed on the Board: its row stays in its place for now, and its Reset action takes the completion back"))
   }
 
   // A second tap on the ring of a step completed a moment before takes its mark back (F.6). The first half second takes
@@ -1161,6 +1167,11 @@ final class RoadmapModel {
   // An act the room shows where it stands is felt.
   func feel(_ touch: Felt.Touch) {
     root.felt = Felt(touch: touch, count: (root.felt?.count ?? 0) + 1)
+  }
+
+  // And said, where VoiceOver would not hear it from what changed.
+  func say(_ words: String) {
+    root.said = Said(words: words, count: (root.said?.count ?? 0) + 1)
   }
 
   // A band stands in place of the one showing, for six seconds. A landing line's time runs once it is drawn (`seen`).
