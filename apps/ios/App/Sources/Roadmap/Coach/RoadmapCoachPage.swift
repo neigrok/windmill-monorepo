@@ -31,6 +31,7 @@ struct RoadmapCoachPage: View {
         CoachComposer(coach: coach, chat: chat, step: step, typing: $typing)
           .padding(.horizontal, CapsuleLayout.margin(isTyping: typing)).padding(.vertical, 6)
       }
+      .background { RoadmapPalette.canvas.ignoresSafeArea() }
       .tint(RoadmapPalette.accent)
       // A send asks to turn Coach on over its own chat; the chat gone takes the ask.
       .aiServicesAsk(coach.raisedAsk.flatMap { $0.chat === chat ? $0.ask : nil }, services: coach.services) { ask, answer in coach.answered(ask, answer) }
@@ -101,7 +102,7 @@ struct CoachThreadView: View {
       coach.live.map { LiveAnswer(row: Self.answerRow($0.message), text: $0.text) }
     }, openReceipt: { footer in roadmap.path.append(.coachRead(ID(RecordID(footer)))) }, openLink: openLink) { piece in
       pieceView(piece).padding(.horizontal, RoomSpace.inset)
-    }.background(RoadmapPalette.canvas)
+    }
   }
 
   // A step an answer names opens on its page; any other link is the system's.
@@ -269,7 +270,7 @@ struct CoachHistoryView: View {
       Section { ForEach((history?.current ?? []).filter(keep)) { line($0, now: now) } }
       let other = (history?.other ?? []).filter(keep)
       if !other.isEmpty { Section("Other conversations") { ForEach(other) { line($0, now: now) } } }
-    }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(RoadmapPalette.canvas)
+    }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background { RoadmapPalette.canvas.ignoresSafeArea() }
       .navigationTitle("History").navigationBarTitleDisplayMode(.inline)
       .toolbarTitleMenu {
         Picker("Roadmap", selection: $only) {
@@ -376,7 +377,7 @@ struct WhatCoachRead: View {
           }.listRowBackground(RoadmapPalette.card).accessibilityIdentifier("roadmap-coach-read-row")
         }
       } footer: { Text("A step read twice counts once.") }
-    }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(RoadmapPalette.canvas)
+    }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background { RoadmapPalette.canvas.ignoresSafeArea() }
       .navigationTitle("What Coach Read").navigationBarTitleDisplayMode(.inline)
   }
 

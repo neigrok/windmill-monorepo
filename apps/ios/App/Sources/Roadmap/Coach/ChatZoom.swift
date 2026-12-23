@@ -20,7 +20,7 @@ struct OpensChat: ViewModifier {
   @Environment(\.chatZoom) private var zoom
 
   @ViewBuilder func body(content: Content) -> some View {
-    if let zoom { content.matchedTransitionSource(id: foot, in: zoom) } else { content }
+    if let zoom { content.zoomDoor(id: foot, in: zoom) } else { content }
   }
 }
 

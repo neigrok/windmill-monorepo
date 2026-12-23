@@ -338,6 +338,7 @@ struct ReviewChanges: View {
         }.listRowBackground(RoadmapPalette.card)
       }
     }
+    .listSectionSpacing(RoomSpace.panel).contentMargins(.top, RoomSpace.small, for: .scrollContent)
     .scrollContentBackground(.hidden).background(RoadmapPalette.canvas).accessibilityIdentifier("roadmap-review-changes")
   }
 

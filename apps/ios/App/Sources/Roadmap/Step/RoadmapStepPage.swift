@@ -387,21 +387,18 @@ struct StepFoot: View {
       : AnyLayout(HStackLayout(spacing: RoomSpace.related))
     let act = act
     let rests = act == nil
-    joined(layout {
-      if let act { button(act).modifier(FootGlass(id: "lead", in: glass)) }
-      if let coach = roadmap.coach {
-        AskCoach(coach: coach, roadmap: roadmap, about: row, from: .step, fills: rests).modifier(FootGlass(id: rests ? "lead" : "end", in: glass))
+    GlassRow {
+      layout {
+        if let act { button(act).modifier(FootGlass(id: "lead", in: glass)) }
+        if let coach = roadmap.coach {
+          AskCoach(coach: coach, roadmap: roadmap, about: row, from: .step, fills: rests).modifier(FootGlass(id: rests ? "lead" : "end", in: glass))
+        }
       }
-    }).fontWeight(.semibold).padding(.horizontal, CapsuleLayout.margin(isTyping: false)).padding(.vertical, 6).roomMotion(rests)
+    }.fontWeight(.semibold).padding(.horizontal, CapsuleLayout.margin(isTyping: false)).padding(.vertical, 6).roomMotion(rests)
       .onChange(of: heard) { _, heard in
         let settling = roadmap.reading.settling
         if heard { settling.heard = row.id } else if settling.heard == row.id { settling.heard = nil }
       }
-  }
-
-  @ViewBuilder func joined(_ row: some View) -> some View {
-    if #available(iOS 26.0, *) { GlassEffectContainer(spacing: RoomSpace.related) { row } }
-    else { row }
   }
 
   @ViewBuilder func button(_ act: Act) -> some View {

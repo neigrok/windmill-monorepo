@@ -25,7 +25,7 @@ struct RoomFoot: ViewModifier {
       if !roadmap.reading.finds && roadmap.selection == nil {
         VStack(spacing: RoomSpace.related) {
           if let cover, cover.forks, let line = cover.forkRefused { ForkRefused(line: line) }
-          joined(row).padding(.horizontal, CapsuleLayout.margin(isTyping: false))
+          GlassRow { row }.padding(.horizontal, CapsuleLayout.margin(isTyping: false))
         }.padding(.vertical, 6).roomMotion(roadmap.band).roomMotion(selected).roomMotion(offer)
       }
     }
@@ -43,11 +43,6 @@ struct RoomFoot: ViewModifier {
     case .fit: .fit
     case nil: nil
     }
-  }
-
-  @ViewBuilder func joined(_ row: some View) -> some View {
-    if #available(iOS 26.0, *) { GlassEffectContainer(spacing: RoomSpace.related) { row } }
-    else { row }
   }
 
   var row: some View {
