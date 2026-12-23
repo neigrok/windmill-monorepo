@@ -458,10 +458,10 @@ whose holder C++ reads in a separate snapshot today.
   and not the marks or pointers; a tree the pointers open deleted between them answers the same, naming
   the tree; a call cut off answers `busy` with "may have written the tree". A resend under a `requestId`
   already answered replays that answer, and the send cannot count what landed before it: a deleted tree
-  answers as it did, and any other refusal says the earlier send may have written the tree, so read it
-  with `get_tree` before a new edit. Only a refusal this send counted before any admit landed says nothing
-  was written. A call of one admit whose answer is lost, a connection dropped after its commit among them,
-  answers that it may have been written.
+  answers as it did, whether the call edits it or its pointers open it, and any other refusal says the
+  earlier send may have written the tree, so read it with `get_tree` before a new edit. Only a refusal this
+  send counted before any admit landed says nothing was written. A call of one admit whose answer is lost, a
+  connection dropped after its commit among them, answers that it may have been written.
 - **Each admit decides from what its lock shows.** Every admit pins its own scope at the head the plan
   read, and the plan reads the head of every scope an admit of it can write: the edited tree, the caller's
   account and his overlay of the tree. The first admit pins every other scope the plan read too: each tree
@@ -493,9 +493,10 @@ Today's MCP contract is data: `packages/api-contract/roadmap/mcp/transcript.json
 starts from and one line per call, with its arguments and the whole result the server answers. The C++ server
 replays it (`WireCorpusTest`), and the Rust service replays it whole, byte for byte, through its own endpoint, edits
 and reads (`tests/api/public/mcp_transcript`). C++ still serves the contract, so the transcript does not change until
-the cut-over. Where this design changes an answer (output schemas, the burned `active` status, the protocol fixes),
-the service's answer is a line of `service-answers.jsonl` beside it, naming the change by the id the contract's README
-gives it, and the review reads that line. A difference that no line names fails the replay. At the cut-over the lines
+the cut-over. Where this design changes an answer (output schemas, a refusal's public name, a dry run under a
+`requestId`), the service's answer is a line of `service-answers.jsonl` beside it, naming the change by the id the
+contract's README gives it, and the review reads that line. A difference that no line names fails the replay, and so
+does a tool, an argument or a listed value of the catalogue that no successful step sends. At the cut-over the lines
 take their steps' places in the transcript.
 
 The replay runs on the memory store. Every tool's action is written against the engine's `Store`, no tool reads the

@@ -11,7 +11,7 @@ use sync_server::ports::store::Store;
 
 use crate::calls::PlannedCalls;
 use crate::edits::{AccountEdit, AccountReplies, Sending};
-use crate::errors::{CallFailure, EditFailure, EditPart, Resend};
+use crate::errors::{CallFailure, EditFailure, EditPart};
 
 // Edits the caller's own account: one seed drawn, the account read whole and planned, `ATTEMPTS` plans at most.
 pub struct EditAccount<S, C> {
@@ -100,36 +100,28 @@ impl<S: Store, C: PlannedCalls> EditAccount<S, C> {
             let call = Arc::new(call);
 
             let called = self.calls.call(caller.account(), sending.request(), Arc::clone(&call));
-            let failure = match called.await {
-                Ok(CallAnswer::Done(reply)) => return Ok(reply),
-                Ok(CallAnswer::Refused(refusal)) => return Err(EditFailure::engine(None, refusal)),
-                Ok(CallAnswer::Undecoded { code }) => return Err(EditFailure::Unanswered { code }),
-                Err(failure) => failure,
-            };
-
-            match failure {
-                CallFailure::Declined => {}
-                CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
-                    return Err(EditFailure::Busy(Resend::unwritten(sending.request())));
+            match (called.await, refused) {
+                (Ok(CallAnswer::Done(reply)), _) => return Ok(reply),
+                (Ok(CallAnswer::Refused(refusal)), _) => {
+                    return Err(EditFailure::engine(None, refusal));
                 }
-                CallFailure::Caller(_) => return Err(EditFailure::Call(failure)),
-                CallFailure::Call(_) => {
+                (Ok(CallAnswer::Undecoded { code }), _) => {
+                    return Err(EditFailure::Unanswered { code });
+                }
+                (Err(CallFailure::Declined), Some(refused)) => {
+                    return Err(EditFailure::Plan(refused));
+                }
+                (Err(CallFailure::Declined), None) if attempt < Self::ATTEMPTS => attempt += 1,
+                (Err(failure), _) => {
                     let parts = call.plan().writing_parts(&self.codec);
                     let writing = parts.iter().map(|part| EditPart::new(None, part)).collect();
-                    return Err(EditFailure::Busy(Resend::after_failure(
+                    return Err(EditFailure::failed_call(
+                        failure,
                         writing,
                         sending.request(),
-                    )));
+                    ));
                 }
             }
-
-            if let Some(refused) = refused {
-                return Err(EditFailure::Plan(refused));
-            }
-            if attempt == Self::ATTEMPTS {
-                return Err(EditFailure::Busy(Resend::Same));
-            }
-            attempt += 1;
         }
     }
 }
