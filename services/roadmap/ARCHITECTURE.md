@@ -353,15 +353,18 @@ folders (`update_tree`), or every tree record and the roots its openers hang fro
 it reads the tree's head, the roadmaps around the tree and around every tree the edit would open
 (`StoredNeighbourhood::find_waves`, `Neighbourhood::with_opening`), a reader's own marks; plans in the domain; reads,
 in the same snapshot, the heads of every scope the plan writes; and makes the `EditCall` through the `PlannedCalls`
-port (`calls.rs`),
-planning again where its first admit declines, at most `ATTEMPTS` times (roadmap-service.md §7.3). An edit takes
-no `CallPlace`: a near-cap import holds its worker about 2.2 times a push's largest admission, so its caller's share
-of the turns bounds it. Its request is optional, and a send without one that may have landed its tree alone says so.
+port (`calls.rs`), planning again where its first admit declines, at most `ATTEMPTS` times (roadmap-service.md §7.3).
+An edit refused under a request, by its plan or since its tree is gone, still calls: `EditCall::declined` opens on the
+caller's own account, which stands whatever became of the tree, so a reply its request stored answers first and the
+refusal only where none is stored. A refusal stored for a tree gone since answers as gone too (`answer_refused`).
+An edit takes no `CallPlace`: a near-cap import holds its worker about 2.2 times a push's largest admission, so its
+caller's share of the turns bounds it. Its request is optional, and a send without one that may have landed its tree
+alone says so.
 `tests/postgres/edit_tree.rs` pins each tool's landing, a resend's one write, races on one tree, a dying target, a
 reader's own marks, a call cut between its admits and finished by its resend, a kept pointer whose tree died since,
 a kept admit whose own scope moved, an edit replanned on its caller's account moved since its read, a reader's
-mark landing once while the owner writes the tree, the replay of a stored refusal, an answer lost after its
-commit, and the three-plan bound.
+mark landing once while the owner writes the tree, the replay of a stored refusal, a resend once its tree is deleted
+and one of an edit whose tree died before its call, an answer lost after its commit, and the three-plan bound.
 
 `EditAccount` (`edit_account.rs`) runs an `AccountEdit` on the caller's own account (`update_folders.rs`): it draws
 the call's id seed once, before it reads, reads the whole account with its folders, plans, reads the heads of the

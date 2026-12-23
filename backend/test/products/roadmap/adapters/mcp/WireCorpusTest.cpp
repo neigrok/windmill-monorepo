@@ -185,8 +185,7 @@ std::string replay(const Transcript& transcript) {
   CompositeToolHost tools({{harness.tools, roadmapInstructions()}});
   McpServer server(tools, windmillServerInfo(tools), roadmapResources());
 
-  // The clock stands while a step runs and moves between two, so an instant an answer carries is its step's, however
-  // many times a server reads its clock.
+  // The clock stands while a step runs, so an instant in its answer is the step's, however often a server reads it.
   const std::uint64_t stepMs = std::exchange(harness.clock.tickMs, 0);
 
   std::vector<std::string> answers;

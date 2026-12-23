@@ -3,7 +3,7 @@ use std::fs;
 
 use serde_json::{Value, json};
 
-use crate::public::mcp_transcript::records::{Step, Transcript};
+use crate::public::mcp_transcript::records::{ServiceAnswers, Step, Transcript};
 
 // What calls may say, by path: a tool, each argument (`roadmap_get_tree.fields[]`), and each value a schema lists.
 struct CallPaths {
@@ -26,7 +26,8 @@ impl CallPaths {
         while let Some((path, schema)) = unread.pop() {
             let listed = match schema["type"].as_str() {
                 Some("boolean") => vec![json!(false), json!(true)],
-                Some(_) | None => schema["enum"].as_array().cloned().unwrap_or_default(),
+                Some(_) => schema["enum"].as_array().cloned().unwrap_or_default(),
+                None => panic!("{path} declares no one type, so what it may hold goes unread"),
             };
             paths.extend(listed.iter().map(|value| format!("{path} = {value}")));
 
@@ -77,21 +78,45 @@ impl CallPaths {
 }
 
 #[test]
-fn the_session_has_an_answer_to_every_tool_argument_and_listed_value_its_catalogue_declares() {
-    let transcript = fs::read_to_string(concat!(
+fn the_session_has_an_answer_to_all_the_services_catalogue_declares_but_the_folders_the_old_door_has_not()
+ {
+    let contract = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../../packages/api-contract/roadmap/mcp/transcript.jsonl"
-    ));
-    let transcript = Transcript::new(&transcript.unwrap());
-    let catalogue: Value = serde_json::from_str(transcript.steps()[0].answer()).unwrap();
+        "/../../../../packages/api-contract/roadmap/mcp"
+    );
+    let transcript = fs::read_to_string(format!("{contract}/transcript.jsonl")).unwrap();
+    let transcript = Transcript::new(&transcript);
+    let lines = fs::read_to_string(format!("{contract}/service-answers.jsonl")).unwrap();
+    let lines = ServiceAnswers::new(&lines);
+    let catalogue: Value = serde_json::from_str(lines.line(0).unwrap().answer()).unwrap();
 
     let declared = CallPaths::declared(&catalogue);
     let answered = CallPaths::answered(transcript.steps());
     let unsent: Vec<&String> = declared.paths.difference(&answered.paths).collect();
 
-    assert!(
-        unsent.is_empty(),
-        "no step that succeeds sends {} of what the catalogue declares:\n{unsent:#?}",
-        unsent.len()
+    assert_eq!(
+        unsent,
+        [
+            "roadmap_create_tree.folder",
+            "roadmap_list_trees.folder",
+            "roadmap_update_folders",
+            "roadmap_update_folders.requestId",
+            "roadmap_update_folders.rows",
+            "roadmap_update_folders.rows[]",
+            "roadmap_update_folders.rows[].folderId",
+            "roadmap_update_folders.rows[].guide",
+            "roadmap_update_folders.rows[].name",
+            "roadmap_update_folders.rows[].op",
+            "roadmap_update_folders.rows[].op = \"change\"",
+            "roadmap_update_folders.rows[].op = \"create\"",
+            "roadmap_update_folders.rows[].op = \"delete\"",
+            "roadmap_update_folders.rows[].op = \"file\"",
+            "roadmap_update_folders.rows[].op = \"ungroup\"",
+            "roadmap_update_folders.rows[].roadmaps",
+            "roadmap_update_folders.rows[].roadmaps[]",
+            "roadmap_update_folders.rows[].treeId",
+            "roadmap_update_tree.folder",
+        ],
+        "what the catalogue declares and no step that succeeds sends"
     );
 }

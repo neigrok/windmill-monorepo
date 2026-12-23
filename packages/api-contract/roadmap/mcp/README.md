@@ -70,8 +70,9 @@ The session runs in this order:
    what a refusal and a dry run leave under a `requestId`;
 7. two reads that pin the state the session leaves.
 
-The Rust replay holds the session to its catalogue: it fails when a tool that step 0 lists, an argument its schema
-declares, or a value its schema lists (a boolean's two among them) is sent by no step that succeeds.
+The Rust replay holds the session to the service's catalogue, the line of step 0 in `service-answers.jsonl`: it fails
+when a tool listed there, an argument its schema declares, or a value its schema lists (a boolean's two among them) is
+sent by no step that succeeds. Folders alone are let through, each path by its name, since the C++ server has none.
 
 Three answers stay out of the session, and the service's own tests pin them:
 - `pageBytes`, on a page of descriptions past 4 MB: its line would be ten times the whole file;
@@ -127,8 +128,8 @@ Once a change is decided, give it its bullet and id below, name the id in the st
 empty `answer`), and regenerate.
 
 When the C++ server is retired, each line's answer takes its step's place in `transcript.jsonl`, and
-`service-answers.jsonl` and the list below go. Step 0 then lists the service's own catalogue, so the session gains the
-steps it asks for: `roadmap_update_folders`, and the `folder` arguments.
+`service-answers.jsonl` and the list below go. The session then gains the steps that send what the replay lets
+through until then: `roadmap_update_folders`, and the `folder` arguments.
 
 ## Intended changes
 
@@ -174,8 +175,10 @@ meets no step of the session, so it has no line, and the service's own tests pin
   was written.`
 - `unkept-replies`: **A dry run keeps no reply under its `requestId`, nor does a refused plan**, so the same call sent
   for real, or put right, runs under the id it was tried with. The C++ door keeps a dry run's reply, and the refusal of
-  a tree that is gone, and answers the call sent next under that id `request-conflict`. A refusal the engine made of a
-  call it ran stays kept (`parts-in-turn`).
+  a tree that is gone, and answers the call sent next under that id `request-conflict`. Nor does a dry run look its
+  `requestId` up: sent under one another call has spent, it answers its preview, where the C++ door answers
+  `request-conflict` (this half is not played). A refusal the engine made of a call it ran stays kept
+  (`parts-in-turn`).
 - `busy-sentences`: **Busy has five sentences, each naming the caller's next move** (new, not played). A call writes
   in parts, one after another, and each tool names its parts in its own terms: a graph edit writes `the tree`, then
   `your own marks or pointers`; `roadmap_create_subtree` writes `the subtree on its step`, then `the subtree's
@@ -214,7 +217,8 @@ meets no step of the session, so it has no line, and the service's own tests pin
     refusal above, with code `stale`.
   - a resend under a `requestId` already answered with a refusal, which cannot tell how far that send got: `<tool>:
     this requestId was answered before: the roadmap refused that send (<code>), which may have written part of it,
-    and each send under it answers so. <reread>` A deleted opened tree still answers its own sentence.
+    and each send under it answers so. <reread>` A deleted opened tree still answers its own sentence, and a call
+    whose own tree is gone since answers `no such tree "<id>"`.
 
   `roadmap_create_tree` lands whole or not at all: one admit of `roadmap.createRoadmap`, a command only the server
   sends, writes the roadmap's entry in the caller's account, its title and its legend together. A call cut before it

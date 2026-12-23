@@ -145,7 +145,7 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
         }
     }
 
-    // A refused edit under a request still calls, so the reply an earlier send stored answers, else the refusal does.
+    // A refused edit under a request still calls: a stored reply answers first, a refusal stored of a gone tree as gone.
     pub async fn answer_refused<E: TreeEdit>(
         &self,
         caller: &Caller,
@@ -161,7 +161,13 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
         match self.calls.call(caller.account(), sending.request(), call).await {
             Ok(CallAnswer::Done(reply)) => Ok(reply),
             Ok(CallAnswer::Refused(refusal)) => {
-                Err(EditFailure::engine(Some(edit.tree()), refusal))
+                let stored = EditFailure::engine(Some(edit.tree()), refusal);
+                match (stored, refused) {
+                    (EditFailure::RefusedEarlier { .. }, gone @ EditFailure::NoSuchTree(_)) => {
+                        Err(gone)
+                    }
+                    (stored, _) => Err(stored),
+                }
             }
             Ok(CallAnswer::Undecoded { code }) => Err(EditFailure::Unanswered { code }),
             Err(CallFailure::Declined) => Err(refused),

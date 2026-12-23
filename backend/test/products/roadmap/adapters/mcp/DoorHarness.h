@@ -17,8 +17,7 @@
 
 namespace wm::test {
 
-// A clock each reading moves on by `tickMs`, so every stamp is fresh and later edits win. At 0 it stands until it is
-// moved.
+// A clock each reading moves on by `tickMs`, so every stamp is fresh and later edits win; at 0 it stands until moved.
 struct StepClock : Clock {
   std::uint64_t ms = 1000;
   std::uint64_t tickMs = 1;
