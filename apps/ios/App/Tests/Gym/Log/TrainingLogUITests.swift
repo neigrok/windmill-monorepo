@@ -293,19 +293,49 @@ import SyncTesting
     #expect(TelemetryPrivacy.properties(["screen": "log"]) == ["screen": .label("log")])
   }
 
-  @Test func aChartsWindowLineNamesItsSpanThenWhatItHolds() {
-    #expect([ChartWindow.recent.line(.bodyweight, holding: "6 weigh-ins"), ChartWindow.recent.line(.strength, holding: "28 workouts"),
-             ChartWindow.all.line(.bodyweight, holding: "14 weigh-ins")]
-            == ["last 90 days · 6 weigh-ins", "last 12 weeks · 28 workouts", "the whole series · 14 weigh-ins"])
+  @Test func aChartsWindowIsNamedByItsSeries() {
+    #expect([ChartWindow.recent.title(.bodyweight), ChartWindow.recent.title(.strength), ChartWindow.all.title(.bodyweight), ChartWindow.all.title(.strength)]
+            == ["90 days", "12 weeks", "All", "All"])
   }
 
-  @Test func chartAxesSitOnTheSeriesStep() {
-    #expect(LogDatedChart.axis([61.88, 109.62], step: 5) == 60...110)
-    #expect(LogDatedChart.axis([100, 100], step: 5) == 95...105)
-    let bodyweight = LogDatedChart.axis([81.4, 84.5], step: 0.1)
-    #expect([bodyweight.lowerBound, (bodyweight.lowerBound + bodyweight.upperBound) / 2, bodyweight.upperBound].map { Readout.weight($0) } == ["81.4", "83", "84.6"])
-    let flat = LogDatedChart.axis([82.4], step: 0.1)
-    #expect([flat.lowerBound, flat.upperBound].map { Readout.weight($0) } == ["81.4", "83.4"])
+  // The page's number is the best estimate; the heaviest load and each earlier best stand under the chart, a set that is
+  // both told once.
+  @Test func aRecordPageLeadsWithTheBestEstimateAndListsTheOtherRecords() throws {
+    let (_, gym) = fixture(), id = SeedExercises.all.first!.id
+    for (days, kg) in [(100, 50.0), (60, 60), (30, 65), (1, 70)] { _ = try session(gym, daysAgo: days, kg: kg) }
+    _ = try session(gym, daysAgo: 2, kg: 200, reps: 11)
+    let progress = try #require(gym.log).progress.movement(id), screen = MovementRecordScreen(gym: gym, exerciseID: id)
+    let day = { (daysAgo: Int) in gym.dates.day(Instant(ms: gym.log!.moment.now.ms - Int64(daysAgo) * 86_400_000)) }
+
+    let headline = try #require(screen.headline(progress, dates: gym.dates))
+    #expect(headline.value == "\(GymReadout.estimatedWeight(GymEstimate.value(weightKg: 70, reps: 5)!)) kg" && headline.line.hasPrefix("Estimated best · "))
+    let records = screen.records(progress, dates: gym.dates)
+    #expect(records.map(\.value) == ["200 × 11", "65 × 5", "60 × 5", "50 × 5"])
+    #expect(records.map(\.line) == ["Heaviest · \(day(2))", day(30), day(60), day(100)])
+  }
+
+  @Test func aRecordPageWithNoEstimateLeadsWithTheHeaviestLoadAlone() throws {
+    let (_, gym) = fixture(), id = SeedExercises.all.first!.id
+    _ = try session(gym, daysAgo: 2, kg: 200, reps: 11)
+    let progress = try #require(gym.log).progress.movement(id), screen = MovementRecordScreen(gym: gym, exerciseID: id)
+
+    let headline = try #require(screen.headline(progress, dates: gym.dates))
+    #expect(headline.value == "200 kg" && headline.line.hasPrefix("Heaviest · ") && screen.records(progress, dates: gym.dates).isEmpty)
+  }
+
+  // A narrow range reads in whole kilograms and a wide one in fives, tens or twenties, its middle label with them.
+  @Test func chartAxesRoundOutwardToAStepThatSuitsTheirRange() {
+    let labels = { (values: [Double]) in
+      let axis = LogDatedChart.axis(values)
+      return [axis.lowerBound, LogDatedChart.middle(axis.lowerBound, axis.upperBound), axis.upperBound].map { Readout.weight($0) }
+    }
+    #expect(labels([82.4, 83.6]) == ["82", "83", "84"])
+    #expect(labels([81.4, 84.5]) == ["81", "83", "85"])
+    #expect(labels([75.3, 85.4]) == ["74", "80", "86"])
+    #expect(labels([61.88, 109.62]) == ["60", "85", "110"])
+    #expect(labels([72, 128]) == ["70", "100", "130"])
+    #expect(labels([52.5, 187.5]) == ["40", "120", "200"])
+    #expect(labels([100]) == ["99", "100", "101"])
   }
 
   @Test func chartAxesAndCoordinatesRemainFiniteForExtremeLoads() {
@@ -315,7 +345,7 @@ import SyncTesting
                    [-maximum, -maximum.nextDown], [8e307, 1e308], [-1e308, -8e307], [-maximum, 0, maximum]] {
       for series in [LogDatedChart.Series.strength, .bodyweight] {
         let points = values.enumerated().map { LogPlotPoint(id: "\($0.offset)", date: first, value: $0.element, label: "Load") }
-        let chart = LogDatedChart(points: points, from: first, through: last, series: series, dates: GymDate(), caption: "Series")
+        let chart = LogDatedChart(points: points, from: first, through: last, series: series, dates: GymDate(), window: .constant(.all), holding: "Series")
         #expect(chart.low.isFinite && chart.high.isFinite && chart.low < chart.high)
         #expect(chart.low <= values.min()! && chart.high >= values.max()!)
         #expect(chart.ticks.allSatisfy { $0.isFinite && (chart.low...chart.high).contains($0) })
@@ -326,7 +356,7 @@ import SyncTesting
     }
     let symmetric = LogDatedChart(points: [-maximum, 0, maximum].enumerated().map {
       LogPlotPoint(id: "\($0.offset)", date: first, value: $0.element, label: "Load")
-    }, from: first, through: last, series: .strength, dates: GymDate(), caption: "Series")
+    }, from: first, through: last, series: .strength, dates: GymDate(), window: .constant(.all), holding: "Series")
     #expect(symmetric.ticks == [maximum, 0, -maximum])
     #expect([-maximum, 0, maximum].map { symmetric.y($0, height: 176) } == [170, 88, 6])
   }
@@ -353,7 +383,7 @@ import SyncTesting
     let thirtyDays = first.addingTimeInterval(2_592_000)
     let sixtyDays = first.addingTimeInterval(5_184_000)
     let last = first.addingTimeInterval(7_776_000)
-    let chart = LogDatedChart(points: [], from: first, through: last, series: .strength, dates: GymDate(), caption: "last 12 weeks · 0 workouts")
+    let chart = LogDatedChart(points: [], from: first, through: last, series: .strength, dates: GymDate(), window: .constant(.recent), holding: "0 workouts")
     let middle = chart.dateInterval(in: CGRect(x: 306, y: 0, width: 300, height: 220), contentWidth: 912)
     let whole = chart.dateInterval(in: CGRect(x: 0, y: 0, width: 912, height: 220), contentWidth: 912)
     let leading = chart.dateInterval(in: CGRect(x: -30, y: 0, width: 336, height: 220), contentWidth: 912)
@@ -362,7 +392,7 @@ import SyncTesting
     #expect(whole == (first...last))
     #expect(leading == (first...thirtyDays))
     #expect(trailing == (sixtyDays...last))
-    let empty = LogDatedChart(points: [], from: first, through: first, series: .bodyweight, dates: GymDate(), caption: "last 90 days · 0 weigh-ins")
+    let empty = LogDatedChart(points: [], from: first, through: first, series: .bodyweight, dates: GymDate(), window: .constant(.recent), holding: "0 weigh-ins")
     let emptyInterval = empty.dateInterval(in: .zero, contentWidth: 0)
     #expect(emptyInterval == (first...first))
   }

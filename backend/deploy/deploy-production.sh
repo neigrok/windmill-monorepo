@@ -41,6 +41,10 @@ if [[ ! -d analytics-db.next ]]; then
   printf 'FAIL candidate analytics-db folder is missing\n' >&2
   exit 1
 fi
+if [[ ! -d roadmap-db.next ]]; then
+  printf 'FAIL candidate roadmap-db folder is missing\n' >&2
+  exit 1
+fi
 # Roadmap's switch onto the sync engine is the host's own (README.md, "Roadmap's switch onto the sync engine"): no
 # deploy renders or changes roadmap-engine.env, so none can turn roadmap back to its own sync. Compose reads it into
 # the server; once nothing below refuses, a missing one is created empty, which keeps roadmap's scopes withheld.
@@ -148,6 +152,12 @@ reader_password_refused=
 if [[ -n "$reader_password" && ! "$reader_password" =~ ^[0-9a-f]{64}$ ]]; then
   reader_password_refused='ANALYTICS_READER_DB_PASSWORD is not 64 lowercase hex characters'
 fi
+# The roadmap service runs only while its three secrets are set (README.md, "The roadmap service"). None set leaves it
+# out with a NOTE; some without the others, a malformed one, or routes on with no service to take them refuse the deploy
+# here, named, before anything on the host changes. An image this deploy cannot pin leaves the service out as it does
+# analytics: `roadmap_left_out` says why, and the run turns red once every other unit has passed.
+roadmap_service=$(python3 "$(dirname "$0")/roadmap_settings.py" rendered.env)
+roadmap_left_out=
 candidate_env=.env.next
 verification=$(mktemp -d)
 trap 'rm -f "$candidate_env"; rm -rf "$verification"' EXIT
@@ -160,7 +170,7 @@ write_candidate() {
   mv "$verification/candidate.env" "$candidate_env"
 }
 # What is left out keeps every line the live deployment holds for it, so nothing of it changes: the analytics service
-# its own lines and its reader's, and the reader its password.
+# its own lines and its reader's, the reader its password, and the roadmap service its own lines, its routes among them.
 keep_live() {
   local key
   for key in "$@"; do
@@ -171,6 +181,7 @@ keep_live() {
 }
 analytics_lines=(ANALYTICS_DB_PASSWORD ANALYTICS_READER_DB_PASSWORD ANALYTICS_TIME_ZONE ANALYTICS_TELEGRAM_TOKEN
                  ANALYTICS_TELEGRAM_CHAT_ID ANALYTICS_TELEGRAM_OWNER_ID ANALYTICS_INPUTS ANALYTICS_IMAGE)
+roadmap_lines=(ROADMAP_DB_PASSWORD ROADMAP_PLATFORM_SECRET ROADMAP_INTERNAL_SECRET ROADMAP_ROUTES ROADMAP_INPUTS ROADMAP_IMAGE)
 cp rendered.env "$candidate_env"
 [[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
 [[ -z "$reader_password_refused" ]] || keep_live ANALYTICS_READER_DB_PASSWORD
@@ -184,7 +195,7 @@ services=$("${candidate[@]}" config --services)
 backend=()
 while read -r service; do
   case "$service" in
-    subscriptions | ai | ai-db | analytics | analytics-db) ;;
+    subscriptions | ai | ai-db | analytics | analytics-db | roadmap | roadmap-db) ;;
     *) backend+=("$service") ;;
   esac
 done <<< "$services"
@@ -270,7 +281,7 @@ else
 fi
 write_candidate SUBSCRIPTIONS_IMAGE "$subscriptions_id"
 
-# The AI and analytics services are pinned the same way, but one that changed and has no image for this commit keeps the
+# The AI, analytics and roadmap services are pinned the same way, but one that changed and has no image for this commit keeps the
 # image the live deployment pins it to, while that is still on this host. For a unit it cannot pin it writes nothing and
 # says why in `unpinned`.
 pin() {
@@ -311,6 +322,11 @@ if [[ -n "$analytics_password" && -z "$analytics_left_out" ]]; then
   analytics_left_out=$unpinned
   [[ -z "$analytics_left_out" ]] || keep_live "${analytics_lines[@]}"
 fi
+if [[ "$roadmap_service" == deploy ]]; then
+  pin roadmap roadmap ROADMAP_INPUTS ROADMAP_IMAGE
+  roadmap_left_out=$unpinned
+  [[ -z "$roadmap_left_out" ]] || keep_live "${roadmap_lines[@]}"
+fi
 
 # The inspected images and sync minimum are approved before any migration or container changes.
 [[ ! -f .env ]] || cp .env .env.bak
@@ -322,6 +338,8 @@ rm -rf ai-db
 mv ai-db.next ai-db
 rm -rf analytics-db
 mv analytics-db.next analytics-db
+rm -rf roadmap-db
+mv roadmap-db.next roadmap-db
 if cmp -s Caddyfile.next Caddyfile; then
   rm Caddyfile.next
 else
@@ -488,8 +506,8 @@ start_subscriptions() {
 }
 # A service with a database of its own starts once the one-shot that provisions it has exited 0: under --no-deps compose
 # does not wait on its depends_on. Each one-shot rewrites HBA, so each starts only once the one before it has exited:
-# ai-db after subscriptions-db, read above, and analytics-db after ai-db. None waits on another service. Compose leaves
-# a running container whose image and configuration are unchanged; one it replaces waits out the old process's grace
+# ai-db after subscriptions-db, read above, then analytics-db, then roadmap-db. None waits on another service. Compose
+# leaves a running container whose image and configuration are unchanged; one it replaces waits out the old process's grace
 # first, `replacing` says how long, with nothing printed meanwhile. A one-shot that exits 3 provisioned the database and
 # not its reader (provision.sh): the service starts all the same, and the step returns 3 once it has passed.
 start_beside() {
@@ -549,12 +567,12 @@ start_beside() {
   fi
   return "$provisioned"
 }
-start_analytics() {
+start_after_ai_db() {
   if [[ "$(docker inspect --format '{{.State.Status}} {{.State.ExitCode}}' "$(docker compose ps -aq ai-db)")" != 'exited 0' ]]; then
-    printf "FAIL analytics database provisioning waits on the AI database's, which did not succeed; the backend is deployed and serving\n" >&2
+    printf "FAIL %s database provisioning waits on the AI database's, which did not succeed; the backend is deployed and serving\n" "$1" >&2
     return 1
   fi
-  start_beside analytics analytics analytics-db ANALYTICS_IMAGE 'waiting up to 10 s for it to stop'
+  start_beside "$@"
 }
 # Bash ignores errexit inside a function called with || or &&, so each step runs in a subshell under set -e of its own:
 # any command that fails in it ends that step.
@@ -570,7 +588,7 @@ if [[ -n "$analytics_left_out" ]]; then
     "$analytics_left_out" >&2
   analytics_status=1
 elif [[ -n "$analytics_password" ]]; then
-  (set -e; start_analytics)
+  (set -e; start_after_ai_db analytics analytics analytics-db ANALYTICS_IMAGE 'waiting up to 10 s for it to stop')
   case $? in
     0) ;;
     3) reader_status=1 ;;
@@ -584,12 +602,26 @@ if [[ -n "$reader_password_refused" ]]; then
     "$reader_password_refused" >&2
   reader_status=1
 fi
+# The roadmap service is dark: no route of Caddy's leads to it while ROADMAP_ROUTES is off, so one that does not start
+# turns the run red and reaches nobody.
+roadmap_status=0
+if [[ -n "$roadmap_left_out" ]]; then
+  printf 'FAIL roadmap service: %s, so its database is not provisioned and the service is not started; the backend is deployed and serving\n' \
+    "$roadmap_left_out" >&2
+  roadmap_status=1
+elif [[ "$roadmap_service" == deploy ]]; then
+  (set -e; start_after_ai_db roadmap roadmap roadmap-db ROADMAP_IMAGE 'waiting up to 15 s for it to stop')
+  roadmap_status=$?
+else
+  printf 'NOTE roadmap service: its secrets are not set, so its database is not provisioned and the service is not started\n'
+fi
 set -e
 failed=
 [[ $subscriptions_status -eq 0 ]] || failed='the subscription service'
 [[ $ai_status -eq 0 ]] || failed="${failed:+$failed, }the AI service"
 [[ $analytics_status -eq 0 ]] || failed="${failed:+$failed, }the analytics service"
 [[ $reader_status -eq 0 ]] || failed="${failed:+$failed, }the analytics reader"
+[[ $roadmap_status -eq 0 ]] || failed="${failed:+$failed, }the roadmap service"
 if [[ -n "$failed" ]]; then
   [[ "$failed" != *', '* ]] || failed="${failed%, *} and ${failed##*, }"
   printf 'FAIL deploy: %s did not pass; the backend is deployed and serving\n' "$failed" >&2

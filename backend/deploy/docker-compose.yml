@@ -1,10 +1,12 @@
 # Windmill backend, one VPS. Postgres holds the data, a one-shot applies the schema, another
-# provisions each service ledger, and the server, embedder, subscriptions, AI and analytics services
-# run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A deploy
-# keeps an image whose inputs it does not change (README.md, "What a deploy replaces"), and runs the
-# analytics service only while ANALYTICS_DB_PASSWORD is set. Caddy terminates TLS and routes public doors.
-# Only Caddy is exposed to the internet; other services use the private compose network, except
-# subscription internal doors, which the server alone reaches on internal-doors.
+# provisions each service ledger, and the server, embedder, subscriptions, AI, analytics and roadmap
+# services run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A
+# deploy keeps an image whose inputs it does not change (README.md, "What a deploy replaces"), runs the
+# analytics service only while ANALYTICS_DB_PASSWORD is set, and the roadmap service only while its three
+# secrets are. Caddy terminates TLS and routes public doors.
+# Only Caddy is exposed to the internet; other services use the private compose network, except the
+# internal listeners of the subscription service, the roadmap service and the server, which stand on
+# internal-doors alone.
 #
 # Values come from ./.env (rendered by the deploy workflow from GitHub secrets/vars).
 
@@ -134,6 +136,32 @@ services:
     command: ["bash", "/subscriptions-db/provision.sh", "windmill_analytics", "ANALYTICS_DB_PASSWORD",
               "/analytics-db/pg_hba.conf", "ANALYTICS_READER_DB_PASSWORD", "ANALYTICS_TIME_ZONE",
               "/analytics-db/reader.pg_hba.conf", "/analytics-db/reader.sql"]
+
+  # The roadmap service's database, windmill_roadmap, and its role of the same name (README.md, "The roadmap service"),
+  # provisioned by the script subscriptions-db runs, with ROADMAP_DB_PASSWORD and the rules in roadmap-db/pg_hba.conf.
+  # HBA has one writer at a time: ai-db finishes before this one starts, the deploy starts it after analytics-db has
+  # exited, and the script's own lock holds a plain `up` to one.
+  roadmap-db:
+    image: *postgres
+    restart: "no"
+    user: postgres
+    init: true
+    depends_on:
+      ai-db:
+        condition: service_completed_successfully
+    environment:
+      PGHOST: db
+      PGUSER: windmill
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: windmill
+      PGCONNECT_TIMEOUT: "10"
+      ROADMAP_DB_PASSWORD: ${ROADMAP_DB_PASSWORD:-}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./subscriptions-db:/subscriptions-db:ro
+      - ./roadmap-db:/roadmap-db:ro
+    command: ["bash", "/subscriptions-db/provision.sh", "windmill_roadmap", "ROADMAP_DB_PASSWORD",
+              "/roadmap-db/pg_hba.conf"]
 
   server:
     image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}
@@ -265,14 +293,21 @@ services:
       # follower stays off.
       SUBSCRIPTIONS_INTERNAL_URL: ${SUBSCRIPTIONS_INTERNAL_TOKEN:+http://subscriptions-internal:8083}
       SUBSCRIPTIONS_INTERNAL_TOKEN: ${SUBSCRIPTIONS_INTERNAL_TOKEN:-}
+      # The server's own internal listener, where the roadmap service has credentials resolved (docs/foundation/
+      # roadmap-service.md §8.5). It binds the server's alias on internal-doors, so nothing on default reaches it, and
+      # its doors ask for ROADMAP_PLATFORM_SECRET. The address is set only with the secret: with the secret empty both
+      # arrive empty, and the server opens no such listener.
+      WINDMILL_INTERNAL_ADDRESS: ${ROADMAP_PLATFORM_SECRET:+server-internal:8081}
+      ROADMAP_PLATFORM_SECRET: ${ROADMAP_PLATFORM_SECRET:-}
       # The /t/:id share pages read the built SPA shell from here (the same host dir Caddy
       # serves) to splice in each shared tree's own unfurl meta for social scrapers.
       WINDMILL_WEB_ROOT: /srv/windmill-web
     volumes:
       - ./web:/srv/windmill-web:ro
     networks:
-      - default
-      - internal-doors
+      default: {}
+      internal-doors:
+        aliases: [server-internal]
     command: ["windmill_server"]
     healthcheck:
       test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8080/ || exit 1"]
@@ -313,9 +348,9 @@ services:
   # CI publishes as `subscriptions-<sha>` beside the server's; deploy-production.sh pins it to the content ID
   # it pulled, as SUBSCRIPTIONS_IMAGE. It opens and migrates its ledger, windmill_subscriptions, before it
   # listens. Caddy forwards /v1/stores/* to the public port, 8082, and nothing else. The internal listener,
-  # 8083, binds the service's alias on internal-doors, a network only the server shares, so neither Caddy
-  # nor the embedder reaches it; its doors also ask for SUBSCRIPTIONS_INTERNAL_TOKEN, and answer 401 while
-  # it is empty. The image's HEALTHCHECK asks the internal /health, which is ready while the ledger
+  # 8083, binds the service's alias on internal-doors, a network neither Caddy nor the embedder is on, so
+  # neither reaches it; its doors also ask for SUBSCRIPTIONS_INTERNAL_TOKEN, and answer 401 while it is
+  # empty. The image's HEALTHCHECK asks the internal /health, which is ready while the ledger
   # answers. SENTRY_RELEASE is the image's own commit, baked in at build, so it is not set here; Sentry's
   # project and environment are the server's.
   subscriptions:
@@ -420,6 +455,57 @@ services:
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
 
+  # Roadmap's backend in Rust (services/roadmap/RUNBOOK.md), from the image Backend CI publishes as `roadmap-<sha>`,
+  # which also carries roadmap-copy. It stands dark until the cut-over: it runs on an empty database of its own, and
+  # Caddy sends it nothing while ROADMAP_ROUTES is off (README.md, "The roadmap service"). Its public listener is on
+  # every network it has; its internal one binds its alias on internal-doors, where it asks the server's internal
+  # listener whose each credential is.
+  roadmap:
+    image: ${ROADMAP_IMAGE:-ghcr.io/neigrok/windmill-monorepo:roadmap-${IMAGE_TAG:-latest}}
+    restart: unless-stopped
+    # Its connections have 5 s to be answered, its database sessions and its reports about as long after that.
+    stop_grace_period: 15s
+    # Room for the most it may hold with the two settings below, in MiB: 7 at rest, 128 held by the doors, 68 for an
+    # answer each of its 2 workers makes, 128 of connection buffers, 399 in all, and a quarter over
+    # (services/roadmap/RUNBOOK.md, "Memory"). The three change together. Reaching the limit kills the process;
+    # restart: unless-stopped starts it again.
+    mem_limit: 512m
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=1m,mode=1777
+    ulimits:
+      core:
+        soft: 0
+        hard: 0
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    depends_on:
+      roadmap-db:
+        condition: service_completed_successfully
+    environment:
+      ROADMAP_ENGINE_CONNECTIONS: "2"
+      ROADMAP_DOORS_HELD_MIB: "128"
+      # ROADMAP_DB_PASSWORD is hex, so it sits in the URL unescaped.
+      ROADMAP_DATABASE_URL: postgresql://windmill_roadmap:${ROADMAP_DB_PASSWORD:-}@db:5432/windmill_roadmap
+      ROADMAP_PUBLIC_ADDRESS: 0.0.0.0:8086
+      ROADMAP_INTERNAL_ADDRESS: roadmap-internal:8087
+      ROADMAP_INTERNAL_SECRET: ${ROADMAP_INTERNAL_SECRET:-}
+      ROADMAP_PLATFORM_URL: http://server-internal:8081
+      ROADMAP_PLATFORM_SECRET: ${ROADMAP_PLATFORM_SECRET:-}
+      # The server's own origins, as the server reads them, so both answer the same browsers.
+      WINDMILL_APP_URL: https://${DOMAIN_APP}
+      WINDMILL_API_URL: https://${DOMAIN_APP}
+      WINDMILL_MCP_ALLOWED_ORIGINS: ${WINDMILL_MCP_ALLOWED_ORIGINS:-}
+      WINDMILL_WEB_ROOT: /srv/windmill-web
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+    volumes:
+      - ./web:/srv/windmill-web:ro
+    networks:
+      default: {}
+      internal-doors:
+        aliases: [roadmap-internal]
+
   caddy:
     image: caddy:2
     restart: unless-stopped
@@ -432,6 +518,9 @@ services:
       DOMAIN_API: ${DOMAIN_API}
       DOMAIN_APP: ${DOMAIN_APP:-app.localhost}
       ACME_EMAIL: ${ACME_EMAIL}
+      # Whether the Caddyfile sends the roadmap service its paths: `on`, or `off` as the deploy renders it until the
+      # cut-over (README.md, "The roadmap service").
+      ROADMAP_ROUTES: ${ROADMAP_ROUTES:-off}
       # Cloudflare's edge ranges — the allow-list for the Caddyfile's (cloudflare_only) gate, which
       # is the only thing making CF-Connecting-IP trustworthy. The deploy workflow fetches the live
       # list and renders it into .env; this default is what an unset variable falls back to, and it
@@ -453,8 +542,8 @@ services:
       - caddy_data:/data
       - caddy_config:/config
 
-# Every service is on default but for internal-doors, which holds the subscription service's internal listener and
-# the server, its one reader. internal: true gives it no route off the host.
+# Every service is on default. internal-doors, which has no route off the host, holds beside it the three with an
+# internal listener: subscriptions and the server, and the server and roadmap, each asking the other's.
 networks:
   default: {}
   internal-doors:
