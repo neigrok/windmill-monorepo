@@ -167,7 +167,7 @@ struct ProposalsTests {
   }
 
   // Signed out, Apply settles the proposal on the phone and keeps the routine's old name and the count of changes, as the log
-  // keeps them, and a proposal made after it applies in its turn. The log makes the same of the same queue.
+  // keeps them once it answers, and a proposal made after it applies in its turn.
   @Test func aSignedOutPhoneAppliesProposalsAsTheLogDoesAtSignIn() throws {
     let signedOut = try Self.phone(account: nil), account = try Self.phone()
     let later = ID<Proposal>(RecordID("proposal2"))
@@ -175,6 +175,8 @@ struct ProposalsTests {
       let first = ProposeRoutine(id: Self.proposalId, routineId: Self.routineId, name: "Stronger", entries: Self.after, summary: "More load")
       #expect(try committed(phone.runner.run(first)) == Self.proposalId)
       #expect(try phone.runner.run(ApplyProposal(Self.proposalId)).receipt != nil)
+      account.sync()
+
       let second = ProposeRoutine(id: later, routineId: Self.routineId, name: nil, entries: Self.before, summary: "Back to 80")
       #expect(try committed(phone.runner.run(second)) == later)
       #expect(try phone.runner.run(ApplyProposal(later)).receipt != nil)
@@ -200,7 +202,7 @@ struct ProposalsTests {
     let writes: [(reason: String, write: (Harness) throws -> Void)] = [
       ("replaced", { phone in
         let newer = ProposeRoutine(id: ID("proposal2"), routineId: Self.routineId, name: "Strongest", entries: Self.after, summary: "")
-        #expect(try phone.runner.run(newer).receipt != nil)
+        _ = try committed(phone.runner.run(newer))
       }),
       ("routine-changed", { phone in try edit(phone) { $0.name = "Strength B" } }),
       ("routine-changed", { phone in try edit(phone) { $0.entries = Self.after } }),
