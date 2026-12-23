@@ -132,17 +132,6 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
   }
 }
 
-extension Reader {
-  // The workouts whose `gym.finish` the log holds unanswered: the finish this phone predicted, or one an earlier build
-  // queued without its prediction.
-  nonisolated func queuedFinishes() throws -> Set<ID<Session>> {
-    Set(try commands().compactMap { queued in
-      guard queued.command.name == Gym.Commands.finish, let id = queued.command.args["sessionId"] else { return nil }
-      return try? ID(RecordID(json: id))
-    })
-  }
-}
-
 struct KeepWorkoutWalk: Action {
   let sessionId: ID<Session>
   let walk: WorkoutWalk

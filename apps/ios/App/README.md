@@ -1020,7 +1020,9 @@ has not touched the rack since its last prefill.
 
 The open workout's name is a `toolbarTitleMenu`: Hide Workout, and Discard Workout behind the actual-set-count question.
 `WorkoutState.discard` runs `DiscardOpenSession`, which finishes and removes the workout as one act, so it lands whole or
-not at all, offline and signed out too; the cover closes, the Live Activity ends and no receipt shows.
+not at all, offline and signed out too; the cover closes, the Live Activity ends and no receipt shows. A workout another
+device removed before this phone's finish arrived is told as *This is no longer available.* where Finish ended it here, and
+not where this phone discarded it too (`PhoneFinishes`).
 
 The finished-workout receipt is one list: the outcome over the workout in one line, the record the review names, a line
 per movement (`WorkoutReceiptData.lines`) with what the workout changed in its plan and what it compares with, and the
