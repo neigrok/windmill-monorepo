@@ -13,7 +13,6 @@ import { build } from 'vite';
 import { beacon } from '../browserFixture.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
-const registryJson = readFileSync(new URL('../../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
 const SAIL = 't_5a11000000000001';
 const ROW = 't_5a11000000000002';
 const LATE_MS = 11_000;
@@ -21,7 +20,7 @@ const LATE_MS = 11_000;
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
+import { registry } from '/src/products/roadmap/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
@@ -31,15 +30,14 @@ import { YourRoadmaps } from '/src/products/roadmap/identity/YourRoadmaps.jsx';
 import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
 const boot = crypto.randomUUID();
-const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
+const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }), fetch });
-const registry = new Registry(${registryJson});
-const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
+const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
 // The device's copy, opened ${LATE_MS} ms after the door, signed out, with the browser's own roadmaps on it.
 async function openCopy() {
   await new Promise((later) => setTimeout(later, ${LATE_MS}));
   const engine = await replicas.seat.open({ transport, appVersion: '1',
-    credentials: { clear: async () => {} }, telemetry: { event() {}, failure() {} } });
+    telemetry: { event() {}, failure() {} } });
   for (const [tree, title] of [['${SAIL}', 'Learn to sail'], ['${ROW}', 'Learn to row']]) {
     await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: tree }]);
     await engine.commit('tree/' + tree, [{ op: 'write', t: 'meta', id: 'meta', f: { title } },

@@ -1,6 +1,7 @@
 use binding::log_tables::{WorkoutRow, WorkoutTable};
 use domain::PRODUCT;
 use domain::ids::{RoutineId, WorkoutId};
+use domain::reads::history::PageCursor;
 use domain::time::EpochMillis;
 use domain::workout::Span;
 use sqlx::Row;
@@ -87,6 +88,33 @@ impl<H: PgHandle> WorkoutTable<H> for PgWorkouts {
             .map_err(store_fault)?;
 
         found.map(|id| Self::stored_id(&id)).transpose()
+    }
+
+    // An instant alone stands before every workout that began at it, as the empty id does.
+    async fn find_page(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        cursor: Option<&PageCursor>,
+        count: usize,
+    ) -> Result<Vec<WorkoutId>, StoreFault> {
+        let at = cursor.map_or(i64::MAX, |cursor| cursor.at().millis().cast_signed());
+        let workout = cursor.and_then(PageCursor::workout).map_or("", |workout| workout.as_str());
+
+        let found: Vec<String> = sqlx::query_scalar(
+            "select id from gym.sessions
+             where account = $1 and (started_at, id) < ($2, $3)
+             order by started_at desc, id desc limit $4",
+        )
+        .bind(account.as_str())
+        .bind(at)
+        .bind(workout)
+        .bind(count as i64)
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        found.iter().map(|id| Self::stored_id(id)).collect()
     }
 
     async fn find_all(

@@ -469,7 +469,10 @@ impl<T: Tools> Endpoint<T> {
 
         let answer = match declared {
             Some(declared) => match declared.admit(caller, arguments) {
-                Ok(arguments) => self.tools.call(declared.tool(), &arguments, caller).await,
+                Ok(arguments) => {
+                    let answered = self.tools.call(declared.tool(), &arguments, caller).await;
+                    answered.and_then(|answer| declared.fit(answer))
+                }
                 Err(refusal) => Err(refusal),
             },
             None => Err(CallRefusal::NoSuchTool.named(name)),
@@ -502,7 +505,7 @@ mod tests {
         WaterBed,
     }
 
-    // A made-up product of two tools and one document. Its pump is broken, so watering fails inside its server.
+    // A made-up product of two tools and one document. It waters its lawn at length, and no other bed has a pump.
     struct Garden;
 
     impl Tools for Garden {
@@ -544,12 +547,20 @@ mod tests {
             caller: &Caller,
         ) -> Result<ToolAnswer, ToolRefusal> {
             match tool {
-                GardenTool::ListBeds => ToolAnswer::new(json!({"beds": ["Roses"]}), Effect::Read)
-                    .map_err(|refusal| refusal.named("garden_list_beds")),
+                GardenTool::ListBeds => {
+                    Ok(ToolAnswer::new(json!({"beds": ["Roses"]}), Effect::Read))
+                }
                 GardenTool::WaterBed => {
-                    arguments
+                    let bed = arguments
                         .required_string("bed", Some(16))
                         .map_err(|refusal| refusal.named("garden_water_bed"))?;
+                    if bed == "Big lawn" {
+                        let watered = Effect::Change {
+                            shown_by: "garden_list_beds",
+                        };
+                        return Ok(ToolAnswer::new(json!("x".repeat(8_388_608)), watered));
+                    }
+
                     let detail = format!("no pump for {}", caller.account().as_str());
                     Err(CallRefusal::Failed.named("garden_water_bed").with_detail(detail))
                 }
@@ -965,6 +976,7 @@ mod tests {
             ("garden_water_bed", json!("Roses"), &gardener),
             ("garden_water_bed", json!({"bed": ""}), &gardener),
             ("garden_water_bed", json!({"bed": "Roses"}), &gardener),
+            ("garden_water_bed", json!({"bed": "Big lawn"}), &gardener),
         ];
         let mut answers = Vec::new();
         for (name, arguments, caller) in calls {
@@ -1022,6 +1034,14 @@ mod tests {
                         "failed",
                         Some("no pump for ann".to_owned())
                     )
+                ),
+                (
+                    json!(
+                        "garden_water_bed: the call is done and what it changed is kept, but its answer is longer than \
+                         16777216 bytes, the most one call is answered with, so it is not sent. Read what changed \
+                         with garden_list_beds."
+                    ),
+                    Called::new(Some("water_bed"), "answer-too-long", None)
                 ),
             ]
         );

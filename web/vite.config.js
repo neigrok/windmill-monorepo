@@ -5,7 +5,6 @@ import { staticPageAssets } from './scripts/staticPageAssets.js';
 import { appBoot } from './scripts/appBoot.js';
 import { appSiteAssociation } from './scripts/appSiteAssociation.js';
 import { BUILD_TARGET, catalogChunk, catalogImports } from './scripts/catalogs.js';
-import { parsedRoadmapRails } from './src/products/roadmap/rails.js';
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -13,9 +12,7 @@ export default defineConfig({
   // which never enter the module graph the SPA entry gets its faces and its chrome from.
   // appBoot puts the room's ground into <head> before the bundle lands, so refreshing an app room
   // stops flashing the brand root's cream hero on the way to a dark canvas (scripts/appBoot.js).
-  // The roadmap-rails plugin refuses a build whose VITE_ROADMAP_RAILS names no position, before it bundles a page that throws.
-  plugins: [catalogImports(), react(), staticPageAssets(), appBoot(), offlineShell(), appSiteAssociation(process.env.APPLE_TEAM_ID),
-    { name: 'roadmap-rails', configResolved: ({ env }) => { parsedRoadmapRails(env.VITE_ROADMAP_RAILS); } }],
+  plugins: [catalogImports(), react(), staticPageAssets(), appBoot(), offlineShell(), appSiteAssociation(process.env.APPLE_TEAM_ID)],
   server: {
     port: 5173,
     open: false,

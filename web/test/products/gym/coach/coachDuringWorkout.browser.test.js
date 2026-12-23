@@ -11,7 +11,7 @@ import { Refusal } from '../../../../../packages/api-contract/sync/reference/ser
 import { Draft } from '../../../../src/platform/domain-kit/drafts.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { Instant } from '../../../../src/platform/domain-kit/time.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { EditExercise, Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals } from '../../../../src/products/gym/domain/gymRules.js';
 import { Routine, RoutineEntry, RoutineValue, SetTarget } from '../../../../src/products/gym/domain/routines.js';
@@ -46,6 +46,7 @@ import '/src/styles/global.css';
 
 // The page's replicas, as the app's entry builds them.
 const replicas = deviceReplicas();
+const gymReplica = replicas.of('gym');
 let root = null;
 const draw = () => root.render(React.createElement(AuthProvider, { replicas }, React.createElement(SignInDoorProvider, null,
   React.createElement(Shell, { location: { pathname: '/app/gym', hash: window.location.hash, search: '' } }))));
@@ -55,15 +56,15 @@ window.mount = (hash) => {
   draw();
   window.addEventListener('hashchange', draw);
 };
-const gym = () => replicas.seat.engine.observe('self/gym').getSnapshot();
+const gym = () => gymReplica.engine.observe('self/gym').getSnapshot();
 window.openWorkout = () => gym().drawn.find((record) => record.t === 'session' && !record.f?.finishedAt?.[0])?.id ?? null;
 window.thread = (title) => gym().drawn.find((record) => record.t === 'thread' && record.f?.title?.[0] === title)?.id ?? null;
 window.unsent = () => Object.values(gym().outbox).reduce((sum, count) => sum + count, 0);
 window.holds = (type, id) => gym().drawn.some((record) => record.t === type && record.id === id);
-window.kick = () => replicas.seat.engine.kick();
+window.kick = () => gymReplica.engine.kick();
 // This tab's engine writes wait until releaseCommits(), so a test can order two tabs' writes.
 window.holdCommits = () => {
-  const engine = replicas.seat.engine;
+  const engine = gymReplica.engine;
   const commit = engine.commit;
   let release;
   const held = new Promise((resolve) => { release = resolve; });
@@ -204,17 +205,17 @@ async function visit(t, phone, { hash = '#/gym/workout', width = 1440, height = 
     const request = route.request();
     const path = new URL(request.url()).pathname;
     const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-    if (path === '/v1/me') return json(200, { user: { id: 'A', name: 'Ann' } });
+    if (path === '/v1/me') return json(200, { user: { id: 'A', name: 'Ann' }, session: 's1' });
     // The account turned Coach on before, so a question goes with no ask (Settings › AI services).
     if (path === '/v1/me/ai-services') {
       return json(200, { coach: { answer: 'on', answeredAt: 1797000000000 }, talk: { answer: 'unasked', answeredAt: null },
         echoes: { answer: 'unasked', answeredAt: null } });
     }
-    if (path === '/v1/sync/hello') {
+    if (path === '/gym/v1/sync/hello') {
       const answered = hello({ state: phone.world.server, registry, account: 'A', serverTime: Date.now() });
       return json(answered.status, answered.body);
     }
-    if (path === '/v1/sync/push' || path === '/v1/sync/pull') {
+    if (path === '/gym/v1/sync/push' || path === '/gym/v1/sync/pull') {
       if (path.endsWith('push')) await log.hold;
       const product = Object.create(phone.world.product);
       if (log.refuse) {

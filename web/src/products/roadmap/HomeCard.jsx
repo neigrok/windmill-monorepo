@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { useAuth } from '../../shell/auth/AuthProvider.jsx';
 import { resumeOf, resumeSummary, useYourRoadmaps } from './resume.js';
 import { t } from './i18n/app/index.js';
@@ -12,21 +12,9 @@ const KIND_DOT = {
   plum: 'var(--kind-plum)',
 };
 
-// The landing's cache of the server's list, keyed by the signed-in email, stands until the person's roadmaps are read; a
-// ghost or unknown tab reads nothing.
-function cachedTrees() {
-  try {
-    const hint = JSON.parse(localStorage.getItem('windmill:auth-hint') || 'null');
-    if (hint?.status !== 'signed-in' || !hint.user?.email) return null;
-    const rows = JSON.parse(localStorage.getItem(`windmill:trees:${hint.user.email}`) || 'null');
-    return Array.isArray(rows) ? rows : null;
-  } catch { return null; }
-}
-
 export function HomeCard() {
   const { status } = useAuth();
-  const [cached] = useState(cachedTrees);
-  const trees = useYourRoadmaps(status === 'signed-in').list ?? cached;
+  const trees = useYourRoadmaps(status === 'signed-in').list;
 
   const newest = trees?.length ? trees[0] : null;
   const resume = newest ? resumeOf(newest) : null;

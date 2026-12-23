@@ -8,9 +8,9 @@ layer a product's feature domains are declared on, beside the Swift `DomainKit` 
 ## The layer rule
 
 A kit file imports the shared `packages/api-contract/sync/reference/core/<name>.js` by relative
-path, the web's `sync/core/encoding.js` and `content.js`, and kit files; a product domain
+path, the web's `sync/core/encoding.js`, and kit files; a product domain
 (`src/products/<p>/domain/`, and its feature folders such as gym's `coach/`) imports the same core modules, the kit,
-`platform/sync/schema.js` and its own domain, never above it. No clock, randomness, platform global, console, locale, rounding (the quantum's is
+its product's `registry.js` and its own domain, never above it. No clock, randomness, platform global, console, locale, rounding (the quantum's is
 `core/values.js`) or concurrency; `runner.js`, the one impure file, alone awaits the engine. Every
 file opts into `tsc --checkJs` with `// @ts-check`. `npm run check:domain` first runs
 `test/domain-layering.test.js`, which parses every file with acorn and enforces these rules with a
@@ -60,7 +60,8 @@ answers the born of a record the device keeps only by its spent id (engine §7.5
 the observation hold it takes, so a read keeps no scope observed that the app does not; it answers the device's rows
 of a scope nothing holds all the same, since every engine publication reads every scope whole (engine §7.8), and a
 snapshot that is not loaded is a `Fault`, never an empty answer. `devices(prefix)`,
-`commands()`, `checkpoint()`, `actor` and `isAnonymous` carry the scope's reconciliation inputs;
+`commands()`, `unsentWrites(id)`, `checkpoint()`, `actor` and `isAnonymous` carry the scope's reconciliation inputs:
+`unsentWrites` answers the gestures that wrote a record signed out, which a save that says them all supersedes;
 `IDSource.opaqueID()` mints a durable command identity through the engine's CSPRNG edge.
 `Plan.supersede(gestureIds)` replaces whole, never-numbered anonymous gestures in the same transaction
 as the new command and device writes. A receipt includes `superseded` when any were replaced. Device

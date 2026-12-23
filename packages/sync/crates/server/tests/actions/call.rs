@@ -192,7 +192,7 @@ fn a_call_whose_builder_panics_before_it_opens_a_scope_ends_as_one_whose_read_fa
     assert_eq!(
         johns.probe.log().events(),
         [
-            "ERROR an admit of a server-origin call faulted fault=fault: a panic: a board is past the end of the plan",
+            "ERROR an admit of a server-origin call faulted fault=fault: a panic",
             "write",
         ]
     );
@@ -221,7 +221,7 @@ fn a_call_whose_publisher_or_last_transaction_fails_is_logged_and_answers_the_wr
         silent.probe.log().events(),
         [
             "write",
-            "ERROR an admission stands, its frames not all published panic=a panic: 1 frames have no subscriber",
+            "ERROR an admission stands, its frames not all published panic=a panic",
             "write",
         ]
     );
@@ -238,7 +238,7 @@ fn a_call_whose_publisher_or_last_transaction_fails_is_logged_and_answers_the_wr
         [
             "write",
             "write",
-            "ERROR a call's last transaction failed; its result stands tool=add_card code=ok fault=fault: a panic: write 2 is past the end of the pool",
+            "ERROR a call's last transaction failed; its result stands tool=add_card code=ok fault=fault: a panic",
         ]
     );
 }

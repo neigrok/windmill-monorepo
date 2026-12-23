@@ -138,6 +138,15 @@ impl<R> Named<R> {
         }
     }
 
+    // A create takes an id no record had: any other record keeps the id, and a deleted one does not return.
+    pub fn refuse_taken(&self, named: RecordRef) -> Result<(), Refusal> {
+        match self {
+            Named::Unknown => Ok(()),
+            Named::Alive(_) | Named::Foreign => Err(Refusal::IdTaken(named)),
+            Named::Dead => Err(Refusal::RecordDead(named)),
+        }
+    }
+
     // Another account's record answers as one that never was.
     pub fn standing(&self, named: RecordRef) -> Result<&R, Refusal> {
         match self {

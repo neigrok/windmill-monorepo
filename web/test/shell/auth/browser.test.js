@@ -33,11 +33,8 @@ const ready = (async () => {
         import AuthProvider, { useAuth } from '/src/shell/auth/AuthProvider.jsx';
         import { verifyToken } from '/src/shell/auth/AuthClient.js';
         import { DangerSection } from '/src/shell/settings/DangerSection.jsx';
-        import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
-        import { StoreName } from '/src/platform/sync/store.js';
+        import { deviceReplicas } from '/src/shell/replicas.js';
         import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-        // The engine opens on the registry the shell ships, so each product's part in an account change finds its device rows.
-        import { registry } from '/src/platform/sync/schema.js';
         import { registerRoomStatus, useRoomStatus } from '/src/shell/roomStatus.js';
         import { Shell } from '/src/shell/chrome/Shell.jsx';
         import { SignInDoorProvider } from '/src/shell/auth/SignInDoor.jsx';
@@ -85,29 +82,30 @@ const ready = (async () => {
             auth.status === 'signed-in' && React.createElement(React.Fragment, null,
               React.createElement('button', { type: 'button', onClick: () => auth.signOut() }, 'Sign out'), React.createElement(DangerSection)));
         }
-        window.mountAuth = async (name, upgrade = true, room = false) => {
+        // Mounts the provider over the browser's three stores, each product's engine started, \`engine\` being the seat's. Their
+        // services answer 426 where they \`upgrade\`, else hello alone.
+        window.mountAuth = async ({ upgrade = true, room = false } = {}) => {
           window.syncFailures = [];
-          const storeName = new StoreName(name);
-          const session = new SyncSession({ registry, storeName, base: '', products: Object.keys(registry.products) });
-          const replicas = new SyncReplicas([session]);
-          window.replicas = replicas;
-          const holdsRecords = Object.fromEntries(Object.keys(registry.products).map((product) => [product, false]));
-          const options = { registry, limits: { SIGNOUT_FLUSH_MS: 30 },
-            transport: { request: async (endpoint) => ({ response: upgrade ? { status: 426, body: {} }
-              : endpoint === 'hello' ? { status: 200, body: { serverTime: Date.now(), epoch: 'test', as: 'A',
-                schema: registry.version, minSchema: registry.minVersion, holdsRecords } }
-              : { status: 503, body: {} }, timing: { send: (window.engine ?? session.engine).reading(), recv: (window.engine ?? session.engine).reading() } }),
-              openLive() { throw new Error('offline'); } },
-            telemetry: { failure(operation) { syncFailures.push(operation); }, event() {} } };
-          if (room === 'live') window.engine = await session.open(options);
-          else {
-            window.engine = await BrowserSyncEngine.open({ ...options, storeName });
-            await engine.start();
+          window.replicas = deviceReplicas();
+          for (const session of replicas.sessions) {
+            const { product, registry, storeName } = session;
+            const hello = () => ({ status: 200, body: { serverTime: Date.now(), epoch: 'test', as: 'A', registry: registry.name,
+              schema: registry.version, minSchema: registry.minVersion, holdsRecords: { [product]: false } } });
+            const answer = (endpoint) => (upgrade ? { status: 426, body: {} } : endpoint === 'hello' ? hello() : { status: 503, body: {} });
+            const options = { registry, limits: { SIGNOUT_FLUSH_MS: 30 },
+              transport: { request: async (endpoint) => ({ response: answer(endpoint), timing: { send: session.engine.reading(), recv: session.engine.reading() } }),
+                openLive() { throw new Error('offline'); } },
+              telemetry: { failure(operation) { syncFailures.push(operation); }, event() {} } };
+            if (room === 'live') await session.open(options);
+            else {
+              session.engine = await BrowserSyncEngine.open({ ...options, storeName });
+              await session.engine.start();
+            }
+            session.opening = Promise.resolve(session.engine);
+            session.open = ({ endSession }) => { session.engine.endSession = endSession; return session.opening; };
+            session.publish({ engine: session.engine, ready: true, online: room !== true });
           }
-          session.engine = engine;
-          session.opening = Promise.resolve(engine);
-          session.open = (options) => { engine.credentials = options.credentials; return session.opening; };
-          session.publish({ engine, ready: true, online: room !== true });
+          window.engine = replicas.seat.engine;
           window.app = createRoot(document.getElementById('root'));
           app.render(React.createElement(AuthProvider, { replicas }, React.createElement(AuthView, { room })));
         };
@@ -121,21 +119,24 @@ const ready = (async () => {
 })();
 after(async () => { await ready; await browser?.close(); await server?.close(); });
 
-async function open(context, name) {
-  await context.route('**/v1/me', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user: { id: 'A', name: 'Ada' } }) }));
+async function open(context) {
+  await context.route('**/v1/**', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{}' }));
+  await context.route('**/v1/me', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user: { id: 'A', name: 'Ada' }, session: 's1' }) }));
   const page = await context.newPage();
   await withBrowserErrors(page, async () => {
     await page.goto(`${origin}/auth-test`);
     await page.waitForFunction(() => typeof mountAuth === 'function');
-    await page.evaluate((name) => mountAuth(name), name);
+    await page.evaluate(() => mountAuth());
     await page.getByRole('alert').filter({ hasText: 'Update required.' }).waitFor();
+    // A sign-in binds on the device alone, whatever the services answer, and may end after their first refusal is shown.
+    await page.locator('#auth-state').filter({ hasText: 'signed-in' }).waitFor();
   });
   return page;
 }
 
 async function pending(page) {
   return page.evaluate(async () => {
-    await engine.commit('self/gym', [{ op: 'create', t: 'thread', id: 'thread0001', f: { title: 'private' } }]);
+    await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: 't_0000000000000001' }]);
     return { gestureId: engine.device.activeReplica.outbox[0].gestureId, device: (await engine.store.read()).device.toJSON() };
   });
 }
@@ -144,7 +145,7 @@ test('Chromium: a 426 shows the update state; a verified latest-shell reload ret
   await ready;
   const context = await browser.newContext();
   try {
-    const page = await open(context, 'auth-upgrade-reload');
+    const page = await open(context);
     assert.equal(await page.getByText('Couldn’t finish updating your account on this device. Try again.').count(), 0);
     const before = await pending(page);
     await page.evaluate(() => {
@@ -162,16 +163,15 @@ test('Chromium: a 426 shows the update state; a verified latest-shell reload ret
     await page.evaluate(() => replyToShell.postMessage({ ok: true }));
     await navigation;
     await page.waitForFunction(() => typeof mountAuth === 'function');
-    await page.evaluate(() => mountAuth('auth-upgrade-reload'));
+    await page.evaluate(() => mountAuth());
     await page.getByRole('alert').filter({ hasText: 'Update required.' }).waitFor();
     const retained = await page.evaluate(async () => (await engine.store.read()).device.toJSON());
-    assert.ok(retained.meta.authGeneration >= before.device.meta.authGeneration);
-    assert.deepEqual(retained, { ...before.device, meta: { ...before.device.meta, authGeneration: retained.meta.authGeneration } });
+    assert.deepEqual(retained, before.device);
     assert.equal(await page.evaluate(() => engine.device.activeReplica.outbox[0].gestureId), before.gestureId);
   } finally { await context.close(); }
 });
 
-async function settings(context, name) {
+async function settings(context) {
   const state = { signedIn: true, userId: 'A', sessionId: 'this', requests: [], closures: [], closeStatus: 200 };
   await context.route('**/v1/me', async (route) => {
     const method = route.request().method();
@@ -184,22 +184,20 @@ async function settings(context, name) {
       return route.fulfill({ status: state.closeStatus, contentType: 'application/json', body: '{}' });
     }
     return route.fulfill({ status: state.signedIn ? 200 : 401, contentType: 'application/json',
-      body: JSON.stringify({ user: { id: state.userId, name: 'Ada', email: 'ada@example.test' } }) });
+      body: JSON.stringify({ user: { id: state.userId, name: 'Ada', email: 'ada@example.test' }, session: state.sessionId }) });
   });
   await context.route('**/v1/sessions', (route) => route.fulfill({ status: 200, contentType: 'application/json',
     body: JSON.stringify({ sessions: state.sessionId ? [{ id: state.sessionId, current: true, userAgent: 'Firefox/120' }] : [] }) }));
-  await context.route('**/v1/sessions/this', (route) => {
-    state.requests.push('DELETE /v1/sessions/this');
-    return route.fulfill({ status: 204 });
-  });
-  await context.route('**/v1/auth/logout', (route) => {
-    state.requests.push('POST /v1/auth/logout'); state.signedIn = false;
+  await context.route('**/v1/sessions/*', (route) => {
+    const id = new URL(route.request().url()).pathname.split('/').at(-1);
+    state.requests.push(`DELETE /v1/sessions/${id}`);
+    if (id === state.sessionId) state.signedIn = false;
     return route.fulfill({ status: 204 });
   });
   const page = await context.newPage();
   await page.goto(`${origin}/auth-test#/settings`);
   await page.waitForFunction(() => typeof mountAuth === 'function');
-  await page.evaluate((name) => mountAuth(name, false), name);
+  await page.evaluate(() => mountAuth({ upgrade: false }));
   await page.getByRole('button', { name: 'Sign out', exact: true }).waitFor();
   await pending(page);
   return { page, state };
@@ -210,15 +208,15 @@ test('Chromium: signing this browser out waits for Keep/Discard; Cancel and stor
   for (const choice of ['Keep', 'Discard']) {
     const context = await browser.newContext();
     try {
-      const { page, state } = await settings(context, `auth-revoke-${choice.toLowerCase()}`);
+      const { page, state } = await settings(context);
       const replica = await page.evaluate(() => engine.device.activeReplica.id);
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();
-      const dialog = page.getByRole('dialog').filter({ hasText: 'Sign out?' });
+      const dialog = page.getByRole('dialog').filter({ hasText: 'Keep unsent changes?' });
       await dialog.waitFor();
       assert.equal(page.url(), `${origin}/auth-test#/settings`);
       assert.equal(await page.locator('#auth-state').textContent(), 'signed-in');
       assert.equal(state.signedIn, true);
-      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
       await page.evaluate(() => auth.refresh());
       assert.equal(page.url(), `${origin}/auth-test#/settings`);
@@ -242,7 +240,7 @@ test('Chromium: signing this browser out waits for Keep/Discard; Cancel and stor
       await page.waitForFunction(() => document.getElementById('auth-state').textContent === 'ghost');
       assert.equal(page.url(), `${origin}/auth-test#/settings`);
       assert.equal(state.signedIn, false);
-      assert.deepEqual(state.requests.filter((request) => !request.startsWith('GET')), ['POST /v1/auth/logout']);
+      assert.deepEqual(state.requests.filter((request) => !request.startsWith('GET')), ['DELETE /v1/sessions/this', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this']);
       assert.deepEqual(await page.evaluate((replica) => {
         const retained = engine.device.replicas.find((each) => each.id === replica);
         return retained ? { state: retained.meta.state, entries: retained.outbox.length } : null;
@@ -271,7 +269,7 @@ for (const moment of ['before the clear reads again', 'while the clear holds the
           server.hold.reached();
           await server.hold.released;
         }
-        return route.fulfill({ status: user ? 200 : 401, contentType: 'application/json', body: JSON.stringify(user ? { user } : {}) });
+        return route.fulfill({ status: user ? 200 : 401, contentType: 'application/json', body: JSON.stringify(user ? { user, session: cookie } : {}) });
       });
       await context.route('**/v1/auth/verify', (route) => {
         server.cookie = 's2'; server.sessions.add('s2'); server.verified?.();
@@ -291,7 +289,7 @@ for (const moment of ['before the clear reads again', 'while the clear holds the
         page.on('pageerror', (error) => errors.push(`${tab}: ${error.message}`));
         await page.goto(`${origin}/auth-test`);
         await page.waitForFunction(() => typeof mountAuth === 'function');
-        await page.evaluate(() => mountAuth('auth-lapsed-cookie', false));
+        await page.evaluate(() => mountAuth({ upgrade: false }));
         await page.waitForFunction(() => document.getElementById('auth-state')?.textContent === 'signed-in');
         return page;
       };
@@ -348,7 +346,7 @@ test('Chromium: a lapsed session\'s cookie is cleared once a lapse: one logout a
     const pages = new Map();
     await context.route('**/v1/me', (route) => {
       const user = server.sessions.has(server.cookie) ? { id: 'A', name: 'Ada', email: 'ada@example.test' } : null;
-      return route.fulfill({ status: user ? 200 : 401, contentType: 'application/json', body: JSON.stringify(user ? { user } : {}) });
+      return route.fulfill({ status: user ? 200 : 401, contentType: 'application/json', body: JSON.stringify(user ? { user, session: server.cookie } : {}) });
     });
     await context.route('**/v1/auth/verify', (route) => {
       server.cookie = 's2'; server.sessions.add('s2');
@@ -364,7 +362,7 @@ test('Chromium: a lapsed session\'s cookie is cleared once a lapse: one logout a
     const errors = [];
     const mount = async (page, state) => {
       await page.waitForFunction(() => typeof mountAuth === 'function');
-      await page.evaluate(() => mountAuth('auth-lapse-once', false));
+      await page.evaluate(() => mountAuth({ upgrade: false }));
       await page.waitForFunction((wanted) => document.getElementById('auth-state')?.textContent === wanted, state);
       await page.evaluate(() => auth.refresh());
     };
@@ -410,14 +408,14 @@ test('Chromium: a lapse read while the cookie lock stays held lapses the seat an
     const server = { cookie: 's1', sessions: new Set(['s1']), logouts: 0 };
     await context.route('**/v1/me', (route) => {
       const user = server.sessions.has(server.cookie) ? { id: 'A', name: 'Ada', email: 'ada@example.test' } : null;
-      return route.fulfill({ status: user ? 200 : 401, contentType: 'application/json', body: JSON.stringify(user ? { user } : {}) });
+      return route.fulfill({ status: user ? 200 : 401, contentType: 'application/json', body: JSON.stringify(user ? { user, session: server.cookie } : {}) });
     });
     await context.route('**/v1/sessions', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"sessions":[]}' }));
     await context.route('**/v1/auth/logout', (route) => { server.logouts += 1; return route.fulfill({ status: 204 }); });
     const page = await context.newPage();
     await page.goto(`${origin}/auth-test`);
     await page.waitForFunction(() => typeof mountAuth === 'function');
-    await page.evaluate(() => mountAuth('auth-lock-held', false));
+    await page.evaluate(() => mountAuth({ upgrade: false }));
     await page.waitForFunction(() => document.getElementById('auth-state')?.textContent === 'signed-in');
     const holder = await context.newPage();
     await holder.goto(`${origin}/auth-test`);
@@ -469,7 +467,7 @@ test('Chromium: a browser without Web Locks verifies a magic link, so the person
     const server = { cookie: null, sessions: new Set(), logouts: [] };
     await context.route('**/v1/me', (route) => {
       const user = server.sessions.has(server.cookie) ? { id: 'A', name: 'Ada', email: 'ada@example.test' } : null;
-      return route.fulfill({ status: user ? 200 : 401, contentType: 'application/json', body: JSON.stringify(user ? { user } : {}) });
+      return route.fulfill({ status: user ? 200 : 401, contentType: 'application/json', body: JSON.stringify(user ? { user, session: server.cookie } : {}) });
     });
     await context.route('**/v1/auth/verify', (route) => {
       server.cookie = 's2'; server.sessions.add('s2');
@@ -504,7 +502,7 @@ test('Chromium: account closure discards without asking; failed server and local
   await ready;
   const context = await browser.newContext();
   try {
-    const { page, state } = await settings(context, 'auth-close-account');
+    const { page, state } = await settings(context);
     const replica = await page.evaluate(() => engine.device.activeReplica.id);
     await page.getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByPlaceholder('ada@example.test').fill('ada@example.test');
@@ -544,7 +542,7 @@ test('Chromium: account closure discards without asking; failed server and local
     assert.equal(await page.evaluate(() => engine.signingOut), false);
     state.closeStatus = 200;
     state.beforeClose = () => page.evaluate(async () => {
-      await engine.commit('self/gym', [{ op: 'create', t: 'thread', id: 'thread0002', f: { title: 'late work' } }]);
+      await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: 't_0000000000000002' }]);
       const transact = engine.store.transact.bind(engine.store);
       engine.store.transact = (...args) => window.refuseStorage
         ? Promise.reject(new DOMException('storage refused', 'QuotaExceededError')) : transact(...args);
@@ -565,7 +563,7 @@ test('Chromium: account closure discards without asking; failed server and local
     assert.equal(await page.locator('#auth-state').textContent(), 'ghost');
     assert.equal(await page.getByRole('dialog').count(), 0);
     assert.equal(await page.evaluate((replica) => engine.device.replicas.some((each) => each.id === replica), replica), false);
-    assert.deepEqual(state.requests.filter((request) => request.startsWith('DELETE')), ['DELETE /v1/me', 'DELETE /v1/me']);
+    assert.deepEqual(state.requests.filter((request) => request.startsWith('DELETE')), ['DELETE /v1/me', 'DELETE /v1/me', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this']);
   } finally { await context.close(); }
 });
 
@@ -573,7 +571,7 @@ test('Chromium: closure names the confirmed account and a mismatch keeps its pen
   await ready;
   const context = await browser.newContext();
   try {
-    const { page, state } = await settings(context, 'auth-close-mismatch');
+    const { page, state } = await settings(context);
     await page.waitForFunction(() => engine.device.activeReplica.meta.pushRetryAt);
     const replica = await page.evaluate(() => engine.device.activeReplica.toJSON());
     state.closeStatus = 409;
@@ -604,7 +602,7 @@ test('Chromium: closing reports to Sentry only what the server failed, once: nev
   const closes = (page) => page.evaluate(() => (window.events ?? []).filter((event) => event.name === 'account_close').map((event) => event.props.outcome));
   const context = await browser.newContext();
   try {
-    const { page, state } = await settings(context, 'auth-close-reports');
+    const { page, state } = await settings(context);
     await page.getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByPlaceholder('ada@example.test').fill('ada@example.test');
     const act = page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true });
@@ -625,10 +623,10 @@ test('Chromium: closing reports to Sentry only what the server failed, once: nev
 
   const lapsing = await browser.newContext();
   try {
-    const { page } = await settings(lapsing, 'auth-close-lapsed');
+    const { page } = await settings(lapsing);
     await page.getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByPlaceholder('ada@example.test').fill('ada@example.test');
-    await lapsing.route('**/v1/sessions', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{}' }));
+    await lapsing.route('**/v1/me', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{}' }));
     await page.getByRole('alertdialog').getByRole('button', { name: 'Close account', exact: true }).click();
     await page.getByRole('alertdialog').getByText('Your session has ended — sign in again to make this change.').waitFor();
     assert.deepEqual({ outcomes: await closes(page), issues: await page.evaluate(() => window.issues ?? []) }, { outcomes: ['lapsed'], issues: [] });
@@ -640,8 +638,7 @@ test('Chromium: closure survives reload after failed local discard or a lost res
   for (const failure of ['storage', 'lost-response-B', 'lost-response-A']) {
     const context = await browser.newContext();
     try {
-      const name = `auth-close-reload-${failure.toLowerCase()}`;
-      const { page, state } = await settings(context, name);
+      const { page, state } = await settings(context);
       const replica = await page.evaluate(() => engine.device.activeReplica.id);
       if (failure === 'storage') state.beforeClose = () => page.evaluate(() => {
         engine.store.transact = () => Promise.reject(new DOMException('storage refused', 'QuotaExceededError'));
@@ -657,12 +654,13 @@ test('Chromium: closure survives reload after failed local discard or a lost res
       if (failure !== 'storage') { state.userId = failure.endsWith('A') ? 'A' : 'B'; state.sessionId = 'fresh'; state.signedIn = true; }
       await page.reload();
       await page.waitForFunction(() => typeof mountAuth === 'function');
-      await page.evaluate((name) => mountAuth(name, false), name);
-      await page.waitForFunction(() => document.getElementById('auth-state').textContent === 'ghost');
+      await page.evaluate(() => mountAuth({ upgrade: false }));
+      // Whoever the browser holds once the closure is finished: no one, or the account that signed in since.
+      await page.waitForFunction((status) => document.getElementById('auth-state').textContent === status, failure === 'storage' ? 'ghost' : 'signed-in');
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.equal(await page.evaluate((replica) => engine.device.replicas.some((each) => each.id === replica), replica), false);
       assert.equal(await page.evaluate(() => engine.device.meta.closingAccount), undefined);
-      assert.deepEqual(state.requests.filter((request) => request.startsWith('DELETE')), ['DELETE /v1/me']);
+      assert.deepEqual(state.requests.filter((request) => request.startsWith('DELETE')), ['DELETE /v1/me', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this']);
       assert.equal(state.signedIn, failure !== 'storage');
     } finally { await context.close(); }
   }
@@ -672,7 +670,7 @@ test('Chromium: a freshly verified session undoes account closure while discardi
   await ready;
   const context = await browser.newContext();
   try {
-    const { page, state } = await settings(context, 'auth-close-undo');
+    const { page, state } = await settings(context);
     const replica = await page.evaluate(() => engine.device.activeReplica.id);
     state.beforeClose = () => page.evaluate(() => {
       window.refuseStorage = true;
@@ -691,11 +689,11 @@ test('Chromium: a freshly verified session undoes account closure while discardi
     });
     assert.equal(await page.locator('#auth-state').textContent(), 'signed-in');
     assert.equal(state.signedIn, true);
-    assert.deepEqual(state.requests.filter((request) => !request.startsWith('GET')), ['DELETE /v1/me']);
+    assert.deepEqual(state.requests.filter((request) => !request.startsWith('GET')), ['DELETE /v1/me', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this']);
     assert.equal(await page.evaluate((replica) => engine.device.replicas.some((each) => each.id === replica), replica), false);
     assert.deepEqual(await page.evaluate(() => ({ account: engine.device.activeReplica.meta.account,
       entries: engine.device.activeReplica.outbox.length, closing: engine.device.meta.closingAccount,
-      clearCredential: engine.device.meta.clearCredential })), { account: 'A', entries: 0, closing: undefined, clearCredential: undefined });
+      session: engine.device.meta.session.id })), { account: 'A', entries: 0, closing: undefined, session: 'fresh' });
   } finally { await context.close(); }
 });
 
@@ -703,7 +701,7 @@ test('Chromium: refused, stalled and broken shell updates keep the room and dura
   await ready;
   const context = await browser.newContext();
   try {
-    const page = await open(context, 'auth-upgrade-retry');
+    const page = await open(context);
     const before = await pending(page);
     await page.evaluate(() => {
       const originalTimeout = window.setTimeout;
@@ -738,7 +736,7 @@ test('Chromium: a persisted restore refreshes the account; focus and delayed aut
   await ready;
   const context = await browser.newContext();
   try {
-    const page = await open(context, 'auth-persisted-restore');
+    const page = await open(context);
     const before = await pending(page);
     let refreshes = 0;
     let delayedRoute;
@@ -755,26 +753,29 @@ test('Chromium: a persisted restore refreshes the account; focus and delayed aut
       window.dispatchEvent(new Event('focus'));
     });
     await page.waitForFunction(() => engine.closed);
-    await delayedRoute.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user: { id: 'A', name: 'Ada' } }) });
+    await delayedRoute.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ user: { id: 'A', name: 'Ada' }, session: 's1' }) });
     await page.evaluate(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     assert.equal(refreshes, 1);
     assert.deepEqual(await page.evaluate(() => syncFailures), []);
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
     await page.waitForFunction(() => !engine.closed && document.getElementById('auth-state').textContent === 'ghost');
-    assert.equal(refreshes, 2);
+    // The restored page's read finds the session gone, and the one under the cookie lock finds it still so: the seat lapses,
+    // its replica paused with the work it holds.
+    assert.equal(refreshes, 3);
     const retained = await page.evaluate(async () => (await engine.store.read()).device.toJSON());
-    assert.deepEqual(retained, { ...before.device, meta: { ...before.device.meta, authGeneration: retained.meta.authGeneration } });
+    const paused = structuredClone(before.device);
+    paused.replicas.find(({ meta }) => meta.state === 'bound').meta.authPaused = true;
+    assert.deepEqual(retained, paused);
   } finally { await context.close(); }
 });
-
 
 test('Chromium: the global offline notice yields only while a room publishes offline connectivity', async () => {
   await ready;
   const context = await browser.newContext();
   try {
-    const page = await open(context, 'auth-room-connectivity');
+    const page = await open(context);
     await withBrowserErrors(page, async () => {
-      const notice = page.getByText('Offline. Coach, echoes, nudges, voice and export need a connection.', { exact: true });
+      const notice = page.getByText('Offline. Coach, echoes, voice and export need a connection.', { exact: true });
       await page.evaluate(async () => {
         window.replicas.seat.publish({ online: false });
       });
@@ -831,7 +832,7 @@ test('Chromium: an offline room owns the notice before its first painted frame',
   await ready;
   const context = await browser.newContext();
   try {
-    await context.route('**/v1/me', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":null}' }));
+    await context.route('**/v1/me', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"sign in"}' }));
     const page = await context.newPage();
     await withBrowserErrors(page, async () => {
       await page.goto(`${origin}/auth-test`);
@@ -845,7 +846,7 @@ test('Chromium: an offline room owns the notice before its first painted frame',
           if (paintedNotices.length < 3) requestAnimationFrame(inspect);
         };
         requestAnimationFrame(inspect);
-        await mountAuth('auth-room-first-paint', false, true);
+        await mountAuth({ upgrade: false, room: true });
       });
       await page.waitForFunction(() => paintedNotices.length === 3);
       assert.deepEqual(await page.evaluate(() => paintedNotices), [[], [], []]);
@@ -858,12 +859,12 @@ test('Chromium: an anonymous owner keeps the global offline signal beside the de
   await ready;
   const context = await browser.newContext();
   try {
-    await context.route('**/v1/me', (route) => route.fulfill({ status: 200, contentType: 'application/json', body: '{"user":null}' }));
+    await context.route('**/v1/me', (route) => route.fulfill({ status: 401, contentType: 'application/json', body: '{"error":"sign in"}' }));
     const page = await context.newPage();
     await withBrowserErrors(page, async () => {
       await page.goto(`${origin}/auth-test`);
       await page.waitForFunction(() => typeof mountAuth === 'function');
-      await page.evaluate(() => mountAuth('auth-anonymous-offline', false));
+      await page.evaluate(() => mountAuth({ upgrade: false }));
       await page.waitForFunction(() => document.getElementById('auth-state')?.textContent === 'ghost');
       await page.evaluate(async (line) => {
         const { registerRoomStatus } = await import('/src/shell/roomStatus.js');
@@ -871,7 +872,7 @@ test('Chromium: an anonymous owner keeps the global offline signal beside the de
         anonymousRoom.publish({ line, narrow: 'device' });
         window.replicas.seat.publish({ online: false });
       }, ANONYMOUS_OWNER);
-      const notice = page.getByText('Offline. Coach, echoes, nudges, voice and export need a connection.', { exact: true });
+      const notice = page.getByText('Offline. Coach, echoes, voice and export need a connection.', { exact: true });
       await notice.waitFor();
       assert.deepEqual(await page.evaluate(() => ({ user: auth.user, status: auth.status, lapsed: auth.lapsed })),
         { user: null, status: 'ghost', lapsed: false });
@@ -887,7 +888,7 @@ test('Chromium: a live signed-in room going offline never inserts or paints the 
   try {
     await context.route('**/v1/**', (route) => {
       const path = new URL(route.request().url()).pathname;
-      const body = path === '/v1/me' ? { user: { id: 'A', name: 'Ada', email: 'ada@example.test' } }
+      const body = path === '/v1/me' ? { user: { id: 'A', name: 'Ada', email: 'ada@example.test' }, session: 's1' }
         : path === '/v1/sessions' ? { sessions: [] } : {};
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
     });
@@ -895,7 +896,7 @@ test('Chromium: a live signed-in room going offline never inserts or paints the 
     await withBrowserErrors(page, async () => {
       await page.goto(`${origin}/auth-test`);
       await page.waitForFunction(() => typeof mountAuth === 'function');
-      await page.evaluate(() => mountAuth('auth-live-offline-transition', false, 'live'));
+      await page.evaluate(() => mountAuth({ upgrade: false, room: 'live' }));
       await page.locator('#live-room[data-phase="live"][data-online="true"]').waitFor();
       await page.waitForFunction(() => document.getElementById('live-room')?.textContent === 'signed-in');
       await page.locator('.wm-room-status').waitFor({ state: 'attached' });

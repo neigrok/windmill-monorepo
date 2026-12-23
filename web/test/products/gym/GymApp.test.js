@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { navigate, initializeNavigation, previousLocation, returnToPreviousLocation } from '../../../src/shell/navigation.js';
 import { navigationBrowser } from '../../shell/navigationBrowser.mjs';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { SyncReplicas, SyncSession } from '../../../src/platform/sync/session.js';
 import { StoreName } from '../../../src/platform/sync/store.js';
 import { browserWith, elementsOf, gymAccount, loadScreen, provideReplicas, renderHook } from './harness.mjs';
@@ -41,7 +41,7 @@ test('bookmarked gym connection doors replace themselves with shared setup witho
 test('the room draws the replica this tab holds whether or not the account has answered, the browser’s own copy signed out, as long as its binding stands', async (t) => {
   browserWith();
   const { GymApp } = await loadScreen('products/gym/GymApp.jsx');
-  const seat = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: ['gym'] });
+  const seat = new SyncSession({ product: 'gym', registry, storeName: new StoreName('gym'), base: '' });
   provideReplicas(t, new SyncReplicas([seat]));
   // `account` is the one the shell has settled, as it tells the session.
   const doorOf = (snapshot, status, account = null) => {

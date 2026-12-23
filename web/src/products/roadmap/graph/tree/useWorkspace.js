@@ -1,8 +1,7 @@
 // A step's workspace: every edit goes through the replica's workspace door, and the sub-task gauges ride out to the scene
-// as arcs. A roadmap the read gives no workspaces for is seated from what this device's old store holds of it.
+// as arcs.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { WorkspaceStore } from '../../persistence/WorkspaceStore.js';
 import { arcFraction } from '../../model/NodeWorkspace.js';
 
 export function useWorkspace({ sceneRef, treeRef, replicaRef }) {
@@ -27,13 +26,6 @@ export function useWorkspace({ sceneRef, treeRef, replicaRef }) {
     sceneRef.current?.setArcs?.(arcs);
   }, [sceneRef, treeRef]);
 
-  // Seats the saved workspaces for a freshly-loaded tree; the caller pushes the arcs once the model is applied.
-  const hydrateWorkspaces = useCallback((treeId) => {
-    const saved = new WorkspaceStore().load(treeId) ?? {};
-    workspaceByNodeRef.current = saved;
-    setWorkspaceByNode(saved);
-  }, []);
-
   // Seats the workspaces the replica holds, as it holds them now; the caller pushes the arcs.
   const adoptWorkspaces = useCallback((byNode) => {
     workspaceByNodeRef.current = byNode;
@@ -49,13 +41,12 @@ export function useWorkspace({ sceneRef, treeRef, replicaRef }) {
   const onToggleSubtask = useCallback((nodeId, subtaskId) => { writes()?.toggleSubtask(nodeId, subtaskId); pushArcs(); }, [writes, pushArcs]);
   const onEditSubtask = useCallback((nodeId, subtaskId, label) => writes()?.editSubtask(nodeId, subtaskId, label), [writes]);
   const onDeleteSubtask = useCallback((nodeId, subtaskId) => { writes()?.deleteSubtask(nodeId, subtaskId); pushArcs(); }, [writes, pushArcs]);
-  const onSetNote = useCallback((nodeId, markdown) => writes()?.setNote(nodeId, markdown), [writes]);
+  const onSetNote = useCallback((nodeId, written) => writes()?.setNote(nodeId, written), [writes]);
   const onAddLink = useCallback((nodeId, rawUrl) => writes()?.addLink(nodeId, rawUrl), [writes]);
   const onDeleteLink = useCallback((nodeId, linkId) => writes()?.deleteLink(nodeId, linkId), [writes]);
 
   return {
     workspaceByNode,
-    hydrateWorkspaces,
     adoptWorkspaces,
     pushArcs,
     onAddSubtask,

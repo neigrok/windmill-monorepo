@@ -1,10 +1,9 @@
-import { IndexedDBStore, StoreName, StoreOpenFailure, WriterSlice, frozen } from './store.js';
+import { IndexedDBStore, StoreOpenFailure, WriterSlice, frozen } from './store.js';
 import { ProductNotices, ScopeObservation } from './observation.js';
 import { TabLeadership } from './leadership.js';
-import { CompositionGate } from './compositionGate.js';
+import { RegistryGate } from './registryGate.js';
 import { HttpTransport, LiveChannel } from './transport.js';
 import { syncTelemetry } from './telemetry.js';
-import { registry as composedRegistry } from './schema.js';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
 import { RowHashes } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
@@ -17,7 +16,7 @@ import { release, releaseAll, releaseDue, undo } from '../../../../packages/api-
 import { readInverseResult, requestInverse } from '../../../../packages/api-contract/sync/reference/client/inverse.js';
 import { releaseReversibleAct } from '../../../../packages/api-contract/sync/reference/client/journal.js';
 import { effectsOf } from '../../../../packages/api-contract/sync/reference/client/projections.js';
-import { cancelSignIn, engineStart, epochChange, signIn, signOut, signOutFinishes } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
+import { engineStart, epochChange, signIn, signInQuestions, signOut, signOutFinishes } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { applyChunk, applyPage, finishPage, onFrame, onPullResponse, PullFaults, pullRequest, releaseJoined, settle, storedRows, waitingJoins } from '../../../../packages/api-contract/sync/reference/client/puller.js';
 import { decodesAsNotice, dismiss, unreadNotices } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { applyPushResult, hasWorkToSend, helloStop, nextPush, onHello, onPushResponse, SenderWait, validatePushEnvelope, validatePushReceipts } from '../../../../packages/api-contract/sync/reference/client/sender.js';
@@ -83,7 +82,7 @@ export class PushAnswer {
   #replica;
   #registry;
 
-  constructor(replica, result, epoch, registry = composedRegistry) {
+  constructor(replica, result, epoch, registry) {
     this.#replica = replica;
     this.#registry = registry;
     const entry = replica.entries().find((candidate) => candidate.state === 'sent' && candidate.n === result.n);
@@ -106,18 +105,18 @@ export class PushAnswer {
 }
 
 export class BrowserSyncEngine {
-  constructor({ store, registry = composedRegistry, transport, telemetry, leadership, navigator = globalThis.navigator,
+  constructor({ store, registry, transport, telemetry, leadership, navigator = globalThis.navigator,
     document = globalThis.document, window = globalThis.window, timers = globalThis, now = Date.now,
     monotonic = () => Math.floor(performance.now()), newReplicaId = replicaId, newActor = actorId,
     draw = secureDraw, limits = CONSTANTS, appVersion = import.meta.env?.VITE_RELEASE ?? '1', liveHint = () => false,
     pendingDeviceWork = () => [], adoptDeviceRows = () => undefined, rewriteDeviceValue = (product, key, value) => value,
     renameDeviceKey = (product, key) => key, mergeDeviceRow = (product, key, kept) => kept, onPushResult = () => {},
-    credentials, base, storeName = StoreName.shared(), products = Object.keys(registry.products) }) {
-    // The store speaks its whole `registry` and serves, in the composition's order, those of `products` it carries to the web (engine.md §7.9).
-    this.products = Object.keys(registry.products).filter((product) => products.includes(product) && registry.products[product].surfaces.includes('web'));
+    endSession, base, storeName }) {
+    // The products its `registry` carries to the web, in the registry's order (engine.md §7.9).
+    this.products = Object.keys(registry.products).filter((product) => registry.products[product].surfaces.includes('web'));
     Object.assign(this, { registry, navigator, document, window, timers, now, monotonic,
       newReplicaId, newActor, draw, appVersion, liveHint, pendingDeviceWork, adoptDeviceRows, rewriteDeviceValue, renameDeviceKey,
-      mergeDeviceRow, onPushResult, credentials });
+      mergeDeviceRow, onPushResult, endSession });
     this.attach(store);
     this.limits = { ...CONSTANTS, ...limits };
     this.telemetry = syncTelemetry({ ...telemetry, rails: storeName.rails });
@@ -167,19 +166,17 @@ export class BrowserSyncEngine {
     this.lifecycleGeneration = 0;
     this.started = false;
     this.upgradeRequired = false;
-    this.gate = new CompositionGate(registry, this.limits);
+    this.gate = new RegistryGate(this.limits);
     this.revision = -1;
-    // What the session owner last read of the replica its account's session last pushed for (`sessionReplica`).
-    this.sessionRead = null;
   }
 
   static async open(options = {}) {
-    const storeName = options.storeName ?? StoreName.shared();
+    const { storeName } = options;
     let store;
     try {
       store = options.store ?? await IndexedDBStore.open({ indexedDB: options.indexedDB, keyRange: options.keyRange,
         name: storeName, newReplicaId: options.newReplicaId ?? replicaId });
-      const engine = new BrowserSyncEngine({ ...options, storeName, store });
+      const engine = new BrowserSyncEngine({ ...options, store });
       await engine.refresh();
       return engine;
     } catch (error) {
@@ -226,7 +223,7 @@ export class BrowserSyncEngine {
         try { result = change(device, context); } catch (error) { thrown = error; throw error; }
         // The store remembers the replica ids it lets go, one a re-identify replaced and a removed replica's, the latest
         // FORMER_REPLICAS_KEPT of them, so with the ids its replicas hold it knows every id a session can still name: a session
-        // that last pushed for none of them tells a cleared store (`sessionReplica`).
+        // that last pushed for none of them tells a cleared store (`hearSession`).
         const kept = new Set(device.replicas.map(({ id }) => id));
         const former = holding.filter((id) => !kept.has(id));
         if (former.length) device.meta.formerReplicas = [...(device.meta.formerReplicas ?? []), ...former].slice(-FORMER_REPLICAS_KEPT);
@@ -294,9 +291,8 @@ export class BrowserSyncEngine {
     const replica = device.activeReplica;
     this.snapshot = frozen({ revision, replica: replica.id, state: replica.meta.state, account: replica.meta.account ?? null,
       binding: bindingOf(replica), authPaused: replica.meta.authPaused, upgradeRequired: this.upgradeRequired,
-      pendingSignIn: structuredClone(device.meta.pendingSignIn ?? null),
       storeCleared: replica.meta.state === 'bound' && device.meta.storeCleared?.account === replica.meta.account,
-      connection: this.connection(), compositionStop: this.gate.stop });
+      connection: this.connection(), registryStop: this.gate.stop });
     for (const observation of [...this.views.values(), ...this.noticeViews.values()]) observation.refresh(replica);
     const unread = unreadNotices(replica, this.registry);
     if (unread === 0) this.reportedUnread = 0;
@@ -309,9 +305,9 @@ export class BrowserSyncEngine {
       this.pullFaults.clear();
       this.live.stop({ reset: true });
     }
-    // The live socket carries whatever cookie the browser holds, so none stays open while a credential's deletion is owed
+    // The live socket carries whatever cookie the browser holds, so none stays open while a session's end is owed
     // (engine.md §9.1).
-    if (device.meta.clearCredential) this.live.stop();
+    if (this.owedSession(device) !== null) this.live.stop();
     this.notify(this.listeners);
     if (this.upgradeRequired || this.signingOut) this.stopNetwork();
     if (replica.meta.authPaused) this.live.stop();
@@ -413,11 +409,11 @@ export class BrowserSyncEngine {
     this.tellStatus();
   }
 
-  // The snapshot again, where what the engine holds in memory alone changed: its connection or its composition stop.
+  // The snapshot again, where what the engine holds in memory alone changed: its connection or its registry stop.
   tellStatus() {
     if (!this.snapshot) return;
-    if (this.snapshot.connection === this.connection() && this.snapshot.compositionStop === this.gate.stop) return;
-    this.snapshot = frozen({ ...this.snapshot, connection: this.connection(), compositionStop: this.gate.stop });
+    if (this.snapshot.connection === this.connection() && this.snapshot.registryStop === this.gate.stop) return;
+    this.snapshot = frozen({ ...this.snapshot, connection: this.connection(), registryStop: this.gate.stop });
     this.notify(this.listeners);
   }
 
@@ -453,11 +449,9 @@ export class BrowserSyncEngine {
         ageMs: Math.max(0, this.now() - Math.min(...unsettled.map(({ requestedAt }) => requestedAt))) });
     }
     this.armHolds();
-    await this.cleanupCredentials();
+    await this.endOwedSession();
     this.kick();
     this.kickHello();
-    if (this.device.meta.pendingSignIn && this.online)
-      this.signIn(this.device.meta.pendingSignIn.account).catch(() => {});
   }
 
   requestPersistence() {
@@ -479,7 +473,7 @@ export class BrowserSyncEngine {
       return;
     }
     if (message.type === 'connection') { this.answered(!message.unreachable, { told: true }); return; }
-    if (message.type === 'composition') { this.heardComposition(message.stop); return; }
+    if (message.type === 'registry') { this.heardRegistry(message.stop); return; }
     const previous = ['scopes', 'bye'].includes(message.type) ? this.scopes() : [];
     if (message.type === 'scopes') this.peerScopes.set(message.tab, new Set(message.scopes));
     if (message.type === 'bye') this.peerScopes.delete(message.tab);
@@ -577,7 +571,7 @@ export class BrowserSyncEngine {
     const reading = this.reading();
     const sample = replica.meta.clockReading;
     const syncLive = Boolean(replica.id === this.device.activeReplica.id && this.canSync()
-      && !this.authenticating && !this.signOutOpening && !this.device.meta.signOut && !this.device.meta.pendingSignIn
+      && !this.signOutOpening && !this.device.meta.signOut
       && this.live.socket?.readyState === 1 && this.live.following.has(scope)
       && firstPullComplete(replica, scope, this.scopes(replica))
       && replica.meta.offsetSamples.length > 0 && sample !== undefined
@@ -614,6 +608,12 @@ export class BrowserSyncEngine {
         canSupersede: replica.meta.state === 'anon' && ['held', 'ready'].includes(entry.state) && entry.n === undefined,
         isAdmitted: entry.state === 'acked',
       })),
+      // The gestures signed out that write a record, oldest first, none of which was ever sent (§7.1 step 4).
+      unsentWrites: { get: (key) => {
+        if (replica.meta.state !== 'anon') return [];
+        const writing = replica.entries(scope).filter((entry) => (entry.intent.d ?? []).some((delta) => recordKey(delta.t, delta.id) === key));
+        return [...new Set(writing.map((entry) => entry.gestureId))];
+      } },
       checkpoint: { epoch: replica.meta.serverEpoch, cleanSeq: clean ? cursor.s : null },
     };
   }
@@ -772,7 +772,7 @@ export class BrowserSyncEngine {
   }
 
   // Why a hello stopped the whole store, held in memory alone, or null.
-  get compositionStop() {
+  get registryStop() {
     return this.gate.stop;
   }
 
@@ -787,13 +787,17 @@ export class BrowserSyncEngine {
     this.scheduleHello();
   }
 
+  // The gate's hello is due only while the store has something to ask: a scope to pull, as every bound replica has, or a stop
+  // to clear. A signed-out browser that holds no tree open asks the server nothing.
   scheduleHello() {
     this.timers.clearTimeout(this.helloTimer);
     if (!this.gate.holds() || this.gate.greeting || !this.mayGreet()) return;
+    if (this.gate.stop === null && this.scopes().length === 0) return;
+
     this.helloTimer = this.timers.setTimeout(() => this.greet().catch(() => {}), Math.max(0, this.gate.dueAt() - this.monotonic()));
   }
 
-  // The hello a held store says, alone. One that names the composition ends the hold and sends what waited; one that names
+  // The hello a held store says, alone. One that names the registry ends the hold and sends what waited; one that names
   // another, or none, stops the store and applies nothing of itself. Any other answer, or none, is said again after a
   // backoff, as the sender says its own.
   async greet() {
@@ -818,14 +822,14 @@ export class BrowserSyncEngine {
     }
   }
 
-  // What a hello's answer tells the store, for every hello it says (`greet`, `send`, `signIn`): `stopped` when it names
-  // another composition, or none, which stops the whole store; `upgrade` when the server needs a newer bundle; `named` for
+  // What a hello's answer tells the store, for every hello it says (`greet`, `send`, `askSignIn`): `stopped` when it names
+  // another registry, or none, which stops the whole store; `upgrade` when the server needs a newer bundle; `named` for
   // any other 200, which opens the gate; `unnamed` for an answer of another status, which leaves the gate as it stands.
   async hearHello(response) {
     if (response.status === 426) return 'upgrade';
     const stop = helloStop(this.registry, response);
     if (stop) {
-      this.stopComposition(stop);
+      this.stopOnRegistry(stop);
       return 'stopped';
     }
 
@@ -836,35 +840,35 @@ export class BrowserSyncEngine {
       return 'upgrade';
     }
 
-    this.nameComposition();
+    this.registryNamed();
     return 'named';
   }
 
   // A hello stopped the whole store: the stop is filed once, as it begins, told to every tab of the store, and the store
-  // sends nothing but hello, after a backoff, until one names the composition.
-  stopComposition(stop) {
+  // sends nothing but hello, after a backoff, until one names the registry.
+  stopOnRegistry(stop) {
     const began = this.gate.stopped(stop);
     this.gate.backoff(this.monotonic(), this.draw);
     this.stopNetwork();
     this.tellStatus();
-    if (began) this.telemetry.failure('composition', stop);
-    this.coordination?.post({ type: 'composition', stop });
+    if (began) this.telemetry.failure('registry', stop);
+    this.coordination?.post({ type: 'registry', stop });
     this.scheduleHello();
   }
 
-  // A 200 hello named the composition: the gate opens, every tab hears a stop clear, and what waited is sent.
-  nameComposition() {
+  // A 200 hello named the registry: the gate opens, every tab hears a stop clear, and what waited is sent.
+  registryNamed() {
     const cleared = this.gate.stop !== null;
     const held = this.gate.named(this.monotonic());
     this.tellStatus();
-    if (cleared) this.coordination?.post({ type: 'composition', stop: null });
+    if (cleared) this.coordination?.post({ type: 'registry', stop: null });
     if (held) this.kick();
   }
 
-  // The leader's word on the store's composition: a stop its hello heard, which this tab files once as well, or its clear.
-  heardComposition(stop) {
+  // The leader's word on the store's registry: a stop its hello heard, which this tab files once as well, or its clear.
+  heardRegistry(stop) {
     if (stop === null) this.gate.named(this.monotonic());
-    else if (this.gate.stopped(stop)) this.telemetry.failure('composition', stop);
+    else if (this.gate.stopped(stop)) this.telemetry.failure('registry', stop);
     this.tellStatus();
   }
 
@@ -903,7 +907,6 @@ export class BrowserSyncEngine {
     this.wait.kick(this.monotonic());
     this.kickPull();
     this.scheduleSender();
-    this.scheduleHello();
   }
 
   // A round reads the store, so one is armed only while there is work to send, or while a sign-out's flush waits for
@@ -917,7 +920,9 @@ export class BrowserSyncEngine {
     this.senderTimer = this.timers.setTimeout(() => this.send().catch(() => {}), delay);
   }
 
-  async request(endpoint, body, options = {}) {
+  // The anon replica asks without a credential, so a cookie no live session holds costs it nothing (engine.md §9.1). Only a
+  // sign-in's question to its service, asked while that replica is active, names the session the browser holds (`asSession`).
+  async request(endpoint, body, { asSession = false, ...options } = {}) {
     const controller = new AbortController();
     this.inFlight.add(controller);
     try {
@@ -930,7 +935,7 @@ export class BrowserSyncEngine {
       let answer;
       try {
         answer = await this.transport.request(endpoint, body, { ...options, signal: controller.signal,
-          anonymous: endpoint === 'pull' && device.activeReplica.meta.state === 'anon' });
+          anonymous: !asSession && device.activeReplica.meta.state === 'anon' });
       } catch (error) {
         if (!controller.signal.aborted && error?.name !== 'AbortError') this.answered(false);
         throw error;
@@ -1131,7 +1136,7 @@ export class BrowserSyncEngine {
         }
         if (index === results.length - 1 || results.length === 0) {
           replica.meta.serverEpoch ??= response.body.epoch;
-          replica.meta.ackThrough = response.body.retry ? Math.min(response.body.lastN, response.body.retry.n - 1) : response.body.lastN;
+          replica.meta.ackThrough = results.at(-1)?.n ?? replica.meta.ackThrough;
         }
       });
     }
@@ -1141,6 +1146,7 @@ export class BrowserSyncEngine {
     for (const scope of scopes) this.pullDirty.add(scope);
     this.pullWait.kick(this.monotonic());
     this.schedulePull();
+    this.scheduleHello();
   }
 
   schedulePull() {
@@ -1324,7 +1330,7 @@ export class BrowserSyncEngine {
   }
 
   follow() {
-    if (!this.canSync() || !this.visible || this.device.meta.clearCredential) { this.live.stop(); return; }
+    if (!this.canSync() || !this.visible || this.owedSession() !== null) { this.live.stop(); return; }
     const request = pullRequest(this.device.activeReplica, this.registry, this.scopes());
     const wanted = (request?.scopes ?? []).map(({ scope }) => scope).filter((scope) => this.doubts.mayFollow(scope));
     for (const scope of this.live.following) if (!wanted.includes(scope)) this.doubts.unfollowed(scope, this.monotonic());
@@ -1376,72 +1382,135 @@ export class BrowserSyncEngine {
     }, delay);
   }
 
-  // Signs the store in as `account` with the answers given so far (`decisions`, `counted`). A store its composition's stop
-  // holds answers the stop, writing nothing and asking nothing: its own hello's retry, and no sign-in, is what clears it.
-  async signIn(account, { decisions, counted } = {}) {
-    if (this.gate.stop) return { complete: false, compositionStop: this.gate.stop };
-    let generation;
-    const current = this.device.activeReplica.meta;
-    if (current.state === 'bound' && current.account !== account) throw new CommitError('finish sign-out before changing accounts');
-    this.authenticating = (this.authenticating ?? 0) + 1;
-    try {
-      await this.write(null, (device, ctx) => {
-        if (device.meta.signOut) throw new CommitError('finish or cancel sign-out before signing in', 'not-writable');
-        if (device.activeReplica.meta.state === 'bound' && device.activeReplica.meta.account !== account)
-          throw new CommitError('finish sign-out before changing accounts');
-        generation = device.meta.authGeneration = (device.meta.authGeneration ?? 0) + 1;
-        // The credential the browser holds is the one signing in, so a deletion owed for an earlier session is moot.
-        delete device.meta.clearCredential;
-        if (device.activeReplica.meta.state !== 'bound') device.meta.pendingSignIn = { account };
-        if (device.activeReplica.meta.state !== 'bound')
-          for (const replica of device.replicas) releaseAll(replica, this.registry, ctx.ended);
-      });
-      const { response, timing } = await this.request('hello');
-      const heard = await this.hearHello(response);
-      if (heard === 'upgrade') return { complete: false, upgradeRequired: true };
-      if (heard === 'stopped') return { complete: false, compositionStop: this.gate.stop };
-      // Hello names what the server holds of every product the composition declares (engine.md §9.2), served here or not.
-      if (response.status !== 200 || response.body?.as !== account || !response.body.holdsRecords
-        || Object.keys(this.registry.products).some((product) => typeof response.body.holdsRecords[product] !== 'boolean')) {
-        this.telemetry.failure('auth');
-        return { complete: false, authPaused: true };
-      }
-      // The lineage judges the products this store serves alone: what the server holds of another is another store's to judge.
-      const holdsRecords = Object.fromEntries(this.products.map((product) => [product, response.body.holdsRecords[product]]));
-      const result = await this.write('sync-signin', (device, ctx) => {
-        if (device.meta.authGeneration !== generation) return { complete: false, superseded: true };
-        const bound = device.activeReplica.meta.state === 'bound';
-        if (bound && device.activeReplica.meta.account !== account) throw new CommitError('account changed during authentication');
-        const result = bound ? { complete: true, due: [] } : signIn(device, ctx, { account, decisions, counted, holdsRecords });
-        if (!result.complete) return result;
-        onHello(device.activeReplica, ctx, response, timing);
-        device.activeReplica.meta.authPaused = false;
-        // A read told while a sign-in question stood is decided as the seat binds, before the bound replica's first push
-        // gives the session a replica this store holds.
-        this.markCleared(device, ctx);
-        return result;
-      });
-      this.doubts.clear();
-      this.pullFaults.clear();
-      this.peerScopes.clear();
+  // What the session owner read of the browser's session: `{ id, account, pushedReplica }`, null where it holds none, or
+  // undefined where it could not tell (engine.md §9.1). `since` is the session this store knew as the read was asked
+  // (`knownSession`). The store keeps the session it names as `held`, unless the person ended that one here: a read from
+  // before says it still. A bound replica pauses while the browser holds no session of its account, as a 401 pauses it, and
+  // resumes once it does; a paused anon replica resumes once the browser holds none. It answers false, changing nothing,
+  // for a read another tab overtook: the store has since heard of another session, or still owes one its end.
+  async hearSession(read, since = this.knownSession()) {
+    if (read === undefined) return true;
+    const overtaken = (device) => this.knownSession(device) !== (read?.id ?? null)
+      && (this.knownSession(device) !== since || this.owedSession(device) !== null);
+    if (overtaken(this.device)) return false;
+
+    const heard = (device) => {
+      const { state, account, authPaused } = device.activeReplica.meta;
+      const known = device.meta.session;
+      const held = read !== null && (known?.id !== read.id || known.state === 'held') ? { ...read, state: 'held' } : null;
+      return { session: held ?? known, authPaused: state === 'bound' ? held?.account !== account : read !== null && authPaused };
+    };
+    const stands = (device) => {
+      const { session, authPaused } = heard(device);
+      return JSON.stringify(session) === JSON.stringify(device.meta.session) && authPaused === device.activeReplica.meta.authPaused;
+    };
+    if (stands(this.device) && this.clearedFor(this.device) === null) return true;
+
+    const { took, resumed } = await this.write(null, (device, ctx) => {
+      if (overtaken(device)) return { took: false };
+
+      const { meta } = device.activeReplica;
+      const { session, authPaused } = heard(device);
+      const resumed = meta.authPaused && !authPaused;
+      if (session) device.meta.session = session;
+      meta.authPaused = authPaused;
+      this.markCleared(device, ctx);
+      return { took: true, resumed };
+    });
+    if (resumed) {
       this.live.stop({ reset: true });
       this.kick();
-      return result;
-    } catch (error) {
-      if (!(error instanceof CommitError && error.kind === 'not-writable')) this.telemetry.failure('auth');
-      throw error;
-    } finally {
-      this.authenticating--;
     }
+    return took;
   }
 
-  // Gives up the sign-in of `account` the store holds: one write drops its record and owes the deletion of the account's
-  // credential, which `cleanupCredentials` runs, and the anon replica stays active with its work. It answers whether the
-  // store held one: a store whose sign-in another tab completed or gave up first changes nothing.
-  async cancelSignIn(account) {
+  // The session this store last heard the browser holds, by its id, ended here since or not, or null.
+  knownSession(device = this.device) {
+    return device.meta.session?.id ?? null;
+  }
+
+  // Whether the browser still holds the session `sessionId` as this store knows it: neither ended here nor followed by another.
+  holdsSession(sessionId, device = this.device) {
+    return device.meta.session?.id === sessionId && device.meta.session.state === 'held';
+  }
+
+  // The session the person ended here whose end the server has not answered yet, by its id, or null.
+  owedSession(device = this.device) {
+    return device.meta.session?.state === 'owed' ? device.meta.session.id : null;
+  }
+
+  // The signed-out work this store holds in each product of `holdsRecords`, as the questions a sign-in asks of it, in this
+  // write alone: it says no hello and binds nothing.
+  async signInWork(holdsRecords) {
+    return this.write(null, (device, ctx) => signInQuestions(device, ctx, holdsRecords));
+  }
+
+  // What a sign-in by the session `sessionId` asks of this store, which binds nothing: `{ due, joins, holdsRecords }`, its
+  // signed-out decisions, the work that joins the account without one, and the products a hello says the account holds
+  // records in. A store with no signed-out work has nothing to ask, so it says no hello, and takes every product as held:
+  // work that comes before the bind is then asked about. One whose service could not tell answers `{ failed: true }`, or `{ upgradeRequired: true }`, and `{ superseded:
+  // true }` where another tab ended the session meanwhile, which is why it was refused.
+  async askSignIn(sessionId) {
+    const everyProduct = Object.fromEntries(this.products.map((product) => [product, true]));
+    const work = await this.signInWork(everyProduct);
+    if (!work.length) return { due: [], joins: [], holdsRecords: everyProduct };
+
+    try {
+      const { response } = await this.request('hello', undefined, { asSession: true });
+      const heard = await this.hearHello(response);
+      if (heard === 'upgrade') return { upgradeRequired: true };
+
+      const { as, holdsRecords } = response.body ?? {};
+      if (heard === 'named' && as === this.device.meta.session.account && this.products.every((product) => typeof holdsRecords?.[product] === 'boolean')) {
+        return { due: work.filter(({ product }) => holdsRecords[product]), joins: work.filter(({ product }) => !holdsRecords[product]), holdsRecords };
+      }
+    } catch (error) {
+      if (error instanceof CommitError) throw error;
+    }
+
+    await this.refresh();
+    if (!this.holdsSession(sessionId)) return { superseded: true };
+
+    this.telemetry.failure('auth');
+    return { failed: true };
+  }
+
+  // Binds the store to the account of the session `sessionId`, with what `askSignIn` heard (`holdsRecords`) and the answers to
+  // what it asked. It answers `superseded`, binding nothing, where the browser no longer holds that session, and the questions
+  // `due` where the work changed since they were answered. Where the sign-in `asks` nothing more, work that changed joins the
+  // account whole, what was answered with it: what came can rest on it. The bound replica then says its own hello.
+  async signIn(sessionId, { holdsRecords, decisions, counted, asks = true }) {
+    const result = await this.write('sync-signin', (device, ctx) => {
+      if (!this.holdsSession(sessionId, device)) return { complete: false, superseded: true };
+      if (device.meta.signOut) throw new CommitError('finish or cancel sign-out before signing in', 'not-writable');
+      const { account } = device.meta.session;
+      const { state, account: bound } = device.activeReplica.meta;
+      if (state === 'bound' && bound !== account) throw new CommitError('finish sign-out before changing accounts');
+      if (state === 'bound') return { complete: true, due: [] };
+
+      const answered = signIn(device, ctx, { account, holdsRecords, decisions, counted });
+      const result = answered.complete || asks ? answered : signIn(device, ctx, { account, holdsRecords: {} });
+      // The browser goes on with no sign-in by itself: each read of the account asks again.
+      delete device.meta.pendingSignIn;
+      this.markCleared(device, ctx);
+      return result;
+    });
+    if (!result.complete) return result;
+
+    this.doubts.clear();
+    this.pullFaults.clear();
+    this.peerScopes.clear();
+    this.live.stop({ reset: true });
+    this.kick();
+    return result;
+  }
+
+  // The person cancels the sign-in `sessionId` began: the store owes that session its end, and from this write on no tab
+  // binds it for that session. It answers false, changing nothing, where the store is bound already or the session has ended.
+  async cancelSignIn(sessionId) {
     return this.write(null, (device) => {
-      if (device.meta.pendingSignIn?.account !== account) return false;
-      device.meta.clearCredential = cancelSignIn(device, account).credential;
+      if (device.activeReplica.meta.state === 'bound' || !this.holdsSession(sessionId, device)) return false;
+      device.meta.session.state = 'owed';
       return true;
     });
   }
@@ -1499,8 +1568,9 @@ export class BrowserSyncEngine {
   }
 
   // `forgetDeviceRows`, `{ [product]: keys }`, names device rows the products take from the account's replica when the
-  // sign-out finishes with Keep, in the write that finishes it: a sign-out cancelled or failed keeps them.
-  async finishSignOut({ choice, counted, deviceCleanup = false, beforeSignOutCommit, forgetDeviceRows = {} }) {
+  // sign-out finishes with Keep, in the write that finishes it: a sign-out cancelled or failed keeps them. With `knownSession`
+  // it finishes the sign-out of that session alone: a store that has heard of another since stays as it is, unfinished.
+  async finishSignOut({ choice, counted, knownSession, deviceCleanup = false, beforeSignOutCommit, forgetDeviceRows = {} }) {
     if (this.device.activeReplica.meta.state !== 'bound') throw new CommitError('sign-out requires a bound account');
     const account = this.device.activeReplica.meta.account;
     const handle = this.device.activeReplica.storageHandle;
@@ -1509,6 +1579,8 @@ export class BrowserSyncEngine {
       if (device.activeReplica.meta.state !== 'bound' || device.activeReplica.meta.account !== account
         || device.activeReplica.storageHandle !== handle || device.meta.signOut?.lock !== session)
         throw new CommitError('account changed during sign-out');
+      if (knownSession !== undefined && this.knownSession(device) !== knownSession) return { complete: false };
+
       device.meta.authGeneration = (device.meta.authGeneration ?? 0) + 1;
       const bound = device.activeReplica;
       const result = signOut(device, ctx, { choice, counted });
@@ -1516,7 +1588,7 @@ export class BrowserSyncEngine {
         for (const [product, keys] of Object.entries(forgetDeviceRows)) for (const key of keys) delete bound.deviceRows(product)[key];
         const fence = beforeSignOutCommit?.();
         if (fence?.then) throw new Error('sign-out fence must be synchronous');
-        device.meta.clearCredential = account;
+        if (device.meta.session?.account === account && device.meta.session.state === 'held') device.meta.session.state = 'owed';
         if (deviceCleanup) device.meta.deviceCleanup = { previous: account, generation: device.meta.authGeneration };
         delete device.meta.signOut;
       }
@@ -1528,9 +1600,7 @@ export class BrowserSyncEngine {
       this.doubts.clear();
       this.pullFaults.clear();
       this.peerScopes.clear();
-      // The read it kept was of the session this sign-out ends.
-      this.sessionRead = null;
-      await this.cleanupCredentials();
+      await this.endOwedSession();
       this.kick();
     }
     return result;
@@ -1553,56 +1623,31 @@ export class BrowserSyncEngine {
     return read.answer;
   }
 
-  async cleanupCredentials() {
-    const account = this.device.meta.clearCredential;
-    if (!account || !this.online || !this.credentials?.clear) return;
+  // Ends the session the store owes an end, by its id, so one the browser signed in to since stands. The anon replica then
+  // resumes: where another account's session rides its next request, the answer pauses it again (engine.md §9.1).
+  async endOwedSession() {
+    const owed = this.owedSession();
+    if (owed === null || !this.online || !this.endSession) return;
     try {
-      const none = await this.credentials.clear(account);
-      // Once the browser holds no credential, nothing serves the anon replica as an account, so its pause ends; one another
-      // account's cookie still rides the socket keeps it (engine.md §9.1).
+      await this.endSession(owed);
       await this.write(null, (device) => {
-        if (device.meta.clearCredential === account) delete device.meta.clearCredential;
-        const replica = device.activeReplica;
-        if (none === true && replica.meta.state === 'anon' && replica.meta.authPaused) replica.meta.authPaused = false;
+        if (this.owedSession(device) === owed) device.meta.session.state = 'ended';
+        const { meta } = device.activeReplica;
+        if (meta.state === 'anon') meta.authPaused = false;
       });
-      // The live socket waited for the deletion.
+      // The live socket waited for it.
       this.kick();
     } catch { this.telemetry.failure('auth'); }
   }
 
-  // What the session owner read of the browser's credential: the account it holds one of, null for none, or undefined when
-  // it could not tell (engine.md §9.1). A bound replica of another account pauses, as a 401 pauses it, and a paused anon
-  // replica unpauses once the browser holds none: nothing else ends that pause while no deletion is owed.
-  async credentialHeld(held) {
-    if (held === undefined) return;
-    const pauses = (replica) => replica.meta.state === 'bound' && held !== replica.meta.account && !replica.meta.authPaused;
-    const resumes = (replica) => replica.meta.state === 'anon' && held === null && replica.meta.authPaused;
-    if (!pauses(this.device.activeReplica) && !resumes(this.device.activeReplica)) return;
-    const resumed = await this.write(null, (device) => {
-      const replica = device.activeReplica;
-      if (pauses(replica)) replica.meta.authPaused = true;
-      if (!resumes(replica)) return false;
-      replica.meta.authPaused = false;
-      return true;
-    });
-    if (resumed) this.kick();
-  }
-
-  // The replica `account`'s session last pushed for to this store's rails, null before then, kept until the next read or sign-out.
-  async sessionReplica(account, pushedReplica) {
-    this.sessionRead = { account, pushedReplica };
-    if (this.clearedFor(this.device) === null) return;
-    await this.write(null, (device, ctx) => this.markCleared(device, ctx)).catch((error) => this.unheard(error));
-  }
-
-  // The account a cleared store lost its work for, or null: a store whose active replica is bound to the account of the
-  // session owner's last read, and which neither holds nor let go of the replica that account's session last pushed for,
-  // was cleared by the browser (web-device-parity.md §7 Cleared).
+  // The account a cleared store lost its work for, or null: a store bound to the account of the session the browser holds,
+  // which neither holds nor let go of the replica that session last pushed for here, was cleared by the browser
+  // (web-device-parity.md §7 Cleared).
   clearedFor(device) {
-    const read = this.sessionRead;
+    const { session } = device.meta;
     const { state, account } = device.activeReplica.meta;
-    if (!read?.pushedReplica || device.meta.storeCleared || state !== 'bound' || account !== read.account) return null;
-    return [...device.replicas.map(({ id }) => id), ...(device.meta.formerReplicas ?? [])].includes(read.pushedReplica) ? null : account;
+    if (!session?.pushedReplica || device.meta.storeCleared || state !== 'bound' || account !== session.account) return null;
+    return [...device.replicas.map(({ id }) => id), ...(device.meta.formerReplicas ?? [])].includes(session.pushedReplica) ? null : account;
   }
 
   // A store is born after at most one clear and tells it once: the write that finds it marks the store with the account it
@@ -1718,6 +1763,9 @@ export class BrowserSyncEngine {
     this.window?.addEventListener('offline', this.connectivityChanged);
     this.window?.addEventListener('pagehide', this.pageHidden);
     this.window?.addEventListener('pageshow', this.pageShown);
+    // The store opened while no listener stood: a tab shown, or a connection back, meanwhile is heard now.
+    if (this.visible !== (this.document?.visibilityState !== 'hidden')) this.visibilityChanged();
+    if (this.online !== (this.navigator?.onLine !== false)) this.connectivityChanged();
   }
 
   // From the page entering the back/forward cache, or being shown again after a restore that failed, every write waits
@@ -1784,7 +1832,7 @@ export class BrowserSyncEngine {
     if (!online) { this.stopNetwork(); return; }
     this.kick();
     this.kickHello();
-    this.cleanupCredentials();
+    this.endOwedSession();
   }
 
   setVisible(visible) {

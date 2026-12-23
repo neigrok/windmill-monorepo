@@ -8,12 +8,12 @@ import { chromium } from 'playwright';
 import { HttpTransport } from '../../../src/platform/sync/transport.js';
 import { evalJson, httpOrigin, installReadOnlyGuard, installRoadmapObserver, settleVisuals, waitForConfirmed } from '../../../scripts/roadmap-rig/browser-proof.mjs';
 
-test('engine fixtures follow the browser engine\'s pull and live routes', { timeout: 2000 }, async () => {
+test('engine fixtures follow roadmap\'s pull and live routes', { timeout: 2000 }, async () => {
   const sent = [];
-  const transport = new HttpTransport({ schema: 13, base: 'http://localhost:5317', origin: 'http://localhost:5317', reading: () => 0,
+  const transport = new HttpTransport({ schema: 18, base: 'http://localhost:5317/roadmap', origin: 'http://localhost:5317', reading: () => 0,
     socket: (url) => url, fetch: async (url, options) => { sent.push({ path: new URL(url).pathname, method: options.method }); return new Response('{}'); } });
   await transport.request('pull', { scopes: [] });
-  assert.deepEqual({ sent, live: new URL(transport.openLive()).pathname }, { sent: [{ path: '/v1/sync/pull', method: 'POST' }], live: '/v1/sync/live' });
+  assert.deepEqual({ sent, live: new URL(transport.openLive()).pathname }, { sent: [{ path: '/roadmap/v1/sync/pull', method: 'POST' }], live: '/roadmap/v1/sync/live' });
 });
 
 test('capture validates both frontend and API origins before starting Chrome', { timeout: 2000 }, async () => {
@@ -98,7 +98,7 @@ async function fixture(t) {
       response.writeHead(200, { 'Content-Type': 'font/woff2' }).end(font);
       return;
     }
-    if (request.url === '/v1/sync/pull') {
+    if (request.url === '/roadmap/v1/sync/pull') {
       response.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(pull.answer));
       return;
     }
@@ -124,7 +124,7 @@ async function fixture(t) {
     });
   }
   const upgrade = (request, socket) => {
-    if (new URL(request.url, 'http://fixture').pathname !== '/v1/sync/live') {
+    if (new URL(request.url, 'http://fixture').pathname !== '/roadmap/v1/sync/live') {
       socket.end('HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n');
       return;
     }
@@ -254,11 +254,11 @@ test('browser: settlement, subscription and network guards on real local connect
       const reported = (label, asked) => waitForConfirmed(() => baseline(asked).catch(() => null), (found) => found !== null, { label });
       const pulled = (answer, origin = site.origin) => {
         site.pull.answer = answer;
-        return page.evaluate((url) => fetch(url, { method: 'POST', body: '{"scopes":[]}' }).then((reply) => reply.status), `${origin}/v1/sync/pull`);
+        return page.evaluate((url) => fetch(url, { method: 'POST', body: '{"scopes":[]}' }).then((reply) => reply.status), `${origin}/roadmap/v1/sync/pull`);
       };
       const peerIndex = site.peers.length;
       await page.evaluate(async () => {
-        window.live = new WebSocket(new URL('/v1/sync/live?schema=13', location.href).href.replace('http:', 'ws:'));
+        window.live = new WebSocket(new URL('/roadmap/v1/sync/live?schema=18', location.href).href.replace('http:', 'ws:'));
         await new Promise((resolve) => window.live.addEventListener('open', resolve, { once: true }));
       });
       const follow = (op, scopes) => page.evaluate(({ op, scopes }) => window.live.send(JSON.stringify({ op, scopes })), { op, scopes });
@@ -317,7 +317,7 @@ test('browser: settlement, subscription and network guards on real local connect
           send('/v1/trees/PRIVATE_CANARY', 'DELETE'), send(`${api}/v1/trees/PRIVATE_CANARY`),
           send('http://site.proof.test.evil.proof.test:5317/v1/events', 'GET'),
           send('http://sentry.proof.test.evil.proof.test:5317/envelope', 'GET'), send('/v1/trees', 'GET'),
-          send(`${api}/v1/sync/pull`, 'POST', '{"scopes":[]}'), send('/v1/sync/push'), send('http://outside.proof.test:5317/v1/sync/pull'),
+          send(`${api}/roadmap/v1/sync/pull`, 'POST', '{"scopes":[]}'), send('/roadmap/v1/sync/push'), send('http://outside.proof.test:5317/roadmap/v1/sync/pull'),
         ]);
       }, { api: site.api });
       assert.deepEqual(statuses, [202, 200, 200, 200, 200, 'blocked', 'blocked', 200, 200, 200, 200, 'blocked', 'blocked']);
@@ -335,7 +335,7 @@ test('browser: settlement, subscription and network guards on real local connect
       assert.deepEqual(site.received.slice(before).sort((a, b) => a.host.localeCompare(b.host)), [
         { method: 'GET', host: 'sentry.proof.test.evil.proof.test:5317', path: '/envelope' },
         { method: 'GET', host: 'site.proof.test:5317', path: '/v1/trees' },
-        { method: 'POST', host: 'site.proof.test:8317', path: '/v1/sync/pull' },
+        { method: 'POST', host: 'site.proof.test:8317', path: '/roadmap/v1/sync/pull' },
         { method: 'GET', host: 'site.proof.test.evil.proof.test:5317', path: '/v1/events' },
         { method: 'GET', host: 'static.cloudflareinsights.com:5317', path: '/beacon.js' },
       ].sort((a, b) => a.host.localeCompare(b.host)));

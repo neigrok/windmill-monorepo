@@ -333,7 +333,6 @@ public enum Roadmap {
               "type": "object",
             ],
           ],
-          "carry": ["keyPattern": "^carry:t_[0-9a-f]{16}$", "value": ["type": "json"]],
           "chatDrafts": [
             "keyPattern": "^chatDrafts:(all|t_[0-9a-f]{16})$",
             "localOnly": true,

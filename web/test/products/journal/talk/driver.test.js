@@ -60,7 +60,7 @@ class PageStore {
     if (binding !== this.bound) throw new ReplicaChanged();
     if (this.refusing) return { kind: 'refused', refusal: { kind: 'tooLarge' } };
     if (!save.admits(new HeldPage(this.page, null))) return { kind: 'unchanged' };
-    if (save.body !== null) this.page = new PageDocument({ body: save.body, source: save.source });
+    if (save.edit !== null) this.page = save.edit.document;
     this.mark = save.mark;
     return { kind: 'committed' };
   }

@@ -10,6 +10,7 @@ import { push } from '../../../../../packages/api-contract/sync/reference/server
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
 import { FakeChannels, FakeLocks, FakeTimers, until } from '../../../platform/sync/fakes.js';
+import { signIn } from '../../../platform/sync/signIn.js';
 import { roadmapRegistry } from '../domain/vectors.js';
 import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
 import { FixedZone } from '../../../../src/platform/domain-kit/time.js';
@@ -22,6 +23,7 @@ import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRu
 import { FIRST_COPY_MS, ReplicaReading } from '../../../../src/products/roadmap/room/ReplicaReading.js';
 import { Opening } from '../../../../src/products/roadmap/model/Opening.js';
 import { stagedMarks } from '../../../../src/products/roadmap/demo/demoStage.js';
+import { ROADMAP_RAILS } from '../../../../src/products/roadmap/rails.js';
 
 const committed = (outcome) => {
   assert.equal(outcome.kind, 'committed', JSON.stringify(outcome));
@@ -605,11 +607,11 @@ test('two readings of a roadmap someone else owns hold it each: the first to lea
       openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
     };
     const locks = new FakeLocks();
-    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, registry: roadmapRegistry, transport, timers: globalThis,
+    const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: roadmapRegistry, transport, timers: globalThis,
       now: Date.now, monotonic: () => Math.floor(performance.now()), navigator: { onLine: true, locks, storage: { persist: async () => true } },
       document: null, window: null, leadership: { locks, channel: new FakeChannels().open }, telemetry: { event() {}, failure() {} } });
     t.after(() => engine.close());
-    assert.equal((await engine.signIn(account)).complete, true);
+    assert.equal((await signIn(engine, account)).complete, true);
     await engine.start();
     return engine;
   };
@@ -1074,7 +1076,7 @@ test('a room asks the server for its roadmap’s activity only where the server 
   const locks = new FakeLocks();
   const offline = { request: async () => { throw Object.assign(new TypeError('the server does not answer'), { kind: 'network' }); },
     openLive: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }) };
-  const browser = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, registry: roadmapRegistry, transport: offline, timers: globalThis,
+  const browser = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: ROADMAP_RAILS.storeName, registry: roadmapRegistry, transport: offline, timers: globalThis,
     now: Date.now, monotonic: () => Math.floor(performance.now()), navigator: { onLine: true, locks, storage: { persist: async () => true } },
     document: null, window: null, leadership: { locks, channel: new FakeChannels().open }, telemetry: { event() {}, failure() {} } });
   t.after(() => browser.close());

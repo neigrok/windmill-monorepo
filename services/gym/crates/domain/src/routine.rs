@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use crate::ids::{MovementId, RoutineId};
 use crate::plan::PlanEntry;
 use crate::proposal::Door;
@@ -14,6 +16,8 @@ pub struct Routine {
 }
 
 impl Routine {
+    pub const POSITIONS: RangeInclusive<u32> = 0..=2_147_483_647;
+
     pub fn new(id: RoutineId, name: Name, entries: Vec<PlanEntry>) -> Routine {
         Routine {
             id,

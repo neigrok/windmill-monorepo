@@ -11,12 +11,13 @@ import { readFileSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { BrowserSyncEngine } from '../../web/src/platform/sync/engine.js';
-import { registry } from '../../web/src/platform/sync/schema.js';
+import { StoreName } from '../../web/src/platform/sync/store.js';
 import { HttpTransport } from '../../web/src/platform/sync/transport.js';
 import { ActionRunner, EngineReplica } from '../../web/src/platform/domain-kit/runner.js';
 import { FixedZone } from '../../web/src/platform/domain-kit/time.js';
 import { Id } from '../../web/src/platform/domain-kit/entities.js';
 import { ActDecision } from '../../web/src/platform/domain-kit/acts.js';
+import { registry } from '../../web/src/products/roadmap/registry.js';
 import { CreateRoadmap, Roadmap } from '../../web/src/products/roadmap/domain/roadmaps.js';
 import { RoadmapStep } from '../../web/src/products/roadmap/domain/steps.js';
 import { CoachMessage, CoachProposal, CoachThread, EndTurn, MintProposal, OpenTurn } from '../../web/src/products/roadmap/domain/conversation.js';
@@ -24,6 +25,7 @@ import { readReached } from '../../web/src/products/roadmap/domain/abilities/sta
 import { ProposalAbilities } from '../../web/src/products/roadmap/domain/abilities/proposals.js';
 import { RoadmapRefusals, RoadmapScopes } from '../../web/src/products/roadmap/domain/roadmapRules.js';
 import { FakeLocks, FakeTimers } from '../../web/test/platform/sync/fakes.js';
+import { signIn } from '../../web/test/platform/sync/signIn.js';
 
 const PORT = Number(process.env.PORT);
 const { account, token } = JSON.parse(readFileSync(process.env.WM_COACH_E2E_SESSION ?? '', 'utf8'));
@@ -31,18 +33,17 @@ setTimeout(() => { console.log('Deadline exceeded after 120 s'); process.exit(1)
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const { IDBFactory, IDBKeyRange } = createRequire(`${repo}web/package.json`)('fake-indexeddb');
-const base = `http://127.0.0.1:${PORT}`;
 const timers = new FakeTimers();
 timers.time = Date.now();
-const transport = new HttpTransport({ schema: registry.version, base, timers: globalThis,
+const transport = new HttpTransport({ schema: registry.version, base: `http://127.0.0.1:${PORT}/roadmap`, timers: globalThis,
   reading: () => ({ wall: timers.time, mono: timers.time, boot: 'seed' }),
   scopedCommands: [...registry.commands.values()].filter((command) => command.scopedEffects).map((command) => command.name),
   socket: () => ({ readyState: 0, close() { this.readyState = 3; } }),
   fetch: (url, options) => fetch(url, { ...options, signal: AbortSignal.timeout(10_000), headers: { ...options.headers, Authorization: `Bearer ${token}` } }) });
-const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, name: 'seed', registry, transport, timers,
+const engine = await BrowserSyncEngine.open({ indexedDB: new IDBFactory(), keyRange: IDBKeyRange, storeName: new StoreName('seed'), registry, transport, timers,
   draw: (bound) => randomInt(bound), now: () => timers.time, monotonic: () => timers.time, navigator: { onLine: true, locks: new FakeLocks() },
   document: null, window: null, telemetry: { limit: 100, event() {}, failure() {} } });
-await engine.signIn(account);
+await signIn(engine, account);
 await engine.start();
 engine.observe(RoadmapScopes.account);
 const runner = new ActionRunner(new EngineReplica(engine), engine.registry, new FixedZone(0));

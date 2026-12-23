@@ -1,7 +1,8 @@
-use binding::receipts::{Receipt, ReceiptKind, ReceiptTable, RequestDigest};
+use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use domain::PRODUCT;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
+use sync_core::digest::PayloadDigest;
 use sync_core::id::AccountId;
 use sync_postgres::errors::{UnreadColumn, store_fault};
 use sync_postgres::store::PgHandle;
@@ -17,16 +18,16 @@ impl PgReceipts {
     }
 
     pub fn stored_receipt(kind: ReceiptKind, id: &str, row: &PgRow) -> Result<Receipt, StoreFault> {
-        let digest: Option<Vec<u8>> = row.try_get("digest").map_err(store_fault)?;
+        let digest: Option<String> = row.try_get("digest").map_err(store_fault)?;
         let result: Option<String> = row.try_get("result").map_err(store_fault)?;
 
-        let digest = match digest {
-            Some(bytes) => {
-                let read = RequestDigest::new(&bytes);
-                Some(read.ok_or_else(|| UnreadColumn::new(PRODUCT, "gym.receipts.digest", &bytes))?)
-            }
-            None => None,
-        };
+        let digest =
+            match digest {
+                Some(hex) => Some(PayloadDigest::parse(&hex).map_err(|_| {
+                    UnreadColumn::new(PRODUCT, "gym.receipts.digest", hex.as_bytes())
+                })?),
+                None => None,
+            };
         Ok(Receipt::new(kind, id, digest, result.as_deref()))
     }
 }
@@ -64,14 +65,14 @@ impl<H: PgHandle> ReceiptTable<H> for PgReceipts {
 
         let kinds: Vec<&str> = receipts.iter().map(|receipt| receipt.kind().name()).collect();
         let ids: Vec<&str> = receipts.iter().map(Receipt::id).collect();
-        let digests: Vec<Option<Vec<u8>>> =
-            receipts.iter().map(|receipt| receipt.digest().map(RequestDigest::bytes)).collect();
+        let digests: Vec<Option<String>> =
+            receipts.iter().map(|receipt| receipt.digest().map(ToString::to_string)).collect();
         let results: Vec<Option<&str>> = receipts.iter().map(Receipt::result).collect();
 
         sqlx::query(
             "insert into gym.receipts (account, kind, id, digest, result)
              select $1, kind, id, digest, result
-             from unnest($2::text[], $3::text[], $4::bytea[], $5::text[])
+             from unnest($2::text[], $3::text[], $4::text[], $5::text[])
                as row (kind, id, digest, result)
              on conflict (account, kind, id) do nothing",
         )

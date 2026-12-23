@@ -7,67 +7,48 @@ and lifecycle hooks, releases holds on the first tab, requests persistent storag
 the session of their replica (`session.js`); from this module they import only `ReplicaChanged`, and a declaration of rails the
 `StoreName` of `store.js`.
 
-The device syncs one replica per composition (engine.md §2.4 Product rails). A `SyncSession` is one of them: its rails and
-the products it serves, each in its composition. `SyncReplicas` holds the device's sessions in order, each product served by
-exactly one, and answers the session of a product (`of(product)`), the bound ones (`bound()`) and the `seat`, the first,
-whose copy the shell reads. The app builds them once at its entry; the auth provider opens every one, drives each
-through every account change, and provides them to the rooms below (`SyncReplicasContext`). A product's code that is not a
-hook takes its session or engine as a collaborator. Every replica sends the same cookie credential.
+The device syncs one replica for each product, over rails of the product's own (engine.md §2.4 One registry a product). A
+`SyncSession` is one of them. `SyncReplicas` holds the device's sessions in order and answers the session of a product
+(`of(product)`), the bound ones (`bound()`) and the `seat`, the first, whose copy the shell reads. The app builds them once
+at its entry; the auth provider opens every one, drives each through every account change, and provides them to the rooms
+below (`SyncReplicasContext`). A product's code that is not a hook takes its session or engine as a collaborator. Every
+replica sends the same cookie credential.
 
-A product declares its rails in its route table (`rails`), and `src/shell/replicas.js` builds one session for each rails
-declared, serving the products that declare them, the shared store's first, since it holds the seat. Rails are:
+A product declares its rails in its own folder (`src/products/gym/rails.js`), beside the address its other requests go to,
+and names them in its route table (`rails`). `src/shell/replicas.js` builds one session for each product, in the products'
+order, roadmap's first, since it holds the seat; the shell names no product's address. Rails are:
 
 | Field | What it holds |
 |---|---|
-| `registry` | The composition the store speaks, whose name hello answers |
+| `registry` | The product's registry, whose name hello answers |
 | `storeName` | The store's name (`StoreName`, below) |
 | `base` | The address its transport and live socket reach, under which `/v1/sync` stands |
 | `pushedReplicaKey` | The key under which `/v1/me` names the replica the account's session last pushed for there |
 
-Products on the shared composition declare one and the same value, `SHARED_RAILS` (`src/shell/sharedRails.js`). A product with
-a server of its own declares its rails in its own folder, as `src/products/roadmap/rails.js` does, beside the address its
-other requests go to; the shell names none of it.
+A store's name (`StoreName`) names its IndexedDB database and its lock and channel names, so two replicas never share one:
+`wm-sync/gym`, `wm-tab-start/gym@1`, `wm-tab/gym@1` and `wm-sync/gym@1:<replica>` are gym's. Its telemetry names it too
+(`rails`). What older bundles kept, the store all products shared (`wm-sync`) among it, `src/shell/oldStores.js` deletes
+as a page starts.
 
-Where roadmap syncs is the build's, `VITE_ROADMAP_RAILS`, which the cut-over sets once (roadmap-service.md §11): `shared`,
-the value unset, keeps one replica of the shared composition serving gym, journal and roadmap; `own` gives roadmap a replica
-of its own rails' composition (version 18, whose hello names `roadmap`) in its own store, `wm-sync/roadmap`, synced under
-`/roadmap` of the roadmap service's address (`VITE_ROADMAP_API_BASE_URL` points a build at a service elsewhere). The shared
-store speaks its whole composition at either position (`registry`, version 16), as the C++ server composes and binds it while it withholds roadmap
-(engine.md §2.4 Moving a product): the C++ hello matches it and names no composition, and every roadmap row, cursor and
-notice the store holds still decodes. What a store serves is its session's products: the engine takes them (`products`,
-by default every product its registry carries to the web) and subscribes and judges sign-in lineage for those alone
-(§7.9), so at `own` the first reconcile forgets the roadmap scopes the shared store held, and the roadmap notices and
-device rows it kept stay as they stand, read by nothing: roadmap reads its own store, and the shared store's product hooks
-are gym's and journal's. Vite refuses to build or serve with any other value of the switch, and the module that reads it
-throws on one. The test runner unsets both values, so a suite tests the positions it names
-(`roadmapRails({ position, api })`) and never the build's. A rails store's telemetry names its rails (`rails`);
-the shared store's names none.
+A store says hello before anything else (engine.md §2.4), once it has a scope to pull: a signed-out browser that holds
+no tree open asks the server nothing. Until a 200 hello names its registry, the store sends no pull, push or live
+upgrade, and only its leader says that hello. A hello naming another registry, or none, stops the whole store in memory:
+the snapshot's `registryStop` says why (`{ stopped, expected, served? }`), the leader posts it on the store's channel so
+every tab's snapshot shows it, each tab files it once as `sync-registry`, and hello is said again on start, foreground
+and reconnect at once, and otherwise after the sender's backoff (§7.4). A hello naming the registry clears the stop in
+every tab and sends what waited. `RegistryGate` holds this wait and stop; every hello the engine says (`greet`, the
+sender's, the sign-in question's) is heard in one place (`hearHello`): stopped, upgrade, named or unnamed.
 
-A store's name (`StoreName`) names its IndexedDB database and its lock and channel names. The shared composition's store
-keeps the names it always had, `wm-sync`, `wm-tab-start@4`, `wm-tab@4` and `wm-sync@4:<replica>`; a store of other rails
-carries its name after a slash (`wm-sync/probe`, `wm-tab/probe@4`), so two replicas never share a database or a lock.
-
-From composition version 17 a start says hello before anything else (engine.md §2.4): until a 200 hello names the
-composition, the store sends no pull, push or live upgrade, and only its leader says that hello. A hello naming another
-composition, or none, stops the whole store in memory: the snapshot's `compositionStop` says why
-(`{ stopped, expected, served? }`), the leader posts it on the store's channel so every tab's snapshot shows it, each tab
-files it once as `sync-composition`, and hello is said again on start, foreground and reconnect at once, and otherwise
-after the sender's backoff (§7.4). A hello naming the composition clears the stop in every tab and sends what waited. A
-sign-in the stop holds answers it without a write or a request; the shell leaves such a replica out of every account
-change and binds it once the stop clears. Below version 17 nothing waits. `CompositionGate` holds this wait and stop;
-every hello the engine says (`greet`, the sender's, the sign-in's) is heard in one place (`hearHello`): stopped, upgrade,
-named or unnamed.
-
-The registry composes the shared gym, journal and roadmap registries at version 16, minimum 16. The deterministic
+Each product's `registry.js` reads what its store speaks, its product's own registry
+(`packages/api-contract/<product>/sync/<product>.registry.json`). The deterministic
 core and replica rules import `packages/api-contract/sync/reference/core` and `client` directly.
 The shared modules use `TextEncoder`, canonical base64url and vendored synchronous SHA-256, with no
-dependencies. `core/encoding.js` exposes the shared encoding helpers to web consumers;
-`core/content.js` holds the web content clock. IndexedDB, transport, leadership, session, telemetry
+dependencies. `core/encoding.js` exposes the shared encoding helpers to web consumers. IndexedDB, transport, leadership, session, telemetry
 and React bindings stay here. Reference server models and test oracles stay outside the shipping
 dependency graph.
 
 ```js
-const engine = await BrowserSyncEngine.open({ appVersion, telemetry, credentials });
+const engine = await BrowserSyncEngine.open({ registry, storeName: new StoreName('gym'), base: '/gym', endSession });
 const records = engine.observe('self/gym');
 // React: useSyncExternalStore(records.subscribe, records.getSnapshot).
 await engine.start();
@@ -108,7 +89,7 @@ D-17) and resolves to true; one the active replica does not hold is left alone, 
 and reports nothing.
 
 `observeEngine` and `getSnapshot` expose replica/auth/upgrade state, the active replica's `binding` and bound `account`
-(null for the anon replica), `storeCleared` (below), `compositionStop` (above, null while none stands) and `connection`: `offline` while the
+(null for the anon replica), `storeCleared` (below), `registryStop` (above, null while none stands) and `connection`: `offline` while the
 browser reports no network, `unreachable` after a request to the server got no answer or a 5xx answer
 and before one answers again, else `online`. The tab that makes a request tells the other tabs whether it
 was answered. The session owner's own requests count: `answered(answered)` takes whether one reached the server, and the
@@ -142,43 +123,41 @@ down (`ready: false, error: true`), and the engine gives up until the page is sh
 once as a `CommitError` of kind `store` and reports `storage`, and the next `pageshow` restores again. Views and
 transport are injectable and product-neutral.
 
-HTTP goes to the `base` origin the engine's owner passes (same-origin when none) and uses the session
-cookie; anonymous pulls explicitly omit credentials. The `credentials` port
-belongs to the session owner: `clear(account)` removes the credential after a completed sign-out or a cancelled
-sign-in, and answers `true` when the browser then holds none. The anon replica, which a live socket carrying a cookie
-can have paused, comes out of a finished sign-out unpaused, and a `clear` that answers `true` unpauses it again
-(engine.md §9.1). While a deletion is owed the live socket stays closed, since it would carry the cookie, and anonymous
-pulls go on; engine start and every reconnection run the deletion before the socket opens again.
-`credentialHeld(account)` takes what the session owner read of the browser's credential (`null` for none, `undefined`
-when it could not tell): a bound replica of another account pauses, as a 401 pauses it, and a paused anon replica
-unpauses once none is held. The shell tells it what each read of `/v1/me` finds (at open and restore, on focus, on
-reconnection and every 20 s, outside a sign-out); the engine asks no one itself. The transaction that pauses or unpauses
-the active replica emits `sync-auth-paused` with `paused` or `released`, once.
+HTTP goes to the `base` address the engine's owner passes (same-origin when none) and uses the session cookie. The anon
+replica's hellos and pulls omit it; only the hello of `askSignIn` sends it while that replica is active.
+
+The engine stores no token and sees no cookie. The shell owns the browser's session and tells each store which one the
+browser holds, by its id, after every read of `/v1/me` (`fetchMe`; engine.md §9.1 The browser's session). The store keeps
+it in `device.meta.session` as `{ id, account, pushedReplica, state }`, `state` one of `held`, `owed` and `ended`:
+
+| Call | What it does |
+|---|---|
+| `knownSession()` | The id the store last heard, which the shell takes before it reads the account |
+| `hearSession(read, since)` | Takes what that read found: `{ id, account, pushedReplica }`, `null` for no session, `undefined` when it could not tell. It keeps the session, and pauses or resumes the active replica by it. It answers `false`, changing nothing, where another tab overtook the read: the store no longer knows the session `since`, or still owes one its end |
+| `askSignIn(session)` | What a sign-in by that session asks of the store, binding nothing: `{ due, joins, holdsRecords }`, the work the person answers for, the work that joins the account whatever they answer, and the products the account holds records of. It says hello only where the store holds signed-out work |
+| `signInWork(holdsRecords)` | That work as it stands now, read again before the first bind |
+| `signIn(session, answers)` | Binds the store, on the device alone, and empties the anon replica it leaves behind of the trees it read (engine.md §7.10); `superseded` where the browser no longer holds the session |
+| `cancelSignIn(session)` | The store owes the session its end; `false` where it is bound or no longer holds it |
+| `endOwedSession()` | Ends it by the owner's `endSession(id)`, then unpauses the anon replica. The engine runs it as a sign-out finishes, at its start and on every reconnection |
+
+A finished sign-out owes the session its end in the write that finishes it. While an end is owed the live socket stays
+closed, since it would carry the cookie, and anonymous pulls go on. The transaction that pauses or unpauses the active
+replica emits `sync-auth-paused` with `paused` or `released`, once.
+
 A write that lets a replica id go, one a re-identify replaced or a removed replica's, records it in
 `device.meta.formerReplicas`, which keeps the latest 32: a session names only an id its own pushes carried, and while it
 is the browser's cookie the store lets that id go only by a re-identify, which its next push replays under the new id, so
 with the ids its replicas hold the store knows every id a session can still name. A write that changes no id changes
-nothing more. `sessionReplica(account, pushedReplica)` takes what a read of `/v1/me` for `account` answered as the replica
-its session last pushed for to the store's rails (null before its first accepted push there): `syncReplica` for the shared
-store, which the C++ server records, and `roadmapReplica` for roadmap's own, which the roadmap service reports to it.
-`fetchMe` reads those the device's rails name (`pushedReplicaKey`) into `pushedReplicas`, and the shell tells each store's
-engine its own after each read. The engine keeps it
-until the next read or the sign-out that ends the session, and decides it at once if the seat is bound to `account`, else in
-the write that binds it there, a sign-in question's answer included, before the bound replica's first push names one of the
-store's own ids. A store whose active replica is bound to `account` and which holds and let go of no such replica was
-cleared by the browser
-([web-device-parity.md](../../../../docs/foundation/web-device-parity.md) §7 Cleared). The write that finds it marks the
-store with that account (`device.meta.storeCleared`, `{ account }`) and emits `sync-store-cleared`, once: a reload, another
-tab and the next read find the mark, and a store is born after at most one clear. The snapshot's `storeCleared` says it to
-every tab of the store while that account's seat is active, and not to the signed-out seat or another account's; no screen
-draws it yet. A tab of a bundle from before `formerReplicas` that shares the store re-identifies without recording the id
-it let go, so a read before the new id's first accepted push tells a clear that did not happen.
-The engine stores no tokens. The shell owns the cookie session and pinned account decisions. Finished sign-out durably
-records cookie cleanup until the credentials port succeeds, and so does `cancelSignIn(account)`, which in the same write
-drops the pending sign-in; `cleanupCredentials()` runs the deletion owed. Sign-in drops a deletion owed for an earlier
-session, since the credential the browser holds is the one signing in. Sign-in uses a fresh
-hello and pins Add/Discard decisions, and empties the anon replica it leaves behind of the trees it read (engine.md
-§7.10). Same-account refreshes preserve held work until its deadline or a lifecycle transition. `beginSignOut`, `finishSignOut` and `cancelSignOut` expose the
+nothing more. The session's `pushedReplica` is the replica it last pushed for to the store's rails, null before its first
+accepted push there: `/v1/me` answers one for each product, under the key its rails name (`pushedReplicaKey`). A store
+bound to the session's account which holds and let go of no such replica was cleared by the browser
+([web-device-parity.md](../../../../docs/foundation/web-device-parity.md) §7 Cleared). The write that finds it, the bind of
+a sign-in among them, before the bound replica's first push names one of the store's own ids, marks the store with that
+account (`device.meta.storeCleared`, `{ account }`) and emits `sync-store-cleared`, once: a reload, another tab and the next
+read find the mark, and a store is born after at most one clear. The snapshot's `storeCleared` says it to every tab of the
+store while that account's seat is active, and not to the signed-out seat or another account's; no screen draws it yet.
+
+Same-account refreshes preserve held work until its deadline or a lifecycle transition. `beginSignOut`, `finishSignOut` and `cancelSignOut` expose the
 bounded flush and Keep/Discard session. `cancelSignOut()` resolves after the shared pause is durably
 released. Before the sender numbers a push it asks a fresh hello and sends only when the account, schema floor and device still match; otherwise it backs off. The leader flushes; every numbering transaction checks the shared session, and a Web Lock
 identifies its live owner. Cancel, finish and owner death release the pause. Pending product device
@@ -220,33 +199,17 @@ shares the rows and compares only rows whose identity changed; a read shares fro
 unchanged state keeps its identity from one publication to the next. A row is a value: a change
 replaces it and never edits it. The push request a write numbers leaves it as a copy.
 
-IndexedDB store versions are independent of the wire registry version:
-
-| Store version | Layout | Release evidence |
-|---|---|---|
-| 1 | Control and cache rows together in `records` | Legacy upgrade input; its shipping date is not recorded in the retained Git history. |
-| 2 | Control records in `records`; cached rows in `rows`, keyed `[generation, id]`, indexed by `generation` and `type` | The browser sync release, `082e971d`, dated 2026-10-05; the earliest retained implementation, `76b82e9c` on 2026-10-04, already opens version 2. |
-| 3 | Version 2's layout, holding Undo of an act's `journal`, `inverse` and `cancellation` control records | Introduced with Undo of an act (engine.md §7.3, K-3). |
-| 4 | Version 3's records; `rows` indexed by `type` alone | Introduced with the `generation` index's removal, 2026-12-05. |
-
-Version 4 deletes the `generation` index of `rows`, which nothing read: a whole generation is read and
-cleaned along the primary key, and IndexedDB's commit pays for every index entry a row writes. A row
-still carries its `generation`. Version 3 changes no object store; it shuts out every bundle older than
-Undo of an act, whose writes would drop the journal's control records and number its waiting inverse
-slots unbound. Each raise shuts out every older bundle: its open tab closes at the upgrade's
-`versionchange`, and its later open fails with `VersionError`, reported as `sync-store-version`, leaving
-every record and row as they are, while the shell says the device's saved work could not open and to
-reload. A version-two or version-three database upgrades by deleting the index, every record and row
-unchanged. A version-one database upgrades in one atomic IndexedDB version-change transaction. Every
-replica's confirmed, spent and staged rows move to their cache generations; controls, outboxes, notices
-and device work survive unchanged. An aborted upgrade closes its connection, reports
-`sync-store-upgrade` and retains the complete older store for retry. A blocked open rejects and abandons its request: a later upgrade aborts before migration,
-and a late successful connection closes. Open stores close on `versionchange`, and their engine steps aside
+The store's IndexedDB version is independent of the wire registry's. It is 1: control records in `records`, and cached rows
+in `rows`, keyed `[generation, id]` and indexed by `type` alone, since a whole generation is read and cleaned along the
+primary key and IndexedDB's commit pays for every index entry a row writes. Raising it shuts out every older bundle: its
+open tab closes at the upgrade's `versionchange`, and its later open fails with `VersionError`, reported as
+`sync-store-version`, leaving every record and row as they are, while the shell says the device's saved work could not open
+and to reload. A version change that aborts closes its connection, reports `sync-store-upgrade`, leaves the store as it was
+and is tried again at the next open. A blocked open rejects and abandons its request: a later upgrade aborts before it
+changes anything, and a late successful connection closes. Open stores close on `versionchange`, and their engine steps aside
 (engine.md §7.8): it releases its tab locks and channel, publishes `upgradeRequired` and `superseded` for the
-shell's update prompt and reloads only when nothing on the screen would be lost. Lock and channel names carry the store version (and the store's name, above), so a tab of an older version, the
-released bundle's among them, holding its locks until its page closes, blocks no current tab. Native Chromium
-regressions verify every row after upgrade, abort, blocked-open retry and reopen, and exercise real
-version changes. Fixture reads wait for transaction completion before closing their connections.
+shell's update prompt and reloads only when nothing on the screen would be lost. Lock and channel names carry the store version (and the store's name, above), so a tab of an older version, holding its
+locks until its page closes, blocks no current tab.
 
 Every publication, at open, after each write and whenever another tab's write moves the store, reads every
 scope the active replica holds rows of. So a view or a kit read of any scope, held or not, answers the device's
@@ -292,19 +255,14 @@ checks the stop before using the network. CI uses `VITE_RELEASE` as the build id
 bound active plus pending work to 64 frames and 1 MiB; overflow closes the socket and recovers through
 pulls. A hidden leader yields to a visible peer. Unsupported coordination fails explicitly.
 
-`npm run test:sync` claims all 63 client/all corpus files (1204 vectors/transcript steps) and runs the
+`npm run test:sync` claims every client/all corpus file and each product's `client.json`, and runs the
 persisted runtime, fake IndexedDB and real Chromium tests. Playwright is dev-only. Test/build scripts
 install Chromium automatically; Linux CI also installs its system dependencies. No browser test is
-skipped when Chromium is unavailable. `npm run test:sync:fuzz` runs 500×300 core replay, 20×80 random
-persisted replay and a 20-seed persisted fault campaign. Every campaign seed exercises the 34-event
+skipped when Chromium is unavailable. `fuzz/` runs 20×80 random persisted replay and a 20-seed persisted
+fault campaign: every campaign seed exercises the 34-event
 §11.3 fault inventory, with active-event, principal-isolation, restart, guard, terminal death,
-convergence, counters/caps, digest, existence and outbox checks.
-
-`npm run test:sync:server -- /absolute/backend/build` runs an isolated port-8090 server, creates a
-unique database, applies `schema.sql`, mints a local session, and replays gym/journal writes with a
-lost push reply. It requires `windmill_server` and Postgres client tools from `backend/RUNNING.md`
-(set `PGHOST` outside macOS). It stops its listener by port and drops its database. The repository's nightly workflow is outside web
-territory; scheduling this script there remains an integration task. `npm run build` also bundles
+convergence, counters/caps, digest, existence and outbox checks. The unit, property and replay tests of the shared
+core and client are the reference's own (`packages/api-contract/sync`, `npm test`). `npm run build` also bundles
 the browser engine separately and rejects Node builtins. The app shell caches the built room assets for offline reload; product adapters own their projections and migration.
 
 `react.js` exports hooks that each name the product whose replica they read: `useSyncSession(product)` (the product's
@@ -323,7 +281,7 @@ sign-in decision the product answers itself, what a sign-in question in the shel
 due)`, its work kind by kind (`{ items: [{ label, detail? }], total, held, onStep }`), or `signedOutWork`, the record type
 it counts with the product's own words for it (`counted(n)`, `many`), and `adoptionCount(engine)` —,
 `signInWords(engine, due)` and `signOutWords(engine, question)` for a question the product words itself, and
-`seatWillChange(engine)`, which the shell runs before the seat changes
+`seatWillChange(engine)`, which the shell runs for every product before the first store of a change of the seat moves
 (`web/CLAUDE.md`) — and the session owner composes every group into the engine options; `prepare` runs before the first
 network request.
 

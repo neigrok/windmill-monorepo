@@ -147,7 +147,8 @@ test('HTTP proxy preserves method, query, body, status and end-to-end headers', 
     });
     response.end('{"accepted":true}');
   } });
-  for (const path of ['/v1?exact=yes', '/v1/events?key=a%2Fb&key=c', '/oauth', '/oauth/token']) {
+  for (const path of ['/v1?exact=yes', '/v1/events?key=a%2Fb&key=c', '/oauth', '/oauth/token',
+    '/roadmap/v1/sync/hello', '/roadmap/mcp', '/gym/v1/sessions?limit=2', '/journal/v1/sync/push']) {
     const response = await request(site.port, path, {
       method: 'POST', body: '{"synthetic":true}',
       headers: { authorization: 'Bearer synthetic', cookie: 'session=synthetic', 'content-type': 'application/json',

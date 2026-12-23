@@ -340,12 +340,10 @@ most 2.5 seconds, until the page draws in that language (Localization). `test/bo
 
 ## Production
 
-Production uses one origin: Caddy routes `/v1` and `/oauth` to the backend. API requests are
-relative and collaboration sockets use the page's `ws(s)` origin. `VITE_API_BASE_URL` overrides
-this only for preview builds. Caddy routes the roadmap service's own paths to it (`/roadmap/v1`, `/roadmap/mcp`,
-`/v1/trees`, `/v1/gallery`, `/t`, `/gallery` and `/og`), and a build whose `VITE_ROADMAP_RAILS` is `own` syncs roadmap
-there, under `/roadmap`; unset, it is `shared`, and vite refuses any other value. `VITE_ROADMAP_API_BASE_URL` points
-roadmap's sync and REST at a service elsewhere, as one on this machine (`http://localhost:18086`).
+Production uses one origin: Caddy routes each product's paths to its service (`/roadmap`, `/gym` and `/journal`, and
+roadmap's public `/v1/trees`, `/v1/gallery`, `/t`, `/gallery` and `/og`), and the other `/v1` paths and `/oauth` to the backend, which owns
+accounts and sessions. Requests are relative and live sockets use the page's `ws(s)` origin. `VITE_API_BASE_URL` overrides
+that one origin, for a preview build or a stack on this machine, whose origin must route to the services too.
 
 `.github/workflows/web.yml` builds and rsyncs `dist/` on trusted runs. On a fresh host, web must
 land before backend deployment because the embedder mounts weights from the web directory. Its paths
@@ -399,23 +397,33 @@ of what signing out discards from the tab, and its `forgetDevice` drops it; no p
 a write: gym's Coach and roadmap's end their running turns there. Its `sync.signOutForgets(engine)` names, as the sign-out is decided, the
 device rows the finished sign-out takes from the account's replica (`finishSignOut`'s `forgetDeviceRows`), in the write
 that finishes it, so a sign-out cancelled or failed keeps them: gym's Coach names its mark and its pictures, and roadmap's its own. A product's
-`sync.seatWillChange(engine)` runs before the seat changes: before a sign-in binds the device to an account (one the
-engine resumes as it starts included) and before a sign-out finishes, in rail order, each awaited for at most five seconds
+`sync.seatWillChange(engine)` runs before its product's store changes seat: before a sign-in asks what the store holds, and before a sign-out
+takes the first store, for every product at once, since another tab finishes the others as soon as one has left. It is awaited for at most five seconds
 (`DeviceSeat.willChange`); one that throws or outlasts that is reported and the seat changes without it. Gym saves each
-signed-out workout for adoption there, roadmap's Coach ends the turn its page runs, and the journal ends a running Talk take,
-saving what it heard. A sign-in question is asked in its product's words (`sync.signInWords`, as
-roadmap's), or else in the shell's, consistency 7d's with *this browser*, around what the product counts: kind by kind,
+signed-out workout for adoption there, roadmap's Coach ends the turn its page runs, and the journal saves what its editor
+holds unsaved and ends a running Talk take, saving what it heard. A sign-in asks one question for the work of every product, in that product's words where it is one product's alone
+(`sync.signInWords`, as roadmap's), or else in the shell's, consistency 7d's with *this browser*, around what each product counts: kind by kind,
 each with what names it (`sync.signInWork`, gym's workouts, routines, weigh-ins, movements and settings), or by its one noun
 (`sync.signedOutWork`, counted by `adoptionCount`, the journal's pages) beside its unsaved device work. It is a dialog from
 744px and a page below, as flow 50 draws roadmap's: Add and Discard of equal weight and Cancel sign-in, which Escape is
 too; Discard asks again before it deletes anything, in the words' `discard` (*Discard all of it?* where a product's words
-carry none), and Cancel or Escape there returns to the question. A cancelled sign-in signs the account out and leaves the
-work from before on the device. A product may word its sign-out too (`sync.signOutWords`, for a sign-out whose work is
-all its own and that no notice joins), with flow 50's Keep and quiet Discard. Each due product is asked in turn. Account closure records a durable intent and discards that
+carry none), and Cancel or Escape there returns to the question. Where other signed-out work joins the account whatever the
+person answers, because the account holds nothing of that product or the product adds it unasked (`sync.adoptionAnswer`),
+the question and its second one say so in one sentence that counts it. A cancelled sign-in signs the account out and leaves
+every store as it was before that sign-in began, from any document: no store is bound before the question is answered, and
+one bound before it stays bound, its session ended (engine.md §7.10). `ReplicaTransitions` keeps the order. Another tab is
+asked to read the account again; what it had read before, or an answer given there meanwhile, the stores refuse, whether it
+hears or not, and nothing it asked of is added or discarded. A question left unanswered is asked again by the page's next read of
+the account, at open, on focus, on reconnection or within 20 seconds. Where the account cannot be read the page goes by the
+seat's store: signed out where it is bound to no one, a sign-out cut short finished first (engine.md §9.1); the account it is bound to where
+the last one this browser remembers is that account; and neither where it is not, since that is a sign-in its page did not
+live to settle, whose account takes what is typed. The sign-in door ends every session a sign-out still owes its end before
+it leaves for Google. A product may word its sign-out too (`sync.signOutWords`, for a sign-out whose work is
+all its own and that no notice joins), with flow 50's Keep and quiet Discard. Account closure records a durable intent and discards that
 account's device data without a second question, recovering interrupted cleanup before ordinary auth refresh: each
 product's `forgetDevice` hears `closed` for it.
-The device runs one sync replica per composition (`SyncReplicas`, built once in `src/shell/replicas.js` from the `rails`
-each product declares: one shared replica, and roadmap's own beside it where the build's `VITE_ROADMAP_RAILS` is `own`);
+The device runs one sync replica for each product, each with its own store and service (`SyncReplicas`, built once in
+`src/shell/replicas.js` from the `rails` each product declares, roadmap's first, which holds the seat);
 the auth provider opens each and drives it through every sign-in, sign-out and account switch, and each
 product reaches its own replica, never a module singleton. `platform/sync/react.js` exports `useSyncSession(product)`,
 `useSyncReplica(product)`, `useSeatReplica()`, `useSyncEngine(product)`, `useSyncRecords(product, scope)` and
@@ -443,7 +451,8 @@ Server features name their connection requirement in the offline state.
 Product session contributions are static `routes.session = { Provider, Notice, invalidateAccount, modules }` entries;
 `modules` names the source files the session may load on every page, whose copy the boot preloads: the boot reads the
 registry in Node.
-`ProductSessions` mounts them above keyed routes, with Auth's read-only `DocumentDataScope`. A scope is pending
+`ProductSessions` mounts them above keyed routes, with Auth's read-only `DocumentDataScope`. The stores of the products
+that contribute a session say whose its data is, and no other product's store holds it back. A scope is pending
 until a usable engine holder resolves, ready for that owner, or changing while committed cleanup is fenced.
 Replacement and committed cleanup advance the epoch before invalidating product memory and publishing account
 changes; each invalidator is isolated. Lapse and same-owner recovery retain the epoch. Completion requires the

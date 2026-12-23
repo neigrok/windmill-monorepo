@@ -11,14 +11,16 @@ const fixture = `
   import React from 'react';
   import { createRoot } from 'react-dom/client';
   import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-  import { registry } from '/src/platform/sync/schema.js';
+  import { registry } from '/src/products/journal/registry.js';
   import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
   import { SyncReplicasContext } from '/src/platform/sync/react.js';
   import { StoreName } from '/src/platform/sync/store.js';
   import { usePages } from '/src/products/journal/usePages.js';
   import { localDay } from '/src/products/journal/localDay.js';
+  import { signIn } from '/test/platform/sync/signIn.js';
+  window.signIn = signIn;
   let root, replicas;
-  // The page's rooms, under the replicas the open store is held by.
+  // The page's rooms, under the replicas, the journal's alone, the open store is held by.
   function draw(element) {
     root.render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, element));
   }
@@ -27,37 +29,32 @@ const fixture = `
     if (endpoint !== 'hello' || !window.helloAs) throw new Error('offline');
     const at = Date.now();
     return { response: { status: 200, body: { serverTime: at, epoch: 'ep-1', as: window.helloAs, schema: registry.version,
-      minSchema: registry.minVersion, holdsRecords: Object.fromEntries(Object.keys(registry.products).map((product) => [product, false])) } },
+      minSchema: registry.minVersion, registry: registry.name, holdsRecords: { journal: false } } },
     timing: { send: { wall: at, mono: at, boot: 'test' }, recv: { wall: at, mono: at, boot: 'test' } } };
   }
-  export async function open(name, { carry = false, legacy = null, unread = false } = {}) {
+  export async function open(name, { signedOut = false } = {}) {
     const storeName = new StoreName(name);
-    replicas = new SyncReplicas([new SyncSession({ registry, storeName, base: '', products: Object.keys(registry.products) })]);
+    replicas = new SyncReplicas([new SyncSession({ product: 'journal', registry, storeName, base: '' })]);
     window.replicas = replicas;
     const options = { registry,
       transport: { request: hello, openLive() { throw new Error('offline'); } },
       telemetry: { failure() {}, event() {} } };
-    if (carry) {
-      if (legacy) localStorage.setItem('wm.journal.v2.pages.anon', JSON.stringify(legacy));
-      window.engine = await replicas.seat.open({ ...options, prepare: async (opened) => {
-        opened.setOnline(false);
-        const { CarryOver } = await import('/src/products/journal/carry.js');
-        await new CarryOver(opened).start();
-      } });
+    if (signedOut) {
+      window.engine = await replicas.seat.open(options);
+      engine.setOnline(false);
+      replicas.seat.publish({ online: false });
     } else {
       window.engine = await BrowserSyncEngine.open({ ...options, storeName });
-      engine.setOnline(false);
       await engine.start();
+      engine.setOnline(false);
       await engine.write(null, (device) => {
         const replica = device.activeReplica;
         replica.meta.state = 'bound'; replica.meta.account = 'A'; replica.meta.serverEpoch = 'ep-1';
-        if (unread) return;
         replica.cursorOf('self/journal').booted = true;
         if (!replica.confirmedRow('self/journal', 'page', localDay())) replica.putConfirmed('self/journal', {
           t: 'page', id: localDay(), seq: 1, rc: 1, ru: 1,
-          f: { mood: [0, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'],
-            documentStamp: [{ ms: 1, counter: 0, actor: 'srv' }, '1:0:srv'] },
-          x: { body: { text: 'account text', rev: 1, base: null } },
+          f: { mood: [0, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'] },
+          x: { body: { text: 'account text', rev: 1, merged: false } },
         });
       }, ['self/journal']);
       replicas.seat.engine = engine;
@@ -85,16 +82,6 @@ const fixture = `
     draw(React.createElement(Editor));
   }
   export function unmountEditor() { root.unmount(); }
-  // The Settings row, mounted afresh each time, as opening Settings mounts it.
-  let shown = 0;
-  export async function showUnclaimed(account) {
-    const { UnclaimedPagesRow } = await import('/src/products/journal/settings/UnclaimedPagesRow.jsx');
-    draw(React.createElement(UnclaimedPagesRow, { account, key: ++shown }));
-  }
-  export async function showCanvas() {
-    const { Canvas } = await import('/src/products/journal/Canvas.jsx');
-    draw(React.createElement(Canvas));
-  }
   export async function showEchoCanvas() {
     const { Canvas } = await import('/src/products/journal/Canvas.jsx');
     const { useEchoes } = await import('/src/products/journal/echoes/useEchoes.js');
@@ -152,12 +139,44 @@ function seat(page, { account, text, day = null }) {
       Object.assign(replica.meta, { state: 'bound', account, serverEpoch: 'ep-1' });
       replica.cursorOf('self/journal').booted = true;
       replica.putConfirmed('self/journal', { t: 'page', id: day ?? localDay(), seq: 1, rc: 1, ru: 1,
-        f: { mood: [null, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'],
-          documentStamp: [{ ms: 1, counter: 0, actor: 'srv' }, '1:0:srv'] },
-        x: { body: { text, rev: 1, base: null } } });
+        f: { mood: [null, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'] },
+        x: { body: { text, rev: 1, merged: false } } });
     }, ['self/journal']);
   }, { account, text, day });
 }
+
+// The page writes that wait to be sent, oldest first: the day, the words with the text they were typed over, and the answers.
+function queued(page) {
+  return page.evaluate(() => engine.device.activeReplica.entries('self/journal').flatMap(({ intent, baseTexts }) => intent.d
+    .filter(({ t }) => t === 'page')
+    .map(({ id, f = {}, x }) => ({ day: id, ...(x && { body: x.body.text, over: Object.values(baseTexts)[0] }),
+      ...Object.fromEntries(Object.entries(f).map(([name, [value]]) => [name, value])) }))));
+}
+const state = (page, expected) => page.waitForFunction((expected) => document.querySelector('main').dataset.saveState === expected, expected);
+// How many saves have been answered, kept or not.
+const saves = (page, count) => page.waitForFunction((count) => Number(document.querySelector('main').dataset.saveTick) === count, count);
+const today = (page) => page.evaluate(async () => (await import('/src/products/journal/localDay.js')).localDay());
+// The page's clock stands still, so what is typed waits staged until the test lets the 600 ms pass. It stops further ahead
+// than any wait of the page's lasts, since a clock can't be stopped at a time a slow page has already passed.
+async function holdClock(page) {
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 10_000);
+}
+const passStage = (page) => page.clock.runFor(600);
+// The day turns under the open page, which hears it as the window takes focus.
+async function passMidnight(page) {
+  await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+}
+// The next save reaches the store and is answered when the test says so (`releaseSave`).
+const holdNextSave = (page) => page.evaluate(() => {
+  const commit = engine.commit.bind(engine);
+  engine.commit = async (...args) => {
+    engine.commit = commit;
+    const result = await commit(...args);
+    return new Promise((resolve) => { window.releaseSave = () => resolve(result); });
+  };
+});
 
 test('Chromium: an equivalent source edit keeps its echo and Read highlights the current source', async () => {
   await ready;
@@ -168,7 +187,7 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
     const original = `e\u0301 before. ${quote} after.`;
     const sourceDay = '2026-05-29';
     const opened = [];
-    await page.route('**/v1/journal/echoes**', async (route) => {
+    await page.route('**/journal/v1/echoes**', async (route) => {
       if (route.request().method() === 'POST') {
         opened.push(new URL(route.request().url()).pathname);
         return route.fulfill({ status: 204 });
@@ -179,9 +198,8 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
     const writeSource = (text, seq) => page.evaluate(async ({ sourceDay, text, seq }) => {
       await engine.write(null, (device) => device.activeReplica.putConfirmed('self/journal', {
         t: 'page', id: sourceDay, seq, rc: 1, ru: seq,
-        f: { mood: [null, seq + ':0:srv'], energy: [null, seq + ':0:srv'], source: ['typed', seq + ':0:srv'],
-          documentStamp: [{ ms: seq, counter: 0, actor: 'srv' }, seq + ':0:srv'] },
-        x: { body: { text, rev: seq, base: null } },
+        f: { mood: [null, seq + ':0:srv'], energy: [null, seq + ':0:srv'], source: ['typed', seq + ':0:srv'] },
+        x: { body: { text, rev: seq, merged: false } },
       }), ['self/journal']);
     }, { sourceDay, text, seq });
     await writeSource(original, 2);
@@ -205,7 +223,7 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
     await page.waitForFunction(() => !document.querySelector('.je-ink-open'));
     assert.equal(new URL(page.url()).hash, '#/journal');
     assert.deepEqual(await page.evaluate(() => window.echoes.hops), []);
-    assert.deepEqual(opened, ['/v1/journal/echoes/2026-10-01/2026-05-29/opened']);
+    assert.deepEqual(opened, ['/journal/v1/echoes/2026-10-01/2026-05-29/opened']);
   } finally { await context.close(); }
 });
 
@@ -216,253 +234,67 @@ test('Chromium: settled journal saves use remote body updates for later mood and
     const first = await open(context, 'journal-two-tabs');
     const second = await open(context, 'journal-two-tabs');
     await first.getByRole('textbox', { name: 'Body' }).fill('tab one original');
-    await first.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
+    await saves(first, 1);
     await body(second, 'tab one original');
     await second.getByRole('textbox', { name: 'Body' }).fill('tab two newer prose');
     await body(first, 'tab two newer prose');
     await first.getByRole('button', { name: 'Mood', exact: true }).click();
-    await first.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 2);
+    await saves(first, 2);
     await body(second, 'tab two newer prose');
     assert.equal(await first.getByRole('textbox', { name: 'Body' }).inputValue(), 'tab two newer prose');
     await second.getByRole('textbox', { name: 'Body' }).fill('tab two newest prose');
     await body(first, 'tab two newest prose');
     await first.getByRole('button', { name: 'Energy', exact: true }).click();
-    await first.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 3);
+    await saves(first, 3);
     await body(second, 'tab two newest prose');
     await second.waitForFunction(() => document.querySelector('output').textContent === '[4,7]');
-    assert.deepEqual(await first.evaluate(() => {
-      const args = engine.device.activeReplica.entries('self/journal').at(-1).intent.cmd.args;
-      return { body: args.body, mood: args.mood, energy: args.energy };
-    }), { body: 'tab two newest prose', mood: 4, energy: 7 });
-  } finally { await context.close(); }
-});
-
-test('Chromium: an oversized draft survives offline reload and a correction replaces it', async () => {
-  await ready;
-  const context = await browser.newContext();
-  try {
-    const page = await open(context, 'journal-oversized-draft');
-    const draft = 'é'.repeat(65537);
-    await page.getByRole('textbox', { name: 'Body' }).fill(draft);
-    await page.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
-    assert.equal(await page.evaluate(() => engine.device.activeReplica.entries('self/journal').length), 0);
-    await reopen(page, 'journal-oversized-draft');
-    await body(page, draft);
-    await page.getByRole('textbox', { name: 'Body' }).fill('corrected writing');
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    assert.equal(await page.evaluate(() => engine.device.activeReplica.deviceRows('journal')['pendingClaim:__editorDraft__'] ?? null), null);
-    await reopen(page, 'journal-oversized-draft');
-    await body(page, 'corrected writing');
-  } finally { await context.close(); }
-});
-
-test('Chromium: an untouched recovered draft follows a peer correction before a scale edit', async () => {
-  await ready;
-  const context = await browser.newContext();
-  try {
-    const first = await open(context, 'w6-journal-recovered-peer-correction');
-    const draft = 'X'.repeat(131073);
-    await first.getByRole('textbox', { name: 'Body' }).fill(draft);
-    await first.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
-    const second = await open(context, 'w6-journal-recovered-peer-correction');
-    await body(second, draft);
-    const corrected = 'corrected words in tab one';
-    await first.getByRole('textbox', { name: 'Body' }).fill(corrected);
-    await second.waitForFunction((corrected) => engine.device.activeReplica.entries('self/journal')
-      .at(-1)?.intent.cmd.args.body === corrected, corrected);
-    await second.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    assert.equal((await second.getByRole('textbox', { name: 'Body' }).inputValue()).length, corrected.length);
-    await body(second, corrected);
-    await second.getByRole('button', { name: 'Mood', exact: true }).click();
-    await second.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    assert.deepEqual(await second.evaluate(() => {
-      const args = engine.device.activeReplica.entries('self/journal').at(-1).intent.cmd.args;
-      return { body: args.body, mood: args.mood, energy: args.energy };
-    }), { body: corrected, mood: 4, energy: null });
-    assert.equal(await second.evaluate(async (draft) => {
-      const { EditorDraft } = await import('/src/products/journal/domain/writing.js');
-      return Object.entries(engine.device.activeReplica.deviceRows('journal'))
-        .some(([key, row]) => key.startsWith(EditorDraft.recoveryPrefix) && row.document.body === draft);
-    }, draft), true);
-    await reopen(second, 'w6-journal-recovered-peer-correction');
-    await body(second, corrected);
-  } finally { await context.close(); }
-});
-
-test('Chromium: recovered storage updates refresh untouched input while locally typed words survive a peer correction', async () => {
-  await ready;
-  const context = await browser.newContext();
-  try {
-    const name = 'w6-journal-recovered-peer-update';
-    const first = await open(context, name);
-    const initial = 'A'.repeat(131073);
-    await first.getByRole('textbox', { name: 'Body' }).fill(initial);
-    await first.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
-    const second = await open(context, name);
-    await body(second, initial);
-    const updated = 'B'.repeat(131074);
-    await first.getByRole('textbox', { name: 'Body' }).fill(updated);
-    await second.waitForFunction((updated) => engine.device.activeReplica.deviceRows('journal')
-      ['pendingClaim:__editorDraft__']?.document.body === updated, updated);
-    await second.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    assert.equal((await second.getByRole('textbox', { name: 'Body' }).inputValue()).length, updated.length);
-    await body(second, updated);
-    const local = 'C'.repeat(131075);
-    await second.getByRole('textbox', { name: 'Body' }).fill(local);
-    await second.waitForFunction((local) => engine.device.activeReplica.deviceRows('journal')
-      ['pendingClaim:__editorDraft__']?.document.body === local, local);
-    await first.getByRole('textbox', { name: 'Body' }).fill('peer correction after local typing');
-    await second.waitForFunction(() => engine.device.activeReplica.entries('self/journal')
-      .at(-1)?.intent.cmd.args.body === 'peer correction after local typing');
-    await body(second, local);
-    assert.equal(await second.evaluate(async (local) => {
-      const { EditorDraft } = await import('/src/products/journal/domain/writing.js');
-      return Object.entries(engine.device.activeReplica.deviceRows('journal'))
-        .some(([key, row]) => key.startsWith(EditorDraft.recoveryPrefix) && row.document.body === local);
-    }, local), true);
-    await second.getByRole('button', { name: 'Energy', exact: true }).click();
-    await second.waitForFunction(() => engine.device.activeReplica.deviceRows('journal')
-      ['pendingClaim:__editorDraft__']?.document.energy === 7);
-    await reopen(second, name);
-    await body(second, local);
-    assert.equal(await second.getByRole('status', { name: 'Scores' }).textContent(), '[0,7]');
-  } finally { await context.close(); }
-});
-
-test('Chromium: Canvas exposes the complete recovered draft beside the corrected page after peer correction and reload', async () => {
-  await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
-  try {
-    const name = 'w6-journal-recovery-canvas';
-    const first = await open(context, name, '2026-10-01T12:00:00Z');
-    const original = 'preserved writing '.repeat(8000);
-    await first.getByRole('textbox', { name: 'Body' }).fill(original);
-    await first.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
-    const second = await open(context, name, '2026-10-01T12:00:00Z');
-    await body(second, original);
-    await first.getByRole('textbox', { name: 'Body' }).fill('corrected page remains today');
-    await body(second, 'corrected page remains today');
-    for (const reload of [false, true]) {
-      if (reload) await reopen(second, name);
-      await second.evaluate(async () => (await import('/journal-hook-fixture.js')).showCanvas());
-      const today = second.getByRole('textbox', { name: 'Write today', exact: true });
-      await today.waitFor();
-      assert.equal(await today.inputValue(), 'corrected page remains today');
-      await second.getByText('Recovered drafts (1)', { exact: true }).click();
-      await second.getByText('2026-10-01 · draft 1', { exact: true }).click();
-      const recovered = second.getByRole('textbox', { name: 'Recovered draft 1 from 2026-10-01', exact: true });
-      await recovered.waitFor({ state: 'visible' });
-      assert.equal((await recovered.inputValue()).length, original.length);
-      assert.equal(await recovered.inputValue(), original);
-      assert.equal(await recovered.evaluate((field) => field.readOnly), true);
-      assert.equal(await second.locator('.journal-recoveries details > p').textContent(), 'Mood: 0 · Energy: not answered · typed');
-      assert.equal(await today.inputValue(), 'corrected page remains today');
-    }
-  } finally { await context.close(); }
-});
-
-test('Chromium: first offline open carries oversized writing from before the engine for correction and durable reload', async () => {
-  await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
-  try {
-    const name = 'w6-journal-legacy-offline-migration';
-    const original = 'legacy writing '.repeat(10000);
-    const legacy = Object.fromEntries([
-      ['2026-10-01', original], ['2026-09-30', 'valid older page'],
-    ].map(([day, body]) => [day, { page: { day, body, mood: 0, energy: null, source: 'spoken', stamp: '1:0:legacy' }, needsPush: true, read: false }]));
-    const page = await open(context, name, '2026-10-01T12:00:00Z', { carry: true, legacy });
-    await body(page, original);
-    assert.deepEqual(await page.evaluate(async () => {
-      const { ready, error } = window.replicas.seat.getSnapshot();
-      return { ready, error, closed: engine.closed,
-        legacy: localStorage.getItem('wm.journal.v2.pages.anon'),
-        commands: engine.device.activeReplica.entries('self/journal').filter((entry) => entry.intent.cmd).map((entry) => entry.intent.cmd.args.body) };
-    }), { ready: true, error: false, closed: false, legacy: null, commands: ['valid older page'] });
-    assert.equal(await page.getByRole('status', { name: 'Scores' }).textContent(), '[0,null]');
-    await page.getByRole('textbox', { name: 'Body' }).fill('corrected legacy writing');
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    await reopen(page, name, { carry: true });
-    await body(page, 'corrected legacy writing');
-    assert.deepEqual(await page.evaluate(() => engine.device.activeReplica.entries('self/journal').filter((entry) => entry.intent.cmd).map((entry) => ({
-      day: entry.intent.cmd.args.day, body: entry.intent.cmd.args.body,
-    }))), [
-      { day: '2026-09-30', body: 'valid older page' },
-      { day: '2026-10-01', body: 'corrected legacy writing' },
+    const day = await today(first);
+    assert.deepEqual(await queued(first), [
+      { day, body: 'tab one original', over: 'account text' },
+      { day, body: 'tab two newer prose', over: 'tab one original' },
+      { day, mood: 4 },
+      { day, body: 'tab two newest prose', over: 'tab two newer prose' },
+      { day, energy: 7 },
     ]);
-    assert.equal(await page.evaluate(async (original) => {
-      const { EditorDraft } = await import('/src/products/journal/domain/writing.js');
-      return Object.entries(engine.device.activeReplica.deviceRows('journal'))
-        .some(([key, row]) => key.startsWith(EditorDraft.recoveryPrefix) && row.document.body === original);
-    }, original), true);
   } finally { await context.close(); }
 });
 
-test('Chromium: a browser from before the engine carries each seat\'s owed pages as that seat becomes active, and restores and discards the unattributed signed in', async () => {
+test('Chromium: a page too long to save stands on the screen alone, and a shorter one is saved over the page it was typed over', async () => {
   await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const context = await browser.newContext();
   try {
-    const name = 'w6-journal-carry-seats';
-    const page = (day, body, { owed = true, read = false, mood = null, energy = null } = {}) =>
-      ({ [day]: { page: { day, body, mood, energy, source: 'typed', stamp: '1:0:legacy' }, needsPush: owed, read } });
-    const stores = {
-      'wm.journal.v2.pages.anon': { ...page('2026-09-28', 'written signed out') },
-      'wm.journal.v2.pages.u.A': { ...page('2026-09-29', 'owed to A', { read: true }), ...page('2026-09-20', 'A\'s copy of its page', { owed: false, read: true }) },
-      'wm.journal.pages.u.B': { ...page('2026-09-30', 'owed to B', { mood: 3, energy: 2 }) },
-      'wm.journal.v2.pages.unclaimed': { ...page('2026-09-15', 'nobody\'s to say') },
-    };
-    const first = await context.newPage();
-    first.setDefaultTimeout(10000);
-    await first.clock.setFixedTime(new Date('2026-10-01T12:00:00Z'));
-    await first.goto(`${origin}/journal-hook-test`);
-    await first.evaluate((stores) => { for (const [key, value] of Object.entries(stores)) localStorage.setItem(key, JSON.stringify(value)); }, stores);
-    await first.evaluate(async (name) => { await (await import('/journal-hook-fixture.js')).open(name, { carry: true }); }, name);
+    const page = await open(context, 'journal-too-long');
+    const pasted = 'é'.repeat(65537);
+    await page.getByRole('textbox', { name: 'Body' }).fill(pasted);
+    await state(page, 'tooLong');
+    await body(page, pasted);
+    assert.deepEqual(await queued(page), []);
+    await page.getByRole('textbox', { name: 'Body' }).fill('shorter writing');
+    await saves(page, 2);
+    await state(page, 'offline');
+    assert.deepEqual(await queued(page), [{ day: await today(page), body: 'shorter writing', over: 'account text' }]);
+    await reopen(page, 'journal-too-long');
+    await body(page, 'shorter writing');
+  } finally { await context.close(); }
+});
 
-    const seen = () => first.evaluate(() => ({
-      stores: Object.keys(localStorage).filter((key) => key.startsWith('wm.journal.')).sort(),
-      replica: engine.device.activeReplica.meta.state === 'bound' ? engine.device.activeReplica.meta.account : 'anon',
-      claims: engine.device.activeReplica.entries('self/journal').filter((entry) => entry.intent.cmd)
-        .map(({ intent: { cmd: { args } } }) => ({ day: args.day, body: args.body, mood: args.mood, energy: args.energy })),
-      ledger: Object.keys(engine.readDeviceRows('journal')).filter((key) => key.startsWith('carry:')).length,
-      meta: Object.keys(engine.device.meta).filter((key) => key.startsWith('journal')),
-    }));
-    const waitGone = (key) => first.waitForFunction((key) => localStorage.getItem(key) === null, key);
-    await waitGone('wm.journal.v2.pages.anon');
-    assert.deepEqual(await seen(), {
-      stores: ['wm.journal.pages.u.B', 'wm.journal.v2.pages.u.A', 'wm.journal.v2.pages.unclaimed'], replica: 'anon',
-      claims: [{ day: '2026-09-28', body: 'written signed out', mood: null, energy: null }], ledger: 1, meta: [],
-    });
+test('Chromium: a refused save\'s words stand in the editor, and the next save carries them, then takes the notice back', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const page = await open(context, 'journal-refused-save');
+    const day = await today(page);
+    await page.evaluate((day) => engine.write(null, (device) => device.activeReplica.notices.push({ id: 'notice:refused/0', scope: 'self/journal', code: 'too-large', at: 0,
+      content: { d: [{ t: 'page', id: day, f: { mood: [9, '2:0:a'] }, x: { body: { text: 'account text\n\nrefused words', base: { rev: 1 } } } }] } }), ['self/journal']), day);
+    await body(page, 'account text\n\nrefused words');
+    await state(page, 'refused');
+    assert.equal(await page.getByRole('status', { name: 'Scores' }).textContent(), '[9,null]');
 
-    await first.evaluate(async () => { window.helloAs = 'A'; await engine.signIn('A'); });
-    await waitGone('wm.journal.v2.pages.u.A');
-    assert.deepEqual(await seen(), {
-      stores: ['wm.journal.pages.u.B', 'wm.journal.v2.pages.unclaimed'], replica: 'A',
-      claims: [{ day: '2026-09-28', body: 'written signed out', mood: null, energy: null }, { day: '2026-09-29', body: 'owed to A', mood: null, energy: null }],
-      ledger: 2, meta: [],
-    });
-
-    await first.evaluate(async () => { await (await import('/journal-hook-fixture.js')).showUnclaimed('A'); });
-    await first.getByText('2026-09-15 · 3 words', { exact: true }).waitFor();
-    await first.getByRole('button', { name: 'These are mine — restore them' }).click();
-    await first.getByText('Restored 1 page into your journal.', { exact: true }).waitFor();
-    assert.deepEqual((await seen()).claims.map(({ body }) => body), ['written signed out', 'owed to A', 'nobody\'s to say']);
-    assert.equal(await first.evaluate(() => localStorage.getItem('wm.journal.v2.pages.unclaimed')), null);
-
-    await first.evaluate(() => localStorage.setItem('wm.journal.pages.unclaimed', JSON.stringify({
-      '2026-09-14': { page: { day: '2026-09-14', body: 'still unattributed', mood: 3, energy: 1, source: 'typed', stamp: '1:0:legacy' }, needsPush: true, read: false } })));
-    await first.evaluate(async () => { await (await import('/journal-hook-fixture.js')).showUnclaimed('A'); });
-    await first.getByText('2026-09-14 · 2 words', { exact: true }).waitFor();
-    const revision = await first.evaluate(() => engine.revision);
-    await first.getByRole('button', { name: 'Discard them' }).click();
-    await first.getByText('Deleted from this browser.', { exact: true }).waitFor();
-    assert.deepEqual(await first.evaluate(() => ({ store: localStorage.getItem('wm.journal.pages.unclaimed'), revision: engine.revision })), { store: null, revision });
-
-    await first.evaluate(async () => { await engine.finishSignOut({ choice: 'keep' }); window.helloAs = 'B'; await engine.signIn('B'); });
-    await waitGone('wm.journal.pages.u.B');
-    assert.deepEqual(await seen(), { stores: [], replica: 'B', claims: [{ day: '2026-09-30', body: 'owed to B', mood: 5, energy: 5 }], ledger: 1, meta: [] });
-
-    await first.reload();
-    await first.evaluate(async (name) => { await (await import('/journal-hook-fixture.js')).open(name, { carry: true }); }, name);
-    assert.deepEqual(await seen(), { stores: [], replica: 'B', claims: [{ day: '2026-09-30', body: 'owed to B', mood: 5, energy: 5 }], ledger: 1, meta: [] });
+    await page.getByRole('textbox', { name: 'Body' }).fill('account text\n\nfewer words');
+    await saves(page, 1);
+    await state(page, 'offline');
+    await body(page, 'account text\n\nfewer words');
+    assert.deepEqual(await queued(page), [{ day, body: 'account text\n\nfewer words', over: 'account text', mood: 9 }]);
   } finally { await context.close(); }
 });
 
@@ -470,23 +302,14 @@ test('Chromium: notice cleanup failure after a durable save does not carry the p
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC' });
   try {
-    const page = await open(context, 'w6-journal-notice-cleanup-midnight', '2026-10-01T23:59:00Z');
+    const page = await open(context, 'journal-notice-cleanup-midnight', '2026-10-01T23:59:00Z');
     await page.evaluate(async () => {
-      const scope = 'self/journal';
-      await engine.write(null, (device) => device.activeReplica.notices.push({
-        id: 'notice-cleanup-midnight', scope, code: 'too-large', dismissed: false,
-        content: { cmd: { name: 'journal.savePage', args: {
-          day: '2026-10-01', body: 'refused prior text', mood: 0, energy: null, source: 'typed',
-          stamp: { ms: 2, counter: 0, actor: 'old' },
-        } } },
-      }), [scope]);
+      await engine.write(null, (device) => device.activeReplica.notices.push({ id: 'notice:refused/0', scope: 'self/journal', code: 'too-large', at: 0,
+        content: { d: [{ t: 'page', id: '2026-10-01', f: { mood: [9, '2:0:a'] } }] } }), ['self/journal']);
       const transact = engine.store.transact.bind(engine.store);
       engine.store.transact = (change, options) => transact((device) => {
-        const durable = device.activeReplica.entries(scope).some((entry) => entry.intent.cmd?.args.body === 'saved before midnight');
-        const dismissed = device.activeReplica.notices.find((notice) => notice.id === 'notice-cleanup-midnight')?.dismissed;
         const result = change(device);
-        if (options?.readonly !== true && durable && !dismissed && !window.noticeCleanupAborted
-          && device.activeReplica.notices.find((notice) => notice.id === 'notice-cleanup-midnight')?.dismissed) {
+        if (options?.readonly !== true && !window.noticeCleanupAborted && device.activeReplica.notices[0].dismissed) {
           window.noticeCleanupAborted = true;
           throw new DOMException('journal test abort during notice cleanup', 'AbortError');
         }
@@ -494,26 +317,15 @@ test('Chromium: notice cleanup failure after a durable save does not carry the p
       }, options);
     });
     await page.getByRole('textbox', { name: 'Body' }).fill('saved before midnight');
-    await page.waitForFunction(() => window.noticeCleanupAborted || Number(document.querySelector('main').dataset.saveTick) > 0);
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const before = await page.evaluate(() => ({
-      tick: Number(document.querySelector('main').dataset.saveTick),
-      commands: engine.device.activeReplica.entries('self/journal').map((entry) => ({
-        day: entry.intent.cmd.args.day, body: entry.intent.cmd.args.body,
-      })),
-    }));
-    await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await saves(page, 1);
+    assert.equal(await page.evaluate(() => window.noticeCleanupAborted), true);
+
+    await passMidnight(page);
     await page.waitForFunction(() => document.querySelector('main').dataset.day === '2026-10-02');
-    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    assert.equal(before.tick, 1);
-    assert.equal(await page.getByRole('textbox', { name: 'Body' }).inputValue(), '');
-    assert.deepEqual(await page.evaluate(() => engine.device.activeReplica.entries('self/journal').map((entry) => ({
-      day: entry.intent.cmd.args.day, body: entry.intent.cmd.args.body,
-    }))), before.commands);
-    assert.deepEqual(before.commands, [{ day: '2026-10-01', body: 'saved before midnight' }]);
+    await body(page, '');
+    assert.deepEqual(await queued(page), [{ day: '2026-10-01', body: 'saved before midnight', over: 'account text', mood: 9 }]);
     const history = JSON.parse(await page.getByRole('status', { name: 'History' }).textContent());
-    assert.deepEqual(history.map((entry) => ({ day: entry.day, body: entry.body })), before.commands);
+    assert.deepEqual(history, [{ day: '2026-10-01', body: 'saved before midnight', mood: 9, energy: null, source: 'typed' }]);
   } finally { await context.close(); }
 });
 
@@ -522,14 +334,14 @@ test('Chromium: a transaction abort after the save decision keeps the latest edi
   const context = await browser.newContext();
   try {
     const page = await open(context, 'journal-save-abort');
-    const before = await page.evaluate(() => ({ rows: engine.device.activeReplica.deviceRows('journal'), entries: engine.device.activeReplica.entries('self/journal') }));
     await page.evaluate(() => { window.abortJournalSave = true; });
     await page.getByRole('textbox', { name: 'Body' }).fill('latest words after an aborted transaction');
-    await page.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
-    assert.equal(await page.getByRole('textbox', { name: 'Body' }).inputValue(), 'latest words after an aborted transaction');
-    assert.deepEqual(await page.evaluate(() => ({ rows: engine.device.activeReplica.deviceRows('journal'), entries: engine.device.activeReplica.entries('self/journal') })), before);
+    await state(page, 'unsaved');
+    await body(page, 'latest words after an aborted transaction');
+    assert.deepEqual(await queued(page), []);
     await page.getByRole('button', { name: 'Mood', exact: true }).click();
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
+    await saves(page, 2);
+    assert.deepEqual(await queued(page), [{ day: await today(page), body: 'latest words after an aborted transaction', over: 'account text', mood: 4 }]);
     await reopen(page, 'journal-save-abort');
     await body(page, 'latest words after an aborted transaction');
     assert.equal(await page.getByRole('status', { name: 'Scores' }).textContent(), '[4,null]');
@@ -537,8 +349,8 @@ test('Chromium: a transaction abort after the save decision keeps the latest edi
 });
 
 // The editor's writing over a spoken page stays unsaved while another surface puts the page back to typed, as Talk's Undo
-// does; the person's next typing saves the page typed.
-test('Chromium: typing after the page is typed back elsewhere saves it typed, though the editor wrote over it spoken', async () => {
+// does; the person's next typing says nothing of how the page came, so it stays typed.
+test('Chromium: typing after the page is typed back elsewhere leaves it typed, though the editor wrote over it spoken', async () => {
   await ready;
   const context = await browser.newContext();
   try {
@@ -547,194 +359,100 @@ test('Chromium: typing after the page is typed back elsewhere saves it typed, th
       const { localDay } = await import('/src/products/journal/localDay.js');
       await engine.write(null, (device) => device.activeReplica.putConfirmed('self/journal', {
         t: 'page', id: localDay(), seq, rc: 1, ru: seq,
-        f: { mood: [0, `${seq}:0:srv`], energy: [null, `${seq}:0:srv`], source: [source, `${seq}:0:srv`],
-          documentStamp: [{ ms: seq, counter: 0, actor: 'srv' }, `${seq}:0:srv`] },
-        x: { body: { text, rev: seq, base: null } },
+        f: { mood: [0, `${seq}:0:srv`], energy: [null, `${seq}:0:srv`], source: [source, `${seq}:0:srv`] },
+        x: { body: { text, rev: seq, merged: false } },
       }), ['self/journal']);
     }, { seq, text, source });
     await pull(2, 'account text\n\nspoken words', 'spoken');
     await body(page, 'account text\n\nspoken words');
     await page.evaluate(() => { window.abortJournalSave = true; });
     await page.getByRole('button', { name: 'Mood', exact: true }).click();
-    await page.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
+    await state(page, 'unsaved');
     await pull(3, 'account text', 'typed');
     await page.getByRole('textbox', { name: 'Body' }).fill('account text, typed');
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    assert.deepEqual(await page.evaluate(() => {
-      const { body, mood, energy, source } = engine.device.activeReplica.entries('self/journal').at(-1).intent.cmd.args;
-      return { body, mood, energy, source };
-    }), { body: 'account text, typed', mood: 4, energy: null, source: 'typed' });
+    await saves(page, 2);
+    assert.deepEqual(await queued(page), [{ day: await today(page), body: 'account text, typed', over: 'account text\n\nspoken words', mood: 4 }]);
   } finally { await context.close(); }
 });
 
-test('Chromium: midnight carries unsaved words once into today with explicit zero and null answers', async () => {
+test('Chromium: midnight settles unsaved words on the day they were typed, then opens the next day\'s page', async () => {
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC' });
   try {
-    const page = await open(context, 'journal-midnight-draft', '2026-10-01T23:59:00Z');
-    await page.evaluate(async () => {
-      await engine.write(null, (device) => device.activeReplica.putConfirmed('self/journal', {
-        t: 'page', id: '2026-10-02', seq: 2, rc: 1, ru: 1,
-        f: { mood: [7, '2:0:srv'], energy: [8, '2:0:srv'], source: ['typed', '2:0:srv'],
-          documentStamp: [{ ms: 2, counter: 0, actor: 'srv' }, '2:0:srv'] },
-        x: { body: { text: 'next day account prose', rev: 1, base: null } },
-      }), ['self/journal']);
-      window.abortJournalSave = true;
-    });
-    await page.getByRole('textbox', { name: 'Body' }).fill('late unsaved writing');
-    await page.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
-    await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    const expected = 'next day account prose\n\nlate unsaved writing';
-    await body(page, expected);
-    assert.deepEqual(await page.evaluate(() => {
-      const args = engine.device.activeReplica.entries('self/journal').at(-1).intent.cmd.args;
-      return { day: args.day, body: args.body, mood: args.mood, energy: args.energy };
-    }), { day: '2026-10-02', body: expected, mood: 0, energy: null });
-    await reopen(page, 'journal-midnight-draft');
-    await body(page, expected);
-    assert.equal((await page.getByRole('textbox', { name: 'Body' }).inputValue()).split('late unsaved writing').length - 1, 1);
-  } finally { await context.close(); }
-});
-
-test('Chromium: a failed midnight draft replacement retains the prior durable draft until correction', async () => {
-  await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
-  try {
-    const page = await open(context, 'journal-midnight-preserved', '2026-10-01T23:59:00Z');
-    const draft = 'x'.repeat(131073);
-    await page.getByRole('textbox', { name: 'Body' }).fill(draft);
-    await page.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
-    const prior = await page.evaluate(() => engine.device.activeReplica.deviceRows('journal')['pendingClaim:__editorDraft__']);
+    const page = await open(context, 'journal-midnight-unsaved', '2026-10-01T23:59:00Z');
+    await seat(page, { account: 'A', day: '2026-10-02', text: 'next day account prose' });
     await page.evaluate(() => { window.abortJournalSave = true; });
-    await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await page.waitForFunction(() => window.abortJournalSave === false && document.querySelector('main').dataset.saveState === 'unsaved');
-    assert.deepEqual(await page.evaluate(() => engine.device.activeReplica.deviceRows('journal')['pendingClaim:__editorDraft__']), prior);
-    await reopen(page, 'journal-midnight-preserved');
-    await page.waitForFunction(() => engine.device.activeReplica.deviceRows('journal')['pendingClaim:__editorDraft__']?.day === '2026-10-02');
-    await body(page, `account text\n\n${draft}`);
-    await page.getByRole('textbox', { name: 'Body' }).fill('corrected after midnight');
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    assert.equal(await page.evaluate(() => engine.device.activeReplica.deviceRows('journal')['pendingClaim:__editorDraft__'] ?? null), null);
-    await reopen(page, 'journal-midnight-preserved');
-    await body(page, 'corrected after midnight');
+    await page.getByRole('textbox', { name: 'Body' }).fill('late unsaved writing');
+    await state(page, 'unsaved');
+
+    await passMidnight(page);
+    await saves(page, 2);
+    await body(page, 'next day account prose');
+    assert.deepEqual(await queued(page), [{ day: '2026-10-01', body: 'late unsaved writing', over: 'account text' }]);
+    const history = JSON.parse(await page.getByRole('status', { name: 'History' }).textContent());
+    assert.deepEqual(history.map((entry) => [entry.day, entry.body]), [['2026-10-01', 'late unsaved writing']]);
   } finally { await context.close(); }
 });
 
-test('Chromium: rapid rollover corrections retire the prior draft once and keep the latest editor input', async () => {
+test('Chromium: a page too long at midnight stays on the screen on its own day until it is shorter', async () => {
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC' });
   try {
-    const page = await open(context, 'journal-midnight-rapid-correction', '2026-10-01T23:59:00Z');
-    await page.evaluate(async () => {
-      await engine.write(null, (device) => {
-        device.activeReplica.deviceRows('journal')['pendingClaim:__editorDraft__'] = {
-          day: '2026-10-01', document: { body: 'retained late writing', mood: 0, energy: null, source: 'typed' },
-        };
-      }, ['self/journal']);
-      const commit = engine.commit.bind(engine);
-      engine.commit = (...args) => {
-        engine.commit = commit;
-        return new Promise((resolve, reject) => { window.releaseJournalSave = () => commit(...args).then(resolve, reject); });
-      };
-    });
-    await body(page, 'retained late writing');
-    await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await page.waitForFunction(() => typeof window.releaseJournalSave === 'function');
-    await page.getByRole('textbox', { name: 'Body' }).fill('newest rollover correction');
-    await body(page, 'newest rollover correction');
-    await page.evaluate(() => window.releaseJournalSave());
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 2);
-    await body(page, 'newest rollover correction');
-    assert.deepEqual(await page.evaluate(() => ({
-      draft: engine.device.activeReplica.deviceRows('journal')['pendingClaim:__editorDraft__'] ?? null,
-      bodies: engine.device.activeReplica.entries('self/journal').map((entry) => entry.intent.cmd.args.body),
-      latest: Object.values(engine.device.activeReplica.deviceRows('journal')).filter((row) => row?.claimId).map((row) => row.latest.body),
-    })), { draft: null, bodies: ['retained late writing'], latest: ['newest rollover correction'] });
-    await reopen(page, 'journal-midnight-rapid-correction');
-    await body(page, 'newest rollover correction');
+    const page = await open(context, 'journal-midnight-too-long', '2026-10-01T23:59:00Z');
+    const pasted = 'x'.repeat(131073);
+    await page.getByRole('textbox', { name: 'Body' }).fill(pasted);
+    await state(page, 'tooLong');
+    await passMidnight(page);
+    await saves(page, 2);
+    await body(page, pasted);
+    assert.equal(await page.evaluate(() => document.querySelector('main').dataset.day), '2026-10-01');
+
+    await page.getByRole('textbox', { name: 'Body' }).fill('shorter after midnight');
+    await page.waitForFunction(() => document.querySelector('main').dataset.day === '2026-10-02');
+    await body(page, '');
+    assert.deepEqual(await queued(page), [{ day: '2026-10-01', body: 'shorter after midnight', over: 'account text' }]);
   } finally { await context.close(); }
 });
 
-test('Chromium: a save completing after midnight cannot clear newer unsaved input', async () => {
-  await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
-  try {
-    const page = await open(context, 'journal-midnight-late-save', '2026-10-01T23:59:00Z');
-    await page.evaluate(() => {
-      const commit = engine.commit.bind(engine);
-      engine.commit = async (...args) => {
-        engine.commit = commit;
-        const result = await commit(...args);
-        return new Promise((resolve) => { window.releaseOldSaved = () => resolve(result); });
-      };
-    });
-    await page.getByRole('textbox', { name: 'Body' }).fill('written before midnight');
-    await page.waitForFunction(() => typeof window.releaseOldSaved === 'function');
-    await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await page.getByRole('textbox', { name: 'Body' }).fill('newer words after midnight');
-    await body(page, 'newer words after midnight');
-    await page.evaluate(() => window.releaseOldSaved());
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 2);
-    await body(page, 'newer words after midnight');
-    assert.deepEqual(await page.evaluate(() => engine.device.activeReplica.entries('self/journal').map((entry) => ({
-      day: entry.intent.cmd.args.day, body: entry.intent.cmd.args.body,
-    }))), [
-      { day: '2026-10-01', body: 'written before midnight' },
-      { day: '2026-10-02', body: 'newer words after midnight' },
-    ]);
-    await reopen(page, 'journal-midnight-late-save');
-    await body(page, 'newer words after midnight');
-  } finally { await context.close(); }
-});
-
-test('Chromium: words typed on after midnight, their save before it still on its way, join the page the new day already holds', async () => {
+test('Chromium: words typed on after midnight, their save before it still on its way, go to the day they began on, and then the new day opens', async () => {
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC' });
   try {
     const page = await open(context, 'journal-midnight-in-flight', '2026-10-01T23:59:00Z');
     const textbox = page.getByRole('textbox', { name: 'Body' });
     await seat(page, { account: 'A', day: '2026-10-02', text: 'today text' });
-    await page.evaluate(() => {
-      const commit = engine.commit.bind(engine);
-      engine.commit = async (...args) => {
-        engine.commit = commit;
-        const result = await commit(...args);
-        return new Promise((resolve) => { window.releaseOldSaved = () => resolve(result); });
-      };
-    });
+    await holdNextSave(page);
     await textbox.fill('Late words');
-    await page.waitForFunction(() => typeof window.releaseOldSaved === 'function');
+    await page.waitForFunction(() => typeof window.releaseSave === 'function');
 
-    await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await page.waitForFunction(() => document.querySelector('main').dataset.day === '2026-10-02');
+    await passMidnight(page);
     await textbox.fill('Late words,');
     await textbox.fill('Late words, and more');
-    await page.evaluate(() => window.releaseOldSaved());
+    await body(page, 'Late words, and more');
+    await page.evaluate(() => window.releaseSave());
     await saves(page, 2);
-    await body(page, 'today text\n\nLate words, and more');
-    assert.deepEqual(await page.evaluate(() => engine.device.activeReplica.entries('self/journal').map(({ intent }) => [intent.cmd.args.day, intent.cmd.args.body])), [
-      ['2026-10-01', 'Late words'],
-      ['2026-10-02', 'today text\n\nLate words, and more'],
+    await body(page, 'today text');
+    assert.deepEqual(await queued(page), [
+      { day: '2026-10-01', body: 'Late words', over: 'account text' },
+      { day: '2026-10-01', body: 'Late words, and more', over: 'Late words' },
     ]);
   } finally { await context.close(); }
 });
 
-async function settled(page, ms) {
-  await page.evaluate((ms) => new Promise((resolve) => setTimeout(resolve, ms)), ms);
-  return page.evaluate(() => ({
-    tick: Number(document.querySelector('main').dataset.saveTick),
-    commands: engine.device.activeReplica.entries('self/journal').map((entry) => {
-      const args = entry.intent.cmd.args;
-      return { body: args.body, mood: args.mood, energy: args.energy };
-    }),
-  }));
-}
+test('Chromium: midnight sends a staged body at once, on the day it was typed', async () => {
+  await ready;
+  const context = await browser.newContext({ timezoneId: 'UTC' });
+  try {
+    const page = await open(context, 'journal-midnight-staged', '2026-10-01T23:59:00Z');
+    await page.getByRole('textbox', { name: 'Body' }).fill('staged late words');
+    await passMidnight(page);
+    await saves(page, 1);
+    await body(page, '');
+    await page.waitForTimeout(800);
+    assert.deepEqual({ tick: await page.evaluate(() => document.querySelector('main').dataset.saveTick), queued: await queued(page) },
+      { tick: '1', queued: [{ day: '2026-10-01', body: 'staged late words', over: 'account text' }] });
+  } finally { await context.close(); }
+});
 
 test('Chromium: a typed burst commits once, 600 ms after the last keystroke, with the final text', async () => {
   await ready;
@@ -745,8 +463,10 @@ test('Chromium: a typed burst commits once, 600 ms after the last keystroke, wit
     await textbox.fill('');
     await textbox.pressSequentially('twelve keys.');
     assert.equal(await textbox.inputValue(), 'twelve keys.');
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    assert.deepEqual(await settled(page, 800), { tick: 1, commands: [{ body: 'twelve keys.', mood: 0, energy: null }] });
+    await saves(page, 1);
+    await page.waitForTimeout(800);
+    await saves(page, 1);
+    assert.deepEqual(await queued(page), [{ day: await today(page), body: 'twelve keys.', over: 'account text' }]);
   } finally { await context.close(); }
 });
 
@@ -757,8 +477,10 @@ test('Chromium: a mood change sends the staged body at once, in one commit with 
     const page = await open(context, 'journal-mood-flushes');
     await page.getByRole('textbox', { name: 'Body' }).fill('staged words');
     await page.getByRole('button', { name: 'Mood', exact: true }).click();
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    assert.deepEqual(await settled(page, 800), { tick: 1, commands: [{ body: 'staged words', mood: 4, energy: null }] });
+    await saves(page, 1);
+    await page.waitForTimeout(800);
+    await saves(page, 1);
+    assert.deepEqual(await queued(page), [{ day: await today(page), body: 'staged words', over: 'account text', mood: 4 }]);
   } finally { await context.close(); }
 });
 
@@ -774,73 +496,71 @@ test('Chromium: hiding the page sends the staged body before the 600 ms elapse',
       const start = performance.now();
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
       document.dispatchEvent(new Event('visibilitychange'));
-      while (count() === 0) await new Promise((resolve) => setTimeout(resolve, 5));
+      while (count() === 0 && performance.now() - start < 5000) await new Promise((resolve) => setTimeout(resolve, 5));
       return { before, elapsed: performance.now() - start };
     });
     assert.equal(hidden.before, 0);
     assert.ok(hidden.elapsed < 600, `flushed after ${hidden.elapsed} ms`);
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    assert.deepEqual(await settled(page, 800), { tick: 1, commands: [{ body: 'words before the tab hides', mood: 0, energy: null }] });
+    await saves(page, 1);
+    assert.deepEqual(await queued(page), [{ day: await today(page), body: 'words before the tab hides', over: 'account text' }]);
   } finally { await context.close(); }
 });
 
-test('Chromium: midnight carries a staged body into today and sends it at once', async () => {
+test('Chromium: unmounting the editor sends the staged body', async () => {
   await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const context = await browser.newContext();
   try {
-    const page = await open(context, 'journal-midnight-staged', '2026-10-01T23:59:00Z');
-    await page.getByRole('textbox', { name: 'Body' }).fill('staged late words');
-    await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await page.waitForFunction(() => Number(document.querySelector('main').dataset.saveTick) === 1);
-    await body(page, 'staged late words');
-    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 800)));
-    assert.deepEqual(await page.evaluate(() => ({
-      tick: Number(document.querySelector('main').dataset.saveTick),
-      commands: engine.device.activeReplica.entries('self/journal').map((entry) => ({ day: entry.intent.cmd.args.day, body: entry.intent.cmd.args.body })),
-    })), { tick: 1, commands: [{ day: '2026-10-02', body: 'staged late words' }] });
+    const page = await open(context, 'journal-unmount-flushes');
+    await page.getByRole('textbox', { name: 'Body' }).fill('words before the editor leaves');
+    await page.evaluate(async () => (await import('/journal-hook-fixture.js')).unmountEditor());
+    await page.waitForFunction(() => engine.device.activeReplica.entries('self/journal').length === 1);
+    await page.waitForTimeout(800);
+    assert.deepEqual(await queued(page), [{ day: await today(page), body: 'words before the editor leaves', over: 'account text' }]);
   } finally { await context.close(); }
 });
 
-test('Chromium: a key that comes after midnight joined the page and before it is drawn stays beside what the new day held', async () => {
+test('Chromium: signed out, a key that comes after a save joined another tab\'s page and before it is drawn stays beside its words', async () => {
   await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const context = await browser.newContext();
   try {
-    const page = await open(context, 'journal-midnight-undrawn', '2026-10-01T23:59:00Z');
-    await seat(page, { account: 'A', day: '2026-10-02', text: 'today text' });
-    await page.evaluate(() => {
-      const commit = engine.commit.bind(engine);
-      engine.commit = (...args) => {
-        engine.commit = commit;
+    const writing = await open(context, 'journal-joined-undrawn', null, { signedOut: true });
+    const other = await open(context, 'journal-joined-undrawn', null, { signedOut: true });
+    await holdClock(writing);
+    await writing.getByRole('textbox', { name: 'Body' }).fill('New words');
+    // Both tabs' clocks stand still, and a mood sends the other's words at once.
+    await other.getByRole('textbox', { name: 'Body' }).fill('Early words');
+    await other.getByRole('button', { name: 'Mood', exact: true }).click();
+    await saves(other, 1);
+    await writing.waitForFunction(() => engine.device.activeReplica.entries('self/journal').length === 1);
+    // The next key arrives as the store lands the save, before a task draws what it left.
+    await writing.evaluate(() => {
+      const transact = engine.store.transact;
+      engine.store.transact = async (change, options) => {
+        const landed = await transact(change, options);
+        if (options?.readonly === true || window.drawnAtKey !== undefined) return landed;
         const editor = document.querySelector('textarea');
         window.drawnAtKey = editor.value;
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, `${editor.value} and more`);
-        editor.dispatchEvent(new Event('input', { bubbles: true }));
-        return commit(...args);
+        queueMicrotask(() => {
+          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, `${editor.value} and more`);
+          editor.dispatchEvent(new Event('input', { bubbles: true }));
+        });
+        return landed;
       };
     });
-    await page.getByRole('textbox', { name: 'Body' }).fill('Late words');
-    await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
-    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await saves(page, 2);
-    await body(page, 'today text\n\nLate words and more');
-    assert.deepEqual(await page.evaluate(() => ({ drawn: window.drawnAtKey,
-      sent: engine.device.activeReplica.entries('self/journal').map(({ intent }) => [intent.cmd.args.day, intent.cmd.args.body]) })), {
-      drawn: 'Late words',
-      sent: [['2026-10-02', 'today text\n\nLate words'], ['2026-10-02', 'today text\n\nLate words and more']],
-    });
+    await passStage(writing);
+    await writing.waitForFunction(() => window.drawnAtKey !== undefined);
+    await passStage(writing);
+    await body(writing, 'Early words\n\nNew words and more');
+    assert.deepEqual({ drawn: await writing.evaluate(() => window.drawnAtKey), queued: await queued(writing) },
+      { drawn: 'New words', queued: [{ day: await today(writing), body: 'Early words\n\nNew words and more', over: '', mood: 4 }] });
   } finally { await context.close(); }
 });
 
-// What the journal holds of today's words: the page on the screen, the pages drawn, and the commands and claims that carry them.
-function journalHeld(page) {
-  return page.evaluate(async () => {
-    const { pagesOf } = await import('/src/products/journal/pages.js');
+// What the journal holds of today's words: the page on the screen, how it is saved, and the seat it stands under.
+function shown(page) {
+  return page.evaluate(() => {
     const { state, account } = engine.getSnapshot();
-    return { typed: document.querySelector('textarea').value, saved: document.querySelector('main').dataset.saveState, state, account,
-      pages: pagesOf(engine).map(({ body }) => body),
-      sent: engine.device.activeReplica.entries('self/journal').flatMap((entry) => entry.intent.cmd ? [[entry.intent.cmd.name, entry.intent.cmd.args.body]] : []),
-      claims: Object.values(engine.readDeviceRows('journal')).filter((row) => row?.claimId).map((row) => row.latest.body) };
+    return { typed: document.querySelector('textarea').value, saved: document.querySelector('main').dataset.saveState, state, account };
   });
 }
 
@@ -848,8 +568,9 @@ test('Chromium: words a sign-in overtakes before their save, and those typed on 
   await ready;
   const context = await browser.newContext();
   try {
-    const page = await open(context, 'journal-seat-overtakes', null, { carry: true });
+    const page = await open(context, 'journal-seat-overtakes', null, { signedOut: true });
     const textbox = page.getByRole('textbox', { name: 'Body' });
+    const day = await today(page);
     await textbox.fill('first words');
     await saves(page, 1);
 
@@ -865,7 +586,7 @@ test('Chromium: words a sign-in overtakes before their save, and those typed on 
         return read;
       };
       window.helloAs = 'A';
-      await engine.signIn('A');
+      await signIn(engine, 'A');
     });
     await page.waitForFunction(() => window.settling && engine.getSnapshot().account === 'A');
     await textbox.press('End');
@@ -873,15 +594,38 @@ test('Chromium: words a sign-in overtakes before their save, and those typed on 
     await page.evaluate(() => window.typedOn());
     await passStage(page);
     await saves(page, 2);
-    assert.deepEqual(await journalHeld(page), { typed: 'first words, and more!', saved: 'offline', state: 'bound', account: 'A',
-      pages: ['first words, and more!'], sent: [['journal.claimPage', 'first words']], claims: ['first words, and more!'] });
+    assert.deepEqual({ ...await shown(page), queued: await queued(page) }, { typed: 'first words, and more!', saved: 'offline', state: 'bound', account: 'A',
+      queued: [{ day, body: 'first words', over: '' }, { day, body: 'first words, and more!', over: 'first words' }] });
 
     await textbox.fill('first words, and more again');
     await page.evaluate(async () => { const { counted } = await engine.beginSignOut(); await engine.finishSignOut({ choice: 'keep', counted }); });
     await page.waitForFunction(() => engine.getSnapshot().state === 'anon' && document.querySelector('main').dataset.saveState === 'unsaved');
     await passStage(page);
-    assert.deepEqual(await journalHeld(page), { typed: 'first words, and more again', saved: 'unsaved', state: 'anon', account: null,
-      pages: [], sent: [], claims: [] });
+    assert.deepEqual({ ...await shown(page), queued: await queued(page) }, { typed: 'first words, and more again', saved: 'unsaved', state: 'anon', account: null, queued: [] });
+
+    // Only what was unsaved joins the seat that stands; the words saved before it stay the account's alone.
+    await textbox.fill('first words, and more again, by hand');
+    await passStage(page);
+    await body(page, 'more again, by hand');
+    assert.deepEqual(await queued(page), [{ day, body: 'more again, by hand', over: '' }]);
+  } finally { await context.close(); }
+});
+
+test('Chromium: a seat that changes in the page\'s own tab waits for what was typed a moment before, and saves it under the seat it was typed under', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const page = await open(context, 'journal-seat-own-tab');
+    const textbox = page.getByRole('textbox', { name: 'Body' });
+    await holdClock(page);
+    await textbox.fill('Words of account A');
+    await page.evaluate(async () => {
+      const { journalRoutes } = await import('/src/products/journal/routes.js');
+      await journalRoutes.sync.seatWillChange(engine);
+    });
+
+    assert.deepEqual({ ...await shown(page), queued: await queued(page) }, { typed: 'Words of account A', saved: 'offline', state: 'bound', account: 'A',
+      queued: [{ day: await today(page), body: 'Words of account A', over: 'account text' }] });
   } finally { await context.close(); }
 });
 
@@ -892,33 +636,32 @@ test('Chromium: words typed under an account go to no other until the next key, 
     const page = await open(context, 'journal-seat-elsewhere');
     const other = await open(context, 'journal-seat-elsewhere');
     const textbox = page.getByRole('textbox', { name: 'Body' });
+    const day = await today(page);
     await holdClock(page);
     await textbox.fill('Words of account A');
     await seat(other, { account: 'B', text: 'account B text' });
     await page.waitForFunction(() => engine.getSnapshot().account === 'B' && document.querySelector('main').dataset.saveState === 'unsaved');
     await passStage(page);
     await page.waitForTimeout(500);
-    assert.deepEqual(await journalHeld(page), { typed: 'Words of account A', saved: 'unsaved', state: 'bound', account: 'B',
-      pages: ['account B text'], sent: [], claims: [] });
+    assert.deepEqual({ ...await shown(page), queued: await queued(page) }, { typed: 'Words of account A', saved: 'unsaved', state: 'bound', account: 'B', queued: [] });
 
     await textbox.fill('Words of account A, moved by hand');
     await passStage(page);
-    await saves(page, 1);
-    assert.deepEqual(await journalHeld(page), { typed: 'account B text\n\nWords of account A, moved by hand', saved: 'offline', state: 'bound', account: 'B',
-      pages: ['account B text\n\nWords of account A, moved by hand'],
-      sent: [['journal.savePage', 'account B text\n\nWords of account A, moved by hand']], claims: [] });
+    await saves(page, 2);
+    assert.deepEqual({ ...await shown(page), queued: await queued(page) }, { typed: 'Words of account A, moved by hand', saved: 'offline', state: 'bound', account: 'B',
+      queued: [{ day, body: 'Words of account A, moved by hand', over: 'account text' }] });
 
     await other.evaluate(async () => { const { counted } = await engine.beginSignOut(); await engine.finishSignOut({ choice: 'keep', counted }); });
     await page.waitForFunction(() => engine.getSnapshot().state === 'anon');
     await textbox.fill('Early words');
     await seat(other, { account: 'C', text: 'account C text' });
-    await saves(page, 2);
-    assert.deepEqual(await journalHeld(page), { typed: 'account C text\n\nEarly words', saved: 'offline', state: 'bound', account: 'C',
-      pages: ['account C text\n\nEarly words'], sent: [['journal.savePage', 'account C text\n\nEarly words']], claims: [] });
+    await saves(page, 3);
+    assert.deepEqual({ ...await shown(page), queued: await queued(page) }, { typed: 'Early words', saved: 'offline', state: 'bound', account: 'C',
+      queued: [{ day, body: 'Early words', over: '' }] });
   } finally { await context.close(); }
 });
 
-test('Chromium: words typed under one account and typed on under another after midnight join the page the new day already holds there', async () => {
+test('Chromium: words typed under one account wait past midnight on their own day until the person types on under another', async () => {
   await ready;
   const context = await browser.newContext({ timezoneId: 'UTC' });
   try {
@@ -933,202 +676,34 @@ test('Chromium: words typed under one account and typed on under another after m
 
     await page.clock.pauseAt(new Date('2026-10-02T00:01:00Z'));
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await page.waitForFunction(() => document.querySelector('main').dataset.day === '2026-10-02');
+    await page.waitForTimeout(300);
+    assert.deepEqual({ ...await shown(page), queued: await queued(page) }, { typed: 'Words of account A', saved: 'unsaved', state: 'bound', account: 'B', queued: [] });
+
     await textbox.fill('Words of account A, moved by hand');
     await passStage(page);
-    await saves(page, 1);
-    await body(page, 'account B text\n\nWords of account A, moved by hand');
-    assert.deepEqual((await journalHeld(page)).sent, [['journal.savePage', 'account B text\n\nWords of account A, moved by hand']]);
+    await body(page, 'account B text');
+    assert.deepEqual(await queued(page), [{ day: '2026-10-01', body: 'Words of account A, moved by hand', over: 'account text' }]);
   } finally { await context.close(); }
 });
 
-// The day's claim as the browser holds it, watched as the room's engine watches it, and the account's answer to it.
-async function claimDay(page, latest) {
-  await page.evaluate(async (latest) => {
-    const { watchClaims } = await import('/src/products/journal/pages.js');
-    const { localDay } = await import('/src/products/journal/localDay.js');
-    const base = { body: latest, mood: null, energy: null, source: 'typed' };
-    watchClaims(engine);
-    await engine.write(null, (device) => {
-      device.activeReplica.deviceRows('journal')['pendingClaim:early'] = { day: localDay(), claimId: 'early', base, latest: base,
-        touched: [], retirements: {}, claimResult: null, refusal: null };
-    }, ['self/journal']);
-  }, latest);
-  await body(page, latest);
-}
-async function refuseClaim(page) {
-  await page.evaluate(() => engine.write(null, (device) => {
-    device.activeReplica.deviceRows('journal')['pendingClaim:early'].refusal = 'too-large';
-  }, ['self/journal']));
-}
-function claimedDay(page) {
-  return page.evaluate(async () => {
-    const { localDay } = await import('/src/products/journal/localDay.js');
-    const replica = engine.device.activeReplica;
-    return { shown: document.querySelector('textarea').value, claim: replica.deviceRows('journal')['pendingClaim:early']?.latest.body ?? null,
-      account: replica.confirmedRow('self/journal', 'page', localDay()).x.body.text,
-      sent: replica.entries('self/journal').flatMap((entry) => entry.intent.cmd?.args.body ?? []) };
-  });
-}
-// Another tab, whose own editor holds nothing typed, refuses the claim and lets it leave.
-async function claimLeft(page) {
-  await page.evaluate(async () => {
-    const { watchClaims } = await import('/src/products/journal/pages.js');
-    watchClaims(engine);
-  });
-  await refuseClaim(page);
-  await page.waitForFunction(() => engine.readDeviceRows('journal')['pendingClaim:early'] === undefined);
-}
-const saves = (page, count) => page.waitForFunction((count) => Number(document.querySelector('main').dataset.saveTick) === count, count);
-// The page's clock stands still, so what is typed waits staged until the test lets the 600 ms pass. It stops further ahead
-// than any wait of the page's lasts, since a clock can't be stopped at a time a slow page has already passed.
-async function holdClock(page) {
-  await page.clock.install();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 10_000);
-}
-const passStage = (page) => page.clock.runFor(600);
-
-test('Chromium: words typed on after a cleared claim stay in the claim the account then refuses, and a line break alone gives the day back', async () => {
+test('Chromium: a page left with words not saved yet asks first, saves them for whoever stays, and then lets go unasked', async () => {
   await ready;
-  const context = await browser.newContext();
+  const context = await browser.newContext({ timezoneId: 'UTC' });
   try {
-    const page = await open(context, 'journal-claim-typed-on');
+    const page = await open(context, 'journal-left-typing');
+    const asked = [];
+    page.on('dialog', async (dialog) => {
+      asked.push(dialog.type());
+      await dialog.dismiss();
+    });
     const textbox = page.getByRole('textbox', { name: 'Body' });
-    await claimDay(page, 'Early words');
-    await textbox.fill('');
+
+    await textbox.fill('Words typed last');
+    await page.close({ runBeforeUnload: true });
     await saves(page, 1);
+    assert.deepEqual({ asked, typed: await textbox.inputValue() }, { asked: ['beforeunload'], typed: 'Words typed last' });
 
-    await holdClock(page);
-    await textbox.fill('New words');
-    await refuseClaim(page);
-    await page.waitForTimeout(300);
-    await passStage(page);
-    await saves(page, 2);
-    await page.waitForTimeout(300);
-    assert.deepEqual(await claimedDay(page), { shown: 'New words', claim: 'New words', account: 'account text', sent: [] });
-
-    await textbox.fill('\n');
-    await passStage(page);
-    await body(page, 'account text');
-    assert.deepEqual(await claimedDay(page), { shown: 'account text', claim: null, account: 'account text', sent: [] });
-  } finally { await context.close(); }
-});
-
-test('Chromium: words typed over a claim another tab saw leave join the page the account holds once, however slowly they are saved', async () => {
-  await ready;
-  const context = await browser.newContext();
-  try {
-    const writing = await open(context, 'journal-claim-left-elsewhere');
-    const other = await open(context, 'journal-claim-left-elsewhere');
-    const textbox = writing.getByRole('textbox', { name: 'Body' });
-    await claimDay(writing, 'Early words');
-    await textbox.fill('');
-    await saves(writing, 1);
-
-    await holdClock(writing);
-    await textbox.fill('New words');
-    await claimLeft(other);
-    await writing.evaluate(() => {
-      const transact = engine.store.transact;
-      const landing = new Promise((resolve) => { window.land = resolve; });
-      engine.store.transact = async (body, options) => { await landing; return transact(body, options); };
-    });
-    await passStage(writing);
-    await textbox.fill('New words and more');
-    await writing.evaluate(() => window.land());
-    await saves(writing, 2);
-    assert.deepEqual(await claimedDay(writing), { shown: 'New words and more', claim: null, account: 'account text', sent: ['account text\n\nNew words'] });
-
-    await passStage(writing);
-    await saves(writing, 3);
-    assert.deepEqual(await claimedDay(writing), { shown: 'account text\n\nNew words and more', claim: null, account: 'account text',
-      sent: ['account text\n\nNew words', 'account text\n\nNew words and more'] });
-  } finally { await context.close(); }
-});
-
-test('Chromium: words typed as a joining save lands, before the joined page is drawn, stay beside the account\'s', async () => {
-  await ready;
-  const context = await browser.newContext();
-  try {
-    const writing = await open(context, 'journal-claim-joined-undrawn');
-    const other = await open(context, 'journal-claim-joined-undrawn');
-    const textbox = writing.getByRole('textbox', { name: 'Body' });
-    await claimDay(writing, 'Early words');
-    await textbox.fill('');
-    await saves(writing, 1);
-
-    await holdClock(writing);
-    await textbox.fill('New words');
-    await claimLeft(other);
-    // The next key arrives once the save has settled and before a task draws what it left.
-    await writing.evaluate(() => {
-      const transact = engine.store.transact;
-      const type = async () => {
-        for (let turn = 0; turn < 500; turn += 1) await null;
-        const editor = document.querySelector('textarea');
-        window.drawnAtKey = editor.value;
-        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, `${editor.value} and more`);
-        editor.dispatchEvent(new Event('input', { bubbles: true }));
-      };
-      engine.store.transact = async (body, options) => {
-        engine.store.transact = transact;
-        const landed = await transact(body, options);
-        type();
-        return landed;
-      };
-    });
-    await passStage(writing);
-    await writing.waitForFunction(() => window.drawnAtKey !== undefined);
-    await passStage(writing);
-    await saves(writing, 3);
-    assert.deepEqual({ drawn: await writing.evaluate(() => window.drawnAtKey), ...await claimedDay(writing) }, { drawn: 'New words',
-      shown: 'account text\n\nNew words and more', claim: null, account: 'account text',
-      sent: ['account text\n\nNew words', 'account text\n\nNew words and more'] });
-  } finally { await context.close(); }
-});
-
-for (const olderBuild of [false, true]) {
-  test(`Chromium: words too long to save on a day not read yet join the account's page once shortened after a reload${olderBuild ? ', kept by an older build too' : ''}`, async () => {
-    await ready;
-    const context = await browser.newContext();
-    try {
-      const name = 'journal-unread-draft';
-      const page = await open(context, name, null, { unread: true });
-      const pasted = 'x'.repeat(131073);
-      await page.getByRole('textbox', { name: 'Body' }).fill(pasted);
-      await page.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
-      if (olderBuild) await page.evaluate(() => engine.write(null, (device) => {
-        const rows = device.activeReplica.deviceRows('journal');
-        const { day, document: words } = rows['pendingClaim:__editorDraft__'];
-        rows['pendingClaim:__editorDraft__'] = { day, document: words };
-      }, ['self/journal']));
-
-      await reopen(page, name);
-      await body(page, pasted);
-      await page.getByRole('textbox', { name: 'Body' }).fill('Shortened words');
-      await saves(page, 1);
-      await body(page, 'account text\n\nShortened words');
-
-      await page.getByRole('textbox', { name: 'Body' }).fill('account text\n\nShortened words, and more');
-      await saves(page, 2);
-      assert.deepEqual(await claimedDay(page), { shown: 'account text\n\nShortened words, and more', claim: null, account: 'account text',
-        sent: ['account text\n\nShortened words', 'account text\n\nShortened words, and more'] });
-    } finally { await context.close(); }
-  });
-}
-
-test('Chromium: unmounting the editor sends the staged body', async () => {
-  await ready;
-  const context = await browser.newContext();
-  try {
-    const page = await open(context, 'journal-unmount-flushes');
-    await page.getByRole('textbox', { name: 'Body' }).fill('words before the editor leaves');
-    await page.evaluate(async () => (await import('/journal-hook-fixture.js')).unmountEditor());
-    await page.waitForFunction(() => engine.device.activeReplica.entries('self/journal').length === 1);
-    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 800)));
-    assert.deepEqual(await page.evaluate(() => engine.device.activeReplica.entries('self/journal').map((entry) => {
-      const args = entry.intent.cmd.args;
-      return { body: args.body, mood: args.mood, energy: args.energy };
-    })), [{ body: 'words before the editor leaves', mood: 0, energy: null }]);
+    await reopen(page, 'journal-left-typing');
+    assert.deepEqual({ asked, typed: await textbox.inputValue() }, { asked: ['beforeunload'], typed: 'Words typed last' });
   } finally { await context.close(); }
 });

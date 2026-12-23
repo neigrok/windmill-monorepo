@@ -4,11 +4,10 @@
 import { createElement, lazy } from 'react';
 import { BookOpen } from 'lucide-react';
 import { journalLandingHead } from './marketing/landingHead.js';
-import { CarryOver, forgetClosedAccount, forgetUnclaimedPages, settleSeat } from './carry.js';
-import { adoptDeviceRows, isWritten, onSyncResult, pagesOf, pendingClaimWork, recoveredDrafts, watchClaims } from './pages.js';
+import { pagesOf, settleEditor, writtenPages } from './pages.js';
 import { frontPicture } from './marketing/frontPicture.js';
 import { TalkStanding } from './talk/standing.js';
-import { SHARED_RAILS } from '../../shell/sharedRails.js';
+import { JOURNAL_RAILS } from './rails.js';
 import { t } from './i18n/entry/index.js';
 
 // The room, once a page asks for it. Talk comes with it, so a take runs only in a page that asked.
@@ -44,24 +43,21 @@ export const journalRoutes = {
   landingAfterSignIn,
   render,
   preloadApp: importJournalApp,
-  rails: SHARED_RAILS,
+  rails: JOURNAL_RAILS,
   // How the journal rides the browser engine; the shell composes every product's hooks into it.
   sync: {
-    prepare: async (engine) => { await new CarryOver(engine).start(); watchClaims(engine); },
-    // The old pages the replica's ledger records leave this browser's storage before the seat changes (carry.js), and a take Talk
-    // runs in this page ends under the seat it began under. A page that never asked for the room runs no take and loads no Talk.
+    // What this page has typed is saved under the seat it was typed under, and a take Talk runs in it ends there, before the
+    // seat changes. A page that never asked for the room runs no take and loads no Talk.
     seatWillChange: async (engine) => {
-      await settleSeat(engine);
+      await settleEditor(engine);
       if (room === null) return;
       const { talkSeatWillChange } = await import('./talk/driver.js');
       await talkSeatWillChange(engine);
     },
-    onPushResult: onSyncResult,
-    pendingDeviceWork: pendingClaimWork,
-    adoptDeviceRows,
-    adoptionAnswer: (engine) => [...pagesOf(engine), ...recoveredDrafts(engine)].some(isWritten) ? null : 'add',
-    adoptionCount: (engine) => new Set([...pagesOf(engine), ...recoveredDrafts(engine)].filter(isWritten).map((page) => page.day)).size,
-    // The work a sign-in question counts from before sign-in: the journal's pages.
+    // A journal without a written page joins an account unasked (engine A.3).
+    adoptionAnswer: (engine) => (writtenPages(pagesOf(engine)).length > 0 ? null : 'add'),
+    // The work a sign-in question counts from before sign-in: the journal's pages, which a day answered without words is none of.
+    adoptionCount: (engine) => writtenPages(pagesOf(engine)).length,
     signedOutWork: {
       type: 'page',
       counted: (count) => t('journal.signedOutWork.counted', { count }),
@@ -71,13 +67,8 @@ export const journalRoutes = {
   // The journal's one section of Settings, its rail mark and its export, which reads the replica: the browser's own pages
   // signed out.
   settingsSections: { section: JournalSettingsSection, icon: BookOpen, exports: true, signedOut: true },
-  // The old pages no account can be shown to own leave this browser at every sign-out, and a closed account's old pages leave
-  // with it (carry.js). Talk's standing goes with the account it was read for, at every account change (D-7).
-  forgetDevice: ({ previous, closed = false }, engine) => {
-    new TalkStanding().forget();
-    if (closed) forgetClosedAccount(previous);
-    return forgetUnclaimedPages({ engine });
-  },
+  // Talk's standing goes with the account it was read for, at every account change (D-7).
+  forgetDevice: () => new TalkStanding().forget(),
   landing: {
     head: journalLandingHead,
     href: '/journal',

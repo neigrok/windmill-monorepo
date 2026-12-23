@@ -10,6 +10,7 @@ import { BrowserSyncEngine } from '../src/platform/sync/engine.js';
 import { Cursor } from '../../packages/api-contract/sync/reference/core/wire.js';
 import { scopeDigest } from '../../packages/api-contract/sync/reference/core/digest.js';
 import { environment, until } from '../test/platform/sync/fakes.js';
+import { signIn } from '../test/platform/sync/signIn.js';
 
 const named = new Map();
 for (let index = 2; index < process.argv.length; index += 2) named.set(process.argv[index].replace(/^--/, ''), Number(process.argv[index + 1]));
@@ -30,7 +31,7 @@ async function pullOnce() {
   await engine.start();
   await until(() => engine.leader);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await until(() => engine.leader);
   env.transport.response = () => new Promise(() => {});
   await engine.subscribe(SCOPE);

@@ -108,7 +108,7 @@ function seenFirstEcho() {
 // page it does not hold.
 const deviceBodies = (session, account) => (day) => corpus(session, { account }).pages.find((page) => page.day === day)?.body ?? '';
 
-// `covered` is the canvas being under something — search, the zoom view, the nudges. An arrival that
+// `covered` is the canvas being under something — search or the zoom view. An arrival that
 // lands then is HELD rather than spent: it kindles on the first frame the canvas is back. `bodyOf`
 // answers a day's body; the device's replica unless a caller hands another.
 export function useEchoes({

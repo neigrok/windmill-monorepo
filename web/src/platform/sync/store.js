@@ -230,30 +230,19 @@ function deviceOf(controls, { shared }) {
 
 // The device store's IndexedDB version. Raising it shuts out every older bundle: an older tab's connection closes at the
 // upgrade and an older bundle's open fails, so two versions never hold the store open together (engine.md §7.8).
-// Version 4 keeps cached rows under one index, `type`: generation ranges read the primary key `[generation, id]`, and
-// IndexedDB's commit pays for every index entry a row writes.
-export const STORE_VERSION = 4;
+export const STORE_VERSION = 1;
 
-// What one store of the device is called: its IndexedDB database, and the locks and channel its tabs lead and talk under.
-// The shared composition's store keeps the names every store had before the rails (`shared`); a rails' store carries its
-// rails' name in each of them, so two stores never share a database, a lock or a channel.
+// What one store of the device is called: its IndexedDB database, and the locks and channel its tabs lead and talk under,
+// each with the name of its `rails`, so two stores never share one.
 export class StoreName {
-  constructor(rails = null) {
-    if (rails !== null && !/^[a-z][a-z0-9-]*$/.test(rails))
+  constructor(rails) {
+    if (typeof rails !== 'string' || !/^[a-z][a-z0-9-]*$/.test(rails))
       throw new Error(`a store name is lowercase letters, digits and dashes: ${JSON.stringify(rails)}`);
     this.rails = rails;
   }
 
-  static shared() {
-    return new StoreName();
-  }
-
-  isShared() {
-    return this.rails === null;
-  }
-
   database() {
-    return this.qualified('wm-sync');
+    return `wm-sync/${this.rails}`;
   }
 
   // Every lock name carries the store's IndexedDB `version`. Two versions never hold the store open together, so a tab
@@ -261,19 +250,15 @@ export class StoreName {
   // this version waits on it, counts it as a peer or hears it. The replica's lock names its channel too.
   locks(version) {
     return {
-      start: `${this.qualified('wm-tab-start')}@${version}`,
-      tab: `${this.qualified('wm-tab')}@${version}`,
-      replica: (replica) => `${this.qualified('wm-sync')}@${version}:${replica}`,
+      start: `wm-tab-start/${this.rails}@${version}`,
+      tab: `wm-tab/${this.rails}@${version}`,
+      replica: (replica) => `wm-sync/${this.rails}@${version}:${replica}`,
     };
-  }
-
-  qualified(prefix) {
-    return this.isShared() ? prefix : `${prefix}/${this.rails}`;
   }
 }
 
 // The device store did not open, for a reason its report names apart from a failing store: `store-version`, the store is
-// of a newer bundle than this one; `store-upgrade`, this bundle's upgrade of an older store aborted and left it as it was.
+// of a newer bundle than this one; `store-upgrade`, this bundle's change of its version aborted and left it as it was.
 export class StoreOpenFailure extends Error {
   constructor(operation, cause) {
     super(`sync ${operation}`, { cause });
@@ -296,50 +281,22 @@ export class IndexedDBStore {
     this.superseded = new Promise((resolve) => { database.onversionchange = () => { this.close(); resolve(); }; });
   }
 
-  static async open({ indexedDB = globalThis.indexedDB, keyRange = globalThis.IDBKeyRange, name = StoreName.shared(), version = STORE_VERSION,
+  static async open({ indexedDB = globalThis.indexedDB, keyRange = globalThis.IDBKeyRange, name, version = STORE_VERSION,
     newReplicaId }) {
     if (!indexedDB || !keyRange) throw new Error('sync storage unavailable');
     const database = await new Promise((resolve, reject) => {
       const request = indexedDB.open(name.database(), version);
       let abandoned = false, upgrading = false;
-      request.onupgradeneeded = ({ oldVersion }) => {
+      request.onupgradeneeded = () => {
         const database = request.result, transaction = request.transaction;
         transaction.onabort = () => database.close();
         if (abandoned) { transaction.abort(); return; }
         upgrading = true;
-        if (oldVersion >= 2) {
-          const rows = transaction.objectStore('rows');
-          if (rows.indexNames.contains('generation')) rows.deleteIndex('generation');
-          return;
-        }
-        const records = oldVersion === 0 ? database.createObjectStore('records', { keyPath: 'key' }) : transaction.objectStore('records');
+        database.createObjectStore('records', { keyPath: 'key' });
+        // Cached rows stand under one index, `type`: generation ranges read the primary key `[generation, id]`, and
+        // IndexedDB's commit pays for every index entry a row writes.
         const rows = database.createObjectStore('rows', { keyPath: 'key' });
         rows.createIndex('type', 'type');
-        if (oldVersion === 0) return;
-        const pointers = new Map();
-        const scan = records.openCursor();
-        scan.onsuccess = () => {
-          const cursor = scan.result;
-          if (!cursor) { for (const [key, value] of pointers) records.put({ key, value }); return; }
-          const [kind, handle, scope, id] = JSON.parse(cursor.key);
-          if (['confirmed', 'spentIds', 'stagedRow'].includes(kind)) {
-            const collection = kind === 'stagedRow' ? 'staging' : kind;
-            const key = keyOf('cache', handle, collection, scope);
-            const generation = keyOf(handle, collection, scope);
-            const pointer = pointers.get(key) ?? { generation, count: 0 };
-            pointer.count++;
-            pointers.set(key, pointer);
-            rows.put({ key: [generation, id], generation, type: [generation, cursor.value.value.t], value: cursor.value.value });
-            cursor.delete();
-          } else if (kind === 'staging') {
-            const key = keyOf('cache', handle, 'staging', scope);
-            const pointer = pointers.get(key) ?? { generation: keyOf(handle, 'staging', scope), count: 0 };
-            pointer.digest = cursor.value.value;
-            pointers.set(key, pointer);
-            cursor.delete();
-          }
-          cursor.continue();
-        };
       };
       request.onsuccess = () => {
         if (abandoned) { request.result.close(); return; }

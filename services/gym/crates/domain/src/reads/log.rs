@@ -2,10 +2,12 @@ use std::collections::BTreeSet;
 
 use crate::ids::WorkoutId;
 use crate::movement::Movements;
+use crate::reads::history::PageCursor;
 use crate::reads::progress::{Progress, WorkoutProgress};
 use crate::reads::review::PersonalRecord;
 use crate::reads::standing::Standing;
 use crate::reads::volume::SetVolume;
+use crate::values::{Kg, Name};
 use crate::workout::{LoggedWorkout, Workout};
 
 // A workout as the log lists it.
@@ -13,8 +15,8 @@ use crate::workout::{LoggedWorkout, Workout};
 pub struct LogRow {
     workout: Workout,
     set_count: usize,
-    tonnage_kg: Option<f64>,
-    movement_names: BTreeSet<String>,
+    tonnage_kg: Option<Kg>,
+    movement_names: BTreeSet<Name>,
     progress: WorkoutProgress,
     closed_itself: bool,
     earned_record: bool,
@@ -25,12 +27,12 @@ impl LogRow {
         LogRow {
             workout: workout.workout().clone(),
             set_count: workout.sets().len(),
-            tonnage_kg: SetVolume::total_kg(SetVolume::all(workout.sets(), movements)),
+            tonnage_kg: SetVolume::total_kg(SetVolume::all(workout.sets(), movements)).map(Kg::new),
             movement_names: workout
                 .movements()
                 .into_iter()
                 .filter_map(|movement| movements.find(movement))
-                .map(|movement| movement.name().as_str().to_owned())
+                .map(|movement| movement.name().clone())
                 .collect(),
             progress: WorkoutProgress::new(workout),
             closed_itself: workout.closed_itself(),
@@ -75,10 +77,10 @@ impl LogRow {
 
     // Absent where a set's movement is unknown, so the sum would be short.
     pub fn tonnage_kg(&self) -> Option<f64> {
-        self.tonnage_kg
+        self.tonnage_kg.map(Kg::get)
     }
 
-    pub fn movement_names(&self) -> &BTreeSet<String> {
+    pub fn movement_names(&self) -> &BTreeSet<Name> {
         &self.movement_names
     }
 
@@ -92,6 +94,48 @@ impl LogRow {
 
     pub fn earned_record(&self) -> bool {
         self.earned_record
+    }
+}
+
+// A page of the log, newest first, and where the next one begins.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LogPage {
+    rows: Vec<LogRow>,
+    next: Option<PageCursor>,
+}
+
+impl LogPage {
+    // `found` is the page and one workout past it where there is one, `log` every workout there is.
+    pub fn new(
+        found: &[LoggedWorkout],
+        count: usize,
+        log: Vec<LoggedWorkout>,
+        movements: &Movements,
+    ) -> LogPage {
+        let page = &found[..count.min(found.len())];
+        let Some(oldest) = page.last() else {
+            return LogPage {
+                rows: Vec::new(),
+                next: None,
+            };
+        };
+
+        let earlier: Vec<LoggedWorkout> = log
+            .into_iter()
+            .filter(|workout| workout.workout().compare_start(oldest.workout()).is_lt())
+            .collect();
+        LogPage {
+            rows: LogRow::page(page, &earlier, movements),
+            next: (found.len() > count).then(|| PageCursor::following(oldest.workout())),
+        }
+    }
+
+    pub fn rows(&self) -> &[LogRow] {
+        &self.rows
+    }
+
+    pub fn next(&self) -> Option<&PageCursor> {
+        self.next.as_ref()
     }
 }
 
@@ -173,7 +217,28 @@ mod tests {
         );
         assert_eq!(
             rows[0].movement_names(),
-            &BTreeSet::from(["Squat".to_owned()])
+            &BTreeSet::from([Name::new("Squat")])
+        );
+
+        let [_, fifth, fourth, third, _] = page;
+        let trained = vec![
+            earlier[0].clone(),
+            fifth.clone(),
+            fourth.clone(),
+            third.clone(),
+        ];
+        let last = LogPage::new(
+            &[fifth.clone(), fourth.clone()],
+            2,
+            trained.clone(),
+            &movements,
+        );
+        let first = LogPage::new(&[fifth, fourth.clone(), third], 2, trained, &movements);
+        assert_eq!(first.rows(), &rows[1..3]);
+        assert_eq!(last.rows(), first.rows());
+        assert_eq!(
+            [first.next(), last.next()],
+            [Some(&PageCursor::following(fourth.workout())), None]
         );
     }
 }

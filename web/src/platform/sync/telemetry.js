@@ -6,9 +6,9 @@ export const EVENTS = new Set(['sync-start', 'sync-commit', 'sync-release', 'syn
   'sync-signout', 'sync-auth-paused', 'sync-upgrade', 'sync-persist', 'sync-leader',
   'sync-digest-mismatch', 'sync-push-malformed', 'sync-refused', 'sync-writer', 'sync-store-cleared']);
 export const OPERATIONS = new Set(['storage', 'store-version', 'store-upgrade', 'transport', 'live', 'leadership', 'observer', 'auth', 'joined', 'hook',
-  'orphan-origin-gone', 'composition']);
-const STOPS = new Set(['composition-missing', 'composition-mismatch']);
-const COMPOSITION_NAME = /^[a-z][a-z0-9-]{0,63}$/;
+  'orphan-origin-gone', 'registry']);
+const STOPS = new Set(['registry-missing', 'registry-mismatch']);
+const REGISTRY_NAME = /^[a-z][a-z0-9-]{0,63}$/;
 const OUTCOMES = new Set(['ok', 'denied', 'unavailable', 'pending', 'settled', 'paused', 'failed', 'acquired', 'released',
   'superseded', 'reloaded', 'not-writable']);
 
@@ -22,7 +22,7 @@ function allowance(now, limit) {
   };
 }
 
-// Failures, step events and writer timings (each minute's first writes) spend their own allowances; a rails store's reports carry its name as `rails`.
+// Failures, step events and writer timings (each minute's first writes) spend their own allowances; a store's reports carry its name as `rails`.
 export function syncTelemetry({ event = (name, props) => track(name.replaceAll('-', '_'), props),
   failure = (operation, tags) => captureError('sync', `sync-${operation}`, '', '/sync', tags),
   now = Date.now, limit = 30, writerLimit = 10, rails = null } = {}) {
@@ -41,13 +41,13 @@ export function syncTelemetry({ event = (name, props) => track(name.replaceAll('
       try { event(name, safe); } catch { /* telemetry must not stop sync */ }
     },
     // `readsFailed`: how many stored records a read could not decode, the count alone. `stopped` and `served`: why a hello
-    // stopped the store and the composition it named, a composition's name alone. True when the report went out.
+    // stopped the store and the registry it named, a registry's name alone. True when the report went out.
     failure(operation, { readsFailed, stopped, served } = {}) {
       if (!OPERATIONS.has(operation) || !failures()) return false;
       const tags = {};
       if (Number.isSafeInteger(readsFailed) && readsFailed > 0) tags.reads_failed = String(Math.min(1_000, readsFailed));
       if (STOPS.has(stopped)) tags.stopped = stopped;
-      if (typeof served === 'string' && COMPOSITION_NAME.test(served)) tags.served = served;
+      if (typeof served === 'string' && REGISTRY_NAME.test(served)) tags.served = served;
       if (rails !== null) tags.rails = rails;
       try { failure(operation, tags); return true; } catch { return false; }
     },

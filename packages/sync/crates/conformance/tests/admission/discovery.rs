@@ -1314,14 +1314,8 @@ fn a_part_answering_its_registry_falsely_that_reads_a_field_of_another_stops_its
     let card = Json::parse(card.as_bytes()).unwrap();
     let carded = crate::finished(engine.admit(&john, &johns_phone(1), &card));
 
-    let stopped = format!(
-        "the field parent is of the registry {}, and the type board of {}: a product part answered \
-         its registry falsely, or its caller holds two registries",
-        other_registry.fingerprint(),
-        registry.fingerprint()
-    );
     let faulted = Err(Unanswered::Replica(AdmitError::Faulted {
-        fault: StoreFault::from(Panic::new(&stopped)),
+        fault: StoreFault::from(Panic),
         count: FaultCount::Counted(1),
     }));
     assert_eq!(carded, faulted);

@@ -3,18 +3,20 @@ import assert from 'node:assert/strict';
 
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { buildJournalArchive, exportedPages, journalMarkdown } from '../../../../src/products/journal/settings/journalExport.js';
-import { savePage, SCOPE } from '../../../../src/products/journal/pages.js';
-import { EDITOR_DRAFT_KEY } from '../../../../src/products/journal/domain/page.js';
-import { environment, tick, until } from '../../../platform/sync/fakes.js';
-import { journalRegistry, journalProduct } from '../../../platform/sync/oracle-adapters/journal.js';
+import { emptyPage, savePage, SCOPE } from '../../../../src/products/journal/pages.js';
+import { PageDocument } from '../../../../src/products/journal/domain/page.js';
+import { registry } from '../../../../src/products/journal/registry.js';
+import { environment, leading, tick } from '../../../platform/sync/fakes.js';
+import { signIn } from '../../../platform/sync/signIn.js';
+import { JournalProduct } from '../../../../../packages/api-contract/sync/reference/journal/product.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
 
-test('journalMarkdown — one document, oldest first, scales as the fractions they are', () => {
+test('journalMarkdown — one document, a page after the other, scales as the fractions they are', () => {
   const markdown = journalMarkdown([
-    { day: '2026-08-04', body: 'slept badly', mood: 2, energy: 1, source: 'typed', stamp: '1:0:a' },
-    { day: '2026-08-02', body: 'better', mood: null, energy: null, source: 'typed', stamp: '1:0:a' },
+    { day: '2026-08-02', body: 'better', mood: null, energy: null, source: 'typed' },
+    { day: '2026-08-04', body: 'slept badly', mood: 2, energy: 1, source: 'typed' },
   ]);
 
   assert.equal(markdown, [
@@ -33,32 +35,23 @@ test('journalMarkdown — one document, oldest first, scales as the fractions th
   ].join('\n'));
 });
 
-test('journalMarkdown — scales without words and untouched days are absent', () => {
-  const markdown = journalMarkdown([
-    { day: '2026-08-01', body: '', mood: 4, energy: null },
-    { day: '2026-08-03', body: '', mood: null, energy: null },
-  ]);
-
-  assert.equal(markdown, '# Windmill journal\n\n');
-});
-
 test('journalMarkdown — an account with nothing in it is an honest empty document', () => {
   assert.equal(journalMarkdown([]), '# Windmill journal\n\n');
 });
 
 const day = '2026-09-27';
-const page = (body) => ({ day, body, mood: 3, energy: null, source: 'typed' });
+const page = (body) => ({ ...emptyPage(day), document: new PageDocument({ body, mood: 3 }) });
 async function browser(t) {
   const env = environment();
   env.timers.time = Date.parse(`${day}T12:00:00Z`);
   let state = ServerState.empty({ epoch: 'ep-1', accounts: { A: {}, B: {} } });
-  env.options.registry = journalRegistry;
+  env.options.registry = registry;
   env.transport.request = async (endpoint, request) => {
     const at = env.timers.time;
     let response;
-    if (endpoint === 'hello') response = hello({ state, registry: journalRegistry, account: env.transport.account, serverTime: at });
+    if (endpoint === 'hello') response = hello({ state, registry, account: env.transport.account, serverTime: at });
     else {
-      const result = (endpoint === 'push' ? push : pull)({ state, registry: journalRegistry, product: journalProduct,
+      const result = (endpoint === 'push' ? push : pull)({ state, registry, product: new JournalProduct(),
         account: env.transport.account, request, serverNow: at });
       state = result.state; response = result.response;
     }
@@ -134,13 +127,10 @@ test('a download whose click throws leaves no anchor in the page', async (t) => 
 test('a row the domain kit cannot decode fails the export and is reported, though its error carries a reason', async (t) => {
   const { engine } = await browser(t);
   await savePage(engine, page('a real page'));
-  await engine.write(null, (device) => {
-    device.activeReplica.device.journal = { ...(device.activeReplica.device.journal ?? {}),
-      [EDITOR_DRAFT_KEY]: { day: 42, document: { body: 'x', mood: null, energy: null, source: 'typed', stamp: '1:0:a' } } };
-  }, [SCOPE]);
+  await engine.commit(SCOPE, [{ op: 'write', t: 'page', id: '2026-02-30', x: { body: { text: 'on no day', from: '' } } }]);
   const { told, ...seams } = telemetry();
   const thrown = await buildJournalArchive(engine, 'signed_out', seams).catch((error) => error);
-  assert.deepEqual([thrown.constructor.name, thrown.reason], ['DecodeError', 'not a string']);
+  assert.deepEqual([thrown.constructor.name, thrown.reason], ['DecodeError', 'no day of the Gregorian calendar']);
   assert.deepEqual(told, { events: [['journal_export', { outcome: 'failed', seat: 'signed_out' }]],
     reports: [['journal', 'journal-export', thrown.stack, '/app/settings', { step: 'pages' }]] });
 });
@@ -158,17 +148,18 @@ test('pages the replica cannot hand fail the export at its first step, and an ex
 test('an export started for one account fails when another signs in before its first pull ends', async (t) => {
   const { env, engine } = await browser(t);
   env.transport.account = 'B';
-  await engine.signIn('B');
+  await signIn(engine, 'B');
+  await leading(engine);
   await savePage(engine, page('kept by B'));
   for (let i = 0; i < 4; i++) { await engine.send(); await engine.pull(); }
   await engine.finishSignOut({ choice: 'discard' });
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   const exported = exportedPages(engine, 60_000).then((pages) => pages.map(({ body }) => body), (error) => error.reason);
   await engine.finishSignOut({ choice: 'discard' });
   env.transport.account = 'B';
-  await engine.signIn('B');
-  await until(() => engine.leader);
+  await signIn(engine, 'B');
+  await leading(engine);
   for (let i = 0; i < 4; i++) { await engine.send(); await engine.pull(); }
   assert.equal(engine.observe(SCOPE).getSnapshot().firstPullComplete, true);
   assert.equal(await exported, 'replica_changed');
@@ -190,7 +181,7 @@ test('the export lets go of the journal it watched, whichever way it ends', asyn
   });
   assert.deepEqual(await exportedPages(engine), []);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await assert.rejects(exportedPages(engine, 20), { reason: 'first_pull_timeout' });
   const changed = exportedPages(engine, 60_000).then(() => 'resolved', (error) => error.reason);
   await engine.finishSignOut({ choice: 'discard' });
@@ -202,11 +193,12 @@ test('the export lets go of the journal it watched, whichever way it ends', asyn
 test('a bound replica exports the account\'s pages once its first pull of the journal ends, asking the backend for none', async (t) => {
   const { env, engine } = await browser(t);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
+  await leading(engine);
   await savePage(engine, page('kept by the account'));
   for (let i = 0; i < 4; i++) { await engine.send(); await engine.pull(); }
   await engine.finishSignOut({ choice: 'discard' });
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   assert.equal(engine.observe(SCOPE).getSnapshot().firstPullComplete, false);
   const files = downloads(t);
   let settled = false;
@@ -214,6 +206,7 @@ test('a bound replica exports the account\'s pages once its first pull of the jo
   const archive = buildJournalArchive(engine, 'signed_in', seams).finally(() => { settled = true; });
   for (let i = 0; i < 20; i++) await tick();
   assert.equal(settled, false, 'the export waits for the first pull');
+  await leading(engine);
   await engine.pull();
   assert.deepEqual(await archive, { count: 1, file: 'windmill-journal.md' });
   assert.deepEqual(told, { events: [['journal_export', { outcome: 'ok', seat: 'signed_in' }]], reports: [] });
@@ -223,7 +216,7 @@ test('a bound replica exports the account\'s pages once its first pull of the jo
 test('a first pull that never ends fails the export rather than writing a partial file', async (t) => {
   const { env, engine } = await browser(t);
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await assert.rejects(exportedPages(engine, 20), { reason: 'first_pull_timeout' });
   await assert.rejects(exportedPages(null), { reason: 'no_replica' });
 });
