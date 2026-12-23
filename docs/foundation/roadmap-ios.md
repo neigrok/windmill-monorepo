@@ -346,8 +346,10 @@ chat over the whole screen, a page on the room's stack. New Step has no Coach: h
 - What a person types to Coach and has not sent, with its photo, is a draft of the domain's (`ChatDraft`) that the phone
   keeps in a device row (`chatDrafts:<roadmap>`, `chatDrafts:all`), one for each thing asked about, at the moments it keeps
   `stepDrafts`. A sign-in takes it along; at a sign-out it counts as unsaved work, and goes with *Discard* and with the
-  account's deletion. A step deleted hands its words to the chat about its roadmap, a roadmap gone into that went hands its
-  to the chat about the one outside, and a roadmap deleted takes its own along.
+  account's deletion. Where the account already keeps a draft of the same chat, its words stand first, and its photo stays
+  unless the chat holds one; if the app has not opened that chat since it started, the words typed signed out stay behind. A
+  step deleted hands its words to the chat about its roadmap, a roadmap gone into that went hands its to the chat about the
+  one outside, and a roadmap deleted takes its own along.
 - Its composer, a turn on the engine, a direct write's receipt, the chat's page, New Chat, History, What
   Coach Read, Ask Coach from a Board row and a step's page, and the access states are built (`App/Sources/Roadmap/Coach/`);
   the proposal card, its review on the Graph and in a list, Apply as one act, and a photo are built too.

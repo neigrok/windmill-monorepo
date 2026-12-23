@@ -1437,6 +1437,27 @@ import WindmillPlatform
     #expect(chat.thread == nil && chat.notice == nil && phone.coach.unseen == nil)
   }
 
+  // A sign-in into an account that keeps words and a photo of its own in the same chat: its words stand before those typed
+  // signed out, and its photo stays, where the chat signed out holds none.
+  @Test func aSignInPutsWhatTheAccountKeptBeforeWhatWasTypedAndKeepsItsPhoto() async throws {
+    let seat = Mutex(Agent.Seat(kind: .anon, key: "installation"))
+    let phone = try await phone(seat: { seat.withLock { $0 } })
+    let chat = phone.chat
+    await phone.coach.attach(Self.photo(), from: .library, to: chat)
+    let photo = try #require(chat.picture)
+    chat.picture = nil
+    chat.field = "And typed signed out."
+
+    await phone.coach.seatWillChange()
+    _ = try phone.runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: "Kept by the account.", picture: photo.id), in: phone.planted.tree, photo: photo.json))
+    seat.withLock { $0 = Agent.Seat(kind: .bound, key: "acct-1") }
+    phone.coach.seatChangeFinished()
+
+    #expect(chat.field == "Kept by the account. And typed signed out." && chat.picture == photo)
+    phone.coach.chats = [:]
+    #expect(phone.chat.field == "Kept by the account. And typed signed out." && phone.chat.picture == photo, "the account's row holds both")
+  }
+
   // Sign-out takes the chats with the seat: their words, their photos, the conversations and the review open, and the page.
   @Test func aSeatThatLeftClosesTheChatWithItsDraftItsConversationAndItsReview() async throws {
     let seat = Mutex(Agent.Seat(kind: .bound, key: "acct-1"))

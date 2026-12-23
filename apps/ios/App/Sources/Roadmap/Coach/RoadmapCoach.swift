@@ -740,8 +740,8 @@ import WindmillPlatform
   }
 
   // The change has finished. One called off, refused or failed leaves the seat as it was, and the chats with it. A sign-in
-  // takes what is typed into the account, after the words the account already keeps there, and each chat begins anew. An
-  // account that left takes the chats and their pages with it.
+  // takes what is typed into the account, after the words the account already keeps there, whose photo stays where the chat
+  // holds none, and each chat begins anew. An account that left takes the chats and their pages with it.
   func seatChangeFinished() {
     seatChanges = max(0, seatChanges - 1)
     guard seatChanges == 0 else { return }
@@ -754,7 +754,10 @@ import WindmillPlatform
     if before?.kind == .anon, now?.kind == .bound {
       for chat in chats.values {
         (chat.seat, chat.thread, chat.ended, chat.notice) = (room?.sync.binding(), nil, nil, nil)
-        if let kept = keptDraft(about: chat.about), kept.text != chat.field { chat.field = ChatDraft.joined(kept.text, chat.field) }
+        if let draft = keptDraft(about: chat.about) {
+          if draft.text != chat.field { chat.field = ChatDraft.joined(draft.text, chat.field) }
+          chat.picture = chat.picture ?? draft.picture.flatMap(kept)
+        }
         keep(chat)
       }
     } else {
