@@ -61,11 +61,11 @@ import XCTest
     app.closeRoadmapCoach()
 
     let row = app.roadmapStep("Read the wind")
-    XCTAssertTrue(row.waitForHittable(timeout: 10))
+    XCTAssertTrue(row.waitForHittable())
     row.press(forDuration: 1)
-    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable())
     app.buttons["roadmap-row-ask-coach"].tap()
-    XCTAssertTrue(field.waitForHittable(timeout: 10))
+    XCTAssertTrue(field.waitForHittable())
     field.typeText("add a subtask: note the wind direction\n")
     XCTAssertTrue(receipt("Subtask added · Note the wind direction", in: app).waitForExistence(timeout: 90), "the direct write's receipt")
   }
@@ -81,7 +81,7 @@ import XCTest
     let card = app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["2 suggested changes"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable())
     app.buttons["roadmap-coach-review"].firstMatch.tap()
     XCTAssertTrue(app.buttons["roadmap-review-apply"].waitForHittable(timeout: 30))
     app.buttons["roadmap-review-apply"].tap()
@@ -99,9 +99,9 @@ import XCTest
     let row = app.roadmapStep("Read the wind"), field = app.descendants(matching: .any)["roadmap-coach-field"]
     XCTAssertTrue(row.waitForHittable(timeout: 90))
     row.press(forDuration: 1)
-    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable())
     app.buttons["roadmap-row-ask-coach"].tap()
-    XCTAssertTrue(field.waitForHittable(timeout: 10))
+    XCTAssertTrue(field.waitForHittable())
     field.typeText("add a subtask: note the wind direction\n")
     XCTAssertTrue(receipt("Subtask added · Note the wind direction", in: app).waitForExistence(timeout: 90), "the direct write's receipt")
     stack.wait("Coach's subtask reaches the browser") { $0.roadmap("E2E Plan")?.step("Read the wind")?.subtasks == ["Note the wind direction"] }
@@ -125,7 +125,7 @@ import XCTest
     browsers.tap()
     let card = app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 10) && app.staticTexts["2 suggested changes"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable())
     app.buttons["roadmap-coach-review"].firstMatch.tap()
     XCTAssertTrue(app.buttons["roadmap-review-apply"].waitForHittable(timeout: 30))
 

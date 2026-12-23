@@ -44,7 +44,7 @@ import XCTest
     XCTAssertTrue(app.staticTexts["roadmap-coach-asked"].exists)
     XCTAssertTrue(title("Learn to sail", in: app))
     app.closeRoadmapCoach()
-    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10), "Ask Coach is back at the room's foot")
+    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(), "Ask Coach is back at the room's foot")
     XCTAssertEqual(app.buttons["roadmap-ask-coach"].label, "Ask Coach", "an answer read in its chat is told nowhere else")
   }
 
@@ -60,7 +60,7 @@ import XCTest
     XCTAssertTrue(foot.waitForLabel("Reading your roadmap…", timeout: 10), "the foot says what Coach is doing")
 
     foot.tap()
-    XCTAssertTrue(stop.waitForHittable(timeout: 10), "the chat of the turn that runs")
+    XCTAssertTrue(stop.waitForHittable(), "the chat of the turn that runs")
     XCTAssertFalse(app.keyboards.firstMatch.exists, "the person came to read")
     app.navigationBars["Coach"].buttons.firstMatch.tap()
     XCTAssertTrue(foot.waitForLabel("Answer ready", timeout: 60))
@@ -76,9 +76,9 @@ import XCTest
   func testAReceiptOpensItsStepAndBackReturnsToItsLine() {
     let app = launch()
     let row = app.roadmapStep("Read the wind")
-    XCTAssertTrue(row.waitForHittable(timeout: 10))
+    XCTAssertTrue(row.waitForHittable())
     row.press(forDuration: 1)
-    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable())
     app.buttons["roadmap-row-ask-coach"].tap()
     ask("add a subtask: note the wind direction", in: app)
     let line = receipt("Subtask added · Note the wind direction", in: app)
@@ -89,7 +89,7 @@ import XCTest
     line.tap()
     XCTAssertTrue(app.roadmapStepPage("Read the wind"))
     app.navigationBars.buttons.firstMatch.tap()
-    XCTAssertTrue(line.waitForHittable(timeout: 10))
+    XCTAssertTrue(line.waitForHittable())
     XCTAssertEqual(line.frame.minY, stood.minY, accuracy: 1)
     XCTAssertFalse(app.keyboards.firstMatch.exists)
   }
@@ -103,7 +103,7 @@ import XCTest
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10) && element("roadmap-coach-attach", in: app).waitForExistence(timeout: 10))
     XCTAssertTrue(element("roadmap-coach-suggestion", in: app).waitForExistence(timeout: 10))
     field.typeText("What’s next?")
-    XCTAssertTrue(app.buttons["roadmap-coach-send"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-coach-send"].waitForHittable())
     app.buttons["roadmap-coach-send"].tap()
     XCTAssertTrue(answer(in: app).waitForLabel("Read the wind. It’s open now, and Tie a bowline can wait.", timeout: 30), "Send sent the question")
     XCTAssertTrue(field.waitForHittable(timeout: 30))
@@ -131,9 +131,9 @@ import XCTest
   func testADirectWriteAskedFromABoardRowShowsItsReceipt() {
     let app = launch()
     let row = app.roadmapStep("Read the wind")
-    XCTAssertTrue(row.waitForHittable(timeout: 10))
+    XCTAssertTrue(row.waitForHittable())
     row.press(forDuration: 1)
-    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable())
     app.buttons["roadmap-row-ask-coach"].tap()
     ask("add a subtask: note the wind direction", in: app)
     XCTAssertTrue(receipt("Subtask added · Note the wind direction", in: app).waitForExistence(timeout: 30))
@@ -144,7 +144,7 @@ import XCTest
     let app = launch()
     app.roadmapStep("Read the wind").tap()
     XCTAssertTrue(app.roadmapStepPage("Read the wind"))
-    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable())
     app.buttons["roadmap-ask-coach"].tap()
     ask("add a subtask: note the wind direction", in: app)
     XCTAssertTrue(receipt("Subtask added · Note the wind direction", in: app).waitForExistence(timeout: 30))
@@ -154,7 +154,7 @@ import XCTest
     app.closeRoadmapCoach()
     XCTAssertTrue(app.roadmapStepPage("Read the wind"))
     // 11.3: Coach is a circle beside Complete again.
-    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable())
   }
 
   func testHistoryAndWhatCoachReadReadTheConversationFromThePhone() {
@@ -167,7 +167,7 @@ import XCTest
     XCTAssertTrue(app.navigationBars["What Coach Read"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["8 steps · 3 done"].exists, "the context Coach was told, its steps and how many are done")
     app.navigationBars["What Coach Read"].buttons.firstMatch.tap()
-    XCTAssertTrue(element("roadmap-coach-history", in: app).waitForHittable(timeout: 10))
+    XCTAssertTrue(element("roadmap-coach-history", in: app).waitForHittable())
     element("roadmap-coach-history", in: app).tap()
     XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
     let row = element("roadmap-coach-history-row", in: app)
