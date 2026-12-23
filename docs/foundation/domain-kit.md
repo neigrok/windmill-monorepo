@@ -620,7 +620,7 @@ Each `apply` is an ordered, fail-fast pipeline; the first failing step throws.
    `precomposedStringWithCanonicalMapping`; Kotlin: `java.text.Normalizer`, form NFC).
 2. `trim` → remove leading and trailing whitespace. Whitespace is exactly U+0009–U+000D, U+0020,
    U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF: ECMAScript `\s`,
-   the set the engine's text merge tokenises on (engine §6.11). No platform predicate is used.
+   the set the engine's text merge splits words at (engine §6.11). No platform predicate is used.
 3. A U+0000 anywhere → `nul`: the engine refuses it in every string (engine §6.1 step 2).
 4. Measure with `MeasureUnit.chars.length(of:)` (Unicode scalars) or `MeasureUnit.bytes.length(of:)`
    (UTF-8 bytes) (ER-11). Never `String.count` or Kotlin `String.length`.

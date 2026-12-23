@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::errors::{DecimalError, FoundText, StampError};
+use crate::errors::{DecimalError, FoundValue, StampError};
 use crate::jcs::Canonical;
 use crate::json::Json;
 use crate::number::{self, Number};
@@ -37,16 +37,16 @@ impl Stamp {
         let mut parts = text.splitn(3, ':');
         let ms_text = parts.next().unwrap_or_default();
         let Some(counter_text) = parts.next() else {
-            return Err(StampError::Colons(text.into()));
+            return Err(StampError::Colons);
         };
         let Some(actor_text) = parts.next() else {
-            return Err(StampError::Colons(text.into()));
+            return Err(StampError::Colons);
         };
 
         let ms = match number::plain_decimal(ms_text) {
             Ok(ms) => ms,
             Err(DecimalError::NotPlainDecimal) => {
-                return Err(StampError::MsNotDecimal(text.into()));
+                return Err(StampError::MsNotDecimal);
             }
             Err(DecimalError::BeyondU64) => {
                 return Err(StampError::MsBeyondSafe { ms: ms_text.into() });
@@ -55,17 +55,14 @@ impl Stamp {
         let counter = match number::plain_decimal(counter_text).map(u32::try_from) {
             Ok(Ok(counter)) => counter,
             Err(DecimalError::NotPlainDecimal) => {
-                return Err(StampError::CounterNotDecimal(text.into()));
+                return Err(StampError::CounterNotDecimal);
             }
             Err(DecimalError::BeyondU64) | Ok(Err(_)) => {
                 let counter = counter_text.into();
                 return Err(StampError::CounterBeyond { counter });
             }
         };
-        let actor = Actor::new(actor_text).map_err(|_| StampError::Actor {
-            text: text.into(),
-            max_bytes: Actor::MAX_BYTES,
-        })?;
+        let actor = Actor::new(actor_text)?;
 
         Self::new(ms, counter, actor)
     }
@@ -73,7 +70,7 @@ impl Stamp {
     // A stamp as JSON carries it: its text.
     pub fn decode(value: &Json) -> Result<Self, StampError> {
         let Some(text) = value.as_str() else {
-            let found = FoundText::new(value).to_string();
+            let found = FoundValue::new(value).to_string();
             return Err(StampError::NotText(found.into()));
         };
 
@@ -175,7 +172,6 @@ impl Actor {
         let printable = text.bytes().all(|byte| matches!(byte, 0x20..=0x7e));
         if text.is_empty() || text.len() > Self::MAX_BYTES || !printable {
             return Err(StampError::Actor {
-                text: text.into(),
                 max_bytes: Self::MAX_BYTES,
             });
         }
@@ -260,12 +256,12 @@ mod tests {
         assert_eq!(
             refused,
             [
-                Some(r#"the stamp "1:0" lacks the two colons of ms:counter:actor"#.into()),
-                Some(r#"the stamp "01:0:a" has an ms that is not plain decimal"#.into()),
+                Some("a stamp lacks the two colons of ms:counter:actor".into()),
+                Some("a stamp's ms is not plain decimal".into()),
                 Some(r#"a stamp's ms of "18446744073709551616" is past 2^53 - 1"#.into()),
-                Some(r#"the stamp "1:+1:a" has a counter that is not plain decimal"#.into()),
+                Some("a stamp's counter is not plain decimal".into()),
                 Some(r#"a stamp's counter of "4294967296" is past 2^32 - 1"#.into()),
-                Some(r#""5:0:" holds no actor of 1 to 64 printable ASCII bytes"#.into()),
+                Some("a stamp's actor is not 1 to 64 printable ASCII bytes".into()),
             ]
         );
     }

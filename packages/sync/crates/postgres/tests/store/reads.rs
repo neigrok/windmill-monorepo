@@ -150,7 +150,7 @@ async fn a_read_answers_a_row_as_stored_and_only_a_decoded_read_decodes_it() {
         assert_eq!(answered, [stampless, stampless]);
         assert_eq!(
             decoded.to_string(),
-            r#"fault: the stored lap row "lap00001" in acct:John Doe/probe is no lap record: f.runId: "run00001" is not a register [value, stamp]"#
+            r#"fault: the stored lap row "lap00001" in acct:John Doe/probe is no lap record: f.runId: a string is not a register [value, stamp]"#
         );
     })
     .await;
@@ -418,7 +418,7 @@ async fn a_proven_text_that_is_no_record_of_its_row_is_a_fault_where_it_is_decod
             [
                 another_card,
                 another_card,
-                r#"fault: the stored card row "card0001" in acct:John Doe/probe names another record: t card, id "card0002""#,
+                r#"fault: the stored card row "card0001" in acct:John Doe/probe names another record: t "card", id "card0002""#,
             ]
         );
 
@@ -428,7 +428,7 @@ async fn a_proven_text_that_is_no_record_of_its_row_is_a_fault_where_it_is_decod
             [
                 a_run,
                 a_run,
-                r#"fault: the stored card row "card0001" in acct:John Doe/probe names another record: t run, id "card0001""#,
+                r#"fault: the stored card row "card0001" in acct:John Doe/probe names another record: t "run", id "card0001""#,
             ]
         );
 

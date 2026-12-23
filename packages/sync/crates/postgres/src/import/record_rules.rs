@@ -119,10 +119,7 @@ impl<'r> RecordRules<'r> {
 
         for (part, field) in record.undeclared_fields() {
             if !type_decl.retired().iter().any(|retired| **retired == *field) {
-                rules.push(ImportRule::UnknownField {
-                    part: part.name(),
-                    field: field.into(),
-                });
+                rules.push(ImportRule::UnknownField { part: part.name() });
             }
         }
         for (field, register) in record.lattices().registers() {

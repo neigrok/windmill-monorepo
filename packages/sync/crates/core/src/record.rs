@@ -24,12 +24,8 @@ impl<'j> ObjectMembers<'j> {
             return Err(RecordError::new("", RecordFault::NotAnObject(value.kind())));
         };
 
-        let unknown = object.members().iter().find(|(name, _)| !names.contains(&&**name));
-        if let Some((name, _)) = unknown {
-            return Err(RecordError::new(
-                "",
-                RecordFault::UnknownMember(name.clone()),
-            ));
+        if object.members().iter().any(|(name, _)| !names.contains(&&**name)) {
+            return Err(RecordError::new("", RecordFault::UnknownMember));
         }
 
         Ok(Self { object })
@@ -778,9 +774,7 @@ impl Record {
     // Whether a field holds a value other than null or "", a text one with a non-whitespace character.
     pub fn is_set(&self, field: &FieldDecl) -> bool {
         match (self.text(field), self.lattices.register(field)) {
-            (Some(text), _) => {
-                text.text().chars().any(|character| !Token::is_whitespace_char(character))
-            }
+            (Some(text), _) => !Token::is_blank(text.text()),
             (None, Some(register)) => {
                 !matches!(register.value(), Json::Null) && register.value().as_str() != Some("")
             }
@@ -1137,17 +1131,17 @@ mod tests {
         assert_eq!(
             refusals,
             [
-                r#""z" is no member it may hold"#,
+                "holds an unknown member",
                 "the part f holds no field, where a record leaves an empty part out",
-                r#"life: "alive" is not a life [state, stamp]"#,
-                r#"life: the state "gone" is neither alive nor dead"#,
+                "life: a string is not a life [state, stamp]",
+                "life: the state is a string, neither alive nor dead",
                 "born: 5 is not a stamp string",
-                r#"born: the stamp "5:0" lacks the two colons of ms:counter:actor"#,
-                r#"f.title: "Big task" is not a register [value, stamp]"#,
-                r#"f.stage: "started" is not a ranked value"#,
+                "born: a stamp lacks the two colons of ms:counter:actor",
+                "f.title: a string is not a register [value, stamp]",
+                "f.stage: a string is not a ranked value",
                 "x.title: a lww field is not carried in x",
                 "x.notes: missing member merged",
-                r#"x.notes: "foo" is no member it may hold"#,
+                "x.notes: holds an unknown member",
                 "x.notes.rev: -1 is not a seq from 0 to 2^53 - 1",
                 "x.notes.text: 7 is not a string",
                 "v.number: 0 is not a serial from 1 to 2^53 - 1",
@@ -1236,7 +1230,7 @@ mod tests {
             [
                 "the field done is not the type task's own but another type's",
                 "a text field is not carried in f",
-                r#""Big task" is not a ranked value"#,
+                "a string is not a ranked value",
             ]
         );
     }

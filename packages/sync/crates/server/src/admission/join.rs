@@ -12,6 +12,7 @@ use sync_core::row::Row;
 use sync_core::seq::Seq;
 use sync_core::stamp::{ServerStamp, Stamp};
 use sync_core::text::merge::MergedText;
+use sync_core::text::tokens::Token;
 
 use crate::admission::working::{HeadWrite, HeldRow, JoinedRecord, Pending, Records, Working};
 use crate::ports::product::{HistoryWrite, IntentDelta, ServerDelta, WriteStamp};
@@ -209,6 +210,15 @@ impl<'j> JoinedSoFar<'j> {
                 return Err(Refusal::new(RefusalCode::TooLarge));
             }
 
+            let wrote_blank = match write {
+                HeadWrite::Merge(write) => Token::is_blank(write.text()),
+                HeadWrite::Replace(replacement) => Token::is_blank(replacement.text()),
+            };
+            let forgets = field.blank_forgets() && (wrote_blank || Token::is_blank(head.text()));
+            if forgets {
+                histories.insert(text_field.clone(), HistoryChange::Forgotten);
+            }
+
             let unmoved = head.text() == stored.text() && head.merged() == stored.merged();
             let history = match write {
                 HeadWrite::Merge(_) if unmoved => continue,
@@ -220,22 +230,17 @@ impl<'j> JoinedSoFar<'j> {
             };
             after = written;
 
-            let archived = |archive: &Object| {
+            let archive = match history {
+                HistoryWrite::Archive(archive) => Some(archive),
+                HistoryWrite::ArchiveNonempty(archive) => {
+                    (!stored.text().is_empty()).then_some(archive)
+                }
+            };
+            if let Some(archive) = archive.filter(|_| is_committed(&stored) && !forgets) {
                 let key = RevisionKey::new(text_field.clone(), stored.rev());
                 let archived_at = self.working.server_now();
                 let revision = Revision::new(key, stored.text(), archive.clone(), archived_at);
-                HistoryChange::Archived(revision)
-            };
-            let change = match history {
-                HistoryWrite::Archive(archive) => is_committed(&stored).then(|| archived(archive)),
-                HistoryWrite::ArchiveNonempty(archive) => {
-                    let is_kept = is_committed(&stored) && !stored.text().is_empty();
-                    is_kept.then(|| archived(archive))
-                }
-                HistoryWrite::Forget => Some(HistoryChange::Forgotten),
-            };
-            if let Some(change) = change {
-                histories.insert(text_field, change);
+                histories.insert(text_field, HistoryChange::Archived(revision));
             }
         }
 
@@ -666,88 +671,5 @@ mod tests {
 
         assert_eq!(by_text, Ok(vec![(1, "Big memo".to_string())]));
         assert_eq!(by_rev, Err(Refusal::new(RefusalCode::BaseUnknown)));
-    }
-
-    #[test]
-    fn a_text_forgotten_keeps_no_head_whichever_write_came_first_and_leaves_a_later_one_no_base() {
-        let registry = probe();
-        let john = AccountId::new("John Doe").unwrap();
-        let server = Origin::Server { request: None };
-        let server_now = EpochMs::new(1_000_000).unwrap();
-        let mark = registry.type_decl("mark").unwrap();
-        let memo = mark.field("memo").unwrap();
-        let written = |writes: &[&str]| {
-            let intent = Json::parse(
-                br#"{"scope": "self/overlay/b_00000001", "cmd": {"name": "probe.captureOverlay", "args": {}}}"#,
-            )
-            .unwrap();
-            let intent = shape::check(&registry, &john, &server, &intent, server_now).unwrap();
-
-            let head = ScopeHead::overlay(john.clone(), TreeId::new("b_00000001").unwrap())
-                .with_seq(Seq::new(2).unwrap());
-            let scope = head.key().clone();
-            let row = Json::parse(
-                br#"{"t": "mark", "id": "oak", "x": {"memo": {"text": "Memo 2", "rev": 2, "merged": false}},
-                    "seq": 2, "rc": 1000, "ru": 1000}"#,
-            )
-            .unwrap();
-            let row = StoredRow::new(scope.clone(), &Row::decode(&registry, &row).unwrap());
-            let text_field = TextField::new(row.address().clone(), memo.id());
-            let first_rev = RevisionKey::new(text_field, Seq::new(1).unwrap());
-            let replaced_at = EpochMs::new(1000).unwrap();
-            let kept = Revision::new(first_rev, "Memo 1", Object::default(), replaced_at);
-            let working = Working::new(&john, intent, server_now)
-                .with_locked(vec![HeldScope::new(head, LockMode::NoKeyUpdate, false)])
-                .with_rows(vec![row])
-                .unwrap()
-                .with_revisions(vec![kept]);
-
-            let mut effects = Effects::new();
-            for write in writes {
-                let delta = ServerDelta::new(Arc::clone(mark), RecordId::named("oak"));
-                let delta = CommandDelta::new(delta);
-                let archive = HistoryWrite::Archive(Object::default());
-                let over_the_first = TextBase::Rev(Seq::new(1).unwrap());
-                let delta = match *write {
-                    "forget" => {
-                        let forgotten = TextReplacement::new("", HistoryWrite::Forget);
-                        delta.with_replacement(memo, forgotten)
-                    }
-                    "replace" => {
-                        delta.with_replacement(memo, TextReplacement::new("Memo 3", archive))
-                    }
-                    "merge" => delta.with_text(memo, TextWrite::new("Memo 3", over_the_first)),
-                    other => unreachable!("no write is named {other}"),
-                };
-                effects.push(scope.clone(), delta.unwrap());
-            }
-            let effects = ScopedEffects::commanded(&scope, &effects);
-            let appended = identity::apply_effects(&working, &effects).unwrap();
-            let working = working.with_appended(appended);
-
-            let working = JoinPass::new(working, None, MAX_RECORD_BYTES).run()?;
-            let Some(record) = working.records().in_order().next() else {
-                unreachable!("the pass joined the mark");
-            };
-            let head = record.after().record().text(memo).unwrap().text().to_string();
-            let changes = record.histories().values().map(|change| match change {
-                HistoryChange::Archived(revision) => format!("keeps {}", revision.text()),
-                HistoryChange::Forgotten => "forgotten".to_string(),
-            });
-            Ok((head, changes.collect::<Vec<String>>()))
-        };
-
-        let left = |head: &str, change: &str| Ok((head.to_string(), vec![change.to_string()]));
-        assert_eq!(written(&["replace"]), left("Memo 3", "keeps Memo 2"));
-        assert_eq!(written(&["forget"]), left("", "forgotten"));
-        assert_eq!(written(&["forget", "forget"]), left("", "forgotten"));
-        assert_eq!(written(&["forget", "replace"]), left("Memo 3", "forgotten"));
-        assert_eq!(written(&["replace", "forget"]), left("", "forgotten"));
-        assert_eq!(written(&["merge", "forget"]), left("", "forgotten"));
-
-        let over_a_forgotten_base = written(&["forget", "merge"]);
-        let base_unknown = Err(Refusal::new(RefusalCode::BaseUnknown));
-        assert_eq!(written(&["replace", "merge"]).map(|_| ()), Ok(()));
-        assert_eq!(over_a_forgotten_base, base_unknown);
     }
 }

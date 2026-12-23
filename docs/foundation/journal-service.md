@@ -241,10 +241,10 @@ A.3 keeps every replaced body within a budget: the newest 10 of a day, then acro
 
 Both are one pull request in `packages/sync`, where changes go one at a time.
 
-- **L-4.** A write can drop a record's revisions. A save or claim that leaves a page with no writing erases every revision
-  of its day in the same batch and archives nothing (the owner, 2026-12-23). A budget cannot say this, and no binding can
-  do it: `sync.*` is closed to a product's SQL. So the product says it in the write it returns, a replacement's
-  `HistoryWrite::Forget`, which leaves every other day's revisions ([sync-server.md](sync-server.md) §6.4, Forgotten texts).
+- **L-4.** A blank page forgets its older versions (the owner, 2026-12-23). A budget cannot say this, and no binding can
+  do it: `sync.*` is closed to a product's SQL. So journal's registry marks `body` `blankForgets` (engine.md §6.11
+  step 5), and the library does it in the same batch, for that day alone ([sync-server.md](sync-server.md) §6.4,
+  Forgotten texts).
 
 Without L-4 a deleted page's text would outlive the switch, so `revisions.json` and `admit.json` gate the binding.
 

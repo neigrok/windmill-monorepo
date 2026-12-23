@@ -924,12 +924,11 @@ impl Stamped<LifeState> {
     }
 }
 
-// What a replacement makes of its text's history: the head it replaces joins it, under the binding's metadata, or all goes.
+// How the head a replacement replaces joins its text's history: always or unless it is empty, under the binding's metadata.
 #[derive(Clone, Debug, PartialEq)]
 pub enum HistoryWrite {
     Archive(Object),
     ArchiveNonempty(Object),
-    Forget,
 }
 
 // A command's internal replacement of a text head, which no intent's text write can be.
@@ -966,7 +965,6 @@ impl TextReplacement {
                 ("archiveNonempty", Json::Bool(true)),
                 ("archive", Json::Object(archive.clone())),
             ],
-            HistoryWrite::Forget => vec![("forget", Json::Bool(true))],
         };
 
         let replaced = [
@@ -1039,7 +1037,6 @@ impl ServerDelta {
                 let Some(field) = type_decl.field(name) else {
                     let fault = RecordFault::UndeclaredField {
                         type_name: type_name.into(),
-                        field: name.clone(),
                     };
                     return Err(RecordError::new(part.name(), fault));
                 };
@@ -1736,7 +1733,6 @@ mod tests {
         let measured = [
             HistoryWrite::Archive(archive.clone()),
             HistoryWrite::ArchiveNonempty(archive.clone()),
-            HistoryWrite::Forget,
         ]
         .map(|history| Canonical::new(&TextReplacement::new("Big memo", history).to_json()));
 
@@ -1745,7 +1741,6 @@ mod tests {
             [
                 r#"{"archive":{"reason":"Synthetic"},"archiveNonempty":false,"replace":true,"text":"Big memo"}"#,
                 r#"{"archive":{"reason":"Synthetic"},"archiveNonempty":true,"replace":true,"text":"Big memo"}"#,
-                r#"{"forget":true,"replace":true,"text":"Big memo"}"#,
             ]
         );
     }

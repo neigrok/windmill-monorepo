@@ -5,7 +5,7 @@ use std::io;
 use sync_core::clock::EpochMs;
 use sync_core::digest::RowHash;
 use sync_core::errors::{
-    AccountNameError, DigestError, FoundText, JsonError, RecordError, ValueError,
+    AccountNameError, DigestError, FoundValue, JsonError, RecordError, ValueError,
 };
 use sync_core::id::{AccountId, ScopeKey};
 use sync_core::json::Json;
@@ -196,7 +196,6 @@ pub enum ImportRule {
     IdOffRule(ValueError),
     UnknownField {
         part: &'static str,
-        field: Box<str>,
     },
     Lifeless,
     Unborn,
@@ -249,6 +248,10 @@ pub enum ImportRule {
         field: Box<str>,
         rev: u64,
         below: u64,
+    },
+    RevisionForgotten {
+        field: Box<str>,
+        rev: u64,
     },
     RevisionAhead {
         archived_at: EpochMs,
@@ -306,7 +309,7 @@ impl fmt::Display for ImportRule {
             Self::NotACount(member, found) => write!(
                 formatter,
                 "{member}: {} is not a count from 0 to 2^53 - 1",
-                FoundText::new(found)
+                FoundValue::new(found)
             ),
             Self::NotADigest(error) => write!(formatter, "digest: {error}"),
             Self::NotAState { state, dated: true } => {
@@ -394,9 +397,9 @@ impl fmt::Display for ImportRule {
             ),
             Self::ForeignScopeKind => write!(formatter, "its type lives in scopes of another kind"),
             Self::IdOffRule(error) => write!(formatter, "id: {error}"),
-            Self::UnknownField { part, field } => write!(
+            Self::UnknownField { part } => write!(
                 formatter,
-                "{part}.{field}: the registry neither declares nor has retired the field"
+                "{part}: holds a field the registry neither declares nor has retired"
             ),
             Self::Lifeless => write!(formatter, "no life, where its type has one"),
             Self::Unborn => write!(formatter, "alive without a born, which its type's ids have"),
@@ -455,6 +458,10 @@ impl fmt::Display for ImportRule {
             Self::RevisionOutside { field, rev, below } => write!(
                 formatter,
                 "a revision of {field} at rev {rev}, outside 1 to below {below}, where it was superseded"
+            ),
+            Self::RevisionForgotten { field, rev } => write!(
+                formatter,
+                "a revision of {field} at rev {rev}, whose text is blank and forgot its older versions"
             ),
             Self::RevisionAhead { archived_at, now } => write!(
                 formatter,
