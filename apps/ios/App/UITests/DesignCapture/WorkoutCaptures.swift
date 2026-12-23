@@ -518,14 +518,12 @@ final class WorkoutCaptures: DesignCapture {
       XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Not started")).firstMatch.waitForExistence(timeout: 10))
       return app
     }
-  }
-
-  // A workout that set a record: the receipt says it over the movements.
-  func testRecord() {
-    for look in Look.both {
-      let app = launch("workout-record", look)
-      XCTAssertTrue(app.descendants(matching: .any)["workout-receipt-record"].waitForExistence(timeout: 15))
-      capture("gym-workout-finish-receipt-record", look, app)
+    // A workout that set a record: the receipt says it over the movements, its review answered, and offers the changed plan.
+    captureBoard("W.13-receipt-record", settle: 1.5) { look in
+      let app = launch("workout-inflight-record", look)
+      XCTAssertTrue(app.descendants(matching: .any)["workout-receipt-record"].waitForExistence(timeout: 30))
+      XCTAssertTrue(app.switches["workout-receipt-save-plan"].waitForExistence(timeout: 5))
+      return app
     }
   }
 

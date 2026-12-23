@@ -181,9 +181,9 @@ extension XCUIApplication {
 
   // The open workout's name opens its menu, and one of its items is taken by its name: a title's menu carries no identifier
   // of its items.
-  func chooseFromWorkoutTitle(_ item: String, file: StaticString = #filePath, line: UInt = #line) {
+  func chooseFromWorkoutTitle(_ item: String, within seconds: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
     let bar = navigationBars.containing(.button, identifier: "workout-assembly").firstMatch
-    XCTAssertTrue(bar.waitForExistence(timeout: 15), "the workout's bar", file: file, line: line)
+    XCTAssertTrue(bar.waitForExistence(timeout: seconds), "the workout's bar", file: file, line: line)
     let name = bar.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", bar.identifier)).firstMatch
     XCTAssertTrue(tap({ name.tap() }, until: { buttons[item].waitForExistence(timeout: 3) }), "the workout's menu", file: file, line: line)
     buttons[item].tap()

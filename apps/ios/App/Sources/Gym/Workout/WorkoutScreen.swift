@@ -80,7 +80,7 @@ struct WorkoutScreen: View {
   @ViewBuilder func menu(_ session: Session) -> some View {
     Button("Hide Workout", systemImage: "chevron.down") { gym.hideWorkout() }.tint(GymPalette.ink)
       .disabled(gym.accountTransition)
-    Button("Discard Workout", systemImage: "trash", role: .destructive) { discarding = session.id }
+    Button("Discard Workout", systemImage: "trash", role: .destructive) { discarding = session.id }.tint(GymPalette.destructive)
       .disabled(gym.accountTransition || gym.readFailed)
   }
 
