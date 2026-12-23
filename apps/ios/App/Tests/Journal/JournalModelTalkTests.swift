@@ -105,7 +105,7 @@ import WindmillPlatform
     await room.driver.press()?.value
     let after = try room.rig.stored().text, kept = after.contains("Walked to the river.")
     #expect(kept, "the page after the second press: \(after.utf8.count) bytes")
-    #expect(!room.driver.offersUndo)
+    #expect(!room.driver.addedWords)
   }
 
   // A reviewer's proof that an editor focused through a take erased it: one character typed after it saved the old page.
@@ -113,7 +113,7 @@ import WindmillPlatform
     let room = try room()
     room.model.editing = true
     try await take(room)
-    #expect(!room.model.editing && !room.model.dirty && room.model.writable && room.driver.offersUndo)
+    #expect(!room.model.editing && !room.model.dirty && room.model.writable && room.driver.addedWords)
     room.model.type(room.model.document.body + " Home by six.")
     #expect(room.model.save())
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river. Home by six.", "the take's words and the typing after them")
@@ -821,9 +821,9 @@ import WindmillPlatform
     #expect(room.rig.telemetry.all == [TalkDriverTests.started(), TalkDriverTests.ended("person", pressed: "tap")])
   }
 
-  // A quick take that opened no session leaves an earlier take's Undo offered, but its band does not speak for it: Stop
-  // before its check, with no speech kept, says nothing, and leaving the app says why with Dismiss.
-  @Test func aQuickTakeThatOpenedNothingBringsNoEarlierUndoBack() async throws {
+  // A quick take that opened no session leaves an earlier take's words on the page, but its answer does not speak for them:
+  // Stop before its check, with no speech kept, says nothing, leaving the app says why, and neither lights them again.
+  @Test func aQuickTakeThatOpenedNothingLightsNoEarlierTakesWords() async throws {
     let room = try room()
     try await take(room)
     #expect(room.model.talkAnswer == .added && room.driver.access.opensQuick())
@@ -834,8 +834,9 @@ import WindmillPlatform
       if leaves { room.driver.background() } else { room.model.stopTalk() }
       room.rig.subscription.letGo()
       try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.driver.checking && !room.model.talkHolds }
-      #expect(room.driver.offersUndo && room.driver.ended?.started == false)
+      #expect(room.driver.addedWords && room.driver.ended?.started == false)
       #expect(room.model.talkBand == (leaves ? TalkBand("Talk stopped when you left Windmill.", .dismiss) : nil))
+      #expect(room.model.drawnToday.lit == nil)
     }
   }
 
@@ -946,44 +947,30 @@ import WindmillPlatform
                         .event("first_run_choice", ["screen": "ink_notes", "action": "dismiss_ink"])])
   }
 
-  // MARK: - Undo
+  // MARK: - The light on the words a take added
 
-  // Undo gives the room the page from before the take, leaves the bar with the lit passage, and typing after it keeps that
-  // page and the typing.
-  @Test func undoGivesTheRoomThePageFromBeforeTheTakeAndLeavesTheBar() async throws {
+  // Once the person's own Stop has ended a take, its words are lit with no band over the bar, and they stay on the page when
+  // the light ends: at a tap on the canvas, at Write, at a keystroke or at a new take (J.4).
+  @Test(arguments: ["tap", "write", "keystroke", "take"]) func theLightOnATakesWordsEndsAndTheWordsStay(at end: String) async throws {
     let room = try room()
     try await take(room)
-    #expect(room.model.talkAnswer == .added)
+    #expect(room.model.talkAnswer == .added && room.model.talkBand == nil)
     #expect(room.model.drawnToday.lit == NSRange(location: 11, length: 20) && room.model.drawnToday.unsettled.isEmpty)
-    room.model.undoTalk()
-    Self.same(try room.rig.stored().text, "Up early.\n", "the page after Undo")
-    Self.same(room.model.document.body, "Up early.\n", "the editor's page after Undo")
-    #expect(room.model.talkAnswer == nil && room.model.drawnToday.lit == nil)
-    room.model.editing = true
-    room.model.type("Up early.\nTea after.")
-    #expect(room.model.save())
-    await Self.yields()
-    Self.same(try room.rig.stored().text, "Up early.\nTea after.", "the page typed after Undo")
-  }
-
-  // The bar's Undo and the passage's light end together at a tap on the canvas, a keystroke or a new take, and no band ever
-  // stands beside that Undo (J.4).
-  @Test(arguments: ["tap", "keystroke", "take"]) func theBarsUndoAndTheLightEndTogether(at end: String) async throws {
-    let room = try room()
-    try await take(room)
-    #expect(room.model.undoInBar && room.model.talkBand == nil && room.model.drawnToday.lit == NSRange(location: 11, length: 20))
 
     switch end {
     case "tap": room.model.canvasTapped()
+    case "write": room.model.dismissTalkBand()
     case "keystroke": room.model.editing = true
     default: room.model.pressTalk()
     }
 
-    #expect(!room.model.undoInBar && room.model.talkBand == nil && room.model.drawnToday.lit == nil)
+    #expect(room.model.talkAnswer == nil && room.model.drawnToday.lit == nil)
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page once the light has ended")
   }
 
-  // A take that ended by itself says why, with its Undo in the band, which a tap on the canvas leaves standing.
-  @Test func aTapLeavesABandThatSpeaks() async throws {
+  // A take that ended by itself says why, over its words lit. A tap on the canvas leaves both; the band's dismiss takes both,
+  // and the words stay.
+  @Test func aBandThatSpeaksKeepsTheLightUntilItIsDismissed() async throws {
     let room = try room()
     let socket = try await listening(room)
     socket.say(try Contract.turn(1, "Walked to the river."))
@@ -991,45 +978,26 @@ import WindmillPlatform
     room.driver.background()
     socket.say(try Contract.last("completed", "Walked to the river."))
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
-    #expect(room.model.talkBand == TalkBand("Talk stopped when you left Windmill.", .undo) && !room.model.undoInBar)
 
     room.model.canvasTapped()
+    #expect(room.model.talkBand == TalkBand("Talk stopped when you left Windmill.", .dismiss))
+    #expect(room.model.drawnToday.lit == NSRange(location: 11, length: 20))
 
-    #expect(room.model.talkBand == TalkBand("Talk stopped when you left Windmill.", .undo) && room.model.drawnToday.lit != nil)
+    room.model.dismissTalkBand()
+    #expect(room.model.talkAnswer == nil && room.model.drawnToday.lit == nil)
+    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page once the band is dismissed")
   }
 
-  // A change elsewhere just after a take: the passage is lit only over the page the take left, and Undo says the page
-  // changed and leaves it.
-  @Test func anUndoAChangeMadeElsewhereRefusedLeavesTheWordsAndSaysSo() async throws {
+  // A change elsewhere just after a take: its words are lit only over the page the take left.
+  @Test func aChangeMadeElsewhereAfterATakePutsTheLightOut() async throws {
     let room = try room()
     try await take(room)
+    #expect(room.model.drawnToday.lit == NSRange(location: 11, length: 20))
+
     _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early. Rang home after.\n\nWalked to the river.", retiring: []))
     room.model.refresh()
-    #expect(room.model.talkAnswer == .added && room.model.drawnToday.lit == nil,
-            "the lit passage stands only over the page the take left")
-    room.model.undoTalk()
-    #expect(room.driver.undone == false && !room.driver.offersUndo)
-    Self.same(try room.rig.stored().text, "Up early. Rang home after.\n\nWalked to the river.", "the page after the refused Undo")
-    Self.same(room.model.document.body, "Up early. Rang home after.\n\nWalked to the river.", "the editor's page after the refused Undo")
-    #expect(room.model.talkBand == TalkBand("Couldn’t undo. The page changed.", .dismiss))
-    room.model.dismissTalkBand()
-    #expect(room.model.talkAnswer == nil)
-  }
-
-  // An Undo the store does not take leaves the words, the page as the store holds it, and Undo offered (a reviewer's).
-  @Test func anUndoTheStoreDoesNotTakeLeavesTheWordsAndUndoOffered() async throws {
-    let room = try room()
-    try await take(room)
-    room.rig.replica.refusing.withLock { $0 = true }
-    room.model.undoTalk()
-    room.rig.replica.refusing.withLock { $0 = false }
-    await Self.yields()
-    Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page after the Undo not taken")
-    Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page after the Undo not taken")
-    #expect(room.model.talkAnswer == .added)
-    room.model.undoTalk()
-    Self.same(try room.rig.stored().text, "Up early.\n", "the page after the second Undo")
-    #expect(room.model.talkAnswer == nil)
+    #expect(room.model.drawnToday.lit == nil)
+    Self.same(room.model.document.body, "Up early. Rang home after.\n\nWalked to the river.", "the editor's page after the change")
   }
 
   // MARK: - The band
@@ -1044,15 +1012,15 @@ import WindmillPlatform
     try await TalkDriverTests.waitUntil { room.driver.phase == .ending }
     socket.say(try Contract.last("completed", "Walked to the river."))
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
-    #expect(room.model.talkBand == TalkBand("Talk stops just before midnight.", .undo))
+    #expect(room.model.talkBand == TalkBand("Talk stops just before midnight.", .dismiss) && room.model.drawnToday.lit != nil)
     room.rig.time.move(to: mustEndBy + 60_000)
     room.model.refresh()
     let empty = room.model.document.body.isEmpty
     #expect(room.model.editorDay == room.model.today && empty)
-    #expect(room.model.talkBand == TalkBand("Talk stops just before midnight.", room.driver.offersUndo ? .undo : .dismiss))
+    #expect(room.model.talkBand == TalkBand("Talk stops just before midnight.", .dismiss) && room.model.drawnToday.lit == nil)
   }
 
-  @Test func theUndoOfATakeThatEndedBeforeTheDayChangedGoesWithTheDay() async throws {
+  @Test func theLightOfATakeThatEndedBeforeTheDayChangedGoesWithTheDay() async throws {
     let room = try room()
     try await take(room)
     #expect(room.model.talkAnswer == .added)
@@ -1119,30 +1087,24 @@ import WindmillPlatform
               == [.event("journal_talk_band", ["step": "update", "door": "band"]), .event("journal_talk_band", ["step": "settings", "door": "band"])])
   }
 
-  // A refused Undo, then a press the full page ends at once: the band says the page is full (a reviewer's).
-  @Test func aPressTheFullPageEndsAfterARefusedUndoSaysThePageIsFull() async throws {
+  // A page filled elsewhere after a take, then a press the full page ends at once: the band says the page is full (a
+  // reviewer's).
+  @Test func aPressTheFullPageEndsAfterATakeSaysThePageIsFull() async throws {
     let room = try room()
     try await take(room)
     _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: String(repeating: "z", count: JournalRules.body.max - 2), retiring: []))
     room.model.refresh()
-    room.model.undoTalk()
-    #expect(room.model.talkBand == TalkBand("Couldn’t undo. The page changed.", .dismiss))
-    room.model.dismissTalkBand()
     await room.driver.press()?.value
     try await TalkDriverTests.waitUntil { !room.model.talkHolds }
     #expect(room.driver.ended?.end.cause == .pageFull && room.driver.ended?.started == false && room.driver.refusal == nil)
     #expect(room.model.talkBand == TalkBand("Today’s page is full.", .dismiss),
-            "the band says \(room.model.talkBand?.sentence ?? "nothing"); undone \(String(describing: room.driver.undone))")
+            "the band says \(room.model.talkBand?.sentence ?? "nothing")")
   }
 
   // The same at the day's last seconds: the band says Talk starts after midnight (a reviewer's).
-  @Test func aPressTheDaysEndEndsAfterARefusedUndoSaysTalkStartsAfterMidnight() async throws {
+  @Test func aPressTheDaysEndEndsAfterATakeSaysTalkStartsAfterMidnight() async throws {
     let room = try room(at: 1_790_899_000_000)
     try await take(room)
-    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early. Rang home.\n\nWalked to the river.", retiring: []))
-    room.model.refresh()
-    room.model.undoTalk()
-    #expect(room.model.talkBand == TalkBand("Couldn’t undo. The page changed.", .dismiss))
     let dayEndsAt: Int64 = 1_790_899_200_000
     try await room.rig.move(to: dayEndsAt - 10_000)
     await room.driver.press()?.value
@@ -1152,23 +1114,21 @@ import WindmillPlatform
             "the band says \(room.model.talkBand?.sentence ?? "nothing")")
   }
 
-  // A take the person ends before it wrote a word shows no band, also after a refused Undo (a reviewer's).
-  @Test func aPersonEndedTakeThatWroteNothingAfterARefusedUndoShowsNoBand() async throws {
+  // A take the person ends before it wrote a word shows no band and lights nothing, also after one that wrote (a
+  // reviewer's).
+  @Test func aPersonEndedTakeThatWroteNothingShowsNoBandAndLightsNothing() async throws {
     let room = try room()
     try await take(room)
-    _ = try room.rig.inspect.run(SaveWords(day: room.rig.today, body: "Up early. Rang home.\n\nWalked to the river.", retiring: []))
-    room.model.refresh()
-    room.model.undoTalk()
     let socket = try await listening(room, callId: Self.second)
     room.driver.end()
     socket.say(try Contract.last("completed", ""))
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
-    #expect(room.model.talkAnswer == nil, "the band says \(room.model.talkBand?.sentence ?? "nothing")")
+    #expect(room.model.talkAnswer == nil && room.model.drawnToday.lit == nil, "the band says \(room.model.talkBand?.sentence ?? "nothing")")
   }
 
-  // A refusal is what the last press said, over an earlier take that still offers Undo; dismissed, nothing stands
-  // (a reviewer's).
-  @Test func aRefusalOverAnEarlierTakeIsTheBandAndTheTakesUndoIsNotDrawn() async throws {
+  // A refusal is what the last press said, over an earlier take whose words are on the page, unlit; dismissed, nothing
+  // stands (a reviewer's).
+  @Test func aRefusalOverAnEarlierTakeIsTheBandAndTheTakesWordsAreUnlit() async throws {
     let room = try room()
     try await take(room)
     room.rig.subscription.windmillOne = false
@@ -1176,12 +1136,13 @@ import WindmillPlatform
     try await TalkDriverTests.waitUntil { !room.model.talkHolds }
     #expect(room.model.talkBand == TalkBand("Talk is part of Windmill One.", .dismiss) && room.model.drawnToday.lit == nil)
     room.model.dismissTalkBand()
-    #expect(room.model.talkAnswer == nil)
+    #expect(room.model.talkAnswer == nil && room.model.drawnToday.lit == nil)
   }
 
   // MARK: - The room left, covered, or its account changed
 
-  // Another room in front during a take ends it as Stop does: its words stay, and on return no band and no Undo stand.
+  // Another room in front during a take ends it as Stop does: its words stay, and on return no band stands
+  // and nothing is lit.
   @Test func leavingTheRoomDuringATakeEndsItWithItsWordsAndNoBandOnReturn() async throws {
     let room = try room(inApp: true)
     let app = try #require(room.app)
@@ -1199,9 +1160,9 @@ import WindmillPlatform
     Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page on return")
   }
 
-  // A sheet over the room during a take, the account's or one of the room's own, ends it as Stop does; once the sheet
-  // closes Undo stands in the bar.
-  @Test(arguments: ["account", "room"]) func aSheetOverTheRoomDuringATakeEndsItAndUndoStandsOnceItCloses(_ sheet: String) async throws {
+  // A sheet over the room during a take, the account's or one of the room's own, ends it as Stop does; its words
+  // are lit once the sheet closes.
+  @Test(arguments: ["account", "room"]) func aSheetOverTheRoomDuringATakeEndsItAndItsWordsAreLitOnceItCloses(_ sheet: String) async throws {
     let room = try room(inApp: true)
     let app = try #require(room.app)
     let socket = try await listening(room)
@@ -1250,7 +1211,7 @@ import WindmillPlatform
     Self.same(room.model.document.body, "Up early.\n", "the editor's page")
   }
 
-  // The app leaving during a take: its words stay, the page is the store's, and the band says so with Undo (a reviewer's).
+  // The app leaving during a take: its words stay, the page is the store's, and the band says so (a reviewer's).
   @Test func leavingTheAppDuringATakeKeepsItsWordsAndTheBandSaysSo() async throws {
     let room = try room()
     let socket = try await listening(room)
@@ -1261,7 +1222,7 @@ import WindmillPlatform
     try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
     Self.same(try room.rig.stored().text, "Up early.\n\nWalked to the river.", "the page the take left")
     Self.same(room.model.document.body, "Up early.\n\nWalked to the river.", "the editor's page")
-    #expect(room.model.talkBand == TalkBand("Talk stopped when you left Windmill.", .undo))
+    #expect(room.model.talkAnswer == .says(TalkBand("Talk stopped when you left Windmill.", .dismiss), lit: true))
   }
 
   // A change of account during a take, as sign-out and account deletion make it through AppModel: the take's words are

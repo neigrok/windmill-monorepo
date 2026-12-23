@@ -422,7 +422,7 @@ import WindmillPlatform
     }
   }
 
-  // Another surface puts the page back to typed, as Talk's Undo does, while the editor still holds it spoken; typing saves it typed.
+  // Another surface puts the page back to typed, as the web's Undo of a take does, while the editor still holds it spoken; typing saves it typed.
   @Test func typingAfterThePageIsTypedBackElsewhereSavesItTyped() throws {
     let (harness, model) = try fixture(account: "account-a")
     model.account = "account-a"

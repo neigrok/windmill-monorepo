@@ -824,15 +824,10 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     ])
   }
 
-  // What this room's Talk tells beyond a take's counts, each through the filters it meets on its way out: Undo with what
-  // it came to, the band's controls that lead out of Windmill, which way the microphone went from a take it ended, and the
-  // reports of the read that gives the page back and of the capture, with their room. Nothing beyond the allowlist passes.
+  // What this room's Talk tells beyond a take's counts, each through the filters it meets on its way out: the band's controls
+  // that lead out of Windmill, which way the microphone went from a take it ended, and the reports of the read that gives
+  // the page back and of the capture, with their room. Nothing beyond the allowlist passes.
   @Test func talksStepsAndReportsPassTheFiltersAsBoundedLabels() throws {
-    for outcome in ["removed", "page_changed", "not_saved"] {
-      #expect(TelemetryPrivacy.events.contains("journal_talk_undone"))
-      #expect(TelemetryPrivacy.properties(["outcome": outcome, "words": "private-marker"]) == ["outcome": .label(outcome)])
-    }
-    #expect(TelemetryPrivacy.properties(["outcome": "private-marker"]) == [:])
     for step in ["update", "settings"] {
       #expect(TelemetryPrivacy.events.contains("journal_talk_band"))
       #expect(TelemetryPrivacy.properties(["step": step, "door": "band", "sentence": "private-marker"]) == ["step": .label(step), "door": .label("band")])

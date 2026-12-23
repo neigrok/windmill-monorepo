@@ -63,9 +63,9 @@ final class JournalModel {
   var sceneActive = true
   // Who keeps today's page from the editor (§5.3), none while it is the editor's.
   private(set) var pageHold: PageHold?
-  // Talk's answer was sent away: the bar's Undo by a tap on the page, the band by its control or a swipe, and either by
-  // writing, leaving the room or a new day, which keeps only the band of the take the day's end itself ended; a press
-  // brings its own answer.
+  // Talk's answer was sent away: the light on the words a take added by a tap on the page, the band and its light by its
+  // control or a swipe, and either by writing, leaving the room or a new day, which keeps only the band of the take the
+  // day's end itself ended; a press brings its own answer.
   private(set) var answerLeft = false
   // The last page a person asked to delete is still on this phone. The band that says so stands in the place of Talk's, so
   // it leaves by its control, by writing, at a press of Talk and with the room.
@@ -491,21 +491,13 @@ final class JournalModel {
     talk.recover()
   }
 
-  // Undo of the take the bar or the band offers it for, and the page read again. One that wrote takes the answer with it;
-  // one a change made elsewhere refused leaves the band saying so (03.34P), and one the store did not take leaves Undo
-  // offered.
-  func undoTalk() {
-    talk?.undo()
-    refresh()
-  }
-
   func dismissTalkBand() { answerLeft = true }
 
-  // A tap on the canvas lifts the first run's note and ends the bar's Undo with the passage's light, which a scroll leaves;
-  // a band that speaks keeps its own ways of leaving.
+  // A tap on the canvas lifts the first run's note and puts out the light on the words a take added, which a scroll leaves;
+  // a band that speaks keeps its own ways of leaving, and its light with it.
   func canvasTapped() {
     liftInk()
-    if undoInBar { answerLeft = true }
+    if talkAnswer == .added { answerLeft = true }
   }
 
   // The band's Update or Open Settings, which leads out of Windmill to the App Store's page or to Windmill's in Settings:
@@ -613,28 +605,25 @@ final class JournalModel {
   }
 
   // Today's page as the room draws it: while Talk holds it, what Talk shows with its words not yet settled (03T.12, 03T.13),
-  // and the page as saved while the scene is not active (§5.3); otherwise the room's document, with the take's passage
-  // lit while Undo stands over the page the take left (J.4).
+  // and the page as saved while the scene is not active (§5.3); otherwise the room's document, with the passage the take
+  // added lit while its answer stands over the page the take left (J.4).
   var drawnToday: DrawnPage {
     if talkHolds, let shown = talk?.page {
       return sceneActive ? DrawnPage(shown) : DrawnPage(text: shown.saved)
     }
-    let left = talkAnswer?.offersUndo == true ? talk?.page : nil
+    let left = talkAnswer?.lightsWords == true ? talk?.page : nil
     return DrawnPage(text: document.body, lit: left?.text == document.body ? left?.passage.map(NSRange.init) : nil)
   }
 
   var talkAnswer: TalkAnswer? {
     guard let talk, !answerLeft, !talkHolds else { return nil }
     return TalkAnswer(refusal: talk.refusal, lift: talk.lift, ending: talk.ended.map(TalkAnswer.Ending.init), endedWhy: talk.endedWhy,
-                      stop: talk.stop, offersUndo: talk.offersUndo, undone: talk.undone)
+                      stop: talk.stop, addedWords: talk.addedWords)
   }
-
-  // The bar offers Undo beside Talk for the words the person's own Stop added (J.4).
-  var undoInBar: Bool { talkAnswer == .added }
 
   var talkBand: TalkBand? {
     switch talkAnswer {
-    case .says(let band)?: band
+    case .says(let band, _)?: band
     case .added?, nil: nil
     }
   }
@@ -677,7 +666,7 @@ final class JournalModel {
   }
 
   // Each change of what stands in the room's place or over it, followed (R-15): leaving the room takes Talk's answer and its
-  // Undo with it, while a sheet that closes finds them standing; and a take out of sight ends.
+  // light with it, while a sheet that closes finds them standing; and a take out of sight ends.
   func followScreen() {
     guard app != nil else { return }
     withObservationTracking {
