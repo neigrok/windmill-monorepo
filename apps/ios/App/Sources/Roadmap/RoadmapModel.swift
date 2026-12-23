@@ -367,9 +367,22 @@ final class RoadmapModel {
   @ObservationIgnored var dayChanges: NotificationWatch?
   // Every view the room asked the engine for, kept so each stays live.
   @ObservationIgnored var views: [ViewKey: RecordsView] = [:]
-  // Each of the person's roadmaps' overlay records as the last read held them, which a roadmap gone into reads its
-  // workspace from.
-  @ObservationIgnored var overlays: [ID<RoadmapEntry>: [Record]] = [:]
+  // The records the last read made the person's roadmaps of, which a roadmap gone into reads its workspace from, and Coach the
+  // standing roadmaps (`CoachStanding.swift`): of each, its place in the list, its tree scope by type, and the person's overlay
+  // of it.
+  struct Drawn {
+    struct Roadmap {
+      let listed: Record
+      let tree: [RecordsView.Snapshot]
+      let overlay: [Record]
+    }
+
+    let listRead: Bool
+    let roadmaps: [ID<RoadmapEntry>: Roadmap]
+  }
+
+  // None until every view of the person's roadmaps has loaded.
+  @ObservationIgnored var drawn: Drawn?
   // The room of the roadmap gone into from this one, while its visit stands on this room's stack, and the room this one
   // was gone into from.
   var inside: RoadmapModel?
@@ -605,7 +618,7 @@ final class RoadmapModel {
     guard let list = try snapshot(RoadmapEntry.scope, RoadmapEntry.type) else { return }
     let made = try runner.read(RoadmapEntry.scope) { try $0.devices(prefix: "made:") }
     var trees: [RoadmapTree] = []
-    var overlays: [ID<RoadmapEntry>: [Record]] = [:]
+    var drawn: [ID<RoadmapEntry>: Drawn.Roadmap] = [:]
     var scopes: Set<ScopeRef> = [RoadmapEntry.scope]
     var loaded = true
     for listed in list.records {
@@ -615,14 +628,15 @@ final class RoadmapModel {
       let overlay = try Self.overlayTypes.compactMap { try snapshot(id.overlay, $0) }
       loaded = loaded && tree.count == Self.treeTypes.count && overlay.count == Self.overlayTypes.count
       guard loaded else { continue }
-      overlays[id] = overlay.flatMap(\.records)
-      trees.append(try RoadmapTree(id: id, listed: listed, scope: treeScopes.scope(of: id, in: tree), overlay: overlays[id],
+      let overlaid = overlay.flatMap(\.records)
+      drawn[id] = Drawn.Roadmap(listed: listed, tree: tree, overlay: overlaid)
+      trees.append(try RoadmapTree(id: id, listed: listed, scope: treeScopes.scope(of: id, in: tree), overlay: overlaid,
                                    read: list.firstPullComplete && (tree + overlay).allSatisfy(\.firstPullComplete), made: made[id.made] != nil))
     }
     views = views.filter { scopes.contains($0.key.scope) }
     guard loaded else { return }
-    self.overlays = overlays
-    treeScopes.keep(Set(overlays.keys))
+    self.drawn = Drawn(listRead: list.firstPullComplete, roadmaps: drawn)
+    treeScopes.keep(Set(drawn.keys))
     account = RoadmapAccount(trees)
     seat = reading
     // A roadmap whose tree holds no meta names nothing: one deleted elsewhere reads so while its delete reaches the phone
@@ -648,7 +662,7 @@ final class RoadmapModel {
       phase = list.firstPullComplete ? .empty : .unread
       return
     }
-    let workspaces = try StepWorkspace.read(overlays[ID(RecordID(listed.id))] ?? [])
+    let workspaces = try StepWorkspace.read(drawn[ID(RecordID(listed.id))]?.overlay ?? [])
     guard let open = OpenRoadmap(listed, in: account, workspaces: workspaces) else {
       phase = .unread
       return
@@ -684,9 +698,9 @@ final class RoadmapModel {
   // and is read, in the view the phone last switched it to.
   func readInside(_ tree: String) throws {
     guard let outside else { return }
-    (account, roadmaps, overlays) = (outside.account, outside.roadmaps, outside.overlays)
+    (account, roadmaps, drawn) = (outside.account, outside.roadmaps, outside.drawn)
     guard let listed = account.listing(tree),
-          let open = OpenRoadmap(listed, in: account, workspaces: try StepWorkspace.read(overlays[ID(RecordID(tree))] ?? [])) else {
+          let open = OpenRoadmap(listed, in: account, workspaces: try StepWorkspace.read(drawn?.roadmaps[ID(RecordID(tree))]?.overlay ?? [])) else {
       phase = .unread
       return
     }

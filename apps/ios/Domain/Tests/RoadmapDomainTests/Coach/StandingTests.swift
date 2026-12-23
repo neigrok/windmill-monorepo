@@ -57,4 +57,33 @@ struct StandingTests {
       "frontier": ["Sail with an instructor"], "lastCompletedAt": .of(marked.map { Instant(ms: $0) }),
     ]]]], "a mark the server has not received is dated by the phone")
   }
+
+  // After a write to one of two roadmaps, that one read again over the standing roadmaps before it answers as both read whole:
+  // the step made, the mark that opened the next, a delete under Undo and the stamps of each register.
+  @Test func oneRoadmapReadAgainStandsAsEveryRoadmapReadWhole() throws {
+    let phone = RoadmapsTests.phone()
+    let (other, _) = try RoadmapsTests.rooted(on: phone)
+    let planted = ImportedSteps(steps: [ImportedStep(key: "dock", .init(label: "Leave the dock")), ImportedStep(key: "knot", .init(label: "Tie a bowline"))],
+                                links: [(from: "dock", to: "knot")])
+    guard case .committed(let created, _) = try phone.runner.runAct(CreateRoadmap(title: "Learn to sail", steps: planted)) else {
+      throw ContractError("the roadmap was not created")
+    }
+    phone.sync()
+    let before = try StandingRoadmaps(reading: phone.runner)
+    let (tree, dock, knot) = (created.tree, created.steps[0].id, created.steps[1].id)
+    for act in [AnyActAction<RoadmapRefusal>(MarkStep.complete(tree: tree, step: dock)), AnyActAction(CreateStep(tree: tree, step: .init(label: "Watch the tide"))),
+                AnyActAction(AddSubtask(tree: tree, step: dock, item: .init(label: "Cast off"))), AnyActAction(DeleteStep(tree: tree, step: knot))] {
+      guard case .committed = try phone.runner.runComposed([act]) else { throw ContractError("the write was not taken") }
+    }
+
+    let told = { (standing: StandingRoadmaps) -> [JSON] in
+      let answer = { (name: String, input: JSON) in RoadmapAbilities.answer(name, input, over: standing, about: tree.description, ids: { "" }).form }
+      let fields: JSON = ["label", "state", "prerequisites", "subtasks"]
+      return [answer("list_trees", [:]), answer("get_tree", ["treeId": tree.json, "fields": fields]), answer("get_tree", ["treeId": other.json, "fields": fields]),
+              answer("set_progress", ["treeId": tree.json, "nodeId": knot.json, "status": "complete"]),
+              .array(standing.stamps.map(\.json.jcsText).sorted().map { .string($0) })]
+    }
+    let whole = told(try StandingRoadmaps(reading: phone.runner))
+    #expect(told(try before.rereading(tree.description, from: phone.runner)) == whole && told(before) != whole)
+  }
 }

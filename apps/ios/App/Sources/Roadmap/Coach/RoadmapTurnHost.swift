@@ -316,15 +316,18 @@ enum CoachWrite {
   // A message keeps at most `MAX_WRITES` receipts, the indexes a write fate can name.
   static let cap = 6
 
-  // D-4: the facts of a write that landed, read over the copy as the write left it: the step's label, and what changed.
+  // D-4: the facts of a write that landed, read over the copy as the write left it: the labels of the steps it names, and what
+  // changed.
   static func facts(of call: ToolCall, receipt: WriteReceipt, over runner: ActionRunner) throws -> CoachReceipt {
-    let tree = ID<RoadmapEntry>(RecordID(receipt.treeId)).tree
-    let labels = try runner.read(tree) { read -> [String: String] in
-      Dictionary(try read.repository(RoadmapStep.self).all(in: .drawn).map { ($0.id.description, $0.label) }) { first, _ in first }
-    }
-    let label = { (id: String) in labels[id] ?? "" }
     let input = call.input
     let texts = { (key: String) -> [String] in (try? input.member(key).asArray().map { try $0.asString() }) ?? [] }
+    let prerequisite = try? input.member("prerequisiteId").asString()
+    let named = Set([receipt.nodeId] + texts("prerequisites") + [prerequisite].compactMap { $0 })
+    let labels = try runner.read(ID<RoadmapEntry>(RecordID(receipt.treeId)).tree) { read -> [String: String] in
+      let steps = read.repository(RoadmapStep.self)
+      return Dictionary(uniqueKeysWithValues: try named.compactMap { id in try steps.find(ID(RecordID(id)), in: .drawn).map { (id, $0.label) } })
+    }
+    let label = { (id: String) in labels[id] ?? "" }
     let at = { (change: CoachReceipt.Change, fields: [String], items: [String], prerequisites: [String]) in
       CoachReceipt(ability: receipt.ability, treeId: receipt.treeId, nodeId: receipt.nodeId, label: label(receipt.nodeId), change: change,
                    fields: fields, items: items, prerequisites: prerequisites)
@@ -333,7 +336,7 @@ enum CoachWrite {
     case "set_progress":
       return at((try? input.member("status").asString()) == "complete" ? .completed : .reset, [], [], [])
     case "create_node": return at(.created, [], [], texts("prerequisites").map(label))
-    case "connect": return at(.linked, [], [], [(try? input.member("prerequisiteId").asString()).map(label) ?? ""])
+    case "connect": return at(.linked, [], [], [prerequisite.map(label) ?? ""])
     default:
       let fields = ["description", "label", "links"].filter { input[$0] != nil }
       return at(.changed, fields, texts("subtasks"), [])

@@ -186,9 +186,10 @@ import WindmillPlatform
   // ends the one before it.
   @ObservationIgnored var views: [String: RecordsView] = [:]
   @ObservationIgnored var watch = 0
-  // The standing roadmaps since the room last read the person's, made as a proposal first asks for them, and what each of
-  // `proposals` was read from over them.
+  // The standing roadmaps since the room last read the person's (`CoachStanding.swift`), none until they are asked for; the
+  // roadmaps the turn that runs has written; and what each of `proposals` was read from over them.
   @ObservationIgnored var roadmaps: StandingRoadmaps?
+  @ObservationIgnored var written: Set<String> = []
   @ObservationIgnored var folded: [ID<CoachProposal>: Conversation.Shown] = [:]
   // What the phone keeps for conversations and roadmaps that have gone waits for its copy to catch up with its log.
   @ObservationIgnored var owesForgetting = false
@@ -280,7 +281,7 @@ import WindmillPlatform
       telemetry.failure("roadmap-coach-turn", kind: "storage")
       return
     }
-    let tools = RoadmapToolHost(runner: runner, about: about.treeId)
+    let tools = RoadmapToolHost(runner: runner, about: about.treeId, standing: self)
     self.tools = tools
     engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools)
     asked = (question, picture)
@@ -410,7 +411,7 @@ import WindmillPlatform
   // The turn's tool host closes: the engine keeps nothing more of what it wrote.
   func closeTools() {
     do { try tools?.close() } catch { room?.report(error, write: "coachWrite") }
-    tools = nil
+    (tools, written) = (nil, [])
   }
 
   // MARK: - A photo
@@ -492,8 +493,7 @@ import WindmillPlatform
   // roadmap.
   func read(_ shown: Conversation.Shown) -> Proposal? {
     let record = shown.proposal
-    guard let treeId = record.treeId, let standing = roadmaps ?? reported({ try StandingRoadmaps(reading: runner) }) else { return nil }
-    roadmaps = standing
+    guard let treeId = record.treeId, let standing = reported({ try standing() }) else { return nil }
     return shown.state == .applied && !record.undone ? applied(record, to: treeId, in: standing) : suggested(record, shown.state, of: treeId, over: standing)
   }
 

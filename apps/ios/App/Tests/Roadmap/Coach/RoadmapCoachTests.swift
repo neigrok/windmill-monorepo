@@ -336,7 +336,7 @@ import WindmillPlatform
     for other in RoadmapFixture.others.prefix(3) { _ = try RoadmapFixture.plant(other, opening: phone.planted.tree, by: phone.runner) }
     await settle(phone) { phone.room.roadmaps.count == 4 }
     let tree = phone.planted.tree.description
-    let host = RoadmapToolHost(runner: phone.runner, about: tree)
+    let host = RoadmapToolHost(runner: phone.runner, about: tree, standing: phone.coach)
     _ = try host.run("get_tree", ["treeId": .string(tree)])
 
     phone.counted.forget()
@@ -348,7 +348,32 @@ import WindmillPlatform
 
     #expect(read.receipt == nil && wrote.receipt != nil)
     #expect(reading.reads == 0, "a read by a tool: \(reading)")
-    #expect(writing.reads == 3 && writing.commits == 1, "a write: \(writing)")
+    #expect(writing.reads == 4 && writing.commits == 1, "a write, then the list, the roadmap's two scopes and its made row: \(writing)")
+  }
+
+  // What the room holds answers a tool as the store does: the marks and checklists of every roadmap, a step under a delete the
+  // person can still undo, which only the store tells from one deleted, and the stamps a proposal's base is checked against.
+  @Test func theStandingFromTheRoomEqualsTheStandingFromTheStore() async throws {
+    let phone = try await phone()
+    let tree = phone.planted.tree, rig = step("rig", of: phone).id
+    _ = try RoadmapFixture.plant(RoadmapFixture.others[0], opening: tree, by: phone.runner)
+    _ = try phone.runner.runAct(AddSubtask(tree: tree, step: ID(RecordID(step("read", of: phone).id)), item: .init(label: "Watch the forecast")))
+    let holding = ActionRunner(replica: phone.engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
+    _ = try holding.runAct(DeleteStep(tree: tree, step: ID(RecordID(rig))))
+    await land(phone)
+
+    let told = { (standing: any StandingSource) throws -> (answers: [Result<JSON, CoachRefusal>], stamps: [String]) in
+      let host = RoadmapToolHost(runner: phone.runner, about: tree.description, standing: standing)
+      let answers = [try host.run("list_trees", [:]), try host.run("get_tree", ["treeId": tree.json, "fields": ["label", "state", "prerequisites", "subtasks", "opens"]]),
+                     try host.run("get_progress", ["treeId": tree.json]),
+                     try host.run("set_progress", ["treeId": tree.json, "nodeId": .string(rig), "status": "complete"])].map(\.answer)
+      return (answers, try standing.standing().stamps.map(\.json.jcsText).sorted())
+    }
+    let room = try told(phone.coach), store = try told(phone.runner)
+
+    #expect(try phone.room.standingRoadmaps() != nil && room.answers == store.answers && room.stamps == store.stamps)
+    guard case .failure(let refusal) = room.answers.last else { throw AppFailure(message: "a step under a delete was marked") }
+    #expect(refusal.code == .roadmapNotReady, "the step waits on its Undo")
   }
 
   // A tool sees the turn's last write, though a view that landed for an earlier change comes between: a step made can be
@@ -356,7 +381,7 @@ import WindmillPlatform
   @Test func aToolSeesTheTurnsLastWrite() async throws {
     let phone = try await phone()
     let tree = phone.planted.tree.description, read = step("read", of: phone).id, parts = step("parts", of: phone).id
-    let host = RoadmapToolHost(runner: phone.runner, about: tree)
+    let host = RoadmapToolHost(runner: phone.runner, about: tree, standing: phone.coach)
 
     let created = try host.run("create_node", ["treeId": .string(tree), "label": "Watch the tide", "kind": "learn"])
     let tide = try created.answer.get().member("nodeId").asString()

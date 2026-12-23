@@ -191,9 +191,27 @@ public struct StandingRoadmaps: Sendable {
     }
   }
 
+  // These standing roadmaps with the one of `treeId` read from the device's copy again, or without it where the person's list
+  // no longer holds it: what a write to one roadmap costs, however many the device holds.
+  public func rereading(_ treeId: String, from runner: ActionRunner) throws -> StandingRoadmaps {
+    let (entries, listRead) = try Self.list(from: runner)
+    let copies = try entries.filter { $0.id.description.utf8.elementsEqual(treeId.utf8) }.map { try Copy($0, listRead: listRead, from: runner) }
+
+    let id = ID<RoadmapEntry>(RecordID(treeId))
+    let (list, tree, overlay) = (RoadmapEntry.scope.description, id.tree.description, id.overlay.description)
+    let isOther = { (named: String) in !named.utf8.elementsEqual(treeId.utf8) }
+    let others = stamps.filter { stamp in
+      if stamp.scope == list { return (try? stamp.id.asString()).map(isOther) ?? true }
+      return stamp.scope != tree && stamp.scope != overlay
+    }
+    return StandingRoadmaps(trees: account.trees.filter { isOther($0.id) } + copies.map(\.tree), held: held.filter { isOther($0.tree) } + copies.flatMap(\.held),
+                            subtasks: subtasks.filter { isOther($0.tree) } + copies.flatMap(\.subtasks), listRead: listRead,
+                            stamps: others + copies.flatMap(\.stamps))
+  }
+
   // One roadmap of the person's list as the device's copy holds it: its tree, the steps under a delete the person can still
   // undo, their checklists, and the stamps of every register read.
-  struct Copy {
+  public struct Copy: Sendable {
     let tree: RoadmapTree
     let held: [Held]
     let subtasks: [ChecklistItem]
@@ -207,19 +225,29 @@ public struct StandingRoadmaps: Sendable {
         let kept = try steps.records(in: .stored).filter { $0.isVisible && !shown.contains($0.id) }.map(\.id.description)
         return (try scope.records(in: .drawn), try scope.firstPullComplete(), kept)
       }
-      let (overlay, overlayRead, items) = try read.reading(id.overlay) { (scope: Reader) throws -> ([Record], Bool, [Subtask]) in
-        (try scope.records(in: .drawn), try scope.firstPullComplete(), try scope.repository(Subtask.self).all(in: .drawn))
+      let (overlay, overlayRead) = try read.reading(id.overlay) { (scope: Reader) throws -> ([Record], Bool) in
+        (try scope.records(in: .drawn), try scope.firstPullComplete())
       }
       let made = try read.reading(RoadmapEntry.scope) { (account: Reader) throws -> Bool in try account.device(id.made) != nil }
-      tree = try RoadmapTree(id: id, listed: listed, tree: records, overlay: overlay, read: listRead && treeRead && overlayRead, made: made)
-      held = kept.map { Held(tree: id.description, step: $0) }
-      subtasks = items.map { ChecklistItem(tree: id.description, step: $0.step.description, label: $0.label, done: $0.done) }
+      let tree = try RoadmapTree(id: id, listed: listed, tree: records, overlay: overlay, read: listRead && treeRead && overlayRead, made: made)
+      try self.init(tree: tree, listed: listed, records: records, overlay: overlay, held: kept)
+    }
+
+    // The same roadmap as a room that follows the copy holds it: `tree` as it read it, from the list's record, the records of
+    // the tree scope and those of the person's overlay, each type's as `drawn` holds them, and the ids of the steps `held`
+    // under a delete the person can still undo.
+    public init(tree: RoadmapTree, listed: Record, records: [Record], overlay: [Record], held: [String]) throws {
+      let id = ID<RoadmapEntry>(listed.id)
+      self.tree = tree
+      self.held = held.map { Held(tree: id.description, step: $0) }
+      subtasks = try Repository<Subtask>.decode(overlay.filter { $0.type == Subtask.type })
+        .map { ChecklistItem(tree: id.description, step: $0.step.description, label: $0.label, done: $0.done) }
       stamps = [RecordStamps(listed, in: RoadmapEntry.scope)] + records.map { RecordStamps($0, in: id.tree) }
         + overlay.filter { $0.type == StepMark.type || $0.type == StepPointer.type }.map { RecordStamps($0, in: id.overlay) }
     }
   }
 
-  init(copies: [Copy], listRead: Bool) {
+  public init(copies: [Copy], listRead: Bool) {
     self.init(trees: copies.map(\.tree), held: copies.flatMap(\.held), subtasks: copies.flatMap(\.subtasks), listRead: listRead,
               stamps: copies.flatMap(\.stamps))
   }
