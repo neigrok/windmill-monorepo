@@ -52,6 +52,40 @@ impl Day {
     pub fn text(self) -> String {
         format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
     }
+
+    // Whole days from the earlier day to this one, negative where it is the later.
+    pub fn days_since(self, earlier: Day) -> i64 {
+        self.number() - earlier.number()
+    }
+
+    pub fn month(self) -> Month {
+        Month(u64::from(self.year) * Month::IN_A_YEAR + u64::from(self.month) - 1)
+    }
+
+    // Counted in years that begin in March, so that a leap day is a year's last and no month's length asks for the year.
+    fn number(self) -> i64 {
+        let year = i64::from(self.year) - i64::from(self.month <= 2);
+        let month = (i64::from(self.month) + 9) % 12;
+        let day_of_year = (153 * month + 2) / 5 + i64::from(self.day);
+
+        year * 365 + year / 4 - year / 100 + year / 400 + day_of_year
+    }
+}
+
+// A month of one year, counted from January of year 0.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Month(u64);
+
+impl Month {
+    pub const IN_A_YEAR: u64 = 12;
+
+    pub fn new(number: u64) -> Month {
+        Month(number)
+    }
+
+    pub fn number(self) -> u64 {
+        self.0
+    }
 }
 
 #[cfg(test)]
@@ -128,5 +162,29 @@ mod tests {
                 format!("the calendar from 0001-01-01 to 9999-12-31 has no day {text}")
             );
         }
+    }
+
+    #[test]
+    fn days_are_counted_across_leap_years_and_centuries() {
+        let days_between = |earlier: &str, later: &str| {
+            Day::new(later).unwrap().days_since(Day::new(earlier).unwrap())
+        };
+
+        assert_eq!(days_between("2026-10-01", "2026-10-01"), 0);
+        assert_eq!(days_between("2024-02-28", "2024-03-01"), 2);
+        assert_eq!(days_between("2100-02-28", "2100-03-01"), 1);
+        assert_eq!(days_between("2000-02-28", "2000-03-01"), 2);
+        assert_eq!(days_between("2026-12-31", "2027-01-01"), 1);
+        assert_eq!(days_between("2026-10-08", "2026-10-01"), -7);
+        assert_eq!(days_between("0001-01-01", "9999-12-31"), 3_652_058);
+    }
+
+    #[test]
+    fn a_month_is_one_of_its_year() {
+        let month = |day: &str| Day::new(day).unwrap().month();
+
+        assert_eq!(month("2026-10-01"), month("2026-10-31"));
+        assert!(month("2026-12-31") < month("2027-01-01"));
+        assert_eq!(month("2026-01-31"), Month::new(2026 * 12));
     }
 }
