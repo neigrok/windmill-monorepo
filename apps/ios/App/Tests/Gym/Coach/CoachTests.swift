@@ -331,7 +331,7 @@ import SyncTesting
     #expect(proposed.receipt != nil)
     h.sync(); gym.refresh()
     let proposal = try #require(gym.proposals.first)
-    let card = ProposalCard(gym: gym, id: proposal.id.record.string!)
+    let card = ProposalCard(gym: gym, id: proposal.id.record.string!, in: .conversation(TranscriptReader()))
     #expect([card.title, card.subtitle] == ["Before", "3 suggested changes"] && card.symbol.name == "list.bullet.rectangle")
     #expect(card.changesHeader == "3 changes")
     #expect(gym.run(StartSession(id: ID("session-one"), routineId: routine.id))?.refusal == nil)
@@ -400,7 +400,7 @@ import SyncTesting
     await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.baseRevision != nil }
     let proposal = try #require(gym.proposals.first), logged = gym.sets
-    let card = ProposalCard(gym: gym, id: proposal.id.description)
+    let card = ProposalCard(gym: gym, id: proposal.id.description, in: .conversation(TranscriptReader()))
     #expect(card.decision(stalled: false).title == "Remove routine" && proposal.state == "pending" && proposal.settledAt == nil)
     await transport.delivery.hold()
     defer { Task { await transport.delivery.release() } }
@@ -504,7 +504,7 @@ import SyncTesting
         gym == nil && runtime == nil && engine == nil && store == nil
       }
       defer { gym.stop(); try? reopened.gymEngine.tokens.delete(for: owner.account) }
-      let card = ProposalCard(gym: gym, id: proposal.id.description)
+      let card = ProposalCard(gym: gym, id: proposal.id.description, in: .conversation(TranscriptReader()))
       if !resolvedBeforeRelaunch {
         #expect(card.proposal?.state == "pending" && card.pending)
         #expect(gym.coachDecideProposal(proposal, apply: true))
@@ -541,7 +541,7 @@ import SyncTesting
     await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.baseRevision != nil }
     let pending = try #require(gym.proposals.first)
-    let card = ProposalCard(gym: gym, id: pending.id.description)
+    let card = ProposalCard(gym: gym, id: pending.id.description, in: .conversation(TranscriptReader()))
     transport.failure.withLock { $0 = 503 }
     #expect(gym.coachDecideProposal(pending, apply: true))
     try await settle { runtime.gymEngine.status.failedPushes[Gym.scope]?.isEmpty == false }
@@ -581,7 +581,7 @@ import SyncTesting
       #expect(gym.coachDecideProposal(pending, apply: false))
       try expectProposal(gym.proposals.first, equals: pending)
       #expect(gym.proposals.count == 1 && gym.coachProposalAwaitingReceipt(pending.id))
-      #expect(ProposalCard(gym: gym, id: pending.id.description).stance == .rejected, "A rejection settles its card at once")
+      #expect(ProposalCard(gym: gym, id: pending.id.description, in: .conversation(TranscriptReader())).stance == .rejected, "A rejection settles its card at once")
       h.sync(); gym.refresh()
       #expect(gym.proposals.first?.state == "dismissed")
     }
@@ -626,7 +626,7 @@ import SyncTesting
     gym.refresh()
     let ids = ["current", "replaced", "outrun", "unsent", "applied", "dismissed"]
     let proposals = try ids.map { id in try #require(gym.proposals.first { $0.id == ID(RecordID("proposal-" + id)) }) }
-    let cards = ids.map { ProposalCard(gym: gym, id: "proposal-" + $0) }
+    let cards = ids.map { ProposalCard(gym: gym, id: "proposal-" + $0, in: .conversation(TranscriptReader())) }
     #expect(proposals.map(\.state) == ["pending", "superseded", "superseded", "pending", "applied", "dismissed"])
     #expect(proposals.map(gym.coachProposalOutOfDate) == [false, true, true, true, false, false])
     #expect(cards.map { $0.outOfDate ?? "-" } == ["-", "A newer suggestion replaced this one. Nothing was applied.",
@@ -646,7 +646,7 @@ import SyncTesting
     #expect(try h.runner.run(ProposeRoutine(id: ID("deleted-proposal"), routineId: routine.id, name: "Push B", entries: [RoutineEntry(exerciseId: ID("deleted-squat"))], summary: "Change")).receipt != nil)
     h.sync(); gym.refresh()
     let proposal = try #require(gym.proposals.first)
-    let card = ProposalCard(gym: gym, id: proposal.id.description)
+    let card = ProposalCard(gym: gym, id: proposal.id.description, in: .conversation(TranscriptReader()))
     #expect(gym.routineProposals.map(\.id) == [proposal.id] && card.decidable)
     let deleted = try #require(gym.run(DeleteRoutine(routine.id))?.receipt)
     gym.refresh()
@@ -697,7 +697,7 @@ import SyncTesting
     var edit = try #require(try h.runner.open(routine.id)); edit.current.entries.append(RoutineEntry(exerciseId: ID("edited-deadlift")))
     #expect(saved(gym.save(&edit)))
     gym.refresh()
-    let card = ProposalCard(gym: gym, id: proposal.id.description)
+    let card = ProposalCard(gym: gym, id: proposal.id.description, in: .conversation(TranscriptReader()))
     #expect(gym.routines.first?.revision == proposal.baseRevision && gym.coachProposalOutOfDate(proposal))
     #expect(gym.routineProposals.isEmpty && !card.decidable)
     #expect(card.outOfDate == "Push A changed after this suggestion. Nothing was applied.")
@@ -753,7 +753,7 @@ import SyncTesting
     try await settle { runtime.gymEngine.status.failedPushes[Gym.scope]?.isEmpty == false }
     #expect(runtime.gymEngine.status.online)
     // Only a push that got no answer says *No connection*; the log's own failure states no cause.
-    #expect(ProposalCard(gym: gym, id: try #require(gym.proposals.first).id.description).failure == (outcome == "offline" ? "No connection. Not applied." : nil))
+    #expect(ProposalCard(gym: gym, id: try #require(gym.proposals.first).id.description, in: .conversation(TranscriptReader())).failure == (outcome == "offline" ? "No connection. Not applied." : nil))
     let retries = { telemetry.entries.withLock { $0.filter { $0.name == "gym_proposal_outcome" && $0.properties["action"] == "retry" }.map(\.properties) } }
     gym.coachResendDecision(try #require(gym.proposals.first).id)
     try await settle { !retries().isEmpty }
@@ -826,7 +826,7 @@ import SyncTesting
     _ = try h.runner.run(ProposeRoutine(id: ID("card-removal"), routineId: routine.id, name: "", entries: [], summary: "Remove", removing: true))
     h.sync(); gym.refresh()
     let revision = try #require(gym.proposals.first { $0.id == ID("card-proposal") })
-    let card = ProposalCard(gym: gym, id: revision.id.record.string!)
+    let card = ProposalCard(gym: gym, id: revision.id.record.string!, in: .conversation(TranscriptReader()))
     #expect(gym.coachDiff(revision).blocks.map { block in
       ([block.kind.rawValue, gym.coachTitle(block) ?? "-"] + block.fields.map { "\($0.label) \($0.before ?? "-") → \($0.after ?? "-")" }).joined(separator: " | ")
     } == ["renamed | - | Name Push A → Push A2",
@@ -841,7 +841,7 @@ import SyncTesting
     #expect(card.decision(stalled: false).title == "Apply")
     let removal = try #require(gym.proposals.first { $0.id == ID("card-removal") })
     #expect(gym.coachDiff(removal).blocks.isEmpty)
-    #expect(ProposalCard(gym: gym, id: removal.id.record.string!).decision(stalled: false).title == "Remove routine")
+    #expect(ProposalCard(gym: gym, id: removal.id.record.string!, in: .conversation(TranscriptReader())).decision(stalled: false).title == "Remove routine")
   }
   // A decision's stall is recorded once, however many waits run out on it — a Retry's own, or its card drawn again; a
   // decision made again after the log refused the first stalls afresh.
@@ -877,7 +877,7 @@ import SyncTesting
     h.sync(); gym.refresh()
     #expect(gym.run(ProposeRoutine(id: ID("refused-proposal"), routineId: routine.id, name: "Push B", entries: routine.current.entries, summary: "Rename"))?.receipt != nil)
     h.sync(); gym.refresh()
-    let card = ProposalCard(gym: gym, id: "refused-proposal")
+    let card = ProposalCard(gym: gym, id: "refused-proposal", in: .conversation(TranscriptReader()))
     #expect(gym.coachDecideProposal(try #require(gym.proposals.first), apply: true))
     #expect(card.pending && card.failure == nil && card.decision(stalled: false).title == "Applying…")
     h.server.refuse(code: .invalid)
@@ -901,7 +901,7 @@ import SyncTesting
     #expect(gym.run(ProposeRoutine(id: ID("landed-here"), routineId: routines[0].id, name: "Push B", entries: routines[0].current.entries, summary: "Rename"))?.receipt != nil)
     #expect(gym.run(ProposeRoutine(id: ID("landed-elsewhere"), routineId: routines[1].id, name: "Pull B", entries: routines[1].current.entries, summary: "Rename"))?.receipt != nil)
     h.sync(); gym.refresh(); elsewhere.refresh()
-    let here = ProposalCard(gym: gym, id: "landed-here"), applied = ProposalCard(gym: gym, id: "landed-elsewhere")
+    let here = ProposalCard(gym: gym, id: "landed-here", in: .conversation(TranscriptReader())), applied = ProposalCard(gym: gym, id: "landed-elsewhere", in: .conversation(TranscriptReader()))
     let proposal = { (id: String) in try #require(gym.proposals.first { $0.id == ID(RecordID(id)) }) }
     #expect(!here.pending && !here.landed && here.failure == nil)
     #expect(gym.coachDecideProposal(try proposal("landed-here"), apply: true))
@@ -931,7 +931,7 @@ import SyncTesting
     #expect(gym.run(ProposeRoutine(id: ID("noticed-change"), routineId: routine.id, name: "Push B", entries: [RoutineEntry(exerciseId: ID("bench-press"))], summary: "Rename it."))?.receipt != nil)
     await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground()
     try await settle { gym.refresh(); return gym.proposals.first?.baseRevision != nil }
-    let card = ProposalCard(gym: gym, id: "noticed-change")
+    let card = ProposalCard(gym: gym, id: "noticed-change", in: .conversation(TranscriptReader()))
     transport.model.state.withLock { $0.server.refuse(code: Gym.Codes.proposalSuperseded, detail: ["reason": "routine-changed"]) }
     #expect(gym.coachDecideProposal(try #require(gym.proposals.first), apply: true))
     try await settle { gym.refresh(); return !card.pending && !gym.notices.isEmpty }
@@ -971,7 +971,7 @@ import SyncTesting
     transport.failure.withLock { $0 = 503 }
     #expect(gym.coachDecideProposal(proposal, apply: true))
     try await settle { runtime.gymEngine.status.failedPushes[Gym.scope]?.isEmpty == false }
-    let card = ProposalCard(gym: gym, id: proposal.id.description, stallAfter: .milliseconds(200))
+    let card = ProposalCard(gym: gym, id: proposal.id.description, in: .conversation(TranscriptReader()), stallAfter: .milliseconds(200))
     #expect(card.pending && gym.coachQueuedDecision(proposal.id) == .apply)
     let window = UIWindow(frame: UIScreen.main.bounds)
     window.rootViewController = RemovalReceiptHost(rootView: card.environment(\.scenePhase, .active)); window.makeKeyAndVisible()
@@ -1202,7 +1202,7 @@ import SyncTesting
       ["client_error": ["operation": "gym_read", "failure_kind": "unexpected"]], ["gym_proposal_outcome": ["screen": "coach", "target": "routine", "outcome": "stalled"]]
     ])
     gym.proposals = [Proposal(id: ID("unreadable-proposal"), routineId: ID("unreadable-routine"), intent: "revise", proposedName: "Push A", summary: "", changes: [])]
-    #expect(ProposalCard(gym: gym, id: "unreadable-proposal").decision(stalled: false).title == "Sending…")
+    #expect(ProposalCard(gym: gym, id: "unreadable-proposal", in: .conversation(TranscriptReader())).decision(stalled: false).title == "Sending…")
   }
 }
 

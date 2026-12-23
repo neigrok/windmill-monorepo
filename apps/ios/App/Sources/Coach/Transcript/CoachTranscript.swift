@@ -401,7 +401,7 @@ where Piece.ID == String {
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in self?.resized(id, to: height + gap) }
       .tint(style.room.accent).environment(\.openURL, OpenURLAction { [weak self] in self?.doors.openLink($0) ?? .discarded })
       .environment(\.dynamicTypeSize, setting.typeSize).environment(\.colorScheme, setting.appearance).environment(\.scenePhase, setting.phase)
-      .environment(\.locale, setting.locale).environment(\.calendar, setting.locale.calendar).environment(reader)
+      .environment(\.locale, setting.locale).environment(\.calendar, setting.locale.calendar)
     cell.show(content, gap: gap)
   }
 
