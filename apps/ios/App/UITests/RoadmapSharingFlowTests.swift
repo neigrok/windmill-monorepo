@@ -1,30 +1,24 @@
 import XCTest
 
-// The Roadmap room's flows that go past the person's own roadmap, on the simulator's boards: the Guide, read with the
-// guide above and saved with Undo, added after a draft is discarded, and held past its limit (Roadmap · iOS 08.1 to 08.5);
-// a roadmap made signed out joining the account at sign-in (10.7); a shared roadmap's link on its cover with Fork (09.4 to
-// 09.10a); Share and Export (09.1a to 09.3). They stand apart from RoadmapFlowTests so CI's shards share the room's flows.
+// The Roadmap room's flows that go past the person's own roadmap, on the simulator's boards: the Guide in Roadmap
+// Details, read with the guide above and saved, added after a draft is discarded, and held past its limit (Roadmap · iOS
+// 08.1 to 08.5); a roadmap made signed out joining the account at sign-in (10.7); a shared roadmap's link on its cover
+// with Fork (09.4 to 09.10a); Share and Export (09.1a to 09.3). They stand apart from RoadmapFlowTests so CI's shards
+// share the room's flows.
 @MainActor final class RoadmapSharingFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
-  // A flow that takes a band's Undo launches with every band standing ten minutes (`-band-stands`), so a slow runner
-  // cannot outlast one.
-  func launch(_ board: String, takingUndo: Bool = false, asking more: [String] = []) -> XCUIApplication {
+  func launch(_ board: String, asking more: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", board] + (takingUndo ? ["-band-stands", "600"] : []) + more
+    app.launchArguments = ["-model-server", "-board", board] + more
     app.launch()
     return app
   }
 
-  func subtasks(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["roadmap-step-subtasks"] }
-
-  // The title menu of the open roadmap, by its name, and one of its items.
-  func titleMenu(_ title: String, item: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    let name = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
-    XCTAssertTrue(name.waitForExistence(timeout: 30), file: file, line: line)
-    name.tap()
-    XCTAssertTrue(app.buttons[item].waitForExistence(timeout: 5), file: file, line: line)
-    app.buttons[item].tap()
+  // Share's sheet, raised from the title's menu.
+  func openShare(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    app.openRoadmapMenu("Learn to sail", file: file, line: line)
+    app.buttons["Share"].tap()
   }
 
   // Share's switch turned, as its value reads it: the switch shows a turn at once, while what it means for the link waits
@@ -34,19 +28,20 @@ import XCTest
     XCTAssertTrue(app.tap({ control.tap() }, until: { control.waitForValue(on ? "1" : "0", timeout: 5) }), file: file, line: line)
   }
 
-  // Roadmap · iOS 08.1, 08.3 and 08.5, on the account's phone: the title menu's Guide counts the guide from above and
-  // opens the sheet on the roadmap's guide, who else reads it, and *Become a day skipper*'s guide under its name. Edit
-  // turns the sheet into the editor with the keyboard up; Save writes once, the sheet reads the guide saved, and the
-  // band's Undo takes the save back.
-  func testAGuideIsReadWithTheGuideAboveAndItsSaveIsTakenBackByUndo() {
-    let app = launch("roadmap-guide-above", takingUndo: true)
-    let text = app.staticTexts["roadmap-guide-text"], field = app.textViews["roadmap-guide-field"], undo = app.buttons["roadmap-undo"]
+  // Roadmap · iOS F.20, 08.1, 08.3 and 08.5, on the account's phone: the Guide's row in Roadmap Details counts the guide
+  // from above and opens the page on the roadmap's guide, who else reads it, and *Become a day skipper*'s guide under its
+  // name. Edit turns the page into the editor with the keyboard up; Save writes once, and the page reads the guide saved.
+  func testAGuideIsReadWithTheGuideAboveAndSaved() {
+    let app = launch("roadmap-guide-above")
+    let text = app.staticTexts["roadmap-guide-text"], field = app.textViews["roadmap-guide-field"]
     let guide = "Maya and I take the dinghy out on Sundays. This month I want to rig it, leave the dock and get us home without her taking the tiller.\n\nI mark a step done after I’ve tried it on the water. If the wind picks up, we practise reefing and leave docking for next time. Suggest one new step per sail."
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
-    titleMenu("Learn to sail", item: "Guides, +1 from above", in: app)
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
+    app.openRoadmapDetails("Learn to sail")
+    XCTAssertEqual(app.buttons["roadmap-details-guide"].label, "Guides, +1 from above")
+    app.buttons["roadmap-details-guide"].tap()
     XCTAssertTrue(text.waitForExistence(timeout: 10))
     XCTAssertEqual(text.label, guide)
-    XCTAssertTrue(app.navigationBars["Guide"].exists && app.buttons["roadmap-guide-close"].exists)
+    XCTAssertTrue(app.navigationBars["Guide"].exists)
     XCTAssertTrue(app.staticTexts["Your agents and people you share this roadmap with can read the guide."].exists)
     XCTAssertTrue(app.staticTexts["Become a day skipper · from above"].exists)
     XCTAssertEqual(app.staticTexts["roadmap-guide-above"].label,
@@ -59,25 +54,18 @@ import XCTest
     field.typeText(" Bring the tide table.")
     XCTAssertTrue(app.buttons["roadmap-guide-save"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
     app.buttons["roadmap-guide-save"].tap()
-    XCTAssertTrue(app.staticTexts["Guide saved"].waitForExistence(timeout: 10))
-    XCTAssertTrue(field.waitForNonExistence(timeout: 5) && text.exists)
+    XCTAssertTrue(field.waitForNonExistence(timeout: 10) && text.waitForExistence(timeout: 5))
     XCTAssertTrue(text.label.contains(" Bring the tide table.") && text.label.count == guide.count + 22)
-    // The band stands at the sheet's foot and at the room's under it: the sheet's is the one on screen.
-    let shown = app.buttons.matching(identifier: "roadmap-undo").allElementsBoundByIndex.first { $0.isHittable }
-    XCTAssertNotNil(shown)
-    shown?.tap()
-    XCTAssertTrue(text.waitForLabel(guide, timeout: 10))
-    XCTAssertTrue(undo.waitForNonExistence(timeout: 5))
   }
 
   // Roadmap · iOS 08.2 and 08.3, on the account's phone: a roadmap with no guide opens on Add Guide, which writes with the
-  // keyboard up; Cancel on a changed draft asks once and Discard leaves no guide; Save writes it, read in the sheet over
-  // who else reads it, and the menu's Guide opens it again.
+  // keyboard up; Cancel on a changed draft asks once and Discard leaves no guide; Save writes it, read over who else
+  // reads it, and Roadmap Details opens it again.
   func testAGuideIsAddedAfterADraftIsDiscarded() {
     let app = launch("roadmap-learn-to-sail")
     let add = app.buttons["roadmap-guide-add"], field = app.textViews["roadmap-guide-field"], text = app.staticTexts["roadmap-guide-text"]
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
-    titleMenu("Learn to sail", item: "Guide", in: app)
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
+    app.openRoadmapDetails("Learn to sail", page: "guide")
     XCTAssertTrue(app.staticTexts["No guide yet"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["What are you working toward?"].exists && !app.buttons["roadmap-guide-edit"].exists)
     add.tap()
@@ -97,10 +85,10 @@ import XCTest
     app.buttons["roadmap-guide-save"].tap()
     XCTAssertTrue(text.waitForExistence(timeout: 10))
     XCTAssertEqual(text.label, "Sail on Sundays with Maya.")
-    XCTAssertTrue(app.staticTexts["Guide saved"].exists && app.buttons["roadmap-guide-edit"].exists)
-    app.buttons["roadmap-guide-close"].tap()
-    XCTAssertTrue(text.waitForNonExistence(timeout: 5))
-    titleMenu("Learn to sail", item: "Guide", in: app)
+    XCTAssertTrue(app.buttons["roadmap-guide-edit"].exists)
+    app.navigationBars["Guide"].buttons.element(boundBy: 0).tap()
+    app.closeRoadmapDetails()
+    app.openRoadmapDetails("Learn to sail", page: "guide")
     XCTAssertTrue(text.waitForLabel("Sail on Sundays with Maya.", timeout: 10))
   }
 
@@ -109,8 +97,8 @@ import XCTest
   func testPastFiveThousandCharactersTheCounterCountsTheExcessAndSaveWaits() {
     let app = launch("roadmap-guide-long")
     let field = app.textViews["roadmap-guide-field"], count = app.staticTexts["roadmap-guide-count"], save = app.buttons["roadmap-guide-save"]
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
-    titleMenu("Learn to sail", item: "Guide", in: app)
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
+    app.openRoadmapDetails("Learn to sail", page: "guide")
     XCTAssertTrue(app.buttons["roadmap-guide-edit"].waitForExistence(timeout: 10))
     app.buttons["roadmap-guide-edit"].tap()
     XCTAssertTrue(count.waitForLabel("15 left", timeout: 10))
@@ -159,7 +147,8 @@ import XCTest
     question.buttons["Add"].tap()
     XCTAssertTrue(question.waitForNonExistence(timeout: 15))
 
-    titleMenu("Learn to cook", item: "All Roadmaps…", in: app)
+    app.openRoadmapMenu("Learn to cook")
+    app.buttons["All Roadmaps…"].tap()
     let rows = app.buttons.matching(identifier: "roadmap-listed")
     XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "Learn to sail, 3 of 8 done")).firstMatch
       .waitForExistence(timeout: 30))
@@ -169,30 +158,31 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
   }
 
-  // 09.4 to 09.8: another account's public roadmap opens by its link on a cover, on its Graph with the owner's progress; its
-  // Board's rows open read-only pages with Copy Link and no Edit or Complete; Fork copies it, the copy arrives by sync and
-  // opens on its Board under the band, and the cover is gone.
+  // F.37, 09.4 to 09.8: another account's public roadmap opens by its link on a cover, on its Graph with the owner's
+  // progress; its Board's rows open read-only pages with no card, no … menu and no Complete; Fork copies it, the copy
+  // arrives by sync and opens on its Board, and the cover is gone.
   func testASharedLinkOpensOnACoverAndForkBringsTheCopyToItsBoard() {
     let app = launch("roadmap-cover")
     let close = app.buttons["roadmap-cover-close"], fork = app.buttons["roadmap-fork"]
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-graph"].waitForExistence(timeout: 60))
-    XCTAssertTrue(close.exists && fork.isEnabled && app.buttons["roadmap-cover-share"].exists)
-    XCTAssertTrue(app.staticTexts["Shared roadmap · 3 of 8 done"].exists)
+    XCTAssertTrue(close.exists && fork.isEnabled && app.staticTexts["Shared roadmap · 3 of 8 done"].exists)
+    XCTAssertFalse(app.buttons["roadmap-ask-coach"].exists || app.buttons["roadmap-new-step"].exists)
+    app.openRoadmapMenu("Learn to sail")
+    XCTAssertTrue(app.buttons["Share"].exists && !app.buttons["Select Steps"].exists && !app.buttons["Roadmap Details"].exists)
+    app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap()
+    XCTAssertTrue(app.buttons["Find a Step"].waitForNonExistence(timeout: 5))
 
-    app.segmentedControls.buttons["Board"].tap()
+    app.roadmapView("Board").tap()
     XCTAssertTrue(app.roadmapStep("Read the wind").waitForExistence(timeout: 10))
     app.roadmapStep("Read the wind").tap()
     XCTAssertTrue(app.roadmapStepPage("Read the wind"))
-    XCTAssertFalse(app.buttons["roadmap-step-edit"].exists || app.buttons["roadmap-complete"].exists || subtasks(app).exists)
-    app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["Copy Link"].waitForExistence(timeout: 5) && !app.buttons["Delete Step"].exists)
-    app.buttons["Copy Link"].tap()
+    XCTAssertFalse(app.buttons["roadmap-step-more"].exists || app.buttons["roadmap-complete"].exists || app.stepField("roadmap-new-subtask").exists)
+    app.stepField("roadmap-step-description").tap()
+    XCTAssertFalse(app.buttons["roadmap-edit-cancel"].waitForExistence(timeout: 2))
     XCTAssertTrue(fork.waitForHittable(timeout: 10))
 
     fork.tap()
-    XCTAssertTrue(app.staticTexts["Forked · 8 steps planted"].waitForExistence(timeout: 60))
-    XCTAssertFalse(close.exists)
-    XCTAssertTrue(app.staticTexts["0 of 8 done"].exists)
+    XCTAssertTrue(app.staticTexts["0 of 8 done"].waitForExistence(timeout: 60) && close.waitForNonExistence(timeout: 5))
     XCTAssertTrue(app.roadmapStep("Choose a sailing course").exists)
   }
 
@@ -218,8 +208,8 @@ import XCTest
   func testShareMakesTheRoadmapPublicHandsOutItsLinkAndMakesItPrivateAgain() {
     let app = launch("roadmap-learn-to-sail")
     let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"], copy = app.buttons["roadmap-share-copy"]
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
-    titleMenu("Learn to sail", item: "Share", in: app)
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
+    openShare(app)
     XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
     XCTAssertEqual(footer.label, "Only you can view this roadmap.")
     XCTAssertFalse(copy.exists || app.buttons["roadmap-share-link"].exists)
@@ -254,8 +244,8 @@ import XCTest
   func testALinkMadePublicBeforeItReachesWindmillSaysWhenItOpens() {
     let app = launch("roadmap-share-pending-offline")
     let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"], copy = app.buttons["roadmap-share-copy"]
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
-    titleMenu("Learn to sail", item: "Share", in: app)
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
+    openShare(app)
     XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
 
     turn(toggle, on: true, in: app)
@@ -275,8 +265,8 @@ import XCTest
   func testASwitchTurnedOnAndOffBeforeThePhoneHearsWindmillSaysTheLinkMayStillOpen() {
     let app = launch("roadmap-share-unheard")
     let toggle = app.switches["roadmap-share-public"], footer = app.staticTexts["roadmap-share-footer"]
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
-    titleMenu("Learn to sail", item: "Share", in: app)
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
+    openShare(app)
     XCTAssertTrue(toggle.waitForExistence(timeout: 10) && toggle.isEnabled)
     XCTAssertEqual(footer.label, "Only you can view this roadmap.")
 
@@ -292,8 +282,8 @@ import XCTest
   func testShareSignedOutWaitsForAnAccountAndOpensSignIn() {
     let app = launch("roadmap-many")
     let toggle = app.switches["roadmap-share-public"]
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
-    titleMenu("Learn to sail", item: "Share", in: app)
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
+    openShare(app)
     XCTAssertTrue(toggle.waitForExistence(timeout: 10))
     XCTAssertFalse(toggle.isEnabled)
     XCTAssertEqual(app.staticTexts["roadmap-share-footer"].label, "Sign in to share a roadmap.")
@@ -305,9 +295,13 @@ import XCTest
   // exporter, and New Roadmap's A File, handed that same file, reads it back to the same steps and plants it.
   func testAnExportedRoadmapIsReadBackByNewRoadmap() {
     let app = launch("roadmap-learn-to-sail", asking: ["-roadmap-export", "Learn to sail.md", "-roadmap-file", "Learn to sail.md"])
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
-    titleMenu("Learn to sail", item: "Export", in: app)
-    titleMenu("Learn to sail", item: "New Roadmap", in: app)
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
+    app.openRoadmapDetails("Learn to sail", page: "export")
+    app.closeRoadmapDetails()
+    app.openRoadmapMenu("Learn to sail")
+    app.buttons["All Roadmaps…"].tap()
+    XCTAssertTrue(app.buttons["roadmap-list-new"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-list-new"].tap()
     XCTAssertTrue(app.buttons["roadmap-new-file"].waitForExistence(timeout: 10))
     app.buttons["roadmap-new-file"].tap()
     XCTAssertTrue(app.staticTexts["Pasted plan"].waitForExistence(timeout: 10))
@@ -319,8 +313,7 @@ import XCTest
     // Each line of a description, and each step's other prerequisites, comes back as a note of its step.
     XCTAssertEqual(counts, ["Steps, 8", "Already done, 3", "Lines kept as notes, 10"])
     app.buttons["roadmap-new-create"].tap()
-    XCTAssertTrue(app.staticTexts["Roadmap planted · 8 steps · 3 already done"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.staticTexts["3 of 8 done"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["3 of 8 done"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.roadmapStep("Read the wind").exists)
   }
 

@@ -2,20 +2,17 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use actions::calls::ServerCalls;
-use actions::errors::{CallFailure, ForkFailure};
 use axum::extract::{Path, Request, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use domain::ids::{RequestId, TreeId};
+use domain::ids::{AccountId, RequestId, TreeId};
 use domain::plans::fork::ForkRequest;
 use domain::plans::planned::Grant;
-use domain::reads::reader::Reader;
 use domain::values::TreeTitle;
 use rest::fork_tree::ForkOut;
 use serde::Deserialize;
-use sync_core::id::AccountId as EngineAccount;
 use sync_core::limits::ByteCount;
 use sync_http::head::Peer;
 use sync_server::client::Client;
@@ -102,12 +99,10 @@ pub async fn fork_tree<C: ServerCalls>(
     let mut body = body.into_data_stream();
 
     let answered: Result<Response, ApiError> = async {
-        let Reader::Account(caller) = routes.admission().admit(headers).await? else {
+        let Some(account) = routes.admission().admit(headers).await? else {
             return Err(SentError::SignedOut.into());
         };
-        let Ok(account) = EngineAccount::new(caller.as_str()) else {
-            return Err(ForkFailure::Call(CallFailure::Caller(caller)).into());
-        };
+        let caller = AccountId::new(account.as_str());
 
         let held = routes.fork_bodies().read(Client::Account(account), &mut body).await?;
         let source = TreeId::new(&id).map_err(|_| SentError::Tree(id.clone()))?;
@@ -131,12 +126,12 @@ pub async fn fork_tree<C: ServerCalls>(
 
 #[cfg(test)]
 mod tests {
-    use actions::errors::StoredFailure;
+    use actions::errors::{ForkFailure, StoredFailure};
     use axum::http::HeaderValue;
     use serde_json::{Value, json};
+    use service_shell::telemetry::CapturedLines;
 
     use super::*;
-    use crate::telemetry::CapturedLines;
 
     #[test]
     fn a_stored_failure_is_answered_as_failed_for_good_and_reported() {

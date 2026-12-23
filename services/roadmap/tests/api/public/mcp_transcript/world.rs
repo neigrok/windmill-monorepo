@@ -2,7 +2,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
-use actions::calls::CallCeiling;
 use actions::create_subtree::CreateSubtree;
 use actions::create_tree::CreateTree;
 use actions::edit_account::EditAccount;
@@ -18,12 +17,16 @@ use domain::deeds::ActivityRow;
 use domain::errors::BatchError;
 use domain::gallery::Fork;
 use domain::ids::{AccountId, GestureId, TreeId, TreeSeq};
-use domain::plans::planned::{Caller, Grant};
 use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
-use mcp::protocol::{Endpoint, Messages, Posted, TransportHeaders};
-use mcp::sessions::{CredentialKey, Holder};
+use mcp::roadmap_tools::RoadmapTools;
 use serde_json::{Value, json};
 use server::engine_calls::EngineCalls;
+use service_mcp::answers::AnswerRoom;
+use service_mcp::endpoint::{Endpoint, Posted};
+use service_mcp::protocol::{Messages, TransportHeaders, TransportRefusal};
+use service_mcp::sessions::{CredentialKey, Holder};
+use service_mcp::tools::{AgentName, Caller};
+use service_shell::engine::turns::AccountTurns;
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId as EngineAccount, AccountName};
@@ -41,7 +44,7 @@ use sync_server::ports::clock::{Clock, Entropy};
 use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::store::{Account, Epoch, Store};
 use sync_server::runtimes::TokioRuntime;
-use sync_server::threads::EngineThreads;
+use sync_server::threads::{CallCeiling, EngineThreads};
 
 use crate::public::mcp_transcript::records::{Fixture, FixtureRoadmap, StepCaller, Transcript};
 
@@ -57,9 +60,27 @@ type Calls = EngineCalls<
     >,
 >;
 
+// A room that holds whatever an answer takes.
+struct EveryAnswer;
+
+impl AnswerRoom for EveryAnswer {
+    fn hold(&mut self, _bytes: usize) -> Result<(), TransportRefusal> {
+        Ok(())
+    }
+}
+
+// A room that others' answers fill.
+pub struct NoAnswer;
+
+impl AnswerRoom for NoAnswer {
+    fn hold(&mut self, _bytes: usize) -> Result<(), TransportRefusal> {
+        Err(TransportRefusal::NoAnswerRoom)
+    }
+}
+
 // The fixture's world served as the service serves it, over the memory store: its engine, calls, edits and endpoint.
 pub struct World {
-    endpoint: Endpoint<StoreReads<SharedStore>, StoreEdits<SharedStore, Calls>>,
+    endpoint: Endpoint<RoadmapTools<StoreReads<SharedStore>, StoreEdits<SharedStore, Calls>>>,
     clock: Arc<SteppedClock>,
 }
 
@@ -105,10 +126,9 @@ impl World {
         let allowance = Arc::new(Allowance::new(Allowance::CLIENT_HELD, workers));
         let calls = || {
             EngineCalls::new(
-                Arc::clone(&engine),
+                AccountTurns::new(Arc::clone(&engine), Arc::clone(&allowance)),
                 Arc::clone(&composed),
                 Arc::clone(&codec),
-                Arc::clone(&allowance),
             )
         };
 
@@ -139,8 +159,9 @@ impl World {
             ),
         );
         let reads = StoreReads::new(door_store, codec);
+        let tools = RoadmapTools::new(reads, edits, AppOrigin::new(fixture.app_origin()));
         let world = World {
-            endpoint: Endpoint::new(reads, edits, AppOrigin::new(fixture.app_origin())),
+            endpoint: Endpoint::new("roadmap.mcp".to_owned(), tools).unwrap(),
             clock: Arc::clone(&clock),
         };
 
@@ -198,31 +219,10 @@ impl World {
         answers
     }
 
-    // The bytes of the JSON-RPC result a client reads, its message sent in a session of its caller's own.
+    // The bytes of the JSON-RPC result a client reads.
     pub async fn answer(&self, caller: &StepCaller, method: &str, params: &Value) -> String {
-        let account = AccountId::new(caller.account());
-        let grants: Vec<Grant> = caller.scope().split(' ').filter_map(Grant::scoped).collect();
-        let holder = Holder::new(account.clone(), CredentialKey::new(caller.scope()));
-        let caller = Caller::new(account, &grants);
-        let now = Instant::now();
-
-        let initialize = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}});
-        let no_headers = TransportHeaders::new(None, None).unwrap();
-        let sent = Messages::new(initialize.to_string().as_bytes()).unwrap();
-        let opening = self.endpoint.post(&holder, &caller, &no_headers, &sent, now);
-        let Posted::Answered {
-            opened: Some(session),
-            ..
-        } = opening.await.unwrap()
-        else {
-            panic!("initialize opened no session");
-        };
-
-        let request = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
-        let headers = TransportHeaders::new(Some(session.as_str().as_bytes()), None).unwrap();
-        let sent = Messages::new(request.to_string().as_bytes()).unwrap();
-        let posting = self.endpoint.post(&holder, &caller, &headers, &sent, now);
-        let Posted::Answered { body, .. } = posting.await.unwrap() else {
+        let posted = self.post(caller, method, params, &mut EveryAnswer).await;
+        let Posted::Answered { body, .. } = posted else {
             panic!("{method} was not answered");
         };
 
@@ -234,6 +234,39 @@ impl World {
             panic!("{method} was answered no result: {answered}");
         };
         result.to_owned()
+    }
+
+    // One message sent in a session of its caller's own, its answer held in the room given.
+    pub async fn post(
+        &self,
+        caller: &StepCaller,
+        method: &str,
+        params: &Value,
+        room: &mut impl AnswerRoom,
+    ) -> Posted {
+        let account = EngineAccount::new(caller.account()).unwrap();
+        let grants = caller.scope().split(' ').map(str::to_owned).collect();
+        let holder = Holder::new(account, CredentialKey::new(caller.scope()));
+        let caller = Caller::new(holder, AgentName::new("Big laptop"), grants);
+        let now = Instant::now();
+
+        let initialize = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}});
+        let no_headers = TransportHeaders::new(None, None).unwrap();
+        let sent = Messages::new(initialize.to_string().as_bytes()).unwrap();
+        let mut opened_in = EveryAnswer;
+        let opening = self.endpoint.post(&caller, &no_headers, &sent, &mut opened_in, now);
+        let Posted::Answered {
+            opened: Some(session),
+            ..
+        } = opening.await.unwrap()
+        else {
+            panic!("initialize opened no session");
+        };
+
+        let request = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+        let headers = TransportHeaders::new(Some(session.as_str().as_bytes()), None).unwrap();
+        let sent = Messages::new(request.to_string().as_bytes()).unwrap();
+        self.endpoint.post(&caller, &headers, &sent, room, now).await.unwrap()
     }
 }
 

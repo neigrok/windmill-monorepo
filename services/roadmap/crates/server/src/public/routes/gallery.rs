@@ -52,7 +52,7 @@ pub async fn gallery<C: ServerCalls>(
 
     let answered: Result<Response, ApiError> = async {
         let asked = GalleryIn::new(query.as_deref()).asked()?;
-        let reader = routes.admission().admit(&headers).await?;
+        let reader = routes.reader(&headers).await?;
 
         let gallery = routes.gallery().run(&reader, asked).await?;
 

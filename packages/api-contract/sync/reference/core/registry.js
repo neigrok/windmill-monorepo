@@ -10,8 +10,8 @@ const DASH = Symbol('dash');
 const MAX_REPEAT = 65_535;
 // §9.6's refusal codes, which no product's `codes` may declare again.
 const ENGINE_CODES = new Set(['not-found', 'scope-dead', 'forbidden', 'invalid', 'too-large', 'clock-skew', 'id-taken', 'id-spent',
-  'unknown-record', 'record-dead', 'parent-dead', 'stale', 'cap', 'base-unknown', 'request-conflict', 'request-running',
-  'internal', 'target-merged']);
+  'unknown-record', 'record-dead', 'parent-dead', 'stale', 'cap', 'base-unknown', 'out-of-turn', 'request-conflict',
+  'request-running', 'internal', 'target-merged']);
 
 export class RegistryError extends Error {}
 

@@ -6838,12 +6838,12 @@
             {
               "n": 2,
               "s": "refused",
-              "code": "base-unknown"
+              "code": "out-of-turn"
             },
             {
               "n": 3,
               "s": "refused",
-              "code": "base-unknown"
+              "code": "out-of-turn"
             },
             {
               "n": 4,
@@ -7011,7 +7011,7 @@
               "digest": "2bb9a48d6e40aa053125fe5b47713c6a09541321f00d731a1d3d2a4bd555d198",
               "result": {
                 "s": "refused",
-                "code": "base-unknown"
+                "code": "out-of-turn"
               },
               "faults": 0
             },
@@ -7020,7 +7020,7 @@
               "digest": "655800d97b3facb5b3a370b619fc00a93f6bffd21fdea2527326ad279a7ca30c",
               "result": {
                 "s": "refused",
-                "code": "base-unknown"
+                "code": "out-of-turn"
               },
               "faults": 0
             },
@@ -7277,7 +7277,7 @@
             {
               "n": 2,
               "s": "refused",
-              "code": "base-unknown"
+              "code": "out-of-turn"
             }
           ]
         }
@@ -7405,7 +7405,7 @@
               "digest": "2bb9a48d6e40aa053125fe5b47713c6a09541321f00d731a1d3d2a4bd555d198",
               "result": {
                 "s": "refused",
-                "code": "base-unknown"
+                "code": "out-of-turn"
               },
               "faults": 0
             }
@@ -7571,7 +7571,7 @@
               "digest": "2bb9a48d6e40aa053125fe5b47713c6a09541321f00d731a1d3d2a4bd555d198",
               "result": {
                 "s": "refused",
-                "code": "base-unknown"
+                "code": "out-of-turn"
               },
               "faults": 0
             },
@@ -7580,7 +7580,7 @@
               "digest": "655800d97b3facb5b3a370b619fc00a93f6bffd21fdea2527326ad279a7ca30c",
               "result": {
                 "s": "refused",
-                "code": "base-unknown"
+                "code": "out-of-turn"
               },
               "faults": 0
             },
@@ -7746,12 +7746,12 @@
             {
               "n": 2,
               "s": "refused",
-              "code": "base-unknown"
+              "code": "out-of-turn"
             },
             {
               "n": 3,
               "s": "refused",
-              "code": "base-unknown"
+              "code": "out-of-turn"
             },
             {
               "n": 4,
@@ -7766,7 +7766,7 @@
             {
               "n": 6,
               "s": "refused",
-              "code": "base-unknown"
+              "code": "out-of-turn"
             }
           ]
         }
@@ -7924,7 +7924,7 @@
               "digest": "2bb9a48d6e40aa053125fe5b47713c6a09541321f00d731a1d3d2a4bd555d198",
               "result": {
                 "s": "refused",
-                "code": "base-unknown"
+                "code": "out-of-turn"
               },
               "faults": 0
             },
@@ -7933,7 +7933,7 @@
               "digest": "655800d97b3facb5b3a370b619fc00a93f6bffd21fdea2527326ad279a7ca30c",
               "result": {
                 "s": "refused",
-                "code": "base-unknown"
+                "code": "out-of-turn"
               },
               "faults": 0
             },
@@ -7960,7 +7960,7 @@
               "digest": "a89b692f8b2c769bbd34613f94aebb4d81081b6d5ebd36716918f2499a5ef2eb",
               "result": {
                 "s": "refused",
-                "code": "base-unknown"
+                "code": "out-of-turn"
               },
               "faults": 0
             }

@@ -196,7 +196,7 @@ struct Planners: Sendable {
     hold = Hold(registry: registry)
     pushes = PushPlanner(registry: registry, limits: limits, hooks: deviceHooks)
     pages = PageApplier(registry: registry)
-    lifecycle = ReplicaLifecycle(registry: registry, pendingDeviceWork: deviceHooks.pendingWork)
+    lifecycle = ReplicaLifecycle(registry: registry, hooks: deviceHooks)
     inverses = Inverses(registry: registry)
   }
 }

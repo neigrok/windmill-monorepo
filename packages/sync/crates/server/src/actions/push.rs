@@ -225,7 +225,7 @@ where
                     bound.id(),
                     turn.n(),
                     turn.intent(),
-                    Refusal::new(RefusalCode::BaseUnknown),
+                    Refusal::new(RefusalCode::OutOfTurn),
                     server_now,
                 );
                 refused.await

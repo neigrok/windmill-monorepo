@@ -104,17 +104,17 @@ bundle.
 | `core/rows.js`, `core/wire.js` | §9.1 rows and deltas, §6.2 intent digest, §9.4 cursors, and the U+0000 rule both roles check an intent by (§6.1 step 2, §7.1 step 7) |
 | `core/digest.js` | §6.12 |
 | `core/fracindex.js` | D-25, its drop position |
+| `core/textmerge.js` | §6.11, and the `diff3` a client's action joins two texts by |
 | `core/derive.js` | D-26, D-8 seeded and minted ids |
 | `core/machines.js` | §8 |
 | `server/state.js`, `server/access.js` | §2.1 tables, D-4 access |
 | `server/credentials.js` | §9.1 credentials: raw headers to the principal a request is served as |
 | `server/identity.js` | §4 |
-| `server/textmerge.js`, `server/revisions.js` | §6.11, and a budget of older versions |
+| `server/revisions.js` | §6.11's older versions, within a budget |
 | `server/admit.js` | §6.1 (with caps, §6.5) |
 | `server/push.js`, `server/pull.js`, `server/requests.js` | §6.2 and §6.6, §6.7 and §6.8 and §9.2, §6.3 |
 | `probe/product.js` | the probe's product rules (its Appendix A) |
 | `gym/product.js` | gym's product rules and R118 metadata (A.2) |
-| `gym/rails.js` | those rules as gym's own service judges them, from version 17: a create carries every register gym reads its record by |
 | `journal/product.js` | a page's day, and how many older versions stay (A.3) |
 | `roadmap/product.js` | roadmap's server rules (A.1): its commands and their inverses, a change's revival, a root's visibility and its branch's reach, a roadmap's death with its subtrees, its pointer steps and Coach's records about it, the owner's workspace and Coach's records |
 | `client/replica.js` | §2.5 the local store, D-3 the device |

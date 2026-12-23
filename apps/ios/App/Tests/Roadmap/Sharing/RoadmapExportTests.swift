@@ -17,7 +17,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-export-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -55,9 +55,9 @@ import SyncTesting
     model.roomOpened()
     await settle(engine, model) { model.shown != nil }
 
-    model.export(from: .menu)
+    model.export()
     let file = try #require(model.exporting)
-    #expect(file.name == "Learn to sail" && file.door == .menu)
+    #expect(file.name == "Learn to sail")
     #expect(file.text == """
       # Learn to sail
       <!-- windmill:roadmap 2 -->
@@ -86,21 +86,21 @@ import SyncTesting
       """)
     model.exported(.success(URL(fileURLWithPath: "/saved/Learn to sail.md")))
     #expect(model.exporting == nil)
-    model.export(from: .menu)
+    model.export()
     model.exported(nil)
-    model.export(from: .menu)
+    model.export()
     model.exported(.failure(CocoaError(.fileWriteOutOfSpace)))
     model.exported(nil)
     #expect(told(telemetry) == [
-      "roadmap_export door=menu step=open", "roadmap_export door=menu outcome=saved",
-      "roadmap_export door=menu step=open", "roadmap_export door=menu outcome=cancelled",
-      "roadmap_export door=menu step=open", "roadmap_export door=menu outcome=failed",
+      "roadmap_export step=open", "roadmap_export outcome=saved",
+      "roadmap_export step=open", "roadmap_export outcome=cancelled",
+      "roadmap_export step=open", "roadmap_export outcome=failed",
       "client_error failure_kind=storage operation=roadmap_export",
     ])
   }
 
   // A launch that names the file writes it there, and the plan grammar reads it back to the roadmap's steps and marks. A
-  // roadmap gone into, a step's subtree, exports its own steps from its … menu, under its step's name.
+  // roadmap gone into, a step's subtree, exports its own steps, under its step's name.
   @Test func aFileWrittenWhereALaunchNamesItReadsBackToTheSameStepsAndASubtreeExportsItsOwn() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -120,7 +120,7 @@ import SyncTesting
     model.roomOpened()
     await settle(engine, model) { model.shown != nil }
 
-    model.export(from: .menu)
+    model.export()
     #expect(model.exporting == nil)
     let plan = RoadmapPlan(reading: try String(contentsOf: named, encoding: .utf8), over: [])
     #expect(plan.title == "Learn to sail")
@@ -134,13 +134,13 @@ import SyncTesting
     let inside = try #require(model.inside)
     await settle(engine, inside) { inside.shown != nil }
     #expect(inside.shown?.id == made.subtree)
-    inside.export(from: .more)
+    inside.export()
     let subtree = RoadmapPlan(reading: try String(contentsOf: named, encoding: .utf8), over: [])
     #expect(inside.shown?.tree.index.nodes.map(\.label) == ["Watch the telltales", "Feel the gusts"])
     #expect(subtree.title == "Read the wind" && subtree.nodes.map(\.label) == ["Watch the telltales", "Feel the gusts"])
     #expect(told(telemetry) == [
-      "roadmap_export door=menu step=open", "roadmap_export door=menu outcome=saved",
-      "roadmap_export door=more step=open", "roadmap_export door=more outcome=saved",
+      "roadmap_export step=open", "roadmap_export outcome=saved",
+      "roadmap_export step=open", "roadmap_export outcome=saved",
     ])
   }
 }

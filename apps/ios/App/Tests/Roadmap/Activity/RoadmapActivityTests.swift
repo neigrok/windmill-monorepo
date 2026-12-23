@@ -15,7 +15,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: account,
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-activity-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -54,7 +54,7 @@ import SyncTesting
 
   // Roadmap · iOS 01.13: Activity is the domain's read of the phone's copy, told as it opens, newest first: the three
   // completions a minute apart, then the steps planted before them; a completion made on the account's other phone shows
-  // once the copy holds it, and a row opens its step's page.
+  // once the copy holds it, and a row closes Roadmap Details on its step's page.
   @Test func activityIsTheReadOfThePhonesCopyAndFollowsACompletionMadeElsewhere() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -68,22 +68,25 @@ import SyncTesting
     let model = room(engine, runner, memory, telemetry: telemetry)
     model.roomOpened()
     await reads(model, on: engine) { $0.shown?.board.overall.done == 3 }
-    model.path = [.activity(of: planted.tree.description)]
+    model.openDetails()
+    model.details?.path = [.activity]
     #expect(activity(model).prefix(3) == ["completed Rig the boat", "completed Name the boat parts", "completed Choose a sailing course"])
     #expect(Set(activity(model).dropFirst(3)) == Self.planted && activity(model).count == 11)
 
     let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     engine.sync()
     engine.advance(ms: 60_000)
     try RoadmapFixture.complete("read", of: planted, by: elsewhere)
     engine.sync()
     await reads(model, on: engine) { self.activity($0).first == "completed Read the wind" }
-    #expect(model.path == [.activity(of: planted.tree.description)])
+    #expect(model.details?.path == [.activity])
 
-    model.path.append(.step(try step("Read the wind", in: model), by: .activity))
+    let read = try step("Read the wind", in: model)
+    model.openFromActivity(read)
+    #expect(model.details == nil && model.path == [.step(read, by: .activity)])
     #expect(told(telemetry) == [
-      "roadmap_room_opened ", "roadmap_activity read=loaded step=open surface=activity",
+      "roadmap_room_opened ", "roadmap_sheet step=details", "roadmap_activity read=loaded step=open surface=activity",
       "roadmap_board_step_open column=done door=activity surface=document",
     ])
   }
@@ -133,7 +136,7 @@ import SyncTesting
     model.path = [.step(tie, by: .card)]
     model.path.append(.history(of: tie))
     let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     engine.sync()
     guard case .committed = try elsewhere.runAct(DeleteStep(tree: planted.tree, step: ID(RecordID(tie)))) else {
       Issue.record("Tie a bowline was not deleted on the other phone")
@@ -148,7 +151,8 @@ import SyncTesting
     ])
   }
 
-  // Activity is its roadmap's: once another phone deletes the open roadmap, the room opens the next and the stack leaves.
+  // Activity is its roadmap's: once another phone deletes the open roadmap, the room opens the next and Roadmap Details
+  // closes.
   @Test func activityLeavesOnceItsRoadmapIsNoLongerTheOpenOne() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -164,10 +168,11 @@ import SyncTesting
     let model = room(engine, runner, memory, telemetry: telemetry)
     model.roomOpened()
     await reads(model, on: engine) { $0.shown?.listed.title == "Learn to sail" }
-    model.path = [.activity(of: sail.description)]
+    model.openDetails()
+    model.details?.path = [.activity]
 
     let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     engine.sync()
     guard case .committed = try elsewhere.runAct(DeleteRoadmap(tree: sail)) else {
       Issue.record("Learn to sail was not deleted on the other phone")
@@ -176,11 +181,12 @@ import SyncTesting
     engine.advance(ms: Constants.holdMs)
     engine.sync()
     await reads(model, on: engine) { $0.shown?.listed.title == "Night sailing" }
-    #expect(model.path.isEmpty)
+    #expect(model.details == nil)
 
-    // A roadmap with no step has no Activity, which its event says; the title menu's Activity pushes the open roadmap's.
-    model.showActivity()
-    #expect(model.path == [.activity(of: try #require(model.shown).listed.id)] && activity(model).isEmpty)
+    // A roadmap with no step has no Activity, which its event says.
+    model.openDetails()
+    model.details?.path = [.activity]
+    #expect(activity(model).isEmpty)
     #expect(told(telemetry).filter { $0.hasPrefix("roadmap_activity") } == [
       "roadmap_activity read=loaded step=open surface=activity", "roadmap_activity read=empty step=open surface=activity",
     ])

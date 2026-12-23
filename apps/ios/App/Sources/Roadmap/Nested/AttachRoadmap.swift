@@ -6,22 +6,21 @@ import RoadmapDomain
 import SyncCore
 import SyncEngine
 
-// Attach a Roadmap (Roadmap · iOS 07.6 to 07.7b, 07.12a, 07.12b, 14.1 to 14.4), pushed from a step's page, by its … menu,
-// its Roadmap row's Change Roadmap, or Choose Roadmap where its roadmap cannot be found, and from the step form's Roadmap
-// row: the person's own roadmaps, each holding the roadmaps under it in a disclosure of its own, found by name at every
-// depth in the bar's drawer, the one the step opens checked, and every one a step here would close a loop with dimmed and
-// saying why, its disclosure still open to the roadmaps under it. A choice on the page is written at once and pops, with
-// Undo in the band, and one the room refuses says why under the list; in the form it sets the draft, which the form's save
-// writes. None, first where the step opens one, makes it ordinary again, and its footer says what stays. A copied link can
-// be pasted: to one of the person's roadmaps it chooses that one, and to one that would close a loop it chooses nothing,
-// discloses that roadmap's row and says why where it was pasted; to one they can only read, that roadmap stands above
-// theirs, to be forked first, which needs a connection and an account; to none they can read, it says so where it was
-// pasted.
+// Attach a Roadmap (Roadmap · iOS 07.6 to 07.7b, 07.12a, 07.12b, 14.1 to 14.4), pushed by the Roadmap row of a step's
+// Details or of New Step, and by Choose Roadmap at the foot of a page whose roadmap cannot be found: the person's own
+// roadmaps, each holding the roadmaps under it in a disclosure of its own, found by name at every depth in the bar's drawer,
+// the one the step opens checked, and every one a step here would close a loop with dimmed and saying why, its disclosure
+// still open to the roadmaps under it. A choice is written at once and pops, and one the room refuses says why under the
+// list; a new step's draft takes it, which Create writes. None, first where the step opens one, makes it ordinary again, and
+// its footer says what stays. A copied link can be pasted: to one of the person's roadmaps it chooses that one, and to one
+// that would close a loop it chooses nothing, discloses that roadmap's row and says why where it was pasted; to one they can
+// only read, that roadmap stands above theirs, to be forked first, which needs a connection and an account; to none they can
+// read, it says so where it was pasted.
 struct AttachRoadmap: View {
   let roadmap: RoadmapModel
   let step: String
-  // The form's draft where the list is the form's row's; none where a choice is written at once.
-  var draft: StepDraft?
+  // What is being written of the step, where one of its rows pushed the list; a new step's holds the choice until Create.
+  var editor: StepEditor?
   @Environment(\.dismiss) private var dismiss
   @Environment(AppModel.self) private var app: AppModel?
   @State private var query = ""
@@ -32,8 +31,8 @@ struct AttachRoadmap: View {
   // its check shows.
   @State var opened: Set<[UInt8]> = []
 
-  init(roadmap: RoadmapModel, step: String, draft: StepDraft? = nil) {
-    (self.roadmap, self.step, self.draft) = (roadmap, step, draft)
+  init(roadmap: RoadmapModel, step: String, editor: StepEditor? = nil) {
+    (self.roadmap, self.step, self.editor) = (roadmap, step, editor)
     _opened = State(initialValue: Set((current.map(choices.above) ?? []).map { Array($0.utf8) }))
   }
 
@@ -46,7 +45,7 @@ struct AttachRoadmap: View {
       if let current, sought.isEmpty {
         Section {
           Button { chooseNone() } label: {
-            Text(String(localized: "None", comment: "Nothing chosen: no step in the step form's Requires or Opens, and no roadmap in its Roadmap row or the attach list"))
+            Text(StepPlaces.none)
               .foregroundStyle(RoadmapPalette.ink).frame(maxWidth: .infinity, alignment: .leading)
           }.accessibilityIdentifier("roadmap-attach-none")
         } footer: {
@@ -98,7 +97,8 @@ struct AttachRoadmap: View {
       .navigationTitle("Roadmap").navigationBarTitleDisplayMode(.inline).roomBar(.roadmap)
       .modifier(ForkFirst(pasted: pasted, app: app))
       .onAppear {
-        if draft != nil { roadmap.telemetry.event("roadmap_tree_attach", properties: ["step": "open", "door": "form"]) }
+        let door = editor.map { $0.isNew ? "form" : "details" } ?? "page"
+        roadmap.telemetry.event("roadmap_tree_attach", properties: ["step": "open", "door": door])
       }
       .onDisappear { pasted?.letGo() }
       .onChange(of: ids) { _, ids in pasted?.listed(ids) }
@@ -111,35 +111,35 @@ struct AttachRoadmap: View {
   // with it.
   var choices: Choices { Choices(roadmap.account.openable(from: from), from: from) }
 
-  // The roadmap the step opens now, by the draft where the form holds one; a subtree the step owns is none of these.
+  // The roadmap the step opens now, or a new one will; a subtree the step owns is none of these.
   var current: String? {
-    if let draft { return draft.roadmap }
+    if let editor, editor.isNew { return editor.draft.held.roadmap }
     guard let opening = roadmap.shown?.step(step)?.opening, !opening.owned else { return nil }
     return opening.tree
   }
 
-  // A roadmap chosen: the draft takes it, or the step opens it at once; either pops. The one it opens already pops alone,
+  // A roadmap chosen: the step opens it at once, or a new step's draft takes it; either pops. The one it opens already pops alone,
   // and a write the room refuses stays, saying why: a limit as the band says it, any other refusal as a choice not saved.
   func choose(_ tree: String) {
     refused = nil
-    if let draft {
-      draft.roadmap = tree
+    if let editor, editor.isNew {
+      editor.attach(tree)
       return dismiss()
     }
     guard tree != current else { return dismiss() }
     guard let row = roadmap.shown?.step(step) else { return }
     switch roadmap.attach(tree, to: row) {
     case .committed, .unchanged: dismiss()
-    case .refused(.full): refused = RoadmapModel.Band.Says.refused(.full).words
+    case .refused(.full): refused = RoadmapModel.Limit.full.words
     case .refused: refused = String(localized: "Your choice couldn’t be saved. Try again.")
     case .failed, .overtaken: break
     }
   }
 
-  // None: the draft lets go of its roadmap, or the step is detached at once; either pops.
+  // None: the step is detached at once, or a new step's draft lets go of its roadmap; either pops.
   func chooseNone() {
-    if let draft {
-      draft.roadmap = nil
+    if let editor, editor.isNew {
+      editor.attach(nil)
       return dismiss()
     }
     if let row = roadmap.shown?.step(step) { roadmap.detach(row) }

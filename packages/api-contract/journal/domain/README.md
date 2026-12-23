@@ -10,9 +10,9 @@ not claim.
 
 | File | Cases |
 |---|---|
-| `rules.json` | The rule book: two entity facts and 11 rules |
+| `rules.json` | The rule book: two entity facts and 10 rules |
 | `values.json` | 71 cases: the bounds of a page's fields and of the first-run state, a page and the state whole, and Talk's mark |
-| `page-actions.json` | 43 cases: a page saved, deleted and refused, signed in and signed out, and the first run's retirements |
+| `page-actions.json` | 45 cases: a page saved, deleted and refused, signed in and signed out, and the first run's retirements |
 | `echo-quotes.json` | 17 cases: NFC-equivalent quotations, original-body UTF-16 anchors, occurrence selection and real edits |
 
 `rules.json` is the gym corpus's `{entities,rules}` object. The other files are arrays of `{name,input,expect}` with
@@ -76,15 +76,17 @@ state's; `atomic` is true where a gesture holds both.
   whatever answers the document gives. Over a page without writing, whitespace writes nothing, and an answer is kept
   without making a page.
 - **`DeletePage`** is that save over the page the device draws, and changes nothing where that page holds no writing.
-- **The day.** Today, on the writer's own clock, or an earlier day: words typed before midnight are saved on the day they
-  were typed. A surface offers its editor for today alone and a delete for every page.
-- **Signed out,** nothing stands under a page: a save writes the day whole over an empty page, as the device draws it with what
+- **The day** is the one the words were typed on, whatever the clock says when they are saved. A surface offers its editor
+  for today alone and a delete for every page.
+- **Signed out,** no server joins two edits, so the action does: its body is `diff3(typedOver.body, the body drawn,
+  document.body)`, the engine's one text merge (engine §6.11), taken from `SyncCore` on the iPhone and from
+  `core/textmerge.js` on the web. The save writes the day whole over an empty page, as the device draws it with what
   changed, and takes the place of the day's earlier saves, with everything the device holds retired. So one write a day
   waits for a sign-in. Taking the last words away takes that write back and keeps what it retired.
 - **First run.** Words retire `placeholder`, `privacyLine` and `firstPage`, and an answer retires `scales`, in the save
   that writes them. A repeated retirement is dropped by the engine at commit.
-- **Refusals.** `page.day` `future`, `page.body` `nul` or `tooLong`. A refused save writes nothing, and the editor keeps
-  what it holds.
+- **Refusals.** `page.body` `nul` or `tooLong`, of the body typed and of the one the action joined. A refused save writes
+  nothing, and the editor keeps what it holds.
 
 Merging, order, restarts and sign-in are the engine's, pinned by its [corpus](../../sync/corpus/README.md) and by
 journal's own ([`../sync/corpus`](../sync/corpus/README.md)).

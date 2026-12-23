@@ -34,10 +34,10 @@ fn every_registry_of_the_contract_loads_under_its_files_name_and_its_widest_hell
 
     assert_eq!(named, ["gym", "journal", "roadmap", "probe"]);
     let measured = [
-        ("gym", 333),
-        ("journal", 345),
-        ("roadmap", 276),
-        ("probe", 337),
+        ("gym", 330),
+        ("journal", 342),
+        ("roadmap", 273),
+        ("probe", 334),
     ]
     .map(|(name, bytes)| (name, ByteCount::new(bytes)));
     assert_eq!(widest, measured);
