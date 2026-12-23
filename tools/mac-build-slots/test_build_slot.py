@@ -37,6 +37,14 @@ class Machine:
             program.chmod(0o755)
         self.path = f"{wrappers}:{programs}:{os.environ['PATH']}"
 
+    def add_second_copy(self) -> None:
+        copies = self.folder / "copies"
+        copies.mkdir()
+        (copies / WRAPPER.name).write_text(WRAPPER.read_text())
+        (copies / WRAPPER.name).chmod(0o755)
+        (copies / "cargo").symlink_to(copies / WRAPPER.name)
+        self.path = f"{copies}:{self.path}"
+
     def start(self, name: str, *command: str, **options) -> subprocess.Popen:
         environment = {key: value for key, value in os.environ.items() if key != "BUILD_SLOT_HELD"}
         environment |= {"PATH": self.path, "BUILD_SLOTS_HOME": str(self.home), "EVENTS": str(self.events)}
@@ -112,6 +120,14 @@ class BuildSlotTest(unittest.TestCase):
         outer = [machine.start("nested", *nested) for _ in range(2)]
 
         self.assertEqual(self.finish(*outer), [0, 0])
+
+    def test_two_copies_of_the_wrapper_on_path_do_not_start_each_other(self):
+        machine = self.machine
+        machine.add_second_copy()
+
+        self.assertEqual(self.finish(machine.start("light", "cargo", "fmt")), [0])
+        self.assertEqual(self.finish(machine.start("heavy", "cargo", "test")), [0])
+        self.assertEqual(machine.events.read_text().split()[1::2], ["light", "light", "heavy", "heavy"])
 
     def test_a_stopped_wait_leaves_the_line_and_is_logged(self):
         machine = self.machine
