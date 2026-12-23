@@ -99,8 +99,10 @@ public struct JournalServerRules: ServerRules {
     product[name] = .object(scopes)
   }
 
-  public func pruneRevisions(_ revisions: [Revision], archived: [Revision], serverNow: Int64, scope: ScopeKey, product: inout JSON.Object) -> [Revision] {
-    let kept = Self.prune(revisions, days: Set(archived.filter { $0.key.type == "page" && $0.field == "body" }.map(\.key.id)), serverNow: serverNow)
+  public func pruneRevisions(_ revisions: [Revision], archived: [Revision], written: [Row], serverNow: Int64, scope: ScopeKey, product: inout JSON.Object) -> [Revision] {
+    let emptied = Set(written.filter { $0.key.type == "page" && TextWhitespace.isBlank($0.texts["body"]?.text ?? "") }.map(\.key.id))
+    let days = Set(archived.filter { $0.key.type == "page" && $0.field == "body" }.map(\.key.id)).subtracting(emptied)
+    let kept = Self.prune(revisions, days: days, emptied: emptied, serverNow: serverNow)
     if var scopes = try? product["journalRevisionProjection"]?.asObject(), let projection = try? scopes[scope.text]?.asObject() {
       let revisions = Set(kept.map { String($0.rev) })
       scopes[scope.text] = .object(JSON.Object(uniqueKeysWithValues: projection.members.filter { revisions.contains($0.key) }))
@@ -109,11 +111,14 @@ public struct JournalServerRules: ServerRules {
     return kept
   }
 
-  public static func prune(_ revisions: [Revision], days: Set<RecordID>, serverNow: Int64) -> [Revision] {
-    let newest = revisions.sorted {
+  // An emptied day keeps no revision; the bounds run only where `days` had writing replaced by writing.
+  public static func prune(_ revisions: [Revision], days: Set<RecordID>, emptied: Set<RecordID>, serverNow: Int64) -> [Revision] {
+    let newest = revisions.filter { !emptied.contains($0.key.id) }.sorted {
       let a = (try? $0.metadata["archivedAt"]?.asInteger()) ?? 0, b = (try? $1.metadata["archivedAt"]?.asInteger()) ?? 0
       return a == b ? $0.rev > $1.rev : a > b
     }
+    guard !days.isEmpty else { return newest }
+
     var daily: [RecordID: Int] = [:]
     let candidates = newest.filter { row in
       guard days.contains(row.key.id) else { return true }

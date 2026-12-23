@@ -29,13 +29,15 @@ make *Zercher squat* — dumbbells, 3 × 10 at 16 each with 1:30 rest, then vari
 
 ## The screens
 
-- **Routines** (02L.1). The large title; *New routine* is the toolbar `+` beside the account button (owner
+- **Routines** (02L.1). The large title; *New routine* is the toolbar `+`, alone at the bar's trailing end (owner
   ruling 1), so the reach band holds only the transient. Rows read *name* over *N movements · trained 3 days
   ago*, swipe to the trash circle and hold *Start workout* and *Delete routine* in their menu; a waiting
   proposal keeps its row at the head.
 - **Routine editor** (02L.2, 02L.3). A `.large` sheet holding a `Form`: *Routine name*; a *Movements* section
   whose header carries the system `EditButton`, each movement a `MovementRow`, `.onMove` and `.onDelete` in
-  edit mode, a swipe's trash circle out of it, and *Add movement* at the section's end; the routine's History
+  edit mode, a swipe's trash circle out of it, and *Add Movement* at the section's end. A new routine starts as its name
+  and *Add Movement* alone, with no *Movements* heading and no card under the row (R.19 `2381:18221`); its first movement brings
+  the section. Then the routine's History
   when it has been trained; *Delete routine* as the last section when editing. The bar is *Cancel* and the
   word *Save* in the confirmation placement's capsule (ruling 3), enabled once something changed. Cancel on a changed draft
   asks *Discard routine changes?*; an interactive dismissal is refused while the draft is dirty. A name the

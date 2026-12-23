@@ -44,9 +44,7 @@ import XCTest
     XCTAssertEqual(after.prefix(before.count).map(\.identifier), before.map(\.identifier))
     XCTAssertEqual(Set(after.map(\.identifier)).count, 3)
 
-    app.buttons["workout-assembly"].tap()
-    let hide = app.buttons["Hide workout"]
-    XCTAssertTrue(hide.waitForExistence(timeout: 5)); hide.tap()
+    app.chooseFromWorkoutTitle("Hide Workout")
     XCTAssertTrue(app.descendants(matching: .any)["gym-routines"].waitForExistence(timeout: 10))
     XCUIDevice.shared.press(.home)
     XCTAssertTrue(controlCenterControl().wait(for: \.label, toEqual: "Open workout", timeout: 10))
@@ -124,8 +122,7 @@ import XCTest
     }
     app.launchArguments = ["-model-server", "-board", "workout-planned", "-keep-for-relaunch"]
     app.launch()
-    XCTAssertTrue(app.buttons["workout-assembly"].waitForExistence(timeout: 10)); app.buttons["workout-assembly"].tap()
-    XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
+    app.chooseFromWorkoutTitle("Hide Workout")
     XCTAssertTrue(app.buttons["workout-log"].waitForNonExistence(timeout: 5))
 
     for cold in [false, true] {
@@ -398,7 +395,7 @@ import XCTest
     XCTAssertEqual(editor.value as? String, "")
   }
 
-  // At AX3 the room and account buttons stay whole and apart, Write stays in reach and the body grows.
+  // At AX3 the room's symbol stays whole, its menu keeps You in reach, Write stays in reach and the body grows.
   func testAX3KeepsNativeJournalControlsReachable() {
     let app = XCUIApplication()
     app.launchArguments = ["-board", "05-journal-first-open"]
@@ -410,17 +407,14 @@ import XCTest
     app.launch()
     XCTAssertTrue(app.buttons["room-menu"].waitForExistence(timeout: 10))
     let room = app.buttons["room-menu"]
-    let account = app.buttons["you"]
     XCTAssertTrue(room.isHittable)
-    XCTAssertTrue(account.isHittable)
     XCTAssertTrue(app.frame.contains(room.frame))
-    XCTAssertTrue(app.frame.contains(account.frame))
-    XCTAssertFalse(room.frame.intersects(account.frame))
     XCTAssertTrue(app.buttons["write-today"].isHittable)
     XCTAssertTrue(app.frame.contains(app.buttons["write-today"].frame))
     XCTAssertGreaterThan(app.textViews["journal-editor"].frame.height, bodyHeight)
     XCTAssertEqual(app.buttons["room-menu"].label, "Journal")
-    XCTAssertEqual(app.buttons["you"].label, "You and settings")
+    app.openYou()
+    XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 10))
   }
 
   func journalMetrics(in editor: XCUIElement) -> [String: Any]? {
@@ -459,7 +453,7 @@ import XCTest
 
   // MARK: Echoes at large text
 
-  // At rest the canvas's end clears Write; the first echo's sheet opens at .medium with its introduction and passage in reach.
+  // At rest the canvas's end clears Write; the first echo's sheet opens at .medium with its one line and passage in reach.
   func testTheCanvasEndClearsWriteAndTheFirstEchoSheetOpensAtMedium() {
     let app = EchoCanvas.launch("light", board: "journal-echoes-first").app
     let write = app.buttons["write-today"]
@@ -467,12 +461,12 @@ import XCTest
     XCTAssertLessThanOrEqual(app.textViews["journal-editor"].frame.maxY, write.frame.minY, "At rest the page ends above Write")
     let disclosure = app.buttons["journal-echo-\(EchoCanvas.today)"]
     XCTAssertTrue(disclosure.wait(for: \.isHittable, toEqual: true, timeout: 10)); disclosure.tap()
-    let gotIt = app.buttons["echo-introduction-done"]
-    XCTAssertTrue(gotIt.waitForExistence(timeout: 5))
+    let introduction = app.descendants(matching: .any)["echo-introduction"]
+    XCTAssertTrue(introduction.waitForExistence(timeout: 5))
     let passage = app.buttons["echo-open-\(EchoCanvas.firstSource)"]
-    let ready = NSPredicate { _, _ in gotIt.isHittable && passage.isHittable && app.frame.contains(passage.frame) }
+    let ready = NSPredicate { _, _ in app.frame.contains(introduction.frame) && passage.isHittable && app.frame.contains(passage.frame) }
     XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 5), .completed,
-                   "The introduction and its first passage stand in the sheet: \(gotIt.frame), \(passage.frame)")
+                   "The introduction and its first passage stand in the sheet: \(introduction.frame), \(passage.frame)")
     XCTAssertGreaterThan(app.descendants(matching: .any)["echo-sheet"].frame.minY, app.frame.height * 0.3)
   }
 

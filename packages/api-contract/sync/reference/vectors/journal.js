@@ -124,6 +124,30 @@ export function admissionVectors() {
     ]);
   const spoken = spokenPage("Account words.");
   const emptied = admission("emptied spoken page", save({ body: "" }), spoken);
+  // A page rewritten twice, beside another day rewritten once.
+  const archived = (id, rev, text) => ({
+    t: "page",
+    id,
+    field: "body",
+    rev,
+    text,
+    archivedAt: NOW - 1000 + rev,
+    documentStamp: content(NOW - 2000 + rev),
+  });
+  const rewritten = (text) =>
+    state(
+      [page({ x: { body: { text, rev: 4, merged: false } }, seq: 4 })],
+      [
+        archived(DAY, 1, "First words."),
+        archived(DAY, 2, "Second words."),
+        archived("2026-10-02", 3, "Another day's words."),
+      ],
+    );
+  const cleared = admission(
+    "clearing erases every older version of its day and archives nothing",
+    save({ body: "" }),
+    rewritten("Account words."),
+  );
   const out = [
     admission("new whole page", save()),
     admission("server-origin whole page", save(), old, SERVER),
@@ -171,7 +195,27 @@ export function admissionVectors() {
       save({ body: "Account words.", mood: 0, energy: 10 }),
       old,
     ),
-    admission("clearing archives nonempty body", save({ body: "" }), old),
+    cleared,
+    admission(
+      "clearing an empty page erases the older versions it still had",
+      save({ body: "" }),
+      rewritten(""),
+    ),
+    admission(
+      "a stale clearing erases nothing",
+      save({ body: "", stamp: content(NOW - 300) }),
+      rewritten("Account words."),
+    ),
+    admission(
+      "an edit older than the clearing cannot bring the page back",
+      save({ body: "Account words, edited offline.", stamp: content(NOW - 150) }),
+      cleared.expect.state,
+    ),
+    admission(
+      "an edit newer than the clearing stands whole and archives nothing",
+      save({ body: "Written after the clearing.", stamp: content(NOW - 50) }),
+      cleared.expect.state,
+    ),
     admission("blank legacy claim keeps account writing and ratings", claim({ body: " \n\ufeff", mood: 0, energy: 10, source: "spoken" }), old),
     admission(
       "empty outgoing head is not archived",
@@ -306,6 +350,11 @@ export function admissionVectors() {
       old,
     ),
     admission(
+      "a claim that leaves the page blank erases the older versions it still had",
+      claim({ body: " \n" }),
+      rewritten(""),
+    ),
+    admission(
       "claim recognizes included account paragraph",
       claim({ body: "Before\nAccount words.\nAfter" }),
       old,
@@ -436,6 +485,7 @@ export function pruneExpanded(input) {
     productState: {},
     serverNow: input.serverNow,
     archived: input.days.map((id) => ({ t: "page", id, field: "body" })),
+    written: input.emptied.map((id) => ({ t: "page", id, x: { body: { text: "" } } })),
     revisions: input.revisions.map(({ day: id, bytes, ...rest }) => ({
       t: "page",
       id,
@@ -503,8 +553,24 @@ export function revisionVectors() {
       })),
       [DAY],
     ],
-  ].map(([name, revisions, days]) => {
-    const input = { revisions, days, serverNow: NOW };
+    [
+      "an emptied day keeps none and every other day keeps all it had",
+      [
+        { day: DAY, rev: 14, bytes: 4, archivedAt: NOW },
+        ...Array.from({ length: 11 }, (_, i) => ({
+          day: "untouched",
+          rev: 13 - i,
+          bytes: 4,
+          archivedAt: NOW - 1 - i,
+        })),
+        { day: "untouched", rev: 2, bytes: 4, archivedAt: NOW - 91 * 86400000 },
+        { day: DAY, rev: 1, bytes: 4, archivedAt: NOW - 92 * 86400000 },
+      ],
+      [],
+      [DAY],
+    ],
+  ].map(([name, revisions, days, emptied = []]) => {
+    const input = { revisions, days, emptied, serverNow: NOW };
     return vector(name, input, {
       kept: pruneExpanded(input).map((r) => r.rev),
     });

@@ -191,14 +191,19 @@ export class JournalProduct {
     return [];
   }
 
-  // The per-day bound runs only for days archived by this admission, then account-wide bounds.
+  // An emptied day keeps none; the per-day bound runs only for days archived by this admission, then account-wide bounds.
   pruneRevisions(ctx) {
-    const affected = new Set(
-      ctx.archived
-        .filter((row) => row.t === "page" && row.field === "body")
+    const emptied = new Set(
+      ctx.written
+        .filter((row) => row.t === "page" && row.x.body.text.trim() === "")
         .map((row) => row.id),
     );
-    const newest = [...ctx.revisions].sort(
+    const affected = new Set(
+      ctx.archived
+        .filter((row) => row.t === "page" && row.field === "body" && !emptied.has(row.id))
+        .map((row) => row.id),
+    );
+    const newest = ctx.revisions.filter((row) => !emptied.has(row.id)).sort(
       (a, b) => b.archivedAt - a.archivedAt || b.rev - a.rev,
     );
     const perDay = {};
@@ -210,7 +215,7 @@ export class JournalProduct {
     let bytes = 0;
     const kept = daily.filter((row, index) => {
       bytes += Buffer.byteLength(row.text, "utf8");
-      return (
+      return affected.size === 0 || (
         index < 500 &&
         bytes <= 8388608 &&
         row.archivedAt >= ctx.serverNow - RETENTION_MS

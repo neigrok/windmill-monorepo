@@ -10,10 +10,9 @@ APP = "works.windmill.app"
 AUTOMATION = ("ApplicationAccessibilityEnabled", "AutomationEnabled")
 STATUS_BAR = ("--time", "9:41", "--dataNetwork", "wifi", "--wifiMode", "active", "--wifiBars", "3",
               "--cellularMode", "active", "--cellularBars", "4", "--batteryState", "charged", "--batteryLevel", "100")
-# iOS 27.0 is the newest runtime Xcode 27.1 runs that carries an iPhone 17: its own iOS 27.1 runtime carries only the iPhone Duo,
-# and the image's iOS 27.2 runtime needs Xcode 27.2.
+# iOS 27.2 is the newest runtime on the xcode-27 image, which brings Xcode 27.3 without its own iOS 27.3 runtime.
 DEVICE_TYPE = "com.apple.CoreSimulator.SimDeviceType.iPhone-17"
-RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-0"
+RUNTIME = "com.apple.CoreSimulator.SimRuntime.iOS-27-2"
 # A first boot takes 2 to 6 minutes on a runner, and a fresh runner's first create or delete starts CoreSimulator and the
 # runtime, which can take minutes. A device that fails or outlasts a limit is deleted and a fresh one made once more, under
 # a new name when the failed one could not be deleted. An attempt lasts at most its create and delete, its boot and the
@@ -116,7 +115,7 @@ def create(name, devices):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Create an iPhone 17 on iOS 27.0 and prepare it the way the iOS UI tests run on; "
+    parser = argparse.ArgumentParser(description="Create an iPhone 17 on iOS 27.2 and prepare it the way the iOS UI tests run on; "
                                                  "print its UDID.")
     parser.add_argument("name", help="The new simulator's name.")
     print(create(parser.parse_args().name, Path.home() / "Library/Developer/CoreSimulator/Devices"))

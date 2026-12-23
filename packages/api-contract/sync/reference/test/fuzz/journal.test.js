@@ -200,7 +200,10 @@ function simulate(seed) {
       assert.ok(
         stampsOf(row).every((s) => Number(s.split(":")[0]) <= now + 300000),
       );
-      if (expected.body === "") seen.empty++;
+      if (expected.body === "") {
+        seen.empty++;
+        assert.ok(!(state.revisions[key] ?? []).some((r) => r.id === date));
+      }
     }
     const scope = state.scope(key);
     assert.equal(

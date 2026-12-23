@@ -1,8 +1,7 @@
 import Foundation
 import SyncCore
 
-// `swift run CatalogGen` regenerates each product's Coach/Catalog.generated.swift from its ability catalog; `--check`
-// refuses a stale file.
+// `swift run CatalogGen` rewrites every source of `GeneratedSources` from its contract file; `--check` refuses a stale one.
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 guard arguments == [] || arguments == ["--check"] else {
@@ -13,16 +12,16 @@ let checking = arguments == ["--check"]
 let files = FileManager.default
 
 do {
-  let anchor = CatalogSource.all[0].catalogFile
+  let anchor = GeneratedSources.all[0].contractFile
   var root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
   while !files.fileExists(atPath: root.appendingPathComponent(anchor).path) {
     guard root.path != "/" else { throw GenerationError(description: "no \(anchor) above \(#filePath)") }
     root.deleteLastPathComponent()
   }
   var stale = false
-  for source in CatalogSource.all {
-    let catalog = try JSON(parsing: [UInt8](Data(contentsOf: root.appendingPathComponent(source.catalogFile))))
-    let generated = try source.text(from: catalog)
+  for source in GeneratedSources.all {
+    let contract = try JSON(parsing: [UInt8](Data(contentsOf: root.appendingPathComponent(source.contractFile))))
+    let generated = try source.text(from: contract)
     let target = root.appendingPathComponent(source.generatedFile)
     let existing = files.fileExists(atPath: target.path) ? [UInt8](try Data(contentsOf: target)) : []
     let current = existing == Array(generated.utf8)

@@ -35,6 +35,13 @@ public enum ActOutcome<Result, Refusal> {
 extension ActDecision: Sendable where Result: Sendable, Refusal: Sendable {}
 extension ActOutcome: Sendable where Result: Sendable, Refusal: Sendable {}
 
+extension ActOutcome {
+  public var refusal: Refusal? {
+    guard case .refused(let refusal) = self else { return nil }
+    return refusal
+  }
+}
+
 public final class ActReader {
   let context: any ActContext
   let registry: Registry

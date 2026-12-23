@@ -896,4 +896,48 @@ mod tests {
         );
         assert_eq!(untouched, json!({"seq": 2}));
     }
+
+    #[test]
+    fn marks_that_fell_short_are_named_beside_the_ones_that_landed_each_kind_in_its_own_sentence() {
+        let landed = MarkAnswer::Marked {
+            step: StepId::new("big-task").unwrap(),
+            status: MarkStatus::Complete,
+            prerequisites_met: true,
+            acknowledged: false,
+            unchanged: true,
+        };
+        let refused = MarkAnswer::Refused {
+            step: StepId::new("small-task").unwrap(),
+            refusal: PlanRefusal::OpensATree {
+                tree: TreeId::new("t_0000000000000001").unwrap(),
+                step: StepId::new("small-task").unwrap(),
+                opens: TreeId::new("t_0000000000000002").unwrap(),
+            },
+        };
+        let absent = vec![StepId::new("no-such-task").unwrap()];
+        let marks = MarksAnswered::new(vec![landed, refused], absent);
+
+        let mut reply = json!({"progressApplied": true});
+        ProgressView::new(&marks).answer_onto(&mut reply);
+
+        assert_eq!(
+            reply,
+            json!({
+                "progress": [
+                    {"nodeId": "big-task", "prerequisitesMet": true, "status": "complete", "unchanged": true},
+                    {
+                        "nodeId": "small-task",
+                        "refused": "\"small-task\" opens a tree: it is complete when that tree is and takes no mark \
+                            of its own — mark the steps of the tree it opens",
+                    },
+                ],
+                "progressApplied": false,
+                "progressError": "Some requested progress names nodes absent after the graft; those ids are listed \
+                    in progressSkipped. Some requested progress marks nodes that open a tree, which take no mark of \
+                    their own — each is complete when the tree it opens is; those ids are listed in progressRefused.",
+                "progressRefused": ["small-task"],
+                "progressSkipped": ["no-such-task"],
+            })
+        );
+    }
 }

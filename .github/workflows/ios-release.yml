@@ -17,9 +17,9 @@ on:
         default: xcode-27
         type: string
       xcode:
-        description: Where that Mac keeps Xcode 27.1
+        description: Where that Mac keeps Xcode 27.3
         required: false
-        default: /Applications/Xcode_27.1.app
+        default: /Applications/Xcode_27.3.app
         type: string
 
 concurrency:
@@ -59,17 +59,29 @@ jobs:
               raise SystemExit('Provide both valid distribution reference inputs, or leave both empty.')
           PY
 
-      - name: The Mac builds with Xcode 27.1
+      - name: The Mac builds with Xcode 27.3
         run: |
           xcodebuild -version
-          test "$(xcodebuild -version | head -1)" = 'Xcode 27.1' || { echo 'The release builds with Xcode 27.1.'; exit 1; }
+          test "$(xcodebuild -version | head -1)" = 'Xcode 27.3' || { echo 'The release builds with Xcode 27.3.'; exit 1; }
+
+      # A Mac of ours may hold no Homebrew, so the job brings its own XcodeGen.
+      - name: Fetch XcodeGen
+        env:
+          XCODEGEN_VERSION: 2.49.1
+          XCODEGEN_SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
+        run: |
+          archive="$RUNNER_TEMP/xcodegen.zip"
+          curl -fsSL --retry 3 -o "$archive" \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/$XCODEGEN_VERSION/xcodegen.zip"
+          echo "$XCODEGEN_SHA256  $archive" | shasum -a 256 -c -
+          unzip -q -o "$archive" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
 
       - name: Generate the project
         env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
           IOS_SENTRY_DSN: ${{ secrets.IOS_SENTRY_DSN }}
         run: |
-          command -v xcodegen || brew install xcodegen
+          xcodegen --version
           python3 Tools/generate_project.py --release
 
       - name: Validate signing inputs and write the App Store Connect key

@@ -244,7 +244,8 @@ impl<'r> ImportChecks<'r> {
         };
 
         match scope.read_revision(read) {
-            Ok((revision, rules)) => {
+            Ok((revision, mut rules)) => {
+                rules.extend(self.record_rules.find_revision_time_fault(read.archived_at()));
                 self.refuse_record(rules);
                 Some(ImportWrite::Revision(revision))
             }
@@ -330,7 +331,7 @@ mod tests {
             r#"{"account":{"id":"John Doe","name":"John"}}"#,
             r#"{"scope":{"clock":0,"counters":{},"digest":"SUM","key":"acct:Jane Doe/overlay/b_00000001","open":false,"revisions":1,"rows":1,"seq":2,"spent":0,"state":"alive"}}"#,
             r#"{"row":{"f":{"done":[true,"2000:0:r_aaaaaaaaaaaa"]},"id":"big-task","rc":1000,"ru":2000,"seq":2,"t":"mark","x":{"memo":{"merged":false,"rev":2,"text":"Second draft"}}}}"#,
-            r#"{"revision":{"archive":{"savedAt":1000},"field":"memo","rev":1,"text":"First draft"}}"#,
+            r#"{"revision":{"archive":{"savedAt":1000},"archivedAt":2000,"field":"memo","rev":1,"text":"First draft"}}"#,
             r#"{"scope":{"clock":1000,"counters":{"card":1},"digest":"SUM","key":"acct:John Doe/probe","open":false,"revisions":0,"rows":6,"seq":9,"spent":1,"state":"alive"}}"#,
             r#"{"row":{"born":"1000:0:r_aaaaaaaaaaaa","f":{"parent":[null,"1000:0:srv"]},"id":"b_00000001","life":["alive","1000:0:r_aaaaaaaaaaaa"],"rc":1000,"ru":1000,"seq":1,"t":"board"}}"#,
             r#"{"row":{"born":"2000:0:r_aaaaaaaaaaaa","id":"b_00000002","life":["dead","3000:0:r_aaaaaaaaaaaa"],"rc":2000,"ru":3000,"seq":3,"t":"board"}}"#,
@@ -1041,6 +1042,30 @@ mod tests {
         );
     }
 
+    // The import's clock stands at 10,000 ms; an entry of the form before the time was told is refused whole.
+    #[test]
+    fn a_revision_tells_when_its_text_was_replaced_at_the_latest_now() {
+        let replaced_now = [(r#""archivedAt":2000"#, r#""archivedAt":10000"#)];
+        assert_eq!(
+            faults_after(r#""First draft""#, &replaced_now),
+            Vec::<String>::new()
+        );
+
+        let replaced_later = [(r#""archivedAt":2000"#, r#""archivedAt":10001"#)];
+        assert_eq!(
+            faults_after(r#""First draft""#, &replaced_later),
+            [
+                r#"line 5, acct:Jane Doe/overlay/b_00000001, mark "big-task": a revision replaced at 10001, after the import's own clock, 10000"#
+            ]
+        );
+
+        let untold = [(r#""archivedAt":2000,"#, "")];
+        assert_eq!(
+            faults_after(r#""First draft""#, &untold),
+            ["line 5, acct:Jane Doe/overlay/b_00000001: missing member archivedAt"]
+        );
+    }
+
     #[test]
     fn a_tree_lives_and_dies_with_its_record_and_its_overlays_with_it() {
         assert_eq!(
@@ -1328,7 +1353,7 @@ mod tests {
         assert_eq!(
             faults(&input.replacen("First draft", "Final draft", 1)),
             [
-                "line 5, acct:Jane Doe/overlay/b_00000001: its text hashes to 7f0a58a6c53bf42f5737ef60fe377f804b2bc7ba0dcf215b65c680a019824b2f, not to the hash before it"
+                "line 5, acct:Jane Doe/overlay/b_00000001: its text hashes to 5fb50a1fce6d657c20724a26720ff581a3ea7753779000790fee211162d08005, not to the hash before it"
             ]
         );
         assert_eq!(

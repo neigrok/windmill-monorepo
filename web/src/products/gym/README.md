@@ -113,7 +113,8 @@ its own.
 Proposal values and decisions live in `domain/proposals.js`; their shared domain reads supply
 the proposal screen and routine history. `domain/proposalDiff.js` reads a routine's proposal or the open
 workout's as the blocks of field lines its card shows (`ProposalDiff.ofRoutine`, `ProposalDiff.ofWorkout`). Removal receipts survive sync and restart until shown.
-Catalogue reads combine `domain/seedExercises.js` with custom movements and seed-name overrides.
+Catalogue reads combine the seed movements, which `domain/seedExercises.js` reads from
+`packages/api-contract/gym/movements.json`, with custom movements and seed-name overrides.
 Routine drafts preserve target absences and order; saved-workout routines and frozen plans use the
 values in `domain/routines.js`. Session decoding marks malformed plans as unreadable presentation
 and preserves their JSON. Reads, set corrections and workout deletion remain available; the boundary
@@ -196,7 +197,7 @@ proposal waits for next time: its count says so and its Apply steps back for the
 workout's Coach and the quiet pill in the room.
 
 `TrainingHistory` composes typed domain reads into screen documents. The global seed catalogue
-is outside sync and is checked against `schema.sql` in CI. Observation updates refresh local reads
+is outside sync, and CI checks the rows `schema.sql` seeds against the contract's movements. Observation updates refresh local reads
 and preserve history depth and editor drafts. Hook reads reuse results while the observation and
 selector inputs stay unchanged; retry and clock refreshes invalidate them. Live sessions refresh at
 their idle deadline. Each training read indexes sets by session and caches progress; record receipts

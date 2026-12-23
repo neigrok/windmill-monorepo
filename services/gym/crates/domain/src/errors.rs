@@ -1,0 +1,669 @@
+use std::error::Error;
+use std::fmt;
+use std::ops::RangeInclusive;
+
+use crate::body::BodyWeight;
+use crate::coach::{Message, MessageState, Tally, WeekInstant};
+use crate::ids::{
+    MessageId, MovementId, NoteId, RoutineId, RoutineProposalId, SetId, WorkoutId,
+    WorkoutProposalId,
+};
+use crate::intent::ServerField;
+use crate::movement::Step;
+use crate::proposal::Outdated;
+use crate::time::{Day, EpochMillis};
+use crate::values::{Load, SetNumber};
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IdError {
+    record: &'static str,
+    value: String,
+    length: RangeInclusive<usize>,
+}
+
+impl IdError {
+    pub fn new(record: &'static str, value: &str, length: RangeInclusive<usize>) -> IdError {
+        IdError {
+            record,
+            value: value.to_owned(),
+            length,
+        }
+    }
+}
+
+impl fmt::Display for IdError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "a {} id is {} to {} of A-Z, a-z, 0-9, _ and -, and {:?} is not",
+            self.record,
+            self.length.start(),
+            self.length.end(),
+            self.value
+        )
+    }
+}
+
+impl Error for IdError {}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ValueError {
+    NotFinite {
+        quantity: &'static str,
+        value: f64,
+    },
+    LoadBound {
+        kg: f64,
+    },
+    LoadCents {
+        kg: f64,
+    },
+    Range {
+        quantity: &'static str,
+        value: i64,
+        range: RangeInclusive<u32>,
+    },
+    Step {
+        kg: f64,
+    },
+    BodyWeight {
+        kg: f64,
+    },
+    Day {
+        text: String,
+    },
+}
+
+impl fmt::Display for ValueError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ValueError::NotFinite { quantity, value } => {
+                write!(
+                    formatter,
+                    "a {quantity} is a finite number, and {value} is not"
+                )
+            }
+            ValueError::LoadBound { kg } => write!(
+                formatter,
+                "a load lies within {} kg either way, and {kg} does not",
+                Load::MAX_KG
+            ),
+            ValueError::LoadCents { kg } => {
+                write!(
+                    formatter,
+                    "a load is whole cents of a kilogram, and {kg} is not"
+                )
+            }
+            ValueError::Range {
+                quantity,
+                value,
+                range,
+            } => write!(
+                formatter,
+                "{quantity} must be a whole number from {} to {}, and {value} is not",
+                range.start(),
+                range.end()
+            ),
+            ValueError::Step { kg } => write!(
+                formatter,
+                "a movement's step is {} to {} kg, and {kg} is not",
+                Step::MIN_KG,
+                Step::MAX_KG
+            ),
+            ValueError::BodyWeight { kg } => write!(
+                formatter,
+                "a body weighs {} to {} kg, and {kg} is not",
+                BodyWeight::MIN_KG,
+                BodyWeight::MAX_KG
+            ),
+            ValueError::Day { text } => {
+                write!(
+                    formatter,
+                    "a day is written as 2026-01-31, and {text:?} is not"
+                )
+            }
+        }
+    }
+}
+
+impl Error for ValueError {}
+
+// Why a message's calls or receipt are off the shape every client writes them in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ShapeError {
+    Id(IdError),
+    Count { count: i64 },
+    Week { millis: u64 },
+    Member { path: String },
+}
+
+impl fmt::Display for ShapeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ShapeError::Id(error) => error.fmt(formatter),
+            ShapeError::Count { count } => {
+                write!(
+                    formatter,
+                    "a tally counts from 0 to {}, and {count} is not",
+                    Tally::MAX_COUNT
+                )
+            }
+            ShapeError::Week { millis } => write!(
+                formatter,
+                "a week is an instant from {} to {}, and {millis} is not",
+                WeekInstant::RANGE.start(),
+                WeekInstant::RANGE.end()
+            ),
+            ShapeError::Member { path } => write!(
+                formatter,
+                "{path} is missing, unknown or of another type than its shape gives it"
+            ),
+        }
+    }
+}
+
+impl Error for ShapeError {}
+
+// Why a reader's question about the log has no answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum QueryError {
+    RangeEmpty {
+        from: EpochMillis,
+        until: EpochMillis,
+    },
+    InstantPastEnd {
+        at: EpochMillis,
+    },
+    Limit {
+        limit: usize,
+        bounds: RangeInclusive<usize>,
+    },
+}
+
+impl fmt::Display for QueryError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            QueryError::RangeEmpty { from, until } => write!(
+                formatter,
+                "a range from {} until {} holds no instant",
+                from.millis(),
+                until.millis()
+            ),
+            QueryError::InstantPastEnd { at } => write!(
+                formatter,
+                "the log ends at {} at the latest, and {} is after it",
+                EpochMillis::MAX.millis(),
+                at.millis()
+            ),
+            QueryError::Limit { limit, bounds } => write!(
+                formatter,
+                "a page holds {} to {} workouts, and {limit} is not",
+                bounds.start(),
+                bounds.end()
+            ),
+        }
+    }
+}
+
+impl Error for QueryError {}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RecordRef {
+    Routine(RoutineId),
+    Movement(MovementId),
+    Note(NoteId),
+    Workout(WorkoutId),
+    RoutineProposal(RoutineProposalId),
+    WorkoutProposal(WorkoutProposalId),
+}
+
+impl fmt::Display for RecordRef {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RecordRef::Routine(id) => write!(formatter, "routine {}", id.as_str()),
+            RecordRef::Movement(id) => write!(formatter, "movement {}", id.as_str()),
+            RecordRef::Note(id) => write!(formatter, "note {}", id.as_str()),
+            RecordRef::Workout(id) => write!(formatter, "workout {}", id.as_str()),
+            RecordRef::RoutineProposal(id) => {
+                write!(formatter, "routine proposal {}", id.as_str())
+            }
+            RecordRef::WorkoutProposal(id) => {
+                write!(formatter, "workout proposal {}", id.as_str())
+            }
+        }
+    }
+}
+
+// Why a write is refused, one variant for each decision; `code` is the word the wire answers it by.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Refusal {
+    ServerField(ServerField),
+    MissingRegister {
+        record: &'static str,
+        register: &'static str,
+    },
+    BlankName(RecordRef),
+    LoadBound(ValueError),
+    LoadFloor {
+        movement: MovementId,
+        load: Load,
+    },
+    UnknownRecord(RecordRef),
+    RecordDead(RecordRef),
+    UnknownMovement(MovementId),
+
+    RoutineEmpty(RoutineId),
+    SchemeEmpty(MovementId),
+    RoutineUncounted(RoutineId),
+    RevisionSpent(ValueError),
+    CreationKept(RoutineId),
+
+    MovementEnded(MovementId),
+    OverrideOfNothing(MovementId),
+    OverrideNamesOwn(MovementId),
+
+    WorkoutSent(WorkoutId),
+    WorkoutFinished(WorkoutId),
+    WorkoutOpen(WorkoutId),
+    WorkoutOverlap {
+        crossed: WorkoutId,
+    },
+    WorkoutHeld(WorkoutId),
+    WorkoutIdTaken(WorkoutId),
+    FinishBeforeStart {
+        started_at: EpochMillis,
+        finished_at: EpochMillis,
+    },
+    FinishAhead {
+        finished_at: EpochMillis,
+        now: EpochMillis,
+    },
+    FinishUndated {
+        started_at: EpochMillis,
+        landing: EpochMillis,
+    },
+
+    PlanUnguarded(WorkoutId),
+    PlanAbsent(WorkoutId),
+    PlanRenamed {
+        held: String,
+        sent: String,
+    },
+    PlanRepeats(MovementId),
+    PlanLogged(MovementId),
+
+    SetRedated(SetId),
+    SetNumberSpent(ValueError),
+    SetOutsideWorkout {
+        set: SetId,
+        completed_at: EpochMillis,
+        started_at: EpochMillis,
+        finished_at: EpochMillis,
+    },
+    SetNamedTwice(SetId),
+    SetNumberTwice {
+        movement: MovementId,
+        number: SetNumber,
+    },
+    SetMovementChanged {
+        set: SetId,
+        held: MovementId,
+        named: MovementId,
+    },
+    CorrectionEmpty(WorkoutId),
+
+    ProposalSourceForeign,
+    ProposalUnguarded(RecordRef),
+    ProposalLines {
+        count: usize,
+        bounds: RangeInclusive<usize>,
+    },
+    ProposalDiffers,
+    ProposalSettled {
+        state: &'static str,
+    },
+    ProposalSuperseded(Outdated),
+
+    LifterRegister(&'static str),
+    QuestionLength {
+        bytes: usize,
+    },
+    AnswerUnsigned(MessageId),
+    MessageShape(ShapeError),
+    MessageFinal {
+        state: MessageState,
+        register: &'static str,
+    },
+
+    WeighInAhead {
+        day: Day,
+        latest: Day,
+    },
+}
+
+impl Refusal {
+    pub fn code(&self) -> &'static str {
+        match self {
+            Refusal::ServerField(_)
+            | Refusal::MissingRegister { .. }
+            | Refusal::BlankName(_)
+            | Refusal::LoadBound(_)
+            | Refusal::LoadFloor { .. }
+            | Refusal::RoutineEmpty(_)
+            | Refusal::SchemeEmpty(_)
+            | Refusal::RoutineUncounted(_)
+            | Refusal::RevisionSpent(_)
+            | Refusal::CreationKept(_)
+            | Refusal::MovementEnded(_)
+            | Refusal::OverrideOfNothing(_)
+            | Refusal::OverrideNamesOwn(_)
+            | Refusal::WorkoutSent(_)
+            | Refusal::PlanUnguarded(_)
+            | Refusal::PlanAbsent(_)
+            | Refusal::PlanRenamed { .. }
+            | Refusal::PlanRepeats(_)
+            | Refusal::SetRedated(_)
+            | Refusal::SetNumberSpent(_)
+            | Refusal::SetNamedTwice(_)
+            | Refusal::SetNumberTwice { .. }
+            | Refusal::SetMovementChanged { .. }
+            | Refusal::CorrectionEmpty(_)
+            | Refusal::ProposalSourceForeign
+            | Refusal::ProposalUnguarded(_)
+            | Refusal::ProposalLines { .. }
+            | Refusal::ProposalDiffers
+            | Refusal::LifterRegister(_)
+            | Refusal::QuestionLength { .. }
+            | Refusal::AnswerUnsigned(_)
+            | Refusal::MessageShape(_) => "invalid",
+            Refusal::UnknownRecord(_) => "unknown-record",
+            Refusal::RecordDead(_) => "record-dead",
+            Refusal::UnknownMovement(_) => "unknown-exercise",
+            Refusal::WorkoutFinished(_) => "session-finished",
+            Refusal::WorkoutOpen(_) => "session-open",
+            Refusal::WorkoutOverlap { .. } => "session-overlap",
+            Refusal::WorkoutHeld(_) => "payload-conflict",
+            Refusal::WorkoutIdTaken(_) => "id-taken",
+            Refusal::FinishBeforeStart { .. }
+            | Refusal::FinishAhead { .. }
+            | Refusal::FinishUndated { .. }
+            | Refusal::SetOutsideWorkout { .. }
+            | Refusal::WeighInAhead { .. } => "bad-instant",
+            Refusal::PlanLogged(_) => "plan-logged",
+            Refusal::ProposalSettled { .. } => "proposal-settled",
+            Refusal::ProposalSuperseded(_) => "proposal-superseded",
+            Refusal::MessageFinal { .. } => "message-final",
+        }
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refusal::ServerField(field) => write!(
+                formatter,
+                "the server alone writes {} of a {}",
+                field.register(),
+                field.record()
+            ),
+            Refusal::MissingRegister { record, register } => {
+                write!(
+                    formatter,
+                    "a {record} is created with its {register}, and this one has none"
+                )
+            }
+            Refusal::BlankName(record) => {
+                write!(formatter, "the new name of {record} shows nothing")
+            }
+            Refusal::LoadBound(error)
+            | Refusal::RevisionSpent(error)
+            | Refusal::SetNumberSpent(error) => error.fmt(formatter),
+            Refusal::LoadFloor { movement, load } => write!(
+                formatter,
+                "movement {} is loaded with 0 kg or more, and {} is not",
+                movement.as_str(),
+                load.kg()
+            ),
+            Refusal::UnknownRecord(record) => write!(formatter, "the account holds no {record}"),
+            Refusal::RecordDead(record) => write!(formatter, "{record} is deleted"),
+            Refusal::UnknownMovement(movement) => {
+                write!(
+                    formatter,
+                    "the account has no movement {}",
+                    movement.as_str()
+                )
+            }
+
+            Refusal::RoutineEmpty(routine) => {
+                write!(
+                    formatter,
+                    "routine {} would hold no movement",
+                    routine.as_str()
+                )
+            }
+            Refusal::SchemeEmpty(movement) => write!(
+                formatter,
+                "the line of movement {} lists no set; an open line has no list",
+                movement.as_str()
+            ),
+            Refusal::RoutineUncounted(routine) => {
+                write!(
+                    formatter,
+                    "routine {} has no revision to count from",
+                    routine.as_str()
+                )
+            }
+            Refusal::CreationKept(routine) => {
+                write!(
+                    formatter,
+                    "routine {} was already created once",
+                    routine.as_str()
+                )
+            }
+
+            Refusal::MovementEnded(movement) => {
+                write!(
+                    formatter,
+                    "movement {} cannot be deleted",
+                    movement.as_str()
+                )
+            }
+            Refusal::OverrideOfNothing(movement) => write!(
+                formatter,
+                "movement {} is neither a seed nor the account's own, so nothing is laid over it",
+                movement.as_str()
+            ),
+            Refusal::OverrideNamesOwn(movement) => write!(
+                formatter,
+                "movement {} is the account's own, which holds its name itself",
+                movement.as_str()
+            ),
+
+            Refusal::WorkoutSent(workout) => write!(
+                formatter,
+                "workout {} is started or imported by its command, never sent",
+                workout.as_str()
+            ),
+            Refusal::WorkoutFinished(workout) => {
+                write!(formatter, "workout {} is over", workout.as_str())
+            }
+            Refusal::WorkoutOpen(workout) => {
+                write!(formatter, "workout {} is open", workout.as_str())
+            }
+            Refusal::WorkoutOverlap { crossed } => {
+                write!(formatter, "its time crosses workout {}", crossed.as_str())
+            }
+            Refusal::WorkoutHeld(workout) => {
+                write!(
+                    formatter,
+                    "the account has already used workout id {}",
+                    workout.as_str()
+                )
+            }
+            Refusal::WorkoutIdTaken(workout) => {
+                write!(
+                    formatter,
+                    "workout id {} is another account's",
+                    workout.as_str()
+                )
+            }
+            Refusal::FinishBeforeStart {
+                started_at,
+                finished_at,
+            } => write!(
+                formatter,
+                "the workout would finish at {}, before it started at {}",
+                finished_at.millis(),
+                started_at.millis()
+            ),
+            Refusal::FinishAhead { finished_at, now } => write!(
+                formatter,
+                "the workout would finish at {}, and it is {} now",
+                finished_at.millis(),
+                now.millis()
+            ),
+            Refusal::FinishUndated {
+                started_at,
+                landing,
+            } => write!(
+                formatter,
+                "the finish would land at {} on a workout started at {}",
+                landing.millis(),
+                started_at.millis()
+            ),
+
+            Refusal::PlanUnguarded(workout) => write!(
+                formatter,
+                "a device revises the plan of workout {} only under a guard on it",
+                workout.as_str()
+            ),
+            Refusal::PlanAbsent(workout) => write!(
+                formatter,
+                "workout {} has no plan to revise, or would be left without one",
+                workout.as_str()
+            ),
+            Refusal::PlanRenamed { held, sent } => {
+                write!(
+                    formatter,
+                    "a plan keeps its routine name {held:?}, and {sent:?} is another"
+                )
+            }
+            Refusal::PlanRepeats(movement) => write!(
+                formatter,
+                "the plan would name movement {} once more than it did",
+                movement.as_str()
+            ),
+            Refusal::PlanLogged(movement) => write!(
+                formatter,
+                "movement {} has a logged set, so its lines stand",
+                movement.as_str()
+            ),
+
+            Refusal::SetRedated(set) => {
+                write!(
+                    formatter,
+                    "the instant of set {} is changed by a correction",
+                    set.as_str()
+                )
+            }
+            Refusal::SetOutsideWorkout {
+                set,
+                completed_at,
+                started_at,
+                finished_at,
+            } => write!(
+                formatter,
+                "set {} was done at {}, outside the workout's {} to {}",
+                set.as_str(),
+                completed_at.millis(),
+                started_at.millis(),
+                finished_at.millis()
+            ),
+            Refusal::SetNamedTwice(set) => {
+                write!(formatter, "set {} is named twice", set.as_str())
+            }
+            Refusal::SetNumberTwice { movement, number } => write!(
+                formatter,
+                "two sets of movement {} would be number {}",
+                movement.as_str(),
+                number.count()
+            ),
+            Refusal::SetMovementChanged { set, held, named } => write!(
+                formatter,
+                "set {} is of movement {}, not {}",
+                set.as_str(),
+                held.as_str(),
+                named.as_str()
+            ),
+            Refusal::CorrectionEmpty(workout) => {
+                write!(
+                    formatter,
+                    "the correction of workout {} names no set",
+                    workout.as_str()
+                )
+            }
+
+            Refusal::ProposalSourceForeign => {
+                write!(
+                    formatter,
+                    "a device proposes for its own Coach, naming no connection or agent"
+                )
+            }
+            Refusal::ProposalUnguarded(record) => {
+                write!(
+                    formatter,
+                    "a device proposes a change to {record} only under a guard on it"
+                )
+            }
+            Refusal::ProposalLines { count, bounds } => write!(
+                formatter,
+                "the proposed document holds {} to {} lines, and {count} is not",
+                bounds.start(),
+                bounds.end()
+            ),
+            Refusal::ProposalDiffers => {
+                write!(
+                    formatter,
+                    "the proposed changes are not the ones its document makes"
+                )
+            }
+            Refusal::ProposalSettled { state } => {
+                write!(formatter, "the proposal is already {state}")
+            }
+            Refusal::ProposalSuperseded(reason) => {
+                write!(formatter, "the proposal is out of date: {}", reason.name())
+            }
+
+            Refusal::LifterRegister(register) => {
+                write!(formatter, "a lifter's message carries no {register}")
+            }
+            Refusal::QuestionLength { bytes } => write!(
+                formatter,
+                "a lifter's message holds up to {} bytes, and this one is {bytes}",
+                Message::MAX_QUESTION_BYTES
+            ),
+            Refusal::AnswerUnsigned(message) => {
+                write!(
+                    formatter,
+                    "answer {} names no device that writes it",
+                    message.as_str()
+                )
+            }
+            Refusal::MessageShape(error) => error.fmt(formatter),
+            Refusal::MessageFinal { state, register } => write!(
+                formatter,
+                "the turn is {}, so its {register} stands",
+                state.name()
+            ),
+
+            Refusal::WeighInAhead { day, latest } => write!(
+                formatter,
+                "a weigh-in is dated up to {}, and {} is after it",
+                latest.text(),
+                day.text()
+            ),
+        }
+    }
+}
+
+impl Error for Refusal {}

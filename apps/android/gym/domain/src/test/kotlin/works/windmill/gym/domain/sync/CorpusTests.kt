@@ -37,6 +37,8 @@ class CorpusTests {
         val readByCatalogTests = "gym/catalog-3.json"
         // A Coach message's shapes are no vectors: the model server admits a message's calls and receipt only in them, as ServerCorpusTests replays the gym admit vectors.
         val readByModelServer = "gym/domain/coach-message.schema.json"
+        // The movements every account starts with are no vectors: CataloguePreferencesTests holds SeedExercises to them.
+        val movements = "gym/movements.json"
         // The words Coach's model reads are no vectors: :gym's CoachWordsAssetsTests reads them from its assets.
         val coachWords = files.filter { it.startsWith("gym/coach/") }
         // The sync rails' composition, registry and corpus are the engine's: the sync reference reads and replays them.
@@ -45,7 +47,7 @@ class CorpusTests {
         val refusedStart = files.filter { it == "gym/domain/refused-start-actions.json" }
         // The web's Settings rows for the default rest and the rest sound, which no phone sets.
         val restSettings = files.filter { it == "gym/domain/rest-settings-actions.json" }
-        assertEquals((paths + abilities + readByCatalogTests + readByModelServer + coachWords + rails + refusedStart + restSettings).sorted(), files)
+        assertEquals((paths + abilities + readByCatalogTests + readByModelServer + movements + coachWords + rails + refusedStart + restSettings).sorted(), files)
         val failures = mutableListOf<String>()
         try { RuleBookParity.check(book, paths[0]) } catch (error: Exception) {
             failures += "${paths[0]} · ${error.message}"

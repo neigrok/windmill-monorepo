@@ -61,7 +61,6 @@ import XCTest
 
   func useLocalRooms(_ app: XCUIApplication, suffix: String, signedIn: Bool, restoringWorkout: Bool) {
     ready(app.buttons["room-menu"])
-    ready(app.buttons["you"])
     let editor = app.textViews["journal-editor"]
     XCTAssertTrue(editor.waitForExistence(timeout: 3))
     let previous = editor.value as? String ?? ""
@@ -106,27 +105,28 @@ import XCTest
       ready(app.buttons["routine-start"]); app.buttons["routine-start"].tap()
     }
     ready(app.buttons["workout-log"])
-    ready(app.buttons["workout-assembly"])
-    XCTAssertTrue(app.tap({ app.buttons["workout-assembly"].tap() }, until: { app.buttons["workout-hide"].waitForExistence(timeout: 3) }),
-                  "Local controls must be usable without waiting for any network request.")
-    ready(app.buttons["workout-hide"])
-    app.buttons["workout-hide"].tap()
+    // Local controls must be usable without waiting for any network request.
+    app.chooseFromWorkoutTitle("Hide Workout", within: 3)
     ready(app.tabBars.buttons["Coach"])
     app.tabBars.buttons["Coach"].tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-coach"].waitForExistence(timeout: 3))
-    ready(app.buttons["you"])
-    app.buttons["you"].tap()
-    ready(app.buttons["settings-notes"])
-    if signedIn {
-      XCTAssertTrue(app.reach(app.buttons["sign-out"]).exists, "The saved account must survive an unavailable server.")
-    } else {
-      XCTAssertTrue(app.staticTexts["Not signed in"].exists)
-    }
+    ready(app.buttons["room-menu"])
     let notes = app.navigationBars["Notes"]
-    XCTAssertTrue(app.tap({ app.buttons["settings-notes"].tap() }, until: { notes.waitForExistence(timeout: 3) }))
+    ready(app.buttons["coach-notes"])
+    XCTAssertTrue(app.tap({ app.buttons["coach-notes"].tap() }, until: { notes.waitForExistence(timeout: 3) }))
+    XCTAssertTrue(app.buttons["coach-add-note"].exists, "Notes opens signed in or out")
     notes.buttons.element(boundBy: 0).tap()
-    ready(app.navigationBars["You"].buttons["Done"])
-    app.navigationBars["You"].buttons["Done"].tap()
+    ready(app.buttons["room-menu"])
+    app.openYou()
+    if signedIn {
+      XCTAssertTrue(app.buttons["you-account"].waitForExistence(timeout: 3), "The saved account must survive an unavailable server.")
+    } else {
+      XCTAssertTrue(app.staticTexts["Only on this phone"].waitForExistence(timeout: 3))
+    }
+    let tools = app.navigationBars["Connected tools"]
+    XCTAssertTrue(app.tap({ app.buttons["settings-connected-tools"].tap() }, until: { tools.waitForExistence(timeout: 3) }))
+    tools.buttons.element(boundBy: 0).tap()
+    app.closeYou()
     switchRoom("Journal", in: app)
     XCTAssertEqual(editor.value as? String, previous + suffix)
   }

@@ -90,9 +90,8 @@ writable form omits every null field, `name` included.
 
 **Load count.** Volume and tonnage count each set as `max(0, weightKg) × reps × count`: a load is
 entered per dumbbell, so `count` is the resolved `loadCount` for a movement whose resolved equipment is
-`dumbbell` (the override's `loadCount`, else the seed's, else two; `goblet-squat`, `dumbbell-row`,
-`suitcase-carry` and `overhead-triceps-extension` hold one), and one for every other equipment, a
-`loadCount` left on a non-dumbbell override included. A bodyweight set counts only positive added load;
+`dumbbell` (the override's `loadCount`, else the seed's in [`movements.json`](../movements.json), else two), and
+one for every other equipment, a `loadCount` left on a non-dumbbell override included. A bodyweight set counts only positive added load;
 an assisted set counts nothing. Every volume read takes the resolved catalogue.
 
 **Load unit.** `Readout.loadUnit` takes resolved `equipment` and `loadCount`: two dumbbells read
@@ -322,7 +321,11 @@ routine as drawn, with R118's count and no name term; `offer` is `save` when the
 session's `routineRevision`, `routineChanged` when both are known and differ, and `none` when either is unknown — the
 changes still listed, neither save nor sentence offered. With no changes it is `none` when `planRevision` is unset
 (a routine that moved under an unedited plan, or a plan edit the server has not stamped yet), when the plan matches,
-has no routine or does not exist. `WorkoutOutOfDate` (`{id}` →
+has no routine or does not exist. iOS also hands this read the plan the workout started with, which the phone that made
+its first change keeps on the device until the receipt closes: the changes are then that plan's, before the stamp and
+whatever became of the routine, and `offer` is `save` only while the routine also still reads as that plan, since an
+edit the server has not stamped moves no revision. iOS names the changes that moved, for the receipt to say. No vector
+carries either. `WorkoutOutOfDate` (`{id}` →
 `{outOfDate}`) is null for a current, applied or dismissed proposal, else `{reason}` with apply's reasons,
 `workout-moved` naming the movement as `exerciseId`.
 

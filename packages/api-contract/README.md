@@ -118,6 +118,36 @@ Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt` and Swift
 `not-offered`, which each answers, and every other case byte for byte, but for one `create_exercise` case whose
 id no turn seeds.
 
+## `gym/movements.json`
+
+The movements every gym account starts with: an array in the order they were seeded, each
+`{id, name, pattern, equipment, stepKg, loadCount}`. The file is the source, written by hand; change a movement here first.
+
+- `id` never changes: logged sets, routines and overrides name a movement by it. No account can take one for its own.
+- `pattern`, `equipment` and `stepKg` keep to what `sync/gym.registry.json` admits of an `exercise`.
+- `loadCount` is how many dumbbells one repetition moves, 1 or 2. Every dumbbell movement states it and no other does:
+  a movement a person moves to dumbbells counts two unless they say one.
+
+Who reads it, and what holds a copy to it:
+
+- The web reads the file (`web/src/products/gym/domain/seedExercises.js`).
+- The iPhone's list is generated from it: `swift run CatalogGen` in `apps/ios/Domain` writes
+  `SeedExercises.generated.swift`, and `CatalogGenTests` and `CatalogGen --check` fail while it is stale.
+- Android's list, `SeedExercises.kt` in `:gym:domain`, is written by hand, and `CataloguePreferencesTests` holds it to the
+  file.
+- `backend/db/schema.sql` seeds the same rows until the C++ backend goes, and leaves a pair's count null.
+  `web/test/products/gym/domain/seedExercises.test.js` holds the rows to the file; the web's workflow runs on a change to
+  either.
+- Expected results repeat the movements and stay written out, so a changed movement fails them until they follow:
+  - all 64, in `gym/domain/catalogue-actions.json` ("the seed catalogue is exactly the canonical 64 movements", every field
+    but the count), `gym/domain/training-reads.json` ("shared mirror 01 exercises []" and "the exercise documents carry each
+    resolved equipment and dumbbell count") and `gym/abilities-3/list_exercises.json` (two cases, each with a SHA-256);
+  - all 64 again in the C++ backend's `seedCatalog()`, in `backend/test/products/gym/sync/GymCatalogDoorTest.cpp`, and their
+    number, first and last in `PgCatalogRepositoryTest.cpp`. Both compare with `schema.sql` under Postgres, in the backend's
+    CI alone;
+  - the few a case lifts, by name, field or count, in other cases of those `gym/domain` files, in `training-actions.json`,
+    `routines-actions.json` and `proposals-actions.json` beside them, and in `gym/abilities-3/list_sessions.json`.
+
 ## `gym/coach/`
 
 The words the model reads in a gym Coach turn: the system prompt, the words of the first content and
@@ -161,7 +191,8 @@ composition `roadmap` in `composition.json`; and `corpus/`, the vectors the sync
 
 Roadmap's MCP contract ([roadmap-service.md](../../docs/foundation/roadmap-service.md) §7.4): `transcript.jsonl`, one
 session of calls through the server and the bytes the server answers each, with the world it starts from. The C++
-backend replays it byte for byte (`WireCorpusTest.cpp`), as the Rust roadmap service's endpoint will.
+backend replays it byte for byte (`WireCorpusTest.cpp`), and so does the Rust roadmap service, whose own answers, where
+they differ on purpose, are `service-answers.jsonl`.
 [roadmap/mcp/README.md](roadmap/mcp/README.md) has the line format, the fixture and how to regenerate.
 
 ## `roadmap/layout/`

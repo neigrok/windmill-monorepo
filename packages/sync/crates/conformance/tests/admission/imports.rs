@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::io::BufReader;
 use std::sync::Arc;
+use std::time::Duration;
 
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, PgPool};
@@ -10,6 +11,7 @@ use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, ReplicaId};
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
+use sync_core::limits::ByteCount;
 use sync_core::seq::IntentNumber;
 use sync_memory::clock::MemoryClock;
 use sync_memory::credentials::MemoryCredentials;
@@ -34,10 +36,12 @@ use sync_server::envelope::Received;
 use sync_server::ports::principal::{Session, SessionId};
 use sync_server::ports::product::Origin;
 use sync_server::ports::store::{Batch, RowAddress, RowState, Store, WriteTransaction};
+use sync_server::revisions::RevisionBudget;
 use sync_server::runtimes::TokioRuntime;
 
 use crate::ProbeEngine;
 use crate::database::with_database;
+use crate::revisions::{Memos, budgeted, kept_memos, memo};
 use crate::watched::Watch;
 
 // A service of the probe over one database.
@@ -616,6 +620,74 @@ async fn a_store_imported_from_anothers_export_answers_as_that_one_does() {
             assert_eq!(columns(&imported_pool).await, columns(&pool).await);
         })
         .await;
+    })
+    .await;
+}
+
+// Imported well after its texts were replaced: their age still counts from then.
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn an_import_keeps_when_each_text_was_replaced_and_prunes_at_the_next_as_its_source_does() {
+    with_database("import_revisions", async |options, _pool| {
+        let budget =
+            RevisionBudget::new(10, 500, ByteCount::new(1000), Duration::from_millis(1000));
+        let memos = Memos::new(budget);
+        memos.admit(2000, &memo("oak", "Oak 1", r#"{"text": ""}"#));
+        memos.admit(2100, &memo("oak", "Oak 2", r#"{"rev": 1}"#));
+        memos.admit(2200, &memo("oak", "Oak 3", r#"{"rev": 2}"#));
+        memos.admit(2300, &memo("oak", "Oak 4", r#"{"rev": 3}"#));
+        let exported = exported(memos.registry(), &memos.tables());
+
+        let registry = Arc::clone(memos.registry());
+        let store = PgStore::new(options.clone(), PgPoolOptions::new(), registry);
+        migrate(store.pool()).await.unwrap();
+        MIGRATOR.run(store.pool()).await.unwrap();
+        let import = ImportStore::new(EpochMs::new(3150).unwrap());
+        let write = store.maintain().await.unwrap();
+        let imported = import.run(write, &mut BufReader::new(exported.as_slice())).await;
+        let (mut write, _) = imported.map_err(|error| error.to_string()).unwrap();
+        let imported = kept_memos(&write.revisions().find_all().await.unwrap());
+        write.commit(Batch::new()).await.unwrap();
+        assert_eq!(
+            imported,
+            [
+                "oak 1: Oak 1 at 2100",
+                "oak 2: Oak 2 at 2200",
+                "oak 3: Oak 3 at 2300"
+            ]
+        );
+        assert_eq!(imported, memos.kept());
+
+        let watch = Arc::new(Watch::default());
+        let importer = ProbeEngine::beside(
+            options,
+            PgPoolOptions::new(),
+            EpochMs::new(3150).unwrap(),
+            &watch,
+            budgeted(budget),
+            TokioRuntime::new(),
+        );
+        let next = memo("oak", "Oak 5", r#"{"rev": 4}"#);
+        memos.admit(3150, &next);
+        let tablet = Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000b").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let john = AccountId::new("John Doe").unwrap();
+        importer.await.unwrap().admit(&john, &tablet, &next).await.unwrap();
+
+        let mut write = store.maintain().await.unwrap();
+        let kept_there = kept_memos(&write.revisions().find_all().await.unwrap());
+        write.rollback().await.unwrap();
+        assert_eq!(
+            kept_there,
+            [
+                "oak 2: Oak 2 at 2200",
+                "oak 3: Oak 3 at 2300",
+                "oak 4: Oak 4 at 3150"
+            ]
+        );
+        assert_eq!(kept_there, memos.kept());
     })
     .await;
 }

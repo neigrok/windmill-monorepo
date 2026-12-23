@@ -42,7 +42,7 @@ struct ComposedServerRulesTests {
     let revisions = (1...3).map { Revision(key: RecordKey("gamma", "gamma"), field: "text", rev: Int64($0), text: String($0)) }
     for (index, name) in names.enumerated() {
       var product: JSON.Object = [:]
-      #expect(rules.pruneRevisions(revisions, archived: [], serverNow: 2_000, scope: Self.scope(name), product: &product) == Array(revisions.suffix(index + 1)))
+      #expect(rules.pruneRevisions(revisions, archived: [], written: [], serverNow: 2_000, scope: Self.scope(name), product: &product) == Array(revisions.suffix(index + 1)))
     }
   }
 

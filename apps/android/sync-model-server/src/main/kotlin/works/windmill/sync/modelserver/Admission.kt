@@ -251,7 +251,7 @@ class Admission(val registry: Registry, val rules: ServerRules, val limits: Serv
             val superseded = changed.flatMap { (place, touched) -> touched.superseded.map { (field, head) ->
                 (touched.archives[field] ?: Json.objectOf()).with("t" to Json.of(place.key.type), "id" to place.key.id.json, "field" to Json.of(field), "rev" to Json.of(head.rev), "text" to Json.of(head.text))
             } }
-            if (superseded.isNotEmpty()) state.revisions[written.text] = rules.pruneRevisions(state.revisions[written.text].orEmpty() + superseded, superseded, now, written, state).sortedWith(ServerState.revisionOrder).toMutableList()
+            state.revisions[written.text] = rules.pruneRevisions(state.revisions[written.text].orEmpty() + superseded, superseded, rows, now, written, state).sortedWith(ServerState.revisionOrder).toMutableList()
             for (row in rows) {
                 record.digest = record.digest.replacing(state.rows[written.text]?.get(row.key), row.json)
                 if (row.isAlive || registry.type(row.key.type)!!.json["deadRows"]?.str() != "spent") {

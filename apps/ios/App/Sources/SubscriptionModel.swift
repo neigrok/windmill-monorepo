@@ -240,31 +240,6 @@ final class SubscriptionModel {
     }
   }
 
-  func youPlanRowValue(locale: Locale = .app) -> String? {
-    if activityState.isBeingAdded {
-      return String(localized: "Confirming")
-    }
-    guard case .loaded(let response) = readState else { return nil }
-    guard let governing = response.governing else {
-      return response.windmillOne ? String(localized: "Windmill One") : String(localized: "Free")
-    }
-    switch governing.state {
-    case .active:
-      if governing.autoRenew { return String(localized: "Windmill One") }
-      let until = governing.accessUntil ?? response.accessUntil ?? governing.currentPeriod.end
-      let day = PlanFormat.shortDate(until, locale: locale)
-      return String(localized: "Ends \(day)")
-    case .grace, .onHold:
-      return String(localized: "Payment issue")
-    case .paused:
-      return String(localized: "Paused")
-    case .expired, .revoked:
-      return response.windmillOne ? String(localized: "Windmill One") : String(localized: "Free")
-    case .unknown:
-      return response.windmillOne ? String(localized: "Windmill One") : nil
-    }
-  }
-
   func start() {
     guard !started else { return }
     started = true

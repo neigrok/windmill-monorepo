@@ -474,7 +474,7 @@ final class RoadmapCaptures: DesignCapture {
     }
   }
 
-  // 01.2: the room capsule's menu, with Roadmap checked.
+  // F.19: the room menu, with Roadmap checked and You last.
   func testRoomMenu() {
     for look in Look.both {
       let app = launch("roadmap-learn-to-sail", look)
@@ -1226,7 +1226,7 @@ final class RoadmapCaptures: DesignCapture {
           app.buttons["New Roadmap"].tap()
         }
       }
-      app.buttons["you"].tap()
+      app.openYou()
       XCTAssertTrue(app.buttons["email-sign-in"].waitForExistence(timeout: 10))
       app.buttons["email-sign-in"].tap()
       let email = app.textFields["email-address"]
@@ -1248,8 +1248,9 @@ final class RoadmapCaptures: DesignCapture {
     captureBoard("10.8-roadmap-sign-out-question") { look in
       let app = launch("roadmap-unconfirmed", look)
       XCTAssertTrue(app.staticTexts["8 of 8 done"].waitForExistence(timeout: 60))
-      app.buttons["you"].tap()
-      app.reach(app.buttons["sign-out"]).tap()
+      app.openYou()
+      app.openAccount()
+      app.buttons["sign-out"].tap()
       XCTAssertTrue(app.alerts["Sign out?"].waitForExistence(timeout: 30))
       return app
     }

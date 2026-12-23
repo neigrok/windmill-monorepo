@@ -4,7 +4,7 @@ The complete Domain Swift test command remains the authoritative CI gate, with i
 parallel scheduling and no test filter. A failed gate triggers one 300-second LLDB reproduction
 of the already-built Domain bundles through the selected toolchain's Swift Testing helper. SwiftPM's
 native build makes one bundle, `WindmillDomainPackageTests.xctest`; Swift Build, the default on CI's
-Xcode 27.1, makes one per test target under `.build/debug`. The reproduction runs each in name order
+Xcode 27.3, makes one per test target under `.build/debug`. The reproduction runs each in name order
 within the one deadline and stops at the first that does not exit cleanly, so `debugger-<bundle>.json`
 holds that bundle's report and the summary lists every bundle it ran. A
 330-second outer watchdog and seven-minute workflow limit bound setup and debugger execution.

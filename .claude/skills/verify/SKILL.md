@@ -515,7 +515,7 @@ environment, so `DEVELOPER_DIR` names Xcode where `xcode-select` names the Comma
 ```sh
 cat > <folder>/drive.json <<'EOF'
 ["xcodebuild", "test-without-building",
- "-xctestrun", "<DerivedData>/Build/Products/Windmill_iphonesimulator27.1-arm64.xctestrun",
+ "-xctestrun", "<DerivedData>/Build/Products/Windmill_iphonesimulator27.3-arm64.xctestrun",
  "-destination", "id=<your simulator>", "-resultBundlePath", "<folder>/drive.xcresult",
  "-only-testing:WindmillUITests/RoadmapIntegrationFlowTests", "-only-testing:WindmillUITests/RoadmapSyncIntegrationFlowTests",
  "-only-testing:WindmillUITests/RoadmapCoachIntegrationFlowTests",

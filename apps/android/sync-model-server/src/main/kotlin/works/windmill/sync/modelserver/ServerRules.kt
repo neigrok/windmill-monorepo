@@ -22,7 +22,7 @@ interface ServerRules {
     }
     fun run(command: CheckedCommand, context: RuleContext): CommandOutcome = throw Refusal("invalid")
     fun check(changes: List<RecordChange>, context: RuleContext): List<PlannedDelta> = emptyList()
-    fun pruneRevisions(revisions: List<Json>, archived: List<Json>, now: Long, scope: ScopeKey, context: ServerState): List<Json> = revisions
+    fun pruneRevisions(revisions: List<Json>, archived: List<Json>, written: List<Row>, now: Long, scope: ScopeKey, context: ServerState): List<Json> = revisions
 }
 class NoServerRules : ServerRules
 class RuleContext(val registry: Registry, val scope: ScopeKey, val origin: IntentOrigin, val deltas: List<PlannedDelta>, val guards: List<Guard>,
@@ -195,7 +195,7 @@ class ProbeServerRules : ServerRules {
         changes.filter { it.key.type == "lap" && it.before.isAlive }.forEach { laps[it.key] = it.before.row!! }
         return laps.toSortedMap().values.filter { it.lattice.fields["runId"]?.value in dying }.map { PlannedDelta.delete(it.key, it.lattice.born) }
     }
-    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, now: Long, scope: ScopeKey, context: ServerState) = revisions.sortedWith(ServerState.revisionOrder).groupBy { it.recordKey to it.member("field").str() }.values.map { it.last() }
+    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, written: List<Row>, now: Long, scope: ScopeKey, context: ServerState) = revisions.sortedWith(ServerState.revisionOrder).groupBy { it.recordKey to it.member("field").str() }.values.map { it.last() }
 }
 
 class ComposedServerRules(private val registry: Registry, private val products: Map<String, ServerRules>) : ServerRules {
@@ -218,5 +218,5 @@ class ComposedServerRules(private val registry: Registry, private val products: 
     }
     override fun run(command: CheckedCommand, context: RuleContext) = rules(context).run(command, context)
     override fun check(changes: List<RecordChange>, context: RuleContext) = rules(context).check(changes, context)
-    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, now: Long, scope: ScopeKey, context: ServerState) = products.getValue(registry.product(scope.ref)!!).pruneRevisions(revisions, archived, now, scope, context)
+    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, written: List<Row>, now: Long, scope: ScopeKey, context: ServerState) = products.getValue(registry.product(scope.ref)!!).pruneRevisions(revisions, archived, written, now, scope, context)
 }
