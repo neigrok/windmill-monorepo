@@ -69,13 +69,17 @@ One `NavigationStack`, no `TabView`.
   *Activity*, each a page of the sheet; *Order*, how Up next and Locked are listed; *Paste Steps* and *Export*; and
   *Delete Roadmap*, which asks once. Over a roadmap gone into it has no name and no delete.
 - **The Board** (F.1): Up next stands whole on one card, Locked shows the five nearest and *Show All*, and Done is one
-  line that opens its list, or its rows once every step is done. A row is two lines: the state's symbol and the name,
+  line that opens its list, or its rows once every step is done, under *All 8 steps done* with *Share*. A row is two
+  lines: the state's symbol and the name,
   over what finishing it unlocks. A Locked row is quiet, with *N to go* at its end.
-- **Completing on the Board** (F.5, F.6): a tap on an Up next row's ring completes the step. The row stays where it is
-  for two seconds with its ring filled, and a second tap takes the mark back; then the Board moves it to Done.
+- **Completing on the Board** (F.5, F.6): a tap on an Up next row's ring completes the step. For two seconds nothing on
+  the Board moves, the row with its ring filled, and a second tap takes the mark back; then the Board moves it to Done.
+  VoiceOver says the step is done and that *Reset* takes it back, the row offers *Reset* on each of its parts, and it
+  stays until two seconds after VoiceOver has moved on.
 - **Find**, from the title menu, and from the foot past thirty steps: a `.searchable` field, with the kinds the
   roadmap's steps wear listed before anything is typed. A kind chosen becomes a token in the field, and narrows only
-  while Find is open. *New Step “…”* stands where no step matches. The foot leaves while Find is up.
+  while Find is open. While the kinds are listed VoiceOver finds them alone, not the Board under them. *New Step “…”*
+  stands where no step matches. The foot leaves while Find is up.
 - **The foot**, one `.safeAreaBar(edge: .bottom)` of one row: *Ask Coach* as a capsule and, at its trailing end, a
   glass `+` — New Step, in thumb reach; a long press is *New Step*, *Paste Steps*. On the Graph a circle between them
   offers *Next* while no Up next step is in view, and *Fit* while part of the roadmap is out of it. A step selected on
@@ -124,9 +128,9 @@ told by its receipt in the conversation, and nothing takes it back but an ordina
   and links, *Requires* and *Opens* with their counts, then the private workspace (*Subtasks*, *Note*,
   *Your links*, marked *Only you*) and *History*.
 - **Persistence.** Every change is written on the phone first. There is no *Saving…*, no save failure and no conflict
-  dialog. A change that met one made elsewhere is told once, at the foot and in one footer. A change to a roadmap that
-  was deleted elsewhere is set aside and listed in one place, with *Copy* and *Discard*. A limit is refused where the
-  gesture is made, in a popover on the control.
+  dialog. A change that met one made elsewhere is told once, at the foot, its step's row washed meanwhile, and in one
+  footer. A change to a roadmap that was deleted elsewhere is set aside and listed in one place, with *Copy* and
+  *Discard*. A limit is refused where the gesture is made, in a popover over the control, which stays in sight.
 - **No Undo.** A delete asks once, names what goes with it, says *You can’t undo this.* and is written at once. A
   completed step is reset, by the same ring for two seconds and by *Reset* after that. Every other change is taken
   back by an ordinary edit.
@@ -157,7 +161,7 @@ kind ramp. They bind to the Roadmap file's *iOS · Roadmap roles* collection in 
 | `roadmap/ink-dim` | `#B4B2AC` | `#6F5F45` | reason lines, subtitles, a Locked step's title, every essential label that is not primary |
 | `roadmap/ink-faint` | `#7E7C77` | `#92805F` | non-essential meta only: an unselected selection ring, placeholder text |
 | `roadmap/accent` | `#D08A5E` | `#9D5330` | tint: links, selection, the primary fill |
-| `roadmap/accent-soft` | `#D08A5E` at 20 % | `#9D5330` at 12 % | an arrived or new row's one-time wash |
+| `roadmap/accent-soft` | `#D08A5E` at 20 % | `#9D5330` at 12 % | an arrived or new row's one-time wash, and the row of a step the foot tells of |
 | `roadmap/on-accent` | `#1B1408` | `#FFFFFF` | text and symbols on the accent fill |
 | `roadmap/act` | `#9D5330` | `#9D5330` | the Complete swipe action's fill |
 | `roadmap/on-act` | `#FFFFFF` | `#FFFFFF` | the symbol on a swipe action |

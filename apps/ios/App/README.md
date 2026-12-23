@@ -242,8 +242,10 @@ what the Board shows of the open roadmap (`reading`, a `BoardReading`: the order
 visit, and Find's words and kinds, which last as long as Find; the model tells it each read of the open roadmap and the
 view it shows, so Find ends once the Graph is shown or another roadmap opens, telling words not yet told as it closes, and
 stays up while a step's page is pushed from the Board and popped), how the Board settles after a step is completed
-(`BoardSettling`: the groups stand as they stood for two seconds, in which the ring takes the mark back, and then the
-steps it unlocked are washed), the steps chosen while the Board selects several (`selection`, a `BoardSelection`, which
+(`BoardSettling`: it holds the Board as it was drawn, one `BoardReading.Shown` that every part of the Board reads, for two
+seconds, in which the ring takes the mark back, or for as long as VoiceOver stands on the row and two seconds more; then
+the steps it unlocked are washed; a mark taken back holds it until the phone's copy no longer reads the step Done), the
+steps chosen while the Board selects several (`selection`, a `BoardSelection`, which
 `startSelecting(_:from:)` makes and `endSelecting(via:)` lets go, and which goes once another roadmap opens), and what the
 Board measures of itself (`boardFrames`, a `BoardFrames`). The model also holds the Kinds sheet the step form raises
 (`kinds`, a `KindsSheet`: where it was raised and the roadmap it was raised over). The open roadmap reads its legend once
@@ -271,8 +273,8 @@ it adds as one act. A roadmap's delete is asked first too (`askDelete(_:from:)`,
 *Delete Roadmap*, `delete(_:from:)` runs `DeleteRoadmap`:
 the room then opens the most recent other roadmap, or holds none. `newStep(from:named:)` reads first how many steps the
 roadmap holds against the registry's cap, through the kit's `Capacity`, and at the cap refuses where the gesture is
-made, in a popover on the control (`RoadmapModel.Refusing`, `RefusedHere`), with no form. *Delete N Steps* over every
-starting step refuses the same way. What the foot tells in place of what stands there is the room's one band
+made, in a popover over the control, which stays in sight (`RoadmapModel.Refusing`, `RefusedHere`), with no form. *Delete N
+Steps* over every starting step refuses the same way, its words standing on the Board over the bar. What the foot tells in place of what stands there is the room's one band
 (`RoadmapModel.Band`), which a newer one replaces and which stands six seconds: a change of the person's that met one made
 elsewhere, a write refused at a limit no control of the screen can say on itself, and a paste that read nothing. Any other
 refusal shows nothing. Facts the model reads or settles itself, as the web's room does. From the
@@ -433,7 +435,8 @@ which opens the form named so. The subtitle
 counts the whole roadmap whatever the Board shows. Select and Select Steps put the list in the system's edit mode
 (`BoardSelectionBar`), its groups listed whole: *Select All* or *Deselect All* and the checkmark in the bar, and the
 bottom toolbar's *Recolor*, a menu of the six kinds, and *Delete N Steps*, which asks once on itself with what goes, or,
-where the steps chosen hold every starting step, says so in a popover on itself. Recolor and the delete are one gesture
+where the steps chosen hold every starting step, as it is tapped or as a sync has left it by the answer, says so in a
+popover over itself. Recolor and the delete are one gesture
 each; either ends the selection, and a step the Board stops showing is chosen no longer. `Board/BoardSettling.swift` is
 how the Board settles after a completion or an arrival, and `Board/BoardReading.swift` and `Board/BoardSelection.swift`
 are the Board's query and its selection, each the domain's read and acts. `Deleting/` holds the delete questions, each
@@ -592,9 +595,8 @@ note's text as it is written.
 `Components/RoadmapStepRow.swift` is the row every list of steps draws and the words a step is said in; at the
 accessibility sizes its symbol leads the step's name alone and the lines under the name take the row's width (12.1);
 `Components/RoadmapChrome.swift` is the foot the room's other screens stand on (`roadmapFoot`: the band over the screen's
-own control), the band's words, the popover a control says a refusal in, and a sheet's close (`SheetClose`): the system's
-close button on
-iOS 26, and before it *Done*, or *Close* on Coach's sheets.
+own control), the band's words, the popover a control says a refusal in, a menu's item that takes something away
+(`DestructiveItem`), and a sheet's close (`SheetClose`): the system's close button on iOS 26, and before it *Done*, or *Close* on Coach's sheets.
 
 `Graph/` is the Graph, the room's one custom part (boards F.2 to F.4 and 04.1 to 04.4; [Roadmap on
 iOS](../../../docs/foundation/roadmap-ios.md)
@@ -769,13 +771,14 @@ first hue no entry has (`CreateKind`); a name and a description, each held to th
 written as their field
 leaves them (`ChangeKind`), and a hue no kind names that is given one becomes a kind wearing it (`CreateKind`); a free hue
 chosen recolors the kind and every step that wears it (`RecolourKind`, the server's command, predicted on the phone), or
-moves the steps of a hue no kind names in one gesture (`ChangeStep`); and a kind no step wears is removed at once
-(`DeleteKind`). `Kinds/RoadmapKinds.swift` is its list (`KindsList`), which Roadmap Details pushes, and the sheet the form
+moves the steps of a hue no kind names in one gesture (`ChangeStep`); and a kind no step wears is deleted after one
+question on its row (`DeleteKind`). `Kinds/RoadmapKinds.swift` is its list (`KindsList`), which Roadmap Details pushes,
+and the sheet the form
 raises from *Edit Kinds*, a large one with its own stack: the legend
 under the roadmap's name, each entry with its disc, name, description and how many steps wear it, pushing its page; *Add
 Kind* while a hue is free, which opens the kind's page with Name focused once the phone's copy holds it, and at six the
-footer saying why it is gone; and the system's edit mode and swipe, which remove only a kind no step wears, the footer
-then saying why the others cannot go, and a removal refused leaving its row. A kind's page is a settings-style form with
+footer saying why it is gone; and the system's edit mode and swipe, which delete only a kind no step wears, the footer
+then saying why the others cannot go. A kind's page is a settings-style form with
 no Save: Name, *What belongs here?*, and *Color*, the six hues as an inline picker, a hue another entry has dimmed with
 whose it is. While the entry a name or a colour moved it to is still to be read, the page draws the entry it read last
 (`LastRead`, as a step's page does while it leaves), so its form and the keyboard stay.
@@ -799,7 +802,8 @@ up, *Cancel* and *Save* in the bar and the counter in the footer, in ink past th
 sheet whose guide has changed away.
 
 A roadmap with no step says *Your first step* over *New Step*, which opens the form as the foot's + does, under the Graph
-as under the Board, and one with every step done says so over Done, whose rows then stand on the Board. Debug
+as under the Board, and one with every step done says so over Done, whose rows then stand on the Board, with *Share* where
+the title menu offers it. Debug
 simulator boards
 (`RoadmapFixture`): `-board roadmap-empty` opens the room on a phone that holds no roadmap; `-board roadmap-learn-to-sail`
 signs the phone in to an account whose eight-step roadmap another phone planted on the model server, three steps done a second
