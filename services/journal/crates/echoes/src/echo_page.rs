@@ -158,6 +158,7 @@ pub struct EchoPage {
     derived: Option<PipelineVersions>,
     judged: RecentJudgements<{ EchoPage::JUDGED_A_DAY }>,
     attempts: u32,
+    unanswered: u32,
     version: Version,
 }
 
@@ -169,31 +170,36 @@ impl EchoPage {
     // How long an account's history is left alone, so that a day of edits is one new look at the later pages.
     pub const HISTORY_QUIET_MILLIS: u64 = 6 * 60 * 60 * 1_000;
     pub const RETRY_MILLIS: u64 = 6 * 60 * 60 * 1_000;
+    // How long a page waits after its first call without an answer, its second, and each one after.
+    pub const UNANSWERED_MILLIS: [u64; 3] = [
+        6 * 60 * 60 * 1_000,
+        EpochMillis::DAY_MILLIS,
+        7 * EpochMillis::DAY_MILLIS,
+    ];
     // Longer than two calls at their deadline of 660 s, each asked twice.
     pub const LEASE_MILLIS: u64 = 60 * 60 * 1_000;
     pub const MAX_ATTEMPTS: u32 = 6;
     pub const JUDGED_A_DAY: usize = 4;
 
-    // A day's first save.
+    // A day's first save. Nothing is owed for a page without writing.
     pub fn first(
         account: AccountId,
         day: Day,
         document: &HeldDocument,
         now: EpochMillis,
     ) -> EchoPage {
+        let content = PageContent::new(document, now);
         let opened_bytes = document.body().len();
-        let derivation = Derivation::Due {
-            ready_at: now.plus_millis(EchoPage::QUIET_MILLIS[0]),
-            cause: DueCause::Saved { opened_bytes },
+        let derivation = if content.has_writing {
+            Derivation::Due {
+                ready_at: now.plus_millis(EchoPage::QUIET_MILLIS[0]),
+                cause: DueCause::Saved { opened_bytes },
+            }
+        } else {
+            Derivation::Settled(Settlement::Derived)
         };
 
-        EchoPage::held(
-            account,
-            day,
-            PageContent::new(document, now),
-            derivation,
-            Version::UNSTORED,
-        )
+        EchoPage::held(account, day, content, derivation, Version::UNSTORED)
     }
 
     // A page as its row holds it. `with_record` adds what was done for it before.
@@ -213,6 +219,7 @@ impl EchoPage {
             derived: None,
             judged: RecentJudgements::default(),
             attempts: 0,
+            unanswered: 0,
             version,
         }
     }
@@ -223,12 +230,14 @@ impl EchoPage {
         derived: Option<PipelineVersions>,
         judged: RecentJudgements<{ EchoPage::JUDGED_A_DAY }>,
         attempts: u32,
+        unanswered: u32,
     ) -> EchoPage {
         EchoPage {
             cut,
             derived,
             judged,
             attempts,
+            unanswered,
             ..self
         }
     }
@@ -273,6 +282,11 @@ impl EchoPage {
     // How many derivations in a row the page itself has failed.
     pub fn attempts(&self) -> u32 {
         self.attempts
+    }
+
+    // How many calls in a row got no answer.
+    pub fn unanswered(&self) -> u32 {
+        self.unanswered
     }
 
     pub fn version(&self) -> Version {
@@ -322,6 +336,13 @@ impl EchoPage {
         now < self.content.saved_at.plus_millis(EpochMillis::DAY_MILLIS)
     }
 
+    // Whether its save still goes before a backlog. A call without an answer adds a day, so that a silent one costs the page no place.
+    pub fn is_fresh(&self, now: EpochMillis) -> bool {
+        let days = if self.unanswered > 0 { 2 } else { 1 };
+
+        now < self.content.saved_at.plus_millis(days * EpochMillis::DAY_MILLIS)
+    }
+
     // The page after a save, or none where the save left body and source alone. A rating is nothing Echoes reads.
     pub fn save(self, document: &HeldDocument, now: EpochMillis) -> Option<EchoPage> {
         let content = PageContent::new(document, now);
@@ -341,12 +362,28 @@ impl EchoPage {
             });
         }
 
+        let saved = EchoPage {
+            content,
+            attempts: 0,
+            unanswered: 0,
+            ..self
+        };
+        // Its passages go with the writing, so a body typed again is cut again.
+        if !content.has_writing {
+            return Some(EchoPage {
+                cut: None,
+                derivation: Derivation::Settled(Settlement::Derived),
+                derived: None,
+                ..saved
+            });
+        }
+
         let bytes = document.body().len();
-        let judged_count = self.judged.count_in_last_day(now);
+        let judged_count = saved.judged.count_in_last_day(now);
         let quiet_millis = EchoPage::QUIET_MILLIS[judged_count.min(EchoPage::JUDGED_A_DAY - 1)];
         let quiet_at = now.plus_millis(quiet_millis);
         // A page that waits for longer than its writer's quiet was put off, and this save begins its wait anew.
-        let opened_bytes = match self.derivation {
+        let opened_bytes = match saved.derivation {
             Derivation::Due {
                 ready_at,
                 cause: DueCause::Saved { opened_bytes },
@@ -360,11 +397,6 @@ impl EchoPage {
             judged_count == 0 && bytes.abs_diff(opened_bytes) >= EchoPage::MATERIAL_BYTES;
         let ready_at = if is_material { now } else { quiet_at };
 
-        let saved = EchoPage {
-            content,
-            attempts: 0,
-            ..self
-        };
         Some(saved.owe(ready_at, DueCause::Saved { opened_bytes }))
     }
 
@@ -415,6 +447,7 @@ impl EchoPage {
 
         Ok(EchoPage {
             cut: Some(cut),
+            unanswered: 0,
             ..self
         })
     }
@@ -442,7 +475,6 @@ impl EchoPage {
         now: EpochMillis,
     ) -> Result<EchoPage, StepError> {
         let (cause, work) = self.check_claimed(until, now)?;
-        let retry_at = now.plus_millis(EchoPage::RETRY_MILLIS);
         let judged = match work {
             Work::Derive if !refusal.is_charged() => self.judged.without_last(),
             Work::Derive | Work::CutAlone | Work::PlaceAlone => self.judged,
@@ -455,9 +487,11 @@ impl EchoPage {
                 let attempts = refused.attempts + 1;
                 let failed = EchoPage {
                     attempts,
+                    unanswered: 0,
                     ..refused
                 };
                 if attempts < EchoPage::MAX_ATTEMPTS {
+                    let retry_at = now.plus_millis(EchoPage::RETRY_MILLIS);
                     return Ok(failed.owe(retry_at, cause));
                 }
 
@@ -467,11 +501,24 @@ impl EchoPage {
                     ..failed
                 })
             }
-            // Due at once, the newest page of a backlog would be asked about again before any behind it.
+            // Longer each time, for it never rests, and each call may be a cut of the month or a pause for everyone.
             Refusal::ProviderFailed
             | Refusal::EmbedderFailed
             | Refusal::ResultGone
-            | Refusal::NoAnswer => Ok(refused.owe(retry_at, cause)),
+            | Refusal::NoAnswer => {
+                let [first, second, later] = EchoPage::UNANSWERED_MILLIS;
+                let wait = match refused.unanswered {
+                    0 => first,
+                    1 => second,
+                    2.. => later,
+                };
+                let unanswered = EchoPage {
+                    unanswered: refused.unanswered + 1,
+                    ..refused
+                };
+
+                Ok(unanswered.owe(now.plus_millis(wait), cause))
+            }
             Refusal::SubjectExhausted
             | Refusal::AccountBusy
             | Refusal::ServiceUnavailable
@@ -484,6 +531,10 @@ impl EchoPage {
 
     // The page after one its echoes point at changed its passages, or none where it is owed a look anyway or has no echo.
     pub fn match_changed(self, now: EpochMillis) -> Option<EchoPage> {
+        if !self.content.has_writing {
+            return None;
+        }
+
         match self.derivation {
             Derivation::Settled(Settlement::Derived)
             | Derivation::Due {
@@ -503,6 +554,9 @@ impl EchoPage {
 
     // The page after an earlier day changed its passages, or none where it stands. Each change puts the look off again.
     pub fn history_changed(self, now: EpochMillis) -> Option<EchoPage> {
+        if !self.content.has_writing {
+            return None;
+        }
         let quiet_at = now.plus_millis(EchoPage::HISTORY_QUIET_MILLIS);
 
         match self.derivation {
@@ -523,6 +577,10 @@ impl EchoPage {
 
     // The page once other versions are served, or none where it ended under these or is owed anyway.
     pub fn version_moved(self, served: &PipelineVersions, now: EpochMillis) -> Option<EchoPage> {
+        if !self.content.has_writing {
+            return None;
+        }
+
         match self.derivation {
             Derivation::Settled(_) | Derivation::Resting => {
                 if self.derived.as_ref() == Some(served) {
@@ -539,9 +597,16 @@ impl EchoPage {
         }
     }
 
-    // Due from `ready_at`, or from when the page's day has room for another judgement.
+    // Due from `ready_at`, from when the page's day has room for a judgement, or once its wait for want of an answer is over.
     fn owe(self, ready_at: EpochMillis, cause: DueCause) -> EchoPage {
-        let ready_at = ready_at.max(self.judged.has_room_at());
+        let waits_until = match self.derivation {
+            Derivation::Due { ready_at, .. } if self.unanswered > 0 => ready_at,
+            Derivation::Due { .. }
+            | Derivation::Claimed { .. }
+            | Derivation::Settled(_)
+            | Derivation::Resting => EpochMillis::new(0),
+        };
+        let ready_at = ready_at.max(self.judged.has_room_at()).max(waits_until);
 
         EchoPage {
             derivation: Derivation::Due { ready_at, cause },
@@ -554,6 +619,7 @@ impl EchoPage {
             derivation: Derivation::Settled(settlement),
             derived: Some(versions.clone()),
             attempts: 0,
+            unanswered: 0,
             ..self
         }
     }
@@ -628,6 +694,13 @@ mod tests {
 
         let cut_page = claimed.store_cut(until, cut(body), now).unwrap();
         cut_page.judge(until, &versions("served"), now).unwrap()
+    }
+
+    // The page claimed then, and its call refused there and then.
+    fn refused(page: EchoPage, refusal: Refusal, now: EpochMillis) -> EchoPage {
+        let claimed = page.claim(Work::Derive, now).unwrap();
+        let until = end(&claimed);
+        claimed.refuse(until, refusal, &versions("served"), now).unwrap()
     }
 
     fn due(ready_at: EpochMillis, cause: DueCause) -> Derivation {
@@ -857,10 +930,11 @@ mod tests {
                 .clone()
                 .refuse(end(&claimed), refusal, &versions("served"), second(10))
                 .unwrap();
+            let judged_count = page.judged().times().len();
             (
                 page.derivation(),
-                page.attempts(),
-                page.judged().times().len(),
+                [page.attempts(), page.unanswered()],
+                judged_count,
             )
         };
 
@@ -869,20 +943,138 @@ mod tests {
         let at_once = due(second(10), cause);
         assert_eq!(
             after(Refusal::Declined),
-            (Derivation::Settled(Settlement::Declined), 0, 1)
+            (Derivation::Settled(Settlement::Declined), [0, 0], 1)
         );
-        assert_eq!(after(Refusal::Unusable), (in_six_hours, 1, 1));
-        assert_eq!(after(Refusal::ProviderFailed), (in_six_hours, 0, 1));
-        assert_eq!(after(Refusal::EmbedderFailed), (in_six_hours, 0, 1));
-        assert_eq!(after(Refusal::ResultGone), (in_six_hours, 0, 1));
-        assert_eq!(after(Refusal::NoAnswer), (in_six_hours, 0, 1));
-        assert_eq!(after(Refusal::SubjectExhausted), (at_once, 0, 0));
-        assert_eq!(after(Refusal::AccountBusy), (at_once, 0, 0));
-        assert_eq!(after(Refusal::ServiceUnavailable), (at_once, 0, 0));
-        assert_eq!(after(Refusal::PassExpired), (at_once, 0, 0));
-        assert_eq!(after(Refusal::PassRefused), (at_once, 0, 0));
-        assert_eq!(after(Refusal::Unexpected), (at_once, 0, 0));
-        assert_eq!(after(Refusal::EchoesOff), (at_once, 0, 0));
+        assert_eq!(after(Refusal::Unusable), (in_six_hours, [1, 0], 1));
+        assert_eq!(after(Refusal::ProviderFailed), (in_six_hours, [0, 1], 1));
+        assert_eq!(after(Refusal::EmbedderFailed), (in_six_hours, [0, 1], 1));
+        assert_eq!(after(Refusal::ResultGone), (in_six_hours, [0, 1], 1));
+        assert_eq!(after(Refusal::NoAnswer), (in_six_hours, [0, 1], 1));
+        assert_eq!(after(Refusal::SubjectExhausted), (at_once, [0, 0], 0));
+        assert_eq!(after(Refusal::AccountBusy), (at_once, [0, 0], 0));
+        assert_eq!(after(Refusal::ServiceUnavailable), (at_once, [0, 0], 0));
+        assert_eq!(after(Refusal::PassExpired), (at_once, [0, 0], 0));
+        assert_eq!(after(Refusal::PassRefused), (at_once, [0, 0], 0));
+        assert_eq!(after(Refusal::Unexpected), (at_once, [0, 0], 0));
+        assert_eq!(after(Refusal::EchoesOff), (at_once, [0, 0], 0));
+    }
+
+    #[test]
+    fn a_page_waits_longer_for_each_call_without_an_answer_and_never_rests() {
+        let mut page = saved("Big task", second(0));
+        let mut waits = Vec::new();
+        for refusal in [
+            Refusal::NoAnswer,
+            Refusal::ProviderFailed,
+            Refusal::ResultGone,
+            Refusal::EmbedderFailed,
+            Refusal::NoAnswer,
+        ] {
+            // A call that was never made tells nothing about the page.
+            let now = page.ready_at().unwrap();
+            page = refused(refused(page, Refusal::AccountBusy, now), refusal, now);
+            waits.push((page.ready_at().unwrap().millis() - now.millis()) / 3_600_000);
+        }
+
+        assert_eq!(waits, [6, 24, 7 * 24, 7 * 24, 7 * 24]);
+        assert_eq!((page.unanswered(), page.attempts()), (5, 0));
+    }
+
+    #[test]
+    fn any_answer_and_a_save_of_the_body_start_the_waits_over() {
+        let silent = refused(saved("Big task", second(0)), Refusal::NoAnswer, second(8));
+        assert_eq!(silent.unanswered(), 1);
+
+        let claimed = silent.clone().claim(Work::Derive, hour(7)).unwrap();
+        let until = end(&claimed);
+        let cut_page = claimed.store_cut(until, cut("Big task"), hour(7)).unwrap();
+        assert_eq!(cut_page.unanswered(), 0);
+
+        assert_eq!(judged(silent.clone(), "Big task").unanswered(), 0);
+        for answer in [Refusal::Declined, Refusal::Unusable] {
+            assert_eq!(refused(silent.clone(), answer, hour(7)).unanswered(), 0);
+        }
+
+        let spoken = HeldDocument::new("Big task".to_owned(), None, None, Source::Spoken);
+        assert_eq!(
+            silent.clone().save(&spoken, hour(1)).unwrap().unanswered(),
+            1
+        );
+        assert_eq!(
+            silent.save(&typed("Small task"), hour(1)).unwrap().unanswered(),
+            0
+        );
+    }
+
+    #[test]
+    fn what_changes_elsewhere_does_not_shorten_the_wait_of_an_unanswered_page() {
+        let settled = judged(saved("Big task", hour(0)), "Big task");
+        let reopened = settled.history_changed(hour(10)).unwrap();
+        let once = refused(reopened, Refusal::NoAnswer, hour(16));
+        let twice = refused(once, Refusal::NoAnswer, hour(22));
+
+        let by_history = twice.clone().history_changed(hour(23)).unwrap();
+        let by_match = twice.match_changed(hour(23)).unwrap();
+
+        assert_eq!(
+            by_history.derivation(),
+            due(hour(46), DueCause::HistoryChanged)
+        );
+        assert_eq!(by_match.derivation(), due(hour(46), DueCause::MatchChanged));
+    }
+
+    #[test]
+    fn a_page_without_writing_is_owed_nothing_whatever_changes() {
+        let first = saved(" ", hour(0));
+        let silent = refused(saved("Big task", hour(0)), Refusal::NoAnswer, hour(1));
+        let cleared = silent.save(&typed(""), hour(2)).unwrap();
+        let settled = judged(saved("Big task", hour(0)), "Big task");
+        let cleared_later = settled.save(&typed("\n"), hour(2)).unwrap();
+
+        for page in [first, cleared, cleared_later.clone()] {
+            assert_eq!(page.derivation(), Derivation::Settled(Settlement::Derived));
+            assert_eq!((page.cut(), page.unanswered()), (None, 0));
+            assert_eq!(page.clone().match_changed(hour(3)), None);
+            assert_eq!(page.clone().history_changed(hour(3)), None);
+            assert_eq!(page.version_moved(&versions("newer"), hour(3)), None);
+        }
+
+        // The old words again are a page to be cut again, for their passages went with the writing.
+        let written_again = cleared_later.save(&typed("Big task"), hour(4)).unwrap();
+        assert_eq!(
+            written_again.cause(),
+            Some(DueCause::Saved { opened_bytes: 8 })
+        );
+        assert!(!written_again.is_segmented(&SegmentVersion::served()));
+    }
+
+    #[test]
+    fn a_claim_under_way_takes_no_answer_once_its_page_is_left_without_writing() {
+        let claimed = saved("Big task", second(0)).claim(Work::Derive, second(8)).unwrap();
+        let until = end(&claimed);
+        let late = Err(StepError::NotClaimed {
+            day: claimed.day(),
+            until,
+        });
+        let cut_page = claimed.clone().store_cut(until, cut("Big task"), second(9)).unwrap();
+
+        let cleared = claimed.save(&typed(""), second(10)).unwrap();
+        let cleared_when_cut = cut_page.save(&typed(""), second(10)).unwrap();
+
+        for page in [cleared, cleared_when_cut] {
+            let versions = versions("served");
+            let own_cut = CutFrom::new(
+                page.content().body(),
+                SegmentVersion::served(),
+                EmbedVersion::new("served"),
+            );
+            assert_eq!(page.clone().store_cut(until, own_cut, second(11)), late);
+            assert_eq!(page.clone().judge(until, &versions, second(11)), late);
+            for refusal in [Refusal::NoAnswer, Refusal::Declined] {
+                let refused = page.clone().refuse(until, refusal, &versions, second(11));
+                assert_eq!(refused, late);
+            }
+        }
     }
 
     #[test]
@@ -1069,10 +1261,18 @@ mod tests {
     }
 
     #[test]
-    fn a_page_is_lately_saved_for_a_day() {
+    fn a_page_is_fresh_for_a_day_and_for_two_once_a_call_for_it_got_no_answer() {
         let page = saved("Big task", hour(10));
+        let silent = refused(page.clone(), Refusal::NoAnswer, hour(11));
+        let last_moment = |end: EpochMillis| EpochMillis::new(end.millis() - 1);
 
-        assert!(page.is_saved_lately(EpochMillis::new(hour(34).millis() - 1)));
+        assert!(page.is_saved_lately(last_moment(hour(34))));
         assert!(!page.is_saved_lately(hour(34)));
+        assert!(!silent.is_saved_lately(hour(34)));
+
+        assert!(page.is_fresh(last_moment(hour(34))));
+        assert!(!page.is_fresh(hour(34)));
+        assert!(silent.is_fresh(last_moment(hour(58))));
+        assert!(!silent.is_fresh(hour(58)));
     }
 }

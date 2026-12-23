@@ -43,7 +43,7 @@ impl Reopening {
 // What is stored of one page's echoes.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EchoesWrite {
-    // Those kept are added under this curator, or renewed, and those refused taken away. Every other stays as it was.
+    // The refused go, the kept are added or renewed under this curator, but for one of a passage gone by then. The others stay.
     Curated {
         curation: Curation,
         curator: CuratorVersion,

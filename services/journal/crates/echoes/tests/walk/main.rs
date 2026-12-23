@@ -3,7 +3,7 @@
 mod store;
 mod world;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::world::World;
 
@@ -106,46 +106,159 @@ fn a_new_embedder_has_a_page_judged_once_however_many_pages_it_echoes() {
 fn a_page_whose_calls_are_never_answered_is_asked_about_four_times_a_day_however_often_it_is_saved()
 {
     let mut world = World::alone(1);
+    world.silence(BTreeSet::from([0]));
 
-    let mut asked = 0;
     for minute in 0..24 * 60 - 1 {
         if minute % 120 == 0 {
             world.write(0, &format!("Big task number{minute}"));
         }
         world.wait(60_000);
         world.answer_elsewhere();
-        asked += usize::from(world.ask_in_vain());
+        world.serve();
     }
 
-    assert_eq!(asked, 4);
+    assert_eq!(world.take_unanswered(), BTreeMap::from([(0, 4)]));
 }
 
 #[test]
-fn pages_whose_cuts_are_never_answered_share_the_cuts_of_a_month() {
+fn a_backlog_that_is_never_answered_is_asked_about_less_and_less() {
     let mut world = World::backlog(5);
+    world.silence((0..5).collect());
 
-    // These 27 days lie in two months, of 100 cuts each.
+    world.live(27 * 24);
+
+    // At once, after 6 hours, a day, and then three weeks.
+    let six_times = (0..5).map(|page| (page, 6));
+    assert_eq!(world.take_unanswered(), six_times.collect());
+}
+
+#[test]
+fn while_no_call_at_all_is_answered_no_page_of_a_backlog_takes_another_s_turn() {
+    let mut world = World::backlog(5);
+    world.silence((0..5).collect());
+
+    // Nobody else is answered either, so that the pause grows to its longest.
     for _ in 0..27 * 24 * 6 {
         world.wait(600_000);
-        world.answer_elsewhere();
-        world.ask_in_vain();
+        world.serve();
     }
 
-    let cut = world.take_served().cut;
-    let shares = [0, 1, 2, 3, 4].map(|page| cut.iter().filter(|asked| **asked == page).count());
-    assert_eq!(shares, [40; 5]);
+    let six_times = (0..5).map(|page| (page, 6));
+    assert_eq!(world.take_unanswered(), six_times.collect());
 }
 
 #[test]
-fn while_no_call_at_all_is_answered_each_page_is_tried_before_any_is_tried_again() {
-    let mut world = World::backlog(5);
+fn an_edit_of_an_old_day_reaches_the_later_pages_past_one_that_is_never_answered() {
+    let mut world = World::alone(48);
+    world.write(0, "lisbon tickets are cheap.");
+    world.write(12, "a page no model finishes.");
+    world.write(40, "saw marta and her new violin.");
+    world.silence(BTreeSet::from([12]));
+    world.live(72);
+    assert_eq!(world.echoes(40), BTreeSet::new());
 
-    for _ in 0..5 * 6 {
-        world.wait(600_000);
-        world.ask_in_vain();
+    world.write(0, "lisbon tickets are cheap. marta sold the violin.");
+    world.live(8);
+
+    assert_eq!(world.echoes(40), BTreeSet::from([0]));
+}
+
+#[test]
+fn a_new_segmenter_has_today_s_page_judged_twice_however_many_pages_it_echoes() {
+    let topics = [
+        "marta", "violin", "lisbon", "tickets", "garden", "piano", "thesis", "dentist",
+    ];
+    let mut world = World::alone(48);
+    for (number, topic) in topics.iter().enumerate() {
+        world.write(number, &format!("{topic} again. {topic} slow."));
+    }
+    world.settle();
+
+    world.wait(48 * 3_600_000);
+    world.take_served();
+    world.move_versions("joined", "first");
+    let every_topic = topics.map(|topic| format!("about {topic} now."));
+    world.write(40, &every_topic.join(" "));
+    world.live(6);
+
+    // Once as it is saved, and once when every page it could echo is cut again.
+    let judged = world.take_served().judged;
+    assert_eq!(judged.iter().filter(|page| **page == 40).count(), 2);
+}
+
+#[test]
+fn a_page_that_is_never_answered_leaves_a_new_segmenter_the_cuts_of_the_month() {
+    let mut world = World::alone(48);
+    for number in 0..41 {
+        world.write(number, &format!("Big task number{number}"));
+    }
+    world.silence(BTreeSet::from([20]));
+    world.live(19 * 24);
+    world.take_served();
+
+    world.move_versions("joined", "first");
+    world.write(47, "Small task");
+    world.live(24);
+
+    let newest_first = (0..41).rev().filter(|page| *page != 20);
+    assert_eq!(world.take_served().cut, newest_first.collect::<Vec<_>>());
+}
+
+#[test]
+fn a_page_of_a_day_without_answers_is_judged_though_the_cuts_of_the_month_are_spent() {
+    let mut world = World::alone(180);
+    for number in 0..130 {
+        world.write(number, &format!("Big task number{number}"));
+    }
+    world.wait(72 * 3_600_000);
+    world.live(48);
+    assert_eq!(world.take_served().cut.len(), 100);
+
+    world.write(175, "Big task of today");
+    world.silence(BTreeSet::from([175]));
+    world.live(24);
+    world.silence(BTreeSet::new());
+    world.live(8);
+
+    assert_eq!(world.take_unanswered(), BTreeMap::from([(175, 2)]));
+    assert_eq!(world.take_served().judged, [175]);
+}
+
+#[test]
+fn a_journal_saved_in_one_day_is_cut_outside_the_month_s_cuts_for_that_day_alone() {
+    let mut world = World::alone(200);
+    for number in 0..200 {
+        world.write(number, &format!("Big task number{number}"));
     }
 
-    assert_eq!(world.take_served().cut, [4, 3, 2, 1, 0]);
+    for _ in 0..200 {
+        world.wait(60_000);
+        world.serve();
+    }
+    world.live(72);
+
+    let left_after_160: Vec<usize> = (0..40).rev().collect();
+    assert_eq!(world.take_served().cut, left_after_160);
+}
+
+#[test]
+fn a_page_left_without_writing_takes_its_echoes_along_and_no_answer_under_way() {
+    let mut world = World::alone(48);
+    world.write(0, "marta sold the violin.");
+    world.settle();
+    world.write(40, "saw marta and her new violin.");
+    world.settle();
+    assert_eq!(world.echoes(40), BTreeSet::from([0]));
+
+    world.wait(24 * 3_600_000);
+    world.take_served();
+    world.write(0, "marta kept the violin.");
+    world.wait(8_000);
+    assert!(world.interrupt(0, " "));
+
+    assert_eq!(world.echoes(40), BTreeSet::new());
+    world.settle();
+    assert_eq!(world.take_served().judged, [40]);
 }
 
 #[test]

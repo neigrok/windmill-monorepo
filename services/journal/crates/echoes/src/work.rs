@@ -7,7 +7,7 @@ pub enum Work {
     Derive,
     // Cut by the segmenter, which is paid for, and handed back.
     CutAlone,
-    // Placed again by the embedder, or found to be empty, and handed back: nothing is paid for.
+    // Placed again by the embedder and handed back: nothing is paid for.
     PlaceAlone,
 }
 

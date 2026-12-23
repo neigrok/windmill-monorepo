@@ -55,12 +55,13 @@ Its second half decides what is owed, when, and for whom:
   account.
 - **Echo page** (`echo_page.rs`): due, claimed, settled or resting. A claim is known by its end, so a page that was
   saved meanwhile takes no late answer. The quiet after a save grows with the day's judgements, so the last falls
-  after the writing.
+  after the writing. The wait after a call without an answer grows too, from 6 hours to a week. A page without writing
+  is owed nothing.
 - **Echo account** (`echo_account.rs`): the person's answer, until when the account is held back, and what it has
   spent. A part of each day's judgements is kept for pages saved in it.
 - **Answers** (`answers.rs`): every way a call can fail, whether it was paid for, and how long the worker pauses.
-- **Derivation** (`derivation.rs`): `DueAccount` chooses the next claim, and `Claim` turns each step's outcome into a
-  batch.
+- **Derivation** (`derivation.rs`): `DueAccount` chooses the next claim, what was just saved first and every cut before
+  a judgement, and `Claim` turns each step's outcome into a batch.
 - **Batch** (`batch.rs`): all that one step stores, whole or not at all. `Reopening` is a change to more pages than a
   step loads: storage makes it in one statement, and `Reopening::apply` is the rule that statement has to follow.
 - **Ports** (`ports.rs`): what the models and the storage will implement.
@@ -75,7 +76,7 @@ Each rule is pinned beside its code. `pages/tests/vectors` claims the cases a pa
 or its binding. `echoes/tests/walk` runs two accounts through random saves, claims, answers, lapses, restarts, new
 versions and a clock set back, over a small store that writes a batch as storage will. It checks after each step that no
 page is forgotten, paid for twice or judged from a body it no longer has. Beside it, short stories hold what a person
-would notice: a backlog, a writer who pauses, a new embedder, an edit of an old day.
+would notice: a backlog, a writer who pauses, a new embedder, an edit of an old day, a page that is never answered.
 
 ## Dependency rule
 

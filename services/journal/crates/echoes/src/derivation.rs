@@ -9,7 +9,7 @@ use crate::echo_page::{BodyHash, CutFrom, DueCause, EchoPage};
 use crate::errors::StepError;
 use crate::reconcile::PagePassages;
 use crate::verdicts::Curation;
-use crate::versions::{CuratorVersion, PipelineVersions};
+use crate::versions::PipelineVersions;
 use crate::work::Work;
 
 // An account and the pages owed for it: all of them, or the few that `claim` could choose or has to wait for.
@@ -22,11 +22,11 @@ pub struct DueAccount {
 // The order in which an account's ready pages are taken. Within one turn the newest day goes first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Turn {
-    SavedLately,
+    Fresh,
     ToCut,
-    ToJudge,
-    // Only the versions moved, so nobody waits for these.
+    // Only the versions moved. Judged between these cuts, a page would be judged again for each of them it echoes.
     OutdatedToCut,
+    ToJudge,
     OutdatedToJudge,
 }
 
@@ -82,21 +82,21 @@ impl DueAccount {
         now: EpochMillis,
     ) -> Option<(Turn, Work)> {
         let cause = page.cause()?;
-        let is_saved_lately = page.is_saved_lately(now);
         let is_cut = page.is_cut(versions);
-        let is_all_cut = self.owed.iter().all(|page| page.is_cut(versions));
+        // One that is put off holds up nobody: once it is cut, it has the later pages looked at again.
+        let is_all_cut = self.owed.iter().all(|page| page.is_cut(versions) || !page.is_ready(now));
 
-        // Neither a page without writing nor one whose own cut still stands buys another.
-        let is_free = !page.content().has_writing() || page.is_segmented(versions.segment());
-        let cut_alone = if is_free {
+        // A page whose own cut still stands buys no other.
+        let is_segmented = page.is_segmented(versions.segment());
+        let cut_alone = if is_segmented {
             Work::PlaceAlone
         } else {
             Work::CutAlone
         };
-        let may_cut = is_free || self.account.may_cut_backlog(now);
+        let may_cut = is_segmented || self.account.may_cut_backlog(now);
 
         match cause {
-            DueCause::Saved { .. } if is_saved_lately => Some((Turn::SavedLately, Work::Derive)),
+            DueCause::Saved { .. } if page.is_fresh(now) => Some((Turn::Fresh, Work::Derive)),
             DueCause::HistoryChanged if is_cut => {
                 is_all_cut.then_some((Turn::ToJudge, Work::Derive))
             }
@@ -217,7 +217,7 @@ impl Claim {
 
         let mut batch = EchoBatch::new();
         batch.save_page(judged);
-        let curator = CuratorVersion::served();
+        let curator = versions.judge().curator();
         let echoes = EchoesWrite::Curated { curation, curator };
         batch.write_echoes(self.account.account(), day, echoes);
 
@@ -316,7 +316,7 @@ mod tests {
 
     fn cut(page: EchoPage) -> EchoPage {
         let cut = cut_from(SegmentVersion::served(), "served");
-        page.with_record(Some(cut), None, RecentJudgements::default(), 0)
+        page.with_record(Some(cut), None, RecentJudgements::default(), 0, 0)
     }
 
     fn saved_early() -> DueCause {
@@ -375,7 +375,8 @@ mod tests {
     }
 
     #[test]
-    fn what_was_saved_lately_goes_first_then_cuts_then_judgements_and_the_newest_day_of_each() {
+    fn what_was_saved_lately_goes_first_then_every_cut_then_judgements_and_the_newest_day_of_each()
+    {
         let document = HeldDocument::new("Small task".to_owned(), None, None, Source::Typed);
         let saved_today = |number: u32| {
             let page = cut(page(number, saved_early()));
@@ -402,10 +403,10 @@ mod tests {
             (6, Work::CutAlone),
             (5, Work::CutAlone),
             (4, Work::CutAlone),
+            (11, Work::CutAlone),
             (3, Work::Derive),
             (2, Work::Derive),
             (1, Work::Derive),
-            (11, Work::CutAlone),
             (12, Work::Derive),
         ];
         assert_eq!(
@@ -415,19 +416,53 @@ mod tests {
     }
 
     #[test]
-    fn a_page_due_for_its_history_alone_waits_until_every_due_page_is_cut() {
+    fn a_page_due_for_its_history_alone_waits_for_the_cuts_that_can_be_made_now() {
         let later = cut(page(9, DueCause::HistoryChanged));
-        let not_ready = page(1, saved_early()).claim(Work::CutAlone, now()).unwrap().refuse(
-            now().plus_millis(EchoPage::LEASE_MILLIS),
-            Refusal::Unusable,
-            &versions(),
-            now(),
-        );
+        let uncut = page(1, saved_early());
+        let judged_next = Some((day(9).text(), Work::Derive));
 
-        assert_eq!(claimed(&[later.clone(), not_ready.unwrap()]), None);
         assert_eq!(
-            claimed(&[later, cut(page(1, saved_early()))]),
-            Some((day(9).text(), Work::Derive))
+            claimed(&[later.clone(), uncut.clone()]),
+            Some((day(1).text(), Work::CutAlone))
+        );
+        assert_eq!(claimed(&[later.clone(), cut(uncut.clone())]), judged_next);
+
+        let earlier = EpochMillis::new(now().millis() - 1);
+        let put_off = uncut.claim(Work::CutAlone, earlier).unwrap().refuse(
+            earlier.plus_millis(EchoPage::LEASE_MILLIS),
+            Refusal::NoAnswer,
+            &versions(),
+            earlier,
+        );
+        assert_eq!(claimed(&[later, put_off.unwrap()]), judged_next);
+    }
+
+    #[test]
+    fn a_page_due_for_its_history_waits_on_where_the_cuts_of_the_month_are_spent() {
+        let spent = (0..100).fold(turned_on("John Doe", hour(0)), |account, _| {
+            account.serve(Work::CutAlone, now())
+        });
+        let later = cut(page(9, DueCause::HistoryChanged));
+
+        assert_eq!(claimed_by(spent, &[later, page(1, saved_early())]), None);
+    }
+
+    #[test]
+    fn a_page_without_an_answer_goes_before_a_backlog_for_a_second_day() {
+        let document = HeldDocument::new("Small task".to_owned(), None, None, Source::Typed);
+        let saved_yesterday = page(2, saved_early()).save(&document, hour(970)).unwrap();
+        let claimed_then = saved_yesterday.clone().claim(Work::Derive, hour(971)).unwrap();
+        let until = claimed_then.claimed_until().unwrap();
+        let silent = claimed_then.refuse(until, Refusal::NoAnswer, &versions(), hour(971)).unwrap();
+        let newer = page(5, saved_early());
+
+        assert_eq!(
+            claimed(&[newer.clone(), saved_yesterday]),
+            Some((day(5).text(), Work::CutAlone))
+        );
+        assert_eq!(
+            claimed(&[newer, silent]),
+            Some((day(2).text(), Work::Derive))
         );
     }
 
@@ -472,19 +507,18 @@ mod tests {
             None,
             RecentJudgements::default(),
             0,
+            0,
         );
-        let blank = HeldDocument::new(" ".to_owned(), None, None, Source::Typed);
-        let blank_page = EchoPage::first(AccountId::new("John Doe"), day(2), &blank, hour(0));
         assert_eq!(
             next(embedder_moved),
             Some((day(1).text(), Work::PlaceAlone))
         );
-        assert_eq!(next(blank_page), Some((day(2).text(), Work::PlaceAlone)));
 
         let segmenter_moved = page(3, DueCause::VersionMoved).with_record(
             Some(cut_from(SegmentVersion::new("older"), "served")),
             None,
             RecentJudgements::default(),
+            0,
             0,
         );
         assert_eq!(next(segmenter_moved.clone()), None);
@@ -637,13 +671,14 @@ mod tests {
         let selection = PageSelection::new(&[], &[], &HashSet::new(), &SelectionRules::SHIPPED, 0);
         let curation = Curation::new(&selection, None, &[]);
 
+        let versions = versions();
         let batch =
-            claim(cut(page(1, saved_early()))).judge(curation.clone(), &versions(), now()).unwrap();
+            claim(cut(page(1, saved_early()))).judge(curation.clone(), &versions, now()).unwrap();
 
         let states: Vec<Derivation> = batch.pages().values().map(EchoPage::derivation).collect();
         assert_eq!(states, [Derivation::Settled(Settlement::Derived)]);
         let echoes: Vec<&EchoesWrite> = batch.echoes().values().collect();
-        let curator = CuratorVersion::served();
+        let curator = versions.judge().curator();
         assert_eq!(echoes, [&EchoesWrite::Curated { curation, curator }]);
     }
 

@@ -43,6 +43,7 @@ impl Store {
             page.derived().cloned(),
             page.judged().clone(),
             page.attempts(),
+            page.unanswered(),
         );
 
         self.pages.insert((page.account().clone(), page.day()), record);
@@ -106,12 +107,18 @@ impl Store {
             }
         }
 
+        let rows = self.passages.values().flat_map(|placed| &placed.rows);
+        let standing: BTreeSet<PassageId> = rows.map(StoredPassage::id).collect();
         for (key, write) in batch.echoes() {
             let echoes = self.echoes.entry(key.clone()).or_default();
             match write {
                 EchoesWrite::Curated { curation, .. } => {
                     echoes.retain(|echo, _| !curation.refused().contains(echo));
-                    let kept = curation.kept().iter().map(|echo| echo.pairing());
+                    let kept =
+                        curation.kept().iter().map(|echo| echo.pairing()).filter(|pairing| {
+                            let echo = pairing.echo();
+                            standing.contains(&echo.trigger()) && standing.contains(&echo.matched())
+                        });
                     echoes.extend(kept.map(|pairing| (pairing.echo(), pairing.match_day())));
                 }
                 EchoesWrite::Cleared => echoes.clear(),
@@ -167,7 +174,7 @@ impl Store {
         DueAccount::new(account.clone(), owed.cloned().collect())
     }
 
-    // The few rows storage is asked for in place of all: one claimed, one not cut, the newest ready of each kind.
+    // The few rows storage is asked for in place of all: one claimed, and the newest ready of each kind.
     pub fn due_in_few_rows(
         &self,
         account: &EchoAccount,
@@ -181,10 +188,8 @@ impl Store {
             .collect();
 
         let mut few: BTreeMap<Day, EchoPage> = BTreeMap::new();
-        let claimed = owed.iter().find(|page| page.is_claimed(now));
-        let uncut = owed.iter().find(|page| !page.is_cut(versions));
-        for page in claimed.into_iter().chain(uncut) {
-            few.insert(page.day(), (*page).clone());
+        if let Some(claimed) = owed.iter().find(|page| page.is_claimed(now)) {
+            few.insert(claimed.day(), (*claimed).clone());
         }
 
         let mut newest: BTreeMap<(u8, bool, bool, bool, bool), &EchoPage> = BTreeMap::new();
@@ -199,9 +204,9 @@ impl Store {
             let kind = (
                 cause,
                 page.is_saved_lately(now),
+                page.is_fresh(now),
                 page.is_cut(versions),
                 page.is_segmented(versions.segment()),
-                page.content().has_writing(),
             );
             newest.insert(kind, page);
         }

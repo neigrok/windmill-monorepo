@@ -128,7 +128,7 @@ pub trait EchoPageRepository<H>: Send + Sync {
         day: Day,
     ) -> impl Future<Output = Result<Option<EchoPage>, Self::Fault>> + Send;
 
-    // Enough of those owed for `DueAccount`: one claimed, one uncut, and of the ready the newest of each cause, age and `Work`.
+    // Enough of those owed for `DueAccount`: one claimed, and of the ready the newest for each cause, saved lately or not, fresh or not, cut or not, segmented or not.
     fn find_owed(
         &self,
         handle: &mut H,
@@ -151,7 +151,7 @@ pub trait EchoPageRepository<H>: Send + Sync {
         handle: &mut H,
     ) -> impl Future<Output = Result<Vec<EchoPage>, Self::Fault>> + Send;
 
-    // Accounts that saved a page since, and hold one that ended under other versions.
+    // Accounts that saved a page since, and hold one with writing that ended under other versions.
     fn find_outdated_accounts(
         &self,
         handle: &mut H,
@@ -210,7 +210,7 @@ pub trait DismissalRepository<H>: Send + Sync {
 pub trait BatchWriter<H>: Send + Sync {
     type Fault: Send;
 
-    // Whole or not at all: pages and accounts at the versions loaded, then passages and echoes, then the reopenings.
+    // Whole or not at all: each echo's two pages locked, in day order, the rows at the versions loaded, and the reopenings last.
     fn write(
         &self,
         handle: &mut H,

@@ -75,6 +75,13 @@ impl JudgeVersion {
         JudgeVersion(format!("{}/{}", curator.as_str(), digest(&knobs)))
     }
 
+    // Its curator is all but the digest at its end.
+    pub fn curator(&self) -> CuratorVersion {
+        let curator = self.0.rsplit_once('/').map_or(self.as_str(), |(curator, _)| curator);
+
+        CuratorVersion::new(curator)
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -146,7 +153,7 @@ mod tests {
             "claude-sonnet-5/low/7e7dea1d/f600/43703d48"
         );
         assert_eq!(
-            CuratorVersion::served().as_str(),
+            served.judge().curator().as_str(),
             "claude-sonnet-5/low/7e7dea1d/f600"
         );
     }

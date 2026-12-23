@@ -42,6 +42,8 @@ impl Met {
     pub fn missing(&self) -> Vec<&'static str> {
         let situations = [
             "a page saved while claimed",
+            "a page left without writing",
+            "a page left without writing while claimed",
             "a late answer refused",
             "a stale write refused",
             "a lapsed claim taken over",
@@ -64,13 +66,19 @@ impl Met {
     }
 }
 
-// A worker with a claim and, once it has asked for something, the body it asked about.
+// What a call was made with: the page's body, and the passages of the account as they were.
+struct Asked {
+    body: String,
+    newest: Vec<EmbeddedPassage>,
+}
+
+// A worker with a claim and, once it has asked for something, what it asked with.
 struct Worker {
     claim: Claim,
     claimed_at: EpochMillis,
     // How often the page had been saved or claimed by then, its own claim among them.
     moves: usize,
-    asked: Option<String>,
+    asked: Option<Asked>,
 }
 
 // The days, by their number, in the order their pages were cut alone and judged.
@@ -88,6 +96,8 @@ pub struct World {
     store: Store,
     workers: Vec<Worker>,
     days: usize,
+    // The days, by their number, for whose pages no call is answered.
+    silent: BTreeSet<usize>,
     // What each page says now, and what it said when it was last judged or declined.
     bodies: BTreeMap<(AccountId, Day), String>,
     ended: BTreeMap<(AccountId, Day), String>,
@@ -101,7 +111,10 @@ pub struct World {
     moves: BTreeMap<(AccountId, Day), usize>,
     // Why each page was owed after the step before.
     causes: BTreeMap<(AccountId, Day), Option<DueCause>>,
+    // The claims that were seen past their end. A clock set back makes one look alive again.
+    lapsed: BTreeSet<(AccountId, Day, EpochMillis)>,
     served: Served,
+    unanswered: BTreeMap<usize, usize>,
     met: Met,
 }
 
@@ -147,6 +160,7 @@ impl World {
             store: Store::default(),
             workers: Vec::new(),
             days,
+            silent: BTreeSet::new(),
             bodies: BTreeMap::new(),
             ended: BTreeMap::new(),
             outdated: BTreeSet::new(),
@@ -155,7 +169,9 @@ impl World {
             busiest_day: 0,
             moves: BTreeMap::new(),
             causes: BTreeMap::new(),
+            lapsed: BTreeSet::new(),
             served: Served::default(),
+            unanswered: BTreeMap::new(),
             met: Met::default(),
         }
     }
@@ -231,15 +247,23 @@ impl World {
         self.check();
     }
 
-    // Whether there was a page to claim. Its call is made, and nobody answers it.
-    pub fn ask_in_vain(&mut self) -> bool {
-        self.claim_next();
-        let is_claimed = !self.workers.is_empty();
-        self.work(None);
-        self.work(Some(Refusal::NoAnswer));
+    // So many hours in which the worker looks for a page every ten minutes, and another account's calls are answered.
+    pub fn live(&mut self, hours: u64) {
+        for _ in 0..hours * 6 {
+            self.wait(600_000);
+            self.answer_elsewhere();
+            self.serve();
+        }
+    }
 
-        self.check();
-        is_claimed
+    // From now on no call is answered for the pages of these days, and every other is.
+    pub fn silence(&mut self, numbers: BTreeSet<usize>) {
+        self.silent = numbers;
+    }
+
+    // How often each page was asked about in vain since this was last asked, by its day's number.
+    pub fn take_unanswered(&mut self) -> BTreeMap<usize, usize> {
+        std::mem::take(&mut self.unanswered)
     }
 
     // An account that is not in this world is answered, and the next pause is a first one again.
@@ -403,7 +427,12 @@ impl World {
         let saved = match self.store.pages.get(&key).cloned() {
             Some(page) => {
                 if page.is_claimed(self.now) && page.content().body() != BodyHash::new(&body) {
-                    self.met.count("a page saved while claimed");
+                    let is_left_blank = !document.has_writing();
+                    self.met.count(if is_left_blank {
+                        "a page left without writing while claimed"
+                    } else {
+                        "a page saved while claimed"
+                    });
                 }
                 page.save(&document, self.now)
             }
@@ -411,10 +440,50 @@ impl World {
         };
 
         self.bodies.insert(key.clone(), body);
-        if let Some(page) = saved {
-            *self.moves.entry(key).or_default() += 1;
-            self.store.save_page(page);
+        let Some(page) = saved else {
+            return;
+        };
+
+        *self.moves.entry(key.clone()).or_default() += 1;
+        let has_writing = page.content().has_writing();
+        self.store.save_page(page);
+        if !has_writing {
+            self.clear(&key);
         }
+    }
+
+    // What the save itself does where it leaves no writing: the page's passages go, and every echo from it and into it.
+    fn clear(&mut self, key: &(AccountId, Day)) {
+        self.met.count("a page left without writing");
+        let stored = self.store.passages.get(key).map_or(vec![], |placed| placed.rows.clone());
+        let nothing = ReconciledPassages::new(&stored, vec![], self.versions.embed());
+        let cleared = nothing.place(vec![]).unwrap();
+
+        let mut batch = EchoBatch::new();
+        if cleared.is_changed() {
+            let later = Reopening::Later {
+                day: key.1,
+                now: self.now,
+            };
+            batch.reopen(&key.0, later);
+            self.outdate_later(key);
+        }
+        batch.replace_passages(&key.0, key.1, cleared);
+        assert!(self.store.write(&batch));
+
+        self.cut.remove(key);
+        self.end(key);
+    }
+
+    // The pages of later days that were judged with this one as it was.
+    fn outdate_later(&mut self, key: &(AccountId, Day)) {
+        let later = self.store.pages.iter().filter(|((account, day), page)| {
+            *account == key.0 && *day > key.1 && page.content().has_writing()
+        });
+        let judged =
+            later.map(|(page, _)| page.clone()).filter(|page| self.ended.contains_key(page));
+
+        self.outdated.extend(judged.collect::<Vec<_>>());
     }
 
     // Mostly a deploy that moved a version. No worker is left, and every claim is given up.
@@ -546,25 +615,35 @@ impl World {
                 worker.claim = self.reloaded(worker.claim, &key);
                 let body = self.bodies[&key].clone();
                 let segment = self.versions.segment().clone();
-                let is_free = body.trim().is_empty() || worker.claim.page().is_segmented(&segment);
+                let is_free = worker.claim.page().is_segmented(&segment);
                 let is_stored = self.cut.get(&key) == Some(&(body.clone(), segment));
                 assert!(is_free || !is_stored, "a cut is paid for twice");
-                worker.asked = Some(body);
+
+                let newest = self.store.find_newest(&key.0, self.versions.embed());
+                worker.asked = Some(Asked { body, newest });
                 self.workers.push(worker);
             }
             return;
         };
 
-        let is_unreadable = asked.starts_with("unreadable");
-        if let Some(refusal) = refusal.or(is_unreadable.then_some(Refusal::Unusable)) {
+        let number = self.number(key.1);
+        let is_silent = self.silent.contains(&number);
+        let is_unreadable = asked.body.starts_with("unreadable");
+        let refusal = refusal
+            .or(is_silent.then_some(Refusal::NoAnswer))
+            .or(is_unreadable.then_some(Refusal::Unusable));
+        if let Some(refusal) = refusal {
+            if refusal == Refusal::NoAnswer {
+                *self.unanswered.entry(number).or_default() += 1;
+            }
             self.refuse(worker, &key, refusal);
             return;
         }
 
         if worker.claim.page().is_cut(&self.versions) {
-            self.judge(worker, &key, &asked);
+            self.judge(worker, &key, asked);
         } else {
-            self.cut(worker, &key, &asked);
+            self.cut(worker, &key, &asked.body);
         }
     }
 
@@ -626,17 +705,14 @@ impl World {
 
     fn cut(&mut self, worker: Worker, key: &(AccountId, Day), asked: &str) {
         let passages = self.passages(key, asked);
-        let pointing: Vec<(AccountId, Day)> = self
-            .store
-            .find_days_pointing_at(&key.0, key.1)
-            .into_iter()
-            .map(|day| (key.0.clone(), day))
-            .collect();
-        let pages = pointing.iter().map(|key| self.store.pages[key].clone()).collect();
+        let days = self.store.find_days_pointing_at(&key.0, key.1);
+        let pointing =
+            days.into_iter().map(|day| self.store.pages[&(key.0.clone(), day)].clone()).collect();
 
         let claim = self.reloaded(worker.claim, key);
         let body = BodyHash::new(asked);
-        let Ok(batch) = claim.clone().cut(body, passages, pages, &self.versions, self.now) else {
+        let Ok(batch) = claim.clone().cut(body, passages, pointing, &self.versions, self.now)
+        else {
             self.refused_late(key, worker.moves, worker.claimed_at);
             return;
         };
@@ -652,9 +728,7 @@ impl World {
             (asked.to_owned(), self.versions.segment().clone()),
         );
         if self.store.findable(key) != findable {
-            let later = self.store.pages.keys().filter(|page| page.0 == key.0 && page.1 > key.1);
-            let moved: Vec<(AccountId, Day)> = later.cloned().chain(pointing).collect();
-            self.outdated.extend(moved.into_iter().filter(|page| self.ended.contains_key(page)));
+            self.outdate_later(key);
         }
         if claim.work() == Work::Derive {
             self.workers.push(Worker {
@@ -665,13 +739,10 @@ impl World {
         }
     }
 
-    fn judge(&mut self, worker: Worker, key: &(AccountId, Day), asked: &str) {
-        let page: Vec<EmbeddedPassage> = self.store.passages[key]
-            .rows
-            .iter()
-            .map(|passage| passage.clone().into_embedded(key.1))
-            .collect();
-        let newest = self.store.find_newest(&key.0, self.versions.embed());
+    fn judge(&mut self, worker: Worker, key: &(AccountId, Day), asked: Asked) {
+        let Asked { body, newest } = asked;
+        let page: Vec<EmbeddedPassage> =
+            newest.iter().filter(|passage| passage.day() == key.1).cloned().collect();
         let rules = SelectionRules::SHIPPED;
         let selection = PageSelection::new(&page, &newest, &HashSet::new(), &rules, 0);
         let question = CuratorQuestion::new(&page, &newest, selection.pairings());
@@ -682,7 +753,7 @@ impl World {
         // First with the rows it asked with. Where one has moved the batch is refused whole, and it decides again.
         let stale = worker.claim.clone().judge(curation.clone(), &self.versions, self.now);
         if stale.is_ok_and(|batch| self.store.write(&batch)) {
-            self.end_judged(key, asked);
+            self.end_judged(key, &body);
             return;
         }
 
@@ -691,7 +762,7 @@ impl World {
         match claim.judge(curation, &self.versions, self.now) {
             Ok(batch) => {
                 assert!(self.store.write(&batch));
-                self.end_judged(key, asked);
+                self.end_judged(key, &body);
             }
             Err(_) => self.refused_late(key, worker.moves, worker.claimed_at),
         }
@@ -761,10 +832,22 @@ impl World {
     }
 
     fn check(&mut self) {
+        let lapsed = self.store.pages.iter().filter_map(|((account, day), page)| {
+            let until = page.claimed_until().filter(|until| *until <= self.now)?;
+            Some((account.clone(), *day, until))
+        });
+        self.lapsed.extend(lapsed);
+
         for account in self.store.accounts.values() {
             let id = account.account();
             let pages = self.store.pages.values().filter(|page| page.account() == id);
-            let claimed = pages.filter(|page| page.is_claimed(self.now)).count();
+            let claimed = pages
+                .filter(|page| {
+                    let claim = page.claimed_until().map(|until| (id.clone(), page.day(), until));
+                    page.is_claimed(self.now)
+                        && claim.is_some_and(|claim| !self.lapsed.contains(&claim))
+                })
+                .count();
             assert!(claimed <= 1, "an account has two pages at work");
 
             assert!(account.cuts().count() <= EchoAccount::BACKLOG_CUTS_A_MONTH);
@@ -782,6 +865,15 @@ impl World {
 
         for (key, page) in &self.store.pages {
             assert_eq!(page.content().body(), BodyHash::new(&self.bodies[key]));
+            if !page.content().has_writing() {
+                let has_passages =
+                    self.store.passages.get(key).is_some_and(|placed| !placed.rows.is_empty());
+                assert!(
+                    !has_passages,
+                    "a passage is stored after its page was cleared"
+                );
+                assert_eq!(page.cause(), None, "a page without writing is owed a look");
+            }
 
             let was_outdated = self.causes.get(key) == Some(&Some(DueCause::VersionMoved));
             let is_brought_forward = matches!(
