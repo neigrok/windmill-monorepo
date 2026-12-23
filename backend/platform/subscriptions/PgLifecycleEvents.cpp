@@ -1,8 +1,8 @@
 #include "platform/subscriptions/PgLifecycleEvents.h"
 
+#include "platform/adapters/crypto/Sha256.h"
 #include "platform/adapters/json/JsonText.h"
 #include "platform/application/WriteObservation.h"
-#include "platform/domain/sync/Digest.h"
 #include "platform/subscriptions/PgEntitlementCopy.h"
 
 #include <algorithm>
@@ -23,7 +23,7 @@ const std::map<std::string, std::string> kRecordedAs{
     {"expired", "subscription_expired"},
     {"revoked", "subscription_revoked"}};
 
-std::string digest(const std::string& text) { return sync::sha256(text).hex().substr(0, 32); }
+std::string digest(const std::string& text) { return sha256Hex(text).substr(0, 32); }
 
 // The event as the store records it. Its properties are bounded words: the feed reads a store it does not name as
 // `unknown` and refuses an environment it does not, and an offer is one of §3.1's, `none`, or `unknown` for one the

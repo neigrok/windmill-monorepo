@@ -16,16 +16,6 @@
 
 namespace wm {
 
-// One product's share of erasing an account. `statements` are the DELETEs for its rows that no foreign key to users
-// cascades from, each taking the account's id as text in $1, run in order inside the erasing transaction once it holds
-// every scope it ends.
-// `committed` is told, once that transaction commits, the first column of every row the statements' RETURNING clauses
-// answered, so the product can drop what it holds of them in memory.
-struct AccountErasure {
-  std::vector<std::string> statements;
-  std::function<void(const std::vector<std::string>& erased)> committed;
-};
-
 // Postgres-backed accounts, magic links, and sessions. Times the domain owns (expiry, the
 // rate window) are stored as epoch-millisecond bigints, so the adapter passes UnixMs
 // through untouched; created_at timestamptz columns stay only for human inspection.
@@ -35,13 +25,13 @@ struct AccountErasure {
 // `keys` and `oauth`.
 class PgAuthRepository : public AuthRepository, public ServiceAcknowledgements {
 public:
-  // `productErasures` name every product's rows the users row's own cascade does not reach; the platform's own are
-  // erased here. A close revokes the account's connected tools through `oauth` and its API keys through `keys`, either
-  // built over the same pool when left out, so every close revokes both. Neither stores another for the account once
-  // its close commits: a code, token or key insert reads the account open under a lock its close's lock excludes.
+  // `erased` runs once an erasure's transaction commits, so what it owes elsewhere is tried at once. A close revokes the
+  // account's connected tools through `oauth` and its API keys through `keys`, either built over the same pool when left
+  // out, so every close revokes both. Neither stores another for the account once its close commits: a code, token or
+  // key insert reads the account open under a lock its close's lock excludes.
   // Every credential ends by `owing`, the one `oauth` and `keys` end theirs by; left out, by OwingNothing.
   explicit PgAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<PgAccountFootprint> footprint = nullptr,
-                            std::vector<AccountErasure> productErasures = {},
+                            std::function<void()> erased = {},
                             std::shared_ptr<PgOAuthRepository> oauth = nullptr,
                             std::shared_ptr<PgMcpKeyRepository> keys = nullptr,
                             std::shared_ptr<ServiceOwing> owing = nullptr);
@@ -94,24 +84,25 @@ public:
   void insertForkedSession(const std::string& digest, const UserId& user, UnixMs expiresAt,
                            const std::string& userAgent, UnixMs seenAt, const std::string& forkSource) override;
   std::optional<StoredSession> findSession(const std::string& digest) override;
+  std::optional<StoredSession> findSessionById(const std::string& sessionId) override;
   bool refreshSession(const std::string& digest, UnixMs expiresAt, UnixMs seenAt,
                       const std::string& userAgent) override;
   void deleteSession(const std::string& digest) override;
-  Recorded recordSyncReplica(const std::string& sessionDigest, const UserId& account, const std::string& replica) override;
   bool recordServiceReplica(ProductService service, const std::string& sessionId, const std::string& replica,
                             UnixMs now) override;
 
   std::vector<SessionRow> listSessions(const UserId& userId) override;
-  std::optional<std::string> revokeSession(const UserId& userId, const std::string& sessionId) override;
-  std::vector<std::string> revokeSessionsExcept(const UserId& userId, const std::string& keepDigest) override;
-  std::vector<std::string> revokeAllSessions(const UserId& userId) override;
+  void revokeSession(const UserId& userId, const std::string& sessionId) override;
+  void revokeSessionsExcept(const UserId& userId, const std::string& keepDigest) override;
 
 private:
+  // The session not revoked that `condition` holds for, with `value` as its $1.
+  std::optional<StoredSession> sessionWhere(const std::string& condition, const std::string& value);
   // Every credential of the account, ended in `txn` with the account's row locked: the one list both closes, a link and
   // an Apple takeover take, so none can leave a credential another revokes.
   RevokedCredentials revokeCredentials(pqxx::work& txn, const UserId& userId);
-  // The sessions `selected` holds, ended in `txn` as `owing` answers; the digests of those it ended.
-  std::vector<std::string> endSessions(pqxx::work& txn, const pqxx::result& selected);
+  // The sessions `selected` holds, ended in `txn` as `owing` answers.
+  void endSessions(pqxx::work& txn, const pqxx::result& selected);
   // Both accounts of a fold or a takeover locked in `txn`: the first found gone, nullopt where both stand.
   std::optional<UserId> lockFold(pqxx::work& txn, const UserId& from, const UserId& to);
   // `drop`, the transaction of a door that drops the account `dropped` at `now`, run between the two halves of its
@@ -125,7 +116,7 @@ private:
 
   std::shared_ptr<PgPool> pool_;
   std::shared_ptr<PgAccountFootprint> footprint_;
-  std::vector<AccountErasure> productErasures_;
+  std::function<void()> erased_;
   std::shared_ptr<ServiceOwing> owing_;
   std::shared_ptr<PgOAuthRepository> oauth_;
   std::shared_ptr<PgMcpKeyRepository> keys_;

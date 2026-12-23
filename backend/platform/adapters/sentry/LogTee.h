@@ -4,7 +4,6 @@
 
 #include <chrono>
 #include <cstddef>
-#include <cstdio>
 #include <functional>
 #include <memory>
 #include <string>
@@ -39,8 +38,7 @@ private:
   std::thread writer_;
 };
 
-void installLogTee(std::shared_ptr<SentryClient> sentry, SentryClient::Level minimum,
-                   std::FILE* output = stdout);
+void installLogTee(std::shared_ptr<SentryClient> sentry, SentryClient::Level minimum);
 bool drainLogTee(std::chrono::milliseconds timeout = std::chrono::seconds(1));
 bool stopLogTee(std::chrono::milliseconds timeout = std::chrono::seconds(2));
 

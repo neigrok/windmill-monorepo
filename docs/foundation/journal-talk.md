@@ -17,8 +17,7 @@ is pulled whole and when a take ends with its mark standing. The web runs Talk t
 runs every story of §9, the browser captures through an audio worklet, a driver runs a take in one tab, opening a press
 quick where D-7 lets it, and the journal room draws the rail's Talk with its hold and lock, Stop, the Talk line and the
 band from the web's design. The backend's
-`POST /v1/journal/transcribe` is retired, and the backend holds no transcriber
-([journal architecture](../../backend/products/journal/ARCHITECTURE.md)).
+`POST /v1/journal/transcribe` is gone, and the backend holds no transcriber.
 The owner revised the press on 2026-12-12: a tap, a hold and a lock (R-21), and the microphone
 opening at the press (R-22). Both platforms' journal domains run their stories, and the iPhone and the web run both.
 The build order lives in the Journal Talk

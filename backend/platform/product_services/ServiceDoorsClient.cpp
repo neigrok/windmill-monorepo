@@ -2,7 +2,6 @@
 
 #include "platform/adapters/json/JsonText.h"
 #include "platform/domain/Origin.h"
-#include "platform/domain/sync/Jcs.h"
 
 #include <curl/curl.h>
 #include <json/json.h>
@@ -124,15 +123,12 @@ bool ServiceDoorsClient::holdsIn(const DoorAnswer& answer, const std::string& do
   if (answer.status != 200)
     throw std::runtime_error(service + "'s " + door + " door answered " + answer.word() + ", not 200");
 
-  Json::Value read;
-  try {
-    read = sync::parseJson(answer.body);
-  } catch (const sync::JsonError&) {
+  const std::optional<Json::Value> read = parseWhole(answer.body);
+  if (!read || !read->isObject())
     throw std::runtime_error(service + "'s " + door + " door answered 200 with no JSON object");
-  }
-  if (!read.isObject() || !read["holds"].isBool())
+  if (!(*read)["holds"].isBool())
     throw std::runtime_error(service + "'s " + door + " door answered 200 with no boolean holds");
-  return read["holds"].asBool();
+  return (*read)["holds"].asBool();
 }
 
 DoorAnswer ServiceDoorsClient::send(const char* method, const std::string& path, const std::string& body,

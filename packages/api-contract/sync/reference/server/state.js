@@ -191,6 +191,11 @@ export class ServerState {
     return (this.revisions[scope] ?? []).filter((r) => recordKey(r.t, r.id) === recordKey(t, id) && r.field === field);
   }
 
+  forgetRevisions(scope, t, id, field) {
+    const forgotten = new Set(this.revisionsOf(scope, t, id, field));
+    if (forgotten.size > 0) this.revisions[scope] = this.revisions[scope].filter((revision) => !forgotten.has(revision));
+  }
+
   keepRevision(scope, revision, keep) {
     this.revisions[scope] ??= [];
     this.revisions[scope].push(revision);

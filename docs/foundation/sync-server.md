@@ -6,7 +6,7 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 ## §0 Status and scope
 
 **Status:** Being built in `packages/sync`, whose [ARCHITECTURE.md](../../packages/sync/ARCHITECTURE.md)
-says what exists. The C++ server in `backend/platform` serves every product today. The build order
+says what exists. The roadmap service runs it; gym's and journal's are being built on it. The build order
 lives in the Rust tree (`t_b367a955fc55bdce`). Its step `implement-sync-server` opens the build tree,
 and each node there lands as one pull request.
 
@@ -107,7 +107,7 @@ packages/sync/
                      record.rs versions.rs delta.rs join.rs row.rs digest.rs cursor.rs limits.rs errors.rs
                      declarations/  registry.rs types.rs fields.rs identity.rs domain.rs values.rs
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
-                     text/          tokens.rs script.rs diff3.rs merge.rs
+                     text/          tokens.rs script.rs edit.rs diff3.rs merge.rs
     server/src/      engine.rs envelope.rs access.rs pages.rs push.rs hello.rs retention.rs refusal.rs threads.rs
                      client.rs errors.rs erasure.rs fence.rs revisions.rs
                      ports/       store.rs clock.rs product.rs call.rs inverse.rs publisher.rs principal.rs
@@ -215,7 +215,7 @@ packages/sync/
   fields it changes otherwise, and property tests prove it associative, commutative and idempotent.
   `Record::encode()` writes a record by its own declaration. Nothing recurses on a value's depth past
   what `JSON_MAX_DEPTH` keeps within a 2 MiB thread.
-- Text merge implements engine.md §6.11 (token diff3 bounded by `MERGE_WORK_CELLS`).
+- Text merge implements engine.md §6.11 (a word diff3, its scripts bounded by `MERGE_CHANGES`).
 - `Digest` is a 256-bit unsigned integer held as four `u64` limbs, with `add_hash` and `sub_hash`
   modulo 2^256.
   `RowHash` is the SHA-256 of a text a row stores: h(row) is that of a present row's page form
@@ -1069,9 +1069,9 @@ pub trait Projection<T>: Send + Sync {
   `Carried` where the product keeps a stored stamp, as `probe.copy` keeps its source rows' stamps and
   roadmap keeps a dead record's life. A delta's life and each register carry their own, so a delta
   may mix them. A command replaces a text head with a `TextReplacement` (engine.md §6.4), checked as a text
-  field of the type's own: its text, and the `HistoryWrite` that says what becomes of the history it adds to.
+  field of the type's own: its text, and the `HistoryWrite` that says how the head it replaces joins its history.
   `Archive` and `ArchiveNonempty` are engine.md's `archiveNonempty`, false and true, each with the archive
-  metadata, and `Forget` is the library's own (Forgotten texts, below).
+  metadata.
 - **Commands.** `Commands` and `Inverses` are each one dispatching trait. When a product's part of the
   binding is built, a `CommandTable` resolves that port's command ids into the product's own
   `ProductCommand` enum, which says whether it names inverses. It refuses a registry command the product
@@ -1136,20 +1136,18 @@ pub trait Projection<T>: Send + Sync {
   `BudgetPrune::find_past` is the rule, a pure function over ordered revisions. The memory store runs it, and
   PostgreSQL's statement is held to it over random lives (§12.4). A merge over a pruned base is refused
   `base-unknown`, as over one that never stood (engine.md §6.11).
-- **Forgotten texts.** What a binding keeps is a policy; that a text's history goes is a write's to say. A
-  command's replacement says it by `HistoryWrite::Forget`, whatever the policy, and no rule can.
-  - It holds for the field's whole history: every revision kept before, and the head this admission replaced,
-    whichever of its writes came first. A text written after it in the same admission starts a new history. A
-    `CommandDelta` holds one write a field and the last given stands, so to forget a text and write it again
-    takes two.
-  - It goes in the batch that writes the row (§6.1). An admission that only forgets prunes nothing. One that
-    also replaces another text prunes for that text, and its budget weighs no revision of the forgotten one.
-  - A refused intent, a record whose values stay as they were and an answer given again forget nothing.
-  - A merge over a forgotten base is refused `base-unknown`, as over a pruned one, in the same admission too. An
-    undo that writes the text back starts a new history, whose first revision is the head it replaces.
-  - Of `EFFECT_MAX_BYTES` it takes the bytes of `{text, replace: true, forget: true}`.
-  - No log line tells of it: none names the field, counts what went or prints a forgotten text (§10). From its
-    commit on, no read of the store finds what went. A backup taken earlier still holds it.
+- **Forgotten texts.** Which texts forget is the registry's to say (`blankForgets`, engine.md §6.11 step 5),
+  whatever a binding's policy keeps.
+  - Every revision the field had goes, and the head this admission replaced with them, whichever of its writes
+    came first. It goes in the admission's batch (§6.1), also where no row is written: the head may stay as
+    it was while an older version holds the deleted words.
+  - An admission that only forgets prunes nothing. One that also replaces another text prunes for that text,
+    and its budget weighs no revision of the forgotten one. A refused intent and an answer given again forget
+    nothing.
+  - A merge over a forgotten base is refused `base-unknown`, as over a pruned one, in the same admission too.
+    The client sends it again over its base's text, which the merge reads and no table keeps: a request and a
+    result hold a digest of what was sent, and no log line prints a text (§10).
+  - From its commit on, no read of the store finds what went. A backup taken earlier still holds it.
 - **Engine commands.** The capture and restore commands of engine.md §6.4 belong to the library. A
   registry that marks a command `engine: capture` or `engine: restore` gets them, so a product writes
   none of that code. `admission::command` is the one place that chooses: an `IntentCall` is the product's,
@@ -1440,7 +1438,7 @@ The service runs two tokio runtimes:
   request's envelope and runs hello, which is one short snapshot, and every live socket: its upgrade, its
   reads and writes and its `sub`s, each of which reads one snapshot.
 - **The engine's runtime**, `EngineThreads`, has its own worker threads and runs every push and pull. A
-  CPU-bound stage, such as a text merge of up to `MERGE_WORK_CELLS`, runs on the engine's blocking pool,
+  CPU-bound stage, such as a text merge of up to `MERGE_CHANGES`, runs on the engine's blocking pool,
   so it never stalls another admission's I/O.
 
 **Its queue.** Work takes its turn in the order it came, one turn for each worker. At most `ENGINE_QUEUE`
@@ -2136,7 +2134,7 @@ could have written:
 - **A dead one:** a row only where its type keeps its dead, with no field where it never revives, and a spent
   id only where its type spends them.
 - **A revision:** of a text field, under its length, older than the text its row holds, or than the row
-  where it holds none, and replaced no later than the import's own clock.
+  where it holds none, under no blank text that forgets, and replaced no later than the import's own clock.
 - **The store:** one scope for each global id; for each tree its governing record in its owner's scope, alive
   as long as the tree is, and for each such record alive its tree; for each overlay its tree, dead from the
   same moment or alive as it is.
@@ -2232,8 +2230,11 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   `cut`, and one a panic ended `panicked`.
   It names no account, address, scope or token.
 - **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
-  made it. A text a client sent is printed whole up to 40 bytes and past that by its kind (`FoundText`),
-  and a panic's message up to `Panic::MAX_CHARS`, so no client sets the length of a line:
+  made it. Of what a request's body, cursor or frame holds, a line prints a count or a number and the id of a
+  replica it refuses, and no other text: a fault is told by its kind and its place. A value of a stored row is
+  told by its kind where it may hold a person's words (`FoundValue`), as are a stamp and an unknown member, a
+  name or an id is quoted up to 40 bytes (`FoundName`, `FoundId`), and a panic's message up to
+  `Panic::MAX_CHARS`, so no client sets the length of a line:
   - a refused or failed `beforePull` run: `warn`, its scope, command and the answer or the `CallError`;
   - a push body that is not a push request: `info`, the `PushRequestError`;
   - a push that names another account than it is served as: `warn`; one whose replica is bound to another

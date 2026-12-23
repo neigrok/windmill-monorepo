@@ -19,7 +19,7 @@ tree (`t_b367a955fc55bdce`) and those around it.
 **Not here:**
 - What a page means and how a device edits it: [engine.md A.3](engine.md#a3-journal). This document cites it and
   changes it only where §2 burns or adds something.
-- What an echo is and how one is chosen: [ECHOES.md](../../backend/products/journal/ECHOES.md). The algorithms,
+- What an echo is and how one is chosen: [ECHOES.md](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/journal/ECHOES.md). The algorithms,
   prompts and thresholds move as they are. Their planned rework comes after the move (R-4).
 - Talk, which runs between the device and the AI service, and touches no journal server
   ([journal-talk.md](journal-talk.md)).
@@ -242,10 +242,10 @@ A.3 keeps every replaced body within a budget: the newest 10 of a day, then acro
 
 Both are one pull request in `packages/sync`, where changes go one at a time.
 
-- **L-4.** A write can drop a record's revisions. A save or claim that leaves a page with no writing erases every revision
-  of its day in the same batch and archives nothing (the owner, 2026-12-23). A budget cannot say this, and no binding can
-  do it: `sync.*` is closed to a product's SQL. So the product says it in the write it returns, a replacement's
-  `HistoryWrite::Forget`, which leaves every other day's revisions ([sync-server.md](sync-server.md) §6.4, Forgotten texts).
+- **L-4.** A blank page forgets its older versions (the owner, 2026-12-23). A budget cannot say this, and no binding can
+  do it: `sync.*` is closed to a product's SQL. So journal's registry marks `body` `blankForgets` (engine.md §6.11
+  step 5), and the library does it in the same batch, for that day alone ([sync-server.md](sync-server.md) §6.4,
+  Forgotten texts).
 
 Without L-4 a deleted page's text would outlive the switch, so `revisions.json` and `admit.json` gate the binding.
 
@@ -493,7 +493,7 @@ service has acknowledged (C-1).
 ### §8.3 REST
 
 The routes, their status codes and their error sentences are
-[the journal's ARCHITECTURE.md](../../backend/products/journal/ARCHITECTURE.md)'s.
+[the journal's ARCHITECTURE.md](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/journal/ARCHITECTURE.md)'s.
 
 | Route | Answers |
 |---|---|

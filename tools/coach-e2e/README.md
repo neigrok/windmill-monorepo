@@ -47,6 +47,9 @@ paid-provider acceptance are separate from this library proof.
 
 ## Roadmap Coach on a local stack
 
+`room_stack.py` and `gym_stack.py` start the server and no product's service, so nothing on them syncs: they wait for the
+roadmap and gym services beside the server. `run.py` above needs neither.
+
 `room_stack.py` runs Roadmap Coach's local stack for a phone's suite or for the web: the C++ backend serving roadmap
 through the sync engine, signing passes for `roadmap.coach` and issuing installations, the Rust
 AI service, a provider it plays and one origin in front of both, its databases, listeners and processes those of

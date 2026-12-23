@@ -22,8 +22,7 @@ accepted by the backend parser, database checks, generated schemas and all share
 records are retained without coercion. The conditional database upgrade widens the two existing
 checks once; an unchanged reapplication keeps their identities and every existing trigger.
 
-The deployment compatibility guard and Android fresh-hello delivery gate are on main. The
-[coordinated cutoff](../../backend/deploy/README.md#coordinated-client-cutoff) records what production's hello advertises. Android keeps queued writes ready against a
+The Android fresh-hello delivery gate is on main. Android keeps queued writes ready against a
 server below its registry minimum. Existing iOS/web selectors cannot originate Other. Any rollback after Other data exists
 must retain Other, finite unbounded loads and nullable metrics, on a schema 11 / minimum 11 or later image.
 

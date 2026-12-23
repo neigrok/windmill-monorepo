@@ -678,7 +678,7 @@ void AuthApi::link(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
 }
 
 void AuthApi::me(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
-  // Read as the sync doors read a caller, so the session it answers the replica of is the one a push records it on.
+  // Read as the product services read a caller, so the session it answers is the one a push records its replica on.
   const SentCaller caller = SentCaller::of(req, *auth_, sessionContext(req));
   const std::optional<User>& user = caller.user;
   if (!user) {
@@ -700,21 +700,22 @@ void AuthApi::me(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
     methods.append(row);
   }
   body["signInMethods"] = methods;
-  const PushedReplicas replicas = auth_->replicasOf(caller.credential.session().value_or(""));
-  body["syncReplica"] = replicas.sync ? Json::Value(*replicas.sync) : Json::Value();
-  body["roadmapReplica"] = replicas.roadmap ? Json::Value(*replicas.roadmap) : Json::Value();
-  // Absent before the session's first report, as every answer was before journal had a service.
-  if (replicas.journal) body["journalReplica"] = *replicas.journal;
+  const StoredSession session = auth_->storedSession(caller.credential.session().value_or("")).value_or(StoredSession{});
+  const auto orNull = [](const std::optional<std::string>& value) { return value ? Json::Value(*value) : Json::Value(); };
+  body["session"] = session.id.empty() ? Json::Value() : Json::Value(session.id);
+  body["roadmapReplica"] = orNull(session.roadmapReplica);
+  body["gymReplica"] = orNull(session.gymReplica);
+  body["journalReplica"] = orNull(session.journalReplica);
   callback(jsonResponse(body));
 }
 
 void AuthApi::logout(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
   // Each token the request sends proves its session, so every one is ended, whatever shape the credentials take and
   // whether or not its session is live; a credential that carries no token ends nothing. The cookie goes either way.
-  const sync::SentCredentials sent = sentCredentialsOf(req, *auth_);
+  const SentCredentials sent = sentCredentialsOf(req, *auth_);
   SentCaller::read(sent, *auth_).leaveOn(req);
   std::set<std::string> ended;
-  for (const sync::SentCredential& credential : sent.each())
+  for (const SentCredential& credential : sent.each())
     if (credential.digest && ended.insert(*credential.digest).second) auth_->signOut(*credential.digest);
 
   auto response = drogon::HttpResponse::newHttpResponse();
@@ -765,7 +766,7 @@ void AuthApi::deleteMe(const drogon::HttpRequestPtr& req, HttpCallback&& callbac
                                               *caller.credential.session());
       lineRevokedKeys(req, result.revoked);
       auto response = closureResponse(result.receipt);
-      if (!result.revoked.sessions.empty()) clearSessionCookie(response, secureCookies_, cookieScopes_);
+      if (result.revoked.sessions > 0) clearSessionCookie(response, secureCookies_, cookieScopes_);
       callback(response);
     } catch (const std::exception& failure) {
       writeHttpFailure(req, failure);
@@ -843,20 +844,22 @@ void AuthApi::listSessions(const drogon::HttpRequestPtr& req, HttpCallback&& cal
 
 void AuthApi::revokeSession(const drogon::HttpRequestPtr& req, HttpCallback&& callback,
                             const std::string& sessionId) {
-  // Revoking the current session also clears this cookie.
   const SentCaller caller = SentCaller::of(req, *auth_, sessionContext(req));
-  if (!caller.user) {
+  const AuthService::RevokeOutcome outcome =
+      auth_->revokeSession(caller.account(), sessionId, caller.credential.session());
+  if (outcome == AuthService::RevokeOutcome::unproven) {
     callback(error(drogon::k401Unauthorized, "sign in to revoke a device"));
     return;
   }
-  const AuthService::RevokeOutcome outcome = auth_->revokeSession(caller.user->id, sessionId, *caller.credential.session());
-  if (outcome == AuthService::RevokeOutcome::notFound) {
-    callback(error(drogon::k404NotFound, "no such session"));
+  if (outcome == AuthService::RevokeOutcome::anothers) {
+    callback(error(drogon::k404NotFound, "no such session of this account"));
     return;
   }
+
   auto response = drogon::HttpResponse::newHttpResponse();
   response->setStatusCode(drogon::k204NoContent);
-  if (outcome == AuthService::RevokeOutcome::revokedCurrent)
+  // The cookie of a session that has ended goes with it, the caller's own ended now or, on a repeat, before.
+  if (outcome == AuthService::RevokeOutcome::endedCurrent || caller.lapsed)
     clearSessionCookie(response, secureCookies_, cookieScopes_);
   callback(response);
 }

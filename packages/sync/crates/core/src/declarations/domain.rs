@@ -297,7 +297,7 @@ impl Shape {
                 }
                 object.members().iter().try_for_each(|(key, inner)| {
                     let Some(property) = properties.get(key) else {
-                        return Err(ValueError::new(ValueFault::UnknownProperty(key.clone())));
+                        return Err(ValueError::new(ValueFault::UnknownProperty));
                     };
                     property.check(inner).map_err(|error| error.within(key))
                 })
@@ -582,7 +582,7 @@ mod tests {
                 Err("1 chars is shorter than 2".to_string()),
                 Err("5 chars is longer than 4".to_string()),
                 Ok(()),
-                Err(r#""dusk" is not one of the domain's values"#.to_string()),
+                Err("a string is not one of the domain's values".to_string()),
                 Ok(()),
                 Err("does not match ^[a-z]+$".to_string()),
                 Ok(()),
@@ -599,15 +599,15 @@ mod tests {
                 Err("1: a number, not a string".to_string()),
                 Ok(()),
                 Err("missing property text".to_string()),
-                Err(r#"unknown property "owner""#.to_string()),
+                Err("holds an unknown property".to_string()),
                 Ok(()),
                 Ok(()),
                 Ok(()),
                 Ok(()),
                 Ok(()),
-                Err(format!("{smallest_order:?} is not an order key")),
-                Err(r#""a0V0" is not an order key"#.to_string()),
-                Err(r#""a" is not an order key"#.to_string()),
+                Err("a string is not an order key".to_string()),
+                Err("a string is not an order key".to_string()),
+                Err("a string is not an order key".to_string()),
             ]
         );
     }

@@ -23,8 +23,6 @@ class RoadmapComposeTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
         shutil.copy(DEPLOY / "docker-compose.yml", self.project)
-        # A host's own file, which compose reads into the server (README.md, "Roadmap's switch onto the sync engine").
-        (self.project / "roadmap-engine.env").write_text("")
         # The service starts only beside a deployed web, whose pages it serves.
         shutil.copytree(DEPLOY.parents[1] / "services/roadmap/tests/api/web", self.project / "web")
         for folder in ("subscriptions-db", "ai-db", "roadmap-db"):
@@ -100,7 +98,7 @@ class RoadmapComposeTest(unittest.TestCase):
                           "web": [(mount["Destination"], mount["RW"]) for mount in described["Mounts"]],
                           "user": described["Config"]["User"] in ("", "0", "root")},
                          {"ports": {}, "root": True, "dropped": ["ALL"], "options": ["no-new-privileges:true"],
-                          "memory": 512, "core": [("core", 0, 0)], "web": [("/srv/windmill-web", False)], "user": False})
+                          "memory": 768, "core": [("core", 0, 0)], "web": [("/srv/windmill-web", False)], "user": False})
 
 
 if __name__ == "__main__":

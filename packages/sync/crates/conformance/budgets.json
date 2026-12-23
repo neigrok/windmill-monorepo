@@ -43,7 +43,7 @@
     {"file": "admit/serial.json", "statements": 124},
     {"file": "admit/server-stamps.json", "statements": 63},
     {"file": "admit/shape.json", "statements": 473},
-    {"file": "admit/text.json", "statements": 380},
+    {"file": "admit/text.json", "statements": 509},
     {"file": "live/death.json", "statements": 100},
     {"file": "protocol/hello.jsonl", "statements": 52},
     {"file": "protocol/join.jsonl", "statements": 74},

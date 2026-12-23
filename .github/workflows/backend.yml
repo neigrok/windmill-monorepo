@@ -16,20 +16,10 @@ on:
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/api-contract/ai/**'
-      - 'packages/api-contract/sync/*.registry.json'
-      - 'packages/api-contract/sync/composition.json'
-      - 'packages/api-contract/sync/corpus/**'
-      - 'packages/api-contract/gym/catalog-3.json'
-      - 'packages/api-contract/gym/abilities-3/**'
-      - 'packages/api-contract/gym/domain/coach-message.schema.json'
-      - 'packages/api-contract/roadmap/domain/**'
-      - 'packages/api-contract/roadmap/mcp/**'
-      - 'packages/api-contract/roadmap/sync/**'
-      - 'packages/api-contract/genesis.js'
-      - 'packages/api-contract/roadmap-addresses.json'
-      - 'packages/api-contract/roadmap-link-urls.json'
       - 'packages/api-contract/subscriptions/*.json'
-      - 'packages/api-contract/sync/reference/core/**'
+      - 'packages/api-contract/sync/corpus/envelope/credentials.json'
+      - 'packages/api-contract/sync/roadmap.registry.json'
+      - 'packages/api-contract/roadmap/sync/roadmap.registry.json'
       - '.github/workflows/backend.yml'
       - '.github/workflows/deploy.yml'
       - '.github/workflows/subscriptions.yml'
@@ -46,10 +36,6 @@ on:
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
-      - '!packages/api-contract/roadmap/mcp/**/*.md'
-      - '!packages/api-contract/roadmap/sync/**/*.md'
-  # A pull request runs here too when it changes the web sync engine, which the restore proof drives, or a contract
-  # file the backend's tests read.
   pull_request:
     paths:
       - 'backend/**'
@@ -61,22 +47,10 @@ on:
       - 'packages/sync/**'
       - 'packages/service/**'
       - 'packages/api-contract/ai/**'
-      - 'packages/api-contract/sync/*.registry.json'
-      - 'packages/api-contract/sync/composition.json'
-      - 'packages/api-contract/sync/corpus/**'
-      - 'packages/api-contract/gym/catalog-3.json'
-      - 'packages/api-contract/gym/abilities-3/**'
-      - 'packages/api-contract/gym/domain/coach-message.schema.json'
-      - 'packages/api-contract/roadmap/domain/**'
-      - 'packages/api-contract/roadmap/mcp/**'
-      - 'packages/api-contract/roadmap/sync/**'
-      - 'packages/api-contract/genesis.js'
-      - 'packages/api-contract/roadmap-addresses.json'
-      - 'packages/api-contract/roadmap-link-urls.json'
       - 'packages/api-contract/subscriptions/*.json'
-      - 'packages/api-contract/sync/reference/core/**'
-      - 'packages/api-contract/sync/reference/client/**'
-      - 'web/src/platform/sync/**'
+      - 'packages/api-contract/sync/corpus/envelope/credentials.json'
+      - 'packages/api-contract/sync/roadmap.registry.json'
+      - 'packages/api-contract/roadmap/sync/roadmap.registry.json'
       - '.github/workflows/backend.yml'
       - '.github/workflows/ops-maintenance.yml'
       - '.github/workflows/deploy.yml'
@@ -94,8 +68,6 @@ on:
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
-      - '!packages/api-contract/roadmap/mcp/**/*.md'
-      - '!packages/api-contract/roadmap/sync/**/*.md'
   workflow_dispatch:
 
 concurrency:
@@ -120,7 +92,7 @@ jobs:
         timeout-minutes: 5
         run: python3 backend/test/deploy/caddyfile_routes_test.py -v
       - name: deploy.yml forwards the native-auth settings
-        run: python3 backend/test/e2e/deploy_auth_env_test.py
+        run: python3 backend/test/deploy/deploy_auth_env_test.py
 
   # The builder stage, compiled once for the jobs below, which load it from the layer cache. Its Drogon layer, the
   # pinned release with the patches in backend/third_party/drogon, comes out of that cache until the pin or a patch
@@ -193,22 +165,13 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # The suites with WM_PG_TEST cases, run over the builder stage the build job compiled against a Postgres service: the
-  # domain, mcp, sync, adapters and period grants suites, the domain suite's pattern fuzz over cases the JS reference
-  # generated and answered for a fresh seed, and the Python suites that drive the tools and the server. The suites share
-  # tables, so each runner holds a Postgres of its own.
+  # The suites with WM_PG_TEST cases, one after another since they share tables, run over the builder stage the build job
+  # compiled against a Postgres service: the adapters and period grants suites, and the Python suites that drive the
+  # server.
   postgres:
-    name: postgres (${{ matrix.suites }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        suites:
-          - adapters|period_grants
-          - sync|mcp
-          - domain|sync_epoch|subtree_inventory|roadmap_seed_demo|retired_routes|internal_listener|service_calls|service_settings|server_stop|apple_settings
     services:
       postgres:
         image: postgres:16
@@ -224,7 +187,6 @@ jobs:
           --health-retries 12
     env:
       DATABASE_URL: postgresql://postgres:postgres@localhost:5432/windmill_test
-      WM_SYNC_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/windmill_sync_test
     steps:
       - uses: actions/checkout@v5
       - uses: docker/setup-buildx-action@v4
@@ -239,21 +201,13 @@ jobs:
           load: true
           tags: windmill-backend-build
           cache-from: type=gha
-      - name: Prepare isolated REST and sync databases
+      - name: Prepare the database
+        run: psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
+      - name: Run the suites against Postgres
         run: |
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
-          createdb --maintenance-db="$DATABASE_URL" windmill_sync_test
-          psql "$WM_SYNC_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql -f backend/db/probe.sql
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "20"
-      - name: Generate pattern cases from the JS reference
-        run: node backend/test/platform/domain/sync/reference_pattern_cases.mjs > "$RUNNER_TEMP/pattern-cases.json"
-      - name: Run the ${{ matrix.suites }} suites against Postgres
-        run: |
-          docker run --rm --network host -e WM_PG_TEST=1 -e DATABASE_URL -e WM_SYNC_DATABASE_URL \
-            -e WM_PATTERN_CASES=/cases/pattern-cases.json -v "$RUNNER_TEMP:/cases:ro" \
-            windmill-backend-build ctest --test-dir build -R '^(${{ matrix.suites }})$' --no-tests=error --timeout 600 --output-on-failure
+          docker run --rm --network host -e WM_PG_TEST=1 -e DATABASE_URL windmill-backend-build \
+            ctest --test-dir build --no-tests=error --timeout 600 --output-on-failure \
+            -R '^(adapters|period_grants|internal_listener|service_calls|service_settings|server_stop|apple_settings)$'
 
   # The period grants suite with the AI service's own ledger behind the grant sweep in place of the model of it:
   # windmill-ai built from this commit's services/ai and started on a database of its own beside the backend's, and the
@@ -315,14 +269,10 @@ jobs:
               -e WM_AI_GRANTS_URL -e WM_AI_FUNDING_SECRET -e WM_AI_DATABASE_URL \
               windmill-backend-build build/windmill_period_grants_tests
 
-  # What engine.md asks of a deployment (§9.1's credential cases and §6.8's idle live socket), against the builder
-  # stage's windmill_server_probe and windmill_server, directly and through the production Caddyfile over HTTP/1.1 and
-  # HTTP/2, and client recovery after restoring an older dump. On the runner itself: re-applying schema.sql, as every
-  # deploy does, changes nothing.
-  e2e:
-    needs: build
+  # Every deploy applies schema.sql again.
+  schema:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     services:
       postgres:
         image: postgres:16
@@ -336,78 +286,12 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
-    env:
-      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/windmill_test
-      WM_SYNC_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/windmill_sync_test
-      WM_DEPLOYMENT_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/windmill_deployment_test
     steps:
       - uses: actions/checkout@v5
-      - uses: docker/setup-buildx-action@v4
-      # Loading takes under a minute from the layer cache; a miss would compile everything again, so it fails instead.
-      - name: Load the builder stage
-        timeout-minutes: 10
-        uses: docker/build-push-action@v7
-        with:
-          context: backend
-          build-contexts: contract=packages/api-contract
-          target: build
-          load: true
-          tags: windmill-backend-build
-          cache-from: type=gha
-      - name: Prepare isolated REST, sync and deployment databases
-        run: |
-          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
-          createdb --maintenance-db="$DATABASE_URL" windmill_sync_test
-          psql "$WM_SYNC_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql -f backend/db/probe.sql
-          createdb --maintenance-db="$DATABASE_URL" windmill_deployment_test
-          psql "$WM_DEPLOYMENT_DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
-      - name: Re-applying schema.sql, as every deploy does, changes nothing
-        run: python3 backend/test/deploy/schema_reapplication_test.py --maintenance-db "$DATABASE_URL"
-      - uses: actions/setup-node@v5
-        with:
-          node-version: "20"
-      - name: Prove client recovery after restoring an older dump
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libjsoncpp25 libc-ares2 libpq5 libbrotli1 libcurl4 postgresql-client-16
-          npm ci --prefix web --ignore-scripts --no-audit --no-fund
-          docker create --name epoch-proof-binaries windmill-backend-build
-          trap 'docker rm -f epoch-proof-binaries' EXIT
-          docker cp epoch-proof-binaries:/src/build/windmill_server "$RUNNER_TEMP/windmill_server"
-          docker cp epoch-proof-binaries:/src/build/windmill_server_test_clock "$RUNNER_TEMP/windmill_server_test_clock"
-          docker cp epoch-proof-binaries:/src/build/windmill_rotate_sync_epoch "$RUNNER_TEMP/windmill_rotate_sync_epoch"
-          PATH="/usr/lib/postgresql/16/bin:$PATH" node backend/test/e2e/sync_epoch_restore.mjs --maintenance-db "$DATABASE_URL" \
-            --server-bin "$RUNNER_TEMP/windmill_server" --clock-server-bin "$RUNNER_TEMP/windmill_server_test_clock" \
-            --rotate-bin "$RUNNER_TEMP/windmill_rotate_sync_epoch"
-      - name: Serve windmill_server_probe from the builder stage
-        run: |
-          docker run -d --name probe --network host -e DATABASE_URL="$WM_SYNC_DATABASE_URL" -e PORT=18613 windmill-backend-build build/windmill_server_probe
-          for ((attempt=0; attempt<50; attempt++)); do
-            curl -sf -o /dev/null -H 'Sync-Schema: 2147483647' http://127.0.0.1:18613/v1/sync/hello && exit 0
-            sleep 0.2
-          done
-          docker logs probe
-          exit 1
-      - name: Probe credentials and the idle live socket, directly and through the production edge (engine.md §9.1, §6.8)
-        run: WM_E2E_DB="$WM_SYNC_DATABASE_URL" PORT=18613 EDGE_PORT=18643 node backend/test/e2e/deployment_conformance.mjs
-      - name: Serve windmill_server from the builder stage
-        run: |
-          docker run -d --name server --network host -e DATABASE_URL="$WM_DEPLOYMENT_DATABASE_URL" \
-            -e PORT=18614 windmill-backend-build build/windmill_server
-          for ((attempt=0; attempt<50; attempt++)); do
-            curl -sf -o /dev/null -H 'Sync-Schema: 2147483647' http://127.0.0.1:18614/v1/sync/hello && exit 0
-            sleep 0.2
-          done
-          docker logs server
-          exit 1
-      - name: Composed catalog credentials and the idle live socket, directly and through the production edge (engine.md §9.1, §6.8)
-        run: WM_E2E_DB="$WM_DEPLOYMENT_DATABASE_URL" WM_E2E_CATALOG=products PORT=18614 EDGE_PORT=18644 node backend/test/e2e/deployment_conformance.mjs
-      - name: Stop deployment servers and drop throwaway databases
-        if: always()
-        run: |
-          docker rm -f probe server || true
-          dropdb --if-exists --maintenance-db="$DATABASE_URL" windmill_deployment_test
-          dropdb --if-exists --maintenance-db="$DATABASE_URL" windmill_sync_test
+      - name: Re-applying schema.sql changes nothing, and the old products' tables drop whole
+        run: >-
+          python3 backend/test/deploy/schema_reapplication_test.py
+          --maintenance-db postgresql://postgres:postgres@localhost:5432/windmill_test
 
   # The subscriptions-db one-shot (backend/deploy/subscriptions-db), which every deploy runs, on the production
   # compose's Postgres 16 holding rows of the backend's: without its password, twice with it, with rules that
@@ -438,7 +322,7 @@ jobs:
     uses: ./.github/workflows/roadmap.yml
 
   build-and-push:
-    needs: [check, test, postgres, period-grants-on-windmill-ai, e2e, subscriptions-db, subscriptions, ai, analytics, roadmap]
+    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:

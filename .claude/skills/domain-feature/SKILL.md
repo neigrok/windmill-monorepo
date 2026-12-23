@@ -355,7 +355,7 @@ cd apps/android
 
 The first prints `Gym corpus: <claimed>/<all> files, <n> cases, <n> ability cases (…), … explicitly not applicable (the words, the refused start, the rest settings), no unclaimed file`; the second `kit corpus: <n>/<n> files, <n>/<n>
 vectors` and `layering: 5 deterministic modules, … compiled classes, 0 findings`. `./gradlew build` runs all of it;
-CI (`.github/workflows/android.yml`) runs the same tasks over parallel runners, with `ANDROID_SENTRY_DSN` set.
+CI (`.github/workflows/android.yml`) is off and runs the same tasks when dispatched by hand, with `ANDROID_SENTRY_DSN` set.
 
 **Tests.** `CorpusTests.kt` is the one vector runner: `paths` and `abilities` list every file under `packages/api-contract/gym/`,
 `Contract.abilityCases` reads an ability file and `ability(case)` runs it through `RunAbility`, and

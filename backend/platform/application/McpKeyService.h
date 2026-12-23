@@ -1,7 +1,6 @@
 #pragma once
 
 #include "platform/domain/Ids.h"
-#include "platform/domain/ToolScope.h"
 #include "platform/ports/Clock.h"
 #include "platform/ports/McpKeyRepository.h"
 #include "platform/ports/TokenGenerator.h"
@@ -47,8 +46,6 @@ public:
   // The active key `secret` is, or nullopt; a soft-closed account's is none. A key used advances its last-used stamp
   // (throttled).
   std::optional<ActiveKey> useKey(const std::string& secret);
-  // useKey as the account the key authenticates as, with the grant it carries.
-  std::optional<ToolCaller> resolveKey(const std::string& secret);
 
 private:
   static constexpr long long kTouchThrottleMs = 60'000;  // last-used writes at most once a minute

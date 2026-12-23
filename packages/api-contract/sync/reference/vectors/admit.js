@@ -980,6 +980,15 @@ function text() {
   });
   const checked = (name, state, written, delta) => admitted(name, { state, intent: written, effectPlan: { check: { [OVERLAY_A]: [delta] } } });
   const archive = { archivedAt: 5000, documentStamp: { ms: 4000, counter: 0, actor: 'r_a' } };
+  const diary = (text) => row({ t: 'mark', id: 'oak', x: { memo: { text: 'red', rev: 1, merged: false }, diary: { text, rev: 3, merged: false } }, seq: 3 });
+  const page = (text, kept) => ov([diary(text)], {
+    revisions: { [OVERLAY_A]: [
+      { t: 'mark', id: 'elm', field: 'diary', rev: 2, text: 'Had tea.' },
+      ...(kept === undefined ? [] : [{ t: 'mark', id: 'oak', field: 'diary', rev: 2, text: kept }]),
+    ] },
+  });
+  const day = (written) => ({ t: 'mark', id: 'oak', x: { diary: written } });
+  const writeDay = (text, base) => intent(`self/overlay/${BOARD}`, [day({ text, base })]);
   const withRevision = ov([memo('red green blue', 4)], { revisions: { [OVERLAY_A]: [{ t: 'mark', id: 'oak', field: 'memo', rev: 2, text: 'red blue' }] } });
   return [
     admitted('a first write with an empty base stores mine at this seq', { state: ov([]), intent: write('red blue', { text: '' }) }),
@@ -996,10 +1005,10 @@ function text() {
       intent: write('red green blue pink', { rev: 2 }),
     }),
     admitted('mine equal to the head changes nothing and takes no seq', { state: ov([memo('red blue', 1)]), intent: write('red blue', { text: 'red' }) }),
-    admitted('an empty base with mine extending the head takes mine', { state: ov([memo('red blue', 1)]), intent: write('red blue green', { text: '' }) }),
-    admitted('an empty base with the head extending mine keeps the head', { state: ov([memo('red blue green', 1)]), intent: write('red blue', { text: '' }) }),
-    admitted('an empty base extending neither side merges from empty', { state: ov([memo('red blue', 1)]), intent: write('gold', { text: '' }) }),
-    admitted('a merge result over 40 bytes is too-large', { state: ov([memo('aaaaaaaaaa bbbbbbbbbb', 3)]), intent: write('cccccccccc dddddddddd', { text: 'aaaaaaaaaa' }) }),
+    admitted('an empty base with mine going on from the head takes mine', { state: ov([memo('red blue', 1)]), intent: write('red blue green', { text: '' }) }),
+    admitted('an empty base with the head going on from mine keeps the head', { state: ov([memo('red blue green', 1)]), intent: write('red blue', { text: '' }) }),
+    admitted('an empty base with neither going on from the other holds both', { state: ov([memo('red blue', 1)]), intent: write('gold', { text: '' }) }),
+    admitted('a merge result over 40 bytes is too-large', { state: ov([memo('red aaaaaaaaaaaaaaaaaaaa', 3)]), intent: write('bbbbbbbbbbbbbbbbbbbb red', { text: 'red' }) }),
     admitted('mine over 40 bytes is too-large', { state: ov([]), intent: write('x'.repeat(41), { text: '' }) }),
     admitted('a text write and a register write on one record apply together', {
       state: ov([memo('red', 1)]),
@@ -1025,6 +1034,17 @@ function text() {
     checked('a text first written twice in one admission keeps no revision', ov([]), write('red', { text: '' }), mark({ text: 'red blue', base: { text: 'red' } })),
     commanded('a replacement equal to the head changes nothing alone', keeping(memo('red blue', 3)), replace('red blue', { archive })),
     commanded('a replacement equal to the head archives it beside a changed register', keeping(memo('red blue', 3)), { ...replace('red blue', { archive }), f: { done: [true, null] } }),
+    admitted('a blank text forgets its field\'s older versions, the head it replaces among them', { state: page('Had tea. Read.', 'Had tea.'), intent: writeDay('', { rev: 3 }) }),
+    admitted('whitespace alone is blank', { state: page('Had tea. Read.', 'Had tea.'), intent: writeDay(' \n', { rev: 3 }) }),
+    admitted('an older edit after the delete leaves only what the delete never saw', { state: page(''), intent: writeDay('Had tea. Walked.', { text: 'Had tea.' }) }),
+    admitted('a delete after an edit it never saw leaves only that, and forgets the older versions', { state: page('Had tea. Walked.', 'Had tea.'), intent: writeDay('', { rev: 2 }) }),
+    admitted('a delete of words that are gone from the head moves no head and forgets the older versions', { state: page('Lunch.', 'Had tea.'), intent: writeDay('', { text: 'Had tea.' }) }),
+    admitted('two edits that leave nothing between them forget the older versions', { state: page('tea.', 'Had tea.'), intent: writeDay('Had', { rev: 2 }) }),
+    admitted('a blank text of a field that forgets nothing keeps the head it replaces', { state: keeping(memo('red blue', 3)), intent: write('', { rev: 3 }) }),
+    commanded('a replacement by a blank text forgets the older versions', page('Had tea. Read.', 'Had tea.'), day({ text: '', replace: true })),
+    commanded('a text written again after the blank one keeps no version from before it', page('Lunch.', 'Had tea.'), day({ text: '', base: { text: 'Had tea.' } }), day({ text: 'Dinner.', replace: true })),
+    commanded('a text written before the blank one is forgotten with the rest', page('Had tea. Read.', 'Had tea.'), day({ text: 'Dinner.', replace: true }), day({ text: '', replace: true })),
+    commanded('a forgotten version is no base in the same admission', page('Had tea. Read.', 'Had tea.'), day({ text: '', replace: true }), day({ text: 'Had tea. Walked.', base: { rev: 2 } })),
   ];
 }
 

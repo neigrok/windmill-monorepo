@@ -798,7 +798,7 @@ mod tests {
     }
 
     #[test]
-    fn a_default_on_a_field_no_lattice_holds_or_off_its_domain_is_refused_naming_the_field() {
+    fn a_default_off_its_field_or_a_register_whose_blank_value_forgets_is_refused_naming_it() {
         let registry = |fields: &str| {
             let document = format!(
                 r#"{{
@@ -817,8 +817,10 @@ mod tests {
         let off_domain = registry(
             r#"{"size": {"kind": "lww", "writer": "client", "domain": {"type": "number", "max": 10}, "default": 20}}"#,
         );
+        let forgets =
+            registry(r#"{"title": {"kind": "lww", "writer": "client", "blankForgets": true}}"#);
 
-        let refused = [on_text, off_domain]
+        let refused = [on_text, off_domain, forgets]
             .map(|document| Registry::load(&document).err().map(|error| error.to_string()));
 
         assert_eq!(
@@ -830,6 +832,10 @@ mod tests {
                 ),
                 Some(
                     "types.card.size: the default is off the field's domain: 20 is above 10"
+                        .to_string()
+                ),
+                Some(
+                    "types.card.title: only a blank text forgets, not a field of the kind lww"
                         .to_string()
                 )
             ]
@@ -972,7 +978,7 @@ mod tests {
                     "types.item.seeded.seedMax: 0 is not an integer from 1 to 9007199254740991"
                         .to_string()
                 ),
-                Some(r#"types.item.title.rank: expected an object, found "x""#.to_string()),
+                Some("types.item.title.rank: expected an object, found a string".to_string()),
                 None,
             ]
         );

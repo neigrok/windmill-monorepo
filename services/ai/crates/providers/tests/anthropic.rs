@@ -1444,9 +1444,12 @@ async fn a_hold_stops_the_counts_already_in_line_before_they_are_sent() {
     let asked = door.asked();
     println!("sources {:?}, asked {asked}", tally(&sources));
     assert!(asked <= 3, "only counts sent before the first 429 arrived");
-    assert_eq!(
-        tally(&sources).into_keys().collect::<Vec<_>>(),
-        ["paced", "rate_limited"]
+    // Those that find the line full before the 429 fall back paced: none do where the door answers first.
+    assert!(
+        tally(&sources)
+            .into_keys()
+            .all(|source| ["paced", "rate_limited"].contains(&source)),
+        "every count falls back"
     );
     assert!(tally(&sources)["rate_limited"] >= 100, "the counts in line");
 }

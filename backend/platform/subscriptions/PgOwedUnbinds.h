@@ -1,10 +1,8 @@
 #pragma once
 
-#include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/subscriptions/AccountUnbinds.h"
 
-#include <functional>
 #include <memory>
 
 namespace wm::subscriptions {
@@ -22,10 +20,5 @@ public:
 private:
   std::shared_ptr<PgPool> pool_;
 };
-
-// The erasure's share of an account (PgAuthRepository), whose users row's delete owes the service its unbind: `owed`
-// runs once the erasing transaction commits, so the unbind is tried at once. Any other delete of a users row, as an
-// empty account folded into another, owes it alike, and the sweep's minute pass tries it.
-AccountErasure unbindOnErasure(std::function<void()> owed);
 
 }

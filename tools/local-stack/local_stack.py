@@ -386,20 +386,17 @@ class LocalStack:
         self.servers.append(server)
         return server
 
-    # The backend over its two throwaway databases, signing passes for `uses` and holding Windmill One for `owners`.
+    # The backend over its throwaway database, signing passes for `uses` and holding Windmill One for `owners`.
     def start_backend(self, port, origin, owners, uses, environment=None):
-        rest, sync = self.database("rest"), self.database("sync")
-        for name in (rest, sync):
-            self.sql(name, (ROOT / "backend/db/schema.sql").read_text())
-        self.rest = rest
-        socket_url = lambda name: "postgresql:///" + name + "?host=/tmp&port=" + PG_PORT
+        self.rest = self.database("rest")
+        self.sql(self.rest, (ROOT / "backend/db/schema.sql").read_text())
         backend = self.start_process([str(self.backend_binary)], {
-            "PATH": os.environ["PATH"], "TZ": "UTC", "DATABASE_URL": socket_url(rest), "WM_SYNC_DATABASE_URL": socket_url(sync),
+            "PATH": os.environ["PATH"], "TZ": "UTC", "DATABASE_URL": "postgresql:///" + self.rest + "?host=/tmp&port=" + PG_PORT,
             "PORT": str(port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": origin, "WINDMILL_ALLOWED_ORIGINS": origin,
             "WINDMILL_OWNER_EMAILS": ",".join(owners), "AI_INSTALLATIONS_ENABLED": "true",
             "AI_INSTALLATION_PROXY_MODE": "direct", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
             "AI_PASS_PRIVATE_SEED": self.vectors["privateSeed"], "AI_PASS_KID": self.vectors["kid"], "AI_PASS_ENVIRONMENT": "development",
-            "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in uses}), "REMINDERS_ENABLED": "false",
+            "AI_PASS_MIN_VERSIONS": json.dumps({use: 1 for use in uses}),
             **(environment or {})}, "backend", ROOT / "backend")
         self.wait_for(backend, lambda: status(port, "/v1/me") == 401, 90, "the backend")
 

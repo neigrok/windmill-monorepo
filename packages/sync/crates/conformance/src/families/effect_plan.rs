@@ -108,7 +108,6 @@ impl EffectPlan {
             let Some(field) = type_decl.field(name) else {
                 let fault = RecordFault::UndeclaredField {
                     type_name: type_decl.name().into(),
-                    field: name.clone(),
                 };
                 return Err(RecordError::new("x", fault));
             };

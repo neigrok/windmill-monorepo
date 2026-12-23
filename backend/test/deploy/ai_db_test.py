@@ -27,8 +27,6 @@ class AiDbTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
         shutil.copy(DEPLOY / "docker-compose.yml", self.project)
-        # A host's own file, which compose reads into the server (README.md, "Roadmap's switch onto the sync engine").
-        (self.project / "roadmap-engine.env").write_text("")
         shutil.copytree(DEPLOY / "ai-db", self.project / "ai-db")
         shutil.copytree(DEPLOY / "subscriptions-db", self.project / "subscriptions-db")
         self.name = "ai-db-test-" + secrets.token_hex(4)

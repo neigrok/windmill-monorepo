@@ -147,9 +147,11 @@ pub async fn with_databases<T>(test_name: &str, test: impl AsyncFnOnce(&CopyData
                     };
 
                     let schema = include_str!("../../../../../../backend/db/schema.sql");
+                    let old_tables = include_str!("../../../../../../backend/db/old_products.sql");
                     let rows = include_str!("../../fixture/source.sql");
                     let mut source = databases.source_connection().await;
                     source.execute(AssertSqlSafe(schema)).await.unwrap();
+                    source.execute(AssertSqlSafe(old_tables)).await.unwrap();
                     source.execute(AssertSqlSafe(rows)).await.unwrap();
                     source.close().await.unwrap();
 

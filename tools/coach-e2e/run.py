@@ -257,10 +257,9 @@ class Fixture:
         return server.server_port
 
     def start(self):
-        rest, sync = self.database("rest"), self.database("sync")
+        rest = self.database("rest")
         self.ai_database = self.database("ai")
-        for database in (rest, sync):
-            self.sql(database, (ROOT / "backend/db/schema.sql").read_text())
+        self.sql(rest, (ROOT / "backend/db/schema.sql").read_text())
         now = int(time.time() * 1000)
         self.sql(rest, "INSERT INTO users(id,email) VALUES ('" + self.account + "','" + self.owner + "'); INSERT INTO sessions(token_hash,user_id,expires_ms) VALUES ('" + hashlib.sha256(self.session.encode()).hexdigest() + "','" + self.account + "'," + str(now + 3600000) + ")")
         provider = self.serve(Provider)
@@ -268,12 +267,12 @@ class Fixture:
         self.origin = "http://127.0.0.1:" + str(proxy)
         vectors = json.loads((ROOT / "packages/api-contract/ai/passes/vectors.json").read_text())
         common = {"PATH": os.environ["PATH"], "TZ": "UTC"}
-        backend_env = {**common, "DATABASE_URL": rest, "WM_SYNC_DATABASE_URL": sync,
+        backend_env = {**common, "DATABASE_URL": rest,
             "PORT": str(self.backend_port), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_APP_URL": self.origin,
             "WINDMILL_ALLOWED_ORIGINS": self.origin, "WINDMILL_OWNER_EMAILS": self.owner,
             "AI_PASS_PRIVATE_SEED": vectors["privateSeed"], "AI_PASS_KID": vectors["kid"],
             "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": '{"vector.coach":1}',
-            "AI_INSTALLATIONS_ENABLED": "false", "REMINDERS_ENABLED": "false"}
+            "AI_INSTALLATIONS_ENABLED": "false"}
         self.start_process([str(self.args.backend_binary.resolve())], backend_env, "backend", ROOT / "backend")
         wait_for(lambda: request(self.backend_port, "/v1/me")[0] == 401)
         ai_env = {**common, "AI_ENVIRONMENT": "development", "AI_DATABASE_URL": self.ai_database,

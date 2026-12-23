@@ -326,6 +326,7 @@ export class Registry {
         const fault = field.domain ? domainFault(field.domain) : null;
         if (fault) fail(`${type.type}.${name}: ${fault}`);
         if (Object.hasOwn(field, 'default') && !LATTICE_KINDS.has(field.kind)) fail(`${type.type}.${name}: a default is for a lattice field`);
+        if (field.blankForgets && field.kind !== 'text') fail(`${type.type}.${name}: only a blank text forgets`);
         if (field.opens) {
           const placed = type.scope === 'tree' && type.identity === 'singleton' && field.writer === 'server';
           if (!placed) fail(`${type.type}.${name}: opens is for a server-written field of a tree singleton`);

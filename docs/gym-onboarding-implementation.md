@@ -107,8 +107,7 @@ does not inherit a previous release's test totals, live-provider run or TestFlig
 ## Release compatibility and maintenance
 
 A build that still asks the retired server Coach (`POST /v1/gym/ask`, the turn wire under
-`/v1/gym/coach/turns` or anonymous onboarding under `/v1/gym/coach/onboarding`) is answered 410
-`client-update-required` before anything is read ([gym ARCHITECTURE](../backend/products/gym/ARCHITECTURE.md) §8.1).
+`/v1/gym/coach/turns` or anonymous onboarding under `/v1/gym/coach/onboarding`) is answered `404`.
 
 Keep setup within the Coach conversation and reuse one receipt shape for single or multiple
 creations. Entry preference stays separate from content; deleting a routine must not reset a

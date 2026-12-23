@@ -346,8 +346,8 @@ Kotlin does not check global mutable state (an `object` holding a `var`); a doma
    assigns to each module (its `path`, `sources` and `exclude`), pins `DomainKitNFC`, and runs its
    fixtures; a module §2.3 names that the scan did not read fails. The `layering` task applies §2.3's
    class rules to what a kit or domain module ships (`runtimeElements`), not only to what it compiles.
-6. **CI.** The layering tests are part of `swift test` and `./gradlew check`, which `ios.yml` and
-   `android.yml` run on every push and pull request touching `apps/` or `packages/api-contract/`.
+6. **CI.** The layering tests are part of `swift test` and `./gradlew check`. `ios.yml` runs the first on every
+   push and pull request touching `apps/ios/` or `packages/api-contract/`; `android.yml` is off and runs the second by hand.
 
 ---
 
@@ -620,7 +620,7 @@ Each `apply` is an ordered, fail-fast pipeline; the first failing step throws.
    `precomposedStringWithCanonicalMapping`; Kotlin: `java.text.Normalizer`, form NFC).
 2. `trim` → remove leading and trailing whitespace. Whitespace is exactly U+0009–U+000D, U+0020,
    U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029, U+202F, U+205F, U+3000 and U+FEFF: ECMAScript `\s`,
-   the set the engine's text merge tokenises on (engine §6.11). No platform predicate is used.
+   the set the engine's text merge splits words at (engine §6.11). No platform predicate is used.
 3. A U+0000 anywhere → `nul`: the engine refuses it in every string (engine §6.1 step 2).
 4. Measure with `MeasureUnit.chars.length(of:)` (Unicode scalars) or `MeasureUnit.bytes.length(of:)`
    (UTF-8 bytes) (ER-11). Never `String.count` or Kotlin `String.length`.

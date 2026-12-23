@@ -1,5 +1,7 @@
 #include "platform/adapters/http/OAuthApi.h"
 
+#include "platform/domain/ToolScope.h"
+
 #include "test/platform/Fakes.h"
 #include "test/testing.h"
 #include "test/DrogonLoopback.h"
@@ -31,9 +33,8 @@ struct Harness {
   FakeOAuthRepository oauthRepo;
   std::shared_ptr<OAuthService> oauth = std::make_shared<OAuthService>(oauthRepo, tokens, *clock);
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(
-      authRepo, email, tokens, *clock, footprint, revocations, kApp);
+      authRepo, email, tokens, *clock, footprint, kApp);
   OAuthApi api{oauth, auth, kIssuer, kApp, kConsent, supportedScopes({"roadmap", "gym"})};
 
   UserId signIn(const std::string& sessionSecret, const std::string& address = "sam@example.com") {
@@ -400,13 +401,10 @@ TEST(oauth_an_approved_consent_yields_a_code_the_client_spends_once_for_that_acc
   // The scope the token actually carries, echoed at issue (RFC 6749 §5.1).
   CHECK_EQ(body["scope"].asString(), std::string("roadmap:write"));
 
-  const std::optional<ToolCaller> resolved =
-      h.oauth->resolveAccessToken(body["access_token"].asString(), kResource);
-  REQUIRE(resolved.has_value());
-  CHECK_EQ(resolved->user, user);
-  CHECK(resolved->scope.allows("roadmap", Access::write));
-  CHECK_FALSE(resolved->scope.allows("roadmap", Access::read));
-  CHECK_FALSE(resolved->scope.allows("roadmap", Access::del));
+  const std::optional<AccessToken> used = h.oauth->useAccessToken(body["access_token"].asString(), kResource);
+  REQUIRE(used.has_value());
+  CHECK_EQ(used->token.user, user);
+  CHECK_EQ(used->token.scope, std::string("roadmap:write"));
 
   const drogon::HttpResponsePtr replay =
       exchange(h, "authorization_code",
