@@ -110,7 +110,7 @@ class Slots:
                 slot = open(self.home / f"slot{number}", "a+")
                 if self.try_lock(slot):
                     slot.truncate(0)
-                    slot.write(f"{label} in {os.getcwd()} since {time.strftime('%H:%M')}")
+                    slot.write(f"{label} in {os.getcwd()}")
                     slot.flush()
                     return slot
                 slot.close()
@@ -128,7 +128,12 @@ class Slots:
             return False
 
     def announce_wait(self, label: str) -> None:
-        holders = [path.read_text() for path in sorted(self.home.glob("slot*"))]
+        # A slot's file is written when the slot is taken, so its age is how long the build has run.
+        holders = []
+        for slot in sorted(self.home.glob("slot*")):
+            minutes = (time.time() - slot.stat().st_mtime) / 60
+            holders.append(f"{slot.read_text()} ({minutes:.0f} min so far)")
+
         print(f"build-slot: {label} waits for a slot, behind: {'; '.join(holders)}", file=sys.stderr, flush=True)
 
 
@@ -254,13 +259,14 @@ def main() -> int:
     elif args == ["--waits"]:
         print(WaitLog(home / "waits.jsonl").summary(since=time.time() - WEEK))
         return 0
-    elif args:
+    elif args and not args[0].startswith("-"):
         label = Path(args[0]).name
         command = args
         environment = dict(os.environ)
         takes_slot = True
     else:
-        print("usage: build-slot <command …> | build-slot --waits", file=sys.stderr)
+        print("build-slot <command …>  run a heavy command once one of the Mac's build slots is free", file=sys.stderr)
+        print("build-slot --waits      show how long builds waited over the last seven days", file=sys.stderr)
         return 64
 
     if not takes_slot or HELD in os.environ:

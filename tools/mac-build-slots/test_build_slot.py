@@ -53,9 +53,9 @@ class Machine:
                 raise AssertionError(f"wanted {list(events)}, got {self.events.read_text()!r}")
             time.sleep(0.05)
 
-    def wait_for_message(self, process: subprocess.Popen) -> None:
+    def wait_for_message(self, process: subprocess.Popen) -> str:
         assert process.stderr is not None
-        process.stderr.readline()
+        return process.stderr.readline()
 
 
 class BuildSlotTest(unittest.TestCase):
@@ -119,7 +119,10 @@ class BuildSlotTest(unittest.TestCase):
         machine.wait_for("start holder", "start holder")
 
         stopped = machine.start("stopped", "cargo", "check")
-        machine.wait_for_message(stopped)
+        message = machine.wait_for_message(stopped)
+        holder = f"cargo test in {os.getcwd()} (0 min so far)"
+        self.assertEqual(message, f"build-slot: cargo check waits for a slot, behind: {holder}; {holder}\n")
+
         stopped.terminate()
         self.assertEqual(self.finish(stopped), [128 + signal.SIGTERM])
 
