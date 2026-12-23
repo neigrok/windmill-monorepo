@@ -441,6 +441,30 @@ class SeenTest(Rows):
         ], 'check_seen')
 
 
+class NotReadTest(Rows):
+    def test_words_a_call_replaces_are_refused_unless_the_turn_has_read_them_as_they_stand(self):
+        files = check.Contract.read().files
+        def at(name, code):
+            return next(index for index, case in enumerate(files[name]) if (case['expect'].get('refused', {}).get('code') == 'not-read' if code else 'refused' not in case['expect'] and 'words' in case['given']))
+        def where(name, index): return f'abilities/{name}.json · {files[name][index]["case"]}'
+        write, unread = at('update_node', False), at('update_node', True)
+        proposal, change = at('propose_roadmap_change', False), at('propose_roadmap_change', True)
+        self.refused([
+            (lambda c: c.files['update_node'][write]['given'].pop('words'), f'{where("update_node", write)}: words replaced that the turn has not read, which §6 refuses `not-read`'),
+            (lambda c: c.files['update_node'][unread]['call']['input'].pop('links'), f'{where("update_node", unread)}: `not-read` for a call that replaces no unread words of the step it names'),
+            (lambda c: c.files['propose_roadmap_change'][proposal]['given'].pop('words'), f'{where("propose_roadmap_change", proposal)}: words replaced by change 1 that the turn has not read, which §6 refuses `not-read`'),
+            (lambda c: c.files['propose_roadmap_change'][change]['expect']['refused'].update(at=0), f'{where("propose_roadmap_change", change)}: `not-read` for a call that replaces no unread words of the step it names'),
+            (lambda c: c.files['update_node'][write]['given']['words'][0].update(step='zz'), f'{where("update_node", write)} · words: words of `zz`, a step no given roadmap holds'),
+        ], 'check_vectors')
+
+    def test_a_read_that_notes_words_no_step_holds_is_refused(self):
+        cases = check.Contract.read().seen
+        self.refused([
+            (lambda c: c.seen[0]['expect']['words'][0].update(description='Cast off.'),
+             f'abilities/seen.json · {cases[0]["case"]}: a `description` of `{cases[0]["expect"]["words"][0]["step"]}` that is neither what the step holds nor what the turn had read'),
+        ], 'check_seen')
+
+
 class OneProposalTest(Rows):
     def test_a_turn_proposes_once_about_each_roadmap(self):
         cases = check.Contract.read().files['propose_roadmap_change']

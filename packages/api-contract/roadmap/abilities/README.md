@@ -7,7 +7,7 @@ make, or a refusal ([Roadmap Coach](../../../../docs/foundation/roadmap-coach.md
 cases, each giving the function both and what it must answer:
 
 ```json
-{"case": "…", "about": "t_…", "given": {"trees": […], "held": […], "subtasks": […], "ids": […], "stamps": […], "seen": […], "proposed": […], "draft": {…}}, "call": {"name": "…", "input": {…}}, "expect": {…}}
+{"case": "…", "about": "t_…", "given": {"trees": […], "held": […], "subtasks": […], "ids": […], "stamps": […], "seen": […], "words": […], "proposed": […], "draft": {…}}, "call": {"name": "…", "input": {…}}, "expect": {…}}
 ```
 
 - `case` says what the case shows.
@@ -38,6 +38,8 @@ cases, each giving the function both and what it must answer:
   of every record its base names that the roadmap holds.
 - `given.seen`, which a case may leave out, are the stamps of the registers the turn's reads returned, in
   the same form, as the tool host noted them (§5): what the turn saw. A case that leaves them out saw nothing.
+- `given.words`, which a case may leave out, are the steps' words the turn has read, a step each, as `{tree, step,
+  description?, links?}`: each field where a read answered it in full. A write replaces no other (§6, rule 9).
 - `given.proposed`, which a case may leave out, are the roadmaps the turn has proposed about already, which the tool host
   keeps (§8): a proposal about one of them is refused `one-proposal`, naming the roadmap, before anything else is read.
 - `given.draft`, in `draft_step`'s cases alone and there always, is the draft of the New step form the turn was asked from
@@ -82,10 +84,16 @@ is a case of its own, whose `cursor` is the `nextCursor` of the case before.
 
 ## What a read saw
 
-`seen.json` holds what the tool host notes of each read for a proposal's base (§5, §7): a case gives the roadmaps and their
-stamps as an ability's case does, and a read ability as its `call`. `expect` is `{"seen": […]}`, the copy's stamps the read
-noted, in the order the case gives them: of each step the read answered, in a line of `steps` or as a completion, its record, its mark and each link into it; and of a roadmap whose header it answered, each kind. A read of no
-one roadmap, or one refused, notes nothing.
+`seen.json` holds what the tool host notes of each read, for a proposal's base (§5, §7) and for what a write may replace (§6,
+rule 9): a case gives the roadmaps, their stamps and the words the turn had read as an ability's case does, and a read ability
+as its `call`. `expect` is `{"seen": […], "words": […]}`:
+
+- `seen` is the copy's stamps the read noted, in the order the case gives them: of each step the read answered, in a line of
+  `steps` or as a completion, its record, its mark and each link into it; and of a roadmap whose header it answered, each kind;
+- `words` is what the turn has read of the steps' words once it has, in `given.words`' shape, the steps in the order it first
+  read of each: a `description` and `links` as answered, and a `summary` that is not cut as the whole description.
+
+A read of no one roadmap, or one refused, notes nothing.
 
 ## The setting
 
@@ -141,7 +149,8 @@ running an ability:
 - a refusal's code is one of §6.1, and holds to what the case gives: `unknown-roadmap` for a roadmap not given,
   `roadmap-unavailable` for one unread, `not-owner` for one the person does not own, `out-of-scope` for a write outside
   `about`, `roadmap-not-ready` naming a held step, `roadmap-changed` for a proposal where `seen` and `stamps` differ,
-  `takes-every-start` on a `remove_step` of the step it names, and `over-limit` for a call that passes a cap: a value, measured as
+  `takes-every-start` on a `remove_step` of the step it names, `not-read` for a write or a change that replaces words of the step it
+  names that stand, are not empty and are not in `words`, and only it, and `over-limit` for a call that passes a cap: a value, measured as
   the domain stores it, or a direct write's count of the roadmap's steps, links or subtasks. An input that passes a cap
   must be refused as `over-limit`, or by a rule §6 checks before the caps, and a direct write that sends a text the
   domain cannot store as `invalid-input`. A direct write's `over-limit` names the step whose value passes, none for a

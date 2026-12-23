@@ -4,6 +4,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { TurnReads } from '../../../../../src/products/roadmap/domain/abilities/turnReads.js';
 import { WriteAbilities } from '../../../../../src/products/roadmap/domain/abilities/writes.js';
 
 /** @typedef {import('../../../../../src/products/roadmap/domain/records.js').TreeInput} TreeInput */
@@ -33,9 +34,11 @@ function everyWrite(treeId, step = 'b') {
   ]);
 }
 
+// Each call's answer, in a turn that has read the words of `sailing`'s step `b`.
 /** @param {any} standing @param {readonly (readonly [string, any])[]} calls @param {string | null} about */
 function answers(standing, calls, about) {
-  return calls.map(([name, input]) => /** @type {any} */ (WriteAbilities)[name](standing, input, about, () => 'k1x9q2m7p4z8w3r5'));
+  const reads = new TurnReads({ words: [{ tree: 't_0000000000000001', step: 'b', description: 'Round the post.', links: [{ url: 'https://example.org/bowline', label: 'Knots' }] }] });
+  return calls.map(([name, input]) => /** @type {any} */ (WriteAbilities)[name](standing, input, about, () => 'k1x9q2m7p4z8w3r5', reads));
 }
 
 test('a write names a roadmap the device holds whole: one it is still bringing, or bringing again, waits until it has, and one that is none of the person\'s is unknown', () => {

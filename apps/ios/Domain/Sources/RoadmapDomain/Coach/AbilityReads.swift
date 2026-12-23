@@ -19,7 +19,7 @@ struct GetTree: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.open(treeId, about: about)
     let guides = standing.guides(of: roadmap)
     let order = roadmap.order()
@@ -76,7 +76,7 @@ struct GetNodes: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.open(treeId, about: about)
     var asked = Set<[UInt8]>()
     if let twice = nodeIds.first(where: { !asked.insert(Array($0.utf8)).inserted }) { throw CoachRefusal(.invalidInput, twice) }
@@ -112,7 +112,7 @@ struct FindNodes: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.open(treeId, about: about)
     let found = roadmap.tree.selectNodes(NodeFilter(query: query ?? "", kind: kind), reading: .folded).filter { (id: String) -> Bool in
       state.map { roadmap.state(id)?.rawValue.utf8.elementsEqual($0.utf8) == true } ?? true
@@ -138,7 +138,7 @@ struct GetProgress: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     _ = try standing.open(treeId, about: about)
     let dates = ByText((standing.progress[treeId]?.dates ?? []).map { (Array($0.node.utf8), $0) }) { _, last in last }
     let completed = dates.values.sorted { (one, other) -> Bool in
@@ -166,7 +166,7 @@ struct GetDiagnostics: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.open(treeId, about: about)
     let found = Diagnostics(roadmap.graph)
     let named = { (nodes: Counted) -> JSON in .array(nodes.named.map(JSON.string)) }
@@ -213,7 +213,7 @@ struct ListTrees: RoadmapAbility {
     cursor = try input.text(ifAny: "cursor")
   }
 
-  func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
+  func answer(over standing: StandingRoadmaps, about: String?, reads: TurnReads, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     guard standing.listRead else { throw CoachRefusal(.roadmapUnavailable) }
     let rows = standing.account.list()
     let pages = ReadPages(lists: ["trees"], entries: rows.map { row in ReadPages.Entry(under: "trees") { standing.row(row) } },

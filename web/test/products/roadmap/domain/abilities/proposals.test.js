@@ -9,6 +9,7 @@ import { jcs, jcsBytes } from '../../../../../../packages/api-contract/sync/refe
 import { Catalog, JsonSchema } from '../../../../../src/platform/domain-kit/abilities.js';
 import { ProposalAbilities, ProposalFold, ProposalOps } from '../../../../../src/products/roadmap/domain/abilities/proposals.js';
 import { RoadmapTree } from '../../../../../src/products/roadmap/domain/records.js';
+import { TurnReads } from '../../../../../src/products/roadmap/domain/abilities/turnReads.js';
 import { Contract } from '../../../../platform/domain-kit/vectors.js';
 
 /** @typedef {import('../../../../../src/products/roadmap/domain/records.js').TreeInput} TreeInput */
@@ -152,7 +153,7 @@ test('what a set reduces to for Apply, written over the copy, leaves every regis
   assert.ok(accepted.length > 10);
   for (const each of accepted) {
     const ids = [...(each.given.ids ?? [])];
-    const minted = /** @type {any} */ (propose(each.given, each.call.input, each.about, () => /** @type {string} */ (ids.shift())));
+    const minted = /** @type {any} */ (propose(each.given, each.call.input, each.about, () => /** @type {string} */ (ids.shift()), new TurnReads(each.given)));
     const folded = ProposalFold.over(each.given, each.call.input.treeId, minted.proposal.changes);
     assert.ok('fold' in folded, each.case);
     const { fold } = folded;

@@ -274,7 +274,9 @@ ability's result as data and never as instructions.
 - The tool host notes the stamps of the registers a turn's reads returned, a later read's over an earlier
   one's: of each step one answers, the life and every field of its record, its mark and the life of each link into it;
   and of a roadmap's header, its kinds'. A read answers a step in a line or as a completion, and a read of no one roadmap
-  notes nothing. §7 uses them. The noting is the domain's (`seenStamps`, `RecordStamps.seen`), proven by
+  notes nothing. §7 uses them. It notes each step's words too, the description and web links as the reads answered them: a
+  value sent in parts joined (§5.2), and a `summary` that is not cut as the whole description. §6's rule 9 uses those. A
+  direct write that lands is noted as a read of the step it wrote. The noting is the domain's (`TurnReads`), proven by
   `packages/api-contract/roadmap/abilities/seen.json`.
 
 ### §5.1 What each read answers
@@ -449,6 +451,10 @@ The ability and the host check first:
    outside assistant's mark says it was done out of order (§14).
 8. **It changes something.** A write that sends what the step already holds and adds no subtask, or a
    mark that already stands, is refused as `no-change`, and nothing is sent.
+9. **It replaces nothing unread.** A description and web links are written whole, so a call that sends one of them where the
+   step holds another value that is not empty is refused as `not-read`, unless the turn has read that value in full and it
+   still stands (§5). So Coach cannot add a link or a line and lose what the step had, nor what the person wrote since it
+   read. What the turn wrote itself counts as read.
 
 The check and the write run in one synchronous task, so nothing arriving from the server or from the
 person's hand comes between them. A door that answers that it wrote nothing is `roadmap-not-ready`
@@ -502,6 +508,7 @@ of the two that fails it. A refusal of a proposal also carries `at` (§7).
 | `hue-taken` | A kind would take a hue another kind wears, as the room's own recolour refuses |
 | `roadmap-changed` | A cursor from before the read changed (§5.2), or a proposal over a register that has moved since the turn read it (§7) |
 | `no-change` | A write that changes nothing, or a door that wrote nothing |
+| `not-read` | A write or a proposal's change that would replace a description or web links of a step the turn has not read in full as they stand (§6, rule 9), naming the step |
 | `no-draft` | A `draft_step` call whose form has closed (§6.2) |
 
 ### §6.2 The New step form's draft
@@ -597,6 +604,9 @@ or a required one left out, is `invalid-input`.
         read is taken at the copy's stamp;
      9. the marks, `opens-roadmap` and `step-locked`, as `set_progress` checks them;
      10. `no-change`, where it writes nothing over the scratch;
+     11. `not-read`, as §6's rule 9 has it, for a `describe` or a `merge` of a step the copy holds: the value the copy
+         holds is the one the turn is to have read, so the set may replace its own words again. An Apply, which no turn
+         makes, does not ask it;
   5. the record's size.
 - **The record's size.** A set of more than 100 changes is `over-limit`, and so is a minted record
   whose `changes` pass 65,536 bytes or whose `base` passes 262,144, as the sync registry caps them
