@@ -1,4 +1,5 @@
 {
+  "openWorkout": "A workout is open now. Its id is {sessionId}.",
   "contextLeads": {
     "list_notes": "Here are my notes for you, exactly as list_notes returns them — my own instructions, the top note winning where two disagree:",
     "list_sessions": "Here is what list_sessions returns right now, exactly as it answers:",
