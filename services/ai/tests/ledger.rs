@@ -63,6 +63,87 @@ impl Database {
     }
 }
 
+// The database behind a proxy that can hold its answers back, so a write is abandoned inside its transaction every run.
+struct HeldAnswers {
+    url: String,
+    hold: tokio::sync::watch::Sender<bool>,
+}
+
+impl HeldAnswers {
+    const WRITER: &str = "SELECT state FROM pg_stat_activity WHERE pid=(SELECT pid FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))";
+
+    async fn new(database_url: &str) -> Self {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let direct = url::Url::parse(database_url).unwrap();
+        let upstream = format!(
+            "{}:{}",
+            direct.host_str().unwrap(),
+            direct.port().unwrap_or(5432)
+        );
+        let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut proxied = direct.clone();
+        proxied.set_host(Some("127.0.0.1")).unwrap();
+        proxied
+            .set_port(Some(proxy.local_addr().unwrap().port()))
+            .unwrap();
+
+        let (hold, held) = tokio::sync::watch::channel(false);
+        tokio::spawn(async move {
+            loop {
+                let (ledger_side, _) = proxy.accept().await.unwrap();
+                let database_side = tokio::net::TcpStream::connect(&upstream).await.unwrap();
+                let mut held = held.clone();
+                tokio::spawn(async move {
+                    let (mut from_ledger, mut to_ledger) = ledger_side.into_split();
+                    let (mut from_database, mut to_database) = database_side.into_split();
+                    let requests = tokio::io::copy(&mut from_ledger, &mut to_database);
+                    let answers = async {
+                        let mut chunk = vec![0; 64 * 1024];
+                        loop {
+                            let read = from_database.read(&mut chunk).await?;
+                            if read == 0 || held.wait_for(|held| !held).await.is_err() {
+                                return Ok(());
+                            }
+                            to_ledger.write_all(&chunk[..read]).await?;
+                        }
+                    };
+                    let _: (std::io::Result<u64>, std::io::Result<()>) =
+                        tokio::join!(requests, answers);
+                });
+            }
+        });
+
+        Self {
+            url: proxied.into(),
+            hold,
+        }
+    }
+
+    // Drops the write once its transaction stands open and unanswered, and says the state it was dropped in.
+    async fn abandon<W: Future>(&self, control: &sqlx::PgPool, write: W) -> String {
+        self.hold.send_replace(true);
+        let abandoned_in = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::select! {
+                _ = write => "a finished write".to_owned(),
+                state = async {
+                    loop {
+                        let state: String = sqlx::query_scalar(Self::WRITER).fetch_one(control).await.unwrap();
+                        if state == "idle in transaction" {
+                            break state;
+                        }
+                        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                    }
+                } => state,
+            }
+        })
+        .await
+        .expect("the write's transaction did not open within ten seconds");
+        self.hold.send_replace(false);
+
+        abandoned_in
+    }
+}
+
 #[derive(Debug, PartialEq)]
 struct StoredGrant {
     reference: String,
@@ -3171,9 +3252,9 @@ async fn a_swept_session_that_crossed_grants_releases_each_legs_hold_and_reports
 
 #[tokio::test]
 async fn a_slice_abandoned_as_it_crosses_grants_writes_no_leg_and_the_next_writes_one() {
-    use std::future::Future;
     let database = Database::new().await;
-    let ledger = Ledger::connect(&database.url, tiers(), prices())
+    let answers = HeldAnswers::new(&database.url).await;
+    let ledger = Ledger::connect(&answers.url, tiers(), prices())
         .await
         .unwrap();
     assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
@@ -3229,13 +3310,9 @@ async fn a_slice_abandoned_as_it_crosses_grants_writes_no_leg_and_the_next_write
         .extend_live(call.id, heard(2, 60), december - 1)
         .await
         .unwrap();
-    let abandoned = {
-        let mut crossing = std::pin::pin!(ledger.extend_live(call.id, heard(3, 120), december));
-        crossing
-            .as_mut()
-            .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
-            .is_pending()
-    };
+    let abandoned_in = answers
+        .abandon(&pool, ledger.extend_live(call.id, heard(3, 120), december))
+        .await;
     let legs_after_abandoning: Vec<(i64, String)> = sqlx::query_as("SELECT p.reserved_before,g.reference FROM ai_call_budgets p JOIN ai_grants g ON g.budget_id=p.budget_id WHERE p.call_id=$1 ORDER BY p.reserved_before")
         .bind(call.id)
         .fetch_all(&pool)
@@ -3250,7 +3327,7 @@ async fn a_slice_abandoned_as_it_crosses_grants_writes_no_leg_and_the_next_write
         .fetch_all(&pool)
         .await
         .unwrap();
-    let writer: String = sqlx::query_scalar("SELECT state FROM pg_stat_activity WHERE pid=(SELECT pid FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))")
+    let writer: String = sqlx::query_scalar(HeldAnswers::WRITER)
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -3260,7 +3337,7 @@ async fn a_slice_abandoned_as_it_crosses_grants_writes_no_leg_and_the_next_write
         .map(|grant| (grant.reference, grant.spent.nanos(), grant.held.nanos()))
         .collect();
 
-    assert!(abandoned);
+    assert_eq!(abandoned_in, "idle in transaction");
     assert_eq!(legs_after_abandoning, vec![(0, "november".to_owned())]);
     assert_eq!(crossed, Ok((3, 51_000_000)));
     assert_eq!(
@@ -4975,47 +5052,9 @@ async fn a_sweep_row_that_fails_leaves_the_writer_idle_and_the_row_unlocked() {
 
 #[tokio::test]
 async fn a_write_abandoned_while_its_transaction_opened_leaves_none_open_for_the_next() {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let database = Database::new().await;
-    let direct = url::Url::parse(&database.url).unwrap();
-    let upstream = format!(
-        "{}:{}",
-        direct.host_str().unwrap(),
-        direct.port().unwrap_or(5432)
-    );
-    let proxy = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let mut proxied = direct.clone();
-    proxied.set_host(Some("127.0.0.1")).unwrap();
-    proxied
-        .set_port(Some(proxy.local_addr().unwrap().port()))
-        .unwrap();
-    // While `hold` is set, the database's answers wait in the proxy and the ledger's requests still reach it.
-    let (hold, held) = tokio::sync::watch::channel(false);
-    tokio::spawn(async move {
-        loop {
-            let (ledger_side, _) = proxy.accept().await.unwrap();
-            let database_side = tokio::net::TcpStream::connect(&upstream).await.unwrap();
-            let mut held = held.clone();
-            tokio::spawn(async move {
-                let (mut from_ledger, mut to_ledger) = ledger_side.into_split();
-                let (mut from_database, mut to_database) = database_side.into_split();
-                let requests = tokio::io::copy(&mut from_ledger, &mut to_database);
-                let answers = async {
-                    let mut chunk = vec![0; 64 * 1024];
-                    loop {
-                        let read = from_database.read(&mut chunk).await?;
-                        if read == 0 || held.wait_for(|held| !held).await.is_err() {
-                            return Ok(());
-                        }
-                        to_ledger.write_all(&chunk[..read]).await?;
-                    }
-                };
-                let _: (std::io::Result<u64>, std::io::Result<()>) =
-                    tokio::join!(requests, answers);
-            });
-        }
-    });
-    let ledger = Ledger::connect(proxied.as_str(), tiers(), prices())
+    let answers = HeldAnswers::new(&database.url).await;
+    let ledger = Ledger::connect(&answers.url, tiers(), prices())
         .await
         .unwrap();
     assert_eq!(ledger.acquire_lock().await.unwrap(), LockClaim::Taken);
@@ -5028,32 +5067,16 @@ async fn a_write_abandoned_while_its_transaction_opened_leaves_none_open_for_the
     );
     let active = [call.id];
     let control = sqlx::PgPool::connect(&database.url).await.unwrap();
-    let writer_state = "SELECT state FROM pg_stat_activity WHERE pid=(SELECT pid FROM pg_locks WHERE locktype='advisory' AND database=(SELECT oid FROM pg_database WHERE datname=current_database()))";
-    hold.send_replace(true);
-    let abandoned_in = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        tokio::select! {
-            _ = ledger.sweep(&active, now + 1) => "a finished sweep".to_owned(),
-            state = async {
-                loop {
-                    let state: String = sqlx::query_scalar(writer_state).fetch_one(&control).await.unwrap();
-                    if state == "idle in transaction" {
-                        break state;
-                    }
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                }
-            } => state,
-        }
-    })
-    .await
-    .expect("the sweep's transaction did not open within ten seconds");
-    hold.send_replace(false);
+    let abandoned_in = answers
+        .abandon(&control, ledger.sweep(&active, now + 1))
+        .await;
     ledger.dispatch(call.id, now + 2).await.unwrap();
     let state: String = sqlx::query_scalar("SELECT state FROM ai_calls WHERE id=$1")
         .bind(call.id)
         .fetch_one(&control)
         .await
         .unwrap();
-    let writer: String = sqlx::query_scalar(writer_state)
+    let writer: String = sqlx::query_scalar(HeldAnswers::WRITER)
         .fetch_one(&control)
         .await
         .unwrap();
