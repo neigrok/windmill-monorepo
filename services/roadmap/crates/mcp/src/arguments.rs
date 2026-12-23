@@ -9,12 +9,14 @@ use domain::errors::{
 use domain::ids::{FolderId, KindId, RequestId, StepId, TreeId, TreeSeq};
 use domain::intent::MetaRegister;
 use domain::plans::delete_node::Deletion;
-use domain::plans::planned::{BornLegend, Filing, Grant, SentKind};
+use domain::plans::planned::{BornLegend, Filing, SentKind};
 use domain::plans::pointers::Opens;
 use domain::records::{Hue, Link};
 use domain::roadmap::Roadmap;
 use domain::values::{KindDescription, KindLabel, Links};
-use serde_json::{Map, Value};
+use serde_json::Value;
+use service_mcp::arguments::{ArgumentRefusal, Arguments, Sent};
+use service_mcp::tools::CallRefusal;
 
 use crate::catalogue::Tool;
 use crate::tools::list_trees::ListTrees;
@@ -22,39 +24,9 @@ use crate::tools::list_trees::ListTrees;
 // Every refusal a call meets, worded here alone from the values that decided it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    NoSuchTool,
-    NotGranted {
-        grant: Grant,
-    },
-    UnknownArgument {
-        path: String,
-        holder: Option<String>,
-        declared: Vec<String>,
-    },
-    NotAnObject {
-        given: &'static str,
-    },
+    Argument(ArgumentRefusal),
+    Call(CallRefusal),
     MissingTreeId,
-    WrongType {
-        argument: String,
-        wanted: &'static str,
-        given: &'static str,
-    },
-    TooLong {
-        path: String,
-        chars: usize,
-        cap: usize,
-    },
-    NotOneOf {
-        path: String,
-        given: String,
-        legal: Vec<&'static str>,
-    },
-    NotAStringOneOf {
-        argument: String,
-        given: &'static str,
-        legal: Vec<&'static str>,
-    },
     FieldsNotAnArray {
         argument: String,
         legal: Vec<&'static str>,
@@ -67,10 +39,6 @@ pub enum Refusal {
         element: String,
         name: String,
         legal: Vec<&'static str>,
-    },
-    LimitOutOfRange {
-        given: String,
-        max: usize,
     },
     CursorUnknown {
         cursor: String,
@@ -89,22 +57,6 @@ pub enum Refusal {
     },
     AnswerTooLarge {
         cap: usize,
-    },
-    MissingArgument {
-        path: String,
-    },
-    TooManyItems {
-        path: String,
-        items: usize,
-        max: usize,
-    },
-    ItemNotAnObject {
-        path: String,
-        given: &'static str,
-    },
-    ItemNotAString {
-        path: String,
-        given: String,
     },
     LinkNotAnObject {
         path: String,
@@ -190,7 +142,18 @@ pub enum Refusal {
         tool: Tool,
         resend: Resend,
     },
-    Failed,
+}
+
+impl From<ArgumentRefusal> for Refusal {
+    fn from(refusal: ArgumentRefusal) -> Self {
+        Refusal::Argument(refusal)
+    }
+}
+
+impl From<CallRefusal> for Refusal {
+    fn from(refusal: CallRefusal) -> Self {
+        Refusal::Call(refusal)
+    }
 }
 
 // One text a call sent that its field cannot hold, named by the field, as `would be` sentences name it.
@@ -244,18 +207,11 @@ impl Refusal {
         format!("{}: {self}", tool.public_name())
     }
 
-    // No tool answers a name the catalogue does not hold, so the sentence names what was sent.
-    pub fn no_such_tool(sent: &str) -> String {
-        format!("{sent}: {}", Refusal::NoSuchTool)
-    }
-
     // The code a refusal is counted under, in spans and logs.
     pub fn outcome(&self) -> &'static str {
         match self {
-            Refusal::NoSuchTool => "no-such-tool",
-            Refusal::NotGranted { .. } => "not-granted",
-            Refusal::UnknownArgument { .. } => "invalid-arguments",
-            Refusal::Failed => "failed",
+            Refusal::Argument(refusal) => refusal.outcome(),
+            Refusal::Call(refusal) => refusal.outcome(),
             Refusal::Busy { .. } => "busy",
             Refusal::RequestConflict => "request-conflict",
             Refusal::Plan {
@@ -265,26 +221,12 @@ impl Refusal {
             Refusal::StepGone { .. } => "step-gone",
             Refusal::StepOpensATree { .. } => "step-opens-a-tree",
             Refusal::DepthLimit { .. } => "depth-limit",
-            Refusal::NotAnObject { .. }
-            | Refusal::MissingTreeId
-            | Refusal::WrongType { .. }
-            | Refusal::TooLong { .. }
-            | Refusal::NotOneOf { .. }
-            | Refusal::NotAStringOneOf { .. }
+            Refusal::MissingTreeId
             | Refusal::FieldsNotAnArray { .. }
             | Refusal::FieldNotAString { .. }
             | Refusal::FieldUnknown { .. }
-            | Refusal::LimitOutOfRange { .. }
-            | Refusal::CursorUnknown { .. }
             | Refusal::NodeIdCount { .. }
             | Refusal::NodeIdRepeated { .. }
-            | Refusal::NoSuchTree { .. }
-            | Refusal::NoSuchFolder { .. }
-            | Refusal::AnswerTooLarge { .. }
-            | Refusal::MissingArgument { .. }
-            | Refusal::TooManyItems { .. }
-            | Refusal::ItemNotAnObject { .. }
-            | Refusal::ItemNotAString { .. }
             | Refusal::LinkNotAnObject { .. }
             | Refusal::TextsTooLong { .. }
             | Refusal::NodeFormMissing
@@ -292,9 +234,6 @@ impl Refusal {
             | Refusal::NodeIdsEmpty
             | Refusal::ExpectedSeq
             | Refusal::RequestIdMark
-            | Refusal::SeqConflict { .. }
-            | Refusal::NotYours
-            | Refusal::OpensNotYours { .. }
             | Refusal::DescriptionsBoth { .. }
             | Refusal::NodesMissing
             | Refusal::DescriptionBytes { .. }
@@ -303,12 +242,19 @@ impl Refusal {
             | Refusal::OpensAsRead { .. }
             | Refusal::NodeTextsTooLong { .. }
             | Refusal::LinksBoth { .. }
+            | Refusal::MissingHandle { .. } => ArgumentRefusal::OUTCOME,
+            Refusal::CursorUnknown { .. }
+            | Refusal::NoSuchTree { .. }
+            | Refusal::NoSuchFolder { .. }
+            | Refusal::AnswerTooLarge { .. }
+            | Refusal::SeqConflict { .. }
+            | Refusal::NotYours
+            | Refusal::OpensNotYours { .. }
             | Refusal::Plan { .. }
             | Refusal::EngineRefused { .. }
             | Refusal::EngineRefusedPartly { .. }
             | Refusal::EngineRefusedEarlier { .. }
-            | Refusal::OpensGone { .. }
-            | Refusal::MissingHandle { .. } => "refused",
+            | Refusal::OpensGone { .. } => "refused",
         }
     }
 }
@@ -317,63 +263,11 @@ impl fmt::Display for Refusal {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         let set = |legal: &[&str]| format!("{{{}}}", legal.join(", "));
         match self {
-            Refusal::NoSuchTool => write!(
-                formatter,
-                "no such tool on this server — call tools/list for the whole surface."
-            ),
-            Refusal::NotGranted { grant } => write!(
-                formatter,
-                "this connection was not granted roadmap:{}, so it cannot run this tool. Reconnect and approve \
-                 that level.",
-                grant.name()
-            ),
-            Refusal::UnknownArgument {
-                path,
-                holder,
-                declared,
-            } => {
-                let holder = holder.as_deref().unwrap_or("This tool");
-                let takes = match declared.is_empty() {
-                    true => "no arguments".to_owned(),
-                    false => declared.join(", "),
-                };
-                write!(
-                    formatter,
-                    "unknown argument \"{path}\". {holder} takes: {takes}."
-                )
-            }
-            Refusal::NotAnObject { given } => write!(
-                formatter,
-                "arguments must be a JSON object of this tool's named arguments, got {given}"
-            ),
+            Refusal::Argument(refusal) => write!(formatter, "{refusal}"),
+            Refusal::Call(refusal) => write!(formatter, "{refusal}"),
             Refusal::MissingTreeId => write!(
                 formatter,
                 "missing required argument \"treeId\". Call list_trees to see the roadmaps you own and their ids."
-            ),
-            Refusal::WrongType {
-                argument,
-                wanted,
-                given,
-            } => write!(
-                formatter,
-                "argument \"{argument}\" must be {wanted}, got {given}"
-            ),
-            Refusal::TooLong { path, chars, cap } => write!(
-                formatter,
-                "{path} is {chars} characters, {} over the {cap} cap",
-                chars - cap
-            ),
-            Refusal::NotOneOf { path, given, legal } => {
-                write!(formatter, "{path} {given} is not one of {}", set(legal))
-            }
-            Refusal::NotAStringOneOf {
-                argument,
-                given,
-                legal,
-            } => write!(
-                formatter,
-                "argument \"{argument}\" must be a string, got {given}, one of {}",
-                set(legal)
             ),
             Refusal::FieldsNotAnArray { argument, legal } => write!(
                 formatter,
@@ -396,10 +290,6 @@ impl fmt::Display for Refusal {
                 "{element} \"{name}\" is not one of {}",
                 set(legal)
             ),
-            Refusal::LimitOutOfRange { given, max } => write!(
-                formatter,
-                "argument \"limit\" must be a number between 1 and {max}, got {given}"
-            ),
             Refusal::CursorUnknown { cursor } => write!(
                 formatter,
                 "cursor \"{cursor}\" names no node in this result set. Call again without a cursor to walk it \
@@ -419,25 +309,6 @@ impl fmt::Display for Refusal {
                 "response exceeds the {cap}-byte limit; retry with fewer nodeIds or fewer fields (summary instead \
                  of description). No nodes were omitted silently."
             ),
-            Refusal::MissingArgument { path } => {
-                write!(formatter, "missing required argument \"{path}\"")
-            }
-            Refusal::TooManyItems { path, items, max } => {
-                write!(formatter, "{path} has {items} items, max {max}")
-            }
-            Refusal::ItemNotAnObject {
-                path,
-                given: "string",
-            } => write!(
-                formatter,
-                "{path} must be an object, got string. Each item is a JSON object, not a JSON-encoded string."
-            ),
-            Refusal::ItemNotAnObject { path, given } => {
-                write!(formatter, "{path} must be an object, got {given}")
-            }
-            Refusal::ItemNotAString { path, given } => {
-                write!(formatter, "{path} must be a non-empty string, got {given}")
-            }
             Refusal::LinkNotAnObject { path, given } => write!(
                 formatter,
                 "{path} must be an object {{url, label?}} or a url string, got {given}"
@@ -622,11 +493,6 @@ impl fmt::Display for Refusal {
                 CallParts::cut(*tool, writing),
                 CallParts::reread(*tool)
             ),
-            Refusal::Failed => write!(
-                formatter,
-                "that call failed inside the server. The outcome may be uncertain; read the affected records \
-                 before retrying. The detail is in the server log."
-            ),
         }
     }
 }
@@ -794,7 +660,8 @@ impl fmt::Display for PlanSentence<'_> {
             }
             PlanError::Forbidden { .. } => write!(formatter, "{}", Refusal::NotYours),
             PlanError::NotGranted { grant } => {
-                write!(formatter, "{}", Refusal::NotGranted { grant: *grant })
+                let grant = grant.scope();
+                write!(formatter, "{}", CallRefusal::NotGranted { grant })
             }
             PlanError::Refused(PlanRefusal::BranchUnconfirmed { unconfirmed, .. }) => {
                 let owned: Vec<String> = unconfirmed
@@ -1304,124 +1171,71 @@ impl fmt::Display for PlanSentence<'_> {
     }
 }
 
-// A value as a refusal names it: what it is, and what it says, never a wall of JSON.
-pub struct Sent<'a>(&'a Value);
-
-impl<'a> Sent<'a> {
-    pub const SHOWN_BYTES: usize = 64;
-
-    pub fn new(value: &'a Value) -> Sent<'a> {
-        Sent(value)
-    }
-
-    // The sent value as a string, its cap counted in code points; null is not sent.
-    pub fn string(&self, path: &str, cap: Option<usize>) -> Result<Option<&'a str>, Refusal> {
-        let text = match self.0 {
-            Value::Null => return Ok(None),
-            Value::String(text) => text.as_str(),
-            Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
-                return Err(Refusal::WrongType {
-                    argument: path.to_owned(),
-                    wanted: "a string",
-                    given: self.type_name(),
-                });
-            }
-        };
-
-        let chars = text.chars().count();
-        match cap {
-            Some(cap) if chars > cap => Err(Refusal::TooLong {
-                path: path.to_owned(),
-                chars,
-                cap,
-            }),
-            Some(_) | None => Ok(Some(text)),
-        }
-    }
-
-    pub fn type_name(&self) -> &'static str {
-        match self.0 {
-            Value::Null => "null",
-            Value::Bool(_) => "boolean",
-            Value::Number(_) => "number",
-            Value::String(_) => "string",
-            Value::Array(_) => "array",
-            Value::Object(_) => "object",
-        }
-    }
-
-    // A fraction is spelled as C's shortest `%g` that reads back as the same double, as today's sentences spell it.
-    pub fn literal(&self) -> String {
-        match self.0 {
-            Value::Array(_) | Value::Object(_) => format!("an {}", self.type_name()),
-            Value::String(text) if text.len() > Self::SHOWN_BYTES => {
-                format!("a {}-character string", text.len())
-            }
-            Value::Number(number) if number.is_f64() => {
-                let fraction = number.as_f64().unwrap_or_default();
-                let scientific = format!("{fraction:e}");
-                let (mantissa, exponent) = scientific.split_once('e').unwrap_or((&scientific, "0"));
-                let exponent: i32 = exponent.parse().unwrap_or_default();
-                let digits = mantissa.chars().filter(char::is_ascii_digit).count();
-                let precision = digits.max(15) as i32;
-                if exponent < -4 || exponent >= precision {
-                    let sign = if exponent < 0 { '-' } else { '+' };
-                    return format!("{mantissa}e{sign}{:02}", exponent.abs());
-                }
-                format!("{fraction}")
-            }
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
-                self.0.to_string()
-            }
-        }
-    }
-}
-
-// A call's arguments, or one row of them, read by the names its tool publishes; a null is an argument not sent.
-pub struct Arguments<'a> {
-    values: &'a Map<String, Value>,
-    path: String,
-}
-
-impl<'a> Arguments<'a> {
+// What roadmap's tools read of a call beside what every product's do: its ids, its texts, its legend and its requests.
+pub trait RoadmapArguments<'a> {
     // The cap every id a call sends is held to, a tree's, a step's or a kind's.
-    pub const ID_CHARS: usize = StepId::MAX_CHARS;
-
-    pub fn new(sent: &'a Value) -> Result<Arguments<'a>, Refusal> {
-        let Value::Object(values) = sent else {
-            return Err(Refusal::NotAnObject {
-                given: Sent::new(sent).type_name(),
-            });
-        };
-
-        Ok(Arguments {
-            values,
-            path: String::new(),
-        })
-    }
-
-    // `name` as a refusal names it: under the row's path, where the arguments are a row.
-    pub fn path(&self, name: &str) -> String {
-        match self.path.is_empty() {
-            true => name.to_owned(),
-            false => format!("{}.{name}", self.path),
-        }
-    }
-
-    pub fn value(&self, name: &str) -> Option<&'a Value> {
-        self.values.get(name).filter(|value| !value.is_null())
-    }
-
-    pub fn sent(&self, name: &str) -> bool {
-        self.values.contains_key(name)
-    }
-
-    pub fn sent_null(&self, name: &str) -> bool {
-        self.values.get(name).is_some_and(Value::is_null)
-    }
+    const ID_CHARS: usize;
 
     // A tree id the store could not hold names no tree, so it is refused as one, quoting what was sent.
-    pub fn tree_id(&self) -> Result<TreeId, Refusal> {
+    fn tree_id(&self) -> Result<TreeId, Refusal>;
+
+    // The ids asked for, in the order asked, each once.
+    fn node_ids(&self, max: usize) -> Result<Vec<&'a str>, Refusal>;
+
+    fn step_ids(&self, name: &str, max: usize) -> Result<Option<Vec<StepId>>, Refusal>;
+
+    // A step id the tool requires, within the id cap.
+    fn required_step(&self, name: &str) -> Result<StepId, Refusal>;
+
+    fn optional_step(&self, name: &str) -> Result<Option<StepId>, Refusal>;
+
+    fn optional_kind(&self, name: &str) -> Result<Option<KindId>, Refusal>;
+
+    // A kind the tool names by `id` or its alias `kindId`, the refusal naming the spelling sent.
+    fn kind_handle(&self) -> Result<KindId, Refusal>;
+
+    // A legend kind as a row or a tool sends it: its id and hue required, its texts within their caps.
+    fn sent_kind(&self) -> Result<SentKind, Refusal>;
+
+    // `kinds`: the legend a new roadmap is born with, none where none is sent.
+    fn born_legend(&self, tool: Tool) -> Result<Option<BornLegend>, Refusal>;
+
+    // Links as sent: each an object `{url, label?}` or a url alone, their count and lengths within the caps.
+    fn links(&self, name: &str) -> Result<Option<Vec<Link>>, Refusal>;
+
+    // The tree a step is to open, "" for none; an id no tree could hold is no tree of the caller's.
+    fn opens(&self, name: &str) -> Result<Option<Opens>, Refusal>;
+
+    // A folder of the caller's to file a roadmap in, `""` for out of every folder.
+    fn filing(&self, name: &str) -> Result<Option<Filing>, Refusal>;
+
+    // The fields `name` asks for, none where it asks for nothing.
+    fn fields<F: Copy + Ord>(
+        &self,
+        name: &str,
+        vocabulary: &[(&'static str, F)],
+    ) -> Result<Option<BTreeSet<F>>, Refusal>;
+
+    fn cursor(&self) -> Option<&'a str>;
+
+    // The seq the caller read, refused as sent when it is anything but a whole number from zero up, null included.
+    fn expected_seq(&self) -> Result<Option<TreeSeq>, Refusal>;
+
+    // The id a resend is sent under: a string within the request cap that holds no part mark.
+    fn request_id(&self) -> Result<Option<RequestId>, Refusal>;
+
+    // The arguments but the request, as the engine tells one call from another: sorted keys, one text.
+    fn sent_but_request(&self) -> String;
+
+    fn sent(&self, name: &str) -> bool;
+
+    fn sent_null(&self, name: &str) -> bool;
+}
+
+impl<'a> RoadmapArguments<'a> for Arguments<'a> {
+    const ID_CHARS: usize = StepId::MAX_CHARS;
+
+    fn tree_id(&self) -> Result<TreeId, Refusal> {
         let Some(sent) = self.value("treeId") else {
             return Err(Refusal::MissingTreeId);
         };
@@ -1437,66 +1251,240 @@ impl<'a> Arguments<'a> {
         })
     }
 
-    pub fn optional_bool(&self, name: &str) -> Result<Option<bool>, Refusal> {
-        let Some(sent) = self.value(name) else {
+    fn node_ids(&self, max: usize) -> Result<Vec<&'a str>, Refusal> {
+        let count_refused = Refusal::NodeIdCount { max };
+        let Some(Value::Array(sent)) = self.value("nodeIds") else {
+            return Err(count_refused);
+        };
+        if sent.is_empty() || sent.len() > max {
+            return Err(count_refused);
+        }
+
+        let mut ids: Vec<&'a str> = Vec::with_capacity(sent.len());
+        for (index, id) in sent.iter().enumerate() {
+            let path = format!("nodeIds[{index}]");
+            let Some(id) = Sent::new(id).string(&path, Some(Self::ID_CHARS))? else {
+                return Err(ArgumentRefusal::WrongType {
+                    argument: path,
+                    wanted: "a string",
+                    given: "null",
+                }
+                .into());
+            };
+            if id.is_empty() {
+                return Err(ArgumentRefusal::WrongType {
+                    argument: path,
+                    wanted: "a non-empty string",
+                    given: "\"\"",
+                }
+                .into());
+            }
+            if ids.contains(&id) {
+                return Err(Refusal::NodeIdRepeated { id: id.to_owned() });
+            }
+            ids.push(id);
+        }
+        Ok(ids)
+    }
+
+    fn step_ids(&self, name: &str, max: usize) -> Result<Option<Vec<StepId>>, Refusal> {
+        let Some(ids) = self.ids(name, max, Self::ID_CHARS)? else {
             return Ok(None);
         };
 
-        match sent {
-            Value::Bool(flag) => Ok(Some(*flag)),
-            Value::Null
-            | Value::Number(_)
-            | Value::String(_)
-            | Value::Array(_)
-            | Value::Object(_) => Err(Refusal::WrongType {
-                argument: self.path(name),
-                wanted: "a boolean",
-                given: Sent::new(sent).type_name(),
-            }),
+        let mut steps = Vec::with_capacity(ids.len());
+        for id in ids {
+            let Ok(step) = StepId::new(id) else {
+                unreachable!(
+                    "a sent id of 1 to {} characters is a step id",
+                    Self::ID_CHARS
+                );
+            };
+            steps.push(step);
+        }
+        Ok(Some(steps))
+    }
+
+    fn required_step(&self, name: &str) -> Result<StepId, Refusal> {
+        let text = self.required_string(name, Some(Self::ID_CHARS))?;
+        let Ok(step) = StepId::new(text) else {
+            unreachable!(
+                "a sent id of 1 to {} characters is a step id",
+                Self::ID_CHARS
+            );
+        };
+
+        Ok(step)
+    }
+
+    fn optional_step(&self, name: &str) -> Result<Option<StepId>, Refusal> {
+        match self.value(name) {
+            Some(_) => self.required_step(name).map(Some),
+            None => Ok(None),
         }
     }
 
-    pub fn optional_string(
-        &self,
-        name: &str,
-        cap: Option<usize>,
-    ) -> Result<Option<&'a str>, Refusal> {
-        let Some(sent) = self.value(name) else {
+    fn optional_kind(&self, name: &str) -> Result<Option<KindId>, Refusal> {
+        if self.value(name).is_none() {
             return Ok(None);
+        }
+        let text = self.required_string(name, Some(Self::ID_CHARS))?;
+        let Ok(kind) = KindId::new(text) else {
+            unreachable!(
+                "a sent id of 1 to {} characters is a kind id",
+                Self::ID_CHARS
+            );
         };
 
-        Sent::new(sent).string(&self.path(name), cap)
+        Ok(Some(kind))
     }
 
-    pub fn optional_one_of<T: Copy>(
-        &self,
-        name: &str,
-        legal: &[(&'static str, T)],
-    ) -> Result<Option<T>, Refusal> {
+    fn kind_handle(&self) -> Result<KindId, Refusal> {
+        let name = match (self.value("id"), self.value("kindId")) {
+            (Some(_), _) => "id",
+            (None, Some(_)) => "kindId",
+            (None, None) => {
+                return Err(Refusal::MissingHandle {
+                    name: "id",
+                    hint: Refusal::KIND_HINT,
+                });
+            }
+        };
+        let Some(kind) = self.optional_kind(name)? else {
+            unreachable!("a kind handle sent is read");
+        };
+
+        Ok(kind)
+    }
+
+    fn sent_kind(&self) -> Result<SentKind, Refusal> {
+        let kind = self.required_string("id", Some(Arguments::ID_CHARS))?;
+        let hues: Vec<(&'static str, Hue)> =
+            Hue::palette().into_iter().map(|hue| (hue.name(), hue)).collect();
+        let Some(hue) = self.optional_one_of("hue", &hues)? else {
+            return Err(ArgumentRefusal::MissingArgument {
+                path: self.path("hue"),
+            }
+            .into());
+        };
+        let label = self.optional_string("label", Some(KindLabel::MAX_CHARS))?;
+        let description = self.optional_string("description", Some(KindDescription::MAX_CHARS))?;
+
+        let Ok(kind) = KindId::new(kind) else {
+            unreachable!(
+                "a sent id of 1 to {} characters is a kind id",
+                Arguments::ID_CHARS
+            );
+        };
+        let mut sent = SentKind::new(kind, hue);
+        if let Some(label) = label {
+            let label = KindLabel::new(label).map_err(|error| Refusal::TextsTooLong {
+                texts: vec![SentText::new(self.path("label"), error)],
+            })?;
+            sent = sent.with_label(label);
+        }
+        if let Some(description) = description {
+            let description =
+                KindDescription::new(description).map_err(|error| Refusal::TextsTooLong {
+                    texts: vec![SentText::new(self.path("description"), error)],
+                })?;
+            sent = sent.with_description(description);
+        }
+        Ok(sent)
+    }
+
+    fn born_legend(&self, tool: Tool) -> Result<Option<BornLegend>, Refusal> {
+        let Some(rows) = self.objects("kinds", Roadmap::MAX_KINDS)? else {
+            return Ok(None);
+        };
+
+        let mut kinds = Vec::with_capacity(rows.len());
+        for row in &rows {
+            kinds.push(row.sent_kind()?);
+        }
+        BornLegend::new(kinds).map(Some).map_err(|error| Refusal::Plan { tool, error })
+    }
+
+    fn links(&self, name: &str) -> Result<Option<Vec<Link>>, Refusal> {
+        let path = self.path(name);
         let Some(sent) = self.value(name) else {
             return Ok(None);
         };
-        let names: Vec<&'static str> = legal.iter().map(|(legal_name, _)| *legal_name).collect();
-        let Value::String(text) = sent else {
-            return Err(Refusal::NotAStringOneOf {
-                argument: self.path(name),
+        let Value::Array(items) = sent else {
+            return Err(ArgumentRefusal::WrongType {
+                argument: path,
+                wanted: "an array of links",
                 given: Sent::new(sent).type_name(),
-                legal: names,
-            });
+            }
+            .into());
         };
+        if items.len() > Links::MAX_LINKS {
+            return Err(ArgumentRefusal::TooManyItems {
+                path,
+                items: items.len(),
+                max: Links::MAX_LINKS,
+            }
+            .into());
+        }
 
-        match legal.iter().find(|(legal_name, _)| legal_name == text) {
-            Some((_, chosen)) => Ok(Some(*chosen)),
-            None => Err(Refusal::NotOneOf {
+        let mut links = Vec::with_capacity(items.len());
+        for (index, item) in items.iter().enumerate() {
+            let path = format!("{path}[{index}]");
+            let link = match item {
+                Value::String(_) => {
+                    let url = Sent::new(item).string(&path, Some(Links::URL_MAX_CHARS))?;
+                    Link::new(url.unwrap_or_default().to_owned(), String::new())
+                }
+                Value::Object(_) => {
+                    let row = Arguments::row(item, path)?;
+                    let url = row.required_string("url", Some(Links::URL_MAX_CHARS))?;
+                    let label = row.optional_string("label", Some(Links::LABEL_MAX_CHARS))?;
+                    Link::new(url.to_owned(), label.unwrap_or_default().to_owned())
+                }
+                Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => {
+                    return Err(Refusal::LinkNotAnObject {
+                        path,
+                        given: Sent::new(item).type_name(),
+                    });
+                }
+            };
+            links.push(link);
+        }
+        Ok(Some(links))
+    }
+
+    fn opens(&self, name: &str) -> Result<Option<Opens>, Refusal> {
+        let Some(opened) = self.optional_string(name, Some(Self::ID_CHARS))? else {
+            return Ok(None);
+        };
+        if opened.is_empty() {
+            return Ok(Some(Opens::Nothing));
+        }
+
+        match TreeId::new(opened) {
+            Ok(tree) => Ok(Some(Opens::Tree(tree))),
+            Err(_) => Err(Refusal::OpensNotYours {
                 path: self.path(name),
-                given: Sent::new(sent).literal(),
-                legal: names,
+                opens: opened.to_owned(),
             }),
         }
     }
 
-    // The fields `name` asks for, none where it asks for nothing.
-    pub fn fields<F: Copy + Ord>(
+    fn filing(&self, name: &str) -> Result<Option<Filing>, Refusal> {
+        let Some(sent) = self.optional_string(name, Some(ListTrees::FOLDER_CHARS))? else {
+            return Ok(None);
+        };
+        if sent.is_empty() {
+            return Ok(Some(Filing::Out));
+        }
+
+        let folder = FolderId::new(sent).map_err(|_| Refusal::NoSuchFolder {
+            folder: sent.to_owned(),
+        })?;
+        Ok(Some(Filing::Into(folder)))
+    }
+
+    fn fields<F: Copy + Ord>(
         &self,
         name: &str,
         vocabulary: &[(&'static str, F)],
@@ -1531,317 +1519,12 @@ impl<'a> Arguments<'a> {
         Ok(Some(chosen))
     }
 
-    // A string the tool requires: sent, a string, not empty and within its cap.
-    pub fn required_string(&self, name: &str, cap: Option<usize>) -> Result<&'a str, Refusal> {
-        let path = self.path(name);
-        let Some(sent) = self.value(name) else {
-            return Err(Refusal::MissingArgument { path });
-        };
-        let Some(text) = Sent::new(sent).string(&path, cap)? else {
-            return Err(Refusal::MissingArgument { path });
-        };
-        if text.is_empty() {
-            return Err(Refusal::WrongType {
-                argument: path,
-                wanted: "a non-empty string",
-                given: "\"\"",
-            });
-        }
-
-        Ok(text)
+    fn cursor(&self) -> Option<&'a str> {
+        self.value("cursor").and_then(Value::as_str).filter(|cursor| !cursor.is_empty())
     }
 
-    // A list of rows, each an object, at most `max` of them, each read under its own path.
-    pub fn objects(&self, name: &str, max: usize) -> Result<Option<Vec<Arguments<'a>>>, Refusal> {
-        let path = self.path(name);
-        let Some(sent) = self.value(name) else {
-            return Ok(None);
-        };
-        let Value::Array(items) = sent else {
-            return Err(Refusal::WrongType {
-                argument: path,
-                wanted: "an array of objects",
-                given: Sent::new(sent).type_name(),
-            });
-        };
-        if items.len() > max {
-            return Err(Refusal::TooManyItems {
-                path,
-                items: items.len(),
-                max,
-            });
-        }
-
-        let mut rows = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let path = format!("{path}[{index}]");
-            let Value::Object(values) = item else {
-                return Err(Refusal::ItemNotAnObject {
-                    path,
-                    given: Sent::new(item).type_name(),
-                });
-            };
-            rows.push(Arguments { values, path });
-        }
-        Ok(Some(rows))
-    }
-
-    // A list of ids, at most `max` of them, each a non-empty string within the id cap.
-    pub fn ids(&self, name: &str, max: usize) -> Result<Option<Vec<&'a str>>, Refusal> {
-        let path = self.path(name);
-        let Some(sent) = self.value(name) else {
-            return Ok(None);
-        };
-        let Value::Array(items) = sent else {
-            return Err(Refusal::WrongType {
-                argument: path,
-                wanted: "an array of strings",
-                given: Sent::new(sent).type_name(),
-            });
-        };
-        if items.len() > max {
-            return Err(Refusal::TooManyItems {
-                path,
-                items: items.len(),
-                max,
-            });
-        }
-
-        let mut ids = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let path = format!("{path}[{index}]");
-            let id = match item {
-                Value::String(id) if !id.is_empty() => id.as_str(),
-                Value::Null
-                | Value::Bool(_)
-                | Value::Number(_)
-                | Value::String(_)
-                | Value::Array(_)
-                | Value::Object(_) => {
-                    return Err(Refusal::ItemNotAString {
-                        path,
-                        given: Sent::new(item).literal(),
-                    });
-                }
-            };
-            Sent::new(item).string(&path, Some(Self::ID_CHARS))?;
-            ids.push(id);
-        }
-        Ok(Some(ids))
-    }
-
-    // Links as sent: each an object `{url, label?}` or a url alone, their count and lengths within the caps.
-    pub fn links(&self, name: &str) -> Result<Option<Vec<Link>>, Refusal> {
-        let path = self.path(name);
-        let Some(sent) = self.value(name) else {
-            return Ok(None);
-        };
-        let Value::Array(items) = sent else {
-            return Err(Refusal::WrongType {
-                argument: path,
-                wanted: "an array of links",
-                given: Sent::new(sent).type_name(),
-            });
-        };
-        if items.len() > Links::MAX_LINKS {
-            return Err(Refusal::TooManyItems {
-                path,
-                items: items.len(),
-                max: Links::MAX_LINKS,
-            });
-        }
-
-        let mut links = Vec::with_capacity(items.len());
-        for (index, item) in items.iter().enumerate() {
-            let path = format!("{path}[{index}]");
-            let link = match item {
-                Value::String(_) => {
-                    let url = Sent::new(item).string(&path, Some(Links::URL_MAX_CHARS))?;
-                    Link::new(url.unwrap_or_default().to_owned(), String::new())
-                }
-                Value::Object(values) => {
-                    let row = Arguments {
-                        values,
-                        path: path.clone(),
-                    };
-                    let url = row.required_string("url", Some(Links::URL_MAX_CHARS))?;
-                    let label = row.optional_string("label", Some(Links::LABEL_MAX_CHARS))?;
-                    Link::new(url.to_owned(), label.unwrap_or_default().to_owned())
-                }
-                Value::Null | Value::Bool(_) | Value::Number(_) | Value::Array(_) => {
-                    return Err(Refusal::LinkNotAnObject {
-                        path,
-                        given: Sent::new(item).type_name(),
-                    });
-                }
-            };
-            links.push(link);
-        }
-        Ok(Some(links))
-    }
-
-    // The tree a step is to open, "" for none; an id no tree could hold is no tree of the caller's.
-    pub fn opens(&self, name: &str) -> Result<Option<Opens>, Refusal> {
-        let Some(opened) = self.optional_string(name, Some(Self::ID_CHARS))? else {
-            return Ok(None);
-        };
-        if opened.is_empty() {
-            return Ok(Some(Opens::Nothing));
-        }
-
-        match TreeId::new(opened) {
-            Ok(tree) => Ok(Some(Opens::Tree(tree))),
-            Err(_) => Err(Refusal::OpensNotYours {
-                path: self.path(name),
-                opens: opened.to_owned(),
-            }),
-        }
-    }
-
-    // Where these arguments sit in the call: empty for the call's own, `updates[2]` for a row.
-    pub fn location(&self) -> &str {
-        &self.path
-    }
-
-    // A step id the tool requires, within the id cap.
-    pub fn required_step(&self, name: &str) -> Result<StepId, Refusal> {
-        let text = self.required_string(name, Some(Self::ID_CHARS))?;
-        let Ok(step) = StepId::new(text) else {
-            unreachable!(
-                "a sent id of 1 to {} characters is a step id",
-                Self::ID_CHARS
-            );
-        };
-
-        Ok(step)
-    }
-
-    pub fn optional_step(&self, name: &str) -> Result<Option<StepId>, Refusal> {
-        match self.value(name) {
-            Some(_) => self.required_step(name).map(Some),
-            None => Ok(None),
-        }
-    }
-
-    pub fn optional_kind(&self, name: &str) -> Result<Option<KindId>, Refusal> {
-        if self.value(name).is_none() {
-            return Ok(None);
-        }
-        let text = self.required_string(name, Some(Self::ID_CHARS))?;
-        let Ok(kind) = KindId::new(text) else {
-            unreachable!(
-                "a sent id of 1 to {} characters is a kind id",
-                Self::ID_CHARS
-            );
-        };
-
-        Ok(Some(kind))
-    }
-
-    // A kind the tool names by `id` or its alias `kindId`, the refusal naming the spelling sent.
-    pub fn kind_handle(&self) -> Result<KindId, Refusal> {
-        let name = match (self.value("id"), self.value("kindId")) {
-            (Some(_), _) => "id",
-            (None, Some(_)) => "kindId",
-            (None, None) => {
-                return Err(Refusal::MissingHandle {
-                    name: "id",
-                    hint: Refusal::KIND_HINT,
-                });
-            }
-        };
-        let Some(kind) = self.optional_kind(name)? else {
-            unreachable!("a kind handle sent is read");
-        };
-
-        Ok(kind)
-    }
-
-    // A legend kind as a row or a tool sends it: its id and hue required, its texts within their caps.
-    pub fn sent_kind(&self) -> Result<SentKind, Refusal> {
-        let kind = self.required_string("id", Some(Arguments::ID_CHARS))?;
-        let hues: Vec<(&'static str, Hue)> =
-            Hue::palette().into_iter().map(|hue| (hue.name(), hue)).collect();
-        let Some(hue) = self.optional_one_of("hue", &hues)? else {
-            return Err(Refusal::MissingArgument {
-                path: self.path("hue"),
-            });
-        };
-        let label = self.optional_string("label", Some(KindLabel::MAX_CHARS))?;
-        let description = self.optional_string("description", Some(KindDescription::MAX_CHARS))?;
-
-        let Ok(kind) = KindId::new(kind) else {
-            unreachable!(
-                "a sent id of 1 to {} characters is a kind id",
-                Arguments::ID_CHARS
-            );
-        };
-        let mut sent = SentKind::new(kind, hue);
-        if let Some(label) = label {
-            let label = KindLabel::new(label).map_err(|error| Refusal::TextsTooLong {
-                texts: vec![SentText::new(self.path("label"), error)],
-            })?;
-            sent = sent.with_label(label);
-        }
-        if let Some(description) = description {
-            let description =
-                KindDescription::new(description).map_err(|error| Refusal::TextsTooLong {
-                    texts: vec![SentText::new(self.path("description"), error)],
-                })?;
-            sent = sent.with_description(description);
-        }
-        Ok(sent)
-    }
-
-    // `kinds`: the legend a new roadmap is born with, none where none is sent.
-    pub fn born_legend(&self, tool: Tool) -> Result<Option<BornLegend>, Refusal> {
-        let Some(rows) = self.objects("kinds", Roadmap::MAX_KINDS)? else {
-            return Ok(None);
-        };
-
-        let mut kinds = Vec::with_capacity(rows.len());
-        for row in &rows {
-            kinds.push(row.sent_kind()?);
-        }
-        BornLegend::new(kinds).map(Some).map_err(|error| Refusal::Plan { tool, error })
-    }
-
-    // A folder of the caller's to file a roadmap in, `""` for out of every folder.
-    pub fn filing(&self, name: &str) -> Result<Option<Filing>, Refusal> {
-        let Some(sent) = self.optional_string(name, Some(ListTrees::FOLDER_CHARS))? else {
-            return Ok(None);
-        };
-        if sent.is_empty() {
-            return Ok(Some(Filing::Out));
-        }
-
-        let folder = FolderId::new(sent).map_err(|_| Refusal::NoSuchFolder {
-            folder: sent.to_owned(),
-        })?;
-        Ok(Some(Filing::Into(folder)))
-    }
-
-    pub fn step_ids(&self, name: &str, max: usize) -> Result<Option<Vec<StepId>>, Refusal> {
-        let Some(ids) = self.ids(name, max)? else {
-            return Ok(None);
-        };
-
-        let mut steps = Vec::with_capacity(ids.len());
-        for id in ids {
-            let Ok(step) = StepId::new(id) else {
-                unreachable!(
-                    "a sent id of 1 to {} characters is a step id",
-                    Self::ID_CHARS
-                );
-            };
-            steps.push(step);
-        }
-        Ok(Some(steps))
-    }
-
-    // The seq the caller read, refused as sent when it is anything but a whole number from zero up, null included.
-    pub fn expected_seq(&self) -> Result<Option<TreeSeq>, Refusal> {
-        let Some(sent) = self.values.get("expectedSeq") else {
+    fn expected_seq(&self) -> Result<Option<TreeSeq>, Refusal> {
+        let Some(sent) = self.values().get("expectedSeq") else {
             return Ok(None);
         };
 
@@ -1851,8 +1534,7 @@ impl<'a> Arguments<'a> {
         }
     }
 
-    // The id a resend is sent under: a string within the request cap that holds no part mark.
-    pub fn request_id(&self) -> Result<Option<RequestId>, Refusal> {
+    fn request_id(&self) -> Result<Option<RequestId>, Refusal> {
         let Some(sent) = self.value("requestId") else {
             return Ok(None);
         };
@@ -1860,11 +1542,12 @@ impl<'a> Arguments<'a> {
             return Ok(None);
         };
         if text.is_empty() {
-            return Err(Refusal::WrongType {
+            return Err(ArgumentRefusal::WrongType {
                 argument: "requestId".to_owned(),
                 wanted: "a non-empty string",
                 given: "\"\"",
-            });
+            }
+            .into());
         }
         if text.contains(RequestId::PART_MARK) {
             return Err(Refusal::RequestIdMark);
@@ -1873,70 +1556,19 @@ impl<'a> Arguments<'a> {
         RequestId::new(text).map(Some).map_err(|_| Refusal::RequestIdMark)
     }
 
-    // The arguments but the request, as the engine tells one call from another: sorted keys, one text.
-    pub fn sent_but_request(&self) -> String {
-        let mut sent = self.values.clone();
+    fn sent_but_request(&self) -> String {
+        let mut sent = self.values().clone();
         sent.remove("requestId");
 
         Value::Object(sent).to_string()
     }
 
-    // A whole page size, a fraction cut down to its whole part.
-    pub fn limit(&self, default: usize, max: usize) -> Result<usize, Refusal> {
-        let Some(sent) = self.value("limit") else {
-            return Ok(default);
-        };
-        let refused = Refusal::LimitOutOfRange {
-            given: Sent::new(sent).literal(),
-            max,
-        };
-
-        let Some(number) = sent.as_f64() else {
-            return Err(refused);
-        };
-        if !(1.0..=max as f64).contains(&number) {
-            return Err(refused);
-        }
-        Ok(number as usize)
+    fn sent(&self, name: &str) -> bool {
+        self.values().contains_key(name)
     }
 
-    pub fn cursor(&self) -> Option<&'a str> {
-        self.value("cursor").and_then(Value::as_str).filter(|cursor| !cursor.is_empty())
-    }
-
-    // The ids asked for, in the order asked, each once.
-    pub fn node_ids(&self, max: usize) -> Result<Vec<&'a str>, Refusal> {
-        let count_refused = Refusal::NodeIdCount { max };
-        let Some(Value::Array(sent)) = self.value("nodeIds") else {
-            return Err(count_refused);
-        };
-        if sent.is_empty() || sent.len() > max {
-            return Err(count_refused);
-        }
-
-        let mut ids: Vec<&'a str> = Vec::with_capacity(sent.len());
-        for (index, id) in sent.iter().enumerate() {
-            let path = format!("nodeIds[{index}]");
-            let Some(id) = Sent::new(id).string(&path, Some(Self::ID_CHARS))? else {
-                return Err(Refusal::WrongType {
-                    argument: path,
-                    wanted: "a string",
-                    given: "null",
-                });
-            };
-            if id.is_empty() {
-                return Err(Refusal::WrongType {
-                    argument: path,
-                    wanted: "a non-empty string",
-                    given: "\"\"",
-                });
-            }
-            if ids.contains(&id) {
-                return Err(Refusal::NodeIdRepeated { id: id.to_owned() });
-            }
-            ids.push(id);
-        }
-        Ok(ids)
+    fn sent_null(&self, name: &str) -> bool {
+        self.values().get(name).is_some_and(Value::is_null)
     }
 }
 
@@ -1946,6 +1578,7 @@ mod tests {
     use domain::records::{Kind, Parent};
     use domain::time::RecordStamp;
     use serde_json::json;
+    use service_mcp::arguments::UnknownArguments;
 
     use super::*;
 
@@ -1953,57 +1586,61 @@ mod tests {
     fn every_refusal_is_worded_once_from_the_values_that_decided_it() {
         let fields = vec!["id", "label"];
         let refusals = [
-            (Tool::GetTree, Refusal::NoSuchTool),
-            (Tool::GetTree, Refusal::NotGranted { grant: Grant::Read }),
+            (Tool::GetTree, Refusal::Call(CallRefusal::NoSuchTool)),
             (
                 Tool::GetTree,
-                Refusal::UnknownArgument {
-                    path: "nodeId".to_owned(),
-                    holder: None,
-                    declared: vec!["treeId".to_owned(), "fields".to_owned()],
-                },
+                Refusal::Call(CallRefusal::NotGranted {
+                    grant: "roadmap:read",
+                }),
+            ),
+            (
+                Tool::GetTree,
+                Refusal::Argument(ArgumentRefusal::UnknownArguments(
+                    UnknownArguments::default().with("nodeId", "", &["treeId", "fields"]),
+                )),
             ),
             (
                 Tool::GetNodes,
-                Refusal::UnknownArgument {
-                    path: "fields[0].name".to_owned(),
-                    holder: Some("fields[0]".to_owned()),
-                    declared: vec![],
-                },
+                Refusal::Argument(ArgumentRefusal::UnknownArguments(
+                    UnknownArguments::default().with("fields[0].name", "fields[0]", &[]),
+                )),
             ),
-            (Tool::GetTree, Refusal::NotAnObject { given: "string" }),
+            (
+                Tool::GetTree,
+                Refusal::Argument(ArgumentRefusal::NotAnObject { given: "string" }),
+            ),
             (Tool::GetProgress, Refusal::MissingTreeId),
             (
                 Tool::FindNodes,
-                Refusal::WrongType {
+                Refusal::Argument(ArgumentRefusal::WrongType {
                     argument: "owns".to_owned(),
                     wanted: "a boolean",
                     given: "string",
-                },
+                }),
             ),
             (
                 Tool::GetNodes,
-                Refusal::TooLong {
+                Refusal::Argument(ArgumentRefusal::TooLong {
                     path: "nodeIds[0]".to_owned(),
                     chars: 130,
                     cap: 128,
-                },
+                }),
             ),
             (
                 Tool::FindNodes,
-                Refusal::NotOneOf {
+                Refusal::Argument(ArgumentRefusal::NotOneOf {
                     path: "state".to_owned(),
                     given: "\"done\"".to_owned(),
                     legal: vec!["locked", "available", "complete"],
-                },
+                }),
             ),
             (
                 Tool::FindNodes,
-                Refusal::NotAStringOneOf {
+                Refusal::Argument(ArgumentRefusal::NotAStringOneOf {
                     argument: "color".to_owned(),
                     given: "number",
                     legal: vec!["gold", "sky"],
-                },
+                }),
             ),
             (
                 Tool::GetTree,
@@ -2029,10 +1666,10 @@ mod tests {
             ),
             (
                 Tool::GetTree,
-                Refusal::LimitOutOfRange {
+                Refusal::Argument(ArgumentRefusal::LimitOutOfRange {
                     given: "0".to_owned(),
                     max: 1000,
-                },
+                }),
             ),
             (
                 Tool::FindNodes,
@@ -2060,12 +1697,11 @@ mod tests {
                 },
             ),
             (Tool::GetNodes, Refusal::AnswerTooLarge { cap: 262144 }),
-            (Tool::GetTree, Refusal::Failed),
+            (Tool::GetTree, Refusal::Call(CallRefusal::Failed)),
         ];
 
-        let mut sentences: Vec<String> =
+        let sentences: Vec<String> =
             refusals.iter().map(|(tool, refusal)| refusal.sentence(*tool)).collect();
-        sentences.push(Refusal::no_such_tool("roadmap_nope"));
 
         assert_eq!(
             sentences,
@@ -2097,7 +1733,6 @@ mod tests {
                  (summary instead of description). No nodes were omitted silently.",
                 "roadmap_get_tree: that call failed inside the server. The outcome may be uncertain; read the affected \
                  records before retrying. The detail is in the server log.",
-                "roadmap_nope: no such tool on this server — call tools/list for the whole surface.",
             ]
         );
     }
@@ -2122,13 +1757,13 @@ mod tests {
 
         let refusals = [
             arguments.tree_id().err(),
-            arguments.limit(200, 1000).err(),
+            arguments.limit(200, 1000).err().map(Refusal::from),
             arguments.node_ids(200).err(),
             arguments.fields("fields", &fields).err(),
-            arguments.optional_one_of("color", &hues).err(),
-            arguments.optional_one_of("state", &hues).err(),
-            arguments.optional_string("query", Some(Arguments::ID_CHARS)).err(),
-            arguments.ids("prerequisites", 200).err(),
+            arguments.optional_one_of("color", &hues).err().map(Refusal::from),
+            arguments.optional_one_of("state", &hues).err().map(Refusal::from),
+            arguments.optional_string("query", Some(Arguments::ID_CHARS)).err().map(Refusal::from),
+            arguments.ids("prerequisites", 200, Arguments::ID_CHARS).err().map(Refusal::from),
             arguments.links("links").err(),
         ];
         let accepted = (
@@ -2146,10 +1781,10 @@ mod tests {
                 Some(Refusal::NoSuchTree {
                     tree: "t_1".to_owned()
                 }),
-                Some(Refusal::LimitOutOfRange {
+                Some(Refusal::Argument(ArgumentRefusal::LimitOutOfRange {
                     given: "1e-07".to_owned(),
                     max: 1000
-                }),
+                })),
                 Some(Refusal::NodeIdRepeated {
                     id: "Big task".to_owned()
                 }),
@@ -2157,31 +1792,31 @@ mod tests {
                     element: "fields[1]".to_owned(),
                     legal: vec!["id", "label"]
                 }),
-                Some(Refusal::NotOneOf {
+                Some(Refusal::Argument(ArgumentRefusal::NotOneOf {
                     path: "color".to_owned(),
                     given: "a 70-character string".to_owned(),
                     legal: vec!["gold", "sky"]
-                }),
-                Some(Refusal::NotAStringOneOf {
+                })),
+                Some(Refusal::Argument(ArgumentRefusal::NotAStringOneOf {
                     argument: "state".to_owned(),
                     given: "number",
                     legal: vec!["gold", "sky"]
-                }),
-                Some(Refusal::TooLong {
+                })),
+                Some(Refusal::Argument(ArgumentRefusal::TooLong {
                     path: "query".to_owned(),
                     chars: 129,
                     cap: 128
-                }),
-                Some(Refusal::WrongType {
+                })),
+                Some(Refusal::Argument(ArgumentRefusal::WrongType {
                     argument: "prerequisites".to_owned(),
                     wanted: "an array of strings",
                     given: "string"
-                }),
-                Some(Refusal::WrongType {
+                })),
+                Some(Refusal::Argument(ArgumentRefusal::WrongType {
                     argument: "links".to_owned(),
                     wanted: "an array of links",
                     given: "number"
-                }),
+                })),
             ]
         );
         assert_eq!(
@@ -2444,7 +2079,7 @@ mod tests {
                 "refused",
                 "refused",
                 "request-conflict",
-                "refused",
+                "invalid-arguments",
                 "refused",
                 "refused",
                 "refused",
@@ -2460,12 +2095,12 @@ mod tests {
                 "busy",
                 "busy",
                 "busy",
-                "refused",
-                "refused",
-                "refused",
-                "refused",
-                "refused",
-                "refused",
+                "invalid-arguments",
+                "invalid-arguments",
+                "invalid-arguments",
+                "invalid-arguments",
+                "invalid-arguments",
+                "invalid-arguments",
                 "refused",
                 "refused"
             ]

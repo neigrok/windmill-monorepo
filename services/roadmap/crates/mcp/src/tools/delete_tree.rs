@@ -3,9 +3,10 @@ use actions::edits::{Landed, Replies, Sending, TreeEdit};
 use domain::ids::{StepId, TreeId};
 use domain::plans::delete_tree::RoadmapRemoval;
 use serde_json::{Value, json};
+use service_mcp::arguments::Arguments;
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal};
-use crate::wire::WireText;
+use crate::arguments::{Refusal, RoadmapArguments};
 
 // `delete_tree`: a root roadmap with every subtree under it and the steps of the caller's roadmaps that open them.
 pub struct DeleteTree {

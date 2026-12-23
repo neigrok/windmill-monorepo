@@ -2254,7 +2254,8 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
     `LIVE_CLIENT_SOCKETS`, which one client reaches alone: `info`. The `LiveRefusal` names the bound;
   - a live socket's first message that is no frame: `info`, the `ClientFrameError`. The rest are counted on
     its line;
-  - a live socket that panicked: `error`, the `Panic`;
+  - a connection or a live socket that panicked: `error`, that it did, and nothing of its message, which may hold a
+    person's words. The process's own panic hook tells the place;
   - a batch of a sweep: `info`, its kind, how many replicas, results, requests, scopes, rows and revisions
     it deleted, and whether more is left; `info` where another sweeper holds the place; and where it failed
     the `StoreFault`, `warn` where it is transient and `error` where it is a fault, with whether the pass
@@ -2265,7 +2266,7 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
     requests, scopes, rows and revisions it removed, and no account id; `info` for a push, a call or an
     upgrade of an erased account refused, and for a call's result left unwritten;
   - a request its door has no answer to: `warn` where its `StoreFault` or `CredentialsFault` is transient,
-    `error` for any other fault and for a panic. It is written once, where the fault came to light and before
+    `error` for any other fault and for a panic, whose message it leaves out too. It is written once, where the fault came to light and before
     anything more is waited for, so it is there though the client has left;
   - a connection closed at `Connections::OPEN`: `warn`, how many are open;
   - a listener that accepts nothing: `error`, the system's error, and it is asked again;

@@ -1542,6 +1542,7 @@ class DeployWorkflowTest(unittest.TestCase):
                    "services/analytics/crates/service/src/main.rs", "services/roadmap/crates/server/src/main.rs",
                    "services/roadmap/RUNBOOK.md", "services/roadmap/crates/mcp/src/quickstart.md",
                    "packages/sync/crates/core/src/lib.rs", "packages/sync/ARCHITECTURE.md",
+                   "packages/service/crates/shell/src/lib.rs",
                    "packages/api-contract/roadmap/sync/roadmap.registry.json",
                    "packages/api-contract/gym/sync/gym.registry.json", "packages/api-contract/sync/corpus/case.json",
                    "packages/api-contract/sync/reference/core/merge.js", "packages/api-contract/gym/catalog-3.json",
@@ -1565,6 +1566,7 @@ class DeployWorkflowTest(unittest.TestCase):
             ("services/analytics/crates/service/src/main.rs", {"ANALYTICS"}),
             ("services/roadmap/crates/server/src/main.rs", {"ROADMAP"}),
             ("packages/sync/crates/core/src/lib.rs", {"ROADMAP"}),
+            ("packages/service/crates/shell/src/lib.rs", {"ROADMAP"}),
             ("packages/api-contract/roadmap/sync/roadmap.registry.json", {"BACKEND", "ROADMAP"}),
             ("services/roadmap/crates/mcp/src/quickstart.md", {"ROADMAP"}),
             ("services/roadmap/RUNBOOK.md", set()), ("packages/sync/ARCHITECTURE.md", set()),
@@ -1616,7 +1618,7 @@ class DeployWorkflowTest(unittest.TestCase):
         self.assertEqual(re.findall(r"^          context: (\S+)$", build, re.M), list(units))
         self.assertEqual(re.findall(r"^          build-contexts: (?:\|\n)?((?: *\S+=\S+\n)+)", build, re.M), [
             "contract=packages/api-contract\n",
-            "            sync=packages/sync\n            contract=packages/api-contract\n"])
+            "            sync=packages/sync\n            service=packages/service\n            contract=packages/api-contract\n"])
         for context, unit in units.items():
             with self.subTest(context=context):
                 listed = subprocess.run(["git", "ls-files", "-z", "--", context], cwd=root, check=True,
@@ -1626,14 +1628,15 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertEqual([path for path in listed if path and not path.endswith(".md")
                                   and not inputs.counts(inputs.UNITS[unit], path)
                                   and not path.startswith(("backend/deploy/", "backend/test/deploy/"))], [])
-        named = {"contract": root / "packages/api-contract", "sync": root / "packages/sync"}
+        named = {"contract": root / "packages/api-contract", "sync": root / "packages/sync",
+                 "service": root / "packages/service"}
         for dockerfile, unit in (("backend/Dockerfile", "BACKEND_INPUTS"), ("services/roadmap/Dockerfile", "ROADMAP_INPUTS")):
             with self.subTest(dockerfile=dockerfile):
                 instructions = "\n".join(line for line in (root / dockerfile).read_text().splitlines()
                                          if not line.lstrip().startswith("#"))
                 self.assertNotIn("deploy/", instructions)
                 sources = [(named[context], source) for context, line in
-                           re.findall(r"^COPY --from=(contract|sync) (.+)$", instructions, re.M)
+                           re.findall(r"^COPY --from=(contract|sync|service) (.+)$", instructions, re.M)
                            for source in line.split()[:-1]]
                 copied = [found for context, source in sources
                           for match in ([context] if source == "/" else context.glob(source))
