@@ -31,15 +31,12 @@ names roadmap's section and says only what differs. The three products leave the
 
 ## §1 Why, and what is not like roadmap
 
-Each product gets a service of its own, and the C++ engine ends. Journal is small (two synced types, two commands),
+Each product gets a service of its own, and the C++ engine ends. Journal is small (two synced types),
 and no server door writes a page.
 
-Three things make its move harder than roadmap's:
-1. **The writing cannot be made again.** Roadmap accepted losing the edits made around its cut-over. Journal
-   accepts losing none (P-1).
-2. **There may be other people's pages.** Roadmap's move could rely on the owner opening every device first. Journal's
-   cannot, so the move has to work for a device nobody prepared: one that is offline, signed out or running an old app.
-3. **Work runs beside the sync.** Echoes reads pages in the background, calls two other services, and spends money.
+Two things set it apart from roadmap:
+1. **The writing cannot be made again,** so a page is never dropped in silence (P-1).
+2. **Work runs beside the sync.** Echoes reads pages in the background, calls two other services, and spends money.
 
 ## §2 Principles
 
