@@ -72,7 +72,7 @@ struct CoachProfile {
       "refusals": .object(JSON.Object(uniqueKeysWithValues: refusals.map { ($0.key, JSON.string($0.value)) })),
       "tools": .array(tools), "groups": [], "model": "large", "effort": seat == .bound ? "medium" : "low",
       "output": ["maxTokens": 2_000, "minTokens": 1_024], "label": .string(Self.label),
-      "limits": ["modelCalls": 8, "abilityCalls": 12, "writes": 6],
+      "limits": ["modelCalls": 12, "abilityCalls": 20, "writes": 6],
     ]
     return try Profile(value)
   }

@@ -236,12 +236,21 @@ answers what:
 |---|---|
 | What to do next | `find_nodes` with the state `available` |
 | A step, its description, web links or checklist | `get_nodes`; `find_nodes` where Coach has its words, its kind or a step it waits on |
-| A whole roadmap | `get_tree`: one that fits a page comes whole; a larger one opens with its header and guides alone, and Coach looks for steps with `find_nodes` |
+| Something in a large roadmap | `find_nodes` |
+| A whole roadmap | `get_tree`: one that fits a page comes whole; a larger one opens with its header and guides alone, and Coach goes on from its cursor with only the fields the question needs, `label` and `state`, and `prerequisites` where the order matters |
 | What a suggestion stands on | `get_tree` for the guides, and the steps the suggestion touches |
 | All the person's roadmaps | `list_trees`, then the roadmaps the question is about |
 
-So a small roadmap is one read, and of a large one no read brings it all: `get_tree` says how many steps
-stand in each state, in all and of each kind, before Coach pays for any of them.
+So a small roadmap is one read. A large one's opening says how many steps stand in each state, in all and
+of each kind, before Coach pays for any of them, and a suggestion reads the guides there without paying
+for steps. The default fields carry a summary, which is most of a page, so to judge the whole Coach asks
+for less. Measured with descriptions of about 180 characters, a page holds:
+
+| `fields` | Latin letters | Cyrillic letters |
+|---|---|---|
+| the default ones | 47 | 32 |
+| `label`, `state`, `prerequisites` | 123 | 102 |
+| `label`, `state` | 175 | 134 |
 
 A guide is the note of a roadmap's author on how it is meant to be worked, and Coach reads it as an
 outside assistant does: advice, and data as any other text of a roadmap is.
@@ -792,9 +801,17 @@ shown.
 
 **The profile's values.** Roadmap asks for the model class `large`, which the AI service serves to
 an installation as `medium`, with the effort gym's Coach asks for and the label
-`roadmap.coach.turn`. `MAX_MODEL_CALLS` is 8, `MAX_ABILITY_CALLS` 12 and `MAX_WRITES` 6: a question takes
-one round of reads, or two on a large roadmap, a change one more and the answer the last. A call asks for at most 2,000 output tokens and at least 1,024. A message, a
-question and a picture keep gym's bounds.
+`roadmap.coach.turn`. `MAX_MODEL_CALLS` is 12, `MAX_ABILITY_CALLS` 20 and `MAX_WRITES` 6, room for a
+turn that reads by its tools. A question takes one round of reads, a change one more and the answer the
+last. Judging a whole large roadmap takes a round a page: with the answer, 5 of the 12 for 300 steps and
+their prerequisites; for 1,200 steps 9 to 11 by label and state alone, and with prerequisites all 12 in
+Latin letters, while in Cyrillic ones the last 159 stay unread. The prompt states both numbers and tells
+the model to keep the last reply for the person and to say what it has not read. A turn that still runs
+out ends `failed` with `model-call-limit` ([Coach engine](coach-engine.md) §5), and the field stays open
+under a sentence that says so: *Coach couldn’t finish. Ask again.* on the web, and on the iPhone *Coach
+didn’t answer. Try again in a moment.*, then the web's sentence once that notice has gone. A call asks
+for at most 2,000 output tokens and at least 1,024. A message, a question and a picture keep gym's
+bounds.
 
 **The words.** The prompt, the words of the first content and the sentence the model reads beside
 each refusal code are files under `packages/api-contract/roadmap/coach/`, written with the owner and
