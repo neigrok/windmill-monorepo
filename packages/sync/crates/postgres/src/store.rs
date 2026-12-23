@@ -316,6 +316,29 @@ impl PgProductStorage {
     }
 }
 
+// What a product's table runs its statements on: the admitting transaction, a snapshot, or a connection of its own.
+pub trait PgHandle: Send {
+    fn connection(&mut self) -> &mut PgConnection;
+}
+
+impl PgHandle for PgProductStorage {
+    fn connection(&mut self) -> &mut PgConnection {
+        PgProductStorage::connection(self)
+    }
+}
+
+impl<C: DerefMut<Target = PgConnection> + Send> PgHandle for PgRead<C> {
+    fn connection(&mut self) -> &mut PgConnection {
+        PgRead::connection(self)
+    }
+}
+
+impl PgHandle for PgConnection {
+    fn connection(&mut self) -> &mut PgConnection {
+        self
+    }
+}
+
 // Two `compile_fail` doctests pin that a product builds no engine repository or engine write on what it is lent.
 #[cfg(doctest)]
 #[doc = include_str!("constructor_bounds.md")]

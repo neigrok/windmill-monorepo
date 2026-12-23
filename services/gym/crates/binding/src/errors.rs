@@ -1,13 +1,13 @@
 use std::error::Error;
 use std::fmt;
 
+use domain::PRODUCT;
 use domain::errors::{IdError, Reason, Refusal as DomainRefusal, ValueError};
 use sync_core::declarations::registry::Registry;
 use sync_core::errors::{JsonError, RegistryError};
 use sync_core::json::ObjectBuilder;
-use sync_server::errors::{
-    AdapterReport, BindingError, FaultCause, ProductCodeError, RuleError, StoreFault,
-};
+use sync_server::errors::{BindingError, ProductCodeError, RuleError, StoreFault};
+use sync_server::ports::product::ProductType;
 use sync_server::ports::store::RowAddress;
 use sync_server::refusal::{ProductCode, Refusal, RefusalCode};
 
@@ -18,16 +18,6 @@ use crate::declarations::GymLink;
 pub enum BindError {
     NotJson(JsonError),
     Registry(RegistryError),
-    NoType(&'static str),
-    NoField {
-        type_name: &'static str,
-        field: &'static str,
-    },
-    UndecodedType(Box<str>),
-    UndecodedField {
-        type_name: &'static str,
-        field: Box<str>,
-    },
     Link(GymLink),
     Binding(BindingError),
     Code(ProductCodeError),
@@ -39,22 +29,6 @@ impl fmt::Display for BindError {
         match self {
             Self::NotJson(error) => write!(formatter, "the registry is not JSON: {error}"),
             Self::Registry(error) => write!(formatter, "the registry does not load: {error}"),
-            Self::NoType(type_name) => write!(
-                formatter,
-                "the registry declares no type {type_name:?}, which gym reads"
-            ),
-            Self::NoField { type_name, field } => write!(
-                formatter,
-                "the registry's {type_name:?} declares no field {field:?}, which gym reads"
-            ),
-            Self::UndecodedType(type_name) => write!(
-                formatter,
-                "the registry declares a type {type_name:?}, which gym does not decode"
-            ),
-            Self::UndecodedField { type_name, field } => write!(
-                formatter,
-                "the registry's {type_name:?} declares a field {field:?}, which gym does not decode"
-            ),
             Self::Link(link) => write!(
                 formatter,
                 "the registry's {:?} field {:?} is not {} {:?}, by which gym finds records",
@@ -165,8 +139,7 @@ impl Error for CodecError {}
 
 impl From<CodecError> for StoreFault {
     fn from(error: CodecError) -> Self {
-        let report = AdapterReport::new("gym", &error.to_string());
-        StoreFault::Fault(FaultCause::Adapter(report))
+        StoreFault::adapter(PRODUCT, &error)
     }
 }
 

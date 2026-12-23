@@ -209,7 +209,7 @@ alone.
 - **Codec** (`codec.rs`): `RecordCodec`, the one place that knows both shapes. It decodes the engine's rows into
   domain records, naming the row and field of a value it cannot read (`CodecError`), and encodes the domain's
   `Changes` into `ServerDelta`s. `RoadmapType` lists the registry's types, each with the fields the codec names,
-  checked when it binds.
+  checked when it binds by the library's `TypeTable`.
 - **Rules** (`rules.rs`): `RoadmapRules`. `declare` names the scopes of reach, of a step's branch and of the
   openers of a dying roadmap; `check` reads the scopes it declared, decodes the stored and joined rows into a
   domain `Held` (`held.rs`) and hands them to the domain's `Consequences`, whose refusals answer by their wire
@@ -296,8 +296,8 @@ public listings read from the partial index `listings_public` alone) and `PgRefr
 from one sequence, a stale row keeping the version it turned stale at (`stale_since`) for the claim's order.
 `PgBatchWriter` writes a `Batch` or saves a `VersionedBatch` through them, every refresh row of one transaction,
 saved, deleted, marked or purged, in tree order, so two transactions never wait on each other's refresh rows in a
-circle. `PgHandle` is what they run on: the engine's `PgProductStorage`, a `PgRead` snapshot or a connection. A repository given no
-keys runs no statement. `tests/postgres` pins the gallery's order, its plans on 8,000 listings (the first page and a
+circle. The library's `PgHandle` is what they run on: the engine's `PgProductStorage`, a `PgRead` snapshot or a
+connection. A repository given no keys runs no statement. `tests/postgres` pins the gallery's order, its plans on 8,000 listings (the first page and a
 seek at the 4,000th public listing, custom and generic, before and after `analyze`, and the count once the
 visibility map covers the table), and the projection moving and rolling back with
 its admission, a refused one included: a gesture's row folding to the later seq, and a fork's birth and death

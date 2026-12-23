@@ -1,15 +1,14 @@
 use binding::log_tables::{SetRow, SetTable};
+use domain::PRODUCT;
 use domain::ids::{MovementId, SetId, WorkoutId};
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Reps, SetNumber};
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use sync_core::id::AccountId;
-use sync_postgres::errors::store_fault;
+use sync_postgres::errors::{UnreadColumn, store_fault};
+use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
-
-use crate::errors::UnreadColumn;
-use crate::schema::PgHandle;
 
 // `gym.sets`, keyed by the account and the set. A load travels as text, so a numeric keeps each digit it was given.
 #[derive(Default)]
@@ -31,16 +30,17 @@ impl PgSets {
 
         let read_load = load.parse().ok().and_then(|kg| HeldLoad::new(kg).ok());
         Ok(SetRow::new(
-            SetId::new(&id).map_err(|_| UnreadColumn::new("gym.sets.id", &id))?,
+            SetId::new(&id).map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.id", &id))?,
             WorkoutId::new(&workout)
-                .map_err(|_| UnreadColumn::new("gym.sets.session", &workout))?,
+                .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.session", &workout))?,
             MovementId::new(&movement)
-                .map_err(|_| UnreadColumn::new("gym.sets.exercise", &movement))?,
-            SetNumber::new(i64::from(number))
-                .map_err(|_| UnreadColumn::new("gym.sets.number", &number.to_string()))?,
-            read_load.ok_or_else(|| UnreadColumn::new("gym.sets.load_kg", &load))?,
+                .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.exercise", &movement))?,
+            SetNumber::new(i64::from(number)).map_err(|_| {
+                UnreadColumn::quoted(PRODUCT, "gym.sets.number", &number.to_string())
+            })?,
+            read_load.ok_or_else(|| UnreadColumn::quoted(PRODUCT, "gym.sets.load_kg", &load))?,
             Reps::new(i64::from(reps))
-                .map_err(|_| UnreadColumn::new("gym.sets.reps", &reps.to_string()))?,
+                .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sets.reps", &reps.to_string()))?,
             EpochMillis::new(completed_at.cast_unsigned()),
         ))
     }

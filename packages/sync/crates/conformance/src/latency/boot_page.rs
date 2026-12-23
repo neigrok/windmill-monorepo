@@ -33,8 +33,8 @@ use sync_server::runtimes::InlineRuntime;
 
 use crate::errors::LatencyError;
 use crate::latency::scenario::Scenario;
-use crate::latency::scratch_database::ScratchDatabase;
 use crate::postgres::InPostgres;
+use crate::scratch_database::ScratchDatabase;
 
 // John Doe's pull of his board's tree from no cursor over PostgreSQL, the tree holding more tags than a page carries.
 pub struct BootPage {
@@ -80,7 +80,8 @@ impl BootPage {
         let credentials = MemoryCredentials::new(Arc::clone(&wall) as Arc<dyn Clock>)
             .with_session("john-laptop", session);
 
-        let database = ScratchDatabase::new(Self::KEY).await?;
+        let name = format!("sync_pg_test_latency_{}", Self::KEY);
+        let database = ScratchDatabase::new(ScratchDatabase::VARIABLE, &name).await?;
         let built = async {
             let store = PgStore::new(database.options(), PgPoolOptions::new(), registry);
             migrate(store.pool()).await?;
@@ -192,6 +193,7 @@ impl Scenario for BootPage {
     // Its connections end before its database is dropped.
     async fn close(self) -> Result<(), LatencyError> {
         self.engine.store().pool().close().await;
-        self.database.drop().await
+        self.database.drop().await?;
+        Ok(())
     }
 }

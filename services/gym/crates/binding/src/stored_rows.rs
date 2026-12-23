@@ -50,7 +50,7 @@ impl StoredRows {
             }
 
             let after = change.after();
-            let key = RecordKey::new(after.type_decl().id(), after.id().clone());
+            let key = after.key();
             if let Some(born) = after.record().lattices().born() {
                 self.borns.insert(key.clone(), born.stamp());
             }
@@ -60,7 +60,7 @@ impl StoredRows {
     }
 
     pub fn keep(&mut self, row: &Row) {
-        let key = RecordKey::new(row.type_decl().id(), row.id().clone());
+        let key = row.key();
         if self.written.contains(&key) {
             return;
         }

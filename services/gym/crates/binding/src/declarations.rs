@@ -1,11 +1,12 @@
-use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use domain::PRODUCT;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::digest::RegistryFingerprint;
-use sync_core::id::{AccountId, ProductName, RecordId, RecordKey, ScopeKey, ScopePlace, TypeId};
+use sync_core::id::{AccountId, RecordId, RecordKey, ScopeKey};
+use sync_server::ports::product::{ProductType, TypeTable};
 
 use crate::errors::BindError;
 
@@ -27,8 +28,8 @@ pub enum GymType {
     Message,
 }
 
-impl GymType {
-    pub const ALL: [GymType; 13] = [
+impl ProductType for GymType {
+    const ALL: &'static [GymType] = &[
         GymType::Routine,
         GymType::RoutineCreation,
         GymType::Movement,
@@ -44,7 +45,7 @@ impl GymType {
         GymType::Message,
     ];
 
-    pub fn name(self) -> &'static str {
+    fn name(self) -> &'static str {
         match self {
             GymType::Routine => "routine",
             GymType::RoutineCreation => "routineCreation",
@@ -62,8 +63,7 @@ impl GymType {
         }
     }
 
-    // Every field of the type, each resolved when the declarations are.
-    pub fn fields(self) -> &'static [&'static str] {
+    fn fields(self) -> &'static [&'static str] {
         match self {
             GymType::Routine => &[
                 "name",
@@ -240,52 +240,13 @@ impl GymLink {
 
 // The registry's declarations by gym's own names, every one resolved once: an unknown name on either side does not bind.
 pub struct Declarations {
-    registry: Arc<Registry>,
-    types: BTreeMap<GymType, Arc<TypeDecl>>,
-    by_id: BTreeMap<TypeId, GymType>,
-    product: ProductName,
+    types: TypeTable<GymType>,
 }
 
 impl Declarations {
     pub fn new(registry: Arc<Registry>) -> Result<Self, BindError> {
-        for decl in registry.types() {
-            let named = GymType::ALL.into_iter().find(|known| known.name() == decl.name());
-            let Some(gym_type) = named else {
-                return Err(BindError::UndecodedType(decl.name().into()));
-            };
-            for field in decl.fields() {
-                if !gym_type.fields().contains(&field.name()) {
-                    return Err(BindError::UndecodedField {
-                        type_name: gym_type.name(),
-                        field: field.name().into(),
-                    });
-                }
-            }
-        }
-
-        let mut types = BTreeMap::new();
-        let mut by_id = BTreeMap::new();
-        for gym_type in GymType::ALL {
-            let type_name = gym_type.name();
-            let decl = registry.type_decl(type_name).ok_or(BindError::NoType(type_name))?;
-            for &field in gym_type.fields() {
-                if decl.field(field).is_none() {
-                    return Err(BindError::NoField { type_name, field });
-                }
-            }
-            by_id.insert(decl.id(), gym_type);
-            types.insert(gym_type, Arc::clone(decl));
-        }
-
-        let Ok(product) = ProductName::new("gym") else {
-            unreachable!("gym is a product name");
-        };
-        let declarations = Self {
-            registry,
-            types,
-            by_id,
-            product,
-        };
+        let types = TypeTable::new(PRODUCT, registry)?;
+        let declarations = Self { types };
 
         for link in GymLink::ALL {
             let field = declarations.field(link.gym_type(), link.field());
@@ -301,32 +262,23 @@ impl Declarations {
 
     // The registry every declaration was resolved under.
     pub fn registry(&self) -> &Registry {
-        &self.registry
+        self.types.registry()
     }
 
     pub fn registry_fingerprint(&self) -> RegistryFingerprint {
-        self.registry.fingerprint()
+        self.registry().fingerprint()
     }
 
     pub fn type_decl(&self, gym_type: GymType) -> &Arc<TypeDecl> {
-        let Some(decl) = self.types.get(&gym_type) else {
-            unreachable!("every type was resolved with the declarations");
-        };
-        decl
+        self.types.type_decl(gym_type)
     }
 
     pub fn field(&self, gym_type: GymType, name: &'static str) -> &FieldDecl {
-        let Some(field) = self.type_decl(gym_type).field(name) else {
-            unreachable!("every field gym names was resolved with the declarations");
-        };
-        field
+        self.types.field(gym_type, name)
     }
 
     pub fn gym_type(&self, type_decl: &TypeDecl) -> GymType {
-        let Some(gym_type) = self.by_id.get(&type_decl.id()) else {
-            unreachable!("the engine holds the types of the registry gym was bound with");
-        };
-        *gym_type
+        self.types.product_type(type_decl.id())
     }
 
     pub fn key(&self, gym_type: GymType, id: &str) -> RecordKey {
@@ -335,9 +287,6 @@ impl Declarations {
 
     // The one scope an account's gym records live in.
     pub fn account_scope(&self, account: &AccountId) -> ScopeKey {
-        ScopeKey::named(&ScopePlace::Product {
-            account: account.clone(),
-            product: self.product.clone(),
-        })
+        self.types.account_scope(account)
     }
 }

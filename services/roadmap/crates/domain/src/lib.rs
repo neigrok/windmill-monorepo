@@ -22,3 +22,6 @@ pub mod roadmap;
 pub mod rules;
 pub mod time;
 pub mod values;
+
+// The name roadmap goes by: its scopes', its schema's, and that of what it reports.
+pub const PRODUCT: &str = "roadmap";

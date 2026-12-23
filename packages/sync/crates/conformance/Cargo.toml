@@ -10,13 +10,13 @@ sync_memory = { path = "../memory" }
 sync_postgres = { path = "../postgres" }
 sync_probe = { path = "../probe" }
 sync_server = { path = "../server" }
+futures-util = "0.3.31"
 sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
 tokio = { version = "1.54.1", features = ["io-std", "io-util", "macros", "net", "process", "rt", "time"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false }
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
-futures-util = "0.3.31"
 http-body-util = "0.1.5"
 hyper = { version = "1.12.0", features = ["client", "http2", "server"] }
 hyper-util = { version = "0.1.21", features = ["service", "tokio"] }

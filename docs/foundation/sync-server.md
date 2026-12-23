@@ -91,7 +91,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 | `sync_http` | the doors `/v1/sync/hello`, `push`, `pull` and `live`, what their requests may hold, the connections they come over, the live sockets upgraded from them and the stop | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `form_urlencoded`, `futures-util`, `tokio`, `tokio-tungstenite`, `tokio-util`, `tracing` |
 | `sync_memory` | the store port in memory, and its codec to and from the corpus's server state | `sync_server`, `sync_core` |
 | `sync_probe` | the probe product's binding, and its storage over the memory store and over PostgreSQL (test-only) | `sync_server`, `sync_memory`, `sync_postgres`, `sync_core`, `sqlx` |
-| `sync_conformance` | the corpus runner, the differential driver against the JS reference, the statement-budget harness and the latency load test (test-only) | every crate above, `sqlx`, `tokio` |
+| `sync_conformance` | the corpus runner, the differential driver against the JS reference, the statement-budget harness, the latency load test and the scratch databases of tests (test-only) | every crate above, `sqlx`, `tokio`, `futures-util` |
 
 `check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. It also reads the
 product crates it lists, today `sync_probe` alone, and fails where one names a `sync.*` table, an advisory lock or
@@ -142,7 +142,8 @@ packages/sync/
                      errors.rs  (+ migrations/0001_probe.sql 0002_findings.sql)
                      commands/    dispatch.rs arguments.rs start.rs end.rs tick.rs copy.rs branch.rs
                                   unbranch.rs sprout.rs adopt.rs
-    conformance/     src/ (runner, stores, relay, families, budgets, latency, bin/latencies)  benches/  budgets.json
+    conformance/     src/ (runner, stores, relay, scratch_database, families, budgets, latency,
+                          bin/latencies)  benches/  budgets.json
                      tests/ (corpus/, admission/, live/, doors/: a binary each)
   check-dependencies.sh
   check-product-source.pl
@@ -1175,6 +1176,27 @@ pub trait Projection<T>: Send + Sync {
   - An inverse has no replay rule, so it has none to ask: called again, it meets what its first call left.
   - Evidence of a tree its caller cannot read answers as that of an absent one (INV-7(e)): `KnownScopes`
     (§7.1) hides it from the conditions, the targets, the receipt and the reads that follow.
+
+### §6.5 What every product would write itself
+
+A product hands in its name, which it states once, and takes these as they are:
+- **`TypeTable`** (`sync_server::ports::product`). It resolves the registry's types and fields into the product's own
+  `ProductType` enum as its binding is built, and refuses a type or a field that only one side names
+  (`BindingError`). So a lookup by the enum, or by the id of a type the engine holds, never fails. It also names an
+  account's one scope of the product.
+- **`PgHandle`** (`sync_postgres::store`). What a product's repository runs its statements on: the admitting
+  transaction, a read snapshot or a connection. One repository serves all three.
+- **`UnreadColumn`** (`sync_postgres::errors`) and **`StoreFault::adapter`** (`sync_server::errors`). A stored value the
+  product does not read back is a fault that names its column, and a product's own error becomes a fault in its own
+  words, each under the product's name. A fault's text reaches the log and Sentry, so neither may hold a text a person
+  wrote: `UnreadColumn::new` tells how long the value is, `UnreadColumn::quoted` tells the value itself and takes only a
+  closed set's name, an id or a number, and a product's error tells a value by its kind (`Json::kind`).
+- **`ScratchDatabase`** (`sync_conformance`, for tests alone). An empty database beside the one a variable names, for
+  one test. `lend` drops it once the test has passed or panicked, and the test's panic goes on after, with a database
+  that could not be dropped named on stderr. Which stores, migrations and pools stand on it is the product's.
+
+What two products solve in different shapes stays theirs: how a row it cannot decode is told, which links its rules
+read by, and how the rows a rule has read are kept.
 
 ## §7 Admission (`sync_server::admission`)
 

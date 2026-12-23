@@ -10,6 +10,7 @@ use domain::proposal::{RoutineProposal, WorkoutProposal};
 use domain::routine::{Routine, RoutineCreation};
 use sync_core::id::AccountId;
 use sync_server::errors::StoreFault;
+use sync_server::ports::product::ProductType;
 use sync_server::ports::store::ReadTransaction;
 
 use crate::declarations::{Declarations, GymType};
@@ -118,7 +119,7 @@ impl<W, S> LogAudit<W, S> {
         let mut workouts: BTreeMap<WorkoutId, WorkoutRow> = BTreeMap::new();
         let mut sets: BTreeMap<SetId, SetRow> = BTreeMap::new();
 
-        for gym_type in GymType::ALL {
+        for &gym_type in GymType::ALL {
             let rows = read.find_rows(&scope, self.declarations.type_decl(gym_type)).await?;
             for row in rows.iter().filter(|row| row.record().is_alive()) {
                 let record = StoredRecord::new(&self.declarations, &scope, row);

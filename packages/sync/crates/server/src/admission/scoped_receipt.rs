@@ -50,7 +50,7 @@ impl ScopedReceipt {
         let mut rows: BTreeMap<&ScopeKey, BTreeMap<RecordKey, RowReceipt>> = BTreeMap::new();
         for change in applied.changes() {
             let after = change.after();
-            let key = RecordKey::new(after.type_decl().id(), after.id().clone());
+            let key = after.key();
             let address = RowAddress::new(change.scope().clone(), key.clone());
             let receipt = RowReceipt::new(working.row(&address).map(HeldRow::stored), after);
             rows.entry(change.scope()).or_default().insert(key, receipt);

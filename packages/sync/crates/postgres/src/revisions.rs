@@ -452,8 +452,10 @@ impl<'k> RevisionColumns<'k> {
 
         let archive_column = Column::new("sync.text_revisions.archive");
         let archive = archive_column.proven(archive.into_bytes(), &archive_hash)?;
-        let Json::Object(archive) = archive_column.json(&archive)? else {
-            return Err(archive_column.unexpected(archive, "an object").into());
+        let archive = archive_column.json(&archive)?;
+        let found = archive.kind();
+        let Json::Object(archive) = archive else {
+            return Err(archive_column.unexpected(found.into(), "an object").into());
         };
         let archived_at = Column::new("sync.text_revisions.archived_at").epoch_ms(archived_at)?;
 

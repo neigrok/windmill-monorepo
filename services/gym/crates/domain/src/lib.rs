@@ -16,3 +16,6 @@ pub mod rules;
 pub mod time;
 pub mod values;
 pub mod workout;
+
+// The name gym goes by: its scope's, its schema's, and that of what it reports.
+pub const PRODUCT: &str = "gym";

@@ -48,8 +48,8 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
 
 ### `binding`
 
-- **Declarations** (`declarations.rs`): the registry's types as `GymType` and its references as `GymLink`, resolved
-  once and matched exhaustively, so a type the registry gains breaks the build.
+- **Declarations** (`declarations.rs`): the registry's types as `GymType`, resolved by the library's
+  `TypeTable`, and its references as `GymLink`, checked with them. A registry that names more or less does not bind.
 - **Codec** (`records.rs`, `wire.rs`, `coach_shapes.rs`, `deltas.rs`): `GymRecord` reads a stored row as a domain
   record, and `ChangeDeltas` writes a domain `Change` as the server's registers. A load from before today's bound is read
   as held. A register a client's create left out is its refusal; one a stored row lacks is a fault that names the row.
@@ -70,8 +70,8 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
 
 ### `storage`
 
-`PgWorkouts`, `PgSets` and `PgReceipts`, each over its own table, on any `PgHandle`: the admitting transaction, a
-snapshot or a connection. `MIGRATOR` runs `migrations/` after the library's own. The workouts a span crosses are found
+`PgWorkouts`, `PgSets` and `PgReceipts`, each over its own table, on any of the library's `PgHandle`s: the
+admitting transaction, a snapshot or a connection. `MIGRATOR` runs `migrations/` after the library's own. The workouts a span crosses are found
 through a GiST index over the span (`btree_gist`, a trusted extension), so an import reads what it crosses and not the
 history.
 
