@@ -10,17 +10,10 @@ import Synchronization
 import Testing
 
 // Roadmap Coach's tool host over a phone's engine: each direct write through the room's act runner, what the door wrote and
-// did not, the Undo of each kind of write and what it came to, and what the host leaves the engine holding.
+// did not, and what the host leaves the engine holding.
 struct ToolHostTests {
-  // What the host told of each Undo, in the order it told them: the ability it took back and what it came to.
-  final class Heard {
-    var told: [String] = []
-  }
-
-  // The person's roadmap on a phone, synced: `dock` and `knot` lead to `sail`; and a host of a conversation about it, on a
-  // copy a server settles the Undos of unless `settles` says otherwise.
-  static func planted(on runner: ActionRunner, settles: Bool = true, syncing sync: () -> Void) throws
-    -> (tree: String, steps: [String: String], host: RoadmapToolHost, heard: Heard) {
+  // The person's roadmap on a phone, synced: `dock` and `knot` lead to `sail`; and a host of a conversation about it.
+  static func planted(on runner: ActionRunner, syncing sync: () -> Void) throws -> (tree: String, steps: [String: String], host: RoadmapToolHost) {
     let planted = ImportedSteps(
       steps: [ImportedStep(key: "dock", .init(label: "Leave the dock")), ImportedStep(key: "knot", .init(label: "Tie a bowline")),
               ImportedStep(key: "sail", .init(label: "Sail with an instructor"))],
@@ -29,34 +22,21 @@ struct ToolHostTests {
       throw ContractError("the roadmap was not created")
     }
     sync()
-    let heard = Heard()
-    let host = RoadmapToolHost(runner: runner, about: created.tree.description, settles: settles) { heard.told.append("\($0.ability) \($1.rawValue)") }
-    return (created.tree.description, Dictionary(uniqueKeysWithValues: created.steps.map { ($0.key, $0.id.description) }), host, heard)
+    return (created.tree.description, Dictionary(uniqueKeysWithValues: created.steps.map { ($0.key, $0.id.description) }),
+            RoadmapToolHost(runner: runner, about: created.tree.description))
   }
 
-  static func sailing() throws -> (phone: Harness, tree: String, steps: [String: String], host: RoadmapToolHost, heard: Heard) {
+  static func sailing() throws -> (phone: Harness, tree: String, steps: [String: String], host: RoadmapToolHost) {
     let phone = RoadmapsTests.phone()
-    let (tree, steps, host, heard) = try planted(on: phone.runner, syncing: phone.sync)
-    return (phone, tree, steps, host, heard)
+    let (tree, steps, host) = try planted(on: phone.runner, syncing: phone.sync)
+    return (phone, tree, steps, host)
   }
 
-  // A phone whose act runner reaches its engine through a replica that keeps note of what it journals for Undo.
+  // A phone whose act runner reaches its engine through a replica that keeps note of each act it holds.
   static func notedPhone() -> (engine: SteppedEngine, replica: NotedReplica, runner: ActionRunner) {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_800_000_000_000, rules: RoadmapServerRules())
     let replica = NotedReplica(engine.replica)
     return (engine, replica, ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)))
-  }
-
-  // Asks each Undo and answers what the host told of them once the engine has settled each: the server settles an Undo of a
-  // write the phone sent, so the phone syncs and the host follows the copy until each has, a few rounds at most.
-  static func undo(_ receipts: [WriteReceipt?], by host: RoadmapToolHost, _ heard: Heard, syncing sync: () -> Void) throws -> [String] {
-    let start = heard.told.count
-    for receipt in receipts { try host.undo(try #require(receipt)) }
-    for _ in 0..<5 where heard.told.count < start + receipts.count {
-      sync()
-      try host.follow()
-    }
-    return Array(heard.told.dropFirst(start))
   }
 
   // The roadmap's steps as the phone's copy draws them, by label: each step's colour, words and web links, the labels of
@@ -78,7 +58,7 @@ struct ToolHostTests {
   }
 
   @Test func eachDirectWriteLandsThroughTheRoomsDoorAnswersWhatItsAbilityAnswersAndLeavesAReceipt() throws {
-    let (phone, tree, steps, host, heard) = try Self.sailing()
+    let (phone, tree, steps, host) = try Self.sailing()
     let (dock, knot) = (JSON.string(steps["dock"]!), JSON.string(steps["knot"]!))
     let created = try host.run("create_node", ["treeId": .string(tree), "label": "Hoist the sail", "kind": "learn", "prerequisites": [dock]])
     let minted = try #require(try created.answer.get()["nodeId"]?.asString())
@@ -104,199 +84,61 @@ struct ToolHostTests {
       "Hoist the sail": ["color": "olive", "description": "", "links": [], "after": ["Leave the dock", "Tie a cleat hitch"], "done": false,
                          "checklist": []],
     ])
-    #expect(heard.told.isEmpty, "the turn's engine tells each call; the host tells only an Undo")
   }
 
-  @Test func anUpdateWritesTheStepsFieldsAndTheItemsItAddsAsOneActThatOneUndoTakesBackSparingThePersonsOwnItem() throws {
-    let (phone, tree, steps, host, heard) = try Self.sailing()
+  @Test func anUpdateWritesTheStepsFieldsAndTheItemsItAddsAsOneActAfterThePersonsOwnItem() throws {
+    let (phone, tree, steps, host) = try Self.sailing()
     let knot = ID<RoadmapStep>(RecordID(steps["knot"]!))
     guard case .committed = try phone.runner.runAct(AddSubtask(tree: ID(RecordID(tree)), step: knot, item: .init(label: "Identify the halyard"))) else {
       throw ContractError("the person's item was not added")
     }
     let (answer, receipt) = try host.run("update_node", ["treeId": .string(tree), "nodeId": .string(knot.description), "label": "Tie a cleat hitch",
                                                           "subtasks": ["Check the shackle", "Coil the line"]])
-    #expect(answer == .success([:]))
+    #expect(answer == .success([:]) && host.held == [receipt?.act], "one act")
     #expect(try Self.drawn(tree, on: phone)["Tie a cleat hitch"]?["checklist"] == ["Identify the halyard", "Check the shackle", "Coil the line"])
     #expect(try host.run("get_nodes", ["treeId": .string(tree), "nodeIds": [.string(knot.description), .string(steps["dock"]!)], "fields": ["subtasks"]]).answer
       == .success(["steps": [["id": .string(knot.description), "subtasks": [["label": "Identify the halyard", "done": false],
                                                                             ["label": "Check the shackle", "done": false],
                                                                             ["label": "Coil the line", "done": false]]],
                              ["id": .string(steps["dock"]!), "subtasks": []]]]), "Coach reads the checklist before adding to it")
-
-    #expect(try Self.undo([receipt], by: host, heard, syncing: phone.sync) == ["update_node undone"])
-    let knotNow = try Self.drawn(tree, on: phone)["Tie a bowline"]
-    #expect(knotNow?["checklist"] == ["Identify the halyard"], "the name and both items it added go, and the person's own item stays")
   }
 
-  @Test func undoTakesBackEachKindOfWriteSparingWhatWasWrittenSinceAndIsTakenOnce() throws {
-    let (phone, tree, steps, host, heard) = try Self.sailing()
-    let (dock, knot) = (JSON.string(steps["dock"]!), JSON.string(steps["knot"]!))
-    let created = try host.run("create_node", ["treeId": .string(tree), "label": "Hoist the sail", "prerequisites": [dock]]).receipt
-    let renamed = try host.run("update_node", ["treeId": .string(tree), "nodeId": knot, "label": "Tie a cleat hitch"]).receipt
-    let annotated = try host.run("update_node", ["treeId": .string(tree), "nodeId": knot, "description": "Round the post."]).receipt
-    let linked = try host.run("connect", ["treeId": .string(tree), "nodeId": knot, "prerequisiteId": dock]).receipt
-    let completed = try host.run("set_progress", ["treeId": .string(tree), "nodeId": dock, "status": "complete"]).receipt
-
-    #expect(try Self.undo([renamed, linked, created, completed], by: host, heard, syncing: phone.sync)
-      == ["update_node undone", "connect undone", "create_node undone", "set_progress undone"])
-    #expect(try Self.drawn(tree, on: phone) == [
-      "Leave the dock": ["color": "terracotta", "description": "", "links": [], "after": [], "done": false, "checklist": []],
-      "Tie a bowline": ["color": "terracotta", "description": "Round the post.", "links": [], "after": [], "done": false, "checklist": []],
-      "Sail with an instructor": ["color": "terracotta", "description": "", "links": [], "after": ["Leave the dock", "Tie a bowline"], "done": false,
-                                  "checklist": []],
-    ], "the description written after the rename stands")
-    #expect(try Self.undo([annotated], by: host, heard, syncing: phone.sync) == ["update_node undone"])
-    #expect(try Self.drawn(tree, on: phone)["Tie a bowline"]?["description"] == "")
-    #expect(try Self.undo([renamed, completed], by: host, heard, syncing: phone.sync) == ["update_node unavailable", "set_progress unavailable"],
-            "each is taken back once")
-
-    _ = try host.run("set_progress", ["treeId": .string(tree), "nodeId": dock, "status": "complete"])
-    let reset = try host.run("set_progress", ["treeId": .string(tree), "nodeId": dock, "status": "none"]).receipt
-    #expect(try Self.undo([reset], by: host, heard, syncing: phone.sync) == ["set_progress undone"])
-    #expect(try Self.drawn(tree, on: phone)["Leave the dock"]?["done"] == true, "a Reset taken back marks the step done again")
-
-    let forgotten = try host.run("update_node", ["treeId": .string(tree), "nodeId": knot, "label": "Tie a reef knot"]).receipt
-    try host.forget(try #require(forgotten))
-    #expect(try Self.undo([forgotten], by: host, heard, syncing: phone.sync) == ["update_node unavailable"],
-            "a receipt whose Undo is offered no longer takes nothing back")
-    #expect(try Self.drawn(tree, on: phone)["Tie a reef knot"] != nil)
-  }
-
-  @Test func anUndoTheServerSettlesIsToldOnceTheEngineHasSettledItAndAnUndoAskedAgainMeanwhileAsksNothing() throws {
-    let (phone, tree, steps, host, heard) = try Self.sailing()
-    let renamed = try #require(try host.run("update_node", ["treeId": .string(tree), "nodeId": .string(steps["knot"]!), "label": "Tie a cleat hitch"]).receipt)
-    phone.sync()
-    try host.undo(renamed)
-    try host.undo(renamed)
-    try host.follow()
-    #expect(heard.told.isEmpty, "the server settles the Undo of a write it holds")
-    for _ in 0..<4 {
-      phone.sync()
-      try host.follow()
-    }
-    #expect(heard.told == ["update_node undone"])
-    #expect(try Self.drawn(tree, on: phone)["Tie a bowline"] != nil)
-  }
-
-  // The phone's own copy signed out sends nothing until a sign-in adds its work: each Undo is told at once, as the phone
-  // draws it.
-  @Test func onACopyThatSendsNothingAnUndoIsToldAtOnceAsThePhoneDrawsIt() throws {
-    let phone = RoadmapsTests.phone(signedOut: true)
-    let (tree, steps, host, heard) = try Self.planted(on: phone.runner, settles: false, syncing: phone.sync)
-    let (dock, knot) = (JSON.string(steps["dock"]!), JSON.string(steps["knot"]!))
-    let renamed = try #require(try host.run("update_node", ["treeId": .string(tree), "nodeId": knot, "label": "Tie a cleat hitch"]).receipt)
-    let completed = try #require(try host.run("set_progress", ["treeId": .string(tree), "nodeId": dock, "status": "complete"]).receipt)
-
-    try host.undo(renamed)
-    try host.undo(completed)
-    #expect(heard.told == ["update_node undone", "set_progress undone"])
-    let drawn = try Self.drawn(tree, on: phone)
-    #expect(drawn["Tie a bowline"] != nil && drawn["Tie a cleat hitch"] == nil)
-    #expect(drawn["Leave the dock"]?["done"] == false)
-    try host.close()
-  }
-
-  // A pending Undo on a copy that sends nothing is told as the phone draws it: one that drew nothing back is skipped at once,
-  // its act let go of, and nothing is left waiting on a server.
-  @Test func onACopyThatSendsNothingAPendingUndoThatDrewNothingBackIsToldSkipped() throws {
-    let phone = RoadmapsTests.phone(signedOut: true)
-    let (tree, steps, host, heard) = try Self.planted(on: phone.runner, settles: false, syncing: phone.sync)
-    let knot = JSON.string(steps["knot"]!)
-    let renamed = try #require(try host.run("update_node", ["treeId": .string(tree), "nodeId": knot, "label": "Tie a cleat hitch"]).receipt)
-
-    try host.settle(renamed, .pending(requestId: "request0001", inverseActId: "inverse0001", localChanged: false))
-    #expect(heard.told == ["update_node skipped"])
-    #expect(host.settling.isEmpty && !host.held.contains("inverse0001"))
-    try host.close()
-  }
-
-  @Test func aReleaseThatFailsLosesNoOutcomeAndLeavesItsActHeldForClose() throws {
+  @Test func aReceiptForgottenLetsTheEngineGoOfItsActAndOneThatCouldNotBeGoesAsTheTurnCloses() throws {
     let (engine, replica, runner) = Self.notedPhone()
-    let (tree, steps, host, heard) = try Self.planted(on: runner, syncing: engine.sync)
+    let (tree, steps, host) = try Self.planted(on: runner, syncing: engine.sync)
     let start = replica.journaled
     let renamed = try #require(try host.run("update_node", ["treeId": .string(tree), "nodeId": .string(steps["knot"]!), "label": "Tie a cleat hitch"]).receipt)
     let marked = try #require(try host.run("set_progress", ["treeId": .string(tree), "nodeId": .string(steps["dock"]!), "status": "complete"]).receipt)
-    engine.sync()
-    try host.undo(renamed)
-    try host.undo(marked)
-    engine.sync()
 
+    try host.forget(renamed)
+    #expect(host.held == [marked.act])
     replica.failNextRelease()
-    #expect(throws: CommitFailure.self) { try host.follow() }
-    #expect(heard.told == ["update_node undone"], "an Undo is told before its act is let go of")
-    try host.follow()
-    try host.follow()
-    #expect(heard.told == ["update_node undone", "set_progress undone"], "the Undo after the failed release stayed to be told, once")
+    #expect(throws: CommitFailure.self) { try host.forget(marked) }
+    #expect(host.held == [marked.act], "the act the failed release left held")
+
     try host.close()
-    #expect(try replica.stillHeld(since: start) == [], "the act the failed release left held goes at close")
+    #expect(try replica.stillHeld(since: start) == [])
   }
 
-  @Test func aClosedConversationLeavesTheEngineHoldingNothingOfItsWritesOrTheirUndos() throws {
+  @Test func aTurnThatClosesLeavesTheEngineHoldingNothingOfItsWritesAndEachOfAnotherTurns() throws {
     let (engine, replica, runner) = Self.notedPhone()
-    let (tree, steps, host, heard) = try Self.planted(on: runner, syncing: engine.sync)
+    let (tree, steps, host) = try Self.planted(on: runner, syncing: engine.sync)
     let start = replica.journaled
     _ = try host.run("create_node", ["treeId": .string(tree), "label": "Hoist the sail", "prerequisites": [.string(steps["dock"]!)]])
-    let renamed = try #require(try host.run("update_node", ["treeId": .string(tree), "nodeId": .string(steps["knot"]!), "label": "Tie a cleat hitch"]).receipt)
     _ = try host.run("set_progress", ["treeId": .string(tree), "nodeId": .string(steps["dock"]!), "status": "complete"])
-    engine.sync()
-    try host.undo(renamed)
-    let open = RoadmapToolHost(runner: runner, about: tree, settles: true) { _, _ in }
-    _ = try open.run("update_node", ["treeId": .string(tree), "nodeId": .string(steps["sail"]!), "label": "Sail alone"])
+    let open = RoadmapToolHost(runner: runner, about: tree)
+    let standing = try #require(try open.run("update_node", ["treeId": .string(tree), "nodeId": .string(steps["sail"]!), "label": "Sail alone"]).receipt)
 
     try host.close()
-    engine.sync()
-    try host.follow()
-    #expect(heard.told.isEmpty, "an Undo still settling is told no more")
-    #expect(try replica.stillHeld(since: start).count == 1, "only the write of a conversation still open stays held")
-  }
-
-  @Test func anUndoALaterWriteStandsInTheWayOfIsSkipped() throws {
-    let (phone, tree, steps, host, heard) = try Self.sailing()
-    let (dock, knot) = (ID<RoadmapStep>(RecordID(steps["dock"]!)), ID<RoadmapStep>(RecordID(steps["knot"]!)))
-    let id = ID<RoadmapEntry>(RecordID(tree))
-    let renamed = try host.run("update_node", ["treeId": .string(tree), "nodeId": .string(knot.description), "label": "Coach's title"]).receipt
-    let completed = try host.run("set_progress", ["treeId": .string(tree), "nodeId": .string(dock.description), "status": "complete"]).receipt
-    for act in [AnyActAction<RoadmapRefusal>(ChangeStep(tree: id, step: knot, changes: .init(label: "The person's title"))),
-                AnyActAction(MarkStep.reset(tree: id, step: dock)), AnyActAction(MarkStep.complete(tree: id, step: dock))] {
-      guard case .committed = try phone.runner.runComposed([act]) else { throw ContractError("the person's write was not taken") }
-    }
-    phone.sync()
-
-    #expect(try Self.undo([renamed, completed], by: host, heard, syncing: phone.sync) == ["update_node skipped", "set_progress skipped"])
-    let drawn = try Self.drawn(tree, on: phone)
-    #expect(drawn["The person's title"] != nil)
-    #expect(drawn["Leave the dock"]?["done"] == true)
-  }
-
-  // Coach writes no kind, so this receipt is made here over the Undo the room's act runner answered for the room's delete of
-  // one. The host asks it with the check the delete named, so while a kind made since wears the hue it takes nothing back,
-  // as the room's own Undo does: the caller meets no throw, `told` hears it unavailable, and the delete's act is let go of.
-  @Test func anUndoAKindsHueRefusesWhereItIsAskedTakesNothingBackAndIsToldUnavailable() throws {
-    let (engine, replica, runner) = Self.notedPhone()
-    let (tree, _, host, heard) = try Self.planted(on: runner, syncing: engine.sync)
-    let id = ID<RoadmapEntry>(RecordID(tree))
-    let start = replica.journaled
-    guard case .committed(_, let deleted) = try runner.runAct(DeleteKind(tree: id, kind: ID("learn"))) else {
-      throw ContractError("the kind was not deleted")
-    }
-    engine.sync()
-    guard case .committed(_, let made) = try runner.runAct(CreateKind(tree: id, kind: NewKind(hue: "olive", label: "Weather"))) else {
-      throw ContractError("the person's kind was not made")
-    }
-    let receipt = WriteReceipt(ability: "delete_kind", treeId: tree, nodeId: "", undo: deleted.undo)
-
-    #expect(try Self.undo([receipt], by: host, heard, syncing: engine.sync) == ["delete_kind unavailable"])
-    let legend = try runner.read(id.tree) { try $0.repository(RoadmapKind.self).all(in: .drawn) }.map { "\($0.label) \($0.hue)" }.sorted()
-    #expect(legend == ["Build terracotta", "Milestone gold", "Weather olive"], "the deleted kind stays deleted and the new one keeps the hue")
-    #expect(try replica.stillHeld(since: start) == [made.undo.actId], "of the two acts only the person's own stays held")
+    #expect(try replica.stillHeld(since: start) == [standing.act])
   }
 
   @Test func aDoorThatWroteNothingIsNoChangeOrNotReadyNeverASuccessAndLeavesNoReceipt() throws {
-    let (phone, tree, steps, _, heard) = try Self.sailing()
+    let (phone, tree, steps, _) = try Self.sailing()
     let id = ID<RoadmapEntry>(RecordID(tree))
     let (dock, knot, sail) = (ID<RoadmapStep>(RecordID(steps["dock"]!)), ID<RoadmapStep>(RecordID(steps["knot"]!)), ID<RoadmapStep>(RecordID(steps["sail"]!)))
     let before = try StandingRoadmaps(reading: phone.runner)
-    let host = RoadmapToolHost(runner: phone.runner, about: tree, settles: true, standing: { before }) { heard.told.append("\($0.ability) \($1.rawValue)") }
+    let host = RoadmapToolHost(runner: phone.runner, about: tree, standing: { before })
     for act in [AnyActAction<RoadmapRefusal>(ChangeStep(tree: id, step: knot, changes: .init(label: "Tie a cleat hitch"))),
                 AnyActAction(MarkStep.complete(tree: id, step: dock)), AnyActAction(ChangePrerequisites(tree: id, step: knot, add: [dock]))] {
       guard case .committed = try phone.runner.runComposed([act]) else { throw ContractError("the person's write was not taken") }
@@ -319,7 +161,7 @@ struct ToolHostTests {
   }
 
   @Test func aRefusalWritesNothingAndAnInputOutsideTheSchemaNeverReachesTheAbility() throws {
-    let (phone, tree, steps, host, _) = try Self.sailing()
+    let (phone, tree, steps, host) = try Self.sailing()
     let (before, offers) = (try Self.drawn(tree, on: phone), phone.undoOffers().count)
     let runs = [
       try host.run("set_progress", ["treeId": .string(tree), "nodeId": .string(steps["dock"]!), "status": "done"]),
@@ -340,7 +182,7 @@ struct ToolHostTests {
   // the draft through what it answers, takes the form's own order of fields, refuses an input outside the schema before the
   // check, and once the form has closed refuses it as `no-draft`. The draft it is told beside the context is the form's.
   @Test func aDraftIsCheckedOverTheCopyAndTheFormsDraftAndWritesNothing() throws {
-    let (phone, tree, steps, host, _) = try Self.sailing()
+    let (phone, tree, steps, host) = try Self.sailing()
     let (before, offers) = (try Self.drawn(tree, on: phone), phone.undoOffers().count)
     let typed = DraftedStep(treeId: tree, step: "n_new", fields: StepDraftFields(label: "Reef", color: "sky"))
     let filled = try host.draft(["treeId": .string(tree), "description": "Before the wind builds.", "requires": [.string(steps["knot"]!)],
@@ -364,7 +206,7 @@ struct ToolHostTests {
   // §7, §8: a turn proposes through its host: the host notes what its reads saw, so a register written since is the roadmap
   // changed; a proposal is minted in the person's records as Coach's message names it; and a turn proposes once a roadmap.
   @Test func aTurnProposesThroughItsHostCheckedAgainstWhatItsReadsSawMintedInThePersonsRecordsOnceARoadmap() throws {
-    let (phone, tree, steps, host, _) = try Self.sailing()
+    let (phone, tree, steps, host) = try Self.sailing()
     guard case .committed(let turn, _) = try phone.runner.runAct(OpenTurn(about: .init(treeId: tree), question: "Tidy it")) else {
       throw ContractError("the turn did not open")
     }
@@ -386,7 +228,7 @@ struct ToolHostTests {
 
   // §7: a register the turn wrote itself is what the turn holds since, so a proposal over the field it just wrote folds.
   @Test func aProposalOverAFieldTheTurnWroteItselfFolds() throws {
-    let (phone, tree, steps, host, _) = try Self.sailing()
+    let (phone, tree, steps, host) = try Self.sailing()
     guard case .committed(let turn, _) = try phone.runner.runAct(OpenTurn(about: .init(treeId: tree), question: "Tidy it")) else {
       throw ContractError("the turn did not open")
     }
@@ -399,7 +241,7 @@ struct ToolHostTests {
   }
 }
 
-// A phone's replica that keeps note of each act it journals for Undo, the Undos' own among them, and fails the next release
+// A phone's replica that keeps note of each act it journals, and fails the next release
 // once armed: what a host leaves the engine holding, and a store that fails as an act is let go of.
 final class NotedReplica: Replica {
   struct Noted {
@@ -444,14 +286,7 @@ final class NotedReplica: Replica {
 
   func cancelHeld(_ gestureId: String) throws -> Bool { try base.cancelHeld(gestureId) }
 
-  func requestInverse(_ actId: String, slots: [ActUndo.Segment]?) throws -> InverseResult {
-    let result = try base.requestInverse(actId, slots: slots)
-    switch result {
-    case .cancelled(_, let inverse, _), .pending(_, let inverse, _), .settled(_, let inverse, _, _, _): noted.withLock { $0.journaled.append(inverse) }
-    case .unavailable: break
-    }
-    return result
-  }
+  func requestInverse(_ actId: String, slots: [ActUndo.Segment]?) throws -> InverseResult { try base.requestInverse(actId, slots: slots) }
 
   func readInverseResult(_ requestId: String) throws -> InverseResult { try base.readInverseResult(requestId) }
 

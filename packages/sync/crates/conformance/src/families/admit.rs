@@ -12,7 +12,6 @@ use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::{ProductSection, ServerState};
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::errors::ProbeError;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
@@ -22,7 +21,9 @@ use sync_server::admission::bounds::Bounds;
 use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::errors::AdmitError;
 use sync_server::ports::inverse::Inverses;
-use sync_server::ports::product::{Binding, Commands, Elsewhere, Origin, Projection, Rules};
+use sync_server::ports::product::{
+    Binding, Commands, Elsewhere, NothingElsewhere, Origin, Projection, Rules,
+};
 use sync_server::ports::store::Store;
 use sync_server::refusal::RefusalCode;
 
@@ -115,7 +116,7 @@ impl ProbeAdmission {
     }
 }
 
-impl AdmitProduct<PlannedRules, PlannedCommands, PlannedInverses, ProbeElsewhere, ProbeProjection>
+impl AdmitProduct<PlannedRules, PlannedCommands, PlannedInverses, NothingElsewhere, ProbeProjection>
     for ProbeAdmission
 {
     type Section = MemoryProbeTables;
@@ -123,7 +124,7 @@ impl AdmitProduct<PlannedRules, PlannedCommands, PlannedInverses, ProbeElsewhere
     fn binding(
         &self,
     ) -> Result<
-        Binding<PlannedRules, PlannedCommands, PlannedInverses, ProbeElsewhere, ProbeProjection>,
+        Binding<PlannedRules, PlannedCommands, PlannedInverses, NothingElsewhere, ProbeProjection>,
         StateError,
     > {
         let unbound = |error: ProbeError| {
@@ -140,7 +141,7 @@ impl AdmitProduct<PlannedRules, PlannedCommands, PlannedInverses, ProbeElsewhere
             PlannedRules::new(rules, Arc::clone(&self.plan)),
             PlannedCommands::new(commands, Arc::clone(&self.plan)),
             PlannedInverses::new(inverses, Arc::clone(&self.plan)),
-            ProbeElsewhere::new(),
+            NothingElsewhere,
             ProbeProjection::new(registry).map_err(unbound)?,
             ProbeBinding::REVISIONS_KEPT,
         );

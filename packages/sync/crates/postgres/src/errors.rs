@@ -1,13 +1,14 @@
 use std::error::Error;
 use std::fmt::{self, Write as _};
 use std::io;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::str::Utf8Error;
 
 use sqlx::postgres::PgDatabaseError;
 use sync_core::digest::{Digest, RowHash};
 use sync_core::errors::{
-    AccountNameError, CanonicalError, CompositionError, DigestError, IdError, JsonError,
+    AccountNameError, CanonicalError, DigestError, IdError, JsonError, RegistryError,
 };
 use sync_core::id::AccountId;
 use sync_core::limits::{LOCK_TIMEOUT, TOOL_FINDINGS};
@@ -31,7 +32,11 @@ pub fn store_fault(error: sqlx::Error) -> StoreFault {
     match error {
         sqlx::Error::Database(database) => {
             let code = database.code().unwrap_or_default();
-            let report = AdapterReport::new(ADAPTER, &format!("{code} {}", database.message()));
+            let report = match code.as_ref() {
+                // The message of a data exception quotes the value it refused, which may be a person's.
+                class_22 if class_22.starts_with("22") => AdapterReport::new(ADAPTER, class_22),
+                _ => AdapterReport::new(ADAPTER, &format!("{code} {}", database.message())),
+            };
             match code.as_ref() {
                 "40001" => StoreFault::Transient(TransientCause::Serialization(report)),
                 "40P01" => StoreFault::Transient(TransientCause::Deadlock(report)),
@@ -283,7 +288,7 @@ impl UnreadColumn {
         }
     }
 
-    // With the value quoted: a closed set's name, an id or a number, and never a text a person wrote.
+    // With the value quoted: a closed set's name, an id or a count of the product's own, never what a person gave.
     pub fn quoted(product: &'static str, column: &'static str, value: &str) -> Self {
         Self {
             product,
@@ -435,7 +440,9 @@ pub enum CommandError {
     Epoch(EpochError),
     NoDatabase,
     NotADatabase,
-    Composition(CompositionError),
+    RegistryUnreadable { path: PathBuf, kind: io::ErrorKind },
+    RegistryNotJson { path: PathBuf, error: JsonError },
+    RegistryRefused { path: PathBuf, error: RegistryError },
     Runtime(io::Error),
     Tool(ToolError),
 }
@@ -454,7 +461,9 @@ impl CommandError {
             | Self::Epoch(_)
             | Self::NoDatabase
             | Self::NotADatabase
-            | Self::Composition(_)
+            | Self::RegistryUnreadable { .. }
+            | Self::RegistryNotJson { .. }
+            | Self::RegistryRefused { .. }
             | Self::Runtime(_)
             | Self::Tool(ToolError::Store(_)) => ExitCode::from(2),
         }
@@ -468,7 +477,15 @@ impl fmt::Display for CommandError {
             Self::Epoch(error) => write!(formatter, "--expect names no epoch: {error}"),
             Self::NoDatabase => write!(formatter, "DATABASE_URL is not set"),
             Self::NotADatabase => write!(formatter, "DATABASE_URL holds no PostgreSQL address"),
-            Self::Composition(error) => write!(formatter, "{error}"),
+            Self::RegistryUnreadable { path, kind } => {
+                write!(formatter, "{} cannot be read: {kind}", path.display())
+            }
+            Self::RegistryNotJson { path, error } => {
+                write!(formatter, "{} is not JSON: {error}", path.display())
+            }
+            Self::RegistryRefused { path, error } => {
+                write!(formatter, "{} is no registry: {error}", path.display())
+            }
             Self::Runtime(error) => write!(formatter, "no runtime to run on: {error}"),
             Self::Tool(error) => write!(formatter, "{error}"),
         }
@@ -825,6 +842,33 @@ mod tests {
             [
                 r#"UnreadColumn { product: "desk", column: "desk.tasks.note", held: "15 bytes" }"#,
                 r#"UnreadColumn { product: "desk", column: "desk.tasks.state", held: "\"Big state\"" }"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_data_exception_is_told_by_its_code_since_its_message_quotes_the_value() {
+        let errors = [
+            (
+                "22P02",
+                r#"invalid input syntax for type bigint: "Had tea.""#,
+            ),
+            (
+                "23505",
+                r#"duplicate key value violates unique constraint "tasks""#,
+            ),
+        ];
+
+        let faults = errors.map(|(code, message)| {
+            let error = ServerError { code, message };
+            store_fault(sqlx::Error::Database(Box::new(error))).to_string()
+        });
+
+        assert_eq!(
+            faults,
+            [
+                "fault: postgres: 22P02",
+                r#"fault: postgres: 23505 duplicate key value violates unique constraint "tasks""#,
             ]
         );
     }

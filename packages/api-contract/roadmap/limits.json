@@ -1,5 +1,5 @@
 {
-  "registry": "packages/api-contract/sync/roadmap.registry.json",
+  "registry": "packages/api-contract/roadmap/sync/roadmap.registry.json",
   "web": "web/src/products/roadmap/domain/roadmapRules.js",
   "limits": {
     "id": {

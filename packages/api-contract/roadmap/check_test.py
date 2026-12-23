@@ -121,7 +121,7 @@ class CatalogTest(Rows):
             (lambda c: description(c, 'connect: required nodeId, prerequisiteId; optional none.', 'connect: required nodeId; optional prerequisiteId.'), "propose_roadmap_change: the line of `connect` says required ['nodeId'], optional ['prerequisiteId'], where §7 has ['nodeId', 'prerequisiteId'] and []"),
             (lambda c: description(c, 'rename: required', 'rename_step: required nodeId, label; optional none.\nrename: required'), 'propose_roadmap_change: a line for `rename_step`, which is no op of §7'),
             (lambda c: change(c)['properties']['hue']['enum'].remove('plum'), "propose_roadmap_change.changes[].hue: hues ['terracotta', 'olive', 'gold', 'brick', 'sky'], where the registry has ['terracotta', 'olive', 'gold', 'brick', 'sky', 'plum']"),
-            (lambda c: next(entry for entry in c.registry['types'] if entry['type'] == 'node')['fields']['color']['domain']['enum'].remove('plum'), "packages/api-contract/sync/roadmap.registry.json: step colours ['terracotta', 'olive', 'gold', 'brick', 'sky'], where its kinds' hues are ['terracotta', 'olive', 'gold', 'brick', 'sky', 'plum']"),
+            (lambda c: next(entry for entry in c.registry['types'] if entry['type'] == 'node')['fields']['color']['domain']['enum'].remove('plum'), "packages/api-contract/roadmap/sync/roadmap.registry.json: step colours ['terracotta', 'olive', 'gold', 'brick', 'sky'], where its kinds' hues are ['terracotta', 'olive', 'gold', 'brick', 'sky', 'plum']"),
             (lambda c: c.spec.actions.pop('connect'), "the catalog: direct writes ['connect', 'create_node', 'set_progress', 'update_node'], where §6 names the actions of ['create_node', 'set_progress', 'update_node']"),
         ], 'check_catalog')
 
@@ -512,7 +512,7 @@ class LimitsTest(Rows):
             (lambda c: next(entry for entry in c.registry['types'] if entry['type'] == 'kind')['idDomain'].update(max=16), "id: 128 here, 16 in the registry's kind.id"),
             (lambda c: field(c, 'coachProposal', 'changes')['domain'].update(maxItems=50), "proposalChanges: 100 here, 50 in the registry's coachProposal.changes"),
             (lambda c: field(c, 'coachProposal', 'base').update(max=131072), "proposalBaseBytes: 262144 here, 131072 in the registry's coachProposal.base"),
-            (lambda c: (c.limits['limits']['kinds'].update(registry=['legend']), c.spec.caps['kinds'].update(registry=['legend'])), 'kinds: `legend` declares no cap in packages/api-contract/sync/roadmap.registry.json'),
+            (lambda c: (c.limits['limits']['kinds'].update(registry=['legend']), c.spec.caps['kinds'].update(registry=['legend'])), 'kinds: `legend` declares no cap in packages/api-contract/roadmap/sync/roadmap.registry.json'),
         ], 'check_limits')
 
     def test_a_cap_the_web_holds_otherwise_is_refused(self):

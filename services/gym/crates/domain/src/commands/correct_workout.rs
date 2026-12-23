@@ -5,7 +5,7 @@ use crate::errors::{RecordRef, Refusal};
 use crate::ids::{MovementId, SetId, WorkoutId};
 use crate::intent::Named;
 use crate::time::EpochMillis;
-use crate::values::SetNumber;
+use crate::values::{SetNumber, Words};
 use crate::workout::{ClosedBy, Finish, LoggedSet, LoggedWorkout, Span, Workout};
 
 // A set as a correction says it was: one the workout holds, or one that was never logged.
@@ -48,7 +48,7 @@ impl CorrectedSet {
 pub struct CorrectWorkout {
     id: WorkoutId,
     span: Span,
-    name: Option<String>,
+    name: Option<Words>,
     sets: Vec<CorrectedSet>,
     keeps_other_sets: bool,
 }
@@ -64,7 +64,7 @@ impl CorrectWorkout {
         CorrectWorkout {
             id,
             span,
-            name,
+            name: name.map(Words::new),
             sets,
             keeps_other_sets,
         }
@@ -230,7 +230,7 @@ mod tests {
                 workout: WorkoutId::new("workout-1").unwrap(),
                 started_at,
                 finish: Finish::new(finished_at, Some(ClosedBy::Finish)),
-                name: Some("Leg day".to_owned()),
+                name: Some(Words::new("Leg day".to_owned())),
             },
             Change::SetCorrected(sets[0].correction.clone()),
             Change::SetLogged(sets[1].logged_into(&WorkoutId::new("workout-1").unwrap())),

@@ -43,13 +43,13 @@ test('the id state is none, alive, dead (kept or spent) or foreign (§4.2)', () 
 
 test('a kept revision list holds the newest superseded heads per field', () => {
   const state = ServerState.empty({ epoch: 'ep-1' });
-  for (const rev of [1, 2, 3]) state.keepRevision('s', { t: 'mark', id: 'oak', field: 'memo', rev, text: `v${rev}` }, 2);
-  state.keepRevision('s', { t: 'mark', id: 'ash', field: 'memo', rev: 1, text: 'a1' }, 2);
+  for (const rev of [1, 2, 3]) state.keepRevisions('s', [{ t: 'mark', id: 'oak', field: 'memo', rev, text: `v${rev}`, archivedAt: 1000 }], 2, 1000);
+  state.keepRevisions('s', [{ t: 'mark', id: 'ash', field: 'memo', rev: 1, text: 'a1', archivedAt: 1000 }], 2, 1000);
   assert.deepEqual(state.toJSON().revisions, {
     s: [
-      { t: 'mark', id: 'ash', field: 'memo', rev: 1, text: 'a1' },
-      { t: 'mark', id: 'oak', field: 'memo', rev: 2, text: 'v2' },
-      { t: 'mark', id: 'oak', field: 'memo', rev: 3, text: 'v3' },
+      { t: 'mark', id: 'ash', field: 'memo', rev: 1, text: 'a1', archivedAt: 1000 },
+      { t: 'mark', id: 'oak', field: 'memo', rev: 2, text: 'v2', archivedAt: 1000 },
+      { t: 'mark', id: 'oak', field: 'memo', rev: 3, text: 'v3', archivedAt: 1000 },
     ],
   });
 });

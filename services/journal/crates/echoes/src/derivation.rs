@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use pages::clock::EpochMillis;
 
 use crate::answers::Refusal;
-use crate::batch::{EchoBatch, EchoesWrite, Reopening};
+use crate::batch::{EchoBatch, EchoesWrite, Sweep};
 use crate::echo_account::{EchoAccount, EchoesAnswer};
 use crate::echo_page::{BodyHash, CutFrom, DueCause, EchoPage};
 use crate::errors::StepError;
@@ -199,7 +199,7 @@ impl Claim {
             for reopened in newest.into_iter().filter_map(|page| page.match_changed(now)) {
                 batch.save_page(reopened);
             }
-            batch.reopen(account, Reopening::Later { day, now });
+            batch.sweep(account, Sweep::Later { day, now });
         }
         batch.replace_passages(account, day, passages);
 
@@ -258,7 +258,7 @@ mod tests {
     use std::collections::HashSet;
 
     use pages::day::Day;
-    use pages::document::{HeldDocument, Source};
+    use pages::document::{Document, Source};
 
     use crate::echo_page::{Derivation, Settlement};
     use crate::ids::{AccountId, PassageId};
@@ -297,7 +297,7 @@ mod tests {
 
     // A page of October saved in the first hour, and owed since for this reason.
     fn page(number: u32, cause: DueCause) -> EchoPage {
-        let document = HeldDocument::new("Big task".to_owned(), None, None, Source::Typed);
+        let document = Document::new("Big task".to_owned(), Source::Typed);
         let first = EchoPage::first(AccountId::new("John Doe"), day(number), &document, hour(0));
         let ready_at = hour(1);
 
@@ -377,7 +377,7 @@ mod tests {
     #[test]
     fn what_was_saved_lately_goes_first_then_every_cut_then_judgements_and_the_newest_day_of_each()
     {
-        let document = HeldDocument::new("Small task".to_owned(), None, None, Source::Typed);
+        let document = Document::new("Small task".to_owned(), Source::Typed);
         let saved_today = |number: u32| {
             let page = cut(page(number, saved_early()));
             page.save(&document, hour(999)).unwrap()
@@ -449,7 +449,7 @@ mod tests {
 
     #[test]
     fn a_page_without_an_answer_goes_before_a_backlog_for_a_second_day() {
-        let document = HeldDocument::new("Small task".to_owned(), None, None, Source::Typed);
+        let document = Document::new("Small task".to_owned(), Source::Typed);
         let saved_yesterday = page(2, saved_early()).save(&document, hour(970)).unwrap();
         let claimed_then = saved_yesterday.clone().claim(Work::Derive, hour(971)).unwrap();
         let until = claimed_then.claimed_until().unwrap();
@@ -488,7 +488,7 @@ mod tests {
         });
         let next = |page: EchoPage| claimed_by(spent.clone(), &[page]);
 
-        let document = HeldDocument::new("Small task".to_owned(), None, None, Source::Typed);
+        let document = Document::new("Small task".to_owned(), Source::Typed);
         let saved_today = page(2, saved_early()).save(&document, hour(999)).unwrap();
         assert_eq!(next(page(1, saved_early())), None);
         assert_eq!(next(cut(page(1, DueCause::MatchChanged))), None);
@@ -598,19 +598,13 @@ mod tests {
             expected.map(|(number, cause)| (day(number).text(), Some(cause))).collect::<Vec<_>>()
         );
 
-        let reopening = Reopening::Later {
+        let later = Sweep::Later {
             day: day(1),
             now: now(),
         };
-        assert_eq!(
-            batch.reopenings().values().collect::<Vec<_>>(),
-            [&reopening]
-        );
-        assert_eq!(reopening.apply(settled(1)), None);
-        assert_eq!(
-            reopening.apply(settled(2)),
-            settled(2).history_changed(now())
-        );
+        assert_eq!(batch.sweeps().values().collect::<Vec<_>>(), [&later]);
+        assert_eq!(later.apply(settled(1)), None);
+        assert_eq!(later.apply(settled(2)), settled(2).history_changed(now()));
 
         let texts: Vec<&str> = batch
             .passages()
@@ -637,7 +631,7 @@ mod tests {
 
         assert_eq!(batch.pages().len(), 1);
         assert_eq!(batch.passages().len(), 1);
-        assert_eq!(batch.reopenings().len(), 0);
+        assert_eq!(batch.sweeps().len(), 0);
     }
 
     #[test]
@@ -656,7 +650,7 @@ mod tests {
                 page.is_ready(now()),
             )
         };
-        let document = HeldDocument::new("Big task".to_owned(), None, None, Source::Typed);
+        let document = Document::new("Big task".to_owned(), Source::Typed);
         let lately = EchoPage::first(AccountId::new("John Doe"), day(2), &document, hour(990));
 
         assert_eq!(
@@ -725,7 +719,7 @@ mod tests {
 
     #[test]
     fn a_late_refusal_holds_the_account_back_and_leaves_the_page_that_was_saved() {
-        let document = HeldDocument::new("Small task".to_owned(), None, None, Source::Typed);
+        let document = Document::new("Small task".to_owned(), Source::Typed);
         let claim = claim(cut(page(1, saved_early())));
         let saved = claim.page().clone().save(&document, now()).unwrap();
         let account = claim.account().clone();

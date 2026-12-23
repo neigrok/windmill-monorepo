@@ -38,11 +38,11 @@ provider's strict mode: `{"catalog": "catalog/3", "abilities": [...]}`, one entr
 - In its inputs no keyword strict mode refuses, every object lists `required`, and a bound strict mode cannot
   state is in the description of the parameter it bounds.
 - `result` is the JSON Schema of the payload the server tool answers on success, its `read` tally
-  included. Four tools (`log_sets`, `import_session`, `get_sessions`, `get_last_times`) publish their
-  `result` as an MCP `outputSchema`. `list_sessions`' row names the lift behind its numbers and holds no
-  frozen plan: `movements` is one line per movement, in `exerciseId` order, with that movement's heaviest set
-  and its own `topE1rm`; `topSet` names its `exerciseId`; and `routineName` is the name the workout went by,
-  the display override else the frozen plan's routine.
+  included: every one of the server's tools publishes it as its MCP `outputSchema`. `list_sessions` names
+  where its next page begins as `next`, which only the server answers. Its row names the lift behind its
+  numbers and holds no frozen plan: `movements` is one line per movement, in `exerciseId` order, with that
+  movement's heaviest set and its own `topE1rm`; `topSet` names its `exerciseId`; and `routineName` is the
+  name the workout went by, the display override else the frozen plan's routine.
 - `class`, `agent` and `seats` follow Appendix C, with `save_note` at `seats: "bound"`. A `read` is a
   `read`-level tool, a `remove` a `delete`-level one, and only a `propose_*` tool `proposes`.
 - Each ability's `strict` says whether a device turn declares its tool strict to the provider:
@@ -72,7 +72,7 @@ ability Coach is offered (`agent` other than `withheld`), and one for each withh
 MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expect}`.
 
 - `given.records` are engine records as a page carries them (`engine.md` §9.1): `{t, id, seq, rc, ru,
-  born?, life?, f: {field: [value, stamp]}, v?}`, in the field names of `sync/gym.registry.json`.
+  born?, life?, f: {field: [value, stamp]}, v?}`, in the field names of `gym/sync/gym.registry.json`.
   `given.shares` lists workouts holding a live share link, a server record that only the server
   executor reads. `given.appBaseUrl` is the app origin an executor builds links on: every case of
   `propose_routine_change`, `propose_routine_removal` and `share_session` carries it, and an executor
@@ -84,7 +84,7 @@ MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expec
   register only where a replica computes it by rule, as a routine's `revision`.
 - `writes` are the intent's own records (INV-2): each record whose `life` or **client-written**
   fields the call changed, by `t` and `id`, with `life` and those fields. A field
-  `sync/gym.registry.json` declares `"writer": "server"` never appears (`revision`, `createdDoor`,
+  `gym/sync/gym.registry.json` declares `"writer": "server"` never appears (`revision`, `createdDoor`,
   `createdEntries`, note `updatedAt`, proposal `baseRevision`, `baseName`, `changeCount`, `threadId`,
   `state`, `supersededBy`, `settledAt`, set `setNumber`), and nor do stamps, `seq`, `rc` or `ru`. A
   record the server changed only in such fields, as the sibling proposal a new one supersedes, is no
@@ -100,18 +100,20 @@ MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expec
   a refusal just outside the load bound (±2,000 kg), which no schema states.
 - `list_sessions.json` adds a case for each part of its row: the heaviest set and the best estimate on different
   movements, a tie across movements, and each source of `routineName`. The fields `list_routines` answers with
-  that a write ignores are not in the write schemas, so no case sends them; that a day read back over MCP is a day
-  sent is for the server's own tests.
+  that no write takes are not in the write schemas, so no case sends them. The gym service refuses a call that sends
+  one, as it refuses any key a schema does not declare, and its own test of every tool pins it.
 - `start_session`, `log_set`, `log_sets`, `import_session`, `finish_session` and `update_exercise`
   are withheld from Coach; their files hold the refusals of their bounds and the load bound alone, for the server
   executor, which runs them for MCP.
 
-Every executor claims the corpus. The server's is gym's service's, whose MCP is not written yet (gym-service.md §7), and
-claims every case by SHA-256 of canonical bytes. The web's claims them in `web/test/products/gym/domain/corpus.test.js`,
-Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt` and Swift's in
-`apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a share's as
-`not-offered`, which each answers, and every other case byte for byte, but for one `create_exercise` case whose
-id no turn seeds.
+Every executor claims the corpus. The server's is the gym service's tools, in
+`services/gym/crates/mcp/tests/postgres/abilities.rs`: each case's records become an account's on PostgreSQL, and every
+case but `propose_workout_change`'s, which no tool serves, is answered whole and held to the ability's `result`. A
+proposal's `source` is compared apart, since a tool stamps `door: mcp` and names the agent. The web's claims them in
+`web/test/products/gym/domain/corpus.test.js`, Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt`
+and Swift's in `apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a share's as
+`not-offered`, which each answers, and every other case byte for byte, but for one `create_exercise` case whose id no
+turn seeds.
 
 ## `gym/movements.json`
 
@@ -119,7 +121,7 @@ The movements every gym account starts with: an array in the order they were see
 `{id, name, pattern, equipment, stepKg, loadCount}`. The file is the source, written by hand; change a movement here first.
 
 - `id` never changes: logged sets, routines and overrides name a movement by it. No account can take one for its own.
-- `pattern`, `equipment` and `stepKg` keep to what `sync/gym.registry.json` admits of an `exercise`.
+- `pattern`, `equipment` and `stepKg` keep to what `gym/sync/gym.registry.json` admits of an `exercise`.
 - `loadCount` is how many dumbbells one repetition moves, 1 or 2. Every dumbbell movement states it and no other does:
   a movement a person moves to dumbbells counts two unless they say one.
 
@@ -146,10 +148,9 @@ the sentence beside each refusal code. The apps ship them as they are.
 
 ## `gym/sync/`
 
-Gym's sync rails ([gym-service.md](../../docs/foundation/gym-service.md) §6.1): the registry `gym.registry.json`,
-version 17, minimum 17, which is `sync/gym.registry.json` with a proposal's `threadId` declared a `ref` to its
-conversation; its composition `gym` in `composition.json`; and `corpus/`, the vectors the sync reference generates for
-them. [gym/sync/corpus/README.md](gym/sync/corpus/README.md) has what they add to the shared gym vectors.
+Gym's place in the sync engine: `gym.registry.json`, the registry its server and its clients share (engine.md §2.4), and
+`corpus/`, the vectors the sync reference generates for it. [gym/sync/corpus/README.md](gym/sync/corpus/README.md) has
+the rules its product adds.
 
 ## `genesis.js`
 
@@ -162,10 +163,9 @@ stamp the kinds carry in a device's old local store, which the web's carry-over 
 
 ## `roadmap/sync/`
 
-Roadmap's sync rails ([roadmap-service.md](../../docs/foundation/roadmap-service.md) §6.1): the registry
-`roadmap.registry.json`, version 18, minimum 17, which is `sync/roadmap.registry.json` with folders added; its
-composition `roadmap` in `composition.json`; and `corpus/`, the vectors the sync reference generates for them.
-[roadmap/sync/corpus/README.md](roadmap/sync/corpus/README.md) has what they add to the shared roadmap vectors.
+Roadmap's place in the sync engine: `roadmap.registry.json`, the registry its server and its clients share (engine.md
+§2.4), and `corpus/`, the vectors the sync reference generates for it.
+[roadmap/sync/corpus/README.md](roadmap/sync/corpus/README.md) has the rules its product adds.
 
 ## `roadmap/mcp/`
 
@@ -207,7 +207,7 @@ Roadmap Coach's abilities, which the web and the iPhone each run on the device's
   takes (§5.2).
 - `limits.json` holds the caps the server enforces, which every client checks first (§6, rule 4). Each names its
   `max`; its `unit`, `characters` counted as Unicode code points, `bytes` of canonical text, or `items`; every
-  declaration of `sync/roadmap.registry.json` the sync engine admits it by; and, where the web's domain holds one, its
+  declaration of `roadmap/sync/roadmap.registry.json` the sync engine admits it by; and, where the web's domain holds one, its
   spec in `RoadmapSpecs` (`web/src/products/roadmap/domain/roadmapRules.js`).
 - `abilities/` holds the ability vectors; [roadmap/abilities/README.md](roadmap/abilities/README.md) has their format,
   and what of them the check holds and what it leaves to the executors.

@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import { GymClient, GymRefusal } from '../client.js';
 import { readFileSync } from 'node:fs';
 
-const gym = JSON.parse(readFileSync(new URL('../../../packages/api-contract/sync/gym.registry.json', import.meta.url), 'utf8'));
+const gym = JSON.parse(readFileSync(new URL('../../../services/gym/tools/copy/old_server/gym.registry.json', import.meta.url), 'utf8'));
 
 const WORKOUT = {
   id: 'ses_example', startedAt: 7, finishedAt: 9,

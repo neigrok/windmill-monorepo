@@ -1,4 +1,3 @@
-use std::any::Any;
 use std::error::Error;
 use std::fmt;
 use std::future::{self, Future};
@@ -165,24 +164,11 @@ impl fmt::Display for AdapterReport {
     }
 }
 
-// A panic caught where it is a failure like any other: what it said, when it said anything.
+// A panic caught where it is a failure like any other: that there was one, and nothing it said, which may be a person's words.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Panic {
-    message: Option<Box<str>>,
-}
+pub struct Panic;
 
 impl Panic {
-    // A message may quote a value of any size, and a log line takes its start.
-    pub const MAX_CHARS: usize = 500;
-
-    pub fn new(payload: &(dyn Any + Send)) -> Self {
-        let literal = payload.downcast_ref::<&str>().copied();
-        let message = literal.or_else(|| payload.downcast_ref::<String>().map(String::as_str));
-        Self {
-            message: message.map(|message| message.chars().take(Self::MAX_CHARS).collect()),
-        }
-    }
-
     // Work run to its end or to a panic, its failure then; all it held, an open transaction included, is dropped first.
     pub async fn catch<T, E: From<Self>>(work: impl Future<Output = Result<T, E>>) -> Result<T, E> {
         let mut work = pin!(work);
@@ -190,14 +176,14 @@ impl Panic {
             let polled = panic::catch_unwind(AssertUnwindSafe(|| work.as_mut().poll(context)));
             match polled {
                 Ok(polled) => polled,
-                Err(payload) => Poll::Ready(Err(E::from(Self::new(&*payload)))),
+                Err(_payload) => Poll::Ready(Err(E::from(Self))),
             }
         });
         caught.await
     }
 }
 
-// That it panicked and nothing of what it said, which may hold a person's words; the process's hook tells its place.
+// The process's own panic hook tells its place.
 impl fmt::Display for Panic {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("a panic")

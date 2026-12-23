@@ -128,6 +128,11 @@ impl EchoAccount {
         self.answer
     }
 
+    // Whether the person said yes. One who was never asked did not.
+    pub fn is_on(&self) -> bool {
+        self.answer.is_some_and(|answer| answer.is_on)
+    }
+
     pub fn held_until(&self) -> EpochMillis {
         self.held_until
     }
@@ -150,9 +155,7 @@ impl EchoAccount {
     }
 
     pub fn may_be_served(&self, now: EpochMillis) -> bool {
-        let is_on = self.answer.is_some_and(|answer| answer.is_on);
-
-        is_on && self.held_until <= now && self.judged.has_room_at() <= now
+        self.is_on() && self.held_until <= now && self.judged.has_room_at() <= now
     }
 
     // Whether it may be served for a page that was not saved in the last day.
@@ -219,7 +222,7 @@ impl EchoAccount {
         now: EpochMillis,
     ) -> EchoAccount {
         match refusal {
-            Refusal::SubjectExhausted => {
+            Refusal::SubjectExhausted | Refusal::AccountGone => {
                 let exhausted_until = now.plus_millis(EchoAccount::EXHAUSTED_MILLIS);
                 EchoAccount {
                     held_until: self.held_until.max(exhausted_until),
@@ -378,6 +381,7 @@ mod tests {
             held_until(Refusal::AccountBusy),
             hour(5).plus_millis(60_000)
         );
+        assert_eq!(held_until(Refusal::AccountGone), hour(11));
         assert_eq!(held_until(Refusal::NoAnswer), EpochMillis::new(0));
 
         let held = turned_on().refuse(Refusal::SubjectExhausted, answer, hour(5));
@@ -387,6 +391,16 @@ mod tests {
         assert_eq!(exhausted_again.held_until(), hour(11));
         assert!(!held.may_be_served(EpochMillis::new(hour(11).millis() - 1)));
         assert!(held.may_be_served(hour(11)));
+    }
+
+    // It may be revived, and nobody asks the person again.
+    #[test]
+    fn a_gone_account_keeps_the_answer_the_person_gave() {
+        let asked_under = turned_on().answer();
+        let gone = turned_on().refuse(Refusal::AccountGone, asked_under, hour(5));
+
+        assert_eq!(gone.answer(), Some(EchoesAnswer::new(true, hour(1))));
+        assert!(gone.may_be_served(hour(11)));
     }
 
     #[test]

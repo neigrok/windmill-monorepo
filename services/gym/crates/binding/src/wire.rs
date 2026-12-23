@@ -9,7 +9,7 @@ use domain::proposal::{Diff, DiffLine, Door, LineChange, RoutineIntent};
 use domain::routine::{Routine, RoutineCreation};
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Name, Reps, RestSeconds, Revision, SetNumber, TargetReps};
-use domain::workout::ClosedBy;
+use domain::workout::{ClosedBy, LoggedSet};
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
 
@@ -262,6 +262,13 @@ impl WireJson {
         Json::Number(number)
     }
 
+    pub fn step(step: Step) -> Json {
+        let Ok(number) = Number::new(step.kg()) else {
+            unreachable!("a step is a finite number");
+        };
+        Json::Number(number)
+    }
+
     pub fn aliases(aliases: &Aliases) -> Json {
         let names = aliases.names().iter();
         Json::Array(names.map(|name| Self::text(name.as_str())).collect())
@@ -295,17 +302,59 @@ impl WireJson {
     // A line's members, to which a snapshot adds the place it stood at.
     pub fn entry(entry: &PlanEntry) -> ObjectBuilder {
         let line = ObjectBuilder::new().str("exerciseId", entry.movement().as_str());
-        let line = match entry.targets().rest() {
-            Some(rest) => line.json("restSeconds", Self::count(rest.count())),
-            None => line,
+        Self::targets(line, entry.targets())
+    }
+
+    // What is asked of a movement, among the members of the line or of the side of a diff that asks it.
+    pub fn targets(asking: ObjectBuilder, targets: &Targets) -> ObjectBuilder {
+        let asking = match targets.rest() {
+            Some(rest) => asking.json("restSeconds", Self::count(rest.count())),
+            None => asking,
         };
-        match entry.targets().sets() {
+        match targets.sets() {
             Some(sets) => {
                 let targets = sets.iter().map(Self::set_target);
-                line.json("sets", Json::Array(targets.collect()))
+                asking.json("sets", Json::Array(targets.collect()))
             }
-            None => line,
+            None => asking,
         }
+    }
+
+    pub fn diff(diff: &Diff) -> Json {
+        Json::Array(diff.lines().iter().map(Self::diff_line).collect())
+    }
+
+    pub fn diff_line(line: &DiffLine) -> Json {
+        let members = ObjectBuilder::new()
+            .str("kind", line.change().name())
+            .str("exerciseId", line.movement().as_str());
+        let members = match line.before() {
+            Some(before) => {
+                let before = Self::targets(ObjectBuilder::new(), before);
+                members.json("before", before.object())
+            }
+            None => members,
+        };
+        let members = match line.after() {
+            Some(after) => {
+                let after = Self::targets(ObjectBuilder::new(), after);
+                members.json("after", after.object())
+            }
+            None => members,
+        };
+        members.object()
+    }
+
+    // A set as a phone or an agent performed it, before the server numbered it.
+    pub fn performed_set(set: &LoggedSet) -> Json {
+        ObjectBuilder::new()
+            .str("id", set.id().as_str())
+            .str("exerciseId", set.movement().as_str())
+            .json("weightKg", Self::load(set.load()))
+            .json("reps", Self::count(set.reps().count()))
+            .str("note", set.note())
+            .json("completedAt", Self::instant(set.completed_at()))
+            .object()
     }
 
     pub fn set_target(target: &SetTarget) -> Json {

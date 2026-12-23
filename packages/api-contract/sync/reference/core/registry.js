@@ -10,8 +10,8 @@ const DASH = Symbol('dash');
 const MAX_REPEAT = 65_535;
 // §9.6's refusal codes, which no product's `codes` may declare again.
 const ENGINE_CODES = new Set(['not-found', 'scope-dead', 'forbidden', 'invalid', 'too-large', 'clock-skew', 'id-taken', 'id-spent',
-  'unknown-record', 'record-dead', 'parent-dead', 'stale', 'cap', 'base-unknown', 'request-conflict', 'request-running',
-  'internal', 'target-merged']);
+  'unknown-record', 'record-dead', 'parent-dead', 'stale', 'cap', 'base-unknown', 'out-of-turn', 'request-conflict',
+  'request-running', 'internal', 'target-merged']);
 
 export class RegistryError extends Error {}
 
@@ -128,11 +128,8 @@ function domainFault(domain) {
       return null;
     case 'array':
       return domainFault(domain.items);
-    case 'object': {
-      const declared = (domain.retired ?? []).find((name) => Object.hasOwn(domain.properties, name));
-      if (declared !== undefined) return `the property ${declared} is both declared and retired`;
+    case 'object':
       return Object.values(domain.properties).map(domainFault).find((fault) => fault !== null) ?? null;
-    }
     default:
       return null;
   }
@@ -316,7 +313,6 @@ export class Registry {
       if (type.key?.ref && !this.types.has(type.key.ref)) fail(`${type.type}: key refers to unknown ${type.key.ref}`);
       if (keyReachesItself(this, type)) fail(`${type.type}: its key leads back to its own type`);
       if (type.fieldNames((field) => field.parent === true).length > 1) fail(`${type.type}: at most one parent field`);
-      for (const name of type.retired ?? []) if (type.field(name)) fail(`${type.type}.${name}: a field is either declared or retired`);
       for (const name of type.visibleWhen ?? []) if (!type.field(name)) fail(`${type.type}: visibleWhen names unknown ${name}`);
       for (const [name, field] of Object.entries(type.fields)) {
         if (field.ref && !this.types.has(field.ref)) fail(`${type.type}.${name}: ref to unknown ${field.ref}`);

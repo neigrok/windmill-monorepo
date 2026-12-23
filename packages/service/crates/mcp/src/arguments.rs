@@ -38,6 +38,12 @@ pub enum ArgumentRefusal {
         given: String,
         max: usize,
     },
+    NotWhole {
+        argument: String,
+    },
+    PastExact {
+        argument: String,
+    },
     TooManyItems {
         path: String,
         items: usize,
@@ -107,6 +113,14 @@ impl fmt::Display for ArgumentRefusal {
             ArgumentRefusal::LimitOutOfRange { given, max } => write!(
                 formatter,
                 "argument \"limit\" must be a number between 1 and {max}, got {given}"
+            ),
+            ArgumentRefusal::NotWhole { argument } => {
+                write!(formatter, "argument \"{argument}\" must be a whole number")
+            }
+            ArgumentRefusal::PastExact { argument } => write!(
+                formatter,
+                "argument \"{argument}\" must be a whole number JSON holds exactly, up to {} either way",
+                Arguments::MOST_WHOLE
             ),
             ArgumentRefusal::TooManyItems { path, items, max } => {
                 write!(formatter, "{path} has {items} items, max {max}")
@@ -335,6 +349,9 @@ pub struct Arguments<'a> {
 }
 
 impl<'a> Arguments<'a> {
+    // The furthest whole number every JSON reader holds exactly.
+    pub const MOST_WHOLE: i64 = 9_007_199_254_740_991;
+
     pub fn new(sent: &'a Value) -> Result<Arguments<'a>, ArgumentRefusal> {
         let Value::Object(values) = sent else {
             return Err(ArgumentRefusal::NotAnObject {
@@ -471,6 +488,58 @@ impl<'a> Arguments<'a> {
         }
 
         Ok(text)
+    }
+
+    // A number, a fraction or not: what it may be is its product's to judge.
+    pub fn optional_number(&self, name: &str) -> Result<Option<f64>, ArgumentRefusal> {
+        let Some(sent) = self.value(name) else {
+            return Ok(None);
+        };
+
+        match sent.as_f64() {
+            Some(number) => Ok(Some(number)),
+            None => Err(ArgumentRefusal::WrongType {
+                argument: self.path(name),
+                wanted: "a number",
+                given: Sent::new(sent).type_name(),
+            }),
+        }
+    }
+
+    pub fn required_number(&self, name: &str) -> Result<f64, ArgumentRefusal> {
+        match self.optional_number(name)? {
+            Some(number) => Ok(number),
+            None => Err(ArgumentRefusal::MissingArgument {
+                path: self.path(name),
+            }),
+        }
+    }
+
+    // A whole number, `5.0` as `5`; a fraction is refused, never cut, and the range it must lie in is its product's.
+    pub fn optional_integer(&self, name: &str) -> Result<Option<i64>, ArgumentRefusal> {
+        let Some(number) = self.optional_number(name)? else {
+            return Ok(None);
+        };
+        if number.abs() > Self::MOST_WHOLE as f64 {
+            return Err(ArgumentRefusal::PastExact {
+                argument: self.path(name),
+            });
+        }
+        if number.fract() != 0.0 {
+            return Err(ArgumentRefusal::NotWhole {
+                argument: self.path(name),
+            });
+        }
+        Ok(Some(number as i64))
+    }
+
+    pub fn required_integer(&self, name: &str) -> Result<i64, ArgumentRefusal> {
+        match self.optional_integer(name)? {
+            Some(number) => Ok(number),
+            None => Err(ArgumentRefusal::MissingArgument {
+                path: self.path(name),
+            }),
+        }
     }
 
     // A list of rows, each an object, at most `max` of them, each read under its own path.
@@ -621,6 +690,12 @@ mod tests {
                 given: "0".to_owned(),
                 max: 1000,
             },
+            ArgumentRefusal::NotWhole {
+                argument: "rows[0].row".to_owned(),
+            },
+            ArgumentRefusal::PastExact {
+                argument: "row".to_owned(),
+            },
             ArgumentRefusal::TooManyItems {
                 path: "rows".to_owned(),
                 items: 11,
@@ -654,6 +729,8 @@ mod tests {
                 "state \"done\" is not one of {locked, available, complete}",
                 "argument \"color\" must be a string, got number, one of {gold, sky}",
                 "argument \"limit\" must be a number between 1 and 1000, got 0",
+                "argument \"rows[0].row\" must be a whole number",
+                "argument \"row\" must be a whole number JSON holds exactly, up to 9007199254740991 either way",
                 "rows has 11 items, max 10",
                 "rows[0] must be an object, got string. Each item is a JSON object, not a JSON-encoded string.",
                 "rows[1] must be an object, got number",
@@ -809,5 +886,36 @@ mod tests {
         );
         assert_eq!(accepted, (Ok(None), Ok(Some(258)), Ok(Ok(2))));
         assert_eq!(literals, ["0.1", "1e+300", "-3", "true", "an array"]);
+    }
+
+    #[test]
+    fn a_whole_number_is_read_however_it_is_spelled_and_a_fraction_is_refused_not_cut() {
+        let sent = json!({
+            "row": 5,
+            "seeds": 5.0,
+            "at": 9_007_199_254_740_991_u64,
+            "depth": -2.5,
+            "count": 9_007_199_254_740_992_u64,
+            "label": "5",
+            "width": null,
+        });
+        let arguments = Arguments::new(&sent).unwrap();
+
+        let whole = ["row", "seeds", "at"].map(|name| arguments.required_integer(name));
+        let numbers = ["row", "depth", "width"].map(|name| arguments.optional_number(name));
+        let refused = ["depth", "count", "label", "width"]
+            .map(|name| arguments.required_integer(name).unwrap_err().to_string());
+
+        assert_eq!(whole, [Ok(5), Ok(5), Ok(9_007_199_254_740_991)]);
+        assert_eq!(numbers, [Ok(Some(5.0)), Ok(Some(-2.5)), Ok(None)]);
+        assert_eq!(
+            refused,
+            [
+                "argument \"depth\" must be a whole number",
+                "argument \"count\" must be a whole number JSON holds exactly, up to 9007199254740991 either way",
+                "argument \"label\" must be a number, got string",
+                "missing required argument \"width\"",
+            ]
+        );
     }
 }

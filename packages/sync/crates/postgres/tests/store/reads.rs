@@ -5,7 +5,7 @@ use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId};
-use sync_core::json::{Json, Object};
+use sync_core::json::Json;
 use sync_core::limits::ByteCount;
 use sync_core::seq::{IntentNumber, NameOrder, Seq};
 use sync_postgres::store::PgStore;
@@ -79,7 +79,6 @@ async fn a_keyed_read_answers_each_key_once_in_key_order_however_often_it_is_ask
         let revision = Revision::new(
             RevisionKey::new(title.clone(), Seq::new(1).unwrap()),
             "Big task",
-            Object::default(),
             EpochMs::new(1000).unwrap(),
         );
 
@@ -220,7 +219,6 @@ async fn a_read_answers_what_it_is_asked_and_no_more_in_key_order_however_its_ta
                 batch.keep_revision(Revision::new(
                     revision_key(head, n),
                     "Big task",
-                    Object::default(),
                     EpochMs::new(1000).unwrap(),
                 ));
                 batch.put_result(StoredResult::new(result_key(n), digest, None, 1));

@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use actions::calls::{PlannedCalls, ServerCalls};
 use actions::errors::CallFailure;
-use binding::binding::{RoadmapElsewhere, RoadmapProjection};
+use binding::binding::RoadmapProjection;
 use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
 use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedRefusal};
 use binding::codec::RecordCodec;
@@ -17,6 +17,7 @@ use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
 use storage::forks::PgForks;
 use sync_core::id::AccountId as EngineAccount;
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::threads::CallPlace;
 
 // The engine's calls over the service's store and the roadmap's binding, as the service composes them.
@@ -25,7 +26,7 @@ pub type ServedCalls = EngineCalls<
         RoadmapRules,
         RoadmapCommands,
         RoadmapInverses,
-        RoadmapElsewhere,
+        NothingElsewhere,
         RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
     >,
 >;

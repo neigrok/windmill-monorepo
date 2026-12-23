@@ -12,7 +12,6 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::ProbeInverses;
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::rules::ProbeRules;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::{CallError, RuleError, StoreFault};
@@ -21,7 +20,7 @@ use sync_server::ports::call::{
 };
 use sync_server::ports::product::{
     Binding, CommandCall, CommandOutcome, Commands, Committed, Declared, Discovery, Effects,
-    IdState, Locked, OwnScope, Projection, ResolvedPart,
+    IdState, Locked, NothingElsewhere, OwnScope, Projection, ResolvedPart,
 };
 use sync_server::refusal::{Refusal, RefusalCode};
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -362,7 +361,7 @@ fn a_built_intent_must_keep_to_its_opening_and_pass_every_check_a_sent_one_passe
         ProbeRules::new(registry).unwrap(),
         SilentCommands,
         ProbeInverses::new(registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         Told::new(&Arc::default()),
         ProbeBinding::REVISIONS_KEPT,
     )
@@ -579,7 +578,7 @@ fn a_builder_with_nothing_to_write_advances_and_publishes_nothing_and_its_answer
         ProbeRules::new(registry).unwrap(),
         SilentCommands,
         ProbeInverses::new(registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         Told::new(&committed),
         ProbeBinding::REVISIONS_KEPT,
     )
@@ -802,7 +801,7 @@ fn every_intent_of_a_call_carries_the_calls_gesture_whatever_it_names_itself() {
         ProbeRules::new(registry).unwrap(),
         SilentCommands,
         ProbeInverses::new(registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         Told::new(&committed),
         ProbeBinding::REVISIONS_KEPT,
     )

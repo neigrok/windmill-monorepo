@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
+use binding::binding::{RoadmapBinding, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use domain::batch::{Batch, VersionedBatch};
@@ -17,7 +17,7 @@ use sync_core::json::{Json, Object};
 use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::{KeptSection, ServerState};
 use sync_server::errors::StoreFault;
-use sync_server::ports::product::Binding;
+use sync_server::ports::product::{Binding, NothingElsewhere};
 
 // Roadmap as the admit family admits a vector: bound afresh, its state without the product section it keeps none of.
 pub struct RailsAdmission;
@@ -27,7 +27,7 @@ impl
         RoadmapRules,
         RoadmapCommands,
         RoadmapInverses,
-        RoadmapElsewhere,
+        NothingElsewhere,
         RoadmapProjection<NoTables, NoTables, NoTables>,
     > for RailsAdmission
 {
@@ -40,7 +40,7 @@ impl
             RoadmapRules,
             RoadmapCommands,
             RoadmapInverses,
-            RoadmapElsewhere,
+            NothingElsewhere,
             RoadmapProjection<NoTables, NoTables, NoTables>,
         >,
         StateError,

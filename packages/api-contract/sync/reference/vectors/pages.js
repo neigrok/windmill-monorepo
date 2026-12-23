@@ -12,7 +12,7 @@ import { frameFor, pull } from '../server/pull.js';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
 import { overlayScope, product, productScope, registry, row, serverState, st, treeScope } from './fixtures.js';
-import { runSteps, stepsVector } from './steps.js';
+import { helloStep, runSteps, stepsVector } from './steps.js';
 
 const REPLICA = 'rp_00000000000000000000000000000001';
 const OTHER_REPLICA = 'rp_00000000000000000000000000000099';
@@ -478,7 +478,7 @@ function chunks() {
       .pullRound(['self/probe'], { serverNow: 5007 })
       .vector('a live page short of its head leaves the scope behind: the next frame asks for a pull, since a row changed twice is not yet in its state at the cursor, and the pull to the head clears it'),
     relayedLate.pull(['self/probe'], 5005).respond({ serverNow: 5005, chunk: 1, dieAfter: 2 })
-      .add({ op: 'engineStart', deviceNow: 5006 })
+      .add({ op: 'engineStart', deviceNow: 5006 }, helloStep(5006))
       .add({ op: 'frame', frame: late, deviceNow: 5007 })
       .pullRound(['self/probe'], { serverNow: 5008 })
       .vector('after a death between chunks the scope is behind: a frame of the next seq, relayed late to a new socket, asks for a pull instead of applying over rows past the cursor'),
@@ -487,24 +487,24 @@ function chunks() {
     mineThenEdits().pull(['self/probe'], 5005).respond({ serverNow: 5005, chunk: 1, dieAfter: 2 }).add(view)
       .vector('a process death between chunks of a live page keeps the rows applied, digest with them, and the cursor where it was; the acked entry the page covers stays acked, and a reader sees the page as if it ended at the last row applied'),
     mineThenEdits().pull(['self/probe'], 5005).respond({ serverNow: 5005, chunk: 1, dieAfter: 2 })
-      .add({ op: 'engineStart', deviceNow: 5006 })
+      .add({ op: 'engineStart', deviceNow: 5006 }, helloStep(5006))
       .pullRound(['self/probe'], { serverNow: 5007 })
       .vector('the live page a death cut short, pulled again under the unmoved cursor, applies to the same end: the acked entry resolves and the check matches'),
     fresh().pullRound(['self/probe'], { serverNow: 5000, limits: SMALL_PAGES, chunk: 1, dieAfter: 1 })
-      .add({ op: 'engineStart', deviceNow: 5001 })
+      .add({ op: 'engineStart', deviceNow: 5001 }, helloStep(5001))
       .elsewhere(deleteCard1, 5002)
       .pullRound(['self/probe'], { serverNow: 5003, limits: SMALL_PAGES })
       .pullRound(['self/probe'], { serverNow: 5004, limits: SMALL_PAGES })
       .vector('a death in the first page of a boot straight in leaves its rows under a null cursor; the boot pulled again goes into staging, and its swap drops a row deleted since'),
     reboot().pullRound(['self/probe'], { serverNow: 5000, limits: SMALL_PAGES, chunk: 1, dieAfter: 1 })
-      .add({ op: 'engineStart', deviceNow: 5001 })
+      .add({ op: 'engineStart', deviceNow: 5001 }, helloStep(5001))
       .elsewhere(deleteCard1, 5002)
       .pullRound(['self/probe'], { serverNow: 5003, limits: SMALL_PAGES })
       .pullRound(['self/probe'], { serverNow: 5004, limits: SMALL_PAGES })
       .vector('a death between chunks of a boot into staging leaves confirmed as it was; the boot pulled again from null starts its staging afresh, so a row deleted since is not swapped in'),
     fresh().pullRound(['self/probe'], { serverNow: 5000, limits: SMALL_PAGES })
       .pullRound(['self/probe'], { serverNow: 5001, limits: SMALL_PAGES, chunk: 1, dieAfter: 1 })
-      .add({ op: 'engineStart', deviceNow: 5002 })
+      .add({ op: 'engineStart', deviceNow: 5002 }, helloStep(5002))
       .elsewhere([titleOf('card0003', 'Three, new', st(5003, 0, 'r_cccccccccccc'))], 5003)
       .pullRound(['self/probe'], { serverNow: 5004, limits: SMALL_PAGES })
       .pullRound(['self/probe'], { serverNow: 5005, limits: SMALL_PAGES })
@@ -548,12 +548,12 @@ function settling() {
     threeAcked().pull(['self/probe'], 5004).respond({ serverNow: 5004, settle: 1, dieAfter: 1 }).add(view(5005))
       .vector('a process death between settling slices keeps the page and the first resolution; the covered entries left stay acked and pending, so the day another device deleted is drawn as the acked put wrote it'),
     threeAcked().pull(['self/probe'], 5004).respond({ serverNow: 5004, settle: 1, dieAfter: 1 })
-      .add({ op: 'engineStart', deviceNow: 5005 })
+      .add({ op: 'engineStart', deviceNow: 5005 }, helloStep(5005))
       .pullRound(['self/probe'], { serverNow: 5006 })
       .add(view(5007))
       .vector('the covered entries a death left acked settle in the scope\'s next page, empty at its head, and the deleted day is gone'),
     resentAfterDeath.pull(['self/probe'], 5004).respond({ serverNow: 5004, settle: 1, dieAfter: 1 })
-      .add({ op: 'engineStart', deviceNow: 5005 })
+      .add({ op: 'engineStart', deviceNow: 5005 }, helloStep(5005))
       .pushRound(5006)
       .vector('after a death between settling slices, a resent entry\'s ok that the cursor covers resolves its own entry and no other: the entry the death left stays acked for the next page'),
     restored.pushRound(5002).add(view(5003))

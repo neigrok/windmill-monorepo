@@ -10,9 +10,10 @@ import { admit } from '../../server/admit.js';
 import { scopeKeyOf } from '../../server/access.js';
 import { deathFrameFor, hello, pull, widestHello } from '../../server/pull.js';
 import { ServerState } from '../../server/state.js';
-import { Rng, product, registry, registryAt, serverState, windmill } from '../../vectors/fixtures.js';
-import { gymRailsRegistry } from '../../vectors/gym.js';
-import { railsRegistry } from '../../vectors/roadmap.js';
+import { Rng, product, registry, serverState } from '../../vectors/fixtures.js';
+import { gymRegistry } from '../../vectors/gym.js';
+import { journalRegistry } from '../../vectors/journal.js';
+import { roadmapRegistry } from '../../vectors/roadmap.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(`../../../corpus/${path}`, import.meta.url), 'utf8'));
 
@@ -34,20 +35,17 @@ test('live/death.json replays through deathFrameFor', () => {
 
 test('pull/hello.json replays through hello', () => {
   for (const { name, input, expect } of read('pull/hello.json')) {
-    const probe = input.version === undefined ? registry : registryAt(input.version);
-    const composed = input.composition === 'windmill' ? windmill : probe;
-    assert.equal(jcs(hello({ state: new ServerState(input.state), registry: composed, account: input.account, credential: input.credential, serverTime: input.serverTime })), jcs(expect.response), name);
+    assert.equal(jcs(hello({ state: new ServerState(input.state), registry, account: input.account, credential: input.credential, serverTime: input.serverTime })), jcs(expect.response), name);
   }
 });
 
-test('the widest hello each composition answers is a few hundred bytes, far within HELLO_RESPONSE_MAX_BYTES', () => {
+test('the widest hello of every registry is a few hundred bytes, far within HELLO_RESPONSE_MAX_BYTES', () => {
   const widest = '9007199254740991';
-  assert.equal(jcs(widestHello(windmill)), `{"as":"${'a'.repeat(64)}","epoch":"${'e'.repeat(64)}","holdings":{`
-    + `"gym":{"count":${widest},"lastWrittenAt":${widest}},"journal":{"count":${widest},"lastWrittenAt":${widest}}},`
-    + `"holdsRecords":{"gym":false,"journal":false,"roadmap":false},"minSchema":16,"schema":16,"serverTime":${widest}}`);
+  assert.equal(jcs(widestHello(gymRegistry)), `{"as":"${'a'.repeat(64)}","epoch":"${'e'.repeat(64)}",`
+    + `"holdings":{"gym":{"count":${widest},"lastWrittenAt":${widest}}},"holdsRecords":{"gym":false},"minSchema":17,"registry":"gym","schema":17,"serverTime":${widest}}`);
 
-  const measured = [windmill, railsRegistry, gymRailsRegistry, registry].map((served) => [served.name, utf8(jcs(widestHello(served))).length]);
-  assert.deepEqual(measured, [['windmill', 415], ['roadmap', 276], ['gym', 333], ['probe', 315]]);
+  const measured = [gymRegistry, journalRegistry, roadmapRegistry, registry].map((served) => [served.name, utf8(jcs(widestHello(served))).length]);
+  assert.deepEqual(measured, [['gym', 330], ['journal', 342], ['roadmap', 273], ['probe', 334]]);
   assert.ok(measured.every(([, bytes]) => bytes <= CONSTANTS.HELLO_RESPONSE_MAX_BYTES));
 });
 

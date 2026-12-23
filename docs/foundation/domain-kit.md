@@ -50,9 +50,9 @@ with their test support `DomainKitTesting` and `:domain-kit-testing`.
 `Change`, `Command`, `DeviceWrite`, `Gesture`, `CommitOutcome`, `CommitReceipt`, `ViewMode`,
 `Record`, `Notice`, `UndoOffer`, the `Replica` port and the readers `ScopeReader` and
 `CommitContext`. `SyncCore` holds `JSON`, `Stamp`, `ScopeRef`, `Registry`, `RefusalCode`, `Quantum`,
-`MeasureUnit` and the engine's `Constants`. `SyncSchema` holds the generated registry and, per
-product, its scope and names (`Gym.scope`, `Gym.Types.note`). Together they are the kit's whole lower
-boundary.
+`MeasureUnit`, the text merge `diff3` (engine §6.11) and the engine's `Constants`. `SyncSchema` holds
+the generated registry and, per product, its scope and names (`Gym.scope`, `Gym.Types.note`). Together
+they are the kit's whole lower boundary.
 
 **D-3 Layer.** One of: engine API, engine runtime, kit, product domain, picture, agent, UI, test,
 composition (the app). Each module belongs to exactly one, the row of §2.2 that lists it.
@@ -170,7 +170,7 @@ closed by package identity; the checked-in `Package.resolved` pins their revisio
 | `Windmill<P>` | `<P>Domain`, `DomainKit`, `SyncCore`, `SyncAPI`, `SyncEngine`, `WindmillPlatform` |
 
 The app injects `SyncSchema.registry` into the runner and the UI modules, which do not import
-`SyncSchema`. `RoadmapSchema` is roadmap's own rails' registry (composition `roadmap`, engine §2.4), generated as
+`SyncSchema`. `RoadmapSchema` is roadmap's own registry (engine §2.4), generated as
 `SyncSchema` is; only the app imports it, to build roadmap's replica where the build says roadmap syncs on its own rails.
 
 The Kotlin modules `:sync-core`, `:sync-api`, `:sync-schema`, `:sync-model-server`, `:sync-testing`
@@ -2386,91 +2386,51 @@ Illustrative. The canon is engine A.3 and Journal's principles in
 Web and iOS write pages through the engine, over the same adopted rows. Journal has no Android
 surface.
 
-### C.1 The document and its command
+### C.1 The page and its save
 
-`Page` is a read-only `Entity`, keyed by `ID(LocalDay)`, with no life. Its body is a server-written
-text field; mood, energy, source and `documentStamp` are server-written lattice fields. It is not
-`Writable`, `Draftable` or `Timestamped`. The editor holds an ordinary value containing the full
-body, mood, energy and source, and a dirty marker; `SaveDraft` does not save it.
+`Page` is an `Entity` keyed by `ID(LocalDay)`, with no life. Its text field is `body` and its lattice fields are
+`mood`, `energy` and `source`, all written by the client. `values.json` pins their bounds:
 
-A bound editor's `SavePage` action runs `journal.savePage`, with the complete document, after
-any pending same-day claim has followed C.3's reconciliation:
+- The day is a real Gregorian date, years 0001–9999, on the writer's own clock, never the UTC day.
+- `body` is raw text of at most 131 072 UTF-8 bytes. Its `TextSpec` has `min: 0`, `trim: false` and `nfc: false`;
+  neither the action nor the editor trims or normalises it. The engine's string and U+0000 rules still apply.
+- Mood and energy are nullable integers 0–10. `0` is an answer; null is none.
+- Source is `typed` or `spoken`.
+
+A page is not `Draftable`, and `SaveDraft` does not save it: the editor holds the page as an ordinary value beside the
+page it was typed over, the one it saved or took from the store last. `SavePage` takes both and writes what differs:
 
 ```json
 {
-  "name": "journal.savePage",
-  "args": {
-    "day": "2026-10-01",
-    "body": "The walk home was the best part.",
-    "mood": 0,
-    "energy": null,
-    "source": "typed",
-    "stamp": { "ms": 1790816400000, "counter": 0, "actor": "d-journal" }
-  }
+  "op": "write", "t": "page", "id": "2026-10-01",
+  "f": { "mood": 0 },
+  "x": { "body": { "text": "The walk home was the best part.", "from": "The walk home." } }
 }
 ```
 
-The command's local checks follow A.3, in every editor and writer:
-
-- `day` is a real Gregorian date, with years 0001–9999; a matching date-shaped string alone is
-  insufficient. It is the writer's local day, never the UTC day.
-- `body` is raw text of at most 131 072 UTF-8 bytes. Its book-bound `TextSpec` has `min: 0`,
-  `trim: false` and `nfc: false`; neither the command nor the editor trims or normalises it. A
-  whitespace-only body remains nonempty. The engine's string and U+0000 rules still apply.
-- Mood and energy are independently nullable integers 0–10. `0` is an answer; `null` clears an
-  answer. Every save sends both, including nulls, rather than sending only touched fields.
-- Source is `typed` or `spoken`, and each save sends it. `stamp` is the product's document HLC,
-  with A.3's domain and ordering; it is not an engine register stamp.
-
-The product keeps its content clock durably in device state. The action loads that clock, the
-moment and the page's `documentStamp`, advances the content clock beyond the documents it has
-observed, and commits its new clock with the command in the same local transaction. It does not
-use the engine HLC, admission stamp or text revision as the document clock. A failed commit
-advances neither clock nor document. Reopening, clock rollback and observing a remote winner
-cannot mint a document stamp below the one already observed.
-
-`Plan(running:predicting:)` carries the command and a prediction for the page's full body, mood,
-energy, source and `documentStamp`. The prediction names no text base and requests no diff3 merge;
-ordinary deltas never write the page's server-written fields. Superseded text heads and REST
-metadata follow A.3 and engine Appendix D. When the command resolves the editor
-reads the winner from the view; it preserves any input typed since that command was committed.
-A save of an older or equal document stamp may resolve without changing the account's page.
+The words go with the text they were typed over (engine §6.11), so two devices' edits of one page both stay and the
+action needs no clock, receipt or pending row of its own. A save that leaves no writing on a page that held some saves the
+empty page: that is the delete, for `DeletePage` and for typing the last words away alike.
 
 ### C.2 Durable saving and the first run
 
 The view model saves at pauses in typing and immediately when a scale changes, on the main actor.
-The editor writes today's page only; an earlier page is read-only and can be deleted (`DeletePage`, engine A.3). It settles
-today's dirty value before showing another day or rolling over at midnight. A refusal or store
-failure keeps the unsaved input available and the editor shown. It never erases the input or
-reports backup merely because an action returned `committed`.
-
-Sign-in carries every durable draft into its account or keeps it accessible for recovery on the
-device. Adoption keeps the destination's current document and retains distinct displaced writing;
-identical day and document bytes do not create another recovery copy. An untouched recovered draft
-follows newer peer corrections instead of masking them, while the older writing remains recoverable.
-A failure in cleanup after a durable save cannot turn that saved document into unsaved input or
-carry it onto another day.
-
-Legacy migration is not a prerequisite for opening the journal. Invalid commands become recoverable
-writing; malformed or unreadable sources stay intact when migration cannot finish. Valid entries
-can proceed independently. Distinct overlapping sources and replacement snapshots must not be
-discarded or replayed as another appending contribution.
+The editor opens today's page only; an earlier page is read-only and can be deleted. It settles what is unsaved, on the
+day it was typed, before it shows another day. A refusal or store failure keeps the unsaved input available and the editor
+shown. It never erases the input or reports backup merely because an action returned `committed`. Whenever nothing typed
+in it is unsaved, the editor takes the page the store holds.
 
 `journalState` is a non-primary, client-written singleton. Its fields `placeholder`, `privacyLine`,
 `firstPage` and `scales` are ranked strings: `pending: 0`, `retired: 1`, default `pending`. Each
 retirement is monotone; a later device writing `pending` cannot re-offer it. This state follows the
-user through claim and reinstall, and does not make an account hold a journal page.
-Engine Appendix D fixes `firstRunPolicy = retire-existing`: an adopted account with written
-pages has all four fields retired and sees no re-onboarding.
+user through sign-in and reinstall, and does not make an account hold a journal page.
 
 - Mood and energy are visible on first open, unasked; the invitation after keeping a page does
   not control the scales' visibility.
 - First input retires `placeholder`, a press of Talk that begins a take among it on the iPhone; deleting that input
   does not bring the placeholder back.
-- The first durable written-page save retires `privacyLine` and `firstPage` in the same plan as the page
-  command. Its state delta, the bound save's content-clock device write and page command commit in one transaction;
-  the command and companion delta are one atomic intent, so a refusal cannot admit only the
-  retirement. The UI marks the first kept page only after that local transaction succeeds.
+- The first save of words retires `privacyLine` and `firstPage` in the same plan as the page: one atomic intent, so a
+  refusal cannot admit only the retirement. The UI marks the first kept page only after that local transaction succeeds.
   The privacy fact is "Only you. No prompts, no fields, nothing to fill in — write a line or a page.", which the web
   alone draws.
 - The mood and energy invitation is due after the first page is kept, while `scales` is pending.
@@ -2490,73 +2450,19 @@ only then may the meta line say **backed up**.
 Offline or refused content keeps its truthful local/pending state. No page shows a spinner or a
 save button.
 
-Search, voice, nudges and the week have no controls or stub actions on this iOS surface.
-Echoes are an online REST feature beside the canvas; they do not participate in the writing actions.
-Their existing web computations, tables and REST doors remain as engine A.3 specifies. The page
-entity does not acquire fields for those features merely because web can derive them.
+Echoes are an online feature beside the canvas; they do not participate in the writing actions, and the page
+entity acquires no field for them.
 
 ### C.3 Joining work made signed out
 
 Sign-in follows engine §7.10 and the shell's Add/Discard rule. A room whose account already holds
-pages asks before adoption on web and native; an empty account adopts silently. The UI names the page count from `anonCount.page`; the decision also covers
-`journalState` entries, and an unanswered question sends nothing. Work belonging to another
-account never joins. The editor retains the input and its first-run state while the shell
-completes this flow.
+pages asks before adoption on web and native; an empty account adopts silently. The UI names the page count from
+`anonCount.page`; the decision also covers `journalState` entries, and an unanswered question sends nothing. A device
+whose journal holds no written page joins without a question. Work belonging to another account never joins.
 
-A same-day claim must preserve the account's text and append the local text according to A.3's
-claim rule, with the incoming null scales preserving the account's answers. The ordinary
-`journal.savePage` last-writer rule alone cannot implement that promise. Journal's claim adapter
-uses `journal.claimPage`, its durable claim identity and receipt, so a retried adoption never
-appends the same text twice.
-
-While the replica is anonymous, the journal save action queues `journal.claimPage` with its full
-document and a durable `claimId`. Each newer snapshot for the same day supersedes the older,
-never-numbered claim gesture with engine `opts.supersede`. The replacement includes every already
-retired `journalState` field that the replaced gesture carried, so replacing a page does not
-restore first-run copy. The replacement and supersession commit together; a failed commit leaves
-the earlier snapshot and its state intact. The journal command bridge must expose this engine
-option to the action; the standard draft-save API does not supply it.
-
-Only the latest snapshot for each day reaches the account, after the shell's explicit **Add** or
-its silent adoption into an empty account. Engine §7.10 adopts those claim commands intact; no
-editor writes the account's page before that decision. Binding does not make a pending same-day
-claim safe to overwrite: a `savePage` stamped at T+4 is dominated by the claim's content stamp
-when it reaches admission at T+100. Both may answer `ok`, with no save write, revision or notice
-retaining the newer words. The action MUST follow engine A.3's pending-claim reconciliation rule.
-
-The claim's local commit also writes `pendingClaim:<claimId>` in `device/journal`, `localOnly`:
-the day, frozen claim document, latest full editor document, touched fields, cumulative first-run
-retirements and the eventual successful result's epoch/seq. Anonymous supersession replaces both
-claim and record atomically. Its unique claim key moves through Add without colliding with a
-returning account's device rows. While the claim is pending, edits update that record durably,
-including replacements, deletions, zero and explicit null scales; the editor shows the retained
-document over engine prediction. No ordinary same-day `savePage` is queued yet. Process restart,
-pull and sign-in preserve the record. Failed local commits retain the last durable version and
-keep newer editor input unsaved; a refused claim keeps its writing with an unsaved notice.
-Sign-out Keep retains the pending claim, latest edits and retirements in the account's dormant
-device rows and restores them on that account's next sign-in. Discard deletes them. Install
-`JournalWriting.resultWrites` and `JournalWriting.pendingWork` on the Store or test harness; the
-pending-work hook adds one unsaved work item per pending claim with touched fields or retained
-retirements to the sign-out count, even when its frozen claim entry already resolved. Discard pins
-each pending row's full value along with its key, so an intervening edit requires a new confirmation.
-Recoverable `clock-skew` and `base-unknown` refusals leave the pending claim available for retry
-and reconciliation rather than recording a terminal refusal.
-
-The command bridge records the successful claim result in its local result transaction before
-generic resolution can remove the outbox entry. The reconciliation action waits for both that
-result and a complete joined confirmed row, with a same-epoch live cursor covering its seq and a
-successful digest check. Pull-before-result and result-before-pull both keep the latest typing.
-After an epoch change, A.3 replays the exact frozen claim under its same receipt when the engine
-has already resolved its entry, keeping the draft until the new result and covering pull.
-It follows A.3's exact frozen-contribution replacement/account-prefix rule, with the conservative
-account-first join when a concurrent rewrite makes the contribution ambiguous. Untouched fields
-come from the joined row; touched fields come from the retained document, so explicit null clears.
-
-In one read-and-commit the action observes the joined row's `documentStamp`, ticks the separate
-content clock strictly above it and the durable clock, queues the reconciled full `savePage` with
-its retained retirements, writes the new clock, and removes the pending record. The outbox then
-durably holds the latest words. A failed commit leaves the record available for retry. Only the
-reconciled save's result and covering pull justify **backed up**. If no edit followed the claim,
-its result and joined pull suffice; retire the record and commit any retained first-run retirements
-as a state delta in that transaction. Ordinary bound saves resume
-after this reconciliation. The delayed-admission end-to-end vectors are `journal/claim-edit.json`.
+Signed-out pages join as any other record does. While the replica is anonymous no server joins two edits, so a save does:
+it merges its words into the page drawn by the engine's own `diff3`, over the text they were typed over. Then, as nothing
+stands under a page there, it writes the day whole over an empty page and names the day's earlier saves in engine
+`opts.supersede`, with every `journalState` field the device holds retired. The write and the supersession commit
+together; a failed commit leaves the earlier save intact. So one write a day reaches the account, which joins it to its
+own page of that day, the account's words first, and keeps its own answers where the write gives none.

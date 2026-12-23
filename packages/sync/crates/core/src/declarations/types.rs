@@ -23,7 +23,6 @@ pub struct TypeDecl {
     governs: bool,
     origins: Origins,
     fields: Box<[FieldDecl]>,
-    retired: Box<[Box<str>]>,
     cap: Option<u64>,
     visible_when: Box<[FieldId]>,
     primary: bool,
@@ -80,7 +79,6 @@ impl TypeDecl {
         "governs",
         "origins",
         "fields",
-        "retired",
         "cap",
         "visibleWhen",
         "primary",
@@ -127,7 +125,6 @@ impl TypeDecl {
         let headline = members.truth("headline")?;
         let whole_put = members.truth("wholePut")?;
         let cap = members.count("cap", 1)?;
-        let retired = members.names("retired", Name::Member, 1)?.unwrap_or_default();
 
         let born = identity.is_born();
         if kind == IdentityKind::Singleton && life {
@@ -231,13 +228,6 @@ impl TypeDecl {
             fields.push(declared);
         }
 
-        if let Some(both) = retired.iter().find(|retired| field_names.contains(retired)) {
-            return Err(RegistryError::new(
-                &place,
-                Violation::DeclaredAndRetired((*both).into()),
-            ));
-        }
-
         let visible_when = members.names("visibleWhen", Name::Member, 1)?.unwrap_or_default();
         if !visible_when.is_empty() && life {
             return Err(RegistryError::new(&place, Violation::VisibleWhenWithLife));
@@ -266,7 +256,6 @@ impl TypeDecl {
             governs,
             origins,
             fields: fields.into_boxed_slice(),
-            retired: retired.into_iter().map(Box::from).collect(),
             cap,
             visible_when,
             primary,
@@ -448,10 +437,6 @@ impl TypeDecl {
             field: field.name().into(),
         };
         Err(RecordError::new("", fault))
-    }
-
-    pub fn retired(&self) -> &[Box<str>] {
-        &self.retired
     }
 
     pub fn cap(&self) -> Option<u64> {

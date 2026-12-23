@@ -12,12 +12,12 @@ use crate::commands::apply_proposal::ApplyProposal;
 use crate::commands::apply_workout_proposal::ApplyWorkoutProposal;
 use crate::commands::close_stale::CloseStale;
 use crate::commands::correct_session::CorrectSession;
-use crate::commands::desk::CommandDesk;
 use crate::commands::dismiss_proposal::DismissProposal;
 use crate::commands::dismiss_workout_proposal::DismissWorkoutProposal;
 use crate::commands::finish::FinishSession;
 use crate::commands::import_session::ImportSession;
 use crate::commands::start::Start;
+use crate::desk::GymDesk;
 use crate::errors::BindError;
 use crate::log_tables::WorkoutTable;
 use crate::receipts::{Receipt, ReceiptTable};
@@ -67,7 +67,7 @@ impl ProductCommand for GymCommand {
 
 pub struct GymCommands<W, C> {
     table: CommandTable<GymCommand>,
-    desk: Arc<CommandDesk<W, C>>,
+    desk: Arc<GymDesk<W, C>>,
     start: Start<W, C>,
     close_stale: CloseStale<W, C>,
     finish: FinishSession<W, C>,
@@ -80,7 +80,7 @@ pub struct GymCommands<W, C> {
 }
 
 impl<W, C> GymCommands<W, C> {
-    pub fn new(desk: CommandDesk<W, C>) -> Result<Self, BindError> {
+    pub fn new(desk: GymDesk<W, C>) -> Result<Self, BindError> {
         let table = CommandTable::new(desk.declarations().registry())?;
 
         let desk = Arc::new(desk);
@@ -162,7 +162,7 @@ where
             GymCommand::ImportSession => self.import_session.replay(call, receipt, locked).await,
             GymCommand::CorrectSession => self.correct_session.replay(call, receipt, locked).await,
             GymCommand::ApplyProposal | GymCommand::ApplyWorkoutProposal => {
-                let rows = self.desk.rows(call);
+                let rows = self.desk.rows(call.intent().scope());
                 Ok(self.desk.answer(call, &Changes::default(), &rows))
             }
             GymCommand::CloseStale

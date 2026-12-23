@@ -16,9 +16,8 @@ impl FinishWorkout {
         FinishWorkout { id, finished_at }
     }
 
-    pub fn run(self, held: &Named<LoggedWorkout>) -> Result<Changes, Refusal> {
-        let workout = held.standing(RecordRef::Workout(self.id.clone()))?;
-
+    // The end the workout comes to, which may be the one it has.
+    pub fn landing(&self, workout: &LoggedWorkout) -> Result<Finish, Refusal> {
         // A set stamped by a clock ahead of the server's can be later than the finish that reached it.
         let started_at = workout.workout().started_at();
         let landing = self.finished_at.max(workout.last_activity());
@@ -31,13 +30,23 @@ impl FinishWorkout {
 
         let at = match workout.workout().finish() {
             None => landing,
-            Some(finish) if !finish.is_stale() => return Ok(Changes::default()),
+            Some(finish) if !finish.is_stale() => return Ok(finish),
             Some(stale) if stale.allows(landing) => landing.max(stale.at()),
             Some(stale) => stale.at(),
         };
+        Ok(Finish::new(at, Some(ClosedBy::Finish)))
+    }
+
+    pub fn run(self, held: &Named<LoggedWorkout>) -> Result<Changes, Refusal> {
+        let workout = held.standing(RecordRef::Workout(self.id.clone()))?;
+        let finish = self.landing(workout)?;
+        if workout.workout().finish() == Some(finish) {
+            return Ok(Changes::default());
+        }
+
         Ok(Changes::new(vec![Change::WorkoutFinished {
             workout: self.id,
-            finish: Finish::new(at, Some(ClosedBy::Finish)),
+            finish,
         }]))
     }
 }

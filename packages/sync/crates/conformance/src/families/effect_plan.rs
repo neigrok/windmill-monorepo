@@ -14,8 +14,7 @@ use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Change, CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects,
-    HistoryWrite, IntentView, Locked, OwnScope, ResolvedPart, Rules, ServerDelta, TextReplacement,
-    WriteStamp,
+    IntentView, Locked, OwnScope, ResolvedPart, Rules, ServerDelta, TextReplacement, WriteStamp,
 };
 
 // An admit vector's `effectPlan` added to the probe; a wire no server delta holds stands as a delta step 8 refuses.
@@ -88,7 +87,7 @@ impl EffectPlan {
         Ok(wires)
     }
 
-    // A command's wire: `x` holds text writes, beside replacements `{text, replace, archiveNonempty?, archive?}`.
+    // A command's wire: `x` holds text writes, beside replacements `{text, replace}`.
     pub fn command_delta(wire: &Json, registry: &Registry) -> Result<CommandDelta, RecordError> {
         let members = wire.as_object().map_or(&[][..], Object::members);
         let texts = wire.get("x").and_then(Json::as_object).map_or(&[][..], Object::members);
@@ -113,17 +112,10 @@ impl EffectPlan {
             };
             let text = write.get("text").unwrap_or(&Json::Null);
             let Some(text) = text.as_str() else {
-                let fault = RecordFault::NotAString(text.clone());
+                let fault = RecordFault::NotAString(text.kind());
                 return Err(RecordError::new("text", fault));
             };
-            let archive = write.get("archive").and_then(Json::as_object).cloned();
-            let archive = archive.unwrap_or_default();
-            let history = match write.get("archiveNonempty") {
-                Some(Json::Bool(true)) => HistoryWrite::ArchiveNonempty(archive),
-                Some(_) | None => HistoryWrite::Archive(archive),
-            };
-
-            command = command.with_replacement(field, TextReplacement::new(text, history))?;
+            command = command.with_replacement(field, TextReplacement::new(text))?;
         }
         Ok(command)
     }

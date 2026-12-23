@@ -6,6 +6,7 @@ use crate::reads::progress::{Mark, Progress};
 use crate::reads::standing::Bests;
 use crate::routine::Routine;
 use crate::time::EpochMillis;
+use crate::values::Name;
 use crate::workout::{LoggedSet, LoggedWorkout};
 
 // A day a movement was trained, with its sets of it in the order they were done.
@@ -42,7 +43,7 @@ impl MovementDay {
 #[derive(Clone, Debug, PartialEq)]
 pub struct MovementRecord {
     movement: Movement,
-    routine_names: Vec<String>,
+    routine_names: Vec<Name>,
     workout_count: usize,
     best: Option<Mark>,
     heaviest: Option<Mark>,
@@ -80,10 +81,7 @@ impl MovementRecord {
         ladder.reverse();
 
         MovementRecord {
-            routine_names: routines_with_it
-                .iter()
-                .map(|routine| routine.name().as_str().to_owned())
-                .collect(),
+            routine_names: routines_with_it.iter().map(|routine| routine.name().clone()).collect(),
             workout_count: series.workout_count(),
             best: bests.as_ref().and_then(Bests::estimate),
             heaviest: bests.as_ref().map(Bests::heaviest),
@@ -108,7 +106,7 @@ impl MovementRecord {
     }
 
     // In the program's order.
-    pub fn routine_names(&self) -> &[String] {
+    pub fn routine_names(&self) -> &[Name] {
         &self.routine_names
     }
 
@@ -251,9 +249,7 @@ mod tests {
         ];
 
         let record = MovementRecord::new(squat(), &routines, &[], EpochMillis::EPOCH);
-        assert_eq!(
-            record.routine_names(),
-            ["routine-4", "routine-2", "routine-3"]
-        );
+        let routine_names: Vec<&str> = record.routine_names().iter().map(Name::as_str).collect();
+        assert_eq!(routine_names, ["routine-4", "routine-2", "routine-3"]);
     }
 }

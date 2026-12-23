@@ -1,57 +1,21 @@
 # Roadmap — iOS
 
-Status: 🚀 In production, in the TestFlight beta, but for section 11, Coach in the room, which is 🔨 In dev. The owner
-approved every board on 2026-11-21, the boards redrawn to what the room reads on 2026-11-23, and section 14, a roadmap
-opened from many places, on 2026-12-12; 01.7, the quests, is
-set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13). Built: the room's
-row in the room menu, its window on *Where to start?* opening the room, the Board with its swipes to Complete and to Delete, their
-*Undo* in the band, the long-press menu's *Complete*, *Edit*, *Open in Graph*, *Select* and *Delete Step*, Find with
-its matches in their groups and *New Step “…”* where none matches, the Sort and filter menu with its order, its kind
-filters and *Select Steps*, a narrowed Board and a branch said in the first row with *Clear*, several steps selected with
-*Recolor* and *Delete N Steps* and their *Undo*, an *Undo* that brings nothing back said in the band, the 5,000-step
-Board, a full roadmap's New Step refused in the band, an empty roadmap, every step done, *No roadmaps yet*, the room
-before its first read and its failed read; a step's page, opened by a Board row or an Activity row: its
-status row, description and shared links, *Requires* and *Opens*, *Complete* and *Reset* in place with their *Undo*, the
-… menu's *Open in Graph*, *View Branch*, *Attach a Roadmap* and *Delete Step* with its question, and the person's workspace: *Subtasks*
-checked in place, added in the list and removed by a swipe, the *Note* on its own screen with bold and italic from the
-system's Format menu, and *Your links* with New Link's two fields, and *History*; the step form, New Step from the
-foot's + and from an empty roadmap, and *Edit* from a step's page or a Board row: Name, Description, *Kind* with *Edit
-Kinds*, *Requires* and *Opens* pushed inside the sheet, the *Links* the step shares, their refusals as footers, *Discard
-draft?*, the created step shown on the Board and each save with its *Undo*, and its *Roadmap* row, without Coach's
-composer; the room's roadmaps: the title menu with the three most recent, *All Roadmaps…*, *New Roadmap*, *Guide*, *Kinds*,
-*Activity*, *Rename* and *Delete Roadmap*, Activity with its days and its fold, All Roadmaps with its search and its
-swipe to Delete, New Roadmap for a blank roadmap, from *A Copied Plan* or from *A File*, the plan read back before it is
-planted, *Roadmap planted* in the band and a file that can't be read, Paste Steps from the foot's + held with its
-read-back, the steps added with *Undo*, *No text to paste* and *Paste not allowed* with *Settings*,
-renaming in the bar, and a roadmap's delete asked once and held with *Undo*; Kinds: a roadmap's kinds added, named,
-described, recolored and removed with *Undo*, at most six; and the Graph:
-the switch row's *Board | Graph*, the canvas with its discs, connectors and captions, one finger's pan and a pinch, a
-step selected with its bar in the band slot and its page from there, *Next* in that slot with its menu of the Up next
-steps, *Fit*, a step that opens a roadmap's mark, and an empty roadmap, without Find or Coach's composer; a step that opens a
-roadmap: its pill on the Board and *Open* in its swipe, its page's Roadmap or Subtree section with its rule and *Open
-Roadmap*, *Open Subtree* or *Choose Roadmap* at its foot, the roadmap gone into on the stack with its … menu, the odd ends,
-*Attach a Roadmap* with a pasted link and Fork first, *Change Roadmap* and *Detach Roadmap* with their *Undo*, and a Done
-mark set aside and back; section 14's roadmap opened from many places: *Attach a Roadmap* as an outline of every roadmap
-under the one that holds it, found at every depth, each a step there would close a loop with dimmed and saying why, a
-pasted link to one of those choosing nothing, a subtree's home on its pill where two roadmaps share its name and on its
-step's Roadmap row, the way back to the step gone through, and the delete questions counting the steps elsewhere that
-open what goes, without the band naming steps completed elsewhere (14.9); a roadmap's
-link: the person's own opening on its Board or its step, and anyone else's on a cover, on its Graph and its Board with the
-owner's progress, read-only step pages and History with *Copy Link*, Fork with its sign-in and its line with no
-connection, the copy arriving on its Board, and the links the phone cannot open; the Guide from the title menu, read
-with the guides from above and the menu's count of them, *No guide yet* with *Add Guide*, the editor with its counter
-from 4,500 and its excess past 5,000 with *Save* dimmed, *Discard draft?*, and a save's *Undo* in the band; and the
-Shell's sign-in question naming roadmaps made signed out and its sign-out question counting roadmap's unconfirmed
-changes, without Coach's conversations; and section 10's *Offline* joined to the subtitle, a step that landed in a changed
-roadmap or came back told once by the band with *Show* and by its page's footer, and *Set Aside* from the title menu with
-*Copy*, *Discard* and *Discard All*; and section 12's room at the largest text, a step's row and its page's status row
-leading with the symbol and the name, the bar's items and the room's circles at the bar's size with the Large Content
-Viewer, but on the foot's +, whose long press stays its menu, *Complete* over the Coach circle and *Apply* over *Reject*,
-the Board on a 320 pt screen, and Coach's sheets closing with the word *Close* before iOS 26.
-[Roadmap on iOS](../../foundation/roadmap-ios.md) §13 lists what is not built. The boards are on the Roadmap file's
-[Roadmap · iOS](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=648-2) page. Each board's
-caption names the SwiftUI element of every part, and each section ends with a NOTE of its stock parts, its
-differences from the web and the rules it keeps.
+Status: 🔨 In dev. The lighter room, sections F and S on the page [Lighter
+screens](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-34609), was approved whole by the owner on
+2026-12-22 and says how the room, its Board, its Graph and its menus are drawn. Sections 00 to 14 below hold every
+other flow, and stand where F and S draw nothing else. The owner approved those on 2026-11-21, the boards redrawn to
+what the room reads on 2026-11-23, and section 14, a roadmap opened from many places, on 2026-12-12; 01.7, the quests,
+is set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13).
+
+Built from F: the bar with the title menu and one button for the other view, the Board of two-line rows, Locked's five
+nearest and Done on a list of its own, the foot, Find with its kinds, several steps selected, Roadmap Details, a
+roadmap gone into, a reader's cover, deletes that ask once and are final, and Coach over the whole screen. Built from S: a
+step's page with its words edited in place, its Details, and New Step.
+[Roadmap on iOS](../../foundation/roadmap-ios.md) §13 lists the rest.
+Sections 00 to 14 are on the Roadmap file's [Roadmap ·
+iOS](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=648-2) page. Each board's caption names the SwiftUI
+element of every part, and each section ends with a NOTE of its stock parts, its differences from the web and the
+rules it keeps.
 
 Roadmap is the third room of the Windmill app, beside Journal and Gym. The model is the web Board's
 ([proposal](../roadmap-board-proposal.md), [review](../roadmap-board-review.md)); this page translates
@@ -60,19 +24,21 @@ the whole web product to iOS under the [rendering contract](ios-redesign.md). Ho
 
 | Section | Figma | Holds |
 |---|---|---|
+| F · The lighter room | [`2005:34609`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-34609) | The Board and the Graph, the foot, a completed row, a delete, the title menu, Roadmap Details, Find, selecting several, a roadmap gone into, a reader's cover, and Coach on a full screen; the notes *Where it went*, *What replaces Undo*, *How it holds* and *Motion* |
+| S · One step, lighter | [`2005:34811`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-34811) | A step's page at rest, bare, Locked, Done and just completed, its line open, its words edited in place, the … menu, Details, New Step, choosing steps, a note's delete |
 | Start here · the Roadmap room | [`1435:6376`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1435-6376) | The four screens the room is made of: Board, Graph, step page, New step |
 | 00 · Read me and map | [`1469:38785`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1469-38785) | How to read the page, the room in twelve lines, what was rejected before, the flow map |
-| 01 · The room and its roadmaps | [`1447:8090`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1447-8090) | The room menu, the title menu, All Roadmaps, no roadmap yet, New Roadmap (blank, a copied plan, a file, a file that can't be read), the room before its first read and when that read fails, rename, delete held with Undo, every step done, Activity |
-| 02 · Board | [`1448:16119`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1448-16119) | Swipe to Complete and to Delete, the long-press menu, Find, sort and filter, a branch, several selected, recolor, 5,000 steps, an empty roadmap, pasted steps |
-| 03 · Step page | [`1447:9390`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1447-9390) | Up next, Locked, Done; the workspace; Complete and Reset in place; the … menu; delete held with Undo; Note; a link; History |
-| 04 · Graph | [`1450:31039`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1450-31039) | The canvas, Next, a step selected, pinch, Fit, a step that opens a roadmap, an empty roadmap |
+| 01 · The room and its roadmaps | [`1447:8090`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1447-8090) | All Roadmaps, no roadmap yet, New Roadmap (blank, a copied plan, a file, a file that can't be read), the room before its first read and when that read fails, every step done, Activity |
+| 02 · Board | [`1448:16119`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1448-16119) | Recolor, 5,000 steps, an empty roadmap, pasted steps |
+| 03 · Step page | [`1447:9390`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1447-9390) | Up next, Locked, Done; the workspace; Complete and Reset in place; the … menu; Note; a link; History |
+| 04 · Graph | [`1450:31039`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1450-31039) | The canvas, pinch, a step that opens a roadmap |
 | 05 · Create and edit a step | [`1448:13505`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1448-13505) | The Form sheet, Kind, Requires, Opens, Discard draft?, refusals, the created step revealed, Edit, Coach filling the draft |
 | 06 · Kinds | [`1450:28724`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1450-28724) | The kinds of a roadmap: add, rename, describe, recolor, remove |
 | 07 · A step that opens a roadmap | [`1448:11955`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1448-11955) | The pill, the step page's Roadmap section, going in and back, attach, fork first, change and detach, the odd ends, subtrees |
 | 08 · Guide | [`1450:33621`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1450-33621) | Reading, adding and editing a guide, its limit, guides from above |
 | 09 · Sharing and links | [`1447:10486`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1447-10486) | Share, Export, a shared link's cover, Fork, links that cannot open; the public gallery's 09.12a and 09.12b are marked ❌ and not built on the iPhone (Roadmap on iOS R-16) |
 | 10 · Offline, sync and the account | [`1450:35596`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1450-35596) | Offline, a step that landed in a changed roadmap, a step that came back, changes set aside, limits, the sign-in and sign-out questions, a load error |
-| 11 · Coach in the room | [`1449:15828`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) | The composer, a turn, direct writes with Undo, the conversation sheet, History, proposals and their review, a photo, access states, the room before Coach opens |
+| 11 · Coach in the room | [`1449:15828`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) | A turn, direct writes, the conversation, History, proposals and their review, a photo, access states; the chat stands over the whole screen as section F draws it |
 | 12 · Largest text, 320 pt and iOS 18 | [`1466:38026`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1466-38026) | The fallbacks, with one table of what differs on iOS 18 |
 | 13 · Left out, and where it lives | [`1467:38794`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1467-38794) | What the room does not do, and why |
 | 14 · A roadmap opened from many places | [`1893:39599`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1893-39599) | Attach a Roadmap as an outline with its loops, a subtree's pill and Roadmap row, the way back, completion elsewhere, the delete questions, Not found |
@@ -90,80 +56,129 @@ memory. Glass, blur and shadow are the system's and are not imitated: those grou
 
 One `NavigationStack`, no `TabView`.
 
-- **The bar.** The room's symbol (`RoomMenu`, `.topBarLeading`), whose menu holds the rooms and You, and the roadmap's
+- **The bar.** The room's symbol (`RoomMenu`, `.topBarLeading`), whose menu holds the rooms and You; the roadmap's
   name as an inline `.navigationTitle` with `.navigationSubtitle` (*3 of 8 done*; *Offline* joins it) and
-  `.toolbarTitleMenu`. The title menu shows only on an inline
-  title, so the room has no large title. The bar has at most one trailing button because the system folds bar
-  buttons into an overflow before it truncates a title: with two, any name wider than about 100 pt loses
-  them. A longer name truncates in the bar and is whole in the title menu and in All Roadmaps.
-- **The title menu**, which fits every iPhone without scrolling (01.3): *N Set Aside* while changes are set
-  aside; the three most recent roadmaps by name, a checkmark on the current, with *All Roadmaps…* and *New
-  Roadmap*; a `ControlGroup` of the roadmap's own views, *Guide*, *Kinds* and *Activity* (*Guide* reads
-  *Guides* with `books.vertical` while guides from above apply, its VoiceOver label counting them); a second,
-  *Share*, *Export* and *Rename*; and *Delete Roadmap* last. Renaming is the system's: *Rename* is
-  `RenameButton()`, and `.navigationTitle($name)` turns the bar into one field, before iOS 26 beside the title in the
-  principal slot. A title menu gives `@Environment(\.rename)` no action, so a tile of the room's own renames
-  nothing, and the system's tile draws no symbol.
-- **The switch row**, pinned under the bar in `.safeAreaBar(edge: .top)`: a segmented `Picker` with the
-  text segments *Board* and *Graph*, a Find button, and the view's one tool — the *Sort and filter* `Menu`
-  on the Board, *Fit* on the Graph.
-- **Find.** The Find button applies `.searchable`; its field comes at the foot above the keyboard, where
-  iOS 26 places search, and `.searchPresentationToolbarBehavior(.avoidHidingContent)` keeps the bar and
-  the switch row. The composer is absent while Find is up. No stock placement gives a field at the top
-  that is absent at rest.
-- **The foot**, one `.safeAreaBar(edge: .bottom)`: at most one band (a receipt with *Undo*, a told-once
-  sync line with *Show*, a refusal; on the Graph the *Next* bar or the selected step), then the Coach
-  composer and, at its trailing end, a glass `+` — New step, in thumb reach; a long press is the `Menu`
-  *New Step*, *Paste Steps*. On an Up next step page the foot is its primary, *Complete*, or *Open Roadmap*,
-  *Open Subtree* or *Choose Roadmap* on a step that opens a roadmap not already on the stack, with the
-  composer minimised to a Coach circle beside it. While several steps are selected the foot is the bottom toolbar (*Recolor*,
-  *Delete N Steps*). A reader's cover has *Fork Roadmap* there and no composer.
-- **A roadmap gone into** is pushed on the same stack: Back · its title and progress · a `…` `Menu` of its
-  own verbs, the same *Guide*, *Kinds* and *Activity* `ControlGroup` over *Export* (07.11b).
+  `.toolbarTitleMenu`; and one trailing button for the other view, *Show Graph* on the Board and *Show Board* on the
+  Graph, dimmed on a roadmap with no step. The title menu shows only on an inline title, so the room has no large
+  title. The bar has one trailing button because the system folds bar buttons into an overflow before it truncates a
+  title. A longer name truncates in the bar and is whole in the title menu and in All Roadmaps.
+- **The title menu**, at most seven items (F.18): the two roadmaps opened last before this one and *All Roadmaps…*;
+  *Find a Step* and *Select Steps*; *Share*; *Roadmap Details*. While changes are set aside, *N Set Aside* takes the
+  place of the second recent roadmap. A new roadmap starts from All Roadmaps.
+- **Roadmap Details** (F.20), a sheet: the name in its field, written as the field is left; *Guide*, *Kinds* and
+  *Activity*, each a page of the sheet; *Order*, how Up next and Locked are listed; *Paste Steps* and *Export*; and
+  *Delete Roadmap*, which asks once. Over a roadmap gone into it has no name and no delete.
+- **The Board** (F.1): Up next stands whole on one card, Locked shows the five nearest and *Show All*, and Done is one
+  line that opens its list, or its rows once every step is done, under *All 8 steps done* with *Share*. A row is two
+  lines: the state's symbol and the name,
+  over what finishing it unlocks. A Locked row is quiet, with *N to go* at its end.
+- **Completing on the Board** (F.5, F.6): a tap on an Up next row's ring completes the step. For two seconds nothing on
+  the Board moves, the row with its ring filled, and a second tap takes the mark back; then the Board moves it to Done.
+  VoiceOver says the step is done and that *Reset* takes it back, the row offers *Reset* on each of its parts, and it
+  stays until two seconds after VoiceOver has moved on.
+- **Find**, from the title menu, and from the foot past thirty steps: a `.searchable` field, with the kinds the
+  roadmap's steps wear listed before anything is typed. A kind chosen becomes a token in the field, and narrows only
+  while Find is open. While the kinds are listed VoiceOver finds them alone, not the Board under them. *New Step “…”*
+  stands where no step matches. The foot leaves while Find is up.
+- **The foot**, one `.safeAreaBar(edge: .bottom)` of one row: *Ask Coach* as a capsule and, at its trailing end, a
+  glass `+` — New Step, in thumb reach; a long press is *New Step*, *Paste Steps*. On the Graph a circle between them
+  offers *Next* while no Up next step is in view, and *Fit* while part of the roadmap is out of it. A step selected on
+  the Graph, or a line told once after a sync, takes the capsule, and Coach becomes a circle beside it. On an Up next
+  step page the foot is its primary, *Complete*, or *Open Roadmap*, *Open Subtree* or *Choose Roadmap* on a step that
+  opens a roadmap not already on the stack, with a Coach circle beside it. For two seconds after *Complete* the same
+  place holds *Reset*; where nothing is left to complete, *Ask Coach* takes the row. Rows fade into the canvas as they
+  pass under it: the bar's soft scroll edge, asked for by name, because iOS 27's automatic edge draws nothing under a bar
+  of glass buttons. iOS 18 puts the bar material there.
+- **Several steps selected** (F.29, F.31, F.32): *Select Steps* or a row's long press turns the rows into choices; the
+  bar holds *Select All* and *Done*, and the foot *Recolor* and *Delete N Steps*.
+- **A roadmap gone into** (F.35) is pushed on the same stack with the same bar: Back in the room symbol's place, its
+  title and progress, a title menu of its own verbs with no other roadmap in it, and the button for the other view.
+- **A reader's cover** (F.37, F.38) has *Close*, the same title menu with *Find a Step* and *Share*, the button for
+  the other view, and *Fork Roadmap* as the foot.
 
-`AppModel.Room` gains `.roadmap` (title *Roadmap*, symbol `map`). The Shell's *Where to start?* draws the Roadmap
-window first of its three ([`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)), which opens the
-room.
+`AppModel.Room` holds `.roadmap` (title *Roadmap*, symbol `map`). The Shell's *Where to start?* draws the Roadmap
+window first of its three ([`617:15499`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=617-15499)),
+which opens the room.
 
 ## Coach is on the open screen
 
-Coach is not a tab. Its composer is at the foot of the Board, the Graph, a step page and the step form,
-and nowhere else. It is one glass capsule: attach (`paperclip`), the field and Send, with New step beside it at the same height.
-Focused, it shows up to three suggestions as small glass buttons above it. A direct write raises nothing: its receipt is the band, with *Undo*. A
-turn that produces words or a proposal raises the conversation as a `.sheet` at `.medium` with
-`.presentationBackgroundInteraction(.enabled(upThrough: .medium))`, so the screen behind stays live;
-*History* and *New Chat* are in the sheet's bar. The conversation is drawn as 11T draws it, in the chat both rooms share
-(10q in [consistency](../consistency.md)). A proposal's card offers *Reject* and *Review*; *Review*
-opens the one review sheet (the diff on the Graph, *Changes* one segment away), and *Apply* exists only
-there.
+Coach is not a tab. *Ask Coach* is the foot of the Board, the Graph and a step's page, a circle beside the page's primary.
+It opens a chat over the whole screen (F.11), a page pushed on the room's stack with `.navigationTransition(.zoom)`: it
+grows out of the button and goes back into it by the back button, the edge swipe or a swipe down, and with Reduce Motion
+the two fade into each other. The bar holds *Coach* over what the chat is about, *History* and *New Chat*; the field
+names the step it is about, *Ask about Read the wind…*. While the person types, the words stand over the field's controls,
+as in every room's chat (10q in [consistency](../consistency.md)), where F.11 draws one row.
+
+- **There is one chat for each thing asked about**: the open roadmap, one step, a roadmap gone into, or every roadmap. Its
+  conversation, its words and its photo wait for the next time it opens, and the words and the photo wait also while the app
+  is closed and through a sign-in. *Ask Coach* opens it with the keyboard up. A question sent puts the keyboard away
+  first, so it holds the keyboard's last correction.
+- **A turn belongs to no screen.** Its chat closed, it runs on, and the foot's capsule, or the circle, says what Coach is
+  doing (F.16). Once it has ended there it says *Answer ready*, or *Coach couldn’t finish* (F.17). Either opens that chat
+  with the keyboard down, to be read, and the foot is *Ask Coach* again. How a turn ended belongs to its chat: of two not yet
+  seen the foot says the latest, then the one before it.
+- **A direct write is told by its receipt** in the conversation, and nothing takes it back but an ordinary edit. A receipt
+  opens its step's page over the chat, and Back returns to the line it was read on (F.15). In a chat opened from that
+  step's own page the receipt goes back to the page and the chat closes: a step never stands twice on one stack. What a turn
+  adds to the Board comes into view once the chat closes.
+- **History** is a page over the chat. A conversation picked there takes the chat's place, and *Delete* on its row asks
+  once, naming the suggested changes that go with it (F.30). The conversation Coach is answering in offers no *Delete* until
+  the turn ends.
+- **The conversation** is drawn as 11T draws it, in the chat both rooms share (10q in [consistency](../consistency.md)).
+- **A proposal's card** offers *Reject* and *Review*. *Review* opens the one large sheet over the chat, the changes on
+  the Graph and *Changes* one segment away, and *Apply* exists only there. A change that removes a step says what goes
+  with it, its note, its subtasks and its links.
+- **An applied card opens its record** (F.33, F.34), the same sheet on *Changes* with nothing at its foot: what changed,
+  and under *Before* the words each change replaced, each with *Copy*, over what stands *Now*. The phone that applied
+  keeps those words, and lets go of them with the conversation, the roadmap or the account. On another device the record
+  says *Now* alone.
 
 ## Rules of the room
 
-- **Stock first.** Lists are `List(.insetGrouped)`; forms are `Form`s in a `.large` sheet that commit from
-  the bar with *Cancel* and *Create* or *Save*, two untinted glass words (the confirm semibold), so a form
-  has no filled control; questions are `.confirmationDialog`, which on iOS 26 is a small popover anchored
+- **Stock first.** Lists are `List`s; a form in a sheet commits from the bar, but New Step commits with *Create* at its
+  foot, in the thumb's reach; questions are `.confirmationDialog`, which on iOS 26 is a small popover anchored
   to its source with no Cancel and no dimming; empty and unavailable states are `ContentUnavailableView`;
   sharing, export and paste are `ShareLink`, `.fileExporter` and `PasteButton`. The one custom part is the
   Graph's `Canvas`.
-- **One filled control.** *Complete* on an Up next step page, *Open Roadmap* on a step that opens one, and
-  *Apply* in the review sheet. Every other button is glass on the canvas, `.bordered` on a card, or plain.
-  Destructive is `role: .destructive` in the system red; kind colours sit on symbols and discs.
-- **The Board's three groups disclose.** Up next, Locked and Done are each a header button that folds its
-  section (`Section(isExpanded:)` draws no control of its own in this list style); Done is closed at rest.
-- **A step page** is one scroll: the step's name as its first text (the bar carries no title until the
-  page scrolls), the status row with the kind's name first (*Sky · Unlocks Leave the dock*), description
-  and links, *Requires* and *Opens* with their counts, then the private workspace (*Subtasks*, *Note*,
-  *Your links*, marked *Only you*) and *History*.
-- **Persistence.** Every change is written on the phone first. There is no *Saving…*, no save failure and
-  no conflict dialog. A change that met one made elsewhere is told once, by the band and one footer. A
-  change to a roadmap that was deleted elsewhere is set aside and listed in one place, with *Copy* and
-  *Discard*. A limit is refused where the gesture is made. A delete asks once with its cost and is then
-  held nine seconds with *Undo*; every other *Undo* lasts six.
+- **One filled control.** *Complete* on an Up next step page, *Open Roadmap* on a step that opens one, *Create* in New
+  Step, the check while words are typed, and *Apply* in the review sheet. Every other button is glass on the canvas,
+  `.bordered` on a card, or plain. Destructive is `role: .destructive` in the system red; kind colours sit on symbols and
+  discs.
+- **The Board shows what can be done now.** Up next is whole; Locked is its five nearest, with a step just made or
+  landed listed after them; Done is one line. Nothing folds.
+- **A step page** is what everyone reads of the step over one card of the person's own. The name is its first text (the
+  bar carries no title until the page scrolls). Under it one line says the kind and what finishing the step unlocks, or
+  what it waits for (*Sky · Unlocks Leave the dock*); it unfolds in place into *Requires* and *Opens*, and is folded on
+  every visit. A Locked step keeps the steps it waits for in view. Then the description, the shared links and the roadmap
+  the step opens. The card holds the note, the person's links, the subtasks and *New Subtask*, with no headers and no
+  counts, and says *Only you* only while other people can see the roadmap. Whatever is done rarely, *Reset* and *History*
+  among it, is in the … menu.
+- **Text is edited where it stands.** A tap on the name, the description or the note puts the keyboard under it; over the
+  keyboard stand a cross and a check, and between them, on a new line of the card, the symbols that make it a link or the
+  note. Nothing is written before the check. The cross and Back ask *Discard Changes?* only where a description or a note
+  would go.
+- **Words not yet confirmed are kept on this phone**, on their step, through a call, a closed app and a sign-in, and come
+  back in their fields. Where the step changed elsewhere, what was typed stays and the rest follows. Where it was deleted
+  elsewhere, the open page stays and says so, and the check brings the step back with the words; words whose page was not
+  open wait in *Set Aside*. A link typed in *Details* and left half written waits on the page, under its check.
+- **New Step** is a name, a description and one line that says where the step will land. The line unfolds *Kind*,
+  *Requires*, *Opens*, *Roadmap* and *Links*, the rows a step's *Details* has. In Details a pick is written at once, and
+  each list its rows open stands at the whole height, so that its last row, a copied link's place among them, is in view.
+- **Persistence.** Every change is written on the phone first. There is no *Saving…* and no conflict dialog; words the
+  phone could not write stay in their field, and the line over the check says so. A change that met one made elsewhere
+  is told once, at the foot, its step's row washed meanwhile, and in one footer. A change to a roadmap that was deleted
+  elsewhere is set aside and listed in one place, with *Copy* and *Discard*. A limit is refused where the gesture is
+  made, in a popover over the control, which stays in sight.
+- **No Undo.** The delete of a step, a roadmap or a kind asks once, names what goes with it, says *You can’t undo
+  this.* and is written at once. Where words of the step, or of any in the roadmap, were typed and not saved, the
+  question says *Your unsaved words go too.* A note emptied and checked asks once too; a subtask or a link goes with its
+  swipe, without a question. A completed step is reset, by the same ring or in *Complete*'s place for two seconds, and by *Reset* after
+  that. Every other change is taken back by an ordinary edit.
 - **Signed out is first class.** Everything works on the phone's copy with no banner. Where signed out and
   signed in differ — Share, Fork, the sign-in question — both are drawn. *Activity* and a step's
   *History* are read from the phone's copy, so they work signed out and with no connection.
 - **Words.** iOS says *roadmap*, never *tree*, and *step*, never *node*. Section and field names are the
-  web's: *Requires*, *Opens*, *Kind*, *Guide*, *Subtasks*, *Note*, *History*. Menu items and buttons are
+  web's: *Requires*, *Opens*, *Kind*, *Guide*, *Note*, *History*. Menu items and buttons are
   Title Case; spelling follows the web's strings (*Color*, *Recolor*).
 
 ## Colour roles
@@ -185,8 +200,8 @@ kind ramp. They bind to the Roadmap file's *iOS · Roadmap roles* collection in 
 | `roadmap/ink` | `#F2F0EB` | `#211B13` | primary text |
 | `roadmap/ink-dim` | `#B4B2AC` | `#6F5F45` | reason lines, subtitles, a Locked step's title, every essential label that is not primary |
 | `roadmap/ink-faint` | `#7E7C77` | `#92805F` | non-essential meta only: an unselected selection ring, placeholder text |
-| `roadmap/accent` | `#D08A5E` | `#9D5330` | tint: links, selection, the primary fill, Undo |
-| `roadmap/accent-soft` | `#D08A5E` at 20 % | `#9D5330` at 12 % | an arrived or new row's one-time wash |
+| `roadmap/accent` | `#D08A5E` | `#9D5330` | tint: links, selection, the primary fill |
+| `roadmap/accent-soft` | `#D08A5E` at 20 % | `#9D5330` at 12 % | an arrived or new row's one-time wash, and the row of a step the foot tells of |
 | `roadmap/on-accent` | `#1B1408` | `#FFFFFF` | text and symbols on the accent fill |
 | `roadmap/act` | `#9D5330` | `#9D5330` | the Complete swipe action's fill |
 | `roadmap/on-act` | `#FFFFFF` | `#FFFFFF` | the symbol on a swipe action |
@@ -230,16 +245,18 @@ to 8.60:1 (milestone). The light milestone is gold 600 (`#A17822`), not the web'
 
 ## Where iOS differs from the web
 
-- **Groups are sections of one List**, Up next first, not one column at a time; Done folds instead of
-  showing twelve and *Show all N*.
+- **Groups are sections of one List**, Up next first, not one column at a time; Locked shows its five nearest, and
+  Done is a list of its own, where the web shows twelve and *Show all N*.
 - **The kind rail is the row's leading symbol**, tinted by kind: a ring for Up next, a lock for Locked, a
   check for Done.
-- **Coach is the roadmap's AI**, and lives at the foot of the open screen.
-- **Renaming and deleting a roadmap, and managing kinds, are on the phone**; the web's phone has none of
-  the three. A deleted roadmap is held nine seconds with *Undo*; the web deletes at once.
-- **Kind is a pushed list** of the six hues, the named kinds first with their descriptions, and Kinds is a
-  sheet of its own.
-- **Pickers have no Apply**: they are bound to the draft, and only the form's commit writes.
+- **Coach is the roadmap's AI**, and is asked from the foot of the open screen.
+- **Renaming and deleting a roadmap, and managing kinds, are on the phone**; the web's phone has none of the three.
+- **Nothing has *Undo*.** The web holds a step's delete for nine seconds and gives its other acts six; iOS asks before
+  a delete and says it is final.
+- **A step has no form.** Its words are edited on its page and its place in Details, where the web has one editor.
+- **Kind is a menu** of the six hues, the named kinds first, with *Edit Kinds…* last, and Kinds is a page of Roadmap
+  Details.
+- **Pickers have no Apply**: a tap is the choice.
 - **Sync speaks only when it must.** No *Saved on this device* line, no refusal card, no *Changed
   elsewhere*.
 - **A shared link opens in a full-screen cover** with its own close button, on the Graph, so another
@@ -249,10 +266,9 @@ to 8.60:1 (milestone). The light milestone is gold 600 (`#A17822`), not the web'
   people publish to offer report and block, which no surface has, so the owner kept the first release to
   these ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-16, 2026-12-12). Share's *Public link* still
   makes a roadmap public, and it can appear in the web's gallery.
-- **Reset, Detach and Fork ask nothing**; each has *Undo* or is undone by an ordinary act. Only a delete
-  asks.
+- **Reset, Detach and Fork ask nothing**; an ordinary act takes each back. Only a delete and words about to go ask.
 - **The Graph** is for looking and choosing: a tap selects, the foot's bar opens the step. Structure is
-  edited in the step form. At every size it draws the web's picture.
+  edited in a step's Details. At every size it draws the web's picture.
 - **Left out**, each with its reason on the page's section 13: ceremonies, presence, editing on the
   canvas, keyboard shortcuts and iPad, widgets and App Intents, the weekly reminder switch and the
   all-roadmaps export (both in You), the web demo, a reader's Activity, an author's note on the cover,
@@ -260,11 +276,10 @@ to 8.60:1 (milestone). The light milestone is gold 600 (`#A17822`), not the web'
 
 ## Kept exactly
 
-Derived groups, never dragged. *Needs X · N to go* with *+N*; *Unlocks X* only for steps that this
-completion alone opens. Roadmap Order (fewest to go, then most unlocks) and Created newest or oldest;
-Done newest completed first. A full swipe never commits. The two-line description excerpt on every Board
-row. No Complete on a Locked step, and none on a step that opens a roadmap. Subtasks never complete a
-step. Kind names travel with colour; a kind filter never moves progress. At most six kinds, one per hue;
-a worn hue cannot be taken and a worn kind cannot be removed. A roadmap keeps one starting step. The
-nested rule lines, the guide's 5,000 characters with its counter from 4,500, and the fork sentence
-are the web's. The iPhone offers no quests (Roadmap on iOS R-13). Owners land on the Board, readers on the Graph.
+Derived groups, never dragged. *N to go*; *Unlocks X* only for steps that this completion alone opens. Roadmap Order
+(fewest to go, then most unlocks) and Created newest or oldest; Done newest completed first. A full swipe never
+commits. No Complete on a Locked step, and none on a step that opens a roadmap. Subtasks never complete a step. Kind
+names travel with colour; a kind filter never moves progress. At most six kinds, one per hue; a worn hue cannot be
+taken and a worn kind cannot be removed. A roadmap keeps one starting step. The nested rule lines, the guide's 5,000
+characters with its counter from 4,500, and the fork sentence are the web's. The iPhone offers no quests (Roadmap on
+iOS R-13). Owners land on the Board, readers on the Graph.

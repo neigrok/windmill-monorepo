@@ -86,8 +86,8 @@ fn before() -> Json {
             "acct:Jane Doe/probe": [{"t": "card", "id": "card0003", "born": "900:0:r_aaaaaaaaaaaa", "lifeStamp": "950:0:r_aaaaaaaaaaaa", "seq": 1}],
             "acct:John Doe/probe": [{"t": "card", "id": "card0004", "born": "900:0:r_bbbbbbbbbbbb", "lifeStamp": "950:0:r_bbbbbbbbbbbb", "seq": 3}]},
         "revisions": {
-            "acct:Jane Doe/overlay/b_00000001": [{"t": "mark", "id": "oak", "field": "memo", "rev": 1, "text": "Jane's memo"}],
-            "acct:John Doe/overlay/b_00000003": [{"t": "mark", "id": "elm", "field": "memo", "rev": 1, "text": "John's memo"}]},
+            "acct:Jane Doe/overlay/b_00000001": [{"t": "mark", "id": "oak", "field": "memo", "rev": 1, "text": "Jane's memo", "archivedAt": 1000}],
+            "acct:John Doe/overlay/b_00000003": [{"t": "mark", "id": "elm", "field": "memo", "rev": 1, "text": "John's memo", "archivedAt": 1000}]},
         "replicas": {
             "rp_000000000000000000000000000000a1": {"account": "Jane Doe", "lastN": 1},
             "rp_000000000000000000000000000000b1": {"account": "John Doe", "lastN": 1}},

@@ -220,7 +220,7 @@ impl fmt::Display for CopyError {
                 place,
             } => write!(
                 formatter,
-                "{} {type_name} {id}: the rails registry neither declares nor retires its {place}",
+                "{} {type_name} {id}: the rails registry does not declare its {place}",
                 scope.as_str()
             ),
             Self::HeadUnplaced { scope, cause } => {

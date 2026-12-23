@@ -70,7 +70,7 @@ impl LogWrites {
 pub struct GymProjection<W, S, C> {
     declarations: Arc<Declarations>,
     workouts: Arc<W>,
-    sets: S,
+    sets: Arc<S>,
     receipts: Arc<C>,
 }
 
@@ -78,7 +78,7 @@ impl<W, S, C> GymProjection<W, S, C> {
     pub fn new(
         declarations: Arc<Declarations>,
         workouts: Arc<W>,
-        sets: S,
+        sets: Arc<S>,
         receipts: Arc<C>,
     ) -> Self {
         Self {

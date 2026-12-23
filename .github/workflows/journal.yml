@@ -1,9 +1,11 @@
 name: Journal CI
 
 # The journal service (services/journal), journal's backend rewritten in Rust: the crates' dependency rule,
-# formatting, Clippy with warnings denied and the tests, which claim the share of the vectors in
-# packages/api-contract that a page's rules decide, and read the version the embedder reports from its source. So far
-# the service is its two domain crates, `pages` and `echoes`, which need no database.
+# formatting, Clippy with warnings denied and the tests, the Postgres ones included. They read the version the embedder
+# reports from its source and claim journal's rails corpus in packages/api-contract/journal/sync. The service builds
+# against the sync-server library in packages/sync. The differential runs the JS reference's journal under Node: it draws
+# histories of writes over a fixed list of seeds and admits each, and the engine with journal's binding must answer each
+# as it does, on the memory store and on Postgres.
 
 on:
   push:
@@ -11,20 +13,26 @@ on:
     paths:
       - 'services/journal/**'
       - 'services/embedder/embedder.js'
-      - 'packages/sync/check-comments.awk'
-      - 'packages/api-contract/journal/domain/values.json'
-      - 'packages/api-contract/sync/corpus/journal/admit.json'
+      - 'packages/sync/**'
+      - 'packages/api-contract/journal/sync/**'
+      - 'packages/api-contract/sync/reference/**'
+      - 'packages/api-contract/sync/*.json'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
+      - '!packages/sync/**/*.md'
+      - '!packages/api-contract/journal/sync/**/*.md'
   pull_request:
     paths:
       - 'services/journal/**'
       - 'services/embedder/embedder.js'
-      - 'packages/sync/check-comments.awk'
-      - 'packages/api-contract/journal/domain/values.json'
-      - 'packages/api-contract/sync/corpus/journal/admit.json'
+      - 'packages/sync/**'
+      - 'packages/api-contract/journal/sync/**'
+      - 'packages/api-contract/sync/reference/**'
+      - 'packages/api-contract/sync/*.json'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
+      - '!packages/sync/**/*.md'
+      - '!packages/api-contract/journal/sync/**/*.md'
   workflow_dispatch:
   workflow_call:
 
@@ -45,8 +53,25 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # The Postgres tests create and drop databases beside this one; without it they are not built.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      JOURNAL_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v5
+
+      # The differential draws its histories and their answers from the JS reference.
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "20"
 
       # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
       - name: Install the pinned toolchain

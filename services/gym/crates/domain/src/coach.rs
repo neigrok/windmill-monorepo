@@ -3,16 +3,20 @@ use std::ops::RangeInclusive;
 use crate::errors::ShapeError;
 use crate::ids::{IdText, MessageId, SetId, ThreadId, WorkoutId};
 use crate::time::EpochMillis;
+use crate::values::Words;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Thread {
     id: ThreadId,
-    title: String,
+    title: Words,
 }
 
 impl Thread {
     pub fn new(id: ThreadId, title: String) -> Thread {
-        Thread { id, title }
+        Thread {
+            id,
+            title: Words::new(title),
+        }
     }
 
     pub fn id(&self) -> &ThreadId {
@@ -20,7 +24,7 @@ impl Thread {
     }
 
     pub fn title(&self) -> &str {
-        &self.title
+        self.title.as_str()
     }
 }
 
@@ -153,7 +157,7 @@ pub struct Message {
     at: EpochMillis,
     replica: Option<String>,
     state: MessageState,
-    text: String,
+    text: Words,
     calls: Option<Held<Vec<Call>>>,
     receipt: Option<Held<TurnReceipt>>,
 }
@@ -170,7 +174,7 @@ impl Message {
             at,
             replica: None,
             state: MessageState::Running,
-            text: String::new(),
+            text: Words::default(),
             calls: None,
             receipt: None,
         }
@@ -202,7 +206,7 @@ impl Message {
     }
 
     pub fn text(&self) -> &str {
-        &self.text
+        self.text.as_str()
     }
 
     pub fn calls(&self) -> Option<&Held<Vec<Call>>> {
@@ -225,7 +229,10 @@ impl Message {
     }
 
     pub fn with_text(self, text: String) -> Message {
-        Message { text, ..self }
+        Message {
+            text: Words::new(text),
+            ..self
+        }
     }
 
     pub fn with_calls(self, calls: Held<Vec<Call>>) -> Message {
@@ -398,7 +405,7 @@ impl Tally {
     fn count(sent: i64) -> Result<u32, ShapeError> {
         match u32::try_from(sent) {
             Ok(count) if sent <= Tally::MAX_COUNT => Ok(count),
-            Ok(_) | Err(_) => Err(ShapeError::Count { count: sent }),
+            Ok(_) | Err(_) => Err(ShapeError::Count),
         }
     }
 
@@ -435,7 +442,7 @@ impl WeekInstant {
 
     pub fn new(millis: u64) -> Result<WeekInstant, ShapeError> {
         if !WeekInstant::RANGE.contains(&millis) {
-            return Err(ShapeError::Week { millis });
+            return Err(ShapeError::Week);
         }
 
         Ok(WeekInstant(millis))
@@ -467,7 +474,7 @@ impl Round {
 pub struct Call {
     id: String,
     name: String,
-    input: Option<String>,
+    input: Option<Words>,
     outcome: CallOutcome,
     created: Vec<Created>,
     read: CallRead,
@@ -487,7 +494,7 @@ impl Call {
         Call {
             id,
             name,
-            input,
+            input: input.map(Words::new),
             outcome,
             created,
             read,
@@ -504,7 +511,7 @@ impl Call {
     }
 
     pub fn input(&self) -> Option<&str> {
-        self.input.as_deref()
+        self.input.as_ref().map(Words::as_str)
     }
 
     pub fn outcome(&self) -> CallOutcome {

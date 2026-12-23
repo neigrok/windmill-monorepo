@@ -9,17 +9,16 @@ import { steadyTiming } from '../../core/clock.js';
 import { CONSTANTS } from '../../core/constants.js';
 import { ZERO_DIGEST, replaceRow } from '../../core/digest.js';
 import { jcs } from '../../core/jcs.js';
-import { Registry } from '../../core/registry.js';
-import { compareRecords } from '../../core/rows.js';
+
 import { acyclic } from '../../gym/product.js';
 import { admit } from '../../server/admit.js';
 import { pull } from '../../server/pull.js';
 import { ServerState } from '../../server/state.js';
 import { gymProduct, gymRegistry } from '../../vectors/gym.js';
 
-const load = (file) => JSON.parse(readFileSync(new URL(`../../../corpus/gym/${file}`, import.meta.url), 'utf8'));
+const load = (file) => JSON.parse(readFileSync(new URL(`../../../../gym/sync/corpus/${file}`, import.meta.url), 'utf8'));
 
-test('gym/admit.json replays through admit under gym.registry.json and gym\'s binding', () => {
+test('gym\'s admit.json replays through admit under gym\'s registry and binding', () => {
   for (const { name, input, expect } of load('admit.json')) {
     const outcome = admit({ state: new ServerState(input.state), registry: gymRegistry, product: gymProduct, origin: input.origin, intent: input.intent, serverNow: input.serverNow, limits: CONSTANTS });
     assert.equal(jcs(outcome.result), jcs(expect.result), name);
@@ -132,47 +131,18 @@ test('R118 client storage and drawn views retain metadata and refuse authored se
   }
 });
 
-test('R118 metadata the server writes converges a v4 store through ordinary live pulls with unknown fields and types', () => {
-  const metadata = { routine: ['revision', 'createdEntries'], proposal: ['baseRevision', 'baseName', 'changeCount'], note: ['updatedAt'] };
-  const json = JSON.parse(readFileSync(new URL('../../../gym.registry.json', import.meta.url), 'utf8'));
-  json.version = json.minVersion = 4;
-  json.types = json.types.filter((type) => type.type !== 'routineCreation');
-  for (const [t, fields] of Object.entries(metadata)) {
-    for (const field of fields) delete json.types.find((type) => type.type === t).fields[field];
-  }
-  const v4 = new Registry(json);
-  const key = 'acct:A/gym';
-  const limits = { ...CONSTANTS, PULL_PAGE_BYTES: 1 << 30 };
-  const delivered = new Set();
-  const writes = load('admit.json').filter((v) => v.name.startsWith('R118') && v.expect.result.s === 'ok' && jcs(v.expect.state) !== jcs(v.input.state));
-  for (const { name, input, expect } of writes) {
-    const before = new ServerState(input.state);
-    const after = new ServerState(expect.state);
-    const now = input.serverNow;
-    const ctx = { registry: v4, actor: 'r_aaaaaaaaaaaa', deviceNow: now, limits: CONSTANTS, ended: [], telemetry: [], appVersion: 'v4' };
-    let replica = Replica.fresh({ replica: 'rp_00000000000000000000000000000001', state: 'bound', account: 'A' });
-    const boot = pullRequest(replica, v4, ['self/gym']);
-    onPullResponse(replica, ctx, boot, pull({ state: before, registry: gymRegistry, product: gymProduct, account: 'A', request: boot, serverNow: now, limits }).response, steadyTiming(now, now));
-    const cursor = replica.cursorOf('self/gym').cursor;
-    const request = pullRequest(replica, v4, ['self/gym']);
-    assert.equal(request.scopes[0].cursor, cursor, name);
-    const live = pull({ state: after, registry: gymRegistry, product: gymProduct, account: 'A', request, serverNow: now, limits });
-    const [page] = live.response.body.pages;
-    assert.equal(page.kind, 'rows', name);
-    assert.ok(page.rows.every((row) => row.seq > before.scope(key).seq), name);
-    for (const row of page.rows) {
-      if (row.t === 'routineCreation') delivered.add('routineCreation');
-      for (const field of metadata[row.t] ?? []) if (row.f?.[field]) delivered.add(`${row.t}.${field}`);
-    }
-    onPullResponse(replica, ctx, request, live.response, steadyTiming(now, now));
-    replica = new Replica(replica.toJSON());
-    assert.deepEqual(replica.confirmedRows('self/gym'), after.rowsOf(key).sort(compareRecords), name);
-    assert.equal(replica.cursorOf('self/gym').digest, after.scope(key).digest, name);
-    assert.equal(replica.meta.serverEpoch, before.epoch, name);
-    assert.deepEqual(ctx.telemetry, [], name);
-  }
-  assert.deepEqual([...delivered].sort(), ['note.updatedAt', 'proposal.baseName', 'proposal.baseRevision', 'proposal.changeCount',
-    'routine.createdEntries', 'routine.revision', 'routineCreation']);
+test('a proposal whose conversation is gone is pulled and drawn whole', () => {
+  const names = ['a proposal minted in a conversation the account never held is admitted', 'a workout proposal minted in a conversation the account never held is admitted'];
+  const drawnProposals = load('admit.json').filter(({ name }) => names.includes(name)).map(({ input, expect }) => {
+    const replica = Replica.fresh({ replica: 'rp_00000000000000000000000000000001', state: 'bound', account: 'A' });
+    const request = pullRequest(replica, gymRegistry, ['self/gym']);
+    const { response } = pull({ state: new ServerState(expect.state), registry: gymRegistry, product: gymProduct, account: 'A', request, serverNow: input.serverNow });
+
+    const ctx = { registry: gymRegistry, actor: 'r_aaaaaaaaaaaa', deviceNow: input.serverNow, ended: [], telemetry: [], events: [] };
+    onPullResponse(replica, ctx, request, response, steadyTiming(input.serverNow, input.serverNow));
+    return [...drawn(replica, gymRegistry, 'self/gym').values()].filter(({ f }) => f?.threadId !== undefined).map(({ t, id, f }) => [t, id, f.threadId[0]]);
+  });
+  assert.deepEqual(drawnProposals, [[['proposal', 'proposal003', 'thread000404']], [['workoutProposal', 'wproposal02', 'thread000404']]]);
 });
 
 test('gym.start treats prototype names as ids and stores own receipts through restart', () => {
@@ -247,16 +217,6 @@ test('gym seed overrides require an own seed and support __proto__ seed ids', ()
   const out = admit({ ...input, state: new ServerState(input.state), registry: gymRegistry, product: gymProduct });
   assert.equal(out.result.s, 'ok');
   assert.deepEqual(out.state.row('acct:A/gym', 'exerciseName', '__proto__').f.aliases[0], ['Original']);
-});
-
-// C.6's adopted base runs in the registry's type order, which lists each gym type after the types its ref fields and
-// key name, so a boot's rows arrive after the records they reference.
-test('gym.registry.json lists each type after the types its references name', () => {
-  const order = [...gymRegistry.types.keys()];
-  for (const type of gymRegistry.types.values()) {
-    const named = [type.key?.ref, ...Object.values(type.fields).map((field) => field.ref)].filter((ref) => ref !== undefined && ref !== type.type);
-    for (const ref of named) assert.ok(order.indexOf(ref) < order.indexOf(type.type), `${type.type} names ${ref}`);
-  }
 });
 
 // A check follows `$ref` and `anyOf` on the same value, so a chain of them that comes back would never end; a definition

@@ -66,6 +66,11 @@ pub const SYNC: Migrator = Migrator::new(
             "revision_budget",
             include_str!("../migrations/0013_revision_budget.sql"),
         ),
+        Migration::new(
+            14,
+            "replaced_texts",
+            include_str!("../migrations/0014_replaced_texts.sql"),
+        ),
     ],
 );
 

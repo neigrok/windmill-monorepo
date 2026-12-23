@@ -15,8 +15,8 @@ engine tree (`t_b367a955fc55bdce`) and those around it.
 - the share links, and the history a shared log shows;
 - the closing of a workout nobody finished.
 
-**Not here:** What gym's records mean stays in [engine.md](engine.md) A.2 and Appendix C and in the registry
-(`packages/api-contract/sync/gym.registry.json`). Coach's turns run on the devices
+**Not here:** What gym's records mean stays in [engine.md](engine.md) A.2 and in the registry
+(`packages/api-contract/gym/sync/gym.registry.json`). Coach's turns run on the devices
 ([gym-coach-on-ai-service.md](gym-coach-on-ai-service.md)); the server holds a conversation's records as it holds
 any other. Sessions, OAuth and accounts stay in the C++ backend.
 
@@ -76,7 +76,7 @@ saying so.
 
 Gym moves with roadmap and journal in one downtime: [roadmap-service.md](roadmap-service.md) §10 and §11. It gets addresses
 of its own, shaped like roadmap's: `/gym/v1/sync`, `/gym/v1/…` and `/gym/mcp`. `/v1/sync`, `/v1/gym` and `/mcp` go with the C++
-engine. Its composition is named `gym`, and every app keeps it in a store of its own, which starts empty.
+engine. Every app keeps gym in a store of its own, which starts empty.
 
 ## §4 Structure
 
@@ -122,7 +122,7 @@ Two crates of `packages/service` are shared and not written twice
 
 - **Values** hold their own bounds: `Load` (finite, two decimals, ±2 000 kg, negative for assisted work), `Reps`
   (1–500), a plan's `TargetReps` (1–100), `RestSeconds`, `MovementId`. A value from outside the bounds that an old
-  record holds is read and shown as it stands (engine.md Appendix C): `HeldLoad` is such a load, and only a new write is
+  record holds is read and shown as it stands: `HeldLoad` is such a load, and only a new write is
   judged, as a `Load`. What an old record may hold is the registry's declared domain, which the import checks (§9), so
   nothing outside it ever reaches the service.
 - **`Message`** holds `calls` and `receipt` as types, which the binding decodes from their JSON. The JSON Schema file
@@ -249,17 +249,23 @@ takes them whole through `find_owned_rows`.
 ```sql
 create table gym.receipts (
   account text  collate "C" not null,
-  kind    text  collate "C" not null,        -- start | import | correction | proposal | workout_proposal
-  id      text  collate "C" not null,        -- | set | note | movement
-  digest  bytea,                             -- of what was asked, where a repeat must ask the same
-  result  text,                              -- what the first call answered, where a repeat needs it
+  kind    text  collate "C" not null,        -- which write: start | import | correction | set | routine | ...
+  id      text  collate "C" not null,        -- the id the caller minted for it
+  digest  text  collate "C",                 -- of what was sent, where a repeat must send the same
+  result  text,                              -- the record it came to, where that is not the id's own
   primary key (account, kind, id)
 );
 ```
 
-A command reads its one receipt by key at the replay step (`find_replay`), never the account's. `digest` is the sha256 of the
-request's canonical JSON (JCS), for the commands and the doors alike. `correction` keeps its workout's id in `result`, which a
-replay compares.
+**The receipt is the one way to know a call that is sent again.** Every write that carries an id leaves one: a workout's start,
+the one that joined an open workout too, its import and its correction, a set, a routine, a movement and its edit, a note and
+both proposals. The same body answers with the record as it now stands, and another body under that id is refused, a proposal
+with another `summary` too. An id whose record stands without a receipt is taken. The receipt of an applied proposal holds no
+digest: a proposal is applied once, whatever a repeat sends beside its id.
+
+A command reads its one receipt by key at the replay step (`find_replay`), never the account's. `digest` is the library's
+`PayloadDigest`, the sha256 of the canonical JSON (JCS) of what was sent, for the commands and the doors alike. `correction`
+keeps its workout's id in `result`, which a replay compares, and a start and a note the record they came to.
 
 ## §7 MCP (`mcp`)
 
@@ -267,12 +273,22 @@ replay compares.
   personal keys stay valid.
 - **Tools.** The 24 that MCP lists today, under their `gym_` names, from `catalog-3.json`: names, descriptions,
   inputs and levels are the file's. `propose_workout_change` stays Coach's own and is not listed.
+- **A key the schema does not declare is refused.** So are the ones `list_routines` answers with and no write takes: a
+  routine's `revision`, `lastTrainedAt` and `pendingProposal`, and a line's `position`. The C++ tools dropped them.
 - **Grants.** `gym:read`, `gym:write`, `gym:delete`, none implying another.
 - **What no tool does,** at any grant: apply a proposal, edit or delete a logged set, write a weigh-in, or read a
   conversation. The actions have no such operation, so no tool can reach one.
-- **Repeats** are known by the ids a caller sends, as today. A gym call carries no `requestId` for the engine.
-- **Better than today:** `list_sessions` answers `next`; `get_stats` for one movement reads that movement's sets;
-  `get_last_times` is one query for all its movements.
+- **Repeats** are known by the receipt of the id a caller sends (§6.4). A gym call carries no `requestId` for the engine.
+- **A write** is decided under the account's lock, in the one admission that carries it. So a tool refuses before anything
+  is written, and it answers with the record as it leaves it, with no second read.
+- **A refusal says what to do next,** chosen from the tool and what it met: a set for a workout that is over is the person's to
+  add on the web, and a workout that is over beside an open one goes in whole through `gym_import_session`. The engine's own
+  fault is a failure of the service and never a refusal.
+- **Bounds.** A number, a name or a list out of its bounds is refused by the type that keeps the bound, so an agent hears
+  the same limit a device does. `get_sessions` and `get_last_times` answer 262 144 bytes at most, as their descriptions say.
+- **Results.** Every tool publishes the catalogue's `result` as its `outputSchema`, and its answers are held to it in the tests.
+- **Better than today:** `list_sessions` answers `next`; `get_last_times` is one query for all its movements. `get_stats` for
+  one movement still counts the weeks of the whole log and narrows only its lines, as the devices do.
 
 **The tools do the job the C++ tools did;** their text need not match. `packages/api-contract/gym/abilities-3` holds the
 answers each device's Coach reproduces, and the gym service reproduces them too. A test calls every tool once, with its
@@ -304,10 +320,12 @@ the platform (`PUT /internal/sessions/{sid}/replicas/gym`), which `/v1/me` answe
 
 Three tables, one repository each: `gym.session_shares`, `gym.log_shares` and `gym.log_share_sessions`, the facts a
 snapshot link froze. Tokens are copied, so every link sent keeps working.
-- A share is an action beside the engine, since no device syncs one. Minting twice answers the same link; revoking
-  twice answers `204`.
+- No device syncs a share, so no record holds one. Making or ending one is still a write under the account's lock, as every
+  tool's is, so a link and its workout's death cannot cross. Minting twice answers the same link. Revoking is idempotent: it
+  answers that no link opens the workout now, whether one did or not, `204` over REST and `revoked` over MCP.
 - A live link reads the owner's log through the one `history` read. A snapshot reads only its frozen rows.
-- The death of a workout deletes its link, in the projection's transaction.
+- The death of a workout deletes its link, in the projection's transaction: `gym.session_shares` refers to `gym.sessions`,
+  and its row goes with the workout's.
 - The page itself is the web app's (`/#/gym/shared/<token>`), so the service draws no HTML.
 
 ### §8.4 Internal doors

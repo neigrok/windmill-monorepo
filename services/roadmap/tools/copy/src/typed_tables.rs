@@ -288,33 +288,6 @@ impl RebuiltRow {
         Canonical::new(self.json.get("id").unwrap_or(&Json::Null))
     }
 
-    // The row less the registers, texts and serials of the fields named.
-    pub fn without_fields(&self, fields: &[Box<str>]) -> Json {
-        let Json::Object(members) = &self.json else {
-            return self.json.clone();
-        };
-
-        let mut kept = BTreeMap::new();
-        for (name, value) in members.members() {
-            let ("f" | "x" | "v", Json::Object(parts)) = (&**name, value) else {
-                kept.insert(name.clone(), value.clone());
-                continue;
-            };
-
-            let parts: BTreeMap<Box<str>, Json> = parts
-                .members()
-                .iter()
-                .filter(|(field, _)| !fields.contains(field))
-                .cloned()
-                .collect();
-            if !parts.is_empty() {
-                kept.insert(name.clone(), Json::Object(Object::new(parts)));
-            }
-        }
-
-        Json::Object(Object::new(kept))
-    }
-
     // Alive where its life is absent or alive: a dead row counts in no digest.
     pub fn is_alive(&self) -> bool {
         let state = self.json.get("life").and_then(Json::as_array).and_then(<[Json]>::first);
@@ -339,8 +312,7 @@ mod tests {
 
     // The table of a type of the C++ server's registry, the one the tables are read by.
     fn table(type_name: &str) -> TypedTable {
-        let document =
-            include_bytes!("../../../../../packages/api-contract/sync/roadmap.registry.json");
+        let document = include_bytes!("../old_server/roadmap.registry.json");
         let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
         TypedTable::new(registry.type_decl(type_name).unwrap()).unwrap()
     }

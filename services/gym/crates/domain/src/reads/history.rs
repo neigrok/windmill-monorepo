@@ -7,6 +7,7 @@ use crate::movement::{Equipment, Movement, Movements};
 use crate::reads::progress::Progress;
 use crate::reads::volume::{LoadsMoved, SetVolume};
 use crate::time::{Day, EpochMillis, Month, Zone};
+use crate::values::{Kg, Name, Words};
 use crate::workout::{LoggedSet, LoggedWorkout, Workout};
 
 // The part of the log a reader asks for: by the instant workouts began, and by what they hold or came from.
@@ -101,6 +102,22 @@ impl PageCursor {
         Ok(PageCursor { at, workout })
     }
 
+    // The page after the one this workout ends.
+    pub fn following(last: &Workout) -> PageCursor {
+        PageCursor {
+            at: last.started_at(),
+            workout: Some(last.id().clone()),
+        }
+    }
+
+    pub fn at(&self) -> EpochMillis {
+        self.at
+    }
+
+    pub fn workout(&self) -> Option<&WorkoutId> {
+        self.workout.as_ref()
+    }
+
     pub fn is_after(&self, workout: &Workout) -> bool {
         (workout.started_at(), Some(workout.id())) < (self.at, self.workout.as_ref())
     }
@@ -110,7 +127,7 @@ impl PageCursor {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryMovement {
     id: MovementId,
-    name: String,
+    name: Name,
     equipment: Equipment,
     moved: LoadsMoved,
 }
@@ -119,7 +136,7 @@ impl HistoryMovement {
     pub fn new(movement: &Movement) -> HistoryMovement {
         HistoryMovement {
             id: movement.id().clone(),
-            name: movement.name().as_str().to_owned(),
+            name: movement.name().clone(),
             equipment: movement.equipment(),
             moved: LoadsMoved::new(movement),
         }
@@ -130,7 +147,7 @@ impl HistoryMovement {
     }
 
     pub fn name(&self) -> &str {
-        &self.name
+        self.name.as_str()
     }
 
     pub fn equipment(&self) -> Equipment {
@@ -186,12 +203,12 @@ impl HistoryWorkout {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, PartialEq)]
 pub struct HistoryTotals {
     workout_count: usize,
     set_count: usize,
     rep_count: u64,
-    tonnage_kg: Option<f64>,
+    tonnage_kg: Option<Kg>,
 }
 
 impl HistoryTotals {
@@ -219,7 +236,7 @@ impl HistoryTotals {
             workout_count: workouts.len(),
             set_count: volumes.len(),
             rep_count,
-            tonnage_kg: SetVolume::total_kg(volumes),
+            tonnage_kg: SetVolume::total_kg(volumes).map(Kg::new),
         }
     }
 
@@ -237,7 +254,7 @@ impl HistoryTotals {
 
     // Absent where a set's movement is unknown, so the sum would be short.
     pub fn tonnage_kg(&self) -> Option<f64> {
-        self.tonnage_kg
+        self.tonnage_kg.map(Kg::get)
     }
 }
 
@@ -307,7 +324,7 @@ impl MovementFacet {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoutineFacet {
     id: RoutineId,
-    name: Option<String>,
+    name: Option<Words>,
     workout_count: usize,
 }
 
@@ -315,7 +332,7 @@ impl RoutineFacet {
     pub fn new(id: RoutineId, name: Option<String>) -> RoutineFacet {
         RoutineFacet {
             id,
-            name,
+            name: name.map(Words::new),
             workout_count: 0,
         }
     }
@@ -329,7 +346,7 @@ impl RoutineFacet {
     }
 
     pub fn name(&self) -> Option<&str> {
-        self.name.as_deref()
+        self.name.as_ref().map(Words::as_str)
     }
 
     pub fn workout_count(&self) -> usize {
@@ -461,7 +478,7 @@ mod tests {
     use crate::ids::SetId;
     use crate::movement::{Aliases, OwnMovement, Pattern, SeedMovement, Seeds, Step};
     use crate::plan::Plan;
-    use crate::values::{HeldLoad, Name, Reps, SetNumber};
+    use crate::values::{HeldLoad, Reps, SetNumber};
     use crate::workout::{ClosedBy, Finish};
 
     struct FixedZone(i32);

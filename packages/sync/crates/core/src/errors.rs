@@ -1,7 +1,5 @@
 use std::error::Error;
 use std::fmt;
-use std::io;
-use std::path::PathBuf;
 
 use crate::digest::{RegistryFingerprint, RowHash};
 use crate::id::AccountName;
@@ -131,18 +129,18 @@ impl fmt::Display for CanonicalError {
 
 impl Error for CanonicalError {}
 
-// A value an error found, by its kind alone where it may hold a person's words: an error's text reaches the log.
-pub struct FoundValue<'a> {
+// A value of a registry's own declaration, which holds nobody's life: a scalar as it is, any other by its kind.
+pub struct DeclaredValue<'a> {
     value: &'a Json,
 }
 
-impl<'a> FoundValue<'a> {
+impl<'a> DeclaredValue<'a> {
     pub fn new(value: &'a Json) -> Self {
         Self { value }
     }
 }
 
-impl fmt::Display for FoundValue<'_> {
+impl fmt::Display for DeclaredValue<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self.value {
             Json::Null | Json::Bool(_) | Json::Number(_) => {
@@ -227,7 +225,7 @@ impl Error for DecimalError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StampError {
-    NotText(Box<str>),
+    NotText(&'static str),
     Colons,
     MsNotDecimal,
     MsBeyondSafe { ms: Box<str> },
@@ -361,7 +359,7 @@ impl Error for RefFieldError {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IdError {
-    NotAnId(Box<str>),
+    NotAnId(&'static str),
     Account(Box<str>),
     Replica(Box<str>),
     Request(Box<str>),
@@ -728,7 +726,6 @@ pub enum Violation {
     Id(IdError),
     Scope(Box<str>),
     DomainType(Box<str>),
-    DeclaredAndRetired(Box<str>),
     BoundWithoutUnit(u64),
     Quantum(f64),
     IdDefinitions(Box<[&'static str]>),
@@ -849,7 +846,7 @@ impl fmt::Display for Violation {
                 write!(
                     formatter,
                     "expected {expected}, found {}",
-                    FoundValue::new(found)
+                    DeclaredValue::new(found)
                 )
             }
             Self::MissingMember(member) => write!(formatter, "{member} is required"),
@@ -864,13 +861,13 @@ impl fmt::Display for Violation {
             Self::NotACount { value, least, most } => write!(
                 formatter,
                 "{} is not an integer from {least} to {most}",
-                FoundValue::new(value)
+                DeclaredValue::new(value)
             ),
             Self::NotAPathStep(step) => {
                 write!(
                     formatter,
                     "{} is not a property name",
-                    FoundValue::new(step)
+                    DeclaredValue::new(step)
                 )
             }
             Self::TooFew { length, least } => {
@@ -907,9 +904,6 @@ impl fmt::Display for Violation {
                 "{scope:?} is not product:<product>, tree or overlay"
             ),
             Self::DomainType(kind) => write!(formatter, "{kind:?} is no domain type"),
-            Self::DeclaredAndRetired(name) => {
-                write!(formatter, "{name} is both declared and retired")
-            }
             Self::BoundWithoutUnit(bound) => write!(formatter, "the bound {bound} states no unit"),
             Self::Quantum(step) => write!(
                 formatter,
@@ -923,7 +917,7 @@ impl fmt::Display for Violation {
             Self::IdDomainShape { shape, unit, min } => write!(
                 formatter,
                 "idDomain is a string of 1 to max chars, not a {shape} counted in {unit} from {}",
-                FoundValue::new(min)
+                DeclaredValue::new(min)
             ),
             Self::IdDomainIdentity(identity) => {
                 write!(
@@ -1190,6 +1184,7 @@ pub struct ValueError {
     fault: ValueFault,
 }
 
+// The kind of what was found and the bound it broke, never the value: an error is logged, and that may be a person's.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ValueFault {
     Null,
@@ -1198,7 +1193,7 @@ pub enum ValueFault {
     NotABoolean(&'static str),
     NotAnArray(&'static str),
     NotAnObject(&'static str),
-    NotOneOf(Json),
+    NotOneOf(&'static str),
     OffPattern(Box<str>),
     Shorter {
         length: u64,
@@ -1210,21 +1205,18 @@ pub enum ValueFault {
         max: u64,
         unit: &'static str,
     },
-    NotASafeInteger(f64),
+    NotASafeInteger,
     Below {
-        value: f64,
         min: f64,
     },
     Above {
-        value: f64,
         max: f64,
     },
     OffQuantum {
-        value: f64,
         step: f64,
     },
-    NotAnOrderKey(Json),
-    NotAStamp(Json),
+    NotAnOrderKey(&'static str),
+    NotAStamp(&'static str),
     TooManyItems {
         items_length: u64,
         max_items: u64,
@@ -1239,9 +1231,9 @@ pub enum ValueFault {
         max_chars: u64,
     },
     NotAStringId(&'static str),
-    NotRanked(Json),
-    NotEpochMs(Json),
-    NotASerial(Json),
+    NotRanked(&'static str),
+    NotEpochMs(&'static str),
+    NotASerial(&'static str),
     UnknownArgument,
     MissingArgument(Box<str>),
     UnderNonObject,
@@ -1288,11 +1280,9 @@ impl fmt::Display for ValueError {
             ValueFault::NotABoolean(found) => write!(formatter, "{found}, not a boolean"),
             ValueFault::NotAnArray(found) => write!(formatter, "{found}, not an array"),
             ValueFault::NotAnObject(found) => write!(formatter, "{found}, not an object"),
-            ValueFault::NotOneOf(value) => write!(
-                formatter,
-                "{} is not one of the domain's values",
-                FoundValue::new(value)
-            ),
+            ValueFault::NotOneOf(value) => {
+                write!(formatter, "{value} is not one of the domain's values")
+            }
             ValueFault::OffPattern(pattern) => write!(formatter, "does not match {pattern}"),
             ValueFault::Shorter { length, min, unit } => {
                 write!(formatter, "{length} {unit} is shorter than {min}")
@@ -1300,19 +1290,17 @@ impl fmt::Display for ValueError {
             ValueFault::Longer { length, max, unit } => {
                 write!(formatter, "{length} {unit} is longer than {max}")
             }
-            ValueFault::NotASafeInteger(value) => {
-                write!(formatter, "{value} is not a safe integer")
+            ValueFault::NotASafeInteger => {
+                formatter.write_str("a number that is not a safe integer")
             }
-            ValueFault::Below { value, min } => write!(formatter, "{value} is below {min}"),
-            ValueFault::Above { value, max } => write!(formatter, "{value} is above {max}"),
-            ValueFault::OffQuantum { value, step } => {
-                write!(formatter, "{value} is off the quantum {step}")
-            }
+            ValueFault::Below { min } => write!(formatter, "a number below {min}"),
+            ValueFault::Above { max } => write!(formatter, "a number above {max}"),
+            ValueFault::OffQuantum { step } => write!(formatter, "a number off the quantum {step}"),
             ValueFault::NotAnOrderKey(key) => {
-                write!(formatter, "{} is not an order key", FoundValue::new(key))
+                write!(formatter, "{key} is not an order key")
             }
             ValueFault::NotAStamp(stamp) => {
-                write!(formatter, "{} is not a stamp", FoundValue::new(stamp))
+                write!(formatter, "{stamp} is not a stamp")
             }
             ValueFault::TooManyItems {
                 items_length,
@@ -1333,22 +1321,14 @@ impl fmt::Display for ValueError {
             }
             ValueFault::NotAStringId(found) => write!(formatter, "{found}, not a string id"),
             ValueFault::NotRanked(value) => {
-                write!(
-                    formatter,
-                    "{} is not a ranked value",
-                    FoundValue::new(value)
-                )
+                write!(formatter, "{value} is not a ranked value")
             }
-            ValueFault::NotEpochMs(value) => write!(
-                formatter,
-                "{} is not an epoch ms from 0 to 2^53 - 1",
-                FoundValue::new(value)
-            ),
-            ValueFault::NotASerial(value) => write!(
-                formatter,
-                "{} is not a serial from 1 to 2^53 - 1",
-                FoundValue::new(value)
-            ),
+            ValueFault::NotEpochMs(value) => {
+                write!(formatter, "{value} is not an epoch ms from 0 to 2^53 - 1")
+            }
+            ValueFault::NotASerial(value) => {
+                write!(formatter, "{value} is not a serial from 1 to 2^53 - 1")
+            }
             ValueFault::UnknownArgument => formatter.write_str("holds an undeclared argument"),
             ValueFault::MissingArgument(name) => {
                 write!(formatter, "the required argument {name} is missing")
@@ -1379,114 +1359,6 @@ impl fmt::Display for ValueError {
 
 impl Error for ValueError {}
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum CompositionError {
-    Unreadable {
-        path: PathBuf,
-        kind: io::ErrorKind,
-    },
-    NotJson {
-        path: PathBuf,
-        error: JsonError,
-    },
-    TooLarge {
-        path: PathBuf,
-        limit: u64,
-    },
-    ManifestNotObject(&'static str),
-    ManifestMembers(Box<[Box<str>]>),
-    CompositionName(Json),
-    RegistryList(Json),
-    RegistryFileName(Json),
-    RepeatedRegistry(Box<str>),
-    MissingRegistry(Box<str>),
-    Member {
-        file: Box<str>,
-        error: RegistryError,
-    },
-    VersionsDisagree {
-        file: Box<str>,
-        version: u64,
-        min_version: u64,
-        shared_version: u64,
-        shared_min_version: u64,
-    },
-    RepeatedProduct(Box<str>),
-    RepeatedType(Box<str>),
-    RepeatedCommand(Box<str>),
-    Joined(RegistryError),
-}
-
-impl fmt::Display for CompositionError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unreadable { path, kind } => {
-                write!(formatter, "{} cannot be read: {kind}", path.display())
-            }
-            Self::NotJson { path, error } => {
-                write!(formatter, "{} is not JSON: {error}", path.display())
-            }
-            Self::TooLarge { path, limit } => {
-                write!(formatter, "{} is larger than {limit} bytes", path.display())
-            }
-            Self::ManifestNotObject(found) => {
-                write!(
-                    formatter,
-                    "a composition manifest is an object, not {found}"
-                )
-            }
-            Self::ManifestMembers(members) => write!(
-                formatter,
-                "a composition manifest holds composition and registries, not [{}]",
-                members.join(", ")
-            ),
-            Self::CompositionName(name) => write!(
-                formatter,
-                "{} is not a composition name matching ^[a-z][a-z0-9-]*$",
-                FoundValue::new(name)
-            ),
-            Self::RegistryList(registries) => write!(
-                formatter,
-                "the registries {} are not a nonempty list",
-                FoundValue::new(registries)
-            ),
-            Self::RegistryFileName(file) => write!(
-                formatter,
-                "{} is not a file name matching ^[a-z][a-z0-9-]*\\.registry\\.json$",
-                FoundValue::new(file)
-            ),
-            Self::RepeatedRegistry(file) => write!(formatter, "the composition lists {file} twice"),
-            Self::MissingRegistry(file) => write!(
-                formatter,
-                "the composition lists {file}, which is not there"
-            ),
-            Self::Member { file, error } => {
-                write!(formatter, "{file} does not load on its own: {error}")
-            }
-            Self::VersionsDisagree {
-                file,
-                version,
-                min_version,
-                shared_version,
-                shared_min_version,
-            } => write!(
-                formatter,
-                "{file} declares versions {min_version} to {version}, where the registries before it declare {shared_min_version} to {shared_version}"
-            ),
-            Self::RepeatedProduct(product) => {
-                write!(formatter, "two registries declare the product {product}")
-            }
-            Self::RepeatedType(name) => write!(formatter, "two registries declare the type {name}"),
-            Self::RepeatedCommand(name) => {
-                write!(formatter, "two registries declare the command {name}")
-            }
-            Self::Joined(error) => write!(formatter, "the joined registry does not load: {error}"),
-        }
-    }
-}
-
-impl Error for CompositionError {}
-
 // A record, row or delta refused at decode: where it sits ("f.title", "x.notes.rev", "t") and why.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordError {
@@ -1500,18 +1372,18 @@ pub enum RecordFault {
     UnknownMember,
     MissingMember(&'static str),
     EmptyPart(&'static str),
-    NotATypeName(Json),
+    NotATypeName(&'static str),
     UndeclaredType(Box<str>),
     Id(IdError),
-    NotASeq(Json),
-    NotEpochMs(Json),
-    NotASerial(Json),
-    NotAString(Json),
-    NotABool(Json),
+    NotASeq(&'static str),
+    NotEpochMs(&'static str),
+    NotASerial(&'static str),
+    NotAString(&'static str),
+    NotABool(&'static str),
     LifeOnLifelessType(Box<str>),
     BornOnUnbornType(Box<str>),
-    NotALife(Json),
-    NotALifeState(Json),
+    NotALife(&'static str),
+    NotALifeState(&'static str),
     Stamp(StampError),
     WrongPart {
         kind: &'static str,
@@ -1525,8 +1397,8 @@ pub enum RecordFault {
         field: Box<str>,
     },
     ForeignField(Box<ForeignField>),
-    NotARegister(Json),
-    NotRanked(Json),
+    NotARegister(&'static str),
+    NotRanked(&'static str),
     BothBases,
 }
 
@@ -1573,7 +1445,7 @@ impl fmt::Display for RecordError {
                 "the part {part} holds no field, where a record leaves an empty part out"
             ),
             RecordFault::NotATypeName(found) => {
-                write!(formatter, "{} is not a type name", FoundValue::new(found))
+                write!(formatter, "{found} is not a type name")
             }
             RecordFault::UndeclaredType(name) => {
                 write!(
@@ -1583,30 +1455,20 @@ impl fmt::Display for RecordError {
                 )
             }
             RecordFault::Id(error) => write!(formatter, "{error}"),
-            RecordFault::NotASeq(found) => write!(
-                formatter,
-                "{} is not a seq from 0 to 2^53 - 1",
-                FoundValue::new(found)
-            ),
-            RecordFault::NotEpochMs(found) => write!(
-                formatter,
-                "{} is not an epoch ms from 0 to 2^53 - 1",
-                FoundValue::new(found)
-            ),
-            RecordFault::NotASerial(found) => write!(
-                formatter,
-                "{} is not a serial from 1 to 2^53 - 1",
-                FoundValue::new(found)
-            ),
+            RecordFault::NotASeq(found) => {
+                write!(formatter, "{found} is not a seq from 0 to 2^53 - 1")
+            }
+            RecordFault::NotEpochMs(found) => {
+                write!(formatter, "{found} is not an epoch ms from 0 to 2^53 - 1")
+            }
+            RecordFault::NotASerial(found) => {
+                write!(formatter, "{found} is not a serial from 1 to 2^53 - 1")
+            }
             RecordFault::NotAString(found) => {
-                write!(formatter, "{} is not a string", FoundValue::new(found))
+                write!(formatter, "{found} is not a string")
             }
             RecordFault::NotABool(found) => {
-                write!(
-                    formatter,
-                    "{} is neither true nor false",
-                    FoundValue::new(found)
-                )
+                write!(formatter, "{found} is neither true nor false")
             }
             RecordFault::LifeOnLifelessType(name) => {
                 write!(formatter, "the type {name} declares no life")
@@ -1614,16 +1476,12 @@ impl fmt::Display for RecordError {
             RecordFault::BornOnUnbornType(name) => {
                 write!(formatter, "the type {name} has no born identity")
             }
-            RecordFault::NotALife(found) => write!(
-                formatter,
-                "{} is not a life [state, stamp]",
-                FoundValue::new(found)
-            ),
-            RecordFault::NotALifeState(found) => write!(
-                formatter,
-                "the state is {}, neither alive nor dead",
-                FoundValue::new(found)
-            ),
+            RecordFault::NotALife(found) => {
+                write!(formatter, "{found} is not a life [state, stamp]")
+            }
+            RecordFault::NotALifeState(found) => {
+                write!(formatter, "the state is {found}, neither alive nor dead")
+            }
             RecordFault::Stamp(error) => write!(formatter, "{error}"),
             RecordFault::WrongPart { kind, part } => {
                 write!(formatter, "a {kind} field is not carried in {part}")
@@ -1637,17 +1495,11 @@ impl fmt::Display for RecordError {
                 "the field {field} is not the type {type_name}'s own but another type's"
             ),
             RecordFault::ForeignField(foreign) => foreign.fmt(formatter),
-            RecordFault::NotARegister(found) => write!(
-                formatter,
-                "{} is not a register [value, stamp]",
-                FoundValue::new(found)
-            ),
+            RecordFault::NotARegister(found) => {
+                write!(formatter, "{found} is not a register [value, stamp]")
+            }
             RecordFault::NotRanked(found) => {
-                write!(
-                    formatter,
-                    "{} is not a ranked value",
-                    FoundValue::new(found)
-                )
+                write!(formatter, "{found} is not a ranked value")
             }
             RecordFault::BothBases => {
                 formatter.write_str("a base is {rev} or {text}, and this one holds both")
@@ -1801,16 +1653,24 @@ pub enum CursorError {
     NotAnObject(&'static str),
     UnknownMember,
     MissingMember(&'static str),
-    NotAnEpoch(Json),
-    NotAMode(Json),
-    NotASeq { member: &'static str, found: Json },
-    NotAKeyPair(Json),
-    NotAKeyType(Json),
-    NotAKeyId(Json),
+    NotAnEpoch(&'static str),
+    NotAMode(&'static str),
+    NotASeq {
+        member: &'static str,
+        found: &'static str,
+    },
+    NotAKeyPair(&'static str),
+    NotAKeyType(&'static str),
+    NotAKeyId(&'static str),
     LiveWithAsOf,
     BootWithoutAsOf,
-    AsOfBelowSeq { as_of: u64, seq: u64 },
-    NotCanonical { at: usize },
+    AsOfBelowSeq {
+        as_of: u64,
+        seq: u64,
+    },
+    NotCanonical {
+        at: usize,
+    },
 }
 
 impl fmt::Display for CursorError {
@@ -1824,36 +1684,22 @@ impl fmt::Display for CursorError {
             }
             Self::MissingMember(name) => write!(formatter, "a cursor lacks its member {name}"),
             Self::NotAnEpoch(found) => {
-                write!(
-                    formatter,
-                    "the epoch is {}, not a string",
-                    FoundValue::new(found)
-                )
+                write!(formatter, "the epoch is {found}, not a string")
             }
-            Self::NotAMode(found) => write!(
-                formatter,
-                "the mode is {}, neither boot nor live",
-                FoundValue::new(found)
-            ),
+            Self::NotAMode(found) => {
+                write!(formatter, "the mode is {found}, neither boot nor live")
+            }
             Self::NotASeq { member, found } => write!(
                 formatter,
-                "{member}: {} is not a seq from 0 to 2^53 - 1",
-                FoundValue::new(found)
+                "{member}: {found} is not a seq from 0 to 2^53 - 1"
             ),
-            Self::NotAKeyPair(found) => write!(
-                formatter,
-                "the key is {}, not [type, id]",
-                FoundValue::new(found)
-            ),
-            Self::NotAKeyType(found) => write!(
-                formatter,
-                "the key's type is {}, not a string",
-                FoundValue::new(found)
-            ),
+            Self::NotAKeyPair(found) => write!(formatter, "the key is {found}, not [type, id]"),
+            Self::NotAKeyType(found) => {
+                write!(formatter, "the key's type is {found}, not a string")
+            }
             Self::NotAKeyId(found) => write!(
                 formatter,
-                "the key's id is {}, not a record id: a string or a nonempty array of record ids",
-                FoundValue::new(found)
+                "the key's id is {found}, not a record id: a string or a nonempty array of record ids"
             ),
             Self::LiveWithAsOf => formatter.write_str("a live cursor carries no asOf"),
             Self::BootWithoutAsOf => formatter.write_str("a boot cursor carries its asOf"),
@@ -1874,12 +1720,13 @@ impl Error for CursorError {}
 mod tests {
     use super::*;
     use crate::declarations::pattern::Pattern;
+    use crate::declarations::registry::Registry;
     use crate::digest::Digest;
     use crate::id::{AccountId, RecordId, ReplicaId, RequestId, ScopeKey, ScopeRef, TreeId};
     use crate::number::{self, Number};
 
     #[test]
-    fn a_refused_number_digest_pattern_merge_or_composition_names_its_fault() {
+    fn a_refused_number_digest_pattern_or_merge_names_its_fault() {
         let refusals = [
             Number::new(f64::INFINITY).unwrap_err().to_string(),
             number::plain_decimal("007").unwrap_err().to_string(),
@@ -1893,7 +1740,6 @@ mod tests {
                 head_rev: 5,
             }
             .to_string(),
-            CompositionError::RepeatedRegistry("probe.registry.json".into()).to_string(),
         ];
 
         assert_eq!(
@@ -1907,7 +1753,6 @@ mod tests {
                 "'G' at 63 is not a lowercase hexadecimal digit",
                 r#"the pattern "abc" is not anchored by ^ and $"#,
                 "the base rev 2 is neither the head rev 5 nor a kept revision",
-                "the composition lists probe.registry.json twice",
             ]
         );
     }
@@ -1961,20 +1806,46 @@ mod tests {
     }
 
     #[test]
-    fn a_value_an_error_found_is_told_by_its_kind_where_it_may_hold_a_persons_words() {
-        let told = [
-            r#""Had tea.""#,
-            r#"["Had tea."]"#,
-            r#"{"text":"Had tea."}"#,
-            "1.5",
-            "true",
-            "null",
+    fn a_refused_value_is_told_by_its_kind_and_the_bound_it_broke_and_never_held() {
+        let document = br#"{
+            "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
+            "types": [{
+                "type": "day", "scope": "product:p", "identity": "keyed", "idPattern": "^d[0-9]$",
+                "life": false, "origins": ["replica"], "fields": {
+                    "mood": {"kind": "lww", "writer": "client",
+                        "domain": {"type": "number", "integer": true, "min": 1, "max": 10}},
+                    "load": {"kind": "lww", "writer": "client", "domain": {"type": "number", "quantum": 0.5}},
+                    "source": {"kind": "lww", "writer": "client",
+                        "domain": {"type": "string", "enum": ["typed", "spoken"]}}
+                }
+            }]
+        }"#;
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let day = registry.type_decl("day").unwrap();
+
+        let refusals = [
+            ("mood", "0"),
+            ("mood", "77"),
+            ("mood", "7.25"),
+            ("load", "77.25"),
+            ("source", r#""Had tea.""#),
         ]
-        .map(|found| FoundValue::new(&Json::parse(found.as_bytes()).unwrap()).to_string());
+        .map(|(field, sent)| {
+            let sent = Json::parse(sent.as_bytes()).unwrap();
+            let field = day.field(field).unwrap();
+            let refusal = registry.check_field_value(field, &sent).unwrap_err();
+            format!("{refusal} | {:?}", refusal.fault())
+        });
 
         assert_eq!(
-            told,
-            ["a string", "an array", "an object", "1.5", "true", "null"]
+            refusals,
+            [
+                "a number below 1 | Below { min: 1.0 }",
+                "a number above 10 | Above { max: 10.0 }",
+                "a number that is not a safe integer | NotASafeInteger",
+                "a number off the quantum 0.5 | OffQuantum { step: 0.5 }",
+                r#"a string is not one of the domain's values | NotOneOf("a string")"#,
+            ]
         );
     }
 }

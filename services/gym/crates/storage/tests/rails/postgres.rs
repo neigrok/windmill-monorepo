@@ -97,7 +97,7 @@ pub fn tables() -> GymTables<PgWorkouts, PgSets, PgReceipts> {
 
 // A database of the test's own with both schemas migrated, dropped after the test whether it passes or not.
 pub async fn with_postgres<T>(test_name: &str, test: impl AsyncFnOnce(&InPostgres) -> T) -> T {
-    let name = format!("gym_rails_{test_name}");
+    let name = format!("gyms_rails_{test_name}");
     let database = ScratchDatabase::new("GYM_TEST_DATABASE_URL", &name).await.unwrap();
 
     database
