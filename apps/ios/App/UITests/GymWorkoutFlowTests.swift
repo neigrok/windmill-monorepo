@@ -190,7 +190,7 @@ import XCTest
     app.buttons["workout-finish"].tap()
     let changed = app.descendants(matching: .any)["workout-receipt-movement-pull-up"]
     XCTAssertTrue(changed.waitForExistence(timeout: 15))
-    XCTAssertEqual(changed.label, "Pull-up, Not started, Set 1 · 10 → 12.5")
+    XCTAssertEqual(changed.label, "Pull-up, Not started, Set 1, 10 kilograms to 12.5 kilograms")
     XCTAssertEqual(app.reach(app.descendants(matching: .any)["workout-receipt-movement-face-pull"]).label, "Face Pull, Not started, Added")
     let save = app.switches["workout-receipt-save-plan"]
     XCTAssertTrue(save.waitForExistence(timeout: 5)); XCTAssertEqual(save.value as? String, "0")

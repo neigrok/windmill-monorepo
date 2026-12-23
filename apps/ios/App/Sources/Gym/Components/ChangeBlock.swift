@@ -44,39 +44,44 @@ extension ProposalDiff.Kind {
 }
 
 @MainActor extension RoutineChange {
-  // A change in one line, as the finish receipt says it: *Added*, *Removed*, or what a movement's targets became; nothing for a
-  // movement left as it was.
-  var sentence: String? {
+  // A change as the finish receipt says it, part by part: *Added*, *Removed*, or that the movement moved, then what its
+  // targets and its rest became; nothing for a movement left as it was.
+  func notes(moved: Bool) -> [SpokenText] {
     switch kind {
-    case "added": return ProposalDiff.Kind.added.word
-    case "removed": return ProposalDiff.Kind.removed.word
-    case "retargeted": return [retargeted, rested].compactMap { $0 }.joined(separator: ", ")
-    default: return nil
+    case "added": [SpokenText(ProposalDiff.Kind.added.word)]
+    case "removed": [SpokenText(ProposalDiff.Kind.removed.word)]
+    default: (moved ? [SpokenText(ProposalDiff.Kind.moved.word)] : []) + retargeted + rested
     }
   }
 
   // *Set 1 · 10 → 12.5* where some of the same number of sets changed, the load alone while the reps stand; otherwise the
   // whole scheme, *3 × 8 · 60 → 4 × 8 · 60*.
-  private var retargeted: String? {
+  private var retargeted: [SpokenText] {
     let old = before?.sets ?? [], new = after?.sets ?? []
-    guard old != new else { return nil }
+    guard old != new else { return [] }
     guard old.count == new.count, !(SetTarget.straight(old) && SetTarget.straight(new)) else {
-      return "\(GymReadout.target(old)) → \(GymReadout.target(new))"
+      let from = SpokenText.scheme(old), to = SpokenText.scheme(new)
+      return [SpokenText("\(from.text) → \(to.text)", spoken: ProposalDiff.Field(ProposalDiff.Kind.changed.word, before: from.spoken, after: to.spoken).spoken)]
     }
     return zip(old, new).enumerated().filter { $0.element.0 != $0.element.1 }.map { index, set in
-      let (from, to) = set
-      let reading = { (target: SetTarget) in from.reps == to.reps ? target.weightKg.map { GymReadout.weight($0) } ?? GymReadout.last : GymReadout.setTarget(target) }
-      return String(localized: "Set \(String(index + 1))", locale: .app, comment: "A set by its place: Set 3") + " · \(reading(from)) → \(reading(to))"
-    }.joined(separator: ", ")
+      let loadAlone = set.0.reps == set.1.reps
+      let from = loadAlone ? SpokenText.load(set.0.weightKg) : SpokenText.set(set.0)
+      let to = loadAlone ? SpokenText.load(set.1.weightKg) : SpokenText.set(set.1)
+      let place = String(localized: "Set \(String(index + 1))", locale: .app, comment: "A set by its place: Set 3")
+      return SpokenText("\(place) · \(from.text) → \(to.text)", spoken: ProposalDiff.Field(place, before: from.spoken, after: to.spoken).spoken)
+    }
   }
 
   // *Rest 1:30 → 2:00*, a movement with no rest of its own keeping the default.
-  private var rested: String? {
-    guard before?.restSeconds != after?.restSeconds else { return nil }
+  private var rested: [SpokenText] {
+    guard before?.restSeconds != after?.restSeconds else { return [] }
     let reading = { (seconds: Int?) in
-      seconds.map { WorkoutClocks.reading(Int64($0) * 1_000) } ?? String(localized: "gym-readout.default-rest", defaultValue: "default", comment: "The rest the app sets by default, inside a line: Rest default → 2:00")
+      seconds.map { SpokenText(WorkoutClocks.reading(Int64($0) * 1_000), spoken: WorkoutClocks.spoken(Int64($0) * 1_000)) }
+        ?? SpokenText(String(localized: "gym-readout.default-rest", defaultValue: "default", comment: "The rest the app sets by default, inside a line: Rest default → 2:00"))
     }
-    return String(localized: "Rest \(reading(before?.restSeconds)) → \(reading(after?.restSeconds))", comment: "What a workout changed in a movement's rest: Rest 1:30 → 2:00")
+    let from = reading(before?.restSeconds), to = reading(after?.restSeconds)
+    let rest = ProposalDiff.Field(String(localized: "Rest", comment: "The rest between sets"), before: from.spoken, after: to.spoken)
+    return [SpokenText(String(localized: "Rest \(from.text) → \(to.text)", comment: "What a workout changed in a movement's rest: Rest 1:30 → 2:00"), spoken: rest.spoken)]
   }
 }
 

@@ -290,7 +290,9 @@ final class GymModel {
         publish(\.account, replica.meta.state == .bound ? replica.meta.account : nil)
         publish(\.authPaused, replica.meta.authPaused)
         publish(\.recoveryNotices, replica.notices.filter { $0.scope == Gym.scope }.map { DomainNotice<GymRefusal>($0, registry: SyncSchema.registry) })
-        let incoming = recoveryNotices.filter { notice in !notice.notice.isDismissed && !adoptionWorkouts.contains { $0.owns(notice) } }
+        let incoming = recoveryNotices.filter { notice in
+          !notice.notice.isDismissed && !notice.isAnswered(by: snapshot.log) && !adoptionWorkouts.contains { $0.owns(notice) }
+        }
         if let latest = incoming.last, !notices.contains(where: { $0.id == latest.id }) {
           refusal = latest.refusal; error = message(latest.refusal)
         }

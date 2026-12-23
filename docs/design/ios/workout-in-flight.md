@@ -126,15 +126,18 @@ One `.large` sheet over the workout (W.13 `2369:17201`), all of it one list:
   *Past 10 from 15 Oct*, in `gym/record`. Nothing holds its place while the review is read.
 - **The movements**, a line each in the order they were logged, then the ones planned and never begun, *Not started*,
   then the ones taken out of the plan, *Removed*. The reading trails the name: *4 × 5 · 100*, or set by set where the
-  sets differ, *12.5 × 8 › 10 × 8*; it goes under the name where the two do not fit a line. Under the name, in the accent, what the workout
-  changed in the plan it started with, the lifter's edits and applied Coach proposals alike: *Added*, *Set 1 · 10 → 12.5*,
-  *3 × 8 · 60 → 4 × 8 · 60*, *Rest 1:30 → 2:00*. The phone keeps that plan from its first change on, so the changes show
-  signed out, offline and after the routine was deleted. Under that, dim, the plan a movement fell short of, *Planned 3 × 8 · 16*,
-  or with no plan the last time, *Last time 3 × 5 · 100*; a movement that met its plan says nothing.
+  sets differ, *12.5 × 8 › 10 × 8*; it goes under the name where the two do not fit a line. Under the name, in the
+  accent, what the workout changed in the plan it started with, the lifter's edits and applied Coach proposals alike:
+  *Added*, *Moved*, *Set 1 · 10 → 12.5*, *3 × 8 · 60 → 4 × 8 · 60*, *Rest 1:30 → 2:00*. The phone keeps that plan from
+  its first change until the receipt closes or the workout is discarded, so the changes show signed out, offline and
+  after the routine was deleted. Under that, dim, the plan a movement fell short of, *Planned 3 × 8 · 16*, or with no
+  plan the last time, *Last time 3 × 5 · 100*; a movement that met its plan says nothing. VoiceOver hears each line in
+  words, *3 sets, 60 kilograms, 8 reps to 4 sets, 60 kilograms, 8 reps*, never its glyphs.
 - **Save to {routine}**, the list's last row, a native switch, off, where the plan changed. Done saves it through the
-  routine save; otherwise nothing is written. If the routine changed since the workout started, the switch gives way to
-  *{routine} changed since you started.* When the phone cannot tell which routine revision the workout started from,
-  neither shows. The offer appears once, on this receipt; swiping the receipt away saves nothing.
+  routine save; otherwise nothing is written. If the routine changed since the workout started, an edit on this phone
+  that has not synced included, the switch gives way to *{routine} changed since you started.* When the phone cannot
+  tell which routine revision the workout started from, neither shows. The offer appears once, on this receipt;
+  swiping the receipt away saves nothing.
 - **The foot.** *Coach*, its crown before the word, beside the one primary, *Done*, which fills the rest of the line; at
   accessibility sizes Coach stands over Done. Coach closes the receipt and sends *Check my last workout.* in a fresh
   conversation. The receipt discards nothing: a finished workout is discarded from its page or The log.

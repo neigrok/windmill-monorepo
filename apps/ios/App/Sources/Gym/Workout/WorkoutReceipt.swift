@@ -66,9 +66,9 @@ import SyncCore
   // compares.
   struct Line: Equatable {
     let exerciseId: ID<Exercise>
-    let readings: [String]
-    let change: String?
-    let comparison: String?
+    let readings: [SpokenText]
+    let changes: [SpokenText]
+    let comparison: SpokenText?
   }
   // Each movement once, in the order its first set was logged, then each planned movement never begun, then each one the
   // workout took out of its plan.
@@ -76,17 +76,17 @@ import SyncCore
     let logged = SetRow.movements(sets)
     let unbegun = (session.plan?.entries ?? []).map(\.exerciseId).filter { !logged.contains($0) }
     let removed = changes.changes.filter { $0.kind == "removed" }.map(\.exerciseId).filter { !logged.contains($0) && !unbegun.contains($0) }
-    let line = { (id: ID<Exercise>, readings: [String]) in
-      let changed = self.changes.changes.filter { $0.exerciseId == id }.compactMap(\.sentence)
-      return Line(exerciseId: id, readings: readings, change: changed.isEmpty ? nil : changed.joined(separator: ", "),
+    let line = { (id: ID<Exercise>, readings: [SpokenText]) in
+      let changed = self.changes.changes.enumerated().filter { $0.element.exerciseId == id }
+      return Line(exerciseId: id, readings: readings, changes: changed.flatMap { $0.element.notes(moved: self.changes.moved.contains($0.offset)) },
                   comparison: self.review?.against?.movements.first { $0.exerciseId == id.description }?.comparison)
     }
 
     let begun = logged.map { id in
       let lifted = sets.filter { $0.exerciseId == id }.map { SetTarget(reps: $0.reps, weightKg: $0.weightKg) }
-      return line(id, SetTarget.straight(lifted) ? [GymReadout.target(lifted)] : lifted.map(GymReadout.setTarget))
+      return line(id, SetTarget.straight(lifted) ? [.scheme(lifted)] : lifted.map(SpokenText.set))
     }
-    let notStarted = String(localized: "Not started", comment: "The finish receipt: a planned movement with no set logged")
+    let notStarted = SpokenText(String(localized: "Not started", comment: "The finish receipt: a planned movement with no set logged"))
     return begun + unbegun.map { line($0, [notStarted]) } + removed.map { line($0, []) }
   }
   // The server reviews the workout it holds, so the review is read once the log has answered its finish, the last sets
@@ -117,17 +117,18 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     let previous: Double?
     let previousAt: Int64?
     // What was lifted, and the best it passed: *Pull-up 12.5 × 8*, *Past 10 from Oct 15*. Nothing without a best before it.
-    func lines(_ catalogue: Catalogue, dates: GymDate) -> (record: String, past: String)? {
+    func lines(_ catalogue: Catalogue, dates: GymDate) -> (record: SpokenText, past: String)? {
       guard let previous, let previousAt, value.isFinite, previous.isFinite, weightKg.isFinite else { return nil }
       let name = catalogue.find(ID(RecordID(exerciseId)))?.name ?? String(localized: "Movement")
       let past = String(localized: "Past \(GymReadout.weight(previous)) from \(dates.day(Instant(ms: previousAt), inSentence: true))",
                         comment: "The record a set beat: Past 100 from Sep 23, or Past 100 from yesterday")
       switch kind {
-      case "e1rm": return ("\(name) \(GymReadout.estimate(value))", past)
-      case "heaviest": return ("\(name) \(GymReadout.effort(weightKg: value, reps: reps))", past)
+      case "e1rm": return (SpokenText("\(name) \(GymReadout.estimate(value))"), past)
+      case "heaviest": return (SpokenText.set(SetTarget(reps: reps, weightKg: value)).within { "\(name) \($0)" }, past)
       case "reps-at-weight":
-        return (String(localized: "\(name) \(GymCount.of(reps, .rep)) at \(GymReadout.weight(weightKg))",
-                       comment: "A record of reps at a load, after the movement's name: Pull-up 10 reps at 12.5"), past)
+        return (SpokenText.load(weightKg).within {
+          String(localized: "\(name) \(GymCount.of(reps, .rep)) at \($0)", comment: "A record of reps at a load, after the movement's name: Pull-up 10 reps at 12.5")
+        }, past)
       default: return nil
       }
     }
@@ -136,7 +137,10 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     let sets: Int
     let reps: Int
     let weightKg: Double
-    var reading: String { "\(sets) × \(reps) · \(GymReadout.weight(weightKg))" }
+    var reading: SpokenText {
+      SpokenText("\(sets) × \(reps) · \(GymReadout.weight(weightKg))",
+                 spoken: "\(GymCount.of(sets, .set)), \(SpokenText.set(SetTarget(reps: reps, weightKg: weightKg)).spoken)")
+    }
   }
   struct Planned: Decodable, Sendable {
     struct Target: Decodable, Sendable { let reps: Int?; let weightKg: Double? }
@@ -155,12 +159,13 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     let before: Effort?
     let planned: Planned?
     // The plan the movement fell short of or, planned with none, the last time; nothing once it met its plan.
-    var comparison: String? {
+    var comparison: SpokenText? {
       if let planned, let top = planned.top {
         let short = top.reps.map { now.reps < $0 } == true && (top.weightKg.map { now.weightKg <= $0 } ?? true)
-        return short ? String(localized: "Planned \(GymReadout.target(planned.scheme))", comment: "The finish receipt: the plan a movement fell short of, Planned 3 × 8 · 16") : nil
+        guard short else { return nil }
+        return SpokenText.scheme(planned.scheme).within { String(localized: "Planned \($0)", comment: "The finish receipt: the plan a movement fell short of, Planned 3 × 8 · 16") }
       }
-      return before.map { String(localized: "Last time \($0.reading)", comment: "The finish receipt: the same movement in the workout before, Last time 3 × 8 · 16") }
+      return before?.reading.within { String(localized: "Last time \($0)", comment: "The finish receipt: the same movement in the workout before, Last time 3 × 8 · 16") }
     }
   }
   struct Against: Decodable, Sendable { let movements: [Movement] }
@@ -213,10 +218,10 @@ struct WorkoutReceipt: View {
             HStack(spacing: RoomSpace.inset) {
               Image(systemName: "medal").font(.title2).foregroundStyle(GymPalette.record).accessibilityHidden(true)
               VStack(alignment: .leading, spacing: 2) {
-                Text(record.record).font(.headline).foregroundStyle(GymPalette.record)
+                Text(record.record.text).font(.headline).foregroundStyle(GymPalette.record)
                 Text(record.past).font(.subheadline).foregroundStyle(GymPalette.inkDim)
               }
-            }.accessibilityElement(children: .ignore).accessibilityLabel(String(localized: "Personal record") + ", " + record.record + ", " + record.past)
+            }.accessibilityElement(children: .ignore).accessibilityLabel(String(localized: "Personal record") + ", " + record.record.spoken + ", " + record.past)
               .accessibilityIdentifier("workout-receipt-record").modifier(RecordArrival())
           }
         }
@@ -319,8 +324,8 @@ struct ReceiptLine: View {
   let line: WorkoutReceiptData.Line
 
   var spoken: String {
-    let reading = line.readings.joined(separator: String(localized: ", then ", comment: "Between two sets of a varied scheme read aloud"))
-    return [name, reading.isEmpty ? nil : reading, line.change, line.comparison].compactMap { $0 }.joined(separator: ", ")
+    let reading = line.readings.isEmpty ? [] : [line.readings.map(\.spoken).joined(separator: SpokenText.then)]
+    return ([name] + reading + line.changes.map(\.spoken) + [line.comparison?.spoken].compactMap { $0 }).joined(separator: ", ")
   }
 
   var body: some View {
@@ -337,12 +342,12 @@ struct ReceiptLine: View {
   var title: some View { Text(name).foregroundStyle(GymPalette.ink) }
 
   @ViewBuilder var reading: some View {
-    if !line.readings.isEmpty { Text(line.readings.joined(separator: " › ")).font(.subheadline).foregroundStyle(GymPalette.inkDim) }
+    if !line.readings.isEmpty { Text(line.readings.map(\.text).joined(separator: " › ")).font(.subheadline).foregroundStyle(GymPalette.inkDim) }
   }
 
   @ViewBuilder var notes: some View {
-    if let change = line.change { Text(change).font(.subheadline).foregroundStyle(GymPalette.accent) }
-    if let comparison = line.comparison { Text(comparison).font(.subheadline).foregroundStyle(GymPalette.inkDim) }
+    if !line.changes.isEmpty { Text(line.changes.map(\.text).joined(separator: ", ")).font(.subheadline).foregroundStyle(GymPalette.accent) }
+    if let comparison = line.comparison { Text(comparison.text).font(.subheadline).foregroundStyle(GymPalette.inkDim) }
   }
 }
 

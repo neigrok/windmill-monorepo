@@ -85,7 +85,9 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
   var hidden = false
   // The plan the workout started with, kept from the first change this phone makes to it.
   var startedPlan: SessionPlan?
-  static func key(_ session: ID<Session>) -> String { "rack:\(session.record)" }
+  // Gym's device rows share the prefix, so a walk is known by its workout's id.
+  static let rowPrefix = "rack:"
+  static func key(_ session: ID<Session>) -> String { rowPrefix + "\(session.record)" }
   // Engine §7.7 write map step 1's keys for gym: a start the server joined to the workout already open takes the walk this
   // phone kept under the id it minted to the joined workout.
   static let renameDeviceKey: DeviceKeyRename = { product, key, type, from, to in
@@ -149,6 +151,38 @@ struct KeepWorkoutWalk: Action {
   func decide(_ loaded: Session?, ids: IDSource) -> Decision<Void, GymRefusal> {
     guard loaded != nil else { return .refuse(.gone(sessionId.ref, .predicted)) }
     var plan = Plan(); plan.device(WorkoutWalk.key(sessionId), walk.json); return .write(plan)
+  }
+}
+
+// The walks of finished workouts, forgotten as a receipt closes, with any whose receipt the app closed on before.
+struct ForgetFinishedWalks: Action {
+  var scope: ScopeRef { Gym.scope }
+  func load(_ read: Reader) throws -> [String] {
+    let rows = try read.devices(prefix: WorkoutWalk.rowPrefix)
+    let finished = try read.repository(Session.self).all(in: .drawn).filter { !$0.isOpen }
+    return finished.map { WorkoutWalk.key($0.id) }.filter { rows[$0] != nil }
+  }
+  func decide(_ keys: [String], ids: IDSource) -> Decision<Void, GymRefusal> {
+    guard !keys.isEmpty else { return .unchanged(()) }
+    var plan = Plan()
+    for key in keys { plan.device(key, nil) }
+    return .write(plan)
+  }
+}
+
+// The open workout's discard and, in the same act, the walk this phone kept for it.
+struct DiscardWorkout: ActAction {
+  let id: ID<Session>
+  func load(_ read: ActReader) throws -> TrainingState { try DiscardOpenSession(id).load(read) }
+  func decide(_ loaded: TrainingState, ids: ActIDSource) throws(Violation) -> ActDecision<Void, GymRefusal> {
+    let discard: [ScopedPlan]
+    switch try DiscardOpenSession(id).decide(loaded, ids: ids) {
+    case .write(let act, _): discard = act.segments
+    case .unchanged: discard = []
+    case .refuse(let refusal): return .refuse(refusal)
+    }
+    var forgotten = Plan(); forgotten.device(WorkoutWalk.key(id), nil)
+    return .write(ActPlan(discard + [ScopedPlan(Gym.scope, forgotten)]), ())
   }
 }
 
@@ -659,11 +693,14 @@ struct LogWorkoutSet: Action {
   func closeReceipt() {
     guard receipt != nil else { return }
     receipt = nil; if handoff == nil { handoff = .detail(sessionId) }; message = nil
+    walk.startedPlan = nil
+    // A walk that could not be forgotten waits for the next receipt.
+    do { _ = try gym.runner.run(ForgetFinishedWalks()) } catch { gym.report("gym_action", error) }
   }
   // Discard removes the workout its question named, open here or finished elsewhere since, as one act: none of it waits
   // here after, not a rack save, a receipt or a way out.
   func discard(_ id: ID<Session>) {
-    guard let result = gym.run(DiscardOpenSession(id)), result.refusal == nil else { message = gym.error; return }
+    guard let result = gym.run(DiscardWorkout(id: id)), result.refusal == nil else { message = gym.error; return }
     if sessionId == id { clear() }
   }
   func accountChanged() { gym.coachUnavailable = false; clear(); restore() }

@@ -213,3 +213,35 @@ extension Instant {
 extension Binding where Value == Instant {
   var date: Binding<Date> { Binding<Date>(get: { wrappedValue.date }, set: { wrappedValue = Instant($0) }) }
 }
+
+// What a line writes and what VoiceOver says for it, its glyphs in words: *60 × 8* and *60 kilograms, 8 reps*. A line of words
+// is said as it is written.
+nonisolated struct SpokenText: Equatable {
+  let text: String
+  let spoken: String
+
+  init(_ text: String, spoken: String? = nil) { self.text = text; self.spoken = spoken ?? text }
+
+  static func load(_ kg: Double?) -> SpokenText {
+    guard let kg else { return SpokenText(GymReadout.last) }
+    let weight = GymReadout.weight(kg)
+    return SpokenText(weight, spoken: String(localized: "\(weight) kilograms"))
+  }
+  // A set's load, unsaid where the plan leaves it to last time, and its reps.
+  static func set(_ target: SetTarget) -> SpokenText {
+    let reps = target.reps.map { GymCount.of($0, .rep) } ?? String(localized: "max reps")
+    let words = target.weightKg.map { "\(load($0).spoken), \(reps)" } ?? reps
+    return SpokenText(GymReadout.setTarget(target), spoken: words)
+  }
+  // A scheme: *3 sets, 60 kilograms, 8 reps*, or set by set where its sets differ.
+  static func scheme(_ sets: [SetTarget]) -> SpokenText {
+    let words = if sets.isEmpty { String(localized: "Open plan") }
+      else if SetTarget.straight(sets) { "\(GymCount.of(sets.count, .set)), \(set(sets[0]).spoken)" }
+      else { sets.map { set($0).spoken }.joined(separator: then) }
+    return SpokenText(GymReadout.target(sets), spoken: words)
+  }
+  static var then: String { String(localized: ", then ", comment: "Between two sets of a varied scheme read aloud") }
+
+  // The same sentence around both readings.
+  func within(_ sentence: (String) -> String) -> SpokenText { SpokenText(sentence(text), spoken: sentence(spoken)) }
+}

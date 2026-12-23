@@ -39,8 +39,8 @@ import GymDomain
     #expect(routing == GymRoomRouting())
   }
 
-  // Share with Coach asks at once with an account; without one it opens Keep your log and asks once, when that sheet closes
-  // signed in, and never after a sheet that closed signed out, even when a later sign-in succeeds.
+  // The receipt's Coach asks at once with an account; without one it opens Keep your log and asks once, when that sheet
+  // closes signed in, and never after a sheet that closed signed out, even when a later sign-in succeeds.
   @Test func shareWithCoachWaitsForTheSignInItOpened() {
     var signedIn = GymRoomRouting()
     #expect(signedIn.receive(.coach, needsSignIn: false, signedOut: false) == [.ask("Check my last workout.", send: true)])

@@ -654,7 +654,7 @@ and Android disagree.
   outside the app on the expanded Island (04.6) and the compact Lock Screen card (04.7, task 69),
   neither of which says what is unsent. 04.3's expanded presentation draws a moving rest bar the build
   does not carry; 04.6 is what it draws. The receipt says each change under its movement
-  (W.13); a reorder alone still offers *Save to ‹routine›* and is said nowhere, since the plan's diff carries no order lines.
+  (W.13), a reorder as *Moved* under each movement that moved.
   Coach answers during an open workout on the web, iOS and Android alike.
 - **The rack's load is its field (owner ruling 2026-11-06; 03.23A 🚀 In production 2026-11-07).** Board
   03.23 in the Gym · iOS file (`vdmdiKWrmZoS1FtcvJRf6O`) drew the numeral turning into a field while the
