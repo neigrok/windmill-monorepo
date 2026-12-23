@@ -2052,15 +2052,18 @@ esac
         opened = int(re.search(r"const OPEN: usize = ([0-9_]+);", connections)[1])
         self.assertEqual((answer, opened), (68, 1024))
 
+        links = (root / "services/gym/crates/server/src/public/shared_reads.rs").read_text()
+        linked = int(re.search(r"pub const HELD: ByteCount = ByteCount::new\((\d+) \* 1024 \* 1024\);", links)[1])
+
         # At rest, and 128 KiB of buffers a connection, as measured (each service's RUNBOOK.md, "Memory").
         settings = {}
-        for product, at_rest in (("roadmap", 7), ("gym", 25)):
+        for product, at_rest, strangers in (("roadmap", 7, 0), ("gym", 25, linked)):
             container = re.split(r"\n  (?! )", compose.split(f"\n  {product}:\n", 1)[1], maxsplit=1)[0]
             workers = int(re.search(product.upper() + r'_ENGINE_CONNECTIONS: "(\d+)"', container)[1])
             held = int(re.search(product.upper() + r'_DOORS_HELD_MIB: "(\d+)"', container)[1])
             limit = int(re.search(r"mem_limit: (\d+)m", container)[1])
-            settings[product] = (workers, held, at_rest + held + workers * answer + opened * 128 // 1024, limit)
-        self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 385, 512)})
+            settings[product] = (workers, held, at_rest + held + strangers + workers * answer + opened * 128 // 1024, limit)
+        self.assertEqual(settings, {"roadmap": (4, 256, 663, 768), "gym": (2, 96, 401, 512)})
 
     def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
         workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))

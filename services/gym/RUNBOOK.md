@@ -70,37 +70,47 @@ can take is a sum, in MiB:
 |---|---|
 | at rest | 25 |
 | held by the doors and by agents | 96 |
+| answers to links nobody has read yet | 16 |
 | an answer each worker makes, 68 each | 136, for 2 |
 | buffers of 1 024 connections, 128 KiB each | 128 |
-| **the most** | **385** |
+| **the most** | **401** |
 | `mem_limit` | 512 |
 
 `backend/test/deploy/deploy_production_test.py` holds these to the compose file and the library's limits.
 
 **What a read of the log takes is not in the sum.** The statistics, the last times, a page of the log and a live link
-each load every set the account holds, about 3 KiB a set, and let it go once they have answered. The 127 MiB over are
-for these. Two tools work at once (`Service::TOOLS_AT_ONCE`), whoever calls them. The next waits its turn for 10 s, then
-answers `busy`, having done nothing.
+each load every set the account holds, about 3 KiB a set, and let it go once they have answered. The 111 MiB over are
+for these. So few work at once, whoever asks, and the next waits its turn for 10 s, then is told `busy`, having done
+nothing:
+- two tools (`Service::TOOLS_AT_ONCE`);
+- one read by a link (`SharedReads::AT_ONCE`), in a line of its own, so a stranger never stands before the owner's agent.
 
-Measured on 2026-12-23 on a Mac under other work, a debug build, by the process's highest resident memory, a new process
+Together they take three of the doors' four connections. The fourth is left for a hello, a list of links and `/health`.
+
+Measured on 2026-12-24 on a Mac under other work, a debug build, by the process's highest resident memory, a new process
 for each line and each workout of 25 sets with a note on each:
 
 | Asked at once | 10 000 sets | 50 000 sets |
 |---|---|---|
-| nothing | 28 MiB | 28 MiB |
-| the statistics, the last times, a page of the log or a live link, one alone | 61 to 64 | 180 to 191 |
-| a snapshot link | 37 | 63 |
-| four statistics, two of them waiting | 85 | 329 |
-| four tools of three kinds, two of them waiting | 102 | 323 |
-| four statistics, a pull and two reads of a snapshot link | 101 | 371 |
-| four statistics, a pull and two reads of a live link | 136 | 575 |
-| four reads of a live link | 155 | 603 |
+| nothing | 27 MiB | 26 MiB |
+| the statistics, the last times, a page of the log or a live link, one alone | 58 to 64 | 177 to 192 |
+| a snapshot link | 36 | 61 |
+| four statistics, two of them waiting | 99 | 367 |
+| four tools of three kinds, two of them waiting | 97 | 356 |
+| two statistics and a live link | 96 | 407 |
+| four statistics, a pull and two reads of a live link | 123 | 479 |
+| readers of a live link, asking on and on | 87 | 288 |
+| 980 readers of a snapshot link who take nothing of their answers | 107 | |
+| two tools, asking on and on | | 455 |
+| two tools and two readers of a live link, asking on and on | 161 | **668** |
 
-So the tools stay within the limit at 50 000 sets, some ten years of training, however many are asked at once. **Reads of a
-live link are in no line.** Four load at once, as the doors have four connections, and at 50 000 sets they pass the limit
-with no tool beside them. Docker then starts the service again on the same store, and a call it cut off is sent again.
-While the four hold those connections, a hello, a tool's read and `/health` wait for one and answer `503` when none comes
-free in time. To end it, revoke the link.
+**At 50 000 sets, some ten years of training, two tools and a link asked without a pause pass the limit.** Either alone
+stays within it. By these numbers that takes a log of some 36 000 sets with the rest of the sum nearly empty, and of some
+8 000 with all of it at its most. Docker then starts the service again on the same store, and a call it cut off is sent
+again. To end it, revoke the link.
+
+A tool that reads a whole log counts it in one go, and until it has, the service may answer no one else. That is most of the
+time the read takes: at 50 000 sets 4 s in a debug build, where a link's read, on a thread of its own, holds nobody up.
 
 ## The share links
 

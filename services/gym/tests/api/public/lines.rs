@@ -1,5 +1,6 @@
 use reqwest::Method;
 use serde_json::{Value, json};
+use sqlx::{Connection, PgConnection};
 
 use crate::support::{Served, with_gym};
 
@@ -42,6 +43,9 @@ async fn a_line_tells_the_route_the_outcome_and_the_time_and_nothing_a_person_wr
             ask(Method::GET, &format!("/shared-logs/{log_token}"), Value::Null).await.0,
             ask(Method::GET, &format!("/shared-logs/{log_token}?limit=Secretlimit"), Value::Null).await.0,
             ask(Method::GET, "/shared-logs/Secrettoken", Value::Null).await.0,
+            ask(Method::GET, "/shared-logs/%FF", Value::Null).await.0,
+            ask(Method::POST, &format!("/sessions/{log_token}/share"), Value::Null).await.0,
+            ask(Method::DELETE, &format!("/sessions/{log_token}/share"), Value::Null).await.0,
             ask(Method::DELETE, "/log-shares/log-link-1", Value::Null).await.0,
             ask(Method::DELETE, "/sessions/workout-1/share", Value::Null).await.0,
         ];
@@ -73,7 +77,7 @@ async fn a_line_tells_the_route_the_outcome_and_the_time_and_nothing_a_person_wr
             .filter_map(|line| Some(format!("{} {}", line["operation"].as_str()?, line["outcome"].as_str()?)))
             .collect();
         assert!(read.to_string().contains("Secretnote"));
-        assert_eq!(statuses, [400, 200, 200, 200, 400, 404, 204, 204]);
+        assert_eq!(statuses, [400, 200, 200, 200, 400, 404, 404, 404, 204, 204, 204]);
         assert_eq!(said, json!([{"n": 1, "s": "ok", "seq": 4}]));
         assert_eq!(pulled, 6);
         assert_eq!(leaked, Vec::<&str>::new(), "{told}");
@@ -95,12 +99,50 @@ async fn a_line_tells_the_route_the_outcome_and_the_time_and_nothing_a_person_wr
                 "gym.rest.shared_log ok",
                 "gym.rest.shared_log refused",
                 "gym.rest.shared_log refused",
+                "gym.rest.shared_log refused",
+                "gym.rest.share_workout refused",
+                "gym.rest.revoke_workout_share ok",
                 "gym.rest.revoke_log_share ok",
                 "gym.rest.revoke_workout_share ok",
                 "push ok",
                 "pull ok",
             ]
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_fault_of_the_engine_is_one_error_line_which_holds_its_cause() {
+    with_gym("one_report", async |gym| {
+        let mut database = PgConnection::connect(gym.database_url()).await.unwrap();
+        sqlx::query("alter table gym.log_shares add constraint no_links check (false)")
+            .execute(&mut database)
+            .await
+            .unwrap();
+
+        let link = json!({"id": "log-link-1", "mode": "live", "scope": "all"});
+        let answered = gym.ask(Method::POST, "/log-shares", "john-session", link).await;
+
+        let lines = gym.lines();
+        let told = |member: &str| -> Vec<String> {
+            let told = lines.iter().filter(|line| line["level"] != "INFO");
+            told.map(|line| line[member].as_str().unwrap_or_default().to_owned()).collect()
+        };
+        assert_eq!(
+            answered,
+            (500, json!({"code": "internal", "error": "the gym service failed, and the failure is reported"}))
+        );
+        assert_eq!(told("level"), ["ERROR", "WARN"]);
+        assert_eq!(told("operation"), ["", "gym.rest.create_log_share"]);
+        assert_eq!(
+            told("fault"),
+            [
+                "fault: postgres: 23514 new row for relation \"log_shares\" violates check constraint \"no_links\"",
+                ""
+            ]
+        );
+        assert_eq!(told("error"), ["", "the engine failed inside, at share_log"]);
     })
     .await;
 }

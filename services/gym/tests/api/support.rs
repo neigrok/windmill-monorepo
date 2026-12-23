@@ -8,7 +8,7 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::routing::{post, put};
 use futures_util::StreamExt;
-use reqwest::Method;
+use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
 use server::config::Config;
 use server::service::Service;
@@ -150,10 +150,15 @@ impl Served {
         (status, answered.json().await.unwrap_or_default())
     }
 
+    // A request to a REST route, on a connection of its own.
+    pub fn request(&self, method: Method, path: &str) -> RequestBuilder {
+        let url = format!("http://{}/gym/v1{path}", self.public);
+        reqwest::Client::new().request(method, url)
+    }
+
     // A request to a REST route by whoever holds `token`, and what it is answered; no body is null.
     pub async fn ask(&self, method: Method, path: &str, token: &str, body: Value) -> (u16, Value) {
-        let url = format!("http://{}/gym/v1{path}", self.public);
-        let mut sent = reqwest::Client::new().request(method, url);
+        let mut sent = self.request(method, path);
         if !token.is_empty() {
             sent = sent.bearer_auth(token);
         }

@@ -1,5 +1,5 @@
 use actions::reads::Reads;
-use actions::revoke_share::RevokeShareAction;
+use actions::revoke_workout_share::RevokeWorkoutShareAction;
 use actions::writes::Writes;
 use domain::ids::WorkoutId;
 use serde::Serialize;
@@ -38,7 +38,7 @@ impl ToolCall for RevokeShare {
         self,
         gym: &AccountGym<'_, R, W>,
     ) -> Result<RevokedOut, Refusal> {
-        gym.write(RevokeShareAction::new(self.workout.clone())).await?;
+        gym.write(RevokeWorkoutShareAction::new(self.workout.clone())).await?;
 
         Ok(RevokedOut {
             revoked: true,

@@ -20,7 +20,7 @@ pub mod read_statistics;
 pub mod read_workouts;
 pub mod reads;
 pub mod revoke_log_share;
-pub mod revoke_share;
+pub mod revoke_workout_share;
 pub mod save_note;
 pub mod share_log;
 pub mod share_workout;

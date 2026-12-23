@@ -10,13 +10,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use actions::list_log_shares::ListLogSharesAction;
-use actions::read_shared_log::ReadSharedLogAction;
-use actions::read_shared_workout::ReadSharedWorkoutAction;
 use actions::share_log::ShareLogAction;
 use actions::writes::{DoorAnswer, WriteAction, Writes};
 use axum::Router;
-use axum::http::header::{CACHE_CONTROL, REFERRER_POLICY};
-use axum::http::{HeaderMap, HeaderName};
+use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::{delete, get, post};
 use domain::addresses::AppOrigin;
@@ -26,15 +23,13 @@ use service_shell::public::app_admission::{AppAdmission, AppInadmissible};
 use service_shell::public::body::BodyReader;
 use service_shell::public::rest::RestRoute;
 use storage::log_shares::PgLogShares;
-use storage::sets::PgSets;
-use storage::workout_shares::PgWorkoutShares;
-use storage::workouts::PgWorkouts;
 use sync_core::id::AccountId as EngineAccount;
 use sync_postgres::store::PgStore;
 
 use crate::engine_writes::EngineWrites;
 use crate::errors::ApiError;
 use crate::product::GYM;
+use crate::public::shared_reads::SharedReads;
 
 // The links to a workout and to the log: their owner makes and ends them, and whoever has one reads by it.
 pub fn router(app: AppRoutes) -> Router {
@@ -67,15 +62,10 @@ pub struct AppRoutes {
     writes: Arc<EngineWrites>,
     share_log: ShareLogAction<EngineWrites>,
     list_log_shares: ListLogSharesAction<PgStore, PgLogShares>,
-    read_shared_workout: ReadSharedWorkoutAction<PgStore, PgWorkouts, PgSets, PgWorkoutShares>,
-    read_shared_log: ReadSharedLogAction<PgStore, PgWorkouts, PgSets, PgLogShares>,
+    shared_reads: SharedReads,
 }
 
 impl AppRoutes {
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "each is one thing a route acts through"
-    )]
     pub fn new(
         admission: AppAdmission<HostCredentials>,
         bodies: BodyReader,
@@ -83,8 +73,7 @@ impl AppRoutes {
         writes: Arc<EngineWrites>,
         share_log: ShareLogAction<EngineWrites>,
         list_log_shares: ListLogSharesAction<PgStore, PgLogShares>,
-        read_shared_workout: ReadSharedWorkoutAction<PgStore, PgWorkouts, PgSets, PgWorkoutShares>,
-        read_shared_log: ReadSharedLogAction<PgStore, PgWorkouts, PgSets, PgLogShares>,
+        shared_reads: SharedReads,
     ) -> Self {
         Self {
             admission,
@@ -93,8 +82,7 @@ impl AppRoutes {
             writes,
             share_log,
             list_log_shares,
-            read_shared_workout,
-            read_shared_log,
+            shared_reads,
         }
     }
 
@@ -139,16 +127,8 @@ impl AppRoutes {
         &self.list_log_shares
     }
 
-    pub fn read_shared_workout(
-        &self,
-    ) -> &ReadSharedWorkoutAction<PgStore, PgWorkouts, PgSets, PgWorkoutShares> {
-        &self.read_shared_workout
-    }
-
-    pub fn read_shared_log(
-        &self,
-    ) -> &ReadSharedLogAction<PgStore, PgWorkouts, PgSets, PgLogShares> {
-        &self.read_shared_log
+    pub fn shared_reads(&self) -> &SharedReads {
+        &self.shared_reads
     }
 }
 
@@ -165,12 +145,6 @@ pub enum AppRoute {
 }
 
 impl AppRoute {
-    // What a link opens is kept by no cache, and its address, which holds the token, is told to no other site.
-    pub const BY_LINK: [(HeaderName, &str); 2] = [
-        (CACHE_CONTROL, "no-store"),
-        (REFERRER_POLICY, "no-referrer"),
-    ];
-
     pub fn answer(self, began: Instant, answered: Result<Response, ApiError>) -> Response {
         let name = match self {
             Self::ShareWorkout => "share_workout",

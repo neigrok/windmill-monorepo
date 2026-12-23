@@ -48,3 +48,26 @@ async fn a_product_with_no_mcp_has_no_mcp_route_document_or_policy() {
     })
     .await;
 }
+
+// Nothing listens on port 1, and time that stands still passes the wait for a connection at once.
+#[tokio::test(start_paused = true)]
+async fn a_start_with_no_database_says_so_and_names_no_migration() {
+    let orchard = Product::new("orchard", 9100, 9101);
+    let variables = deployment(
+        orchard,
+        "postgresql://127.0.0.1:1/orchard",
+        "http://127.0.0.1:1",
+    );
+    let settings = Settings::new(orchard, &variables).unwrap();
+    let binding = ProbeBinding::new().unwrap().into_binding();
+
+    let started = Host::start(&settings, Arc::new(WallClock), binding, &MIGRATOR).await;
+
+    assert_eq!(
+        started.err().map(|error| error.to_string()).as_deref(),
+        Some(
+            "the database gave no connection to start with: postgres: pool timed out while waiting for an open \
+             connection"
+        )
+    );
+}

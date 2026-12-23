@@ -1,16 +1,18 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::Json;
-use axum::extract::rejection::QueryRejection;
+use axum::Extension;
+use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
-use axum::response::{IntoResponse, Response};
+use axum::http::HeaderMap;
+use axum::response::Response;
 use domain::ids::{MovementId, RoutineId, WorkoutId};
 use domain::reads::history::{HistoryFilter, PageCursor, PageLimit};
 use domain::share::ShareToken;
 use domain::time::{EpochMillis, Period};
 use rest::history::HistoryOut;
 use serde::Deserialize;
+use sync_http::head::Peer;
 
 use crate::errors::{ApiError, SentError};
 use crate::public::routes::{AppRoute, AppRoutes};
@@ -18,7 +20,7 @@ use crate::public::time_zone::ReaderZone;
 
 // What of a log its reader asks for: a part of what the link opens, a page of it, and by whose calendar.
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct HistoryIn {
     from: Option<u64>,
     until: Option<u64>,
@@ -80,12 +82,15 @@ impl HistoryIn {
 // `GET /gym/v1/shared-logs/{token}`: the log, to whoever has its link, and never more of it than the link opens.
 pub async fn shared_log(
     State(routes): State<Arc<AppRoutes>>,
-    Path(token): Path<String>,
+    Extension(peer): Extension<Peer>,
+    path: Result<Path<String>, PathRejection>,
     query: Result<Query<HistoryIn>, QueryRejection>,
+    headers: HeaderMap,
 ) -> Response {
     let began = Instant::now();
 
     let answered: Result<Response, ApiError> = async {
+        let Path(token) = path.map_err(|_| ApiError::no_such_link())?;
         let token = ShareToken::sent(&token).ok_or_else(ApiError::no_such_link)?;
         let Query(asked) = query.map_err(SentError::Query)?;
         let filter = asked.filter()?;
@@ -93,8 +98,8 @@ pub async fn shared_log(
         let limit = asked.limit()?;
         let zone = asked.zone()?;
 
-        let shared = routes.read_shared_log().run(&token, filter).await?;
-        let shared = shared.ok_or_else(ApiError::no_such_link)?;
+        let reads = routes.shared_reads();
+        let (turn, shared) = reads.read_log(peer, &headers, token, filter).await?;
 
         let history = shared.history();
         let page = history.page(cursor.as_ref(), limit);
@@ -103,7 +108,8 @@ pub async fn shared_log(
             Some(ProjectionIn::Progress) => out.with_progress(history, shared.read_at()),
             None => out,
         };
-        Ok((AppRoute::BY_LINK, Json(out)).into_response())
+
+        turn.answer(&out)
     }
     .await;
 

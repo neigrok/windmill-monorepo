@@ -2,15 +2,18 @@ use std::error::Error;
 use std::fmt;
 
 use actions::errors::WriteFailure;
-use axum::extract::rejection::QueryRejection;
+use axum::extract::rejection::{PathRejection, QueryRejection};
 use axum::http::StatusCode;
 use binding::errors::BindError;
 use domain::errors::{IdError, QueryError, Reason, Refusal};
 use mcp::catalogue::ContractError;
 use service_shell::errors::{StartError as HostError, UnreadBody};
 use service_shell::failure::{BodyFault, Failure};
+use service_shell::line::NoPlace;
 use service_shell::public::app_admission::AppInadmissible;
+use sync_http::errors::ShareRefusal;
 use sync_server::errors::StoreFault;
+use tokio::task::JoinError;
 
 // Why the service never served: gym's own rails, its tools' contract, or a step every product's start has.
 #[derive(Debug)]
@@ -41,6 +44,7 @@ impl From<HostError> for StartError {
 // What a REST request sent that its route takes nothing from.
 #[derive(Debug)]
 pub enum SentError {
+    Path(PathRejection),
     Id(IdError),
     Query(QueryRejection),
     Body(serde_json::Error),
@@ -54,6 +58,7 @@ pub enum SentError {
 impl fmt::Display for SentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::Path(error) => write!(formatter, "{error}"),
             Self::Id(error) => write!(formatter, "{error}"),
             Self::Query(error) => write!(formatter, "{error}"),
             Self::Body(error) => write!(
@@ -143,7 +148,7 @@ impl From<AppInadmissible> for ApiError {
 impl From<SentError> for ApiError {
     fn from(error: SentError) -> Self {
         let (code, logged) = match &error {
-            SentError::Id(_) => ("bad-id", error.to_string()),
+            SentError::Path(_) | SentError::Id(_) => ("bad-id", error.to_string()),
             SentError::Query(_) => ("bad-query", "the query is not the route's".to_owned()),
             SentError::Body(fault) => ("bad-body", BodyFault::new(fault).to_string()),
             SentError::Bounds(_) | SentError::CursorAlone | SentError::TimeZone => {
@@ -180,12 +185,43 @@ impl From<Refusal> for ApiError {
             Reason::Invalid | Reason::BadInstant => StatusCode::UNPROCESSABLE_ENTITY,
         };
 
-        Self(Failure::refused(status, reason.code(), &refusal))
+        // The sentence names the id that was sent, which may be a link's token in the wrong place.
+        let logged = reason.code().to_owned();
+        Self(Failure::refused_quoting(
+            status,
+            reason.code(),
+            &refusal,
+            logged,
+        ))
+    }
+}
+
+// Its address has as many requests under way as one may, or the answers wait to be read by whoever asked for them.
+impl From<ShareRefusal> for ApiError {
+    fn from(refusal: ShareRefusal) -> Self {
+        Self(Failure::busy(&refusal))
+    }
+}
+
+impl From<NoPlace> for ApiError {
+    fn from(no_place: NoPlace) -> Self {
+        Self(Failure::busy(&no_place))
+    }
+}
+
+// A task ends short only by a panic, which has its ERROR line already, or with the service. What panicked may quote a log.
+impl From<JoinError> for ApiError {
+    fn from(_: JoinError) -> Self {
+        Self(Failure::reported(&"the read ended before its answer"))
     }
 }
 
 impl From<WriteFailure> for ApiError {
     fn from(failure: WriteFailure) -> Self {
+        if let WriteFailure::Admission(fault) = &failure {
+            return Self(Failure::reported(fault));
+        }
+
         match failure.is_transient() {
             true => Self(Failure::busy(&failure)),
             false => Self(Failure::fault(&failure)),

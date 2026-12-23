@@ -473,9 +473,9 @@ services:
     restart: unless-stopped
     # As long as roadmap's, for the same work at the end.
     stop_grace_period: 15s
-    # Room for the most it may hold with the two settings below, in MiB: 25 at rest, 96 held by the doors, 68 for an
-    # answer each of its 2 workers makes, 128 of connection buffers, 385 in all, and 127 over for the logs agents and
-    # links read (services/gym/RUNBOOK.md, "Memory"). The three change together.
+    # Room for the most it may hold with the two settings below, in MiB: 25 at rest, 96 held by the doors, 16 by
+    # answers to links, 68 for an answer each of its 2 workers makes, 128 of connection buffers, 401 in all, and 111 over
+    # for the logs agents and links read (services/gym/RUNBOOK.md, "Memory"). The three change together.
     mem_limit: 512m
     read_only: true
     tmpfs:

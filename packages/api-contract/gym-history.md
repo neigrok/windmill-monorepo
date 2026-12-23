@@ -2,7 +2,7 @@
 
 The history is what a shared log shows. A device reads the same from its own copy of the log, and asks the server only for a log another person shared. It never derives lifetime progress from a history page.
 
-It reads completed workouts. Query parameters are `from` (inclusive epoch milliseconds), `until` (exclusive epoch milliseconds), `exercise` (stable movement ID), `routine` (stable routine ID), `before` and `beforeId` (descending keyset cursor), and `limit` (1–200, default 50). Ranges apply to session starts. A movement match includes the whole workout, not just that movement's sets. Routine names are frozen workout names; routine identity survives later deletion. Historical sessions whose routine had already been deleted before identity preservation have no routine filter identity.
+It reads completed workouts. Query parameters are `from` (inclusive epoch milliseconds), `until` (exclusive epoch milliseconds), `exercise` (stable movement ID), `routine` (stable routine ID), `before` and `beforeId` (descending keyset cursor), and `limit` (1–200, default 50). Any other parameter is a 400. Ranges apply to session starts. A movement match includes the whole workout, not just that movement's sets. Routine names are frozen workout names; routine identity survives later deletion. Historical sessions whose routine had already been deleted before identity preservation have no routine filter identity.
 
 The response contains:
 
@@ -16,7 +16,7 @@ The response contains:
 
 `GET /gym/v1/log-shares` returns `{shares:[...]}` with active links only, and takes `limit` and `offset`. `DELETE /gym/v1/log-shares/{id}` is idempotent and returns 204. All three routes require the owner session.
 
-`GET /gym/v1/shared-logs/{token}` is unauthenticated and accepts the history query. It returns the same safe history page plus `share:{mode,scope,from?,until?,createdAt,expiresAt}`. Recipient filters only narrow the authorized scope. Snapshot links freeze safe workout facts and names at creation; live links read the current completed workouts. Corrections and deletions affect live links; snapshots stay frozen. Unknown, revoked and expired tokens return the same 404. No public request settles or modifies a workout. Private Notes, Coach conversations, set notes, planned targets and owner identity are absent from both persistence snapshots and public responses.
+`GET /gym/v1/shared-logs/{token}` is unauthenticated and accepts the history query. It returns the same safe history page plus `share:{mode,scope,from?,until?,createdAt,expiresAt}`. Recipient filters only narrow the authorized scope. Snapshot links freeze safe workout facts and names at creation; live links read the current completed workouts. Corrections and deletions affect live links; snapshots stay frozen. Unknown, revoked and expired tokens return the same 404. Reads by a link are served one at a time; one that waits too long, or whose answer has no room, is a 503 `busy`, to be sent again. No public request settles or modifies a workout. Private Notes, Coach conversations, set notes, planned targets and owner identity are absent from both persistence snapshots and public responses.
 
 A preview is the device's own reading of its log with the proposed scope, and creates no link. One workout is shared by `POST /gym/v1/sessions/{id}/share` and opened by `GET /gym/v1/shared/{token}`.
 

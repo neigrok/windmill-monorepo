@@ -43,6 +43,8 @@ async fn a_live_link_reads_the_log_as_it_stands_and_a_snapshot_as_it_stood_until
 
         let ended = gym.ask(Method::DELETE, "/log-shares/log-link-1", "john-session", Value::Null).await;
         let opened_after = open(&frozen, "").await;
+        let not_a_text = gym.ask(Method::GET, "/shared-logs/%FF", "", Value::Null).await;
+        let (misspelt, _) = open(&live, "?untl=5").await;
         let (_, listed_after) = list().await;
 
         let token = frozen["token"].as_str().unwrap();
@@ -115,7 +117,12 @@ async fn a_live_link_reads_the_log_as_it_stands_and_a_snapshot_as_it_stood_until
             })
         );
         assert_eq!(ended, (204, Value::Null));
-        assert_eq!(opened_after.0, 404);
+        assert_eq!(
+            opened_after,
+            (404, json!({"code": "no-such-link", "error": "this link opens nothing: it ran out, was ended or never was"}))
+        );
+        assert_eq!(not_a_text, opened_after);
+        assert_eq!(misspelt, 400);
         assert_eq!(listed_after, json!({"shares": [live]}));
     })
     .await;

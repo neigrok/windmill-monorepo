@@ -35,6 +35,7 @@ use crate::errors::StartError;
 use crate::public::routes;
 use crate::public::routes::AppRoutes;
 use crate::public::routes::create_log_share::LogShareIn;
+use crate::public::shared_reads::SharedReads;
 
 // The shared host over gym's binding, and the engine and the desk its doors' writes go through.
 pub type GymHost<'s> = Host<
@@ -96,16 +97,11 @@ impl Service {
             Arc::clone(host.engine()),
             Arc::clone(&door_desk),
         ));
-        let app = AppRoutes::new(
-            host.app_admission(),
-            host.app_bodies(LogShareIn::BODY_BYTES),
-            origin.clone(),
-            Arc::clone(&app_writes),
-            ShareLogAction::new(app_writes),
-            ListLogSharesAction::new(
-                Arc::clone(&store),
-                PgLogShares::new(PgFrozenWorkouts::new()),
-                Arc::clone(clock),
+        let shared_reads = SharedReads::new(
+            host.address_room(
+                SharedReads::HELD,
+                SharedReads::ADDRESS_HELD,
+                SharedReads::ADDRESS_REQUESTS,
             ),
             ReadSharedWorkoutAction::new(
                 Arc::clone(&store),
@@ -119,6 +115,19 @@ impl Service {
                 PgLogShares::new(PgFrozenWorkouts::new()),
                 Arc::clone(clock),
             ),
+        );
+        let app = AppRoutes::new(
+            host.app_admission(),
+            host.app_bodies(LogShareIn::BODY_BYTES),
+            origin.clone(),
+            Arc::clone(&app_writes),
+            ShareLogAction::new(app_writes),
+            ListLogSharesAction::new(
+                Arc::clone(&store),
+                PgLogShares::new(PgFrozenWorkouts::new()),
+                Arc::clone(clock),
+            ),
+            shared_reads,
         );
         let public = routes::router(app);
 
