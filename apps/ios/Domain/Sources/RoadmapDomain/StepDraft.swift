@@ -132,18 +132,21 @@ public struct StepDraft: Equatable, Sendable {
   // line that renames one of the `items` the step no longer holds writes a subtask's words as a new one, and lets a link's
   // title go.
   public mutating func follow(_ now: Held, items: Set<String>) {
-    let mine = held
-    let was = base
-    base = now.named
-    held = base
-    if mine.fields.label != was.fields.label { held.fields.label = mine.fields.label }
-    if mine.fields.description != was.fields.description { held.fields.description = mine.fields.description }
-    if mine.note != was.note {
-      held.note = mine.note
-      base.note = was.note
-    }
+    var followed = standing(over: now)
+    if held.note != base.note { followed.base.note = base.note }
+    self = followed
     guard let line, let renamed = line.renames, !items.contains(renamed) else { return }
     self.line = line.kind == .subtask ? Line(.subtask, text: line.text, renames: nil, was: "") : nil
+  }
+
+  // The draft once `now` of it is written: the step holds that, and the words the person has yet to confirm stand over it.
+  public func standing(over now: Held) -> StepDraft {
+    var rest = StepDraft(of: step, holding: now)
+    if held.fields.label != base.fields.label { rest.held.fields.label = held.fields.label }
+    if held.fields.description != base.fields.description { rest.held.fields.description = held.fields.description }
+    if held.note != base.note { rest.held.note = held.note }
+    rest.line = line
+    return rest
   }
 
   // The step went on another device. The draft names it again as it is written, which brings the step back with the words.
@@ -167,6 +170,16 @@ public struct StepDraft: Equatable, Sendable {
       guard !isNew, let read = account.standingTree(tree.description) else { return nil }
       return read.step(step.description)?.present == true ? nil : .stepDeleted
     }
+  }
+
+  // Every word the person typed that stands nowhere else, in reading order.
+  public var words: [String] {
+    let typed = [held.fields.label == base.fields.label ? "" : held.fields.label,
+                 held.fields.description == base.fields.description ? "" : held.fields.description,
+                 held.note == base.note ? "" : held.note,
+                 line?.isUntouched == false ? line?.text ?? "" : ""]
+    let links = held.fields.links.filter { !base.fields.links.contains($0) }.flatMap { [$0.label, $0.url] }
+    return (typed + links).map(TextSpec.trimmed).filter { !$0.isEmpty }
   }
 
   // The note as the kit's draft of it, opened on the text the person typed over and saved by its own one save; none where

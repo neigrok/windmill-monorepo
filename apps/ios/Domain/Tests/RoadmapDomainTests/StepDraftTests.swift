@@ -75,6 +75,23 @@ struct StepDraftTests {
     #expect(draft.isChanged)
   }
 
+  @Test func aPartWrittenAloneLeavesTheOtherWordsStandingOverIt() {
+    let standing = StepDraft.Held(fields: StepDraftFields(label: "Big task", description: "Original", color: "sky"))
+    var draft = StepDraft(of: ID("step0001"), holding: standing)
+    draft.held.fields.description = "Typed"
+    draft.line = StepDraft.Line(.subtask)
+    draft.line?.text = " Small task "
+    var written = draft.base
+    written.fields.color = "plum"
+    written.fields.links = [Step.Link(url: "https://example.com", label: "Example")]
+
+    let rest = draft.standing(over: written)
+
+    #expect(Self.words(rest.base) == ["Big task", "Original", "plum", "https://example.com", ""])
+    #expect(Self.words(rest.held) == ["Big task", "Typed", "plum", "https://example.com", ""])
+    #expect(rest.words == ["Typed", "Small task"])
+  }
+
   @Test func confirmingADraftWritesWhatDiffersWithItsLineAndLetsItsRowGo() throws {
     let phone = RoadmapsTests.phone()
     let (tree, basics) = try RoadmapsTests.rooted(on: phone)
