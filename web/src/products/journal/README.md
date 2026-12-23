@@ -52,7 +52,10 @@ durable state and the editor keeps newer input available for retry. Pending text
 over older refusal notices; a save dismisses its day's earlier notices in one write through the
 runner's replica port (`dismissNotices`), which reads the journal's device rows and keeps them all while
 a refused claim of that day still speaks for its words. A refused claim whose page has been emptied leaves, its notice
-dismissed with it, and the account's own page stands again. Not now retires only the invitation.
+dismissed with it, and the account's own page stands again. No claim leaves while the editor of the page that reconciles it
+holds typing no save has taken, a staged body included (`holdClaims`): that typing is saved into the claim first. Another
+tab cannot see it, so a save says which claimed page it was typed over (`SavePage`'s `typedOver`), and where that claim has
+left meanwhile its words join the page that stands, account first, and never replace it. Not now retires only the invitation.
 
 Sign-in counts written days and preserves device-only drafts; the engine pins their bytes before
 Add or Discard. Device work without writing adopts automatically, including invitation state and

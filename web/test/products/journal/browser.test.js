@@ -777,6 +777,85 @@ test('Chromium: words a sign-in refuses stay on the screen unsaved, and reach th
   } finally { await context.close(); }
 });
 
+// The day's claim as the browser holds it, watched as the room's engine watches it, and the account's answer to it.
+async function claimDay(page, latest) {
+  await page.evaluate(async (latest) => {
+    const { watchClaims } = await import('/src/products/journal/pages.js');
+    const { localDay } = await import('/src/products/journal/localDay.js');
+    const base = { body: latest, mood: null, energy: null, source: 'typed' };
+    watchClaims(engine);
+    await engine.write(null, (device) => {
+      device.activeReplica.deviceRows('journal')['pendingClaim:early'] = { day: localDay(), claimId: 'early', base, latest: base,
+        touched: [], retirements: {}, claimResult: null, refusal: null };
+    }, ['self/journal']);
+  }, latest);
+  await body(page, latest);
+}
+async function refuseClaim(page) {
+  await page.evaluate(() => engine.write(null, (device) => {
+    device.activeReplica.deviceRows('journal')['pendingClaim:early'].refusal = 'too-large';
+  }, ['self/journal']));
+}
+function claimedDay(page) {
+  return page.evaluate(async () => {
+    const { localDay } = await import('/src/products/journal/localDay.js');
+    const replica = engine.device.activeReplica;
+    return { shown: document.querySelector('textarea').value, claim: replica.deviceRows('journal')['pendingClaim:early']?.latest.body ?? null,
+      account: replica.confirmedRow('self/journal', 'page', localDay()).x.body.text,
+      sent: replica.entries('self/journal').flatMap((entry) => entry.intent.cmd?.args.body ?? []) };
+  });
+}
+// Another tab, whose own editor holds nothing typed, refuses the claim and lets it leave.
+async function claimLeft(page) {
+  await page.evaluate(async () => {
+    const { watchClaims } = await import('/src/products/journal/pages.js');
+    watchClaims(engine);
+  });
+  await refuseClaim(page);
+  await page.waitForFunction(() => engine.readDeviceRows('journal')['pendingClaim:early'] === undefined);
+}
+const saves = (page, count) => page.waitForFunction((count) => Number(document.querySelector('main').dataset.saveTick) === count, count);
+
+test('Chromium: words typed on after a cleared claim stay in the claim the account then refuses, and a line break alone gives the day back', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const page = await open(context, 'journal-claim-typed-on');
+    const textbox = page.getByRole('textbox', { name: 'Body' });
+    await claimDay(page, 'Early words');
+    await textbox.fill('');
+    await saves(page, 1);
+
+    await textbox.fill('New words');
+    await refuseClaim(page);
+    await saves(page, 2);
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    assert.deepEqual(await claimedDay(page), { shown: 'New words', claim: 'New words', account: 'account text', sent: [] });
+
+    await textbox.fill('\n');
+    await body(page, 'account text');
+    assert.deepEqual(await claimedDay(page), { shown: 'account text', claim: null, account: 'account text', sent: [] });
+  } finally { await context.close(); }
+});
+
+test('Chromium: words typed over a claim another tab saw leave join the page the account holds', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const writing = await open(context, 'journal-claim-left-elsewhere');
+    const other = await open(context, 'journal-claim-left-elsewhere');
+    const textbox = writing.getByRole('textbox', { name: 'Body' });
+    await claimDay(writing, 'Early words');
+    await textbox.fill('');
+    await saves(writing, 1);
+
+    await textbox.fill('New words');
+    await claimLeft(other);
+    await saves(writing, 2);
+    assert.deepEqual(await claimedDay(writing), { shown: 'account text\n\nNew words', claim: null, account: 'account text', sent: ['account text\n\nNew words'] });
+  } finally { await context.close(); }
+});
+
 test('Chromium: unmounting the editor sends the staged body', async () => {
   await ready;
   const context = await browser.newContext();

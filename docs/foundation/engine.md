@@ -4486,7 +4486,8 @@ their retries may still produce the successful result needed for reconciliation.
 
 Reconcile only when that result and a complete, digest-checked joined page in the same epoch are
 both durable: a live cursor without a partial-row key covers the result seq, with no boot staging,
-behind flag or digest failure. Either arrival order is legal. In one local read-and-commit:
+behind flag or digest failure. Either arrival order is legal. Typing no save has taken yet, in an open editor or kept as
+the day's draft, is saved into the pending record first, and the reconciliation waits for it. In one local read-and-commit:
 
 - Preserve the confirmed account prose and replace the frozen anonymous contribution with the
   latest edited contribution. If joined body equals the frozen body, use the latest body. Otherwise,
@@ -4554,7 +4555,8 @@ stood before it and gives way to words another device writes after it. Signed ou
 nothing is sent. Signed in, a page whose claim the account has not answered keeps its pending record, emptied, even where the
 claim has yet to be sent: the next push still carries the deleted words, and reconciliation then removes this device's words
 from the account and no others. A refused claim whose page holds no text, deleted or typed away before the refusal or after
-it, leaves with its record, and the account's own page shows again. Deleting is not an undoable act: the emptied page is an
+it, leaves with its record once nothing typed over it is unsaved, and the account's own page shows again, in an open editor
+too. Deleting is not an undoable act: the emptied page is an
 invisible ordering marker, an echo quoting the page retracts with its passage, and the server keeps no earlier version of
 the page (**Revisions**, below).
 

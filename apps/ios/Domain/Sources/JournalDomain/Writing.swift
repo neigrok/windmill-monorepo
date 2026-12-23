@@ -289,26 +289,30 @@ public struct ClaimPage: Action {
   }
 }
 
+// A claim the account has answered, worked into its day's page. Typing no save has taken, `unsaved` in the editor or kept as
+// the day's draft, is the claim's own: the claim stays until it is saved.
 public struct ReconcileClaim: Action {
   public typealias Refusal = JournalRefusal
   public let scope = Journal.scope
   public let day: LocalDay
   public let claimId: String
-  public init(day: LocalDay, claimId: String) { self.day = day; self.claimId = claimId }
+  public let unsaved: Bool
+  public init(day: LocalDay, claimId: String, unsaved: Bool) { self.day = day; self.claimId = claimId; self.unsaved = unsaved }
   public func load(_ read: Reader) throws -> JournalWriteState { try JournalWriteState(read, day: day) }
 
   public func decide(_ loaded: JournalWriteState, ids: IDSource) throws(Violation) -> Decision<Bool, JournalRefusal> {
     guard var pending = loaded.pending.first(where: { $0.claimId == claimId }) else { return .unchanged(false) }
+    let unsaved = unsaved || loaded.editorDraft?.day == day
     if pending.refusal != nil {
       // A refused claim holds its day for the words this device alone keeps; emptied, it holds none, and leaves.
-      guard !pending.latest.isWritten else { return .unchanged(false) }
+      guard JournalWriting.editorTakesPage(pending.latest, unsaved: unsaved) else { return .unchanged(false) }
       var plan = Plan()
       try JournalWriting.retire(pending.retirements, in: &plan, at: loaded.moment)
       plan.device(pending.key, nil)
       return .write(plan, true)
     }
 
-    guard let result = pending.result, let epoch = try? result.member("epoch").asString(),
+    guard !unsaved, let result = pending.result, let epoch = try? result.member("epoch").asString(),
           let seq = try? result.member("seq").asInteger() else { return .unchanged(false) }
     if let current = loaded.checkpoint.epoch, current != epoch {
       let outstanding = loaded.commands.contains { $0.command.name == Journal.Commands.claimPage && $0.command.args["claimId"] == .string(claimId) }
@@ -358,6 +362,10 @@ public enum JournalWriting {
     }
     return [DeviceWrite(key: "pendingClaim:\(id)", value: .object(pending))]
   }
+
+  // An editor takes the page the store holds for its day exactly when it holds no writing and nothing typed in it is unsaved.
+  // What is typed next is saved over the whole page, so an account's page that stands is the one on the screen.
+  public static func editorTakesPage(_ document: PageDocument, unsaved: Bool) -> Bool { !unsaved && !document.hasText }
 
   static func retired(_ state: JournalState) -> [String: JSON] { state.fields.filter { $0.value == "retired" } }
   static func retire(_ fields: [String: JSON], in plan: inout Plan, at moment: Moment) throws(Violation) {

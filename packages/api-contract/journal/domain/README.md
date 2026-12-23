@@ -13,8 +13,8 @@ value/action scene with its records reversed.
 | File | Cases |
 |---|---|
 | `rules.json` | One complete rule book: two entity facts and 18 rules |
-| `values.json` | 170 cases: bound specs, both command checks, state, content stamps and clocks, pending edits, contribution reconciliation, draft adoption and Talk's mark |
-| `page-actions.json` | 74 cases: bound and anonymous saves, words over a page's ratings and source, pages deleted, retirements, supersession, retained edits, confirmation proofs and reconciliation |
+| `values.json` | 176 cases: bound specs, both command checks, state, content stamps and clocks, pending edits, contribution reconciliation, the page an editor takes, draft adoption and Talk's mark |
+| `page-actions.json` | 80 cases: bound and anonymous saves, words over a page's ratings and source, pages deleted, retirements, supersession, retained edits, confirmation proofs and reconciliation |
 | `echo-quotes.json` | 17 cases: NFC-equivalent quotations, original-body UTF-16 anchors, occurrence selection and real edits |
 
 `rules.json` is the gym corpus's `{entities,rules}` object. The other files are arrays of
@@ -38,6 +38,7 @@ and expected text, not an implementation-generated digest or abbreviated body.
 | `{op:"ContentClock.advance",clock,observed,now,actor}` | `{stamp}` or `{error:true}` on clock exhaustion |
 | `{op:"PendingClaim.reconcileBody",joined,base,latest}` | `{body}` |
 | `{op:"PendingClaim.edit",pending,document,retiring}` | `{pending}` |
+| `{op:"JournalWriting.editorTakesPage",document,unsaved}` | `{takes}`: whether an editor holding `document`, with typing no save has taken or without, takes the page the store holds |
 | `{op:"EditorDraft.adopt",incoming,current}` | `{current,recovered}`; each member is a complete draft or null |
 | `{op:"deviceRow",row,value}` | `{admitted}`: whether the value domain the registry declares for the device row `row` admits `value` |
 
@@ -121,7 +122,7 @@ in that result's epoch. A drawn prediction alone is never a confirmed joined row
 | `SaveWords` | `{day,body,source,retiring?}` | As `SavePage`, saving the words over the day's page as the device holds it: the pending claim's latest for its day, else the drawn page, else none. The save keeps that page's ratings, and its source when it is `spoken`; otherwise it saves the source it is handed. A body with no text removes the page whole: no ratings, source `typed` |
 | `DeletePage` | `{day}` | null. Unchanged for a day that holds no page and no draft; refused with `journal.day`, `future`, for a day after today |
 | `RetireJournalInvitation` | `{field}` | null |
-| `ReconcileClaim` | `{day,claimId}` | true once reconciled, confirmed without edits, or, for a refused claim whose latest page has no text, removed; false while waiting, refusing unsafe reconciliation, or replaying an old-epoch receipt |
+| `ReconcileClaim` | `{day,claimId,unsaved?}` | true once reconciled, confirmed without edits, or, for a refused claim whose latest page has no text, removed; false while waiting, for typing no save has taken included, refusing unsafe reconciliation, or replaying an old-epoch receipt |
 
 A decision is `{decision:{write:{gesture,result}}}`, `{decision:{unchanged:{result}}}` or
 `{decision:{refuse:<JournalRefusal>}}`. Refusals use `{invalid:<violation>}`, `{tooLarge:true}`,
@@ -156,6 +157,11 @@ its companion delta into the same atomic intent.
   including composed/decomposed Unicode and explicit nulls. A refused claim holds its day for the words this device alone
   keeps. Once its latest page has no text, deleted or typed away before the refusal or after it, `ReconcileClaim` removes the
   row and keeps its retirements, and the account's own page shows again.
+- **Typing unsaved (A.3).** An editor takes the page the store holds for its day exactly when it holds no writing, a line
+  break or a rating alone being none, and nothing typed in it is unsaved: what is typed next is saved over the whole page, so
+  the page has to be the one on the screen. Until then a refused claim stays. A claim the account took waits for typing alone:
+  `ReconcileClaim` leaves every claim while `unsaved` says an editor holds typing no save has taken, or while the day's draft
+  stands, and that typing is saved into it.
 - **Contribution replacement (A.3).** Exact frozen-body equality replaces that contribution. An
   exact `"\n\n" + ltrim(base)` suffix identifies an account prefix; deleting the contribution
   preserves it. Ambiguous concurrent rewrites preserve the complete confirmed prose and join the
@@ -204,10 +210,10 @@ and echo-quotation expectation; no surface supplies expected values.
 | Corpus | Comparisons |
 |---|---:|
 | `rules.json` | 1 |
-| `values.json` | 170 |
-| `page-actions.json` | 74 |
+| `values.json` | 176 |
+| `page-actions.json` | 80 |
 | `echo-quotes.json` | 17 |
-| Total | 262 |
+| Total | 274 |
 
 The web domain applies the rulings throughout its commands, editor actions and reconciliation:
 

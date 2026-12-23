@@ -170,17 +170,20 @@ final class JournalModel {
     inkVisible = false
   }
 
-  // The room's read of the store. Where the editor holds no typing unsaved and Talk holds the page or the editor is not
-  // editing, it takes today's page; an empty editor takes it while editing too, since what is typed next is saved over the
-  // whole page, and `throughEditing` whatever the editor holds, the caret keeping its place in the text, as after a
-  // recovery's write (R-16).
+  // The room's read of the store. An editor with typing unsaved keeps its page, and the claims stay. Otherwise it takes
+  // today's page: where Talk holds the page or the editor is not editing; while editing, where it holds no writing or its
+  // day's claim has just left, its words in the page that stands; and `throughEditing`, the caret keeping its place in the
+  // text, as after a recovery's write (R-16).
   func refresh(throughEditing: Bool = false) {
     do {
       if try transitionDay() { _ = save(); return }
-      if !dirty {
-        let pending = try runner.read(Journal.scope) { try $0.devices(prefix: "pendingClaim:").members.filter { $0.key != EditorDraft.key }.map { try PendingClaim(json: $0.value) } }
-        for item in pending { _ = try runner.run(ReconcileClaim(day: item.day, claimId: item.claimId)) }
+      var claimLeft = false
+      let claims = try runner.read(Journal.scope) { try $0.devices(prefix: "pendingClaim:").members.filter { $0.key != EditorDraft.key }.map { try PendingClaim(json: $0.value) } }
+      for claim in claims {
+        let outcome = try runner.run(ReconcileClaim(day: claim.day, claimId: claim.claimId, unsaved: dirty))
+        if case .committed(true, _) = outcome, claim.day == editorDay { claimLeft = true }
       }
+
       let value = try runner.read(Journal.scope, JournalRoom.init)
       room = value
       let hasHistory = value.stance == .holding || !value.days.isEmpty || value.state.firstPage == "retired" || document.isWritten
@@ -188,7 +191,8 @@ final class JournalModel {
       let journalIsOpen = !welcome && (app == nil || app?.selectedRoom == .journal)
       if hasHistory || journalIsOpen, !preferences.bool(forKey: "journalOpened") { preferences.set(true, forKey: "journalOpened") }
       if readFailed { error = nil; readFailed = false }
-      if !dirty && (talkHolds || !editing || document.body.isEmpty || throughEditing) { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
+      let takesPage = JournalWriting.editorTakesPage(document, unsaved: dirty) || !dirty && (talkHolds || !editing || claimLeft || throughEditing)
+      if takesPage { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
       if talkHolds && !talkRuns { pageHold = nil }
       if value.days.contains(where: { if case .refused = $0.backup { return true }; return false }) {
         error = String(localized: "Your writing is still on this phone. This page hasn't been backed up.")

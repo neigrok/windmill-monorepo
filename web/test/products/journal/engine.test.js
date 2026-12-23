@@ -56,7 +56,7 @@ test('a save planned under the signed-out seat that comes due after a sign-in bo
   env.transport.account = 'A';
   assert.equal((await engine.signIn('A')).complete, true);
   const told = env.events.length;
-  await assert.rejects(savePage(engine, doc('typed before the seat moved'), planned.binding), ReplicaChanged);
+  await assert.rejects(savePage(engine, doc('typed before the seat moved'), { binding: planned.binding }), ReplicaChanged);
   assert.deepEqual({ sameReplica: engine.activeReplica() === planned.replica, account: engine.getSnapshot().account,
     owed: engine.device.activeReplica.entries(SCOPE).map((entry) => entry.intent.cmd.args.body), pages: pagesOf(engine).map((page) => page.body),
     commits: env.events.slice(told).filter((event) => event.name === 'sync-commit'), failures: env.failures },
@@ -131,7 +131,7 @@ test('a refused cross-day carry preserves the original dated draft as well as th
   try {
     await engine.write(null, (device) => { device.activeReplica.deviceRows('journal')[EditorDraft.key] = original.json; }, [SCOPE]);
     const body = `today\n\n${original.document.body}`;
-    await assert.rejects(savePage(engine, doc(body), engine.activeBinding(), {}, original.json), /journal-local-refusal/);
+    await assert.rejects(savePage(engine, doc(body), { priorDraft: original.json }), /journal-local-refusal/);
     assert.equal(pagesOf(engine).find((page) => page.day === day).body, body);
     assert.deepEqual(recoveredDrafts(engine).map(({ day, body }) => ({ day, body })), [{ day: original.day.text, body: original.document.body }]);
   } finally { engine.close(); }

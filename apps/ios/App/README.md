@@ -1178,7 +1178,9 @@ shows. While writing, the keyboard's own bar, UIKit's toolbar since SwiftUI's ke
 reaches the UIKit editor, holds Done alone, trailing. A save the phone could not make says so in ink
 under the page with its cloud symbol, and a borderless *Try again* while the writing waits unsaved. A save sends the words alone (`SaveWords`): the page keeps the ratings the phone
 holds for it at that moment, another surface's included, and its source when it is `spoken`; a page emptied of words
-is removed whole.
+is removed whole. While the person writes, the editor takes the page the store holds only where it holds no writing itself or
+its day's claim has just joined the account's page (`JournalModel.refresh`), so the next words are never saved over a page
+that is not on the screen.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
 The room seat (`RoomMenu`) is the room's symbol, heard by the room's name: a native menu of the three rooms (`AppModel.Room`),

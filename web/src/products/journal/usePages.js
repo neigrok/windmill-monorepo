@@ -4,8 +4,8 @@ import { useSyncRecords, useSyncReplica, useSyncSession } from '../../platform/s
 import { captureError } from '../../telemetry/sentry.js';
 import { track } from '../../telemetry/beacon.js';
 import { localDay, watchLocalDay } from './localDay.js';
-import { isWritten, journalRoom, pagesOf, recoveredDrafts, retireInvitation, savePage, SCOPE } from './pages.js';
-import { EditorDraft, JournalWriting } from './domain/writing.js';
+import { holdClaims, isWritten, journalRoom, pagesOf, recoveredDrafts, retireInvitation, savePage, SCOPE } from './pages.js';
+import { EditorDraft, JournalWriting, PendingClaim } from './domain/writing.js';
 
 export function useToday() {
   const [today, setToday] = useState(localDay);
@@ -32,7 +32,8 @@ export function usePages() {
   const engine = replica?.engine ?? null;
   const pages = engine ? pagesOf(engine, records) : [];
   const held = pages.find((page) => page.day === today) ?? { day: today, body: '', mood: null, energy: null };
-  const shown = editor?.binding === binding && !editor.saved && !editor.recovered ? editor.doc : held;
+  const unsaved = editor?.binding === binding && !editor.saved && !editor.recovered;
+  const shown = unsaved ? editor.doc : held;
   const show = useCallback((writing) => {
     clearTimeout(staged.current?.timer);
     drafts.current.set(writing.binding, writing);
@@ -56,7 +57,7 @@ export function usePages() {
         if (!matchesPrevious) throw new Error('journal-draft-changed');
         priorDraft = retained;
       }
-      return savePage(engine, writing.doc, writing.binding, {}, priorDraft);
+      return savePage(engine, writing.doc, { binding: writing.binding, priorDraft, typedOver: writing.typedOver });
     };
     writing.pending = true;
     writing.saving = (previous?.pending ? previous.saving.then(save) : Promise.resolve().then(save)).then(() => {
@@ -112,7 +113,8 @@ export function usePages() {
   const change = useCallback((field, value) => {
     if (!engine) return;
     const previous = drafts.current.get(binding);
-    const retained = engine.readDeviceRows('journal')[EditorDraft.key];
+    const rows = engine.readDeviceRows('journal');
+    const retained = rows[EditorDraft.key];
     const destination = pagesOf(engine).find((page) => page.day === today) ?? held;
     const current = previous && !previous.saved && !previous.recovered ? previous.doc
       : retained && retained.day !== today ? { day: retained.day, ...retained.document } : destination;
@@ -121,7 +123,9 @@ export function usePages() {
       : retained?.day === today ? null : previous?.priorDraft ?? null;
     const doc = { day: today, body: current.body, mood: current.mood, energy: current.energy, source: 'typed',
       ...(current.day !== today ? { body: JournalWriting.claimBody(destination.body, current.body) } : {}), [field]: value };
-    const writing = { binding, doc, saved: false, carriedFrom, priorDraft };
+    const claim = PendingClaim.of(rows).find((pending) => pending.day.text === today);
+    const typedOver = claim?.latest ?? (previous?.saved ? null : previous?.typedOver ?? null);
+    const writing = { binding, doc, saved: false, carriedFrom, priorDraft, typedOver };
     if (field === 'body') stage(writing, sentBefore(previous));
     else persist(writing, sentBefore(previous));
   }, [engine, binding, today, held.body, held.mood, held.energy, stage, persist, sentBefore]);
@@ -150,6 +154,13 @@ export function usePages() {
       setFailure(Boolean(writing?.failed));
     }
   }, [engine, binding, records, today, editor, failure, saveTick, persist, sentBefore]);
+  // The page's claims wait for what is typed, so a claim leaves with nothing on the screen that would be saved over the page
+  // the account holds.
+  useEffect(() => {
+    if (!engine) return;
+    holdClaims(engine, unsaved);
+    return () => holdClaims(engine, false);
+  }, [engine, unsaved]);
   useEffect(() => {
     const hide = () => { if (document.visibilityState === 'hidden') flush(); };
     document.addEventListener('visibilitychange', hide);

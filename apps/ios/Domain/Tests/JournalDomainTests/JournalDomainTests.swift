@@ -84,7 +84,7 @@ struct JournalDomainTests {
     #expect(recorded.result?["epoch"] == "ep-1")
     #expect(recorded.result?["seq"] == 1)
     let runner = ActionRunner(replica: device.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    #expect(Self.value(try runner.run(ReconcileClaim(day: Self.day, claimId: pending.claimId))) == true)
+    #expect(Self.value(try runner.run(ReconcileClaim(day: Self.day, claimId: pending.claimId, unsaved: false))) == true)
     #expect(try runner.read(Journal.scope) { try $0.device(pending.key) } == nil)
   }
 
@@ -193,7 +193,7 @@ struct JournalDomainTests {
 
     let response = server.push(request.json, credential: .account("A"), at: d.clock.nowMs()).json
     try d.result(request, response); try d.pull(&server)
-    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == true)
+    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == true)
     let (save, saveResponse) = try d.push(&server)
     try d.result(save, saveResponse); try d.pull(&server)
     #expect(try d.pending().isEmpty)
@@ -221,7 +221,7 @@ struct JournalDomainTests {
     try phone.result(request, response); try phone.pull(&server)
     #expect(try phone.pending().map(\.refusal) == ["too-large"])
 
-    #expect(Self.value(try phone.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == true)
+    #expect(Self.value(try phone.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == true)
     #expect(try phone.runner.read(Journal.scope) { try JournalRoom($0).days.map(\.document) } == [accountsPage])
     #expect(try phone.runner.read(Journal.scope) { JournalWriting.pendingWork("journal", try $0.devices(prefix: "pendingClaim:")) }.isEmpty)
   }
@@ -313,23 +313,23 @@ struct JournalDomainTests {
     let request = try #require(d.store.number(at: Self.now).value)
     _ = try d.runner.run(SavePage(day: Self.day, document: PageDocument(body: "new words", mood: 0)))
     #expect(try d.outbox().count == 1)
-    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == false)
+    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == false)
     try d.restart()
     #expect(try d.pending().first?.latest == PageDocument(body: "new words", mood: 0))
     d.clock.advance(ms: 100_000)
     let response = server.push(request.json, credential: .account("A"), at: d.clock.nowMs()).json
     if pullFirst { try d.pull(&server) }
     try d.result(request, response)
-    if !pullFirst { #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == false); try d.pull(&server) }
+    if !pullFirst { #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == false); try d.pull(&server) }
     #expect(try d.pending().first?.result?["seq"] != nil)
     try d.restart()
     let before = try d.pending().first?.json
     let claimStamp = try d.runner.read(Journal.scope) { try $0.confirmed(Page.self, ID(Self.day))?.values["documentStamp"] }
     d.faults.failNextCommit()
-    #expect(throws: CommitFailure.self) { try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId)) }
+    #expect(throws: CommitFailure.self) { try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false)) }
     #expect(try d.pending().first?.json == before)
     #expect(try d.runner.read(Journal.scope) { try $0.device("contentClock") } == nil)
-    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == true)
+    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == true)
     #expect(try d.pending().isEmpty)
     let save = try d.outbox().first!.intent.command!
     #expect(ContentClock.compare(save.args["stamp"]!, try #require(claimStamp)) > 0)
@@ -379,7 +379,7 @@ struct JournalDomainTests {
       try d.result(retry, response)
     }
     try d.pull(&server)
-    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == true)
+    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == true)
     #expect(try d.pending().isEmpty)
     #expect(try d.outbox().first?.intent.command?.args["body"] == .string(latest.body))
     let (save, response) = try d.push(&server)

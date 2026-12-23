@@ -85,8 +85,8 @@ export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) 
   }
   return [...pages.values()].sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
 }
-export async function savePage(engine, doc, binding = engine.activeBinding(), retirements = {}, priorDraft = null) {
-  const action = new SavePage({ day: doc.day, document: doc, retiring: Object.keys(retirements) });
+export async function savePage(engine, doc, { binding = engine.activeBinding(), priorDraft = null, typedOver = null } = {}) {
+  const action = new SavePage({ day: doc.day, document: doc, typedOver });
   const runner = journalRunner(engine, binding);
   const observed = engine.observe(SCOPE);
   const notices = observed.getSnapshot().notices
@@ -100,7 +100,7 @@ export async function savePage(engine, doc, binding = engine.activeBinding(), re
     },
     decide: ({ state: loaded, retained }, ids) => {
       // The editor types: the page it writes over keeps its source when Talk has written into it.
-      const typed = new SavePage({ day: action.day, document: action.document.keepingSpoken(loaded.held), retiring: action.retiring });
+      const typed = new SavePage({ day: action.day, document: action.document.keepingSpoken(loaded.held), typedOver });
       const saved = decision(typed, loaded, ids);
       if (saved.kind !== 'refuse') {
         if (retained && saved.kind === 'write') {
@@ -161,14 +161,18 @@ export function onSyncResult(answer) {
   });
 }
 
-// Each claim the account answered is reconciled into its day's page, and a refusal's notice goes once its claim has left. A
-// pass a sign-in or a sign-out overtakes is refused (`ReplicaChanged`), which the engine told as `not-writable`, and ends
-// quietly: the next seat's publication starts another.
+// The watch each engine's claims are under, for the editor that holds typing over them.
+const watches = new WeakMap();
+
+// Each claim the account answered is reconciled into its day's page once nothing typed is unsaved (`holdClaims`), and a
+// refusal's notice goes once its claim has left. A pass a sign-in or a sign-out overtakes is refused (`ReplicaChanged`), which
+// the engine told as `not-writable`, and ends quietly: the next seat's publication starts another.
 export function watchClaims(engine, { report = (error) => captureError('journal', 'journal-claim-reconcile', error?.stack ?? '', '/journal') } = {}) {
   const observed = engine.observe(SCOPE);
+  const watch = { unsaved: false, reconcile };
   let running = false;
   let dirty = false;
-  const reconcile = async () => {
+  async function reconcile() {
     dirty = true;
     if (running || engine.closed) return;
     running = true;
@@ -179,7 +183,7 @@ export function watchClaims(engine, { report = (error) => captureError('journal'
         const runner = journalRunner(engine);
         const answered = Object.values(engine.readDeviceRows('journal')).filter((row) => row?.claimResult || row?.refusal);
         for (const row of answered) {
-          const result = await runner.run(new ReconcileClaim({ day: row.day, claimId: row.claimId }));
+          const result = await runner.run(new ReconcileClaim({ day: row.day, claimId: row.claimId, unsaved: watch.unsaved }));
           if (result.kind === 'refused') track('sync_commit', { outcome: 'failed' });
         }
 
@@ -191,9 +195,18 @@ export function watchClaims(engine, { report = (error) => captureError('journal'
     } catch (error) {
       if (!(error instanceof ReplicaChanged)) report(error);
     } finally { running = false; }
-  };
+  }
+  watches.set(engine, watch);
   observed.subscribe(reconcile);
   reconcile();
+}
+
+// The editor's word on whether it holds typing no save has taken: the claims stay while it does, and are reconciled after.
+export function holdClaims(engine, unsaved) {
+  const watch = watches.get(engine);
+  if (!watch || watch.unsaved === unsaved) return;
+  watch.unsaved = unsaved;
+  if (!unsaved) watch.reconcile();
 }
 
 export function corpus(session, { account = null } = {}) {
