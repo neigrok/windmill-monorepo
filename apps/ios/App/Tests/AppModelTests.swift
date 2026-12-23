@@ -9,6 +9,7 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import SyncIOS
 import SyncStore
 import Synchronization
 import SyncReplica
@@ -786,6 +787,39 @@ import WindmillPlatform
     #expect(model.identityStatus == "Backed up")
     #expect(recorder.entries.withLock { $0.filter { $0.name == "first_run_choice" }.map(\.properties) } == [
       ["action": "sign_in", "screen": "you"], ["action": "close", "screen": "room_sign_in"], ["action": "sign_in", "screen": "you"]])
+  }
+
+  // A pause that clears while You stands open: You reads again what needs the account's token, as its first read had none.
+  // The app builds the runtime: the test bundle links its own copy of the engine, whose changes no view of the app observes.
+  @Test func youReadsTheAccountsDoorsOnceItsPauseClears() async throws {
+    let service = "works.windmill.you-tests.\(UUID())", preferences = UserDefaults(suiteName: service)!
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests),
+                                 directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: service)
+    let server = try #require(runtime.auth.fake), identity = server.identity(email: "again@example.com")
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    defer {
+      model.gym.stop(); runtime.replicas.leave()
+      try? KeychainTokenStore(service: service).delete(for: identity.account)
+      preferences.removePersistentDomain(forName: service)
+    }
+    try await model.signIn(identity)
+    server.state.withLock { $0.sessions[identity.token.value] = nil }
+    await runtime.replicas.start()
+    for _ in 0..<100 where !model.authPaused { try await Task.sleep(for: .milliseconds(20)) }
+    model.sheet = .you
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    window.rootViewController = UIHostingController(rootView: YouSheet(model: model))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true; window.rootViewController = nil }
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(model.authPaused && model.signInMethods.isEmpty)
+
+    _ = try await runtime.replicas.signIn(account: identity.account, token: server.identity(email: "again@example.com").token)
+    for _ in 0..<200 where model.signInMethods.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(!model.authPaused && model.error == nil && model.signInMethods.map(\.kind) == ["email"])
   }
 
   @Test func theEnginesUpdateFlagSpeaksOncePerLaunch() async throws {
