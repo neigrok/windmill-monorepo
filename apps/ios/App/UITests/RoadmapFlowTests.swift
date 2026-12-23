@@ -108,8 +108,8 @@ import XCTest
   }
 
   // Roadmap · iOS S.1, S.9 and S.16: a card that arrived with its account; its last subtask checked completes nothing; a
-  // subtask and a link slide left for a Delete that asks nothing, and a long press renames a line in its place; the note's
-  // Delete asks once.
+  // subtask and a link slide left for a Delete that asks nothing, and a long press renames a line in its place; a note emptied
+  // asks once under its check, and stays where the answer is no; and its own Delete asks once.
   func testALineSlidesToDeleteOrIsRenamedAndTheNotesDeleteAsksOnce() {
     let app = launch("roadmap-workspace")
     let guide = link("Telltale guide", in: app), note = app.stepField("roadmap-note")
@@ -140,6 +140,15 @@ import XCTest
     app.buttons["Delete"].tap()
     XCTAssertTrue(guide.waitForNonExistence(timeout: 10))
 
+    let written = note.label
+    note.tapPastItsWords()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    note.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: written.count + 5))
+    app.buttons["roadmap-edit-save"].tap()
+    XCTAssertTrue(app.buttons["Delete Note"].waitForHittable(timeout: 5))
+    app.dismissPopover()
+    XCTAssertTrue(app.buttons["Delete Note"].waitForNonExistence(timeout: 5) && note.waitForLabel(written))
+
     note.press(forDuration: 1)
     XCTAssertTrue(app.buttons["Delete"].waitForHittable(timeout: 5) && !app.buttons["Rename"].exists)
     app.buttons["Delete"].tap()
@@ -154,10 +163,10 @@ import XCTest
   // once before they go; Back asks the same, once; and the check writes them.
   func testADescriptionTypedOnItsPageOutlivesTheAppAndGoesOnlyOnceAsked() {
     let app = launch("roadmap-learn-to-sail")
-    let text = app.stepField("roadmap-step-description"), cancel = app.buttons["roadmap-edit-cancel"], discard = app.buttons["roadmap-discard"]
+    let text = app.stepField("roadmap-step-description"), cancel = app.buttons["roadmap-edit-cancel"], discard = app.buttons["roadmap-discard"].firstMatch
     let written = "Learn to spot shifts in wind direction from the water, the telltales and the flag."
     page(of: "Read the wind", in: app)
-    XCTAssertEqual(text.label, written)
+    XCTAssertEqual(text.words, written)
     text.tapPastItsWords()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5) && cancel.waitForExistence(timeout: 5))
     XCTAssertFalse(app.buttons["roadmap-line-note"].exists || app.buttons["roadmap-complete"].exists)
@@ -170,7 +179,7 @@ import XCTest
     app.launchArguments.append("-restore-board")
     app.launch()
     page(of: "Read the wind", in: app)
-    XCTAssertTrue(text.waitForLabel(written + " Then name them.") && app.buttons["roadmap-edit-save"].isEnabled)
+    XCTAssertTrue(text.waitForValue(written + " Then name them.") && app.buttons["roadmap-edit-save"].isEnabled)
 
     cancel.tap()
     XCTAssertTrue(app.staticTexts["Discard Changes?"].waitForExistence(timeout: 5) && discard.exists)
@@ -181,7 +190,7 @@ import XCTest
     discard.tap()
     XCTAssertTrue(app.roadmapGroup("upNext").waitForExistence(timeout: 10))
     page(of: "Read the wind", in: app)
-    XCTAssertTrue(text.label == written && !cancel.exists && app.buttons["roadmap-complete"].exists)
+    XCTAssertTrue(text.words == written && !cancel.exists && app.buttons["roadmap-complete"].exists)
 
     // On *wind*, in the middle of the first line.
     text.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 160, dy: 12)).tap()
@@ -189,7 +198,35 @@ import XCTest
     text.typeText("the ")
     app.buttons["roadmap-edit-save"].tap()
     XCTAssertTrue(app.buttons["roadmap-complete"].waitForExistence(timeout: 10))
-    XCTAssertEqual(text.label, "Learn to spot shifts in the wind direction from the water, the telltales and the flag.")
+    XCTAssertEqual(text.words, "Learn to spot shifts in the wind direction from the water, the telltales and the flag.")
+  }
+
+  // Two pages of one step may stand on the stack, one over the other, and they hold the same words: the cross on the one
+  // shown asks once, and once they are let go neither page has them.
+  func testTheCrossOnAPageOverAnotherOfItsStepAsksOnce() {
+    let app = launch("roadmap-learn-to-sail")
+    let text = app.stepField("roadmap-step-description"), cancel = app.buttons["roadmap-edit-cancel"], discard = app.buttons["roadmap-discard"].firstMatch
+    page(of: "Read the wind", in: app)
+    let written = text.words
+    app.stepField("roadmap-step-status").tap()
+    app.roadmapStep("Leave the dock").tap()
+    XCTAssertTrue(app.roadmapStepPage("Leave the dock"))
+    app.roadmapStep("Read the wind").tap()
+    XCTAssertTrue(app.roadmapStepPage("Read the wind"))
+    text.tapPastItsWords()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    text.typeText(" Then name them.")
+    cancel.tap()
+    XCTAssertTrue(discard.waitForHittable(timeout: 5))
+    discard.tap()
+    XCTAssertTrue(cancel.waitForNonExistence(timeout: 10) && discard.waitForNonExistence(timeout: 5))
+    XCTAssertEqual(text.words, written)
+
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(app.roadmapStepPage("Leave the dock"))
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(app.roadmapStepPage("Read the wind"))
+    XCTAssertTrue(text.words == written && !cancel.exists && !discard.exists)
   }
 
   // A second phone of the account adds a subtask to the step whose page this phone has open, and the page shows it.
@@ -202,7 +239,8 @@ import XCTest
   }
 
   // Roadmap · iOS S.12: Details lists the links its step shares; one slides left for Delete and New Link takes an address,
-  // each written at once, so the page under the sheet reads the same.
+  // each written at once, so the page under the sheet reads the same. An address left unfinished there waits on the page, as
+  // a link and nothing else, and a subtask being written on the page is no link there.
   func testTheLinksAStepSharesAreRemovedAndAddedInItsDetails() {
     let app = launch("roadmap-learn-to-sail")
     let beaufort = link("Beaufort wind scale", in: app), held = link("Beaufort wind scale", in: app, details: true)
@@ -226,6 +264,32 @@ import XCTest
     XCTAssertTrue(app.stepPlace("links").waitForLabel("Links, 1"))
     app.closeStepDetails()
     XCTAssertTrue(app.roadmapStepPage("Read the wind") && link("rya.org.uk", in: app).waitForExistence(timeout: 10) && !beaufort.exists)
+
+    app.openStepDetails()
+    app.stepPlace("links").tap()
+    XCTAssertTrue(line.waitForHittable(timeout: 5))
+    line.tap()
+    line.typeText("harbour")
+    app.leaveStepList("Links")
+    app.closeStepDetails()
+    XCTAssertTrue(line.waitForValue("harbour"))
+    line.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5) && app.buttons["roadmap-edit-cancel"].exists)
+    XCTAssertFalse(app.buttons["roadmap-line-link"].exists || app.buttons["roadmap-line-note"].exists)
+    app.buttons["roadmap-edit-cancel"].tap()
+    XCTAssertTrue(line.waitForNonExistence(timeout: 5))
+
+    let written = app.stepField("roadmap-new-subtask")
+    app.reach(written).tap()
+    XCTAssertTrue(app.buttons["roadmap-line-link"].waitForExistence(timeout: 5))
+    written.typeText("Watch the flag")
+    app.openStepDetails()
+    app.stepPlace("links").tap()
+    XCTAssertTrue(link("rya.org.uk", in: app, details: true).waitForExistence(timeout: 5))
+    XCTAssertFalse(line.exists || app.buttons["roadmap-edit-cancel"].isReadyForTap)
+    app.leaveStepList("Links")
+    app.closeStepDetails()
+    XCTAssertTrue(written.waitForValue("Watch the flag"))
   }
 
   // Find, up from the title's menu with its field ready to type in.

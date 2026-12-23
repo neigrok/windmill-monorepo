@@ -12,6 +12,12 @@ extension XCUIElement {
     return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
   }
 
+  // The words an element shows: what a field holds, or what a text says.
+  var words: String {
+    guard let held = value as? String, !held.isEmpty else { return label }
+    return held
+  }
+
   // A tap past the last word of a text whose last line leaves room there, which puts the caret after it.
   func tapPastItsWords() { coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.8)).tap() }
 
