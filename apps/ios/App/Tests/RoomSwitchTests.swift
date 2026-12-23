@@ -199,7 +199,8 @@ import WindmillPlatform
     #expect([failedAfterTheSwitch, app.gym.readFailed] == [false, false])
   }
 
-  // Keep is offered once as the first page is done, and once more as the journal is entered with it due.
+  // Keep's offer is told once as the first page is done, and once by the next launch as the journal is entered with it due:
+  // not by a launch that opens the gym.
   @Test func keepIsSaidOnDoneAndOnEntry() throws {
     let recorder = TelemetryRecorder(), suite = "keep-on-entry-\(UUID().uuidString)"
     let preferences = try #require(UserDefaults(suiteName: suite))
@@ -225,7 +226,7 @@ import WindmillPlatform
     relaunched.switchRoom(.gym); relaunched.switchRoom(.journal)
 
     let said: [Int] = [whileWriting, onDone, inTheGym, atLaunch, onEntry, offers()]
-    #expect(said == [0, 1, 1, 1, 2, 2])
+    #expect(said == [0, 1, 1, 1, 2, 2], "while writing, on Done, in the gym, at launch, on entry, on a second entry: \(said)")
   }
 
   // A claim the account took leaves once the account's journal has been read past it, though that touches no record: the
