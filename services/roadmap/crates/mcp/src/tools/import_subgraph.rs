@@ -24,8 +24,8 @@ pub struct ImportSubgraph {
 
 impl ImportSubgraph {
     pub const MOST_KEPT_EDGES: usize = 50;
-    // C++'s cap, under the endpoint's 8 MiB body limit, so an import past it is answered by name, not by a bare 413.
-    pub const DESCRIPTION_BYTES: usize = 6 * 1024 * 1024;
+    // Under the endpoint's 1 MiB of a message, so an import past it is answered by the field that is too long.
+    pub const DESCRIPTION_BYTES: usize = 768 * 1024;
 
     pub fn new(arguments: &Arguments<'_>) -> Result<ImportSubgraph, Refusal> {
         let tree = arguments.tree_id()?;

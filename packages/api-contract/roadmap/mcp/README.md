@@ -188,9 +188,10 @@ meets no step of the session, so it has no line, and the service's own tests pin
   caller reads what a call left, written `<reread>` below, is the tool's too: `Read the tree with get_tree before
   sending it again.`, and `Read your roadmaps and folders with list_trees before sending it again.` for
   `roadmap_create_tree`, `roadmap_update_folders` and `roadmap_delete_tree`.
-  - nothing was written: `<tool>: the roadmap is busy just now and nothing was written. Send the same call again in a
-    moment.` It answers a call sent without a `requestId` that wrote nothing, and a call whose tree moved under each
-    of its three plans.
+  - this send wrote nothing: `<tool>: the roadmap is busy just now and this send wrote nothing. Send the same call
+    again in a moment.` It answers a call no thread and no connection to the database was free for, a read among them,
+    and a call whose tree moved under each of its three plans. An earlier send of its `requestId` may have written; sent
+    again, the call answers what that one did.
   - a part may have landed, sent with a `requestId`: `<tool>: the roadmap is busy just now, and this call may have
     written <parts>, and perhaps <its last part>. Send the same call again with the same requestId in a moment and it
     finishes what began.` The last part's commit may have landed with its answer lost.
@@ -201,9 +202,12 @@ meets no step of the session, so it has no line, and the service's own tests pin
     and it may have written. Send the same call again with the same requestId in a moment and it answers what that
     send wrote.`
   - a call of one step whose answer was lost, a connection dropped after its commit among them: `<tool>: the roadmap
-    failed while writing this call, so it may have been written. <reread>` It also answers a send under a
-    `requestId` that wrote nothing of its own, its plan finding nothing left to write or the roadmap turning it away,
-    as an earlier send may have written it all.
+    failed while writing this call, so it may have been written. <reread>`
+- `message-bytes`: **A message is at most 1 MiB, and a batch at most 4 messages** (not played), where the C++ door takes
+  8 MiB and 16. A longer message answers `413` with a null-id error that names the bound and what to do: `a message is at
+  most 1048576 bytes, and this one is longer: send the work in several calls, a long import a part at a time`. One
+  `roadmap_import_subgraph` carries at most 786432 bytes of description text, where the C++ door takes 6291456. An
+  account has 4 requests in hand at once; the next answers `503` with `Retry-After: 1`.
 - `parts-in-turn`: **A write lands its parts one after another, not together** (not played; the C++ door wrote them
   together, or not at all). Between two, a reader may see the first without the rest: a graph edit's tree without the
   caller's marks or pointers, or a subtree on its step without its legend. Each path that stops between them says so:

@@ -448,15 +448,16 @@ whose holder C++ reads in a separate snapshot today.
   wrong>, <value given>, <limit or legal set>. <next move>`. It is built in one place
   (`mcp/arguments.rs`) from the values that decided the refusal. Caps count code points, after the UTF-8
   and NUL checks.
-- **Limits.** The read limits are today's `ReadShape` values. The batch caps are today's. The endpoint takes
-  a body of up to 8 MiB, and one `import_subgraph` call carries at most 6 MiB of description text, so that
-  refusal is a named sentence, never a bare `413`.
-- **A body is read for a caller it knows.** The origin, the credential and the transport's headers are judged from
-  the head, and a request they refuse has its body discarded and never held, waited for 5 s at most. An admitted body
-  is held in its account's share of the agents' room (§8.1) as it arrives, and let go once it is parsed, before its
-  calls run. With no room, with 16 of the account's agents' requests under way or half the room taken by them, or as
-  the service stops, the answer is `503` with `Retry-After: 1` and a null-id JSON-RPC error that says which. A body that stops arriving
-  is given up with its connection, unanswered, 60 s after the request's head, as every public request is
+- **Limits.** The read limits are today's `ReadShape` values. An endpoint's batch is at most 4 messages and its body 1
+  MiB, many times the longest call an agent writes, and one `import_subgraph` call carries at most 768 KiB of
+  description text. Past the body the answer is `413` with a null-id JSON-RPC error, past the text a tool error, and
+  each names its bound and says to send the work in parts.
+- **A body is read for a caller it knows.** The origin, the credential and the transport's headers are judged from the
+  head, and a request they refuse has its body discarded and never held, waited for 5 s at most. An admitted body is
+  held in its account's share of the agents' room (§8.1) as it arrives and until it is answered, so an account has 4
+  requests in hand at once. With no room, with those 4 under way or half the room taken by them, or as the service
+  stops, the answer is `503` with `Retry-After: 1` and a null-id JSON-RPC error that says which. A body that stops
+  arriving is given up with its connection, unanswered, 60 s after the request's head, as every public request is
   (sync-server.md §8.1).
 - **Two admits, not one.** A write lands its tree first, then the caller's own marks and pointers, each
   under its own lock; C++ wrote them together, or not at all. Between the two a reader may see the tree's
@@ -532,8 +533,9 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
   no pool lends since the claim lives as long as that session. That is 58 of 97. Dark, it makes 2 workers
   and holds 7.
 - **What they may hold:** 256 MiB to start with, set by the container's memory (`ROADMAP_DOORS_HELD_MIB`), in two rooms.
-  - **The agents' room** is a quarter: the bodies of `/roadmap/mcp` (§7.3), one account's at most half of it, and the
-    exchanges of its calls. So agents can shut out other agents, and never a phone, their own account's included.
+  - **The agents' room** is a quarter: the bodies of `/roadmap/mcp` (§7.3), one account's at most 4 and half of it. The
+    exchanges of its calls are counted apart, 4 at once too. So agents can shut out other agents, and never a phone,
+    their own account's included.
   - **The doors' room** is the rest: the sync doors' bodies and answers and the REST fork's bodies (§8.3). Three
     quarters hold two of the longest answers, 68 MiB each, at 256 MiB, and one with 28 MiB beside it at 128. A
     setting under 91 leaves it less than one, and the service does not start.
@@ -665,10 +667,9 @@ route that holds every grant, so it is `500` `internal`.
   - Every engine call takes a turn of its caller's share of the engine's threads (`sync_http::Allowance`, an account's
     `max(1, workers / 2)` turns and 16 exchanges), so one account holds at most half the turns across sync, REST and MCP
     together. The exchanges are the sync doors' for a REST call and the agents' own for an MCP one (§8.1). MCP reads take no engine turn. An MCP edit takes a turn and no
-    place under a ceiling: it is one plan's admits, bounded by the 8 MiB body, and measured at most about 2.2
-    times a push's largest admission (a near-cap import against a 2 MiB push), which the share alone bounds,
-    as one account still holds at most half the turns. An account past its 16 exchanges answers `503` `busy`,
-    and an MCP edit `busy` "nothing was written".
+    place under a ceiling: it is one plan's admits, bounded by the 1 MiB body, and one account still
+    holds at most half the turns. An account past its 16 exchanges answers `503` `busy`, and an MCP edit past the
+    agents' 4 `busy`, "this send wrote nothing".
   - The internal account doors (put, erase) take a turn of the threads but no account's share: the platform calls
     them once per account event, never in a stream. Erasures run under a ceiling of their own (§8.5).
   - A call still holds its turn from its first admit to its last; giving it back between admits is a library change
