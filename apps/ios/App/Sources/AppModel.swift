@@ -1181,6 +1181,8 @@ final class AppModel {
   // The account has left this phone: none of it stays in the model or preferences, and Where to start? opens again.
   func forgetAccount(_ account: String) {
     signOutSession = nil; signInSession = nil; restore = nil; windmillOneOpen = false
+    signInFor = nil; pendingSignIn = nil; signInDeferred = false; appleAuthorization = nil
+    preferences.removeObject(forKey: "pendingAuthMethod"); preferences.removeObject(forKey: "pendingAuthLinked")
     preferences.removeObject(forKey: "accountName:\(account)"); preferences.removeObject(forKey: "accountEmail:\(account)")
     talkStandings.forget()
     journal.liftInk()
