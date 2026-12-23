@@ -52,8 +52,9 @@ services/
                             functional tests in tests/api
   journal/                  Rust workspace of journal's backend: the crates pages, a page's day and words,
                             echoes, what is owed of a page and the choice of its echoes, binding, journal on
-                            the sync library's ports, and storage, its PostgreSQL tables; its tests claim
-                            journal's sync corpus
+                            the sync library's ports, storage, its PostgreSQL tables, models, the AI service,
+                            the embedder and the platform's passes as Echoes asks them, and actions, the
+                            worker's steps and the person's answers; its tests claim journal's sync corpus
   gym/                      Rust workspace of gym's backend: the
                             crates domain, the records, rules, commands and reads of training, binding,
                             gym on the sync library's ports, and storage, its PostgreSQL tables; its

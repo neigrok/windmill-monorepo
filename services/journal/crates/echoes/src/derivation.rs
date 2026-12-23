@@ -232,10 +232,14 @@ impl Claim {
         now: EpochMillis,
     ) -> EchoBatch {
         let day = self.page.day();
+        let had_passages = self.page.cut().is_some();
         let mut account = self.account.clone().refuse(refusal, self.asked_under, now);
         let mut batch = EchoBatch::new();
 
         if let Ok(page) = self.page.refuse(self.until, refusal, versions, now) {
+            if had_passages && page.cut().is_none() {
+                batch.sweep(account.account(), Sweep::Later { day, now });
+            }
             batch.save_page(page);
             if refusal == Refusal::Declined {
                 batch.write_echoes(account.account(), day, EchoesWrite::Cleared);
@@ -685,6 +689,64 @@ mod tests {
 
         assert_eq!(echoes_after(Refusal::Declined), [EchoesWrite::Cleared]);
         assert_eq!(echoes_after(Refusal::Unusable), []);
+    }
+
+    // A page that says "Small task" now, and was cut when it said "Big task".
+    fn edited() -> EchoPage {
+        let document = Document::new("Small task".to_owned(), Source::Typed);
+        cut(page(1, saved_early())).save(&document, hour(2)).unwrap()
+    }
+
+    fn later() -> Sweep {
+        Sweep::Later {
+            day: day(1),
+            now: now(),
+        }
+    }
+
+    #[test]
+    fn a_page_the_model_declined_keeps_no_passage_of_what_it_said_before() {
+        let refused = |page: EchoPage| {
+            let batch = claim(page).refuse(Refusal::Declined, &versions(), now());
+            let pages =
+                batch.pages().values().map(|page| (page.derivation(), page.cut().is_some()));
+            let sweeps = batch.sweeps().values().cloned();
+            (pages.collect::<Vec<_>>(), sweeps.collect::<Vec<_>>())
+        };
+        let declined = Derivation::Settled(Settlement::Declined);
+
+        assert_eq!(refused(edited()), (vec![(declined, false)], vec![later()]));
+        // Of the body it still has it keeps them.
+        let as_it_was = cut(page(1, saved_early()));
+        assert_eq!(refused(as_it_was), (vec![(declined, true)], vec![]));
+
+        // One that finds Echoes off leaves none in the whole account.
+        let off = claim(edited()).refuse(Refusal::EchoesOff, &versions(), now());
+        assert_eq!(
+            off.sweeps().values().collect::<Vec<_>>(),
+            [&Sweep::EchoesOff]
+        );
+    }
+
+    #[test]
+    fn a_page_on_its_way_to_rest_keeps_no_passage_of_what_it_said_before() {
+        let mut page = edited();
+        let mut ends = Vec::new();
+        for _ in 0..EchoPage::MAX_ATTEMPTS {
+            let at = page.ready_at().unwrap().max(now());
+            let account = turned_on("John Doe", hour(0));
+            let claim = Claim::new(&account, &page, Work::Derive, at).unwrap();
+            let batch = claim.refuse(Refusal::Unusable, &versions(), at);
+
+            page = batch.pages().values().next().cloned().unwrap();
+            let sweeps: Vec<Sweep> = batch.sweeps().values().cloned().collect();
+            ends.push((page.cut().is_some(), sweeps));
+        }
+
+        // They go at its first failure, and later days are looked at again once.
+        assert_eq!(ends[0], (false, vec![later()]));
+        assert_eq!(ends[1..], vec![(false, vec![]); 5]);
+        assert_eq!(page.derivation(), Derivation::Resting);
     }
 
     #[test]

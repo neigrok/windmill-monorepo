@@ -485,6 +485,13 @@ impl EchoPage {
         };
         let refused = EchoPage { judged, ..self };
 
+        // The page is cut later, or never. What was taken out of it waits for neither.
+        let refused = if refused.has_older_passages() {
+            refused.without_passages()
+        } else {
+            refused
+        };
+
         match refusal {
             Refusal::Declined => Ok(refused.settle(Settlement::Declined, versions)),
             Refusal::Unusable => {

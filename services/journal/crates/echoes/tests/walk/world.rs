@@ -890,6 +890,15 @@ impl World {
                 "what was edited out is kept while Echoes is off"
             );
 
+            let is_left_alone = matches!(
+                page.derivation(),
+                Derivation::Settled(_) | Derivation::Resting
+            );
+            assert!(
+                !(is_left_alone && page.has_older_passages()),
+                "a page that is owed no look keeps what was edited out"
+            );
+
             let was_outdated = self.causes.get(key) == Some(&Some(DueCause::VersionMoved));
             let is_brought_forward = matches!(
                 page.cause(),

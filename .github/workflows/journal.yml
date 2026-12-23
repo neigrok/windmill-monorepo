@@ -2,10 +2,11 @@ name: Journal CI
 
 # The journal service (services/journal), journal's backend rewritten in Rust: the crates' dependency rule,
 # formatting, Clippy with warnings denied and the tests, the Postgres ones included. They read the version the embedder
-# reports from its source and claim journal's rails corpus in packages/api-contract/journal/sync. The service builds
-# against the sync-server library in packages/sync. The differential runs the JS reference's journal under Node: it draws
-# histories of writes over a fixed list of seeds and admits each, and the engine with journal's binding must answer each
-# as it does, on the memory store and on Postgres.
+# reports from its source, claim journal's rails corpus in packages/api-contract/journal/sync, and read every end of a
+# call that packages/api-contract/ai/wire knows. The service builds against the sync-server library in packages/sync.
+# The differential runs the JS reference's journal under Node: it draws histories of writes over a fixed list of seeds
+# and admits each, and the engine with journal's binding must answer each as it does, on the memory store and on
+# Postgres.
 
 on:
   push:
@@ -15,6 +16,7 @@ on:
       - 'services/embedder/embedder.js'
       - 'packages/sync/**'
       - 'packages/api-contract/journal/sync/**'
+      - 'packages/api-contract/ai/wire/**'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/*.json'
       - '.github/workflows/journal.yml'
@@ -27,6 +29,7 @@ on:
       - 'services/embedder/embedder.js'
       - 'packages/sync/**'
       - 'packages/api-contract/journal/sync/**'
+      - 'packages/api-contract/ai/wire/**'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/*.json'
       - '.github/workflows/journal.yml'

@@ -208,9 +208,13 @@ either side on a page that holds no writing.
 text whose older versions an admission forgot, of a page it left as it was as well. On such a day the spans that were not
 cut from the page's own body go in the same way, for they may say what was deleted.
 
-A save that is no delete leaves the older spans until the page is cut again, so that its echoes do not vanish while a person
-types. With Echoes off nothing comes to cut it, so there the save itself takes them, and turning Echoes off takes those of
-every page that was edited since its cut.
+A save that is no delete leaves the older spans until the page's next call, so that its echoes do not vanish while a person
+types. **That call ends them, whatever it answers:** its cut takes their place, and a refusal takes them away, so a page that
+is declined or comes to rest keeps no copy of what was edited out. A page that waits for its call keeps them as long, which
+is until next month where the month's cuts are spent (§7.5).
+
+With Echoes off nothing comes to cut a page, so there the save itself takes them, and turning Echoes off takes those of every
+page that was edited since its cut. Both hold the pages before the answer is read or swept by, so neither misses the other.
 
 `PageSaves::follow` decides all of this, and gives the `EchoBatch` that a step of the worker gives. One writer stores either:
 it names the version each row was decided on, and is refused where a row has moved. It holds the pages it saves, and where
@@ -314,7 +318,8 @@ what it spent in the last day, and how many pages of a backlog it cut this month
 
 ### §7.3 The worker
 
-Each step is an action, and none holds a database connection while a model is asked:
+The worker takes one page a pass. Each step is an action, none holds a database connection while a model is asked, and a
+pass may be cut anywhere:
 
 1. **`ClaimDerivation`** picks the account served longest ago among those whose Echoes is on, that are not held back
    and have a page ready. Of its ready pages it takes (R-10):
@@ -335,12 +340,15 @@ Each step is an action, and none holds a database connection while a model is as
    page's body was saved meanwhile, takes no answer, and a save that left no writing is such a save. A save of the source
    alone leaves the answer under way good.
 2. **`CutPage`** loads the claimed page's body through the engine, cuts it, embeds what is new, and stores the passages and
-   `cut` in one transaction. The cut is paid for, so a judgement that fails later does not buy it again, as today. Where
-   only the embedder's version moved, the stored passages are embedded again and no cut is bought.
+   `cut` in one transaction. The cut is paid for, so a judgement that fails later does not buy it again, as today. Where the
+   embedder fails after the segmenter has answered, that cut is bought again: a passage is stored with its vector or not at
+   all. Where only the embedder's version moved, the stored passages are embedded again and no cut is bought. Where a delete
+   took stored passages meanwhile (§6.4), the page's row has moved, and the cut is reconciled with those that are left.
 3. **`JudgePage`** loads the page's passages and the account's newest 20,000, retrieves, selects and asks the curator, and
    stores the echoes and the page's new state in one transaction. An echo that names a passage cleared meanwhile is left
-   out: the echo page of each day it points at is locked first, in day order, its own included, and the span must still
-   stand. The page is not looked at again for that alone.
+   out. The page is not looked at again for that alone.
+
+Each of these writes holds its account whole, as a push does, so no save comes between what it checks and what it stores.
 
 If the page was saved meanwhile, its row has moved on, either write is refused, and the page is due already. So **INV-3: no
 passage and no echo is stored from a body the page no longer has.**
@@ -349,10 +357,12 @@ passage and no echo is stored from a body the page no longer has.**
   cut, its pages are judged from the newest back, each once. A page saved while the backlog is being cut is judged at once,
   and again when the cuts are done (§7.2). A backlog larger than a month's cuts is judged twice a page at most: once in the
   month the page is cut, and once when the whole of it is.
-- At most 2 derivations run at once, one for each account. The passages of one take about 31 MB of vectors at worst
-  (20,000 of 384 floats), and are dropped with it.
+- One derivation runs at a time. Its passages take about 31 MB of vectors at worst (20,000 of 384 floats), and are dropped
+  with it.
 - A claim lasts 60 minutes, longer than two calls at their 660 s deadline each asked twice. One process owns the store
-  (sync-server.md §9.2), so a start releases every claim an earlier one left.
+  (sync-server.md §9.2) and one worker claims, so a claim that stands when a pass begins was lost with the pass that made
+  it, and is given back there.
+- While the embedder names no version, nothing is claimed, and it is asked again after a minute.
 - A call in flight when the process ends is lost, and its page asked again under a new `callId`, as today.
 
 ### §7.4 The calls and the person's answer
@@ -522,7 +532,8 @@ once the first pages have been judged.
 
 - **Library telemetry:** `sync.*`, as sync-server.md §10.
 - **Journal's operations:** `journal.rest.<route>` and `journal.internal.<door>`, each with its outcome and duration;
-  `journal.echo.derive`, one line a derivation, with its cause, outcome, counts and the code that stopped it.
+  `journal.echo.derive`, one line a derivation, with its cause, outcome, counts and the code that stopped it;
+  `journal.echo.call`, one line a paid call, with its step, the code it ended with, how often it was asked and its duration.
 - **Owed work is watched:** how many pages are due and ready, and the age of the oldest. An account with a page ready,
   neither held back nor off nor at a limit, for which nothing was derived in a day, is reported. Nothing did this before.
 - **Sentry's names** stay `journal.echo.derive`, `.pass_refused` and `.unexpected_answer`, so its history goes on.

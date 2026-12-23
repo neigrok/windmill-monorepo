@@ -8,8 +8,8 @@ Journal's backend. Specification:
 
 Two domain crates: `pages`, what a journal page is to the service, and `echoes`, which older passages a page echoes and
 what is owed for it. Neither holds I/O, reads a clock, or knows JSON or an engine type. Two crates put journal on the sync
-library: `binding` and `storage`. The models, the actions and the doors come later; until they do, no program runs any of
-it, and nothing cuts a page into passages or judges one.
+library: `binding` and `storage`. Two more are Echoes at work: `models`, the services it asks, and `actions`, its worker's
+steps and what the doors will call. The doors come later, and with them the program that runs any of it.
 
 ### `pages`
 
@@ -71,6 +71,7 @@ Journal on the library's ports, over journal's committed registry:
 - **Binding** (`binding.rs`): the budget of older versions, and that journal has no command, no inverse and reads no other
   scope.
 - **Page codec** (`page_codec.rs`): a page's row to its day and `Document`.
+- **Stored pages** (`stored_pages.rs`): a page's `Document` as the engine holds it, for a step that comes after its save.
 - **Projection** (`projection.rs`): an admission's changed pages and forgotten texts as `PageSaves`, whose batch is stored
   in the admission's own transaction. A purge and an erasure take every row of the account.
 
@@ -87,6 +88,33 @@ port of them.
   by foreign keys, so no delete can forget one.
 - **Echo dismissals, echo signals** (`echo_dismissals.rs`, `echo_signals.rs`): what the reader said of an echo, each thing
   once, and nothing of one whose passage is gone.
+
+### `models`
+
+`EchoModels`, one HTTP client behind the four model ports. It holds no pass, retries nothing but one call that broke off,
+and reads every answer by its code.
+
+- **Platform** (`platform.rs`): a pass for one account and one call, or whether the person, the account or the platform is
+  why there is none.
+- **AI service** (`ai_service.rs`, `answer_stream.rs`): the segmenter's question and the curator's, on the text door. A
+  call that broke off is asked again under its name within the same 660 seconds, and is charged once. `CallEnd` is what
+  each word of the wire means to Echoes. One line a call: its step, code, asks and duration.
+- **Embedder** (`embedder.rs`): its version, and vectors that have to be of that version.
+
+### `actions`
+
+Each loads what it decides on with the store's epoch, has `echoes` decide, and stores the batch under the account's own
+write, which a push and an erasure wait for. A row that moved meanwhile has the action load and decide again, three times at
+most; an account that was erased meanwhile ends it.
+
+- **Derive echoes** (`derive_echoes.rs`): one pass of the worker, and how long to rest after it. It gives back the claims
+  that a cut pass left, then has one page claimed, cut and judged, or refused. Its pause after a refusal is in memory.
+- **Claim derivation, cut page, judge page, refuse call** (`claim_derivation.rs`, `cut_page.rs`, `judge_page.rs`,
+  `refuse_call.rs`): the steps of one derivation. The call is made once, before the write that may have to be tried again.
+- **Release claims, reopen outdated** (`release_claims.rs`, `reopen_outdated.rs`): what a pass does before and beside them.
+- **Answer echoes, signal echoes** (`answer_echoes.rs`, `signal_echoes.rs`): the person's yes or no, and what they did with
+  an echo. Either may be told twice.
+- **Calls** (`calls.rs`): a paid call under a pass signed for it alone, signed once more where that expired.
 
 ## Tests
 
@@ -106,6 +134,11 @@ three devices that type on one page, which `fuzz.mjs` draws and the JS reference
   every table of the schema must be empty of it. The test asks PostgreSQL for the tables, and fails for one it has not
   filled, so a new table cannot be forgotten.
 - `locks.rs`: a second connection finds which rows a writer holds while it waits. Every wait in it is bounded.
+
+`models/tests/wire` asks played services over a loopback address, by the wire that `packages/api-contract/ai/wire` pins, and
+looks for a person's words in every line that was logged. `actions/tests/postgres` runs the worker beside the engine on a
+database of its own, with the platform, the AI service and the embedder played: a page pushed gets its echo, and whatever is
+saved, deleted or erased while a call is out takes nothing from its answer.
 
 The PostgreSQL tests are built where `JOURNAL_TEST_DATABASE_URL` names a server on which the role may create databases:
 
