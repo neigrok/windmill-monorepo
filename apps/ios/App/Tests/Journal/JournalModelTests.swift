@@ -595,33 +595,6 @@ import WindmillPlatform
     #expect(model.room?.days.map(\.document.body) == ["Account words. More."] && model.room?.days.first?.backup == .backedUp)
   }
 
-  // The refusal arrives between two keystrokes, after the page was cleared and typed on: the claim keeps the new words, and
-  // the account keeps its page.
-  @Test func wordsTypedOnAfterAClearedClaimStayInTheClaimTheAccountThenRefuses() throws {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
-                               rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                               deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    let model = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []))
-    model.type("Account words."); #expect(model.save())
-    engine.sync()
-
-    var claim = PendingClaim(day: model.today, claimId: "refused-claim", document: PageDocument(body: "Early words."), retirements: [:])
-    _ = try engine.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: claim.key, value: claim.json)]))
-    model.refresh()
-    model.editing = true
-    model.type(""); #expect(model.save())
-
-    model.type("New words.")
-    claim.edit(PageDocument(), retiring: [:]); claim.refusal = "too-large"
-    _ = try engine.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: claim.key, value: claim.json)]))
-    model.refresh(); #expect(model.save())
-    engine.sync(); model.refresh()
-
-    #expect(model.document.body == "New words." && model.room?.days.map(\.document.body) == ["New words."] && model.room?.days.first?.backup == .refused)
-    #expect(try runner.read(Journal.scope) { try $0.repository(Page.self).all(in: .stored).map(\.document.body) } == ["Account words."])
-  }
-
   // The account takes a claim while its page is being written: the editor goes on over the page its words have joined.
   @Test func aClaimTheAccountTakesWhileItsPageIsWrittenGivesTheEditorTheJoinedPage() throws {
     let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",

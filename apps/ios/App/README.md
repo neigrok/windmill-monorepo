@@ -1180,7 +1180,8 @@ under the page with its cloud symbol, and a borderless *Try again* while the wri
 holds for it at that moment, another surface's included, and its source when it is `spoken`; a page emptied of words
 is removed whole. While the person writes, the editor takes the page the store holds only where it holds no writing itself or
 its day's claim has just joined the account's page (`JournalModel.refresh`), so the next words are never saved over a page
-that is not on the screen.
+that is not on the screen. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
+though a save has taken them as they stood: claims and the page wait until they are finished.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
 The room seat (`RoomMenu`) is the room's symbol, heard by the room's name: a native menu of the three rooms (`AppModel.Room`),

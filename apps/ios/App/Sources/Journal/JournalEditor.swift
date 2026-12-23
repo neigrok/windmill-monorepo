@@ -28,6 +28,7 @@ struct JournalBodyText: UIViewRepresentable {
   var appendRequest = 0
   var inkVisible = false
   var didEditAtEnd: (String?) -> Void = { _ in }
+  var didCompose: (Bool) -> Void = { _ in }
   var highlightedRange: NSRange? = nil
   var day: String? = nil
   // Today's page keeps room for this many lines, measured as if a next line had begun; an earlier page keeps none.
@@ -154,6 +155,9 @@ struct JournalBodyText: UIViewRepresentable {
     var measured: (text: String, width: CGFloat, fontSize: CGFloat, height: CGFloat)?
     var initialized = false
     var publishingText = false
+    // Whether an input method still holds words marked, which the next key may change. Its end is told only once the text it
+    // left is published, since the room may then draw another page over this one.
+    var composing = false { didSet { if composing != oldValue { parent.didCompose(composing) } } }
     var appendRequest = 0
     var highlightedRange: NSRange?
     init(_ parent: JournalBodyText) { self.parent = parent }
@@ -235,12 +239,17 @@ struct JournalBodyText: UIViewRepresentable {
       let text = textView.text ?? ""
       parent.didEditAtEnd(textView.isFirstResponder && selection.length == 0 && selection.location == textView.textStorage.length ? text : nil)
       parent.text = text
+      composing = textView.markedTextRange != nil
     }
     func textViewDidChangeSelection(_ textView: UITextView) {
+      if composing, textView.markedTextRange == nil, (textView.text ?? "").utf8.elementsEqual(parent.text.utf8) { composing = false }
       if !parent.editable && textView.selectedRange.length > 0 { parent.selection?.hold(textView, day: parent.day) }
     }
     func textViewDidBeginEditing(_ textView: UITextView) { if !parent.focused { textView.resignFirstResponder() } }
-    func textViewDidEndEditing(_ textView: UITextView) { if parent.focused { parent.focused = false } }
+    func textViewDidEndEditing(_ textView: UITextView) {
+      composing = false
+      if parent.focused { parent.focused = false }
+    }
   }
 }
 

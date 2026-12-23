@@ -815,6 +815,12 @@ async function claimLeft(page) {
   await page.waitForFunction(() => engine.readDeviceRows('journal')['pendingClaim:early'] === undefined);
 }
 const saves = (page, count) => page.waitForFunction((count) => Number(document.querySelector('main').dataset.saveTick) === count, count);
+// The page's clock stands still, so what is typed waits staged until the test lets the 600 ms pass.
+async function holdClock(page) {
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+}
+const passStage = (page) => page.clock.runFor(600);
 
 test('Chromium: words typed on after a cleared claim stay in the claim the account then refuses, and a line break alone gives the day back', async () => {
   await ready;
@@ -826,19 +832,23 @@ test('Chromium: words typed on after a cleared claim stay in the claim the accou
     await textbox.fill('');
     await saves(page, 1);
 
+    await holdClock(page);
     await textbox.fill('New words');
     await refuseClaim(page);
+    await page.waitForTimeout(300);
+    await passStage(page);
     await saves(page, 2);
-    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    await page.waitForTimeout(300);
     assert.deepEqual(await claimedDay(page), { shown: 'New words', claim: 'New words', account: 'account text', sent: [] });
 
     await textbox.fill('\n');
+    await passStage(page);
     await body(page, 'account text');
     assert.deepEqual(await claimedDay(page), { shown: 'account text', claim: null, account: 'account text', sent: [] });
   } finally { await context.close(); }
 });
 
-test('Chromium: words typed over a claim another tab saw leave join the page the account holds', async () => {
+test('Chromium: words typed over a claim another tab saw leave join the page the account holds once, however slowly they are saved', async () => {
   await ready;
   const context = await browser.newContext();
   try {
@@ -849,10 +859,65 @@ test('Chromium: words typed over a claim another tab saw leave join the page the
     await textbox.fill('');
     await saves(writing, 1);
 
+    await holdClock(writing);
     await textbox.fill('New words');
     await claimLeft(other);
+    await writing.evaluate(() => {
+      const transact = engine.store.transact;
+      const landing = new Promise((resolve) => { window.land = resolve; });
+      engine.store.transact = async (body, options) => { await landing; return transact(body, options); };
+    });
+    await passStage(writing);
+    await textbox.fill('New words and more');
+    await writing.evaluate(() => window.land());
     await saves(writing, 2);
-    assert.deepEqual(await claimedDay(writing), { shown: 'account text\n\nNew words', claim: null, account: 'account text', sent: ['account text\n\nNew words'] });
+    assert.deepEqual(await claimedDay(writing), { shown: 'New words and more', claim: null, account: 'account text', sent: ['account text\n\nNew words'] });
+
+    await passStage(writing);
+    await saves(writing, 3);
+    assert.deepEqual(await claimedDay(writing), { shown: 'account text\n\nNew words and more', claim: null, account: 'account text',
+      sent: ['account text\n\nNew words', 'account text\n\nNew words and more'] });
+  } finally { await context.close(); }
+});
+
+test('Chromium: words typed as a joining save lands, before the joined page is drawn, stay beside the account\'s', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const writing = await open(context, 'journal-claim-joined-undrawn');
+    const other = await open(context, 'journal-claim-joined-undrawn');
+    const textbox = writing.getByRole('textbox', { name: 'Body' });
+    await claimDay(writing, 'Early words');
+    await textbox.fill('');
+    await saves(writing, 1);
+
+    await holdClock(writing);
+    await textbox.fill('New words');
+    await claimLeft(other);
+    // The next key arrives once the save has settled and before a task draws what it left.
+    await writing.evaluate(() => {
+      const transact = engine.store.transact;
+      const type = async () => {
+        for (let turn = 0; turn < 500; turn += 1) await null;
+        const editor = document.querySelector('textarea');
+        window.drawnAtKey = editor.value;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, `${editor.value} and more`);
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      engine.store.transact = async (body, options) => {
+        engine.store.transact = transact;
+        const landed = await transact(body, options);
+        type();
+        return landed;
+      };
+    });
+    await passStage(writing);
+    await writing.waitForFunction(() => window.drawnAtKey !== undefined);
+    await passStage(writing);
+    await saves(writing, 3);
+    assert.deepEqual({ drawn: await writing.evaluate(() => window.drawnAtKey), ...await claimedDay(writing) }, { drawn: 'New words',
+      shown: 'account text\n\nNew words and more', claim: null, account: 'account text',
+      sent: ['account text\n\nNew words', 'account text\n\nNew words and more'] });
   } finally { await context.close(); }
 });
 

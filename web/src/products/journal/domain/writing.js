@@ -232,6 +232,9 @@ export class JournalWriteState {
       ?? read.repository(Page).find(Id.ofDay(day, Page), 'drawn')?.document ?? null;
     const draft = devices[EditorDraft.key];
     this.hasEditorDraft = draft !== undefined && EditorDraft.fromJSON(draft).day.text === day.text;
+    this.claimStands = this.pending.some((claim) => claim.day.text === day.text);
+    // Whether a save of the day is a contribution the account joins to its own page, one this device has not read.
+    this.contributes = this.anonymous || (!this.firstPullComplete && this.page === null);
     this.commands = read.commands();
     this.checkpoint = read.checkpoint();
   }
@@ -260,6 +263,7 @@ class UnsentClaims {
 
 // The day's page saved whole. `typedOver` is the claimed page the words were typed over, where the editor drew one: a claim
 // that has left since, in another tab, left the account's page standing, so the words join it as that claim's edits would have.
+// Once saved, these words are what the next are typed over wherever the account's page is not theirs alone (`leavesClaimed`).
 export class SavePage {
   scope = JOURNAL_SCOPE;
   refusals = JournalRefusals;
@@ -275,16 +279,22 @@ export class SavePage {
   /** @param {Reader} read */
   load(read) { return new JournalWriteState(read, this.day); }
 
+  // The claimed page typed over, once its claim has left and the account's page stands.
+  /** @param {JournalWriteState} loaded */
+  leftClaim(loaded) { return loaded.contributes || loaded.claimStands || loaded.held === null ? null : this.typedOver; }
+
+  /** @param {JournalWriteState} loaded */
+  leavesClaimed(loaded) { return loaded.contributes || loaded.claimStands || this.leftClaim(loaded) !== null; }
+
   /** @param {JournalWriteState} loaded @param {IDSource} ids */
   decide(loaded, ids) {
     if (this.day.text !== loaded.moment.today.text) throw new Violation('journal.day', new Path('day'), { kind: 'custom', custom: 'readOnlyDay' });
-    const contribution = loaded.anonymous || (!loaded.firstPullComplete && loaded.page === null);
     const typed = this.document.hasText ? this.document : new PageDocument();
-    const claimStands = loaded.pending.some((claim) => claim.day.text === this.day.text);
-    const normalized = this.typedOver !== null && loaded.held !== null && !contribution && !claimStands
-      ? PendingClaim.reconcile(loaded.held, { base: this.typedOver, latest: typed, touched: typed.changedFrom(this.typedOver) })
+    const base = this.leftClaim(loaded);
+    const normalized = base !== null && loaded.held !== null
+      ? PendingClaim.reconcile(loaded.held, { base, latest: typed, touched: typed.changedFrom(base) })
       : typed;
-    JournalRules.check(normalized, contribution ? ClaimPageSpecs : SavePageSpecs);
+    JournalRules.check(normalized, loaded.contributes ? ClaimPageSpecs : SavePageSpecs);
     const retiring = Object.fromEntries(Object.entries(loaded.state.fields()).filter(([, value]) => value === 'retired'));
     for (const field of this.retiring) {
       if (!STATE_FIELDS.includes(field)) throw new Violation('journalState', new Path(field), { kind: 'custom', custom: 'unknownState' });
@@ -294,7 +304,7 @@ export class SavePage {
     if (normalized.isWritten) { retiring.privacyLine = 'retired'; retiring.firstPage = 'retired'; }
     if (normalized.mood !== null || normalized.energy !== null) retiring.scales = 'retired';
     // A save with no words over a day this device holds none for would only write over another device's, not yet pulled.
-    if (!normalized.isWritten && loaded.held?.isWritten !== true && !claimStands
+    if (!normalized.isWritten && loaded.held?.isWritten !== true && !loaded.claimStands
       && !loaded.commands.some(({ command }) => command.args.day === this.day.text)) {
       const plan = new Plan();
       if (loaded.hasEditorDraft) plan.device(EditorDraft.key, null);
@@ -309,7 +319,7 @@ export class SavePage {
       if (loaded.hasEditorDraft) plan.device(EditorDraft.key, null);
       return JournalWriting.write(plan, pending.claimId);
     }
-    if (contribution) {
+    if (loaded.contributes) {
       const unsent = new UnsentClaims(this.day, loaded);
       Object.assign(retiring, unsent.retirements);
       if (!normalized.isWritten) {

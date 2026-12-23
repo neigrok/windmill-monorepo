@@ -85,8 +85,11 @@ export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) 
   }
   return [...pages.values()].sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
 }
+// Saves `doc`, the day's page as the editor holds it. `typedOver` is the claimed page its words were typed over, none where
+// they stand over the account's own, and what it answers is that page for the words typed next, which the save after this one
+// takes: a save that joined the account's page leaves its own words there, so the next replace them and never join again.
 export async function savePage(engine, doc, { binding = engine.activeBinding(), priorDraft = null, typedOver = null } = {}) {
-  const action = new SavePage({ day: doc.day, document: doc, typedOver });
+  const action = new SavePage({ day: doc.day, document: doc, typedOver: typedOver?.day === doc.day ? typedOver : null });
   const runner = journalRunner(engine, binding);
   const observed = engine.observe(SCOPE);
   const notices = observed.getSnapshot().notices
@@ -100,7 +103,7 @@ export async function savePage(engine, doc, { binding = engine.activeBinding(), 
     },
     decide: ({ state: loaded, retained }, ids) => {
       // The editor types: the page it writes over keeps its source when Talk has written into it.
-      const typed = new SavePage({ day: action.day, document: action.document.keepingSpoken(loaded.held), typedOver });
+      const typed = new SavePage({ day: action.day, document: action.document.keepingSpoken(loaded.held), typedOver: action.typedOver });
       const saved = decision(typed, loaded, ids);
       if (saved.kind !== 'refuse') {
         if (retained && saved.kind === 'write') {
@@ -108,7 +111,7 @@ export async function savePage(engine, doc, { binding = engine.activeBinding(), 
           if (draft.day.text !== doc.day || !draft.document.equals(action.document)) saved.plan.device(draft.recoveryKey, draft.json);
         }
         if (priorDraft && saved.kind === 'write' && !loaded.hasEditorDraft) saved.plan.device(EditorDraft.key, null);
-        return saved;
+        return { ...saved, result: { typedOver: typed.leavesClaimed(loaded) ? doc : null } };
       }
       if (retained && retained.day !== doc.day && !priorDraft) return saved;
       const preserved = new PreserveEditorDraft({ day: doc.day, document: doc }).decide(null, ids);
@@ -121,13 +124,14 @@ export async function savePage(engine, doc, { binding = engine.activeBinding(), 
   });
   const refusal = outcome.kind === 'refused' ? outcome.refusal : outcome.result?.refusal;
   if (refusal) throw Object.assign(new Error('journal-local-refusal'), { refusal });
-  if (!notices.length) return outcome;
+  const { typedOver: next } = outcome.result;
+  if (!notices.length) return next;
   // The day's words are kept, so the refusal notices it held before stop speaking, all in one write that reads whether a
   // refused claim of the day still speaks for its words.
   try {
     await runner.dismissNotices(SCOPE, notices, ({ devices = {} }) => !JournalWriting.keepsRefusalNotices(devices, action.day));
   } catch (error) { captureError('journal', 'journal-notice-cleanup', error?.stack ?? '', '/journal'); }
-  return outcome;
+  return next;
 }
 
 export function recoveredDrafts(engine) {

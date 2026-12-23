@@ -10,6 +10,7 @@ import SyncCore
 import SyncModelServer
 import SyncSchema
 import SyncTesting
+import WindmillPlatform
 @testable import Windmill
 
 // The engine as the journal reads it, counting each read of the clock.
@@ -372,6 +373,58 @@ nonisolated final class ClockCountingReplica: Replica {
         #expect(visible.maxY < scroll.bounds.maxY)
       }
     }
+  }
+
+  // A pause in the middle of a composition saves the words as they stand and the account takes their claim: the page waits for
+  // the input method, then the finished words stand in the page they joined.
+  @Test(arguments: [nil, "\u{65E5}\u{672C}"]) func aPageJoinedWhileWordsAreComposedWaitsForThem(_ committed: String?) throws {
+    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
+                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let writer = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    _ = try writer.run(SavePage(day: try writer.moment().today, document: PageDocument(body: "Account words.")))
+    let here = elsewhere.device()
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
+    let app = try AppModel(runner: ActionRunner(replica: here.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+                           preferences: preferences)
+    app.openJournal()
+    app.journal.type("Early words. "); app.journal.editing = true
+    #expect(app.journal.save())
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+    let window = UIWindow(windowScene: scene)
+    let host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app))
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer {
+      app.journal.saveTask?.cancel()
+      window.isHidden = true
+      window.rootViewController = nil
+      previousKeyWindow?.makeKeyAndVisible()
+    }
+    host.view.layoutIfNeeded()
+    func descendants(_ view: UIView) -> [UIView] {
+      view.subviews.flatMap { [$0] + descendants($0) }
+    }
+    let text = try #require(descendants(host.view).compactMap { $0 as? JournalTextView }.first)
+    #expect(text.becomeFirstResponder())
+    text.selectedRange = NSRange(location: text.textStorage.length, length: 0)
+
+    text.setMarkedText("\u{306B}", selectedRange: NSRange(location: 1, length: 0))
+    #expect(app.journal.save())
+    elsewhere.sync(); app.journal.refresh()
+    host.view.layoutIfNeeded()
+    #expect(text.text == "Early words. \u{306B}" && app.journal.document.body == "Early words. \u{306B}")
+
+    if let committed { text.insertText(committed) } else { text.unmarkText() }
+    #expect(app.journal.save())
+    host.view.layoutIfNeeded()
+    let joined = "Account words.\n\nEarly words. " + (committed ?? "\u{306B}")
+    #expect(text.text == joined && app.journal.document.body == joined)
+    elsewhere.sync(); app.journal.refresh()
+    #expect(app.journal.room?.days.map(\.document.body) == [joined] && app.journal.room?.days.first?.backup == .backedUp)
   }
 
   @Test func reentrantBindingUpdateCannotRewindTyping() {

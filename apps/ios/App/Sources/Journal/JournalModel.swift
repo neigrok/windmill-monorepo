@@ -38,6 +38,13 @@ final class JournalModel {
     }
   }
   var dirty = false
+  // An input method still holds the editor's last words marked. Once they are finished as a save took them, the editor takes
+  // the page it was kept from meanwhile.
+  var composing = false {
+    didSet { if oldValue && !composing && !dirty { refresh(throughEditing: true) } }
+  }
+  // Typing no save has taken for good: words waiting for one, or still being composed, which a save takes only as they stand.
+  var typingUnsaved: Bool { dirty || editing && composing }
   var readFailed = false
   var error: String?
   var inkVisible = false
@@ -180,7 +187,7 @@ final class JournalModel {
       var claimLeft = false
       let claims = try runner.read(Journal.scope) { try $0.devices(prefix: "pendingClaim:").members.filter { $0.key != EditorDraft.key }.map { try PendingClaim(json: $0.value) } }
       for claim in claims {
-        let outcome = try runner.run(ReconcileClaim(day: claim.day, claimId: claim.claimId, unsaved: dirty))
+        let outcome = try runner.run(ReconcileClaim(day: claim.day, claimId: claim.claimId, unsaved: typingUnsaved))
         if case .committed(true, _) = outcome, claim.day == editorDay { claimLeft = true }
       }
 
@@ -191,7 +198,7 @@ final class JournalModel {
       let journalIsOpen = !welcome && (app == nil || app?.selectedRoom == .journal)
       if hasHistory || journalIsOpen, !preferences.bool(forKey: "journalOpened") { preferences.set(true, forKey: "journalOpened") }
       if readFailed { error = nil; readFailed = false }
-      let takesPage = JournalWriting.editorTakesPage(document, unsaved: dirty) || !dirty && (talkHolds || !editing || claimLeft || throughEditing)
+      let takesPage = JournalWriting.editorTakesPage(document, unsaved: typingUnsaved) || !typingUnsaved && (talkHolds || !editing || claimLeft || throughEditing)
       if takesPage { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
       if talkHolds && !talkRuns { pageHold = nil }
       if value.days.contains(where: { if case .refused = $0.backup { return true }; return false }) {

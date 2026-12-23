@@ -333,6 +333,7 @@ struct JournalScreen: View {
         JournalBodyText(text: Binding(get: { page.text }, set: { model.type($0) }), focused: $focused, fontSize: bodySize,
                         editable: model.editorEditable, appendRequest: appendRequest,
                         inkVisible: inkMounted && model.inkVisible && !focused && model.sheet == nil, didEditAtEnd: { editedBodyAtEnd = $0 },
+                        didCompose: { model.composing = $0 },
                         minimumLines: model.talkHolds ? 0 : 3, writingBar: true, unsettled: page.unsettled, savedText: page.saved,
                         underlinesUnsettled: differentiatesWithoutColor, settlesWithFade: !reduceMotion && model.sceneActive, litPassage: page.lit,
                         talkHolds: model.talkHolds, selection: selection)

@@ -55,7 +55,9 @@ a refused claim of that day still speaks for its words. A refused claim whose pa
 dismissed with it, and the account's own page stands again. No claim leaves while the editor of the page that reconciles it
 holds typing no save has taken, a staged body included (`holdClaims`): that typing is saved into the claim first. Another
 tab cannot see it, so a save says which claimed page it was typed over (`SavePage`'s `typedOver`), and where that claim has
-left meanwhile its words join the page that stands, account first, and never replace it. Not now retires only the invitation.
+left meanwhile its words join the page that stands, account first, and never replace it. Each save hands the page the next
+words are typed over to the save after it (`savePage`), so words typed while a joining save is under way join once.
+Not now retires only the invitation.
 
 Sign-in counts written days and preserves device-only drafts; the engine pins their bytes before
 Add or Discard. Device work without writing adopts automatically, including invitation state and
