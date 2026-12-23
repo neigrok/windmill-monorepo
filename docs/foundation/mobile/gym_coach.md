@@ -402,6 +402,10 @@ the server Coach's conversations, which are gone, were never adopted.
   field is the server's to write, and the room places a proposal by the call that created it.
 - A receipt stores ids only. The room reads names and serials from the records when it draws.
 - The receipt and the step line derive from `calls`, never from the model's text.
+- On iOS and the web the line under an ended answer is the first of these that holds: the workouts it
+  read; its movement history, when `get_stats` ran; that it read nothing, when it created a record and
+  no read ran. No app can tell from its words whether an answer is about training, so the record is
+  what says so. Otherwise there is no line. *What Coach read* opens from the line.
 - A call's record holds the identities its read served that no earlier call of the turn holds.
   When `calls` has no room for them, the record holds their counts alone, `readTruncated: true`;
   the receipt adds those counts to its identity count and carries `truncated: true`. The call is

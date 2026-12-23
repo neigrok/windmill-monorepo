@@ -489,10 +489,10 @@ final class CoachCaptures: DesignCapture {
     XCTAssertTrue(app.descendants(matching: .any)["coach-question"].waitForExistence(timeout: 10))
     return app
   }
-  // The question's answer settles: the receipt row stands and Stop is gone.
+  // The question's answer settles: its words stand and Stop is gone.
   func askSettled(_ question: String, _ app: XCUIApplication) {
     ask(question, app)
-    XCTAssertTrue(app.descendants(matching: .any)["coach-read"].waitForExistence(timeout: 15))
+    XCTAssertTrue(app.descendants(matching: .any)["coach-answer"].waitForExistence(timeout: 15))
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
   }

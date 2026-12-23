@@ -29,7 +29,7 @@ function readOf(read, message) {
   if (!tally || typeof tally !== 'object') return null;
   const [workout] = message.calls.filter((call) => call.isOk && call.read instanceof ReadServed).flatMap((call) => call.read.sessions);
   const thisWorkout = tally.sessions === 1 && workout !== undefined && wasOpen(read, workout, message.at);
-  return { sets: tally.sets, sessions: tally.sessions, weeks: tally.weeks, totalsOnly: receipt.truncated === true, thisWorkout };
+  return { sets: tally.sets, sessions: tally.sessions, weeks: tally.weeks, thisWorkout };
 }
 
 function wasOpen(read, workout, at) {
@@ -39,9 +39,10 @@ function wasOpen(read, workout, at) {
   return startedAt.ms <= at.ms && (finishedAt === null || at.ms <= finishedAt.ms);
 }
 
-// Each call the model asked for, in order, as What Coach read draws it: its ability, its outcome and what it served.
+// Each call the model asked for, in order, as What Coach read draws it: its ability, its outcome, whether it made a record,
+// and what it served.
 function stepsOf(message) {
-  return message.calls.map((call) => ({ name: call.name, ok: call.isOk,
+  return message.calls.map((call) => ({ name: call.name, ok: call.isOk, made: call.created.length > 0,
     read: call.read instanceof ReadTally ? call.read : call.read.tally, weeks: call.read instanceof ReadTally ? [] : [...call.read.weeks] }));
 }
 

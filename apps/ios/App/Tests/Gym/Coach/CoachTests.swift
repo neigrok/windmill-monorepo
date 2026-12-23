@@ -106,7 +106,27 @@ import SyncTesting
     ])
     #expect(reading.line == "Read 2 workouts · 2 weeks")
     #expect(reading.latestStep == "Created a movement")
-    #expect(CoachReading(calls: [calls[0]], gym: gym).line == "Read nothing from your log")
+  }
+
+  // The receipt row says the workouts Coach read, or its movement history, or that it made something from no read at all. A
+  // read those words do not name leaves no row, the opening reads of an older turn over an empty log included, and so do
+  // words alone (08T.4).
+  @Test func theReceiptSaysNothingWasReadOnlyWhereCoachMadeSomethingAndNoReadRan() {
+    let (_, gym) = fixture()
+    func call(_ name: String, outcome: AbilityCall.Outcome = .ok, created: [RecordRef] = [], weeks: Int = 0) -> AbilityCall {
+      AbilityCall(callId: "call-" + name, name: name, input: nil, outcome: outcome, created: created, read: .counts(ReadTally(sets: 0, sessions: 0, weeks: weeks)))
+    }
+    let routine = call("create_routine", created: [RecordRef(type: Routine.type, id: "routine-a")])
+    let turns: [(calls: [AbilityCall], line: String?)] = [
+      ([call("list_notes"), call("get_stats", weeks: 2)], "Read your movement history"),
+      ([routine], "Read nothing from your log"),
+      ([call("list_notes", outcome: .refused(.refused)), routine], "Read nothing from your log"),
+      ([call("list_notes"), call("list_routines")], nil),
+      ([call("list_notes"), routine], nil),
+      ([call("list_sessions"), call("list_notes"), call("list_exercises"), call("list_routines")], nil),
+      ([], nil),
+    ]
+    #expect(turns.map { CoachReading(calls: $0.calls, gym: gym).line } == turns.map(\.line))
   }
 
   func settle(_ condition: () -> Bool) async throws {
