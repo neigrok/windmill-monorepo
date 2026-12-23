@@ -1,32 +1,25 @@
 #!/usr/bin/env python3
-# Gym Coach on the local stack (tools/local-stack) for the iPhone's suite: the backend signing passes for `gym.coach`,
-# serving the gym through the sync engine and its Share door, the AI service, a provider the stack plays and one origin in
-# front through which every byte of the phone passes, then the suite the command file names, or with none it serves until
-# it is stopped. The provider plays a story by the question a turn's first content ends with; the origin cuts one round's
-# stream mid-way, and once one round has ended the stack spends the rest of the account's month in its throwaway ledger.
-import argparse
-import hashlib
-import http.client
+# Gym Coach on the local stack (tools/local-stack) for the iPhone's suite: the stack with a provider it plays and an origin
+# through which every byte of the phone passes, then the suite the command file names, or with none it serves until it is
+# stopped. The provider plays a story by the question a turn's first content ends with; the origin cuts one round's stream
+# mid-way, and once one round has ended the stack spends the rest of the account's month in its throwaway ledger.
 import http.server
 import json
-import os
 from pathlib import Path
 import secrets
 import sys
 import threading
 import time
-import urllib.parse
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
-from local_stack import ROOT, Account, LocalStack, Origin  # noqa: E402
+from local_stack import Account, LocalStack  # noqa: E402
+from origin import Origin  # noqa: E402
 
 # The questions the suite asks, each the story the provider plays; any other is answered in words.
 ROUTINE, PROPOSAL, SHARE = "Make me a push day", "Make Push day heavier", "Share my last workout"
 STOP, LOST, SLOW, SPEND = "Take your time", "Lose the connection", "Answer slowly", "Use up my allowance"
 # GymAnonymousCoachFlowTests, signed out, asks for three days at once, then for a change to the second.
 SETUP, SWAP = "Build a short full body routine for three days each week", "Swap chin-ups for pulldowns"
-# The code a phone types to sign in, in place of the one the backend mailed.
-SIGN_IN_CODE = "482913"
 # What a story reads before it acts, since a question carries nothing of the log: the routine to change, the newest workout.
 READS = {PROPOSAL: ("list_routines", {"routineId": None}), SWAP: ("list_routines", {"routineId": None}),
          SHARE: ("list_sessions", {"before": None, "beforeId": None, "limit": 1})}
@@ -64,7 +57,7 @@ def answer(result):
 # change proposed to it, the workout the lifter logged shared through the Share door, a picture seen, a round slow enough
 # to stop, to lose the connection under or to end the app in, and a round the stack then charges the month's whole
 # allowance. A story that needs the log reads it first (`READS`), and the round after a story's last call says what it
-# came to. It takes the backend's mail too.
+# came to.
 class Provider(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *args):
@@ -72,9 +65,6 @@ class Provider(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-        if self.path == "/emails":
-            self.server.stack.mail(body)
-            return self.json({"id": "local-fixture"})
         if self.path.endswith("count_tokens"):
             return self.json({"input_tokens": 10})
         question, picture = first_content(body)
@@ -173,49 +163,19 @@ class Provider(http.server.BaseHTTPRequestHandler):
 # LOST closes after its third text event, once, so the phone reads the round's result from where it broke; and once the
 # stream of a call whose question is SPEND has ended, the account's month is spent.
 class GymOrigin(Origin):
-
-    def do_PUT(self):
-        path = urllib.parse.urlsplit(self.path).path
-        if not path.startswith("/v1/calls/"):
-            return self.forward()
-        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
-        question = self.question(body)
+    def streamed(self, body, response):
         stack = self.server.stack
-        headers = {key: value for key, value in self.headers.items() if key.lower() not in ("host", "connection", "content-length")}
-        upstream = http.client.HTTPConnection("127.0.0.1", self.upstream(path), timeout=120)
-        try:
-            upstream.request("PUT", self.path, body, headers)
-            response = upstream.getresponse()
-            self.send_response(response.status)
-            for key, value in response.getheaders():
-                if key.lower() not in ("connection", "transfer-encoding", "content-length"):
-                    self.send_header(key, value)
-            self.send_header("Connection", "close")
-            if "text/event-stream" not in (response.getheader("Content-Type") or ""):
-                answered = response.read()
-                self.send_header("Content-Length", str(len(answered)))
-                self.end_headers()
-                self.wfile.write(answered)
-                stack.heard("PUT", path, self.headers, body, response.status, answered)
+        question = self.question(body)
+        cut = question == LOST and stack.cut_once()
+        texts = 0
+        for line in super().streamed(body, response):
+            yield line
+            texts += line.startswith(b"event: text")
+            if cut and texts == 3 and line == b"\n":
+                stack.log("origin", "PUT", "/v1/calls/{callId}", "cut")
                 return
-            self.end_headers()
-            cut = question == LOST and stack.cut_once()
-            texts = 0
-            while line := response.readline():
-                self.wfile.write(line)
-                self.wfile.flush()
-                texts += line.startswith(b"event: text")
-                if cut and texts == 3 and line == b"\n":
-                    stack.log("origin", "PUT", "/v1/calls/{callId}", "cut")
-                    break
-            stack.heard("PUT", path, self.headers, body, response.status, None)
-            if question == SPEND:
-                stack.spend()
-        except OSError:
-            stack.log("origin", "PUT", "/v1/calls/{callId}", "broken")
-        finally:
-            upstream.close()
-            self.close_connection = True
+        if question == SPEND:
+            stack.spend()
 
     @staticmethod
     def question(body):
@@ -227,33 +187,20 @@ class GymOrigin(Origin):
 
 
 class GymStack(LocalStack):
+    ORIGIN = GymOrigin
+
     def __init__(self, args):
-        super().__init__(args.scratch, args.database_prefix, args.backend_binary, args.ai_binary, args.ports)
-        self.args = args
-        self.backend_port, self.ai_port, self.provider_port, self.internal_port, self.origin_port = args.ports
+        super().__init__(args)
         self.account = Account("gym-coach-" + secrets.token_hex(4) + "@example.com")
-        self.passes, self.credentials = set(), set()
         self.cuts = 0
         self.lock = threading.Lock()
 
+    # The account holds no Windmill One, so its month is the free tier's.
     def start(self):
-        origin = "http://127.0.0.1:" + str(self.origin_port)
-        self.serve(Provider, self.provider_port)
-        self.serve(GymOrigin, self.origin_port)
-        # The account holds no Windmill One, so its month is the free tier's.
-        self.start_backend(self.backend_port, origin, ["owner@example.com"], ["gym.coach"],
-                           {"RESEND_BASE_URL": "http://127.0.0.1:" + str(self.provider_port), "RESEND_API_KEY": "local-fixture"})
+        self.serve(Provider, "provider")
+        super().start(["owner@example.com"], {"AI_ANTHROPIC_KEY": "local-fixture", "AI_ANTHROPIC_URL": "http://" + self.address("provider")})
         self.sign_in(self.account)
-        self.start_ai(self.ai_port, self.internal_port, {"AI_ANTHROPIC_KEY": "local-fixture",
-                      "AI_ANTHROPIC_URL": "http://127.0.0.1:" + str(self.provider_port)})
         self.account.write(self.session_file)
-
-    # A code the backend mailed is never written down: its row takes the code the suite types, before the phone hears of it.
-    def mail(self, message):
-        code = ((message.get("template") or {}).get("variables") or {}).get("sign_in_code", "")
-        mailed, typed = (hashlib.sha256(value.encode()).hexdigest() for value in (code, SIGN_IN_CODE))
-        self.sql(self.rest, "UPDATE magic_links SET code_hash = '" + typed + "' WHERE code_hash = '" + mailed + "'")
-        self.log("stack", "mail")
 
     def cut_once(self):
         with self.lock:
@@ -263,39 +210,21 @@ class GymStack(LocalStack):
     # The account's month spent to its limit in the throwaway ledger, as the Talk stack spends a grant: the operator's
     # correction moves only a call the service had to assume.
     def spend(self):
-        self.sql(self.ai_database, "UPDATE ai_budgets SET spent = limit_nanos WHERE kind = 'account_month'")
+        self.sql(self.databases["ai"], "UPDATE ai_budgets SET spent = limit_nanos WHERE kind = 'account_month'")
         self.log("stack", "spend")
 
-    def heard(self, method, path, headers, body, status, answer):
-        super().heard(method, path, headers, body, status, answer)
-        if path in ("/v1/ai/passes", "/v1/ai/installations") and status < 300 and answer:
-            answered = json.loads(answer)
-            self.passes.update(filter(None, [answered.get("pass")]))
-            self.credentials.update(filter(None, [answered.get("credential")]))
-
-    def hold(self):
-        print("serving", json.dumps({"api": "http://127.0.0.1:" + str(self.origin_port), "session": str(self.session_file)}), flush=True)
-        try:
-            time.sleep(self.args.suite_seconds)
-        except SystemExit:
-            pass
-
-    # What the run leaves to judge it by: every log the stack writes searched for the session, a pass and a credential;
-    # every log but the suite's own, which quotes what the test typed and looked for, searched for what the lifter and the
-    # provider wrote and the account's email, a hit named by its kind alone; the Coach events and the Sentry reports the
-    # phone sent.
+    # What the run leaves to judge it by: what no run may show, and every log but the suite's own, which quotes what the test
+    # typed and looked for, searched for what the lifter and the provider wrote and the account's email, a hit named by its
+    # kind alone; the Coach events and the Sentry reports the phone sent.
     def evidence(self):
-        paths = sorted(self.scratch.glob("*.log"))
-        logs = "".join(path.read_text(errors="replace") for path in paths)
-        products = "".join(path.read_text(errors="replace") for path in paths if path.name != "suite.log")
-        backend = (self.scratch / "backend.log").read_text(errors="replace")
+        products = "".join(path.read_text(errors="replace") for path in sorted(self.scratch.glob("*.log")) if path.name != "suite.log")
         names = [event["name"] for event in self.events]
         coach = sorted(name for name in set(names) if name in ("coach_turn", "coach_ability", "gym_ask_started", "gym_ask_outcome", "gym_proposal_outcome"))
-        return {"leaks": self.leaks, "removed": self.removed, "sessionLogged": self.account.token in logs, "passLogged": any(value in logs for value in self.passes),
-                "credentialLogged": any(value in logs for value in self.credentials),
+        return {**self.exposed(), "removed": self.removed, "errors": self.errors(),
                 "writtenLogged": sorted(kind for kind, values in WRITTEN.items() if any(value in products for value in values)),
                 "emailLogged": self.account.email in products, "unreadableEnvelopes": self.unreadable,
-                "passesSigned": backend.count("ai.pass.sign"), "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
+                "passesSigned": (self.scratch / "server.log").read_text(errors="replace").count("ai.pass.sign"),
+                "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "pictures": sum(1 for request in self.requests if request.startswith("PUT /v1/pictures/")),
                 "shares": sum(1 for request in self.requests if request.startswith("POST /gym/v1/sessions/")),
                 "resultReads": sum(1 for request in self.requests if request.startswith("GET /v1/calls/") and request.endswith("/result")),
@@ -306,47 +235,31 @@ class GymStack(LocalStack):
     # the phone sent, or one the stack could not read, is a failure the run found.
     @staticmethod
     def fails(evidence):
-        exposed = (evidence["leaks"] or evidence["removed"] or evidence["sessionLogged"] or evidence["passLogged"] or evidence["credentialLogged"]
-                   or evidence["writtenLogged"] or evidence["emailLogged"])
+        exposed = evidence["leaks"] or evidence["removed"] or evidence["logged"] or evidence["writtenLogged"] or evidence["emailLogged"]
         ran = evidence["passesSigned"] and evidence["pictures"] and evidence["shares"] and evidence["resultReads"]
         reported = evidence["reports"] or evidence["unreadableEnvelopes"]
         return bool(exposed or not ran or reported or evidence["coachEvents"].get("coach_turn", 0) == 0)
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--backend-binary", type=Path, required=True)
-    parser.add_argument("--ai-binary", type=Path, required=True)
-    parser.add_argument("--scratch", type=Path, required=True)
-    parser.add_argument("--command-file", type=Path, help="the suite's command, a JSON argv array; with none the stack serves until it is stopped")
-    parser.add_argument("--client-cwd", type=Path, default=ROOT)
-    parser.add_argument("--database-prefix", default="wm_coach_gym_")
-    parser.add_argument("--ports", type=int, nargs=5, default=[8402, 8403, 8404, 8405, 8406],
-                        help="backend, AI service, provider, AI service internal, the phone's origin")
-    parser.add_argument("--suite-seconds", type=int, default=2400, help="the longest the suite may run, or the stack serve")
-    args = parser.parse_args()
+    args = LocalStack.arguments("wm_stack_gym_coach_", 2400).parse_args()
     LocalStack.stop_on_signals()
     stack = GymStack(args)
     code = 1
     try:
         stack.start()
-        if args.command_file:
-            sentry = "http://public@127.0.0.1:" + str(stack.origin_port) + "/1"
-            code = stack.run_suite(json.loads(args.command_file.read_text()), args.client_cwd, {
-                "WM_COACH_E2E_SERVER": "http://127.0.0.1:" + str(stack.origin_port), "WM_COACH_E2E_SESSION": str(stack.session_file),
-                "WM_COACH_E2E_SENTRY": sentry, "WM_ANONYMOUS_COACH_SERVER": "http://127.0.0.1:" + str(stack.origin_port),
-                "WM_GYM_E2E_SENTRY": sentry},
-                args.suite_seconds)
-        else:
-            stack.hold()
+        sentry = "http://public@" + stack.address("origin") + "/1"
+        code = stack.run({"WM_COACH_E2E_SERVER": stack.origin, "WM_COACH_E2E_SESSION": str(stack.session_file), "WM_COACH_E2E_SENTRY": sentry,
+                          "WM_ANONYMOUS_COACH_SERVER": stack.origin, "WM_GYM_E2E_SENTRY": sentry})
     finally:
         stack.close()
+
     evidence = stack.evidence()
     (stack.scratch / "evidence.json").write_text(json.dumps(evidence, indent=1))
     print("suite exit", code, json.dumps(evidence))
     if args.command_file and GymStack.fails(evidence):
         raise SystemExit("the stack's evidence fails: " + json.dumps(evidence))
-    raise SystemExit(code if args.command_file else 0)
+    raise SystemExit(code)
 
 
 if __name__ == "__main__":

@@ -38,9 +38,10 @@ PRODUCTS = ("roadmap", "gym", "journal")
 USES = ("gym.coach", "journal.talk", "roadmap.coach")
 # What a stack listens on, in the order it takes the ports from its first: the origin, each program by its name in
 # production's compose and its internal listener, the web app, and what the stack plays, the mail provider, a suite's own
-# provider and its control. Nothing listens for `subscriptions`, whose doors the origin answers 502.
+# provider and its control, and an origin of the phone's alone where a suite breaks it. Nothing listens for `subscriptions`,
+# whose doors the origin answers 502.
 LISTENERS = ("origin", "server", "server-internal", "roadmap", "roadmap-internal", "gym", "gym-internal", "journal", "journal-internal",
-             "ai", "ai-internal", "web", "mail", "provider", "control", "subscriptions")
+             "ai", "ai-internal", "web", "mail", "provider", "control", "phone", "subscriptions")
 # Each program where this checkout builds it.
 PROGRAMS = {"server": "backend/build/windmill_server", "ai": "services/ai/target/debug/windmill-ai",
             **{product: "services/" + product + "/target/debug/windmill-" + product for product in PRODUCTS}}
@@ -348,13 +349,12 @@ class LocalStack:
             self.log("stack", "the suite ran past its time")
             return 124
 
-    # What any run is judged by: the credentials that reached the AI service, every session, pass and credential the stack's
-    # logs hold, by its kind, and the lines a program logged at ERROR. The suite's own files are searched with them.
+    # What no run may show: a credential of the server's sent toward the AI service, and a session, a pass or an installation's
+    # credential in any log or record under the scratch folder, a suite's own among them, each named by its kind alone.
     def exposed(self):
         logs = "".join(path.read_text(errors="replace") for path in sorted(self.scratch.rglob("*")) if path.suffix in (".log", ".json"))
         secrets_by_kind = {"session": {account.token for account in self.signed_in}, "pass": self.passes, "credential": self.credentials}
-        return {"leaks": self.leaks, "logged": sorted(kind for kind, values in secrets_by_kind.items() if any(value in logs for value in values)),
-                "errors": self.errors()}
+        return {"leaks": self.leaks, "logged": sorted(kind for kind, values in secrets_by_kind.items() if any(value in logs for value in values))}
 
     # The lines a program logged at ERROR, by program.
     def errors(self):

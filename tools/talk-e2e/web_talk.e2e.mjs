@@ -8,12 +8,12 @@ import { createRequire } from 'node:module';
 
 const { chromium } = createRequire(new URL('../../web/package.json', import.meta.url))('playwright');
 
-const WEB = process.env.WM_TALK_E2E_WEB;
 const SERVER = process.env.WM_TALK_E2E_SERVER;
 const CONTROL = process.env.WM_TALK_E2E_CONTROL;
 const SESSION = process.env.WM_TALK_E2E_SESSION;
 const SPEECH = process.env.WM_TALK_E2E_SPEECH;
 const SHOTS = process.env.WM_TALK_E2E_SHOTS;
+const JOURNAL = JSON.parse(readFileSync(new URL('../../packages/api-contract/journal/sync/journal.registry.json', import.meta.url), 'utf8'));
 const MORNING = 'Morning written on the other device.';
 const TYPED = ' Typed later on the other device.';
 mkdirSync(SHOTS, { recursive: true });
@@ -59,7 +59,19 @@ const named = new Map();
 async function begin(name, events, { allowance = 'funded', reports = [] } = {}) {
   await control(`/case/${name}/begin`, { allowance, events, reports });
   named.set(name, events.length);
-  return JSON.parse(readFileSync(SESSION, 'utf8')).token;
+  const { token } = JSON.parse(readFileSync(SESSION, 'utf8'));
+
+  await answerAiService(token, 'talk', 'on');
+  await answerAiService(token, 'echoes', 'off');
+  return token;
+}
+
+// The account's answer to one of the web's AI questions, given before its page opens, so the room asks nothing.
+async function answerAiService(token, feature, answer) {
+  const response = await fetch(`${SERVER}/v1/me/ai-services/${feature}`, { method: 'PUT', signal: AbortSignal.timeout(10_000),
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+    body: JSON.stringify({ answer, answeredAt: Date.now() }) });
+  if (!response.ok) throw new Error(`the answer for ${feature} was refused with ${response.status}`);
 }
 
 const account = () => JSON.parse(readFileSync(SESSION, 'utf8')).account;
@@ -77,7 +89,7 @@ async function finish(name, context) {
 // microphone's question until `__open` is called. The page's Sentry envelopes go to the stack's origin, which reads them.
 async function contextFor(browser, token) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-  await context.addCookies([{ name: 'wm_session', value: token, url: WEB, httpOnly: true, sameSite: 'Lax' }]);
+  await context.addCookies([{ name: 'wm_session', value: token, url: SERVER, httpOnly: true, sameSite: 'Lax' }]);
   await context.addInitScript(() => {
     globalThis.__wake = { requested: 0, released: 0 };
     globalThis.__streams = [];
@@ -114,8 +126,8 @@ async function contextFor(browser, token) {
 async function room(context, { leads = true } = {}) {
   const page = await context.newPage();
   page.on('pageerror', (error) => report.pageErrors.push(String(error?.message ?? error).slice(0, 160)));
-  const pulled = leads ? page.waitForResponse((response) => response.url().includes('/v1/sync/pull') && response.ok(), { timeout: 30_000 }) : null;
-  await page.goto(`${WEB}/app/journal`);
+  const pulled = leads ? page.waitForResponse((response) => response.url().includes('/journal/v1/sync/pull') && response.ok(), { timeout: 30_000 }) : null;
+  await page.goto(`${SERVER}/app/journal`);
   await field(page).waitFor({ timeout: 30_000 });
   await pulled;
   return page;
@@ -142,17 +154,20 @@ const today = (page) => page.evaluate(() => {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 });
 
-const serverPage = (page, day) => page.evaluate(async (day) => {
-  const response = await fetch(`/v1/journal/page/${day}`, { credentials: 'include', cache: 'no-store' });
-  return { status: response.status, body: response.ok ? (await response.json()).body : null };
-}, day);
+// The words of a day's page as journal's service holds them, none where the account has no such page: the case's account read
+// whole by sync, as a new device reads it, past whatever the case has the browser's own requests do.
+async function serverWords(day) {
+  const { token } = JSON.parse(readFileSync(SESSION, 'utf8'));
+  const response = await fetch(`${SERVER}/journal/v1/sync/pull`, { method: 'POST', signal: AbortSignal.timeout(10_000),
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`, 'sync-schema': String(JOURNAL.version) },
+    body: JSON.stringify({ scopes: [{ scope: 'self/journal', cursor: null }] }) });
+  if (!response.ok) throw new Error(`the journal's pull answered ${response.status}`);
 
-async function saved(page, day, body) {
-  await until('the page on the server', async () => {
-    const answer = await serverPage(page, day);
-    return answer.status === 200 && answer.body === body;
-  });
+  const { pages: [journal] } = await response.json();
+  return journal.rows.find((row) => row.t === 'page' && row.id === day)?.x?.body?.text ?? '';
 }
+
+const saved = (day, words) => until('the page on the server', async () => (await serverWords(day)) === words);
 
 const tracks = (page) => page.evaluate(() => globalThis.__streams.flatMap((stream) => stream.getTracks().map((track) => track.readyState)));
 
@@ -216,12 +231,12 @@ async function takeCase(browser) {
   holds(written === (await state('take')).passage, 'the field holds every settled sentence at Stop');
   assert.deepEqual(await page.evaluate(() => ({ ...globalThis.__wake })), { requested: 1, released: 1 });
   await page.screenshot({ path: `${SHOTS}/take-3-ended.png` });
-  await saved(page, day, written);
+  await saved(day, written);
   check('Stop ends the take, lets the wake lock go, offers Undo and the page is saved on the server');
 
   await page.getByRole('button', { name: 'Undo', exact: true }).click();
   await until('Undo emptying the field', async () => (await field(page).inputValue()) === '', 15_000);
-  await until('the undone page gone from the server', async () => (await serverPage(page, day)).status === 404);
+  await until('the undone page gone from the server', async () => (await serverWords(day)) === '');
   check('Undo takes the take back, on the page and on the server');
 
   await talk(page).click();
@@ -282,7 +297,7 @@ async function allowanceCase(browser) {
   const passage = (await state('allowance')).passage;
   holds(passage.length > 0, 'the cut take settled a sentence');
   await until('the field holding the take', async () => (await field(page).inputValue()) === passage);
-  await saved(page, day, passage);
+  await saved(day, passage);
   await page.screenshot({ path: `${SHOTS}/allowance-1-cut.png` });
   assert.deepEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('journalTalkStanding'))), { account: account(), quick: false });
   check('the allowance cuts the take, the band says so, its words stay on the page and on the server, and the standing turns slow');
@@ -317,7 +332,7 @@ async function recoveredCase(browser) {
     return now.sessions.length === 1 && now.sessions[0].settled.length > 0 && now.sessions[0].arriving.length > 0;
   });
   const first = (await state('recovered')).passage;
-  await saved(page, day, first);
+  await saved(day, first);
   await control('/fault/hold');
   await kill(context, page);
   await until('the service settling the session the tab left', async () => (await state('recovered')).sessions.every((session) => session.closed));
@@ -329,7 +344,7 @@ async function recoveredCase(browser) {
   await until('the page holding the saved part', async () => (await field(page).inputValue()) === first, 10_000);
   await control('/fault/clear');
   await until('the page holding the service’s answer', async () => (await field(page).inputValue()) === kept.passage);
-  await saved(page, day, kept.passage);
+  await saved(day, kept.passage);
   assert.equal(await stop(page).count(), 0);
   assert.deepEqual(await tracks(page), []);
   assert.deepEqual(await control('/case/recovered/end'), { sessions: 1, settled: 1, open: 0, charges: 1, boundSeconds: 60 });
@@ -359,7 +374,7 @@ async function staleCase(browser) {
     return now.sessions.length === 1 && now.sessions[0].settled.length > 0 && now.sessions[0].arriving.length > 0;
   });
   const first = (await state('stale')).passage;
-  await saved(page, day, first);
+  await saved(day, first);
   await kill(context, page);
   await until('the service settling the session the tab left', async () => (await state('stale')).sessions.every((session) => session.closed));
   holds((await state('stale')).passage.length > first.length, 'the service kept more than the tab saved');
@@ -369,20 +384,19 @@ async function staleCase(browser) {
   await until('the other browser holding the take’s saved part', async () => (await field(typing).inputValue()) === first, 15_000);
   await field(typing).press('End');
   await field(typing).pressSequentially(TYPED);
-  await saved(typing, day, first + TYPED);
+  await saved(day, first + TYPED);
   await other.close();
 
   let slow = true;
-  await context.route('**/v1/sync/**', async (route) => {
+  await context.route('**/journal/v1/sync/**', async (route) => {
     if (slow) await pause(8_000);
     await route.continue();
   });
   page = await context.newPage();
-  await page.goto(`${WEB}/app/journal`);
+  await page.goto(`${SERVER}/app/journal`);
   await field(page).waitFor({ timeout: 30_000 });
   await pause(6_000);
-  const meanwhile = await serverPage(page, day);
-  holds(meanwhile.status === 200 && meanwhile.body === first + TYPED, 'the server holds the other browser’s typing while the pull is slow');
+  holds((await serverWords(day)) === first + TYPED, 'the server holds the other browser’s typing while the pull is slow');
   assert.equal((await state('stale')).results, 0);
   check('while this load’s pull is slow, the recovery reads no result and writes nothing');
   slow = false;
@@ -390,7 +404,7 @@ async function staleCase(browser) {
   await until('the page holding the other browser’s typing', async () => (await field(page).inputValue()) === first + TYPED);
   await pause(2_000);
   holds((await field(page).inputValue()) === first + TYPED, 'the recovery leaves the page another browser changed');
-  await saved(page, day, first + TYPED);
+  await saved(day, first + TYPED);
   assert.deepEqual(await control('/case/stale/end'), { sessions: 1, settled: 1, open: 0, charges: 1, boundSeconds: 60 });
   check('after the pull the recovery reads the answer and writes nothing over the other browser’s typing');
   await finish('stale', context);
@@ -402,7 +416,7 @@ async function earlyCase(browser) {
   const token = await begin('early', take({ cause: 'person' }));
   const context = await contextFor(browser, token);
   let first = true;
-  await context.route('**/v1/sync/hello**', async (route) => {
+  await context.route('**/journal/v1/sync/hello**', async (route) => {
     if (first) {
       first = false;
       await pause(3_000);
@@ -410,7 +424,7 @@ async function earlyCase(browser) {
     await route.continue();
   });
   const page = await context.newPage();
-  await page.goto(`${WEB}/app/journal`);
+  await page.goto(`${SERVER}/app/journal`);
   await talk(page).waitFor({ timeout: 30_000 });
   const pressed = Date.now();
   await talk(page).click();
@@ -445,17 +459,17 @@ async function returningCase(browser) {
   const other = await contextFor(browser, token);
   const morning = await room(other);
   await field(morning).fill(MORNING);
-  await saved(morning, day, MORNING);
+  await saved(day, MORNING);
   await other.close();
 
   let release = null;
   const held = new Promise((resolve) => { release = resolve; });
-  await context.route('**/v1/sync/pull**', async (route) => {
+  await context.route('**/journal/v1/sync/pull**', async (route) => {
     await held;
     await route.continue();
   });
   const page = await context.newPage();
-  await page.goto(`${WEB}/app/journal`);
+  await page.goto(`${SERVER}/app/journal`);
   await talk(page).waitFor({ timeout: 30_000 });
   holds((await field(page).inputValue()) === '', 'the returning browser shows its own copy of the page');
   await talk(page).click();
@@ -477,7 +491,7 @@ async function returningCase(browser) {
   await page.getByRole('button', { name: 'Undo', exact: true }).waitFor({ timeout: 30_000 });
   const passage = (await state('returning')).passage;
   await until('the field holding the morning and the take', async () => (await field(page).inputValue()) === `${MORNING}\n\n${passage}`);
-  await saved(page, day, `${MORNING}\n\n${passage}`);
+  await saved(day, `${MORNING}\n\n${passage}`);
   assert.deepEqual(await control('/case/returning/end'), { sessions: 1, settled: 1, open: 0, charges: 1, boundSeconds: 60 });
   check('once the pull lands the take writes after the other browser’s words, on the page and on the server');
   await finish('returning', context);

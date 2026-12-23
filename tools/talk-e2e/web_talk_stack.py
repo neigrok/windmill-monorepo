@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
-# The web's Journal Talk through the real door (README, "The web"): talk_stack's backend, AI service, played provider,
-# origin and control listener, a built web app served by web/scripts/serve-built.mjs with every API route sent to that
+# The web's Journal Talk through the real door (README, "The web"): talk_stack's stack with a built web app behind its
 # origin, and web_talk.e2e.mjs, a Playwright suite in Chromium whose fake microphone plays the stack's own speech. Once the
 # suite has run, the stack reads every case's ledger again, checks the events and the Sentry reports the page sent, and
 # that no log holds a word the provider said, a session, a pass or a callId, and writes `evidence.json`.
-import argparse
 import array
 import json
-import os
 from pathlib import Path
 import random
 import re
 import wave
 
-from talk_stack import ROOT, LocalStack, TalkStack, scan
-from local_stack import status
+from talk_stack import LOGS, ROOT, LocalStack, TalkStack, scan
 
 CASES = ("take", "blocked", "allowance", "recovered", "stale", "early", "returning", "tabs", "asking", "press")
 SPEECH_RATE = 48_000
@@ -35,60 +31,31 @@ def write_speech(path):
         speech.writeframes(samples.tobytes())
 
 
-class WebTalkStack(TalkStack):
-    def __init__(self, args):
-        super().__init__(args)
-        self.web = "http://127.0.0.1:" + str(args.web_port)
-
-    # A browser's cookie is believed only under an allowed `Origin`, its page's: the backend takes the web origin as the
-    # app's and allows it beside the stack's.
-    def start_backend(self, port, origin, owners, uses, environment=None):
-        super().start_backend(port, self.web, owners, uses, {"WINDMILL_ALLOWED_ORIGINS": self.web + "," + origin})
-
-    def start(self):
-        super().start()
-        web = self.start_process(["node", str(ROOT / "web/scripts/serve-built.mjs"), "--root", str(self.args.web_root.resolve()),
-                                  "--port", str(self.args.web_port), "--backend", self.origin,
-                                  "--duration", str(self.args.suite_seconds + 600)], {"PATH": os.environ["PATH"], "TZ": "UTC"}, "web", ROOT)
-        self.wait_for(web, lambda: status(self.args.web_port, "/") == 200, 60, "the web origin")
-
-
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--backend-binary", type=Path, required=True)
-    parser.add_argument("--ai-binary", type=Path, required=True)
-    parser.add_argument("--web-root", type=Path, required=True, help="a built web app")
-    parser.add_argument("--scratch", type=Path, required=True)
+    parser = LocalStack.arguments("wm_stack_web_talk_", 1500)
     parser.add_argument("--cases", nargs="+", choices=CASES, default=list(CASES), help="the cases to run, every one by default")
-    parser.add_argument("--database-prefix", default="wm_web_talk_e2e_")
-    parser.add_argument("--ports", type=int, nargs=6, default=[8422, 8423, 8424, 8425, 8426, 8427],
-                        help="backend, AI service public, AI service internal, provider, origin, control")
-    parser.add_argument("--web-port", type=int, default=5303)
     parser.add_argument("--accounts", type=int, default=14, help="accounts holding Windmill One, one a case or attempt")
-    parser.add_argument("--suite-seconds", type=int, default=1500)
     args = parser.parse_args()
-    if args.scratch.exists() and any(args.scratch.iterdir()):
-        raise SystemExit("the scratch folder must be empty")
-    if not any(re.search(rb"https://[0-9a-fA-F]+@[^/\"'`]+/[0-9]+", script.read_bytes()) for script in args.web_root.glob("assets/*.js")):
-        raise SystemExit("the web app was built with no Sentry DSN the web reads, so it would send no report; see the README")
+    scripts = Path(args.web or "").glob("assets/*.js")
+    if not any(re.search(rb"https://[0-9a-fA-F]+@[^/\"'`]+/[0-9]+", script.read_bytes()) for script in scripts):
+        raise SystemExit("--web names no app built with a Sentry DSN the web reads, so it would send no report; see the README")
     LocalStack.stop_on_signals()
-    stack = WebTalkStack(args)
+    stack = TalkStack(args)
     code, secrets_by_kind, money = 1, {}, {}
     try:
         stack.start()
         speech = stack.scratch / "speech.wav"
         write_speech(speech)
         code = stack.run_suite(["node", str(Path(__file__).with_name("web_talk.e2e.mjs"))], ROOT, {
-            "WM_TALK_E2E_WEB": stack.web, "WM_TALK_E2E_SERVER": stack.origin, "WM_TALK_E2E_SESSION": str(stack.session_file),
-            "WM_TALK_E2E_CONTROL": "http://127.0.0.1:" + str(stack.control_port), "WM_TALK_E2E_SPEECH": str(speech),
-            "WM_TALK_E2E_SHOTS": str(stack.scratch / "shots"), "WM_TALK_E2E_CASES": " ".join(args.cases)}, args.suite_seconds)
+            "WM_TALK_E2E_SERVER": stack.origin, "WM_TALK_E2E_SESSION": str(stack.session_file),
+            "WM_TALK_E2E_CONTROL": "http://" + stack.address("control"), "WM_TALK_E2E_SPEECH": str(speech),
+            "WM_TALK_E2E_SHOTS": str(stack.scratch / "shots"), "WM_TALK_E2E_CASES": " ".join(args.cases)})
         stack.await_events()
         money = {name: stack.money(case) for name, case in stack.cases.items()}
         secrets_by_kind = stack.unlogged()
     finally:
         stack.close()
-    names = ("backend.log", "ai.log", "origin.log", "provider.log", "stack.log", "events.log", "sentry.log", "web.log", "suite.log")
-    products = [stack.scratch / name for name in names] + [stack.scratch / "shots/report.json"]
+    products = [stack.scratch / name for name in (*LOGS, "web.log", "suite.log", "shots/report.json")]
     hits = scan(products, secrets_by_kind)
     for path in (stack.scratch / "events.log", stack.scratch / "sentry.log"):
         if path.exists() and any(hit["file"] == path.name for hit in hits):
@@ -136,7 +103,7 @@ def main():
         failures.append(str(stack.unreadable) + " Sentry envelope(s) the stack could not read")
     failures += ["a " + report["operation"] + " report named and not sent" for report in missing_reports]
     if stack.leaks:
-        failures.append("the page sent a backend credential to the AI service outside a WebSocket's upgrade")
+        failures.append("the page sent a credential of the server's to the AI service outside a WebSocket's upgrade")
     if failures:
         raise SystemExit("the stack's evidence fails: " + "; ".join(failures) + "; see " + str(evidence_path))
     print("the suite and the stack's checks passed; see " + str(evidence_path))
