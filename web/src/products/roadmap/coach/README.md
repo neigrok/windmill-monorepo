@@ -9,7 +9,7 @@ with its reads alone.
 
 | File | What it holds |
 |---|---|
-| `profile.js` | `RoadmapProfile`: catalog roadmap/1 and the contract's words as the engine's profile, by seat, scope and whether the person may write; the earlier conversation and the context put into words |
+| `profile.js` | `RoadmapProfile`: catalog roadmap/1 and the contract's words as the engine's profile, by seat, scope and whether the person may write; the earlier conversation and the setting put into words |
 | `roomStanding.js` | `roomStanding(reading, { held, heldIn, marks })`: the standing roadmap (D-2) from a reading of the device's copy |
 | `toolHost.js` | `RoadmapToolHost`: one turn's abilities over the standing roadmap, its writes through the room's doors |
 | `turnHost.js` | `RoadmapTurnHost`, the engine's host over roadmap's records; `SeatRecords`, the person's records under one seat; `CoachWrite`, one direct write with its Undo |
@@ -170,8 +170,9 @@ proposal.
 browser lock, opens its records in one act (`OpenTurn`, with the picture's row), refused `busy` while a turn this browser
 still writes answers in the conversation. The engine then runs the turn through `RoadmapTurnHost`:
 
-- **Open.** The context is read over the standing roadmap (`RoadmapToolHost.context`) and recorded as the turn's first
-  call; the earlier conversation is its last 24 turns within 24,000 bytes; the picture's model copy is handed over.
+- **Open.** The setting is one line (`RoadmapToolHost.setting`): the roadmap the conversation is about, whether it is the
+  person's, and the step it started from. Nothing else of a roadmap is told: the model reads what the question needs. The
+  earlier conversation is its last 24 turns within 24,000 bytes; the picture's model copy is handed over.
 - **The gate.** Shape is the ability's schema. Owner: in a conversation about a roadmap the person may not write, as
   the room open on it says at that call, an ability that writes or proposes is `not-owner`. Scope: a direct write naming
   another of the person's roadmaps is `out-of-scope`. A reader is offered the reads alone, a conversation about all
@@ -184,8 +185,8 @@ still writes answers in the conversation. The engine then runs the turn through 
   ends there, writing nothing.
 - **The record.** A round's mark and text are one act; the text is written at most once a second; the end writes the
   state, the text, the code and the facts of the turn's calls and receipts in one act that clears the mark. Every act
-  runs under the seat the turn opened on. `calls` holds each call in order, the context first, one the gate refused among
-  them with its code as `outcome`; a call for an ability the conversation is not offered is recorded as `unoffered`,
+  runs under the seat the turn opened on. `calls` holds each call in order, one the gate refused among
+  them with its code as `outcome`, and a read's `fresh`, the steps it answered that the turn had not read before; a call for an ability the conversation is not offered is recorded as `unoffered`,
   since the engine hands the host no such call. A receipt's `fields` are the fields whose value the write changed.
 
 Before a seat changes, `sync.signOutBegins` and `sync.seatWillChange` (`routes.js`) end the running

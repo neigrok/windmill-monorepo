@@ -35,11 +35,14 @@ struct StandingTests {
       RoadmapAbilities.answer(name, input, over: standing, about: tree.description, ids: { "" }).form
     }
 
-    let kinds: [JSON] = RoadmapRules.genesisKinds.map {
-      ["id": $0.id.json, "label": .string($0.label), "hue": .string($0.hue), "description": .string($0.description)]
+    let counts: JSON = ["total": 2, "done": 1, "available": 1, "locked": 0, "unknown": 0]
+    let none: JSON = ["total": 0, "done": 0, "available": 0, "locked": 0, "unknown": 0]
+    let kinds: [JSON] = RoadmapRules.genesisKinds.enumerated().map { (index, kind) in
+      ["id": kind.id.json, "label": .string(kind.label), "hue": .string(kind.hue), "description": .string(kind.description), "counts": index == 0 ? counts : none]
     }
     #expect(read("get_tree", ["treeId": tree.json, "fields": ["label", "state", "prerequisites", "subtasks"]]) == ["result": [
-      "tree": ["title": "Learn to sail", "kinds": .array(kinds), "guide": "", "stepCount": 2],
+      "tree": ["title": "Learn to sail", "counts": counts, "kinds": .array(kinds)],
+      "guides": [],
       "steps": [
         ["id": dock.json, "label": "Leave the dock", "state": "complete", "prerequisites": [], "subtasks": []],
         ["id": sail.json, "label": "Sail with an instructor", "state": "available", "prerequisites": [dock.json],
@@ -50,7 +53,7 @@ struct StandingTests {
     #expect(read("set_progress", ["treeId": tree.json, "nodeId": knot.json, "status": "complete"])
       == ["refused": ["code": "roadmap-not-ready", "id": knot.json]], "a write that names it is not ready")
     #expect(read("list_trees", [:]) == ["result": ["trees": [[
-      "id": tree.json, "title": "Learn to sail", "counts": ["total": 2, "done": 1, "available": 1, "locked": 0, "unknown": 0],
+      "id": tree.json, "title": "Learn to sail", "counts": counts,
       "frontier": ["Sail with an instructor"], "lastCompletedAt": .of(marked.map { Instant(ms: $0) }),
     ]]]], "a mark the server has not received is dated by the phone")
   }

@@ -1,6 +1,6 @@
 [
   {
-    "case": "steps come in the order asked, with the context's line",
+    "case": "steps come in the order asked, each with its line",
     "about": "t_0000000000000001",
     "given": {
       "trees": [

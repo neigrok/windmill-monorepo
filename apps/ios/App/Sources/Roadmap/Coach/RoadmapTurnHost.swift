@@ -9,7 +9,7 @@ import WindmillPlatform
 
 // Roadmap Coach §8 on the phone: what roadmap gives the Coach engine's turn. The turn's records are written as roadmap's
 // acts on the room's runner, each run in the same synchronous span as the check of the turn's lease, so a write that comes
-// after the seat changed or the record went lands nowhere (engine §5, The seat changes). The context and the history open
+// after the seat changed or the record went lands nowhere (engine §5, The seat changes). The history and the setting open
 // the turn, the abilities run through the tool host over the phone's copy, the text is written at most once a second, and
 // the end keeps the facts of the turn's calls and receipts (§9).
 @MainActor final class RoadmapTurnHost: Agent.ToolHost {
@@ -28,6 +28,8 @@ import WindmillPlatform
     let opened: Opened
     var calls: [CoachCall] = []
     var receipts: [CoachReceipt] = []
+    // The steps the turn has read, each by its roadmap and id.
+    var steps = Set<[String]>()
     var committedText = ""
     var committedAt: ContinuousClock.Instant?
     // The words the engine last handed over, which a commit waiting for its second writes.
@@ -37,12 +39,12 @@ import WindmillPlatform
     init(_ opened: Opened) { self.opened = opened }
   }
 
-  // What the room hears of the turn as it runs: the words so far, ahead of what its record holds, each direct write, and
-  // each proposal minted.
+  // What the room hears of the turn as it runs: the words so far, ahead of what its record holds, each ability as it is
+  // called, and each direct write.
   @MainActor protocol Listener: AnyObject {
     func answering(_ message: ID<CoachMessage>, text: String)
+    func calling(_ ability: String)
     func wrote(_ receipt: WriteReceipt)
-    func proposed(_ message: ID<CoachMessage>)
   }
 
   let runner: ActionRunner
@@ -76,15 +78,11 @@ import WindmillPlatform
     lastEnd = nil
     guard let opened = next, opened.turn.coach.description == input.turnId else { throw HostFailure.recordGone }
     let lease = try leased(input.turnId, seat: input.seat)
-    let started = Writing(opened)
-    let context = try opened.tools.context(step: opened.step)
-    started.calls.append(Self.contextCall(context, about: opened.about))
+    let setting = profile.setting(try opened.tools.setting(step: opened.step))
     let history = try runner.read(CoachThread.scope) { try Conversation.read($0, thread: opened.turn.thread) }?.messages ?? []
     let earlier = history.filter { $0.id != opened.turn.person && $0.id != opened.turn.coach }
-    var parts: [String] = []
-    if case .success(let told) = context { parts = [profile.context(told, about: opened.about)] }
-    (next, writing) = (nil, started)
-    return Agent.OpenTurn(lease: lease, history: profile.history(earlier), context: parts, pictures: input.pictures)
+    (next, writing) = (nil, Writing(opened))
+    return Agent.OpenTurn(lease: lease, history: profile.history(earlier), context: [setting], pictures: input.pictures)
   }
 
   // Records a send opened that the engine never took, since another turn held it or their open failed, go under the seat
@@ -93,20 +91,6 @@ import WindmillPlatform
     guard let opened = next, opened.turn == turn else { return }
     next = nil
     _ = try settle(WithdrawTurn(turn: turn), of: turn.coach, lease: try leased(turn.coach.description, seat: opened.seat))
-  }
-
-  // The context as the turn's first call records it: of one roadmap the steps it was told of and how many are done, of all
-  // roadmaps how many it was told of.
-  static func contextCall(_ context: Result<JSON, CoachRefusal>, about: String?) -> CoachCall {
-    switch context {
-    case .failure(let refusal): return CoachCall(ability: CoachCall.context, treeId: about, outcome: refusal.code.rawValue)
-    case .success(let told):
-      if about == nil { return CoachCall(ability: CoachCall.context, treeId: nil, steps: (try? told.member("trees").asArray().count) ?? 0) }
-      let counts = told["counts"]
-      let total = counts.flatMap { try? Int($0.member("total").asInteger()) } ?? ((try? told.member("steps").asArray().count) ?? 0)
-      let done = counts.flatMap { try? Int($0.member("done").asInteger()) } ?? ((try? told.member("completed").asArray().count) ?? 0)
-      return CoachCall(ability: CoachCall.context, treeId: about, steps: total, done: done)
-    }
   }
 
   // Engine §5, the process ends: the turn its mark names, while this replica writes it, with the round the mark holds.
@@ -281,25 +265,25 @@ import WindmillPlatform
   func execute(_ call: ToolCall, callId: String, lease: HostLease) async throws -> ToolOutcome {
     try check(lease)
     guard let writing else { throw HostFailure.recordGone }
+    listener?.calling(call.name)
     if call.name == RoadmapProposals.name {
       let turn = writing.opened.turn
       switch try writing.opened.tools.propose(call.input, thread: turn.thread, message: turn.coach) {
       case .failure(let refusal):
-        writing.calls.append(Self.call(call, outcome: refusal.code.rawValue, answer: nil))
+        writing.record(call, outcome: refusal.code.rawValue, answer: nil)
         return .refusal(refusal.code.rawValue)
       case .success(let result):
-        writing.calls.append(Self.call(call, outcome: "ok", answer: nil))
-        listener?.proposed(turn.coach)
+        writing.record(call, outcome: "ok", answer: nil)
         return .success(result.jcsText)
       }
     }
     let (answer, receipt) = try writing.opened.tools.run(call.name, call.input)
     switch answer {
     case .failure(let refusal):
-      writing.calls.append(Self.call(call, outcome: refusal.code.rawValue, answer: nil))
+      writing.record(call, outcome: refusal.code.rawValue, answer: nil)
       return .refusal(refusal.code.rawValue)
     case .success(let result):
-      writing.calls.append(Self.call(call, outcome: "ok", answer: result))
+      writing.record(call, outcome: "ok", answer: result)
       if let receipt, writing.receipts.count < CoachWrite.cap {
         writing.receipts.append(try CoachWrite.facts(of: call, receipt: receipt, over: runner))
         listener?.wrote(receipt)
@@ -307,17 +291,23 @@ import WindmillPlatform
       return .success(result.jcsText)
     }
   }
+}
 
-  // One call as the turn records it (§9): of a read, how many steps or rows it answered, of a roadmap's read that answered
-  // each step's state how many are done, the steps it named and the fields it asked for; nothing of what it answered.
-  static func call(_ call: ToolCall, outcome: String, answer: JSON?) -> CoachCall {
+extension RoadmapTurnHost.Writing {
+  // One call as the turn records it (§9): of a read, how many steps or rows it answered, how many of those steps the turn had
+  // not read before, of a roadmap's read that answered each step's state how many are done, the steps it named and the
+  // fields it asked for; nothing of what it answered.
+  func record(_ call: ToolCall, outcome: String, answer: JSON?) {
     let treeId = try? call.input.member("treeId").asString()
     let names = { (key: String) -> [String]? in try? call.input.member(key).asArray().map { try $0.asString() } }
-    let answered = ["steps", "completed", "trees"].lazy.compactMap { answer?[$0].flatMap { try? $0.asArray().count } }.first
-    let states = call.name == "get_tree" ? answer?["steps"].flatMap { try? $0.asArray().map { $0["state"].flatMap { try? $0.asString() } } } : nil
+    let answered = ["steps", "completed", "trees"].lazy.compactMap { answer?[$0].flatMap { try? $0.asArray() } }.first
+    let steps = answer?["steps"].flatMap { try? $0.asArray() }
+    let fresh = steps.map { $0.filter { self.steps.insert([treeId ?? "", $0["id"].flatMap { try? $0.asString() } ?? ""]).inserted }.count }
+    let states = call.name == "get_tree" ? steps.map { $0.map { $0["state"].flatMap { try? $0.asString() } } } : nil
     let done = states.flatMap { $0.contains(nil) ? nil : $0.filter { $0 == StepState.complete.rawValue }.count }
     let nodeIds = names("nodeIds").map { Array($0.prefix(CoachCall.nodeIdCap)) }
-    return CoachCall(ability: call.name, treeId: treeId, outcome: outcome, steps: answered, done: done, nodeIds: nodeIds, fields: names("fields"))
+    calls.append(CoachCall(ability: call.name, treeId: treeId, outcome: outcome, steps: answered?.count, fresh: fresh, done: done, nodeIds: nodeIds,
+                           fields: names("fields")))
   }
 }
 

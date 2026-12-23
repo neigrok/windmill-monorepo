@@ -14,7 +14,7 @@ export const COACH_WORDS = Object.freeze({ prompt, firstContent, refusals });
 // Roadmap's profile for the Coach engine (Roadmap Coach §8), as plain data: catalog roadmap/1's abilities the
 // conversation is offered, the words every app ships, and §8's model class, effort, output and limits. It names no group:
 // the tool host keeps a turn to one proposal a roadmap. The engine builds the first content around what the host gives
-// it, so the words of the earlier conversation and of the context are put together here.
+// it, so the words of the earlier conversation and of the setting are put together here.
 export class RoadmapProfile {
   static name = 'roadmap.coach';
   static version = 1;
@@ -70,10 +70,11 @@ export class RoadmapProfile {
     return kept.length === 0 ? '' : block();
   }
 
-  // The context as the model reads it: its lead, then the context in canonical form.
-  /** @param {import('../../../platform/domain-kit/values.js').Json} told @param {string | null} about */
-  context(told, about) {
-    const leads = this.words.firstContent.contextLeads;
-    return `${about === null ? leads.allRoadmaps : leads.roadmap}\n${jcs(told)}`;
+  // The setting as the model reads it, on one line: the roadmap the conversation is about and the step it started from, in
+  // canonical form, or that it is about all of the person's.
+  /** @param {import('../../../platform/domain-kit/values.js').JsonObject | null} setting */
+  setting(setting) {
+    const words = this.words.firstContent.setting;
+    return setting === null ? words.allRoadmaps : `${words.roadmap} ${jcs(setting)}`;
   }
 }

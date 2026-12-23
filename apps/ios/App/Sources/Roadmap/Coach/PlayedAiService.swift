@@ -8,7 +8,8 @@ import WindmillPlatform
 // The AI service a Debug launch plays inside the app (`-coach-play`), so Coach's flows and captures run a turn with no
 // service and no provider (roadmap-coach.md: no test in CI calls either). It answers in the shapes of
 // packages/api-contract/ai/wire/fixtures.json: a pass, the allowance the launch names (`-coach-allowance spent`, `capacity`
-// or none), a picture's upload, and each round's events, by the story the question names: "add a subtask: <words>" adds them
+// or none), a picture's upload, and each round's events: about one roadmap it reads that roadmap first, as the model does,
+// and then plays the story the question names: "add a subtask: <words>" adds them
 // to the step the conversation is about, or the roadmap's first, and says nothing; "I finished <step>" marks it done; "take
 // your time" begins its words six seconds late and answers slowly enough to Stop; "plan a supervised sail" proposes the
 // boards' three changes to Learn to sail (11.9), "add a night sail too" a fourth with them (11.9b), "remove rig the boat"
@@ -70,26 +71,31 @@ import WindmillPlatform
     case tool(name: String, input: JSON)
   }
 
-  // A round as the story plays it: its words, or the one direct write it calls and then the words after it.
+  // A round as the story plays it: the read of the roadmap the conversation is about, then the one call the story makes, a
+  // direct write or a proposal, and then its words.
   func stream(_ callId: String, _ body: JSON) -> AiResponse {
     let messages = (try? body.member("messages").asArray()) ?? []
-    let answered = messages.contains { (try? $0.member("role").asString()) == "tool" }
+    let results = messages.filter { (try? $0.member("role").asString()) == "tool" }.compactMap { try? $0.member("results").asArray().first }
     let parts = (try? messages.first?.member("parts").asArray()) ?? []
     let texts = parts.compactMap { try? $0.member("text").asString() }
     let question = texts.last ?? ""
-    let context = texts.compactMap(Self.told).first
-    let treeId = (try? context?.member("tree").member("id").asString()) ?? ""
-    let steps = (try? context?.member("steps").asArray()) ?? []
+    let setting = texts.compactMap(Self.setting).first
+    let treeId = (try? setting?.member("roadmap").member("id").asString()) ?? ""
+    if results.isEmpty, !treeId.isEmpty { return events(callId: callId, deltas: [], ending: .tool(name: "get_tree", input: ["treeId": .string(treeId)]), after: 0) }
+
+    let answered = results.count > (treeId.isEmpty ? 0 : 1)
+    let read = results.first.flatMap { try? JSON(parsing: Array($0.member("content").asString().utf8)) }
+    let steps = (try? read?.member("steps").asArray()) ?? []
     let step = { (label: String?) -> String in
       if let label, let found = steps.first(where: { (try? $0.member("label").asString())?.lowercased() == label.lowercased() }) {
         return (try? found.member("id").asString()) ?? ""
       }
-      if let started = try? context?.member("step").member("id").asString() { return started }
+      if let started = try? setting?.member("step").member("id").asString() { return started }
       return (try? steps.first?.member("id").asString()) ?? ""
     }
     let lowered = question.lowercased()
     let photo = parts.contains { $0["image"] != nil }
-    if let proposal = proposal(lowered, photo: photo, steps: steps, kinds: (try? context?.member("tree").member("kinds").asArray()) ?? [], step: step) {
+    if let proposal = proposal(lowered, photo: photo, steps: steps, kinds: (try? read?.member("tree").member("kinds").asArray()) ?? [], step: step) {
       let named = lowered.range(of: " in t_").map { "t_" + lowered[$0.upperBound...].prefix(16) } ?? treeId
       guard answered else { return events(callId: callId, deltas: [], ending: .tool(name: "propose_roadmap_change", input: ["treeId": .string(named), "changes": .array(proposal.changes)]), after: 0) }
       let pieces = proposal.words.split(separator: " ").map(String.init)
@@ -116,15 +122,14 @@ import WindmillPlatform
     return events(callId: callId, deltas: deltas, ending: .completed, after: slow ? 250 : 0, lead: slow ? .seconds(6) : .zero)
   }
 
-  // What a part of the first content tells after its lead, none for the question.
-  // A context block: its lead, then its canonical JSON object. The earlier conversation's block is an array, so it is not one.
-  static func told(_ text: String) -> JSON? {
-    guard let newline = text.firstIndex(of: "\n"), let read = try? JSON(parsing: Array(text[text.index(after: newline)...].utf8)),
-          case .object = read else { return nil }
+  // The setting's line of the first content: its lead, then the roadmap and the step as canonical JSON. None for any other
+  // part.
+  static func setting(_ text: String) -> JSON? {
+    guard let opens = text.firstIndex(of: "{"), let read = try? JSON(parsing: Array(text[opens...].utf8)), read["roadmap"] != nil else { return nil }
     return read
   }
 
-  // The proposal a story makes of Learn to sail, by its steps' and kinds' names as the context gives them, and the words that
+  // The proposal a story makes of Learn to sail, by its steps' and kinds' names as its read gives them, and the words that
   // follow it; none for a question that tells no such story.
   func proposal(_ question: String, photo: Bool, steps: [JSON], kinds: [JSON], step: (String?) -> String) -> (changes: [JSON], words: String)? {
     let kind = { (label: String) -> String in
@@ -172,7 +177,7 @@ import WindmillPlatform
       message = ["role": "assistant", "parts": text.isEmpty ? [] : [["text": .string(text)]], "carry": "wm-carry.v1.played"]
       stop = "completed"
     case .tool(let name, let input):
-      let call: JSON = ["id": "played-1", "name": .string(name), "input": input]
+      let call: JSON = ["id": .string("played-\(callId)"), "name": .string(name), "input": input]
       played.append(("toolCall", call))
       message = ["role": "assistant", "parts": [["toolCall": call]], "carry": "wm-carry.v1.played"]
       stop = "tool_calls"

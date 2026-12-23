@@ -42,11 +42,11 @@ public struct RecordStamps: Sendable {
 
   // §5 What one read of a roadmap saw, as the tool host notes it for a proposal's base (§7): of each step the read answered,
   // its record's life and every field, its mark and the life of each link into it, and of a roadmap whose header it answered,
-  // its kinds'. A read answers a step in a line of `steps`, as a completion, or as the step a conversation started from; a
-  // read of no one roadmap, or one refused, saw nothing. The stamps are the copy's, in the order it holds them.
+  // its kinds'. A read answers a step in a line of `steps` or as a completion; a read of no one roadmap, or one refused, saw
+  // nothing. The stamps are the copy's, in the order it holds them.
   public static func seen(by answer: JSON, of treeId: String?, over standing: StandingRoadmaps) -> [RecordStamps] {
     guard let treeId else { return [] }
-    let lines = ["steps", "completed", "recent"].flatMap { (try? answer[$0]?.asArray()) ?? [] } + [answer["step"]].compactMap { $0 }
+    let lines = ["steps", "completed"].flatMap { (try? answer[$0]?.asArray()) ?? [] }
     let steps = Set(lines.compactMap { try? $0.member("id").asString() }.map { Array($0.utf8) })
     let header = answer["tree"] != nil
     let (tree, overlay) = (ScopeRef.tree(treeId).description, ScopeRef.overlay(treeId).description)
@@ -314,10 +314,10 @@ public struct StandingRoadmaps: Sendable {
 enum StepField: String {
   case id, label, kind, state, prerequisites, unlockCount, summary, description, links, subtasks, opens
 
-  // Where a call names none: the context's line.
+  // Where a call names none: a step's line.
   static let line: [StepField] = [.id, .label, .kind, .state, .prerequisites, .unlockCount, .summary]
 
-  // The fields a call names of each step, the context's line where it names none.
+  // The fields a call names of each step, its line where it names none.
   static func asked(_ names: [String]?) -> [StepField] {
     names.map { $0.compactMap(StepField.init(rawValue:)) } ?? line
   }
@@ -460,12 +460,20 @@ struct StandingRoadmap {
     return order + looped.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }
   }
 
-  // §5.1 get_tree's header: the roadmap's title, its kinds as the legend shows them, its own guide and how many steps it has.
+  // §5.1 get_tree's header: the roadmap's title, its steps counted by state, and its kinds as the legend shows them, each
+  // with its own steps counted so.
   var header: JSON.Object {
-    let legend: [JSON] = kinds.map {
-      ["id": .string($0.id), "label": .string($0.label), "hue": .string($0.hue), "description": .string($0.description)]
+    let owned = states.indices.map(kindAt)
+    let legend = kinds.map { (kind: Kind) -> JSON in
+      ["id": .string(kind.id), "label": .string(kind.label), "hue": .string(kind.hue), "description": .string(kind.description),
+       "counts": .object(counts { owned[$0]?.utf8.elementsEqual(kind.id.utf8) == true })]
     }
-    return ["title": .string(title ?? ""), "kinds": .array(legend), "guide": .string(tree.meta?.guide ?? ""), "stepCount": JSON(graph.ids.count)]
+    return ["title": .string(title ?? ""), "counts": .object(counts()), "kinds": .array(legend)]
+  }
+
+  // §5.1 The id of the kind that owns the hue of the step at `slot`; none where no kind does.
+  func kindAt(_ slot: Int) -> String? {
+    owners[tree.index.nodes[slot].color]
   }
 
   // §5.1 One present step with the fields asked for, `id` always.
@@ -493,10 +501,12 @@ struct StandingRoadmap {
     return line
   }
 
-  // §5.1 list_trees' counts: every present step, and how many stand in each state.
-  var counts: JSON.Object {
-    let count = { (state: State) in JSON(states.count { $0 == state }) }
-    return ["total": JSON(states.count), "done": count(.complete), "available": count(.available), "locked": count(.locked),
+  // §5.1 The counts of the present steps `keep` takes, by slot, every one by default: how many, and how many stand in each
+  // state.
+  func counts(where keep: (Int) -> Bool = { _ in true }) -> JSON.Object {
+    let kept = states.indices.filter(keep).map { states[$0] }
+    let count = { (state: State) in JSON(kept.count { $0 == state }) }
+    return ["total": JSON(kept.count), "done": count(.complete), "available": count(.available), "locked": count(.locked),
             "unknown": count(.unknown)]
   }
 }

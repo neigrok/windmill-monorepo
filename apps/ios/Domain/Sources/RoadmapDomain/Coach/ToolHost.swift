@@ -30,8 +30,8 @@ public final class RoadmapToolHost {
   let standing: () throws -> StandingRoadmaps
   // Each act the engine still holds of the turn's landed writes, until its receipt is forgotten.
   var held: [String] = []
-  // §5 The stamps of the registers the turn's context and reads returned, a later read's after an earlier one's, which a
-  // proposal's base is checked against; and §8 the roadmaps the turn has proposed about. A host serves one turn.
+  // §5 The stamps of the registers the turn's reads returned, a later read's after an earlier one's, which a proposal's base
+  // is checked against; and §8 the roadmaps the turn has proposed about. A host serves one turn.
   public private(set) var seen: [RecordStamps] = []
   var proposed: [String] = []
 
@@ -72,12 +72,9 @@ public final class RoadmapToolHost {
     }
   }
 
-  // §5 The context the turn was told, read over the standing roadmap as it is now: what it saw is noted as a read's is.
-  public func context(step: String?) throws -> Result<JSON, CoachRefusal> {
-    let standing = try standing()
-    let context = RoadmapContext.read(standing, about: about, step: step)
-    if case .success(let told) = context { seen += RecordStamps.seen(by: told, of: about, over: standing) }
-    return context
+  // D-8 The setting the turn opens with, over the standing roadmap as it is now: it is no read, so it notes nothing seen.
+  public func setting(step: String?) throws -> JSON? {
+    try standing().setting(about: about, step: step)
   }
 
   // §6.2 `draft_step`: the call checked over the standing roadmap as it is now and the draft of the New step form the turn
