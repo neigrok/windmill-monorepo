@@ -491,7 +491,7 @@ test('History lists every conversation tagged with its roadmap, About its step o
   const page = await room.ownersRoom(t);
   await page.locator('[data-room-action="coach"]').click();
   const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
-  await play(page, { text: 'Read the wind.' }, { text: 'Watch the telltales first.' }, { text: 'This one.' });
+  await play(page, { text: 'Read the wind.' }, { text: 'Watch the telltales first.' }, { calls: [{ name: 'list_trees', input: {} }] }, { text: 'This one.' });
   await ask(page, 'What’s next?');
   await answered(page, 'Read the wind.');
   await settled(page);

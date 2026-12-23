@@ -38,7 +38,8 @@ struct AbilitiesCorpusTests {
     }
     let named = { (key: String) throws -> String? in try each[key].flatMap { $0.isNull ? nil : try $0.asString() } }
     let setting = StandingRoadmaps(trees: trees, held: held).setting(about: try named("about"), step: try named("step"))
-    #expect(["setting": setting ?? .null] == each["expect"], "\(try each.member("case").asString())")
+    let title = try each.member("case").asString()
+    #expect(["setting": setting ?? .null] == each["expect"], "\(title)")
   }
 
   // §5 What a read saw, as the tool host notes it for a proposal's base: each case's read over the case's roadmaps, and the
