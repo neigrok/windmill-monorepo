@@ -180,7 +180,7 @@ struct ToolHostTests {
 
   // §6.2, §8: a call of `draft_step` is checked over the copy as it stands and the form's draft, and writes nothing: it fills
   // the draft through what it answers, takes the form's own order of fields, refuses an input outside the schema before the
-  // check, and once the form has closed refuses it as `no-draft`. The draft it is told beside the context is the form's.
+  // check, and once the form has closed refuses it as `no-draft`. The draft it is told beside the setting is the form's.
   @Test func aDraftIsCheckedOverTheCopyAndTheFormsDraftAndWritesNothing() throws {
     let (phone, tree, steps, host) = try Self.sailing()
     let (before, offers) = (try Self.drawn(tree, on: phone), phone.undoOffers().count)

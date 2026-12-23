@@ -41331,6 +41331,53 @@
         }
       }
     },
+    "Its guides and kinds" : {
+      "comment" : "What Coach Read: of a large roadmap, what opens it, its guides and its kinds, and none of its steps",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "এর গাইড আর ধরন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre Leitfäden und Kategorien"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus guías y tipos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ses guides et types"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panduan dan jenisnya"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guias e tipos dele"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Её инструкции и типы"
+          }
+        }
+      }
+    },
     "Its line on the Board" : {
       "localizations" : {
         "bn" : {
@@ -54495,6 +54542,53 @@
         }
       }
     },
+    "Read the photo · your roadmap" : {
+      "comment" : "Under a Coach answer to a photo: Coach read the photo, and of the roadmap no step",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ছবিটি পড়েছে · আপনার রোডম্যাপ"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto und deine Roadmap gelesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leyó la foto · tu hoja de ruta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A lu la photo · ton parcours"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membaca foto · roadmap kamu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leu a foto · seu roteiro"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прочитано фото · твоя карта"
+          }
+        }
+      }
+    },
     "Read the photo · your roadmap · %lld steps" : {
       "comment" : "Under a Coach answer to a photo: the photo, and how many steps Coach read",
       "localizations" : {
@@ -54710,6 +54804,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Прочитана история упражнений"
+          }
+        }
+      }
+    },
+    "Read your roadmap" : {
+      "comment" : "Under a Coach answer: Coach read of the roadmap something other than its steps, such as the progress in it",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আপনার রোডম্যাপ পড়েছে"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Roadmap gelesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leyó tu hoja de ruta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A lu ton parcours"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membaca roadmap kamu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leu seu roteiro"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прочитана твоя карта"
           }
         }
       }

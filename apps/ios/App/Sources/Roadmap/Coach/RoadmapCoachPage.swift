@@ -229,16 +229,29 @@ struct CoachThreadView: View {
     return messages[..<at].last { !$0.isCoach }
   }
 
-  // The line under an answer (11.5): what Coach was told and read, which opens What Coach Read, the photo first where its
-  // question carried one (11.16c).
+  // The line under an answer (11.5): what Coach read for it, which opens What Coach Read, the photo first where its question
+  // carried one (11.16c); none where it read nothing. It counts each roadmap and each step once, and says no number where
+  // Coach read of a roadmap none of its steps. A conversation from before Coach read for itself says what its turn was told.
   static func readLine(_ calls: [CoachCall]?, photo: Bool = false) -> String? {
-    guard let context = calls?.first(where: { $0.ability == CoachCall.context }), context.outcome == "ok" else { return nil }
-    let steps = context.steps ?? 0
-    if photo && context.treeId != nil {
-      return String(localized: "Read the photo · your roadmap · \(steps) steps", locale: .app, comment: "Under a Coach answer to a photo: the photo, and how many steps Coach read")
+    let ok = (calls ?? []).filter { $0.outcome == "ok" }
+    let told = ok.filter { $0.ability == CoachCall.context }
+    let reads = told.isEmpty ? ok.filter { Catalog.roadmap.ability(named: $0.ability)?.kind == .read } : told
+    guard !reads.isEmpty else { return nil }
+
+    let named = Set(reads.compactMap(\.treeId))
+    let listed = reads.filter { $0.treeId == nil }
+    if !listed.isEmpty || named.count > 1 {
+      let roadmaps = listed.isEmpty ? named.count : listed.reduce(0) { $0 + ($1.steps ?? 0) }
+      return String(localized: "Read your roadmaps · \(roadmaps)", locale: .app, comment: "Under a Coach answer: how many roadmaps Coach read")
     }
-    if context.treeId == nil { return String(localized: "Read your roadmaps · \(steps)", locale: .app, comment: "Under a Coach answer: how many roadmaps Coach read") }
-    return String(localized: "Read your roadmap · \(steps) steps", locale: .app, comment: "Under a Coach answer: how many steps Coach read")
+
+    let steps = reads.reduce(0) { $0 + (($1.ability == CoachCall.context ? $1.steps : $1.fresh) ?? 0) }
+    switch (photo, steps) {
+    case (true, 0): return String(localized: "Read the photo · your roadmap", comment: "Under a Coach answer to a photo: Coach read the photo, and of the roadmap no step")
+    case (true, _): return String(localized: "Read the photo · your roadmap · \(steps) steps", locale: .app, comment: "Under a Coach answer to a photo: the photo, and how many steps Coach read")
+    case (false, 0): return String(localized: "Read your roadmap", comment: "Under a Coach answer: Coach read of the roadmap something other than its steps, such as the progress in it")
+    case (false, _): return String(localized: "Read your roadmap · \(steps) steps", locale: .app, comment: "Under a Coach answer: how many steps Coach read")
+    }
   }
 
   // Each step an answer names is a link to the step's page (11.5), where the page stands in the room of the roadmap the
@@ -357,8 +370,9 @@ struct CoachHistoryView: View {
   }
 }
 
-// What Coach Read (11.8): one row per thing Coach used for that answer, in order, a step read twice once, each saying only
-// what its record holds; a step the copy no longer holds is left out, and no id is ever shown.
+// What Coach Read (11.8): one row per thing Coach used for that answer, in order, a step read twice once and the pages of one
+// roadmap as one row, each saying only what its record holds; a step the copy no longer holds is left out, and no id is ever
+// shown.
 struct WhatCoachRead: View {
   let coach: RoadmapCoach
   let roadmap: RoadmapModel
@@ -382,6 +396,8 @@ struct WhatCoachRead: View {
       .navigationTitle("What Coach Read").navigationBarTitleDisplayMode(.inline)
   }
 
+  // A roadmap is one row however often it was read: one that comes whole, as its last read gave it; one that opened without
+  // its steps, by the pages of them read since.
   func rows(_ calls: [CoachCall]) -> [(title: String, detail: String)] {
     var seen = Set<String>()
     return calls.filter { $0.outcome == "ok" }.flatMap { call -> [(title: String, detail: String)] in
@@ -389,11 +405,13 @@ struct WhatCoachRead: View {
       switch call.ability {
       case CoachCall.context where call.treeId == nil, "list_trees":
         return [(String(localized: "Your roadmaps"), String(localized: "\(call.steps ?? 0) roadmaps", locale: .app, comment: "What Coach Read: how many roadmaps"))]
-      case CoachCall.context, "get_tree":
-        guard let done = call.done else {
-          return [(roadmap.title(of: treeId), String(localized: "\(call.steps ?? 0) steps", locale: .app, comment: "What Coach Read: a roadmap's steps, where the read kept no count of the done ones"))]
-        }
-        return [(roadmap.title(of: treeId), String(localized: "\(call.steps ?? 0) steps · \(done) done", locale: .app, comment: "What Coach Read: a roadmap's steps, and how many are done"))]
+      case CoachCall.context, "get_tree" where call.fresh == nil: return [(roadmap.title(of: treeId), Self.steps(call.steps ?? 0, done: call.done))]
+      case "get_tree":
+        guard seen.insert(treeId).inserted else { return [] }
+        let answers = calls.filter { $0.ability == call.ability && $0.treeId == call.treeId && $0.outcome == "ok" }
+        let pages = answers.contains { $0.steps == 0 } ? answers.filter { $0.steps != 0 } : answers.suffix(1)
+        let done = pages.contains { $0.done == nil } ? nil : pages.reduce(0) { $0 + ($1.done ?? 0) }
+        return [(roadmap.title(of: treeId), Self.steps(pages.reduce(0) { $0 + ($1.steps ?? 0) }, done: done))]
       case "get_progress":
         return [(String(localized: "Your progress"), String(localized: "\(call.steps ?? 0) steps done", locale: .app, comment: "What Coach Read: how many steps the person has done"))]
       case "find_nodes":
@@ -407,6 +425,16 @@ struct WhatCoachRead: View {
       default: return []
       }
     }
+  }
+
+  // What Coach read of a roadmap: its steps, and how many are done where the read says; where it read none of them, what opens
+  // the roadmap.
+  static func steps(_ steps: Int, done: Int?) -> String {
+    guard steps > 0 else { return String(localized: "Its guides and kinds", comment: "What Coach Read: of a large roadmap, what opens it, its guides and its kinds, and none of its steps") }
+    guard let done else {
+      return String(localized: "\(steps) steps", locale: .app, comment: "What Coach Read: a roadmap's steps, where the read kept no count of the done ones")
+    }
+    return String(localized: "\(steps) steps · \(done) done", locale: .app, comment: "What Coach Read: a roadmap's steps, and how many are done")
   }
 
   // What Coach asked of a step it read: its fields in words, its line where it asked for none.

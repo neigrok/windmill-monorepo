@@ -11,18 +11,18 @@ import { BoardQuery } from '../../../../src/products/roadmap/board/Board.js';
 import { BoardActs } from '../../../../src/products/roadmap/board/useBoardActs.js';
 import { roomStanding } from '../../../../src/products/roadmap/coach/roomStanding.js';
 import { RoadmapToolHost } from '../../../../src/products/roadmap/coach/toolHost.js';
-import { readContext } from '../../../../src/products/roadmap/domain/abilities/context.js';
+import { ReadAbilities } from '../../../../src/products/roadmap/domain/abilities/reads.js';
 import { RoadmapScopes } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { Opening } from '../../../../src/products/roadmap/model/Opening.js';
 import { SkillTree } from '../../../../src/products/roadmap/model/SkillTree.js';
 import { HeldRoadmap, ReplicaRoadmap } from '../../../../src/products/roadmap/room/ReplicaRoadmap.js';
 
-// The steps the context tells of, by label, each with the labels of the steps it follows.
-function told(standing, about) {
-  const context = readContext(standing, { about });
-  assert.ok('result' in context, JSON.stringify(context));
-  const labels = new Map(context.result.steps.map((step) => [step.id, step.label]));
-  return Object.fromEntries(context.result.steps.map((step) => [step.label, step.prerequisites.map((id) => labels.get(id))]));
+// The steps a read of the roadmap tells of, by label, each with the labels of the steps it follows.
+function told(standing, treeId) {
+  const read = ReadAbilities.get_tree(standing, { treeId }, treeId);
+  assert.ok('result' in read, JSON.stringify(read));
+  const labels = new Map(read.result.steps.map((step) => [step.id, step.label]));
+  return Object.fromEntries(read.result.steps.map((step) => [step.label, step.prerequisites.map((id) => labels.get(id))]));
 }
 
 test('a step under a Board delete the person can still undo is drawn by the copy and is not in the standing roadmap: no read tells of it, a write naming it waits, and Undo brings it back', async (t) => {
@@ -70,7 +70,7 @@ test('a roadmap the person only reads stands with the owner\'s marks as the room
   const reader = (subtrees = new Map()) => ({ subtrees,
     roadmap: () => new ReplicaRoadmap(roadmapRegistry, tree, [new HeldRoadmap({ id: tree, record: null, tree: records })], { listRead: true }) });
   const marks = { completed: new Set([steps.dock]), completedAt: { [steps.dock]: 1_800_000_000_000 } };
-  const progress = (standing) => readContext(standing, { about: tree }).result.completed;
+  const progress = (standing) => ReadAbilities.get_progress(standing, { treeId: tree }, tree).result.completed;
   assert.deepEqual({ shown: progress(roomStanding(reader(), { marks })), unshown: progress(roomStanding(reader())), own: roomStanding(reader(), { marks }).trees[0].own },
     { shown: [{ id: steps.dock, at: 1_800_000_000_000 }], unshown: [], own: false });
   const subtrees = new Map([[steps.knot, Opening.owned({ id: 't_00000000000000aa', done: 1, total: 1, state: 'complete' })]]);

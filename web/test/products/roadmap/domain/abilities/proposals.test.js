@@ -37,10 +37,10 @@ const ability = catalog.ability('propose_roadmap_change');
 
 test('each op takes the fields the catalog\'s line of it names, required and optional', () => {
   const lines = Object.fromEntries(String(ability?.description).split('\n').flatMap((line) => {
-    const row = /^(\w+): required ([^;]+); optional ([^.]+)\./.exec(line);
-    /** @param {string} list */
-    const names = (list) => (list === 'none' ? [] : list.split(', '));
-    return row ? [[row[1], { required: names(row[2] ?? ''), optional: names(row[3] ?? '') }]] : [];
+    const row = /^(\w+): ([^.]+)\./.exec(line);
+    if (row === null) return [];
+    const fields = (row[2] ?? '').split(', ');
+    return [[row[1], { required: fields.filter((field) => !field.endsWith('?')), optional: fields.filter((field) => field.endsWith('?')).map((field) => field.slice(0, -1)) }]];
   }));
   assert.deepEqual(JSON.parse(JSON.stringify(ProposalOps)), lines);
 });

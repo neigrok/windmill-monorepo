@@ -136,11 +136,12 @@ import WindmillPlatform
     }
   }
 
-  // The turn this phone runs: its records, the chat it was asked in, and the line that says what it does now.
+  // The turn this phone runs: its records, the chat it was asked in, and the line that says what it does now, none before
+  // its first call.
   struct Running {
     let turn: RoadmapDomain.OpenTurn.Turn
     let chat: Chat
-    var line: String
+    var line: String?
   }
 
   // The engine and its ports: the AI client keeps the failure a turn's last request ended in, with the allowance that came
@@ -280,7 +281,7 @@ import WindmillPlatform
     if picture != nil { chat.picture = nil }
     keep(chat)
     (chat.thread, chat.ended, chat.notice) = (turn.thread, nil, nil)
-    running = Running(turn: turn, chat: chat, line: Self.line(of: nil))
+    running = Running(turn: turn, chat: chat)
     let input = TurnInput(turnId: turn.coach.description, seat: seat, question: question,
                           pictures: picture.map { [Agent.Picture(pictureId: $0.id, mediaType: "image/jpeg", bytes: [UInt8]($0.model))] } ?? [])
     engine.client.failure = nil
@@ -367,19 +368,18 @@ import WindmillPlatform
     live = (message, text)
   }
 
-  // A proposal was minted.
-  func proposed(_ message: ID<CoachMessage>) {
-    running?.line = Self.line(of: RoadmapProposals.name)
+  // An ability is called.
+  func calling(_ ability: String) {
+    running?.line = Self.line(of: ability)
   }
 
   // A direct write landed, and the engine keeps nothing more of the act.
   func wrote(_ receipt: WriteReceipt) {
-    running?.line = Self.line(of: receipt.ability)
     do { try tools?.forget(receipt) } catch { room?.report(error, write: "coachWrite") }
   }
 
   // The step line a foot and the chat show while a turn runs: the catalog's phrase of what it does now, never the model's words.
-  static func line(of ability: String?) -> String {
+  static func line(of ability: String) -> String {
     switch ability {
     case "get_nodes": String(localized: "Reading some steps…")
     case "find_nodes": String(localized: "Searching your roadmap…")
