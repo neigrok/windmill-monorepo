@@ -81,11 +81,9 @@ import XCTest
     let sheet = app.descendants(matching: .any)["echo-sheet"]
     XCTAssertTrue(sheet.waitForExistence(timeout: 5))
     app.openYou()
-    let you = app.navigationBars["You"]
-    XCTAssertTrue(you.waitForExistence(timeout: 10), "You opens over the journal")
+    XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 10), "You opens over the journal")
     XCTAssertFalse(sheet.exists)
-    you.buttons["Done"].tap()
-    XCTAssertTrue(you.waitForNonExistence(timeout: 5))
+    app.closeYou()
     let write = app.buttons["write-today"]
     XCTAssertTrue(write.wait(for: \.isHittable, toEqual: true, timeout: 10)); write.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))

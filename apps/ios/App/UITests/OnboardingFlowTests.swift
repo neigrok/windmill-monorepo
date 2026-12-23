@@ -52,7 +52,7 @@ import XCTest
     XCTAssertTrue(about.waitForExistence(timeout: 5))
     XCTAssertFalse(app.staticTexts["onboarding-title"].exists)
     XCTAssertFalse(app.buttons["open-journal"].exists)
-    app.buttons["Done"].tap()
+    app.closeYou()
     XCTAssertTrue(editor.waitForExistence(timeout: 5))
     XCTAssertEqual(editor.value as? String, "")
   }

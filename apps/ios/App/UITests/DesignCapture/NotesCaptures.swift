@@ -3,8 +3,7 @@ import XCTest
 final class NotesCaptures: DesignCapture {
   func openNotes(_ look: Look) -> XCUIApplication {
     let app = launchSignedInCoach(look)
-    app.openYou()
-    app.reach(app.buttons["settings-notes"]).tap()
+    app.buttons["coach-notes"].tap()
     XCTAssertTrue(app.buttons["coach-add-note"].waitForExistence(timeout: 5))
     return app
   }
@@ -23,14 +22,14 @@ final class NotesCaptures: DesignCapture {
     }
   }
 
+  // Shell · iOS S.10: Notes opens signed out too, its two starters waiting in an empty list.
   func testSignedOut() {
-    for look in Look.both {
+    captureBoard("gym-coach-notes-signed-out") { look in
       let app = launch("shell-last-room", look)
       openGymFromJournal(app, opensOn: .coach)
-      app.openYou()
-      app.reach(app.buttons["settings-notes"]).tap()
-      XCTAssertTrue(app.staticTexts["Notes live with your account, so they need you signed in."].waitForExistence(timeout: 5))
-      capture("gym-coach-notes-signed-out", look, app)
+      app.buttons["coach-notes"].tap()
+      XCTAssertTrue(app.buttons["coach-add-note"].waitForExistence(timeout: 5))
+      return app
     }
   }
 }

@@ -161,8 +161,8 @@ answered on another device:
   account's answers in flight only delays the ask, the page takes no input and the ink notes wait until it is answered.
   Echoes found before stay and open while Echoes is off; the server finds no new ones.
 
-You › Settings › AI services (`AiServicesView`) is a Toggle per feature over the privacy policy, signed in and signed out;
-its row's value (`AiServicesSummary`) is the symbols of the features that are on, or Off.
+You › AI services (`AiServicesView`) is a Toggle per feature over the privacy policy, signed in and signed out;
+its row's value (`AiServiceAnswers.summary`) names the features that are on, or reads Off.
 
 `AppModel` coordinates one account, runtime and active replica for the rooms. The engine subscribes
 every product its registry lists for the iPhone: gym's, journal's and roadmap's scopes
@@ -890,11 +890,11 @@ An inactive scene persists Journal drafts while Gym live sync and REST work cont
 Gym's `accountTransition` pauses training only while sign-out is open (`accountChanging`, set by the
 app) and while the engine changes the replica (`replicaChanging`, set by `GymBinding`). Pending
 sign-in, hello and adoption questions leave training available. `rest` is the authenticated
-client handle for shares, Coach's share calls and Connected log, and engine-backed training writes use domain actions.
-Gym includes routine planning and movement creation, the live set rack and finish receipt, session history/sharing and strength/bodyweight charts, and Coach, account-only proposal review, Notes and Connected log.
+client handle for shares, Coach's share calls and Connected tools, and engine-backed training writes use domain actions.
+Gym includes routine planning and movement creation, the live set rack and finish receipt, session history/sharing and strength/bodyweight charts, and Coach, account-only proposal review, Notes and Connected tools.
 Tapping a routine opens a native summary sheet with Edit and Start. Movements are reached through a
 routine or its editor. Coach has a direct History button, listing the engine's conversations beside this phone's drafts;
-Notes and Connected log live in You’s Settings.
+Notes opens from Coach’s bar beside History, and Connected tools from You.
 On a resolved empty anonymous replica, or a signed-in account whose first Gym pull has completed with no personal data, the room
 opens Coach. Existing drafts/conversations, account adoption, workout and navigation state take
 precedence. Coach greets the user locally in its own prose — who it is, then what it can do, each line led by its anchor
@@ -1064,23 +1064,33 @@ are *Write tonight*, which opens tonight's page with the keyboard up, and *Start
 items follow the gym as it changes; one that launches Windmill waits for the first screen and opens past the
 introduction. Parity with Android is tracked in `PARITY.md`.
 
-Every room and the shell follow Appearance in You's Settings (Light · Dark · System, System by default): Gym
+Every room and the shell follow Appearance in You (Light · Dark · System, System by default): Gym
 answers with Instrument or Daylight, Journal with Night or Day. The choice is the hosting window's interface style,
 so the status bar, keyboards and sheets follow it too. The window also carries the front room's accent as its tint —
 the shell's brand while You, Keep, sign-in or Where to start? is in front — so selection and the share sheet never
 fall back to system blue. The keyboard takes no tint, so the gym's fields keep the plain return key rather than a blue
-*Done*; a searchable field's *Search* key stays the system's. You is one inset-grouped list: the identity with its Apple and
-email doors (disabled offline, with *Sign-in needs a connection.* as their footer), **On this phone** (signed out, while
-a room holds something) or **How you sign in**, **Settings** (Appearance, About Windmill), and *Sign out* last, which
-raises its one alert over You. A sign-in link is offered only on the code step.
+*Done*; a searchable field's *Search* key stays the system's.
+
+`Sources/You/` is the shell's one sheet, `AccountSheet`: You, or a sign-in on its own (`SignInSheet`). `YouSheet` is two
+cards with no headings. The first is the person: the account's name over its one status, which opens `AccountScreen` (How you
+sign in, *Sign out*, which raises its one alert, and *Delete account*); then the one act syncing waits for, *Sign in again*
+or *Get the update*; then Windmill One's row, whose line is `WindmillOneLine`, or a plain *Plan* where the account cannot
+buy. Signed out it says what this phone holds in one line (`AppModel.phoneHoldings`) over the Apple and email doors
+(disabled offline, with *Sign-in needs a connection.* as their footer). The second card is the same signed in or out:
+Appearance, AI services, Connected tools and About Windmill, each value beside its name while it fits and under it when it
+does not (`SettingRow`). *Sign in again* raises the sign-in steps over You (`AppModel.signInAgain`). The step leaves once the
+account's pause has cleared, 3 seconds after its sign-in at most, and You stands under it and under the question that sign-in
+may end in, which rises once the step has gone. The gym's Notes opens from Coach's bar beside History, signed in or out. A
+sign-in link is offered only on the code step.
 
 When the server needs a newer app — the engine's `status.upgradeRequired`, or a 426 at sign-in — one *Update
 required* alert speaks when the flag flips, and once more per cold launch while it holds; a sign-in refused for it
 asks again as that attempt's answer, and keeps the sign-in pending for the update. You's identity reads *Syncing
-paused · update Windmill* with a *Get the update* row; both open TestFlight, and a destination that cannot open
+paused* over a *Get the update* row; the alert and the row open TestFlight, and a destination that cannot open
 leaves the shell's transient *Couldn't open the update. Try again.* The rooms keep working on the phone. The
 `update-required` board signs in against a model server that answers 426 (and keeps answering it across
-`-restore-board`); `update-sign-in` answers 426 only to the sign-in; `keep-gym` opens the gym's Keep sheet.
+`-restore-board`); `update-sign-in` answers 426 only to the sign-in; `auth-paused` ends the session of a backed-up account;
+`keep-gym` opens the gym's Keep sheet.
 
 `GymAnonymousCoachFlowTests` runs one flow in the standard Coach UI through the deterministic installation fixture,
 the played AI service and the real local engine: signed out, one question creates three routines on the phone, Keep your routines
@@ -1835,12 +1845,14 @@ earlier export, and a `capture-manifest.json` linking each PNG to its test and r
 name in a result fail the export.
 
 The Windmill One screens are captured from the unit tests, since an automated launch has no StoreKit product and no
-subscription service: `Tests/PlanCaptures.swift` hosts the Windmill One screen, over a room and pushed from You, and Delete account over a played store
-and service, and writes one `<state>.png` per state into the folder `WM_PLAN_CAPTURE` names. Without that variable the
-suite is skipped. The captures are Dark; `WM_PLAN_CAPTURE_LOOK=daylight` writes `<state>-daylight.png`, and `ax5` writes
-`<state>-ax5.png` at the largest text size with `<state>-ax5-whole.png`, the same screen on a window tall enough to show
-what that size scrolls to. The screens speak the simulator's language, which `-testLanguage` does not set for the unit
-tests, so boot the simulator and set its language before each run:
+subscription service: `Tests/PlanCaptures.swift` hosts the Windmill One screen, over a room and pushed from You, its row in You,
+You with it on, free and unpaid, and Delete account over a played store and service, and writes one `<state>.png` per state
+into the folder `WM_PLAN_CAPTURE` names. Without that variable the suite is skipped. The captures are Dark unless
+`WM_PLAN_CAPTURE_LOOK` names other looks, with commas between them: `daylight` writes `<state>-daylight.png`; `ax5` writes
+`<state>-ax5.png` at the largest text size and `<state>-ax5-whole.png`, the same screen on a window tall enough to show
+what that size scrolls to; `320` writes `<state>-320.png` on a screen that many points wide; and `ax5-daylight` joins two.
+The screens speak the simulator's language, which `-testLanguage` does not set for the unit tests, so boot the simulator
+and set its language before each run:
 
 ```sh
 xcrun simctl bootstatus "$SIMULATOR_ID" -b
