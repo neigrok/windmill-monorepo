@@ -171,9 +171,12 @@ extension XCUIApplication {
   }
 
   // The title's menu, opened from the bar's title, whose label the open roadmap's name leads: the system reports the title
-  // as a button or as a text, and adds words of its own to the label.
+  // as a button or as a text, and adds words of its own to the label. Before iOS 26 it is a text, and the back button, which
+  // has no identifier there, is named after the page behind: a step's page is often called what its roadmap is.
   func openRoadmapMenu(_ roadmap: String, file: StaticString = #filePath, line: UInt = #line) {
-    let title = navigationBars.descendants(matching: .any)
+    var kind = XCUIElement.ElementType.any
+    if #unavailable(iOS 26.0) { kind = .staticText }
+    let title = navigationBars.descendants(matching: kind)
       .matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != %@", roadmap, "BackButton")).firstMatch
     XCTAssertTrue(title.waitForHittable(timeout: 10), file: file, line: line)
     title.tap()
@@ -224,8 +227,12 @@ extension XCUIApplication {
   }
 
   // One of a step's fields, on its page, in New Step or in Details: a field that grows with its text is a text view on some
-  // systems and a text field on others.
-  func stepField(_ identifier: String) -> XCUIElement { descendants(matching: .any).matching(identifier: identifier).firstMatch }
+  // systems and a text field on others. iOS 18 gives its identifier to the hidden copy that measures it too, which comes
+  // first and says nothing.
+  func stepField(_ identifier: String) -> XCUIElement {
+    descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND NOT (elementType == %d AND label == '')",
+                                                     identifier, XCUIElement.ElementType.other.rawValue)).firstMatch
+  }
 
   // Words typed as the description of a step that has none, on its page: the page has a place for one only while the
   // keyboard is up, so the tap on the name raises it first.

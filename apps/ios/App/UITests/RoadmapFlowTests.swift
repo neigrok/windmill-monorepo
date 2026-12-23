@@ -310,7 +310,8 @@ import XCTest
   }
 
   func closeFind(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    let close = app.buttons.matching(NSPredicate(format: "label ==[c] %@", "close")).firstMatch
+    // The system's own button: a cross called Close since iOS 26, and the word Cancel before it.
+    let close = app.buttons.matching(NSPredicate(format: "label ==[c] %@ OR label == %@", "close", "Cancel")).firstMatch
     XCTAssertTrue(close.waitForExistence(timeout: 5), file: file, line: line)
     close.tap()
     XCTAssertTrue(app.searchFields.firstMatch.waitForNonExistence(timeout: 5) && app.buttons["roadmap-new-step"].waitForExistence(timeout: 5),
@@ -458,14 +459,15 @@ import XCTest
     app.buttons["roadmap-kinds-add"].tap()
     XCTAssertTrue(app.navigationBars["Brick"].waitForExistence(timeout: 5))
     app.navigationBars["Brick"].buttons.element(boundBy: 0).tap()
-    // In edit mode a row says its delete control first: *Remove, Brick, 0*.
+    // In edit mode a row says its delete control first since iOS 26: *Remove, Brick, 0*.
     let brick = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-kinds-row", "Brick")).firstMatch
     XCTAssertTrue(brick.waitForExistence(timeout: 5))
     app.buttons["roadmap-kinds-edit"].tap()
-    XCTAssertTrue(app.staticTexts["A kind that steps wear can’t be removed."].waitForExistence(timeout: 5) && brick.waitForLabel("Remove, Brick, 0"))
+    XCTAssertTrue(app.staticTexts["A kind that steps wear can’t be removed."].waitForExistence(timeout: 5))
+    if #available(iOS 26.0, *) { XCTAssertTrue(brick.waitForLabel("Remove, Brick, 0")) }
     let build = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-kinds-row", "Build")).firstMatch
     XCTAssertEqual(build.label, "Build, Things you make, 3")
-    brick.coordinate(withNormalizedOffset: CGVector(dx: 0.05, dy: 0.5)).tap()
+    brick.coordinate(withNormalizedOffset: CGVector(dx: 0.08, dy: 0.5)).tap()
     let remove = app.buttons["Delete"]
     XCTAssertTrue(remove.waitForExistence(timeout: 5))
     remove.tap()

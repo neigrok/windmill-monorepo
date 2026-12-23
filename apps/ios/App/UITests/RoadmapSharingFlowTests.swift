@@ -153,7 +153,7 @@ import XCTest
     XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-listed", "Learn to sail, 3 of 8 done")).firstMatch
       .waitForExistence(timeout: 30))
     XCTAssertEqual(Set((0..<rows.count).map { rows.element(boundBy: $0).label }), ["Learn to cook, 0 of 1 done", "Learn to sail, 3 of 8 done"])
-    app.buttons["BackButton"].tap()
+    app.navigationBars.buttons.firstMatch.tap()
     app.openYou()
     XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
   }
