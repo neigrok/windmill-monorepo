@@ -105,9 +105,17 @@ export async function retireInvitation(engine, field, binding = engine.activeBin
 
 export function corpus(session, { account = null } = {}) {
   const { engine } = session;
-  if (!engine || !session.getSnapshot().ready) return { pages: [], source: 'failed' };
+  if (!engine || !session.getSnapshot().ready) return [];
   const meta = engine.device.activeReplica.meta;
-  if ((account ?? null) !== (meta.state === 'bound' ? meta.account : null)) return { pages: [], source: 'failed' };
-  const snapshot = engine.observe(SCOPE).getSnapshot();
-  return { pages: writtenPages(pagesOf(engine, snapshot)), source: meta.state === 'anon' ? 'device' : snapshot.firstPullComplete ? 'account' : 'failed' };
+  if ((account ?? null) !== (meta.state === 'bound' ? meta.account : null)) return [];
+  return writtenPages(pagesOf(engine, engine.observe(SCOPE).getSnapshot()));
+}
+
+// How much of the journal the device's store holds: `device` signed out, where the device's own pages are all there are;
+// `ready` once the account's pages came whole; `loading` while they are on their way, and `failed` while they cannot come.
+export function readState({ state, connection, authPaused, upgradeRequired }, records) {
+  if (state === 'anon') return 'device';
+  if (records.firstPullComplete) return 'ready';
+  if (!records.loaded) return 'loading';
+  return connection === 'online' && !authPaused && !upgradeRequired ? 'loading' : 'failed';
 }

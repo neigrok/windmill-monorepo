@@ -1040,7 +1040,7 @@ test('a reader’s room whose reads of the owner’s marks and of the activity f
   }
 });
 
-test('a room asks the server for its roadmap’s activity only where the server holds the roadmap: the account’s own reports a lost read, and the browser’s own signed out is asked nothing', async (t) => {
+test('a room asks the server for its roadmap’s activity only where the server holds the roadmap: the account’s own reports a lost read, and one whose first push has not landed or the browser’s own signed out is asked nothing', async (t) => {
   const page = globalThis.document;
   globalThis.document = { visibilityState: 'visible' };
   t.after(() => { globalThis.document = page; });
@@ -1063,9 +1063,11 @@ test('a room asks the server for its roadmap’s activity only where the server 
   };
 
   const a = await Harness.open({ registry: roadmapRegistry, product: new RoadmapProduct(), scope: RoadmapScopes.account });
+  let unsent;
   let account;
   try {
     const { tree } = committed(await a.runner.runAct(new CreateRoadmap('Learn to sail', { steps: [{ key: 'wind', label: 'Read the wind' }], links: [] })));
+    unsent = await activity(a.engine, tree);
     for (const scope of [RoadmapScopes.tree(tree), RoadmapScopes.overlay(tree)]) a.observe(scope);
     await a.sync();
     account = await activity(a.engine, tree);
@@ -1085,7 +1087,8 @@ test('a room asks the server for its roadmap’s activity only where the server 
   const { tree } = committed(await runner.runAct(new CreateRoadmap('Learn to swim', { steps: [{ key: 'float', label: 'Float' }], links: [] })));
   const signedOut = await activity(browser, tree);
 
-  assert.deepEqual({ account, signedOut }, {
+  assert.deepEqual({ unsent, account, signedOut }, {
+    unsent: { state: 'bound', mine: true, asked: [], reports: [] },
     account: { state: 'bound', mine: true, asked: ['activity?since=0&limit=200'], reports: ['roadmap-activity-load'] },
     signedOut: { state: 'anon', mine: true, asked: [], reports: [] },
   });

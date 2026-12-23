@@ -204,6 +204,24 @@ test('a page the server refused stands on the screen through a reload, and a cor
   reopened.close();
 });
 
+test('a sign-out counts a page the server refused, and a Discard that did not count it is asked again', async () => {
+  const { engine, env } = await setup();
+  env.transport.account = 'A'; await signIn(engine, 'A'); await converge(engine);
+  await type(engine, { body: 'a'.repeat(100_000) }); await converge(engine);
+  engine.setOnline(false); await engine.finishSignOut({ choice: 'discard' });
+  await signIn(engine, 'A');
+  await type(engine, { body: 'b'.repeat(40_000) });
+  engine.setOnline(true); await converge(engine);
+
+  const uncounted = await engine.finishSignOut({ choice: 'discard', counted: [] });
+  const [notice] = engine.observe(SCOPE).getSnapshot().notices;
+  assert.deepEqual(uncounted, { complete: false, unsent: 1, ready: 0, sent: 0, counted: [notice.id], refused: 1 });
+
+  const counted = await engine.finishSignOut({ choice: 'discard', counted: uncounted.counted });
+  assert.deepEqual({ complete: counted.complete, state: engine.device.activeReplica.meta.state }, { complete: true, state: 'anon' });
+  engine.close();
+});
+
 // Three saves of a page near its bound: the account refuses the first, and the second, typed over it, still stands in the device's
 // page as the person types the third. The refused words are in that page then, and the account has none of them.
 test('words of a refused save go with the next one, though a save typed over them still draws them as it is typed', async () => {

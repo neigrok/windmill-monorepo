@@ -232,9 +232,9 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   the owner's marks go to `RoomProgress.adoptRemote`, as another device's do, and the workspace and guides are seated
   again. A roadmap that stops standing while the room is open keeps its last picture; the next load says it is not there.
   The room's activity feed is the server's (`GET /v1/trees/{id}/activity`), asked only where the server holds the
-  roadmap (`served`): a reader's, or one of the account's, whose failed read reports once a visit
-  (`roadmap-activity-load`). A browser's own roadmap signed out, which the server never held, asks nothing and shows no
-  feed.
+  roadmap as the room opens (`served`): a reader's, or one of the account's whose row in the list it has received, whose
+  failed read reports once a visit (`roadmap-activity-load`). A roadmap the server has not received, the browser's own
+  signed out or one whose first push has not landed, asks nothing and shows the visit's own changes alone.
 - **Landing.** On the person's own roadmap the reading reads what the device tells of their changes that met another
   device's (§6), the domain's `landingOf`, as the room opens and after each change; `ReplicaReading.landing` puts each in
   the room's names, a line a step: the step their edit brought back, or the step they made or linked that now follows

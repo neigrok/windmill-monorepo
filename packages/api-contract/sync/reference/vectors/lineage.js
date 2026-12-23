@@ -195,6 +195,11 @@ function signOuts() {
     { op: 'push', deviceNow: 5001 },
     { op: 'pushResponse', deviceNow: 5002, response: { status: 200, body: { serverTime: 5002, epoch: 'ep-1', as: 'A', lastN: 1, results: [{ n: 1, s: 'ok', seq: 2 }] } } },
   ];
+  const refused = ['g7', 'g8'].map((gesture, index) => ({
+    id: `notice:${gesture}/0`, scope: 'self/probe', code: 'too-large',
+    content: { d: [{ t: 'card', id: 'card0001', born: st(1000), f: { title: ['Refused', st(4000 + index)] } }] },
+    at: 4100, ...(index === 1 ? { dismissed: true } : {}),
+  }));
   return [
     stepsVector('sign-out with an empty outbox still waits for a finish; Keep purges account rows and cursors, retains device work, leaves the replica dormant and starts an anon replica', {
       device: device(BOUND, boundWith([])),
@@ -214,6 +219,22 @@ function signOuts() {
       device: device(BOUND, boundWith([...pending, ...held])),
       ids: [NEW],
       steps: [{ op: 'signOut', choice: 'discard', deviceNow: 6000 }],
+    }),
+    stepsVector('a refused save is unsent work until the person dismisses it: a Discard that did not count its notice is asked again', {
+      device: device(BOUND, { ...boundWith(pending), notices: refused }),
+      ids: [NEW],
+      steps: [
+        { op: 'signOut', deviceNow: 6000 },
+        { op: 'signOut', choice: 'discard', counted: ['g1/0'], deviceNow: 6001 },
+        { op: 'dismiss', id: 'notice:g7/0' },
+        { op: 'signOut', choice: 'discard', counted: ['g1/0', 'notice:g7/0'], deviceNow: 6002 },
+        { op: 'signOut', choice: 'discard', counted: ['g1/0'], deviceNow: 6003 },
+      ],
+    }),
+    stepsVector('a refused save alone is a question with a choice, and Keep leaves its notice in the dormant replica', {
+      device: device(BOUND, { ...boundWith([]), notices: refused }),
+      ids: [NEW],
+      steps: [{ op: 'signOut', deviceNow: 6000 }, { op: 'signOut', choice: 'keep', deviceNow: 6001 }],
     }),
     stepsVector('acked entries are not unsent, and a question left unanswered resolves nothing: they stay acked', {
       device: device(BOUND, boundWith(acked)),
