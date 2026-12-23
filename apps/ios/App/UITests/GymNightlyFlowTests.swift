@@ -122,8 +122,7 @@ import XCTest
     XCTAssertTrue(app.buttons["save-routine"].waitForExistence(timeout: 5))
     app.buttons["save-routine"].tap()
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 5)); app.buttons["routine-start"].tap()
-    XCTAssertTrue(app.buttons["workout-assembly"].waitForExistence(timeout: 10)); app.buttons["workout-assembly"].tap()
-    XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
+    app.chooseFromWorkoutTitle("Hide Workout")
     let accessory = app.buttons["gym-hidden-workout"]
     XCTAssertTrue(accessory.waitForExistence(timeout: 5))
     app.tabBars.buttons["The log"].tap()

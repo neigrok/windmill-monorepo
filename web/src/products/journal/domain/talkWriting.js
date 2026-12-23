@@ -6,7 +6,7 @@ import { LocalDay } from '../../../platform/domain-kit/time.js';
 import { hashText, utf8 } from '../../../platform/sync/core/encoding.js';
 import { JOURNAL_SCOPE, PageDocument } from './page.js';
 import { JournalRefusals, JournalRules } from './journalRules.js';
-import { JournalWriteState, JournalWriting, SavePage } from './writing.js';
+import { JournalWriteState, JournalWriting, PendingClaim, SavePage } from './writing.js';
 
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */
 /** @typedef {import('../../../platform/domain-kit/reading.js').Reader} Reader */
@@ -98,10 +98,12 @@ export class TalkMark {
 // Today's page and the mark as the device holds them, which every step of Talk is given. A page that holds no text is no
 // page: its text is empty.
 export class HeldPage {
-  /** @param {PageDocument | null} page @param {TalkMark | null} mark */
-  constructor(page, mark) {
+  /** @param {PageDocument | null} page @param {TalkMark | null} mark @param {boolean} [claimed] */
+  constructor(page, mark, claimed = false) {
     this.page = page?.hasText ? page : null;
     this.mark = mark;
+    // Whether the page is not the account's own: a pending claim's, or one the account has yet to join.
+    this.claimed = claimed;
     Object.freeze(this);
   }
 
@@ -109,7 +111,8 @@ export class HeldPage {
   /** @param {Reader} read */
   static read(read) {
     const row = read.device(TalkMark.key);
-    return new HeldPage(new JournalWriteState(read, read.moment.today).held, row === null ? null : TalkMark.fromJSON(row));
+    const day = new JournalWriteState(read, read.moment.today);
+    return new HeldPage(day.held, row === null ? null : TalkMark.fromJSON(row), day.claimed !== null);
   }
 
   get text() { return this.page?.body ?? ''; }
@@ -124,9 +127,10 @@ export class HeldPage {
   /** @param {SaveSpoken} save */
   applying(save) {
     if (!save.admits(this)) return this;
-    const page = save.body === null ? this.page
-      : new PageDocument({ body: save.body, mood: this.page?.mood ?? null, energy: this.page?.energy ?? null, source: save.source });
-    return new HeldPage(page, save.mark);
+    const spoken = save.documentOver(this.page);
+    if (spoken === null) return new HeldPage(this.page, save.mark, this.claimed);
+    if (this.page === null || save.typedOver === null) return new HeldPage(spoken, save.mark, this.claimed);
+    return new HeldPage(PendingClaim.reconcile(this.page, { base: save.typedOver, latest: spoken }), save.mark, this.claimed);
   }
 }
 
@@ -248,16 +252,18 @@ export class SaveSpoken {
   refusals = JournalRefusals;
 
   /**
-   * @param {{ day: LocalDay, body: string | null, source?: string, mark: TalkMark | null, whilePage?: string | null }} input `body` null leaves the
+   * @param {{ day: LocalDay, body: string | null, source?: string, mark: TalkMark | null, whilePage?: string | null, typedOver?: PageDocument | null }} input `body` null leaves the
    *   page as it is and writes the mark alone; `mark` null clears it; `whilePage` is the digest the page's text must have for anything to be written,
-   *   null to write whatever the page holds.
+   *   null to write whatever the page holds; `typedOver` is the page the words were spoken over where it was not the account's own, as SavePage
+   *   takes it.
    */
-  constructor({ day, body, source = 'spoken', mark, whilePage = null }) {
+  constructor({ day, body, source = 'spoken', mark, whilePage = null, typedOver = null }) {
     this.day = day;
     this.body = body;
     this.source = source;
     this.mark = mark;
     this.whilePage = whilePage;
+    this.typedOver = typedOver;
   }
 
   /** @param {Reader} read */
@@ -268,13 +274,20 @@ export class SaveSpoken {
     if (!this.admits(new HeldPage(loaded.held, null))) return Decision.unchanged(null);
     const markAlone = new Plan();
     markAlone.device(TalkMark.key, this.mark?.json ?? null);
-    if (this.body === null) return JournalWriting.write(markAlone, null);
-    const spoken = new PageDocument({ body: this.body, mood: loaded.held?.mood ?? null, energy: loaded.held?.energy ?? null, source: this.source });
-    const saved = new SavePage({ day: this.day, document: spoken }).decide(loaded, ids);
+    const spoken = this.documentOver(loaded.held);
+    if (spoken === null) return JournalWriting.write(markAlone, null);
+    const saved = new SavePage({ day: this.day, document: spoken, typedOver: this.typedOver }).decide(loaded, ids);
     if (saved.kind === 'refuse') return saved;
-    if (saved.kind === 'unchanged') return JournalWriting.write(markAlone, saved.result);
+    if (saved.kind === 'unchanged') return JournalWriting.write(markAlone, saved.result.claimId);
     saved.plan.device(TalkMark.key, this.mark?.json ?? null);
-    return JournalWriting.write(saved.plan, saved.result);
+    return JournalWriting.write(saved.plan, saved.result.claimId);
+  }
+
+  // The page as spoken, with the ratings of the page the device holds; null where the mark is written alone.
+  /** @param {PageDocument | null} held */
+  documentOver(held) {
+    return this.body === null ? null
+      : new PageDocument({ body: this.body, mood: held?.mood ?? null, energy: held?.energy ?? null, source: this.source });
   }
 
   // The guard, read against the page's text as the device holds it.

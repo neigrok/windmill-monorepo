@@ -1,8 +1,9 @@
 # Operating the roadmap service
 
 The [architecture](ARCHITECTURE.md) describes the crates; the [specification](../../docs/foundation/roadmap-service.md)
-the doors, the store and the cut-over. The service is not deployed yet: its compose service, Caddy block and
-database come with the deployment, and this runbook grows with them.
+the doors, the store and the cut-over. Production runs it dark while its three secrets are set: on an empty database of
+its own, with no route of Caddy's to it. How it is deployed, its secrets, its database and the switch that routes to it
+are in [backend/deploy/README.md](../../backend/deploy/README.md#the-roadmap-service).
 
 Never paste a session token, a cookie, `ROADMAP_PLATFORM_SECRET`, `ROADMAP_INTERNAL_SECRET` or a client's address
 into tickets, chat or logs. The service's own lines name none of them, nor any roadmap text.
@@ -39,8 +40,9 @@ docker build --build-context sync=packages/sync --build-context contract=package
 |---|---|---|
 | `ROADMAP_DATABASE_URL` | required | `postgres://` or `postgresql://` URL of the service's database. Never a pooler that pools by transaction: the store's claim is its session's |
 | `ROADMAP_PUBLIC_ADDRESS` | `0.0.0.0:8086` | the public listener, which only Caddy reaches |
-| `ROADMAP_INTERNAL_ADDRESS` | `0.0.0.0:8087` | the internal listener, on the `internal-doors` network only |
-| `ROADMAP_ENGINE_CONNECTIONS` | `8` | the engine's pool, one worker for each connection |
+| `ROADMAP_INTERNAL_ADDRESS` | `0.0.0.0:8087` | the internal listener. Production names the service's alias on the `internal-doors` network, `roadmap-internal:8087`, so it answers there only |
+| `ROADMAP_ENGINE_CONNECTIONS` | `8` | the engine's pool, one worker for each connection. Production sets `2` ([Memory](#memory)) |
+| `ROADMAP_DOORS_HELD_MIB` | `256` | the MiB of bodies and answers the sync doors may hold, `68` or more, so the longest answer fits. Production sets `128` ([Memory](#memory)) |
 | `ROADMAP_DOOR_CONNECTIONS` | `4` | the pool of hello and the doors' own reads |
 | `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists, and the one the pages and MCP's answers link to: a share page's address and the site's card, `<origin>/og-image.png` |
 | `WINDMILL_WEB_ROOT` | required | the deployed web, mounted read-only (`/srv/windmill-web`, the deployment's `./web`, as the C++ server mounts it): the pages serve its `index.html` and `gallery.html`, read as each page is asked. The service does not start unless both are there, each holding its markers; one that loses a marker later, or a store that fails a share page's read, is served the shell as read, `200 no-store`; a store that fails the gallery's read answers `503 no-store` with `Retry-After: 60` and a notice that the wall didn't load; each with a `fault` line at error level |
@@ -52,12 +54,56 @@ docker build --build-context sync=packages/sync --build-context contract=package
 | `ROADMAP_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the C++ backend, as `Authorization: Bearer`; `/health` takes none |
 | `SENTRY_DSN`, `SENTRY_RELEASE`, `SENTRY_ENVIRONMENT` | none | where errors are reported; the image sets the release |
 
+Each address is a host and a port, an IPv6 host in brackets. A host may be a name, resolved when the listener binds: the
+service listens on the address the name has then, and does not start where it has none.
+
 A variable the service cannot start by stops it before it listens: the process prints one line to stderr,
 `windmill-roadmap: <variable> <what it must hold>`, and exits `1`. A value that is not UTF-8 is refused the
 same way, never read altered. The platform's door is not asked at start; a platform URL it cannot reach shows
 first as `503`s once the doors are bound.
 
-The service holds at most 13 connections: the two pools and the session of the store's claim.
+The service holds at most 13 connections: the two pools and the session of the store's claim. In production, with
+`ROADMAP_ENGINE_CONNECTIONS` at `2`, it holds at most 7.
+
+## Memory
+
+Reaching the container's `mem_limit` kills the process, and `restart: unless-stopped` starts it again on the same store.
+So three numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together: the workers
+(`ROADMAP_ENGINE_CONNECTIONS`), what the doors may hold (`ROADMAP_DOORS_HELD_MIB`) and the limit. The most the sync
+doors can take is a sum ([sync-server.md](../../docs/foundation/sync-server.md) §11), in MiB:
+
+| | Dark, as deployed | Proposed for the cut-over | The defaults |
+|---|---|---|---|
+| at rest | 7 | 7 | 7 |
+| held by the doors | 128 | 256 | 256 |
+| an answer each worker makes, 68 each | 136, for 2 | 272, for 4 | 544, for 8 |
+| buffers of 1 024 connections, 128 KiB each | 128 | 128 | 128 |
+| **the most** | **399** | **663** | **935** |
+| `mem_limit` | 512 | 768 | over 1 024 |
+
+`backend/test/deploy/deploy_production_test.py` holds the deployed column to the compose file and the library's limits.
+
+Measured on 2026-12-23 in the container as compose runs it, by the cgroup's `memory.peak`:
+
+| Under way | Settings | Peak |
+|---|---|---|
+| nothing | dark | 9 MiB |
+| 4 accounts pulling 64 MiB each, three times | dark | 201 MiB |
+| 1 000 heads of 60 KB that never end, an answer of 64 MiB no one reads, 6 accounts pulling 64 MiB twice | dark | 279 MiB |
+| the same with 3 such answers no one reads | cut-over | 537 MiB |
+
+A pull that finds no room is answered `503 unavailable` and asked again by the client.
+
+**The host** has 3 814 MiB and no swap. On 2026-12-04 it had 2 394 MiB available with the AI service idle, so 1 114 MiB
+with that service at its limit of 1 280 MiB. Of those 1 114:
+- the dark limit leaves 602 MiB, and the service at rest takes about 10 MiB of it;
+- the cut-over's 768 MiB leaves 346 MiB;
+- the defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
+
+**Before the cut-over raises them, `/roadmap/mcp` needs a bound.** Its bodies, 8 MiB each at most, are read whole before
+the credential is looked at and are counted in none of the sums above: 30 posts without a credential, each a byte short
+of its length, held 251 MiB. About 60 at once end the dark container and about 90 the cut-over's. While
+`ROADMAP_ROUTES` is `off`, nobody outside the host reaches that door.
 
 ## Start and stop
 
@@ -190,8 +236,8 @@ On the host, `services/roadmap/tools/copy/host/copy-roadmap.sh` runs from `~/win
    ([backend/deploy/README.md](../../backend/deploy/README.md#the-hosts-lock)).
 2. Reads the deployment: the images the live `db` and `server` run. For `service`, it reads the `roadmap` container:
    its image, the build that will open the store, its `ROADMAP_DATABASE_URL` and its networks. It refuses a deployment
-   whose compose has no `roadmap` service yet, as production's has none until the service is deployed, or holds no
-   `roadmap` container, a URL that names the C++ server's database, an image that does not carry `roadmap-copy`, and a
+   whose compose has no `roadmap` service, or holds no `roadmap` container, as production holds none until a deploy
+   with the service's secrets set has started it, a URL that names the C++ server's database, an image that does not carry `roadmap-copy`, and a
    store that holds roadmap already or was never opened, before anything is stopped.
 3. Measures the tables it restores in production's database (`pg_total_relation_size`, indexes included), then sizes
    the run from that M, as the table below says, and refuses when the host's `MemAvailable` falls short of the run's

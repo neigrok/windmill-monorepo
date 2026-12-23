@@ -4500,7 +4500,7 @@ the day's draft, is saved into the pending record first, and the reconciliation 
   the latest source is touched and `spoken`, otherwise `typed`. A device cannot tell a confirmed
   `spoken` that its own claim lent from one the account lent, so a claim whose own page was spoken
   reconciles `spoken` also after its words are taken back; nothing writes `spoken` signed out
-  ([Journal Talk](journal-talk.md) R-4), so no claim's own page is spoken. A reconciled body that holds
+  ([Journal Talk](journal-talk.md) R-4), so only Talk on a day not yet read makes such a claim. A reconciled body that holds
   no text saves the emptied page of save step 3: body `""`, null scales and source `typed`. Retained
   first-run retirements accompany the save.
 - Observe the confirmed `documentStamp` and durable content clock and mint a content stamp
@@ -4518,6 +4518,8 @@ row, committing any retained first-run retirements as a state delta in that same
 With page edits, backed up requires the reconciled save's result and covering pull; the claim's
 confirmation alone is insufficient. `journal/claim-edit.json` includes the T+4/T+100 loss as a
 negative control and the required delayed-admission, restart and reordered-response outcomes.
+
+**A day not yet read.** On a bound replica whose first pull of the scope is not complete (`CursorRec.booted`, §7.9), a day it holds nothing for, no save of its own on the way included, is written as signed out: words are a claim the account joins, and none send nothing. Words typed before the pull and saved after it join the page it brought by `claimPage` step 2, as edits of the page they were typed over; so do a take's, over its own page as it last saved it. A draft kept on the device names the page it was typed over, so its words join the same way after a relaunch; one that names none joins as well.
 
 **First run.** The UI follows Journal's first-run principle in
 [brand foundations](../design/brand-foundations.md) and the first-run boards on

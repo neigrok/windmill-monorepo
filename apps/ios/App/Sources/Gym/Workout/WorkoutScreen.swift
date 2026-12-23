@@ -28,6 +28,8 @@ struct WorkoutScreen: View {
   @State var activeSheet: Sheet?
   @FocusState var loadFocused: Bool
   @State var nextSheet: Sheet?
+  // The workout the discard question asks about, whatever opens behind the question.
+  @State var discarding: ID<Session>?
 
   init(gym: GymModel, coach: CoachConversation? = nil) {
     self.gym = gym; workout = gym.workout
@@ -38,10 +40,13 @@ struct WorkoutScreen: View {
     return NavigationStack {
       Group {
         if let session = workout.session {
-          if session.isOpen { live }
+          if session.isOpen { live.toolbarTitleMenu { menu(session) } }
           else { SessionDetailScreen(gym: gym, sessionID: session.id) }
-        } else {
+        } else if workout.sessionId != nil {
           ContentUnavailableView("This workout is no longer open", systemImage: "dumbbell")
+        } else {
+          // A workout discarded here leaves nothing to say while its screen closes.
+          Color.clear
         }
       }
       .background(GymPalette.canvas)
@@ -51,7 +56,7 @@ struct WorkoutScreen: View {
       .sensoryFeedback(.success, trigger: workout.receipt?.session.id) { (old: ID<Session>?, new: ID<Session>?) in
         old == nil && new != nil
       }
-      .roomTitle(workout.session?.name ?? GymReadout.noRoutine,
+      .roomTitle(workout.session.map { $0.name ?? GymReadout.noRoutine } ?? "",
                  subtitle: workout.session.flatMap { session in session.isOpen ? String(localized: "Started \(dates.time(session.startedAt))") : nil })
       .navigationBarTitleDisplayMode(.inline)
       .toolbar {
@@ -71,8 +76,20 @@ struct WorkoutScreen: View {
       }.roomBar(.gym)
     }
   }
+  // The workout's name is its menu (W.11): the two ways to leave it without finishing it.
+  @ViewBuilder func menu(_ session: Session) -> some View {
+    Button("Hide Workout", systemImage: "chevron.down") { gym.hideWorkout() }.tint(GymPalette.ink)
+      .disabled(gym.accountTransition)
+    Button("Discard Workout", systemImage: "trash", role: .destructive) { discarding = session.id }.tint(GymPalette.destructive)
+      .disabled(gym.accountTransition || gym.readFailed)
+  }
+
   var presentation: some View {
     navigation.modifier(GymPage())
+    .discardWorkoutQuestion(gym, screen: "workout", isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }),
+                            sets: discarding.flatMap { gym.log?.sets(session: $0).count } ?? 0) {
+      if let discarding { workout.discard(discarding); updateAwake() }
+    }
     .accessibilityIdentifier("gym-workout")
     .modifier(WorkoutActivityFixtureProbe(gym: gym))
     .sheet(item: $activeSheet, onDismiss: {

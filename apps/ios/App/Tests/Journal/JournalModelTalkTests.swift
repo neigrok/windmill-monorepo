@@ -3,6 +3,7 @@ import Testing
 import DomainKit
 import DomainKitTesting
 import JournalDomain
+import SyncAPI
 import SyncCore
 import SyncEngine
 import SyncIOS
@@ -643,6 +644,33 @@ import WindmillPlatform
     Self.same(room.model.drawnToday.text, stored, "the page drawn once given back")
     let overwritten = !stored.contains("Rang home.")
     #expect(overwritten, "the take's next save writes from the head it found")
+  }
+
+  // The account answers a claim while a take writes after its words: they join the account's page, which this phone had not
+  // shown, and the take's later turns go on in it.
+  @Test func aClaimAnsweredDuringATakeLosesNoneOfTheAccountsWords() async throws {
+    let room = try room(page: PageDocument(body: "Account words."))
+    room.rig.engine.sync()
+    let written = PendingClaim(day: room.rig.today, claimId: "early-words", document: PageDocument(body: "Early words."), retirements: [:])
+    let claim = try ClaimPageCommand(day: room.rig.today, document: written.latest, claimId: written.claimId)
+    _ = try room.rig.engine.replica.commit(Journal.scope, Gesture(changes: [], command: Command(name: ClaimPageCommand.name,
+      args: .object(JSON.Object(uniqueKeysWithValues: claim.args.map { ($0.key, $0.value) }))), local: [DeviceWrite(key: written.key, value: written.json)]))
+    room.model.refresh()
+
+    let socket = try await listening(room)
+    socket.say(try Contract.turn(1, "Walked to the river."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text) == "Early words.\n\nWalked to the river." }
+    room.rig.engine.sync(); room.model.refresh()
+    socket.say(try Contract.turn(2, "Then soup."))
+    try await TalkDriverTests.waitUntil { (try? room.rig.stored().text)?.hasSuffix("Then soup.") == true }
+    room.driver.end()
+    socket.say(try Contract.last("completed", "Walked to the river. Then soup."))
+    try await TalkDriverTests.waitUntil { room.driver.phase == .ended && !room.model.talkHolds }
+
+    room.model.refresh()
+    let joined = "Account words.\n\nEarly words.\n\nWalked to the river. Then soup."
+    Self.same(try room.rig.stored().text, joined, "the account's words, then this phone's")
+    Self.same(room.model.document.body, joined, "the editor's page once given back")
   }
 
   // A turn whose save the store does not take is drawn unsettled; once a later save lands and the take ends, the room

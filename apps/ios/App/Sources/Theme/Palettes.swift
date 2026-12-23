@@ -6,8 +6,8 @@ import UIKit
 nonisolated enum GymPalette {
   static let control = Color(uiColor: .tertiarySystemFill)
   static let uiInkFaint = UIColor(named: "gym/ink-faint")!
-  // System red drawn by hand: a removal's badge on Coach's card, a failed Apply's line, and Edit sets'
-  // Remove from workout.
+  // System red drawn by hand: a removal's badge on Coach's card, a failed Apply's line, Edit sets' Remove from workout,
+  // and the icon of the title menu's Discard Workout, which the bar's tint would draw in ink.
   static let destructive = Color(uiColor: .systemRed)
   static let canvas = Color("gym/canvas")
   static let card = Color("gym/card")
