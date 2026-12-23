@@ -8,7 +8,7 @@ import SyncSchema
 // call on the Coach message, or, when the call is refused, records the refusal alone.
 
 // One call as the model made it: the round that delivered it, its id, the ability's name and the input, in the model's own
-// words; or one of the turn's context reads, which belongs to no round (`CallIdentity`).
+// words. The shared vectors run calls that name no round, as records written before rounds hold them (`CallIdentity`).
 public struct AbilityRequest: Sendable, Equatable {
   // gym Coach G-7: the abilities that create a record, and the type each creates. The turn names the record, never the
   // model (`RunAbility.ordinal`).
@@ -29,9 +29,6 @@ public struct AbilityRequest: Sendable, Equatable {
     self.name = name
     self.input = input
   }
-
-  // A context read the turn makes of itself as it opens (gym Coach on the AI service §4.1), before any round.
-  public static func context(_ name: String, input: JSON) -> AbilityRequest { AbilityRequest(callId: "context-" + name, name: name, input: input) }
 
   public var identity: CallIdentity { CallIdentity(round: round, callId: callId) }
 

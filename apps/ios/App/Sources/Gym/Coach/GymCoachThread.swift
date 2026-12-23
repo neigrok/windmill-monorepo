@@ -198,7 +198,7 @@ struct GymCoachThread: View {
 
   @ViewBuilder func pieceView(_ piece: Piece) -> some View {
     switch piece {
-    case .greeting: CoachGreeting(signedIn: !gym.isAnonymous)
+    case .greeting: CoachGreeting()
     case .phoneDraft(let index, let words): CoachPhoneDraftRow(coach: coach, index: index, words: words)
     case .onboardingPhoto(let id):
       if let record = coach.saved.onboarding?.first(where: { $0.id == id }), let photo = record.photo, let image = record.request.image,

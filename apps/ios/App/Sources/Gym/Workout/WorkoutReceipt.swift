@@ -303,7 +303,7 @@ struct WorkoutReceipt: View {
         }
           .buttonStyle(RoomSecondaryStyle(room: .gym)).controlSize(.large).buttonBorderShape(.capsule)
           .accessibilityIdentifier("workout-share-coach")
-          .accessibilityHint(gym.sharingNeedsSignIn ? "Sign in to continue" : gym.coachUnavailable ? "Coach is unavailable" : "Opens Coach to review this workout")
+          .accessibilityHint(gym.coachNeedsSignIn ? "Sign in to continue" : gym.coachUnavailable ? "Coach is unavailable" : "Opens Coach to review this workout")
           .disabled(gym.coachUnavailable)
         Button {
           gym.telemetry.event("first_run_choice", properties: ["screen": "workout", "action": "close"])

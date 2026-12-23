@@ -868,8 +868,13 @@ preferences/proposals, sessions/sets/openSession, account/isAnonymous/authPaused
 refusal/error/readFailed, and the one unsent rule: signed out nothing is unsent; signed in,
 `unsentSets(_:)` and `sessionIsUnsent(_:)` mark what the log has not confirmed while no connection, a paused session
 or a refused push holds it back. Use `run(_:)` for GymDomain actions, `save(_:)` for drafts,
-`dismissNotice(_:)`, and `refresh()`; `start()`/`stop()` observe engine changes. The app constructs Gym's
-ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
+`dismissNotice(_:)`, and `refresh()`. `refresh()` reads the room as one `GymRead` (`Sources/Gym/GymRead.swift`), which lists
+each type once as the phone holds it and once as the room draws it; only a proposal not yet decided loads more, what the
+domain judges it by. What a view shows of a proposal comes from the model and not from the store. Between `start()` and `stop()` the room is read when a record or a refusal of the log
+changes, when the account or its pause does, and, while a finish, a decision, a removal's receipt or a saved workout waits
+on the log (`awaitsLog`), when the log settles any entry. The connection, the pushes and another room's writes read
+nothing. Each minute moves the log's moment over the records already read; a new day and an open workout gone stale are
+read. The app constructs Gym's ActionRunner with immediate removals. Whole-workout and conversation deletes ask for confirmation;
 there is no Undo band or deletion delay. `flush()` keeps pending work before account transitions.
 An inactive scene persists Journal drafts while Gym live sync and REST work continue.
 Gym's `accountTransition` pauses training only while sign-out is open (`accountChanging`, set by the
@@ -917,8 +922,8 @@ A conversation's messages are engine records (`thread`, `message`; Coach §9.1) 
 stay on the phone signed out. Each turn runs on this phone on the Coach engine (`apps/ios/Agent`) with gym's host
 and profile (`Coach/Turn/`; gym Coach on the AI service §4): admitted locally (a connection, the replica's first
 pull, 8,000 bytes, one picture), recorded in one engine gesture as the lifter message and the running Coach
-message, and opened with the four context reads (and `get_session` of the open workout during one), the newest
-completed turns and the question, led by the words the bundle carries under `gym/coach`. The records are admitted in
+message, and opened with the newest completed turns, which workout is open when one is, and the question, in the words
+the bundle carries under `gym/coach`: Coach reads the log itself, through its tools. The records are admitted in
 the same span as the check of the seat they are written under, and pass to the engine only once its open has read
 everything: a seat change before then ends them interrupted, and records the engine never took (another turn held it,
 or its open failed) are withdrawn, the question going back to the field. A question asked while the mark still names a
@@ -982,9 +987,10 @@ the field then holds.
 
 Signed out, Coach is the same turn against the `anon` replica (Coach §8): the server issues a separate
 installation credential in device-only Keychain storage, the pass names it, and the AI service applies the
-installation's allowance and the shared budgets; an unreadable or rejected credential never creates a replacement. The abilities that need the
-account (`save_note`, the shares) are not offered to the model and are refused `seat-required` on the phone
-if asked, and the newest answer that met one offers Sign in under it. A picture leaves the phone only as its
+installation's allowance and the shared budgets; an unreadable or rejected credential never creates a replacement. The shares
+need the account, so a signed-out turn is not offered them. This phone is then the log: `readCoachProposals` waits on no
+command, so Apply and Reject settle a card as they are made, and `ProposalState` sets aside a proposal whose routine changed
+after it or that a newer one replaced, as the account would at sign-in. A picture leaves the phone only as its
 model copy, uploaded to the AI service, on every seat. Open and Start work before sign-in
 once a routine is created. Keep uses existing account adoption; usage binds before the account's seat is
 used, independently of Add/Discard. A binding outage leaves authentication and manual Gym available.
@@ -1024,9 +1030,9 @@ reading replaces), and one plain list.
 
 `GymRoom` keeps `WorkoutScreen` as its full-screen cover through finish and receipt and, on
 dismissal, consumes the workout's handoff once: a finished workout's detail opens in The log, the
-receipt's Keep it opens it there with Keep over it, Coach sends *Check my last workout.* in a new conversation (a
-handoff belongs to the account it was asked under, so the sign-in it waited for keeps it), and
-the movement picker's written-program door opens You signed out or paused, Coach otherwise.
+receipt's Keep it opens it there with Keep over it, Coach sends *Check my last workout.* in a new conversation, and the
+movement picker's written-program door opens Coach with its question ready. Both work signed out; while the account's session
+is lapsed they open the sign-in first (`gym.coachNeedsSignIn`), and the handoff belongs to the seat it was asked under.
 `gym.startWorkout(routineId:)` never joins an open workout (`joinOpenSession: false`); with one
 open, the start is refused and the open workout returns. The device row `rack:<session-id>` holds
 the workout's movement order, selected movement and hidden status; a start the server joins to the workout already
@@ -1086,9 +1092,10 @@ leaves the shell's transient *Couldn't open the update. Try again.* The rooms ke
 `keep-gym` opens the gym's Keep sheet.
 
 `GymAnonymousCoachFlowTests` runs one flow in the standard Coach UI through the deterministic installation fixture,
-the played AI service and the real local engine: signed out, one question creates three routines on the phone, Keep your routines
-signs in, and the same conversation goes on. Set `TEST_RUNNER_WM_ANONYMOUS_COACH_SERVER` for its signed-out half
-against an isolated backend and `TEST_RUNNER_WM_ANONYMOUS_COACH_SHOTS` for PNG captures. `CoachTurnTests` runs turns on
+the played AI service and the real local engine: signed out, one question creates three routines on the phone, the next changes
+one and applies at once, Keep your routines signs in, and the same conversation goes on with the change in place. Set
+`TEST_RUNNER_WM_ANONYMOUS_COACH_SERVER` to run it against an isolated backend, where a second phone of the account then finds
+the routine changed, and `TEST_RUNNER_WM_ANONYMOUS_COACH_SHOTS` for PNG captures. `CoachTurnTests` runs turns on
 the engine against an AI service the test scripts in the shapes of `packages/api-contract/ai/wire/fixtures.json`.
 `GymCoachIntegrationFlowTests` runs gym Coach against `tools/coach-e2e/gym_stack.py`, the AI service and a provider the
 stack plays: a question answered, calls that write on the phone, a proposal applied, a share, a picture, Stop, a cut
@@ -1108,12 +1115,11 @@ and saves a note, `-coach-out-of-date` has a newer proposal replace the turn's o
 four seconds in flight, then unanswered, `-coach-markdown` answers in Markdown, `-coach-streaming` holds Coach mid-answer,
 `-coach-thinking` holds it before its first word, `-coach-board <name>` (`CoachBoard.all`) seeds the routines of a board and
 answers its questions with the proposals, routines and note the board names, `-coach-draft-photo` puts a program screenshot
-in the composer, `-coach-daily-cap` refuses every question after the first at the pass door's rate limit, `-coach-board needs-account`
-answers a signed-out question with a note, which a signed-out turn is not offered, `-coach-allowance-spent` answers the first
-question and refuses the next `subject_exhausted`, `-coach-history` seeds four conversations in History, `-coach-one-draft`
+in the composer, `-coach-daily-cap` refuses every question after the first at the pass door's rate limit, `-coach-allowance-spent` answers
+the first question and refuses the next `subject_exhausted`, `-coach-history` seeds four conversations in History, `-coach-one-draft`
 makes the setup fixture's drafts one routine, `-coach-kept-draft` keeps a signed-out start's draft on the phone beside the
-account's own, `-coach-board after-sign-in` creates three full-body days signed out and answers a signed-in *Swap chin-ups
-for pulldowns* with a change to *Full body B*, `-coach-offline` takes Coach and its REST reads offline and
+account's own, `-coach-board after-sign-in` creates three full-body days, answers *Swap chin-ups for pulldowns* with a change to
+*Full body B* and *How heavy should I start squats?* in words, on either seat, `-coach-offline` takes Coach and its REST reads offline and
 `-coach-unavailable` answers as a deployment without Coach. The local Coach's boards are `-coach-board` cases too: `steps`
 holds a turn after its calls with the last of them on the line under it, `resume` cuts that stream and answers the read of its result
 from where it broke, `movement` makes a movement, `truncated`, `declined`, `failed` and `stopped` end a turn each way,
@@ -1370,15 +1376,16 @@ goes to the journal domain's `Talk` with the page and the mark as the store hold
 before the next: its saves through the runner until one does not commit, then its frames on the current session's
 connection, then its orders to open or close the microphone and to open, close or read a session, and then, where a save
 did not commit, the store's word on it, `unsaved` over the page and the mark as the store now holds them, carried out
-the same way. A press and an Undo whose read of the store fails are not stepped; the store's word, and any other input
+the same way. A press whose read of the store fails is not stepped; the store's word, and any other input
 of a running take, are stepped over the page as last read, which a step's one save that did not commit leaves the store
 as. A take is timed on the store's clock read at its press and run on by
 a monotonic clock, and each input is stepped at the later of that clock and the store's: a clock stepped back cannot
 stretch a take, and one stepped on ends it inside the store's day. Each step is given the offset of the store's own zone
 at its instant, the runtime's `DeviceZone` (`TimeZone.autoupdatingCurrent`), so a take keeps to the day the journal dates
 its saves by. `timeChanged()`, which `make` subscribes to the system's zone and significant time changes for as long as
-the driver is held, steps a running take or an offered Undo at once: a take that left its day ends there, and the
-offer goes. It holds a frame's bytes from capture until sent, `BRIDGE_WAIT` of them at most, a quick open's before
+the driver is held, steps a running take, or an ended one whose words are on today's page, at once: a take that left
+its day ends there, and the words of a day gone by are no longer lit. It holds a frame's bytes from capture until sent,
+`BRIDGE_WAIT` of them at most, a quick open's before
 the first `started` and a bridge's after it, keeps the screen awake while a take runs (R-11), holds background time while a take that
 left the foreground ends (R-5), and forgets the take at a change of seat; let go, it closes everything it holds and lets
 the screen sleep.
@@ -1389,13 +1396,14 @@ What it publishes, for the screen: `phase` and `page`, the acting part's, the pa
 `refusal`, why the last press opened no take or the door refused one; `ended`, how the last take ended and whether its
 first session said `started`; `endedWhy`, the row of §4 its code reads as, with the date its allowance
 gives, none for a code no row names, and for a take the door refused the refusal it published; `stop`, the capture's stop
-where the microphone or the capture ended it; `offersUndo` and `undone`, the offer and what the last Undo that was offered
-did; `mustEndBy`; `checking`; `pressed`, tap, hold or lock as the room's finger made the press (D-6), which the
+where the microphone or the capture ended it; `addedWords`, whether the words the take added are on today's page, which is
+where the logic would offer an Undo, one the iPhone does not have (journal-talk.md R-25); `mustEndBy`; `checking`;
+`pressed`, tap, hold or lock as the room's finger made the press (D-6), which the
 take's end tells; `felt`, each step the screen plays as a haptic (`TalkFeel`); and `now()`, the take's clock while one runs and the store's otherwise. A
 `refusal` is what the last press said and wins over an earlier take's `ended`. `endedWhy` speaks for a take that ended
-`refused` or `service`; for a failed bridge the sentence comes from the end's cause. `mustEndBy` and `offersUndo` are
-read from every step, since a step by a new offset can bring the end nearer or end the offer. A press that is stepped
-forgets what the last Undo did. `page` is `Equatable`, so a step that shows the same page notifies nothing.
+`refused` or `service`; for a failed bridge the sentence comes from the end's cause. `mustEndBy` and `addedWords` are
+read from every step, since a step by a new offset can bring the end nearer or leave the words on a day gone by.
+`page` is `Equatable`, so a step that shows the same page notifies nothing.
 `TalkDriver.make(runtime:telemetry:standings:room:transport:)` composes it from the runtime in its room (`TalkRoom`, which the
 journal room is), its `transport` the place for `PlayedTalkService` (Debug, simulator), which plays the AI service's
 doors for tests.
@@ -1417,11 +1425,12 @@ open it again.* until a read succeeds or the app starts again. Leaving the foreg
 room opened over a store it still cannot read takes no typing until a read succeeds (`pageNeverRead`). While Talk holds the page the editor takes no typing and
 today is drawn from what Talk shows (`JournalModel.drawnToday`): unsettled words in ink-dim, dotted underneath under
 Differentiate Without Colour, settling to ink in a 200 ms fade unless motion is reduced, and hidden from VoiceOver, which
-reads the settled words. The room follows whether Talk runs, not each word: it reads the page when Talk lets go, after
-an Undo and at a change of seat, the last before the account changes. Talk listens only while its Stop is on screen
+reads the settled words. The room follows whether Talk runs, not each word: it reads the page when Talk lets go
+and at a change of seat, the last before the account changes. Talk listens only while its Stop is on screen
 (R-15): another room, the welcome or the
 arrival in the room's place, or the account sheet or one of the room's own sheets over it, ends a take as Stop does,
-and leaving the room takes the band and its Undo with it. The model holds the rules the screen reads: the page drawn and
+and leaving the room takes the band and the light on the take's words with it.
+The model holds the rules the screen reads: the page drawn and
 its lit passage, the Talk line (`talkLine`), whether the editor takes typing (`editorEditable`) and whether Talk takes a
 press (`talkPressable`), which Magic Tap asks too. Write tonight, the home screen's action, opens the keyboard only where
 the room is `writable`. The bar (`JournalBar`, in `JournalScreen.swift`) holds Talk beside Write (`TalkKey`); from the
@@ -1439,9 +1448,9 @@ takes Talk's place once a hold locks, so the key lets its finger go as it leaves
 as a lift would (`talkFingerTaken`), but for the system's question on the microphone, after which a hold goes on as a
 tapped take, told as a tap. VoiceOver, Switch Control and Magic Tap press as a tap. The band (`TalkBand`,
 `Sources/Journal/Talk/TalkWords.swift`, which holds every
-sentence of the design's tables) says why the last press could not start, which wins over an earlier take's end, why a
-take ended, and Undo while it is offered, with the passage lit in lamp-soft behind its lines, and after an Undo a change
-made elsewhere refused, that the page changed; an Undo that wrote takes it away. It leaves by its control, a swipe, Talk,
+sentence of the design's tables) says why the last press could not start, which wins over an earlier take's end, and why a
+take ended by itself; the words a take added are lit in lamp-soft behind their lines, under the band or, after the person's
+own Stop, with nothing said (`TalkAnswer`). The band leaves by its control, a swipe, Talk,
 Write, leaving the room or a new day, which keeps only the band of a take the day's end itself ended, and runs no timer;
 its Update and Open Settings are told as `journal_talk_band`. Signed out, a press opens the Shell's sign-in door
 with Talk's reason (`AppModel.RoomSignIn.talk`), and a sign-in from it presses again. Without Windmill One a press
@@ -1468,7 +1477,7 @@ standing, so a launch with no mark tells nothing; the account is asked for last,
 carried out as a take's are: its result reads, its saves with the store's word after one that did not commit, its timer
 for `RESULT_POLL` and `RECOVER_FOR`, the store zone's offset, and `timeChanged()`. It opens no door and no microphone,
 keeps the screen awake for nothing and asks for no background time; the app leaving changes nothing of it, a read in
-flight answering or failing on the return. A press or an Undo that ends it lets its reads go, and so does its own end. It
+flight answering or failing on the return. A press that ends it lets its reads go, and so does its own end. It
 takes no hold of the page, and a session's answer is stepped over the page as the editor has it saved (R-16): before it,
 the room saves typing that waits unsaved (`JournalModel.saveTypingBeforeTalk`), as at a press but taking no hold and
 leaving the keyboard alone, so typing wins; where that save does not commit the answer is fed as a read that failed and
@@ -1481,8 +1490,7 @@ The `journal-talk-<script>` boards (`TalkFixture`, Debug simulator) sign in on t
 write the design's Thursday, Friday and Saturday pages; and give the room's driver the played AI service, subscription and
 microphone, so a press of Talk plays the script by its name: `listening`, `words`, `connecting`, `last-minute`, `limit`,
 `midnight`, `microphone-taken`, `microphone-gone`, `capture-failed`, `idle`, `allowance-cut`, `funding-cut`,
-`paused-cut`, `unnamed-cut`, `busy-failed`, `bridge`, `bridge-failed` and `page-full` play a take, and
-`undo-page-changed` plays a take and then changes the page as another device would before its Undo; `finishing` plays
+`paused-cut`, `unnamed-cut`, `busy-failed`, `bridge`, `bridge-failed` and `page-full` play a take; `finishing` plays
 `words` with the service twelve seconds settling the take's end, so a test reads the screen while a take ends;
 `offline`, `update`, `no-windmill-one`, `unfunded`, `allowance-used`, `microphone-off`, `page-full-press` and
 `day-end-press` answer the press;
@@ -1494,7 +1502,8 @@ end. Wherever the app runs on the model server, the driver it composes talks to 
 (`TalkFixture.transport`), and a board whose take speaks, launched again with `-restore-board` after the app was ended
 during that take, answers the take's first session with its settled words a moment after launch, so its mark is seen
 recovered. A Talk board's model server is kept across that launch (`model-server.json`), as a real server outlives the
-app, so the launch again pulls the journal whole before the recovery begins (§5.6). `JournalTalkFlowTests` walks a take to words on the page and Stop, Undo, a refusal, the sign-in door from Talk, the
+app, so the launch again pulls the journal whole before the recovery begins (§5.6). `JournalTalkFlowTests` walks a take to words on the page and Stop, the bar after it with no
+Undo, a refusal, the sign-in door from Talk, the
 app leaving during a take, a take the app was ended during recovered once it is launched again, and the largest text; `JournalTalkCaptures` takes every board's state.
 A UI test asserts final states or states that stand until it acts, and a window a fixture holds open for the test is at
 least ten seconds, since one read of the screen can take four on the runner.

@@ -143,7 +143,10 @@ import XCTest
     let written = note.label
     note.tapPastItsWords()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-    app.stepField("roadmap-note-field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: written.count + 5))
+    let field = app.stepField("roadmap-note-field")
+    field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: written.count + 5))
+    // On a slow Mac a tap overtakes the keys typed before it.
+    XCTAssertTrue(field.waitForValue("", timeout: 30))
     app.buttons["roadmap-edit-save"].tap()
     XCTAssertTrue(app.buttons["Delete Note"].waitForHittable())
     app.dismissPopover()
