@@ -378,8 +378,6 @@ nonisolated struct CoachBoard {
     var movement: Exercise?
     // The whole plan Coach proposes for the open workout, when the turn read one.
     var workout: [RoutineEntry]?
-    // Signed out, a note Coach wants to save needs the account: the phone refuses it, and the answer offers Sign in.
-    var needsAccount = false
     var end = CoachFixtureConversation.End.completed
 
     // The batch the server asks of the phone for this turn: the change to the open workout, the proposals it writes, the
@@ -401,7 +399,6 @@ nonisolated struct CoachBoard {
       if let movement {
         calls.append(("create_exercise", ["id": movement.id.description, "name": movement.name, "pattern": movement.pattern, "equipment": movement.equipment, "stepKg": movement.stepKg]))
       }
-      if needsAccount { calls.append(("save_note", ["id": "board-account-note", "title": "Push A", "body": "Make Push A harder."])) }
       return calls
     }
   }
@@ -453,7 +450,7 @@ nonisolated struct CoachBoard {
   static let pullA = [entry("chin-up", 3, nil), entry("barbell-row", 3, 8, 60), entry("face-pull", 3, 15, 12.5), entry("lateral-raise", 3, 15, 8), entry("rear-delt-fly", 3, 15, 8)]
   static let change = one("Is Push A still doing anything?", "Your Bench Press has not gone up in 3 weeks.\n\nYou did 5 × 5 at 82.5 kg nine times and finished every rep. Try 3 sets of 3 at 90 kg for a heavier top set.",
     routine: ("Push A", pushA), proposed: ("Push A", [heavier, pushA[3], entry("incline-dumbbell-press", 3, 10, 24), entry("triceps-pushdown", 3, 10, 30)]))
-  // The three full-body days a signed-out first question creates, and the swap the signed-in next question proposes for day B.
+  // The three full-body days a signed-out first question creates, and the swap the next one proposes for day B.
   static let fullBody: [(id: String, name: String, entries: [RoutineEntry])] = ["A", "B", "C"].map { suffix in
     (id: "setup-routine-" + suffix, name: "Full body " + suffix,
      entries: ["back-squat", "bench-press", suffix == "B" ? "chin-up" : "barbell-row"].map { entry($0, 3, $0 == "chin-up" ? 8 : 5, rest: 120) })
@@ -510,10 +507,9 @@ nonisolated struct CoachBoard {
                  entries: [fullBody[1].entries[0], fullBody[1].entries[1], entry("lat-pulldown", 3, 8, 45, rest: 120)])],
       turns: [Turn(question: "Build a short full body routine for three days each week", answer: "Here are three full-body days. They are in Routines now.", creates: fullBody),
               Turn(question: "Build me a three day full body program", answer: "Here are three full-body days. They are in Routines now.", creates: fullBody),
-              Turn(question: "Swap chin-ups for pulldowns", answer: "Here is a change for Full body B.", proposals: ["board-proposal"])]),
+              Turn(question: "Swap chin-ups for pulldowns", answer: "Here is a change for Full body B.", proposals: ["board-proposal"]),
+              Turn(question: "How heavy should I start squats?", answer: squatsAnswer)]),
     "squats": squats,
-    "needs-account": CoachBoard(routines: [], proposals: [],
-      turns: [Turn(question: "Make Push A harder", answer: "I need your account to change a routine. Sign in, then ask again.", needsAccount: true)]),
     "stalled": stalled,
     "note": CoachBoard(routines: [(id: "board-routine", name: "Push A", entries: pushB)], proposals: [],
       turns: [Turn(question: "My left shoulder hurts on wide-grip bench.", answer: "I saved this as a note. I will use it when I plan.",

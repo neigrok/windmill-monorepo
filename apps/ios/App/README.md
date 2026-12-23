@@ -982,9 +982,10 @@ the field then holds.
 
 Signed out, Coach is the same turn against the `anon` replica (Coach §8): the server issues a separate
 installation credential in device-only Keychain storage, the pass names it, and the AI service applies the
-installation's allowance and the shared budgets; an unreadable or rejected credential never creates a replacement. The abilities that need the
-account (`save_note`, the shares) are not offered to the model and are refused `seat-required` on the phone
-if asked, and the newest answer that met one offers Sign in under it. A picture leaves the phone only as its
+installation's allowance and the shared budgets; an unreadable or rejected credential never creates a replacement. The shares
+need the account, so a signed-out turn is not offered them. This phone is then the log: `readCoachProposals` waits on no
+command, so Apply and Reject settle a card as they are made, and `ProposalState` sets aside a proposal whose routine changed
+after it or that a newer one replaced, as the account would at sign-in. A picture leaves the phone only as its
 model copy, uploaded to the AI service, on every seat. Open and Start work before sign-in
 once a routine is created. Keep uses existing account adoption; usage binds before the account's seat is
 used, independently of Add/Discard. A binding outage leaves authentication and manual Gym available.
@@ -1024,9 +1025,9 @@ reading replaces), and one plain list.
 
 `GymRoom` keeps `WorkoutScreen` as its full-screen cover through finish and receipt and, on
 dismissal, consumes the workout's handoff once: a finished workout's detail opens in The log, the
-receipt's Keep it opens it there with Keep over it, Coach sends *Check my last workout.* in a new conversation (a
-handoff belongs to the account it was asked under, so the sign-in it waited for keeps it), and
-the movement picker's written-program door opens You signed out or paused, Coach otherwise.
+receipt's Keep it opens it there with Keep over it, Coach sends *Check my last workout.* in a new conversation, and the
+movement picker's written-program door opens Coach with its question ready. Both work signed out; while the account's session
+is lapsed they open the sign-in first (`gym.coachNeedsSignIn`), and the handoff belongs to the seat it was asked under.
 `gym.startWorkout(routineId:)` never joins an open workout (`joinOpenSession: false`); with one
 open, the start is refused and the open workout returns. The device row `rack:<session-id>` holds
 the workout's movement order, selected movement and hidden status; a start the server joins to the workout already
@@ -1086,9 +1087,10 @@ leaves the shell's transient *Couldn't open the update. Try again.* The rooms ke
 `keep-gym` opens the gym's Keep sheet.
 
 `GymAnonymousCoachFlowTests` runs one flow in the standard Coach UI through the deterministic installation fixture,
-the played AI service and the real local engine: signed out, one question creates three routines on the phone, Keep your routines
-signs in, and the same conversation goes on. Set `TEST_RUNNER_WM_ANONYMOUS_COACH_SERVER` for its signed-out half
-against an isolated backend and `TEST_RUNNER_WM_ANONYMOUS_COACH_SHOTS` for PNG captures. `CoachTurnTests` runs turns on
+the played AI service and the real local engine: signed out, one question creates three routines on the phone, the next changes
+one and applies at once, Keep your routines signs in, and the same conversation goes on with the change in place. Set
+`TEST_RUNNER_WM_ANONYMOUS_COACH_SERVER` to run it against an isolated backend, where a second phone of the account then finds
+the routine changed, and `TEST_RUNNER_WM_ANONYMOUS_COACH_SHOTS` for PNG captures. `CoachTurnTests` runs turns on
 the engine against an AI service the test scripts in the shapes of `packages/api-contract/ai/wire/fixtures.json`.
 `GymCoachIntegrationFlowTests` runs gym Coach against `tools/coach-e2e/gym_stack.py`, the AI service and a provider the
 stack plays: a question answered, calls that write on the phone, a proposal applied, a share, a picture, Stop, a cut
@@ -1108,12 +1110,11 @@ and saves a note, `-coach-out-of-date` has a newer proposal replace the turn's o
 four seconds in flight, then unanswered, `-coach-markdown` answers in Markdown, `-coach-streaming` holds Coach mid-answer,
 `-coach-thinking` holds it before its first word, `-coach-board <name>` (`CoachBoard.all`) seeds the routines of a board and
 answers its questions with the proposals, routines and note the board names, `-coach-draft-photo` puts a program screenshot
-in the composer, `-coach-daily-cap` refuses every question after the first at the pass door's rate limit, `-coach-board needs-account`
-answers a signed-out question with a note, which a signed-out turn is not offered, `-coach-allowance-spent` answers the first
-question and refuses the next `subject_exhausted`, `-coach-history` seeds four conversations in History, `-coach-one-draft`
+in the composer, `-coach-daily-cap` refuses every question after the first at the pass door's rate limit, `-coach-allowance-spent` answers
+the first question and refuses the next `subject_exhausted`, `-coach-history` seeds four conversations in History, `-coach-one-draft`
 makes the setup fixture's drafts one routine, `-coach-kept-draft` keeps a signed-out start's draft on the phone beside the
-account's own, `-coach-board after-sign-in` creates three full-body days signed out and answers a signed-in *Swap chin-ups
-for pulldowns* with a change to *Full body B*, `-coach-offline` takes Coach and its REST reads offline and
+account's own, `-coach-board after-sign-in` creates three full-body days, answers *Swap chin-ups for pulldowns* with a change to
+*Full body B* and *How heavy should I start squats?* in words, on either seat, `-coach-offline` takes Coach and its REST reads offline and
 `-coach-unavailable` answers as a deployment without Coach. The local Coach's boards are `-coach-board` cases too: `steps`
 holds a turn after its calls with the last of them on the line under it, `resume` cuts that stream and answers the read of its result
 from where it broke, `movement` makes a movement, `truncated`, `declined`, `failed` and `stopped` end a turn each way,

@@ -87,7 +87,8 @@ final class GymModel {
   var outOfDateProposals: [ID<Proposal>: CoachOutOfDate] = [:]
   @ObservationIgnored var shownCoachRemovals: [String: Proposal] = [:]
   @ObservationIgnored var awaitedCoachDecisions: [ID<Proposal>: CoachQueuedDecision] = [:]
-  // The Applies this phone sent this launch: on their way to the log, then landed or refused once its answer arrives.
+  // The Applies this phone sent this launch: on their way to the log, then landed or refused once its answer arrives. One
+  // made signed out has landed as it is made.
   @ObservationIgnored var sentCoachApplies: Set<ID<Proposal>> = []
   var landedCoachApplies: Set<ID<Proposal>> = []
   var refusedCoachApplies: Set<ID<Proposal>> = []

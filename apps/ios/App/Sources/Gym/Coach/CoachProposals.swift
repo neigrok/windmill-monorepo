@@ -4,7 +4,8 @@ import DomainKit
 import SyncAPI
 import SyncSchema
 
-// The decision a proposal waits on the log for; an unreadable queue may hold one, and cannot say which.
+// The decision a proposal waits on the log for; an unreadable queue may hold one, and cannot say which. Signed out this
+// phone is the log: a decision settles as it is made and waits on nothing.
 nonisolated enum CoachQueuedDecision: String { case apply, reject, unreadable }
 // Why a proposal can no longer be applied: a newer proposal took its place, its routine changed under it, or, for a change
 // to the open workout, the workout's plan changed, the workout finished or a movement it changes was logged.
@@ -61,7 +62,7 @@ extension GymModel {
   // date by the domain's own Apply rule over the routine as this phone stores it and as the log confirmed it.
   nonisolated static func readCoachProposals(_ read: Reader) throws -> CoachProposalsRead {
     let receipts = try RoutineRemovalReceipt.read(read)
-    let decisions = try read.commands().filter { [Gym.Commands.applyProposal, Gym.Commands.dismissProposal].contains($0.command.name) }
+    let decisions = try unanswered([Gym.Commands.applyProposal, Gym.Commands.dismissProposal], in: read)
     let all = try read.repository(Proposal.self).all(in: .drawn)
     let queued = Set(all.map(\.id).filter { id in decisions.contains { $0.command.args["proposalId"] == id.json } })
     let proposals = try all.map { proposal in
@@ -80,7 +81,7 @@ extension GymModel {
       default: outOfDate[proposal.id] = .replaced
       }
     }
-    let workoutDecisions = try read.commands().filter { [Gym.Commands.applyWorkoutProposal, Gym.Commands.dismissWorkoutProposal].contains($0.command.name) }
+    let workoutDecisions = try unanswered([Gym.Commands.applyWorkoutProposal, Gym.Commands.dismissWorkoutProposal], in: read)
     let workouts = try read.repository(WorkoutProposal.self).all(in: .drawn)
     let workoutQueued = Set(workouts.map(\.id).filter { id in workoutDecisions.contains { $0.command.args["proposalId"] == id.json } })
     var workoutOutOfDate: [ID<WorkoutProposal>: CoachOutOfDate] = [:]
@@ -111,7 +112,7 @@ extension GymModel {
     return CoachCopy.outOfDateReason(reason, routine: routine.flatMap { $0.baseName ?? coachRoutine($0)?.name } ?? String(localized: "The routine"), catalogue: catalogue)
   }
   func updateCoachProposals(_ read: CoachProposalsRead) {
-    if proposalReadReplica != read.replica || isAnonymous {
+    if proposalReadReplica != read.replica {
       shownCoachRemovals = [:]; awaitedCoachDecisions = [:]; stalledCoachDecisions = []; waitingCoachDiffs = [:]
       sentCoachApplies = []; landedCoachApplies = []; refusedCoachApplies = []
     }
@@ -154,10 +155,13 @@ extension GymModel {
       telemetry.event("gym_proposal_outcome", properties: ["screen": "coach", "target": "routine", "action": decision.rawValue, "outcome": taken ? "decided" : "failed"])
     }
   }
+  // The commands of these names the log has yet to answer; none signed out, where they are queued for a sign-in.
+  nonisolated static func unanswered(_ names: Set<String>, in read: Reader) throws -> [QueuedCommand] {
+    guard !read.isAnonymous else { return [] }
+    return try read.commands().filter { names.contains($0.command.name) }
+  }
   nonisolated static func queuedDecision(_ id: ID<Proposal>, in read: Reader) throws -> QueuedCommand? {
-    try read.commands().first { queued in
-      [Gym.Commands.applyProposal, Gym.Commands.dismissProposal].contains(queued.command.name) && queued.command.args["proposalId"] == id.json
-    }
+    try unanswered([Gym.Commands.applyProposal, Gym.Commands.dismissProposal], in: read).first { $0.command.args["proposalId"] == id.json }
   }
   // The decision on a proposal the log has not answered yet; an unreadable queue reports and counts as waiting.
   func coachQueuedDecision(_ id: ID<Proposal>) -> CoachQueuedDecision? {
@@ -188,18 +192,19 @@ extension GymModel {
     } catch { report("gym_action", error) }
   }
   func coachDecideProposal(_ proposal: Proposal, apply: Bool) -> Bool {
-    guard coachAccountAvailable, !authPaused else { error = String(localized: "Sign in to review this proposal."); return false }
+    guard !accountTransition, !coachNeedsSignIn else { error = String(localized: "Sign in to review this proposal."); return false }
     start()
     stalledCoachDecisions.remove(proposal.id); refusedCoachApplies.remove(proposal.id)
     let decision: CoachQueuedDecision = apply ? .apply : .reject
     let outcome = apply ? run(ApplyProposalKeepingReceipt(proposal.id)) : run(DismissProposal(proposal.id))
     let ok = outcome != nil && outcome?.refusal == nil
-    let removal = apply && proposal.intent == "remove"
+    let receipted = apply && proposal.intent == "remove" && !isAnonymous
     let queued = ok && coachProposalAwaitingReceipt(proposal.id)
-    if queued && apply { sentCoachApplies.insert(proposal.id) }
+    if queued, apply { sentCoachApplies.insert(proposal.id) }
+    if ok, apply, isAnonymous { landedCoachApplies.insert(proposal.id) }
     // A removal's answer is its receipt; any other queued decision waits for updateCoachProposals to see the log's answer.
-    if queued && !removal { awaitedCoachDecisions[proposal.id] = decision }
-    else if !ok || !removal {
+    if queued, !receipted { awaitedCoachDecisions[proposal.id] = decision }
+    else if !ok || !receipted {
       telemetry.event("gym_proposal_outcome", properties: ["screen": "coach", "target": "routine", "action": decision.rawValue, "outcome": proposalOutcome(outcome?.refusal, ok: ok)])
     }
     if ok, let runtime { Task { await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground(); refresh() } }
@@ -287,19 +292,19 @@ extension GymModel {
   // Apply rewrites the running plan at once and the log confirms it; Reject sets the change aside. Neither touches a
   // routine. Its event waits for the log's answer while the decision is queued.
   func coachDecideWorkoutProposal(_ proposal: WorkoutProposal, apply: Bool) -> Bool {
-    guard coachAccountAvailable, !authPaused else { error = String(localized: "Sign in to review this proposal."); return false }
+    guard !accountTransition, !coachNeedsSignIn else { error = String(localized: "Sign in to review this proposal."); return false }
     start()
     let decision: CoachQueuedDecision = apply ? .apply : .reject
     let outcome = apply ? run(ChangeWorkoutPlan(sessionId: proposal.sessionId, change: ApplyWorkoutProposal(proposal.id)))
       : run(DismissWorkoutProposal(proposal.id))
     let ok = outcome != nil && outcome?.refusal == nil
     if ok, apply { workout.reconcile() }
-    // The replica whose queue holds the decision, nil once the log has answered it or when the queue cannot be read.
+    // The replica whose queue holds the decision, nil signed out, once the log has answered it or when the queue cannot be read.
     let queuedIn: String?
     do {
       queuedIn = try runner.read(Gym.scope) { read in
-        try read.commands().contains { [Gym.Commands.applyWorkoutProposal, Gym.Commands.dismissWorkoutProposal].contains($0.command.name)
-          && $0.command.args["proposalId"] == proposal.id.json } ? read.replica : nil
+        try Self.unanswered([Gym.Commands.applyWorkoutProposal, Gym.Commands.dismissWorkoutProposal], in: read)
+          .contains { $0.command.args["proposalId"] == proposal.id.json } ? read.replica : nil
       }
     } catch { report("gym_read", error); queuedIn = nil }
     if ok, let queuedIn { awaitedWorkoutDecisions[queuedIn, default: [:]][proposal.id] = decision }
