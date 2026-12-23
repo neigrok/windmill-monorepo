@@ -255,14 +255,11 @@ import XCTest
     }
     XCTAssertTrue(app.buttons["edit-routine"].waitForExistence(timeout: 5)); app.buttons["edit-routine"].tap(); replace(app.textFields["routine-name"], "Integration B"); app.buttons["save-routine"].tap(); app.buttons["routine-close"].tap()
     app.tabBars.buttons["Coach"].tap()
-    app.openYou()
-    XCTAssertTrue(app.buttons["settings-notes"].waitForExistence(timeout: 5)); app.buttons["settings-notes"].tap()
+    XCTAssertTrue(app.buttons["coach-notes"].waitForHittable()); app.buttons["coach-notes"].tap()
     app.buttons["coach-add-note"].tap(); replace(app.textFields["coach-note-text"], "Training focus\nKeep the bench controlled.")
     app.buttons["coach-note-save"].tap()
     XCTAssertTrue(app.staticTexts["Training focus"].waitForExistence(timeout: 5)); XCTAssertTrue(app.staticTexts["Keep the bench controlled."].exists)
     back(app)
-    XCTAssertTrue(app.navigationBars["You"].buttons["Done"].waitForExistence(timeout: 5))
-    app.navigationBars["You"].buttons["Done"].tap()
     if server != nil {
       let question = app.descendants(matching: .any)["coach-question"]
       XCTAssertTrue(question.waitForExistence(timeout: 10)); question.tap(); question.typeText("How is my training?")

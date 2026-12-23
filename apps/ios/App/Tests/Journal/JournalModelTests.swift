@@ -603,11 +603,17 @@ import WindmillPlatform
     let writer = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
     let today = try writer.moment().today
     _ = try writer.run(SavePage(day: today, document: PageDocument(body: "Account words.")))
+
     let here = elsewhere.device()
+    let written = PendingClaim(day: today, claimId: "early-words", document: PageDocument(body: "Early words."), retirements: [:])
+    let claim = try ClaimPageCommand(day: today, document: written.latest, claimId: written.claimId)
+    _ = try here.replica.commit(Journal.scope, Gesture(changes: [], command: Command(name: ClaimPageCommand.name,
+      args: .object(JSON.Object(uniqueKeysWithValues: claim.args.map { ($0.key, $0.value) }))), local: [DeviceWrite(key: written.key, value: written.json)]))
+
     let runner = ActionRunner(replica: here.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
     let model = try JournalModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, aiServices: .answered(on: []))
     model.editing = true
-    model.type("Early words."); #expect(model.save())
+    #expect(model.document.body == "Early words.")
 
     elsewhere.sync(); model.refresh()
     #expect(model.document.body == "Account words.\n\nEarly words.")

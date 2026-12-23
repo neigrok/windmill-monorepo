@@ -82,6 +82,22 @@ extension XCUIApplication {
     XCTAssertTrue(youItem.waitForNonExistence(timeout: 10), "the room menu stays open", file: file, line: line)
   }
 
+  // Account, behind the name You shows first: how the account signs in, Sign out and Delete account.
+  func openAccount(file: StaticString = #filePath, line: UInt = #line) {
+    let name = buttons["you-account"]
+    XCTAssertTrue(name.waitForHittable(timeout: 30), "the account's name is out of reach in You", file: file, line: line)
+    name.tap()
+    XCTAssertTrue(navigationBars["Account"].waitForExistence(timeout: 10), file: file, line: line)
+  }
+
+  // You closed from its bar, by the system's close button or, before iOS 26, the word.
+  func closeYou(file: StaticString = #filePath, line: UInt = #line) {
+    let you = navigationBars["You"]
+    XCTAssertTrue(you.buttons["Close"].waitForHittable(timeout: 10), "You has no way to close", file: file, line: line)
+    you.buttons["Close"].tap()
+    XCTAssertTrue(you.waitForNonExistence(timeout: 10), "You stays open", file: file, line: line)
+  }
+
   // A step's row in the Roadmap room, on the Board or on a step's page, by the step's name: its label leads with the
   // name, or with its colour and then the name, which ends the label of a Done step's row on a page; another row's
   // reason may hold the name too.

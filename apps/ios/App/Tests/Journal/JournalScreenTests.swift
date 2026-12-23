@@ -376,21 +376,27 @@ nonisolated final class ClockCountingReplica: Replica {
   }
 
   // A pause in the middle of a composition saves the words as they stand and the account takes their claim: the page waits for
-  // the input method, then the finished words stand in the page they joined.
+  // the input method, then the finished words, or the marked ones accepted as they stand, are in the page they joined.
   @Test(arguments: [nil, "\u{65E5}\u{672C}"]) func aPageJoinedWhileWordsAreComposedWaitsForThem(_ committed: String?) throws {
     let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
                                   rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                                   deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let writer = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    _ = try writer.run(SavePage(day: try writer.moment().today, document: PageDocument(body: "Account words.")))
+    let today = try writer.moment().today
+    _ = try writer.run(SavePage(day: today, document: PageDocument(body: "Account words.")))
+
     let here = elsewhere.device()
+    let written = PendingClaim(day: today, claimId: "early-words", document: PageDocument(body: "Early words. "), retirements: [:])
+    let claim = try ClaimPageCommand(day: today, document: written.latest, claimId: written.claimId)
+    _ = try here.replica.commit(Journal.scope, Gesture(changes: [], command: Command(name: ClaimPageCommand.name,
+      args: .object(JSON.Object(uniqueKeysWithValues: claim.args.map { ($0.key, $0.value) }))), local: [DeviceWrite(key: written.key, value: written.json)]))
+
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
     AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
     let app = try AppModel(runner: ActionRunner(replica: here.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
                            preferences: preferences)
-    app.openJournal()
-    app.journal.type("Early words. "); app.journal.editing = true
-    #expect(app.journal.save())
+    app.openJournal(); app.journal.editing = true
+    #expect(app.journal.document.body == "Early words. ")
 
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)

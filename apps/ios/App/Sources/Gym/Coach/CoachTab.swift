@@ -51,10 +51,10 @@ struct CoachTab: View {
             else { Button("Close", action: close).accessibilityIdentifier("coach-close") }
           }
         }
-        if coach.allowed {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button("History", systemImage: "clock") { destination = .history }
-              .accessibilityIdentifier("coach-history")
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          Button("Notes", systemImage: "note.text") { destination = .notes }.accessibilityIdentifier("coach-notes")
+          if coach.allowed {
+            Button("History", systemImage: "clock") { destination = .history }.accessibilityIdentifier("coach-history")
           }
         }
       }.roomBar(.gym)
