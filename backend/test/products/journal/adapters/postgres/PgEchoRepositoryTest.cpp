@@ -409,6 +409,7 @@ TEST(pg_echo_emptying_a_page_moves_the_corpus_under_every_page_that_reads_it) {
   CHECK_EQ(repo.corpusStamp(UserId{kMine}), before);
 
   // The page the writer emptied tonight: its passages go, and not one of them was the newest.
+  writePage(kMine, older, "", 9);
   repo.replaceSpans(UserId{kMine}, LocalDate{older}, {}, kPipeline.embed, "", 9);
   const std::uint64_t after = repo.corpusStamp(UserId{kMine});
   CHECK(after != before);
@@ -555,10 +556,10 @@ TEST(pg_echo_replacing_a_pages_spans_hands_back_the_identities_it_minted) {
   CHECK_EQ(stored[1].spanId, std::int64_t{4242});
   CHECK_EQ(stored[1].text, kTrigger);
 
-  const std::vector<Vectored> cold = repo.corpusOf(UserId{kMine}, "v1");
-  REQUIRE_EQ(cold.size(), std::size_t{2});
-  CHECK_EQ(cold[0].spanId, stored[0].spanId);
-  CHECK_EQ(cold[1].spanId, stored[1].spanId);
+  const std::vector<Vectored> corpus = repo.corpusOf(UserId{kMine}, "v1");
+  REQUIRE_EQ(corpus.size(), std::size_t{2});
+  CHECK_EQ(corpus[0].spanId, stored[0].spanId);
+  CHECK_EQ(corpus[1].spanId, stored[1].spanId);
 }
 
 TEST(pg_echo_dismissing_a_page_retires_every_pairing_and_repeats_harmlessly) {
@@ -940,6 +941,7 @@ TEST(pg_echo_a_passage_the_writer_deletes_takes_its_echo_with_it) {
 
   // The writer empties the older page. Its derivation replaces that day's passages with none —
   // which is what a save does, seconds later, through the same call.
+  writePage(kMine, older, "", 2);
   repo.replaceSpans(UserId{kMine}, LocalDate{older}, {}, "e1", "", 2);
 
   // SERVED: gone at once, with nothing else having run. This is the layer the reader feels.
@@ -957,6 +959,72 @@ TEST(pg_echo_a_passage_the_writer_deletes_takes_its_echo_with_it) {
   repo.replaceEchoes(UserId{kMine}, LocalDate{tonight}, CuratedEchoes{"c2", {}, {}});
   CHECK_EQ(repo.echoesFor(UserId{kMine}, LocalDate{older}, LocalDate{tonight}).empty(), true);
   CHECK_EQ(repo.inboundPages(UserId{kMine}, LocalDate{older}).empty(), true);
+}
+
+// The passages still stand here, as they do for a page emptied before the clearing save took them along.
+TEST(pg_echo_a_page_with_no_writing_is_neither_quoted_nor_carries_a_quote) {
+  if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
+  reset();
+  PgEchoRepository repo{pgTestPool()};
+  const std::string day = "2026-05-01";
+  plantPanel(repo, kMine, day, 100);
+  const auto quotedDays = [&] {
+    std::vector<std::string> days;
+    for (const EchoView& echo : echoesOn(repo, kMine, day)) days.push_back(echo.matchDay.iso());
+    return days;
+  };
+  CHECK(quotedDays() == (std::vector<std::string>{"2024-01-01", "2024-02-01", "2024-03-01"}));
+
+  writePage(kMine, "2024-01-01", "");
+  writePage(kMine, "2024-02-01", " \n\t");
+  CHECK(quotedDays() == (std::vector<std::string>{"2024-03-01"}));
+
+  writePage(kMine, day, "");
+  CHECK(quotedDays().empty());
+}
+
+TEST(pg_echo_a_late_pass_stores_no_passage_of_a_text_its_page_no_longer_holds) {
+  if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
+  reset();
+  PgEchoRepository repo{pgTestPool()};
+  const auto storedOn = [&](const std::string& day) {
+    std::vector<std::string> texts;
+    for (const StoredSpan& stored : repo.spansOf(UserId{kMine}, LocalDate{day})) texts.push_back(stored.text);
+    return texts;
+  };
+
+  const std::string cleared = "2026-05-01";
+  writePage(kMine, cleared, "", 2);
+  CHECK(repo.replaceSpans(UserId{kMine}, LocalDate{cleared}, {span(0, 0, 0, kTrigger)}, "v1", kTrigger, 1).empty());
+  CHECK(storedOn(cleared).empty());
+
+  const std::string rewritten = "2026-05-02";
+  writePage(kMine, rewritten, kTrigger, 1);
+  repo.replaceSpans(UserId{kMine}, LocalDate{rewritten}, {span(0, 0, 0, kTrigger)}, "v1", kTrigger, 1);
+  writePage(kMine, rewritten, kLine, 3);
+  const std::string between = kTrigger + " " + kLine;
+  CHECK(repo.replaceSpans(UserId{kMine}, LocalDate{rewritten}, {span(0, 0, 0, between)}, "v1", between, 2).empty());
+  CHECK(storedOn(rewritten) == std::vector<std::string>{kTrigger});
+}
+
+TEST(pg_echo_an_answer_naming_a_passage_cleared_meanwhile_stores_nothing_for_it) {
+  if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
+  reset();
+  PgEchoRepository repo{pgTestPool()};
+  const std::string day = "2026-05-01";
+  const std::string cleared = "2024-01-01";
+  const std::string kept = "2024-02-01";
+  for (const std::string& written : {day, cleared, kept}) writePage(kMine, written, kLine, 1);
+  repo.replaceSpans(UserId{kMine}, LocalDate{day}, {span(21, 0, 0, kLine)}, "v1", kLine, 1);
+  repo.replaceSpans(UserId{kMine}, LocalDate{cleared}, {span(11, 0, 0, kLine)}, "v1", kLine, 1);
+  repo.replaceSpans(UserId{kMine}, LocalDate{kept}, {span(12, 0, 0, kLine)}, "v1", kLine, 1);
+
+  writePage(kMine, cleared, "", 2);
+  repo.replaceSpans(UserId{kMine}, LocalDate{cleared}, {}, "v1", "", 2);
+  repo.replaceEchoes(UserId{kMine}, LocalDate{day}, CuratedEchoes{"c1", {echoRow(21, cleared, 11), echoRow(21, kept, 12)}, {}});
+
+  CHECK(repo.inboundPages(UserId{kMine}, LocalDate{cleared}).empty());
+  CHECK(repo.inboundPages(UserId{kMine}, LocalDate{kept}) == std::vector<LocalDate>{LocalDate{day}});
 }
 
 TEST(pg_echo_budget_deferrals_preserve_retries_and_reopen_exhausted_unchanged_pages) {

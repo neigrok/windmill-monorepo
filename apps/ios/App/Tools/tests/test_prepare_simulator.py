@@ -112,13 +112,13 @@ class PrepareSimulatorTests(unittest.TestCase):
                          ["create", "boot", "bootstatus", "delete", "create", "boot", "bootstatus", "delete"])
 
     def test_a_create_that_fails_prints_its_error_and_makes_a_fresh_one(self):
-        refused = subprocess.CalledProcessError(1, ["xcrun", "simctl", "create"], stderr="Invalid runtime: iOS-27-0")
+        refused = subprocess.CalledProcessError(1, ["xcrun", "simctl", "create"], stderr="Invalid runtime: iOS-27-2")
         calls, run = self.answering(self.kept, failures=[("create", refused)])
         with run, patch("builtins.print") as printed:
             self.assertEqual("SIM", prepare_simulator.create("Windmill CI smoke", self.devices))
         failure = printed.call_args_list[0]
         self.assertIn("Attempt 1 at 'Windmill CI smoke' failed", failure.args[0])
-        self.assertIn("Invalid runtime: iOS-27-0", failure.args[0])
+        self.assertIn("Invalid runtime: iOS-27-2", failure.args[0])
         self.assertEqual([call[2:4] for call in calls if call[:2] == self.simctl][:3],
                          [["create", "Windmill CI smoke"], ["create", "Windmill CI smoke 2"], ["boot", "SIM"]])
 

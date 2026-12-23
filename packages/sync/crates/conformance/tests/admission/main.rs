@@ -27,6 +27,7 @@ mod pushes;
 mod reads;
 mod restores;
 mod results;
+mod revisions;
 mod round_trips;
 mod standing_trees;
 mod strangers;

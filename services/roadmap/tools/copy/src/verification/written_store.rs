@@ -346,7 +346,13 @@ mod tests {
             let row = RowAddress::new(scope.key().clone(), key);
             let field = TextField::new(row, type_decl.field(revision.field()).unwrap().id());
             let key = RevisionKey::new(field, revision.rev());
-            batch.keep_revision(Revision::new(key, revision.text(), Object::default()));
+            let archived_at = EpochMs::new(5000).unwrap();
+            batch.keep_revision(Revision::new(
+                key,
+                revision.text(),
+                Object::default(),
+                archived_at,
+            ));
         }
 
         let tree = TreeId::new("t_00000000000000a1").unwrap();

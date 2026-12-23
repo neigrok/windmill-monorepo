@@ -83,7 +83,7 @@ impl StoredRoadmap {
             links.push(codec.edge(&address(&scope, row), row.record())?);
         }
         let mut kinds = Vec::new();
-        for row in rows.kinds.iter().filter(alive) {
+        for row in rows.kinds {
             kinds.push(codec.kind(&address(&scope, row), row.record())?);
         }
         let mut marks = Vec::new();

@@ -218,7 +218,8 @@ impl<'j> JoinedSoFar<'j> {
             after = written;
             if let Some(archive) = archive.filter(|_| is_committed(&stored)) {
                 let key = RevisionKey::new(text_field, stored.rev());
-                archived.push(Revision::new(key, stored.text(), archive));
+                let archived_at = self.working.server_now();
+                archived.push(Revision::new(key, stored.text(), archive, archived_at));
             }
         }
 

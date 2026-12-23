@@ -25,9 +25,9 @@ struct CoachGreeting: View {
       switch self {
       case .build: Text("Build", comment: "A term in Coach's greeting: building a program")
       case .goals: Text("Goals", comment: "A term in Coach's greeting: the person's goals")
-      case .notes: Text("Notes", comment: "The notes Coach keeps: a term in Coach's greeting, a settings row and its screen's title")
+      case .notes: Text("Notes", comment: "The notes Coach keeps: a term in Coach's greeting, the button in Coach's bar and its screen's title")
       case .changes: Text("Changes", comment: "A term in Coach's greeting: the changes Coach suggests to routines")
-      case .account: Text("Account", comment: "A term in Coach's greeting: the person's Windmill account")
+      case .account: Text("Account", comment: "The person's Windmill account: a term in Coach's greeting, and the page behind their name in You")
       }
     }
     var line: Text {

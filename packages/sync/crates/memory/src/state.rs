@@ -668,7 +668,7 @@ impl<P: ProductSection> ServerState<P> {
         Ok(Json::Object(Object::new(members)))
     }
 
-    // A superseded text head: `{t, id, field, rev, text}` and the metadata its binding archived.
+    // A superseded text head: `{t, id, field, rev, text}` and its archive metadata, whose `archivedAt` dates it.
     pub fn decode_revisions(
         section: &StateObject<'_>,
         registry: &Registry,
@@ -700,10 +700,15 @@ impl<P: ProductSection> ServerState<P> {
                     .iter()
                     .filter(|(name, _)| !Self::REVISION_MEMBERS.contains(&&**name));
                 let archive = Object::new(archive.cloned().collect());
+                let archived_at = match revision.get("archivedAt") {
+                    Some(_) => revision.epoch_ms("archivedAt")?,
+                    None => EpochMs::ZERO,
+                };
 
                 let row = RowAddress::new(scope.clone(), RecordKey::new(type_decl.id(), id));
                 let key = RevisionKey::new(TextField::new(row, field.id()), revision.seq("rev")?);
-                batch.keep_revision(Revision::new(key, revision.string("text")?, archive));
+                let text = revision.string("text")?;
+                batch.keep_revision(Revision::new(key, text, archive, archived_at));
             }
         }
 
@@ -1047,7 +1052,11 @@ mod tests {
                         {"t": "card", "id": "card0002", "born": "1500:0:r_aaaaaaaaaaaa", "lifeStamp": "1700:0:srv", "seq": 2}
                     ]
                 },
-                "revisions": {},
+                "revisions": {
+                    "acct:John Doe/overlay/b_00000001": [
+                        {"t": "mark", "id": "oak", "field": "memo", "rev": 1, "text": "Big plan", "archivedAt": 2500}
+                    ]
+                },
                 "replicas": {"rp_0000000000000000000000000000000a": {"account": "John Doe", "lastN": 1}},
                 "results": {"rp_0000000000000000000000000000000a": [
                     {"n": 1, "digest": "d5b8194348de7a818ba3ab769faaf60754d2b8512a0957044fa2e96c278f736d", "result": null, "faults": 1}
@@ -1083,11 +1092,14 @@ mod tests {
         let clock_ms: Vec<u64> = tables.scopes().all().map(ScopeHead::clock_ms).collect();
         let counters: Vec<u64> = tables.scopes().all().map(|head| head.counter(card)).collect();
 
+        let archived_at: Vec<u64> =
+            tables.revisions().all().map(|revision| revision.archived_at().get()).collect();
+
         let mut clock = *seeded.clock();
         let next_stamp = clock.tick(EpochMs::new(5000).unwrap()).unwrap();
 
         let mut expected = state.as_object().unwrap().members().to_vec();
-        expected.retain(|(name, _)| !["revisions", "requests"].contains(&&**name));
+        expected.retain(|(name, _)| &**name != "requests");
         let expected = Json::Object(Object::new(expected.into_iter().collect()));
         assert_eq!(dumped, Canonical::new(&expected));
 
@@ -1105,6 +1117,7 @@ mod tests {
         assert_eq!(clock_ms, [1700, 2000]);
         assert_eq!(tables.scopes().clock_floor(), ClockFloor::new(2000));
         assert_eq!(counters, [1, 0]);
+        assert_eq!(archived_at, [2500]);
         assert_eq!(next_stamp.stamp().to_string(), "10000:3:srv");
     }
 

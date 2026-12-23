@@ -7,7 +7,7 @@ use sync_core::seq::Seq;
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::migrate::{Migration, Migrator, migrate};
 use sync_server::ports::store::{
-    Batch, ReadTransaction, RowWrite, ScopeHead, Store, WriteTransaction,
+    Batch, ReadTransaction, Revision, RowWrite, ScopeHead, Store, WriteTransaction,
 };
 
 use crate::database::{probe_registry, probe_scope, probe_tree, row_write, with_store};
@@ -222,6 +222,41 @@ async fn a_replica_already_stored_is_seen_at_the_time_the_retention_migration_co
             .await
             .unwrap();
         assert!((before - 1..=after).contains(&last_seen), "{before} {last_seen} {after}");
+    })
+    .await;
+}
+
+#[tokio::test(flavor = "current_thread")]
+#[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
+async fn a_text_kept_before_its_time_was_recorded_counts_as_replaced_at_the_migrations_own_time() {
+    with_store("migrated_revisions", async |store, pool| {
+        sqlx::raw_sql(
+            "alter table sync.text_revisions
+               drop constraint text_revisions_pkey, drop column archived_at, drop column text_bytes,
+               add primary key (scope_id, type, id, field, rev);
+             delete from sync.migrations where version = 13;
+             insert into sync.scopes (key, kind, owner, state, seq, counters, digest, open, clock_ms)
+             values ('acct:John Doe/probe', 'product', 'John Doe', 'alive', 2, '{}', sha256(''), false, 0);
+             insert into sync.text_revisions (scope_id, type, id, field, rev, text, archive, text_hash, archive_hash)
+             select id, 'card', '\"card0001\"', 'title', 1, 'Big task', '{}', sha256('Big task'), sha256('{}')
+             from sync.scopes",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let clock = "select (extract(epoch from clock_timestamp()) * 1000)::bigint";
+        let before: i64 = sqlx::query_scalar(clock).fetch_one(&pool).await.unwrap();
+        migrate(&pool).await.unwrap();
+        let after: i64 = sqlx::query_scalar(clock).fetch_one(&pool).await.unwrap();
+
+        let mut write = store.maintain().await.unwrap();
+        let kept = write.revisions().find_all().await.unwrap();
+        write.rollback().await.unwrap();
+        let texts: Vec<&str> = kept.iter().map(Revision::text).collect();
+        let archived_at = kept[0].archived_at().get().cast_signed();
+        assert_eq!(texts, ["Big task"]);
+        assert!((before - 1..=after).contains(&archived_at), "{before} {archived_at} {after}");
     })
     .await;
 }

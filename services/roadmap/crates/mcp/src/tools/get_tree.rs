@@ -173,3 +173,52 @@ impl GetTree {
         Ok(Value::Object(answer))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use domain::account::Account;
+    use domain::folders::{Folder, FolderName, Folders};
+    use domain::ids::{AccountId, FolderId, TreeSeq};
+    use domain::plans::planned::{Caller, Grant};
+    use domain::records::{Meta, Tree};
+    use domain::roadmap::Roadmap;
+    use domain::time::RecordStamp;
+
+    use super::*;
+
+    #[test]
+    fn a_filed_roadmaps_folder_guide_is_listed_by_its_folder_and_names_no_tree() {
+        let home = TreeId::new("t_0000000000000001").unwrap();
+        let folder = FolderId::new("f_0000000000000001").unwrap();
+        let meta = Meta::new("Big roadmap".to_owned()).with_guide("Big guide".to_owned());
+        let roadmap =
+            Roadmap::new(home, Some(meta), vec![], vec![], vec![], vec![], vec![]).unwrap();
+        let big_folder = Folder::new(
+            folder,
+            RecordStamp::Unstamped,
+            FolderName::new("Big folder"),
+        )
+        .with_guide("Folder guide".to_owned());
+        let account = Account::new(
+            AccountId::new("john-doe"),
+            vec![Tree::new(home, None).with_folder(Some(folder))],
+            vec![roadmap],
+        )
+        .unwrap()
+        .with_folders(Folders::new(vec![big_folder]).unwrap());
+
+        let owner = Caller::new(AccountId::new("john-doe"), &[Grant::Read]);
+        let read = TreeRead::new(account, &owner, home, TreeSeq::new(1)).unwrap();
+        let sent = json!({"treeId": "t_0000000000000001"});
+        let call = GetTree::new(&Arguments::new(&sent).unwrap()).unwrap();
+        let answer = call.answer(&read, &AppOrigin::new("https://app.example")).unwrap();
+
+        assert_eq!(
+            answer["tree"]["guides"],
+            json!([
+                {"folderId": "f_0000000000000001", "title": "Big folder", "text": "Folder guide", "yours": true},
+                {"treeId": "t_0000000000000001", "title": "Big roadmap", "text": "Big guide", "yours": true},
+            ])
+        );
+    }
+}

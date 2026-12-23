@@ -3,7 +3,8 @@ name: Roadmap CI
 # The roadmap service (services/roadmap), roadmap's backend rewritten in Rust: the crates' dependency rule,
 # formatting, Clippy with warnings denied and the tests, the Postgres ones included, which claim the server's
 # read vectors in packages/api-contract/roadmap/domain, the rails corpus, the sync corpus's credentials and slug
-# vectors, and the roadmap's addresses and link urls; then the image, built and run once beside a Postgres. The
+# vectors, the roadmap's addresses and link urls, and the MCP transcript with the service's own answers beside it,
+# whose changes the contract's README names; then the image, built and run once beside a Postgres. The
 # service builds against the sync-server library in packages/sync. The differential runs the JS reference's
 # roadmap product under Node: it draws cases from the rails corpus over a fixed list of seeds and admits each,
 # and the engine with roadmap's binding must answer each as it does, on the memory store and on Postgres, but for
@@ -27,6 +28,7 @@ on:
       - '!services/roadmap/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/api-contract/roadmap/**/*.md'
+      - 'packages/api-contract/roadmap/mcp/README.md'
   pull_request:
     paths:
       - 'services/roadmap/**'
@@ -43,6 +45,7 @@ on:
       - '!services/roadmap/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/api-contract/roadmap/**/*.md'
+      - 'packages/api-contract/roadmap/mcp/README.md'
   workflow_dispatch:
   workflow_call:
 

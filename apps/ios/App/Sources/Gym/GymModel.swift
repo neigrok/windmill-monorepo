@@ -137,14 +137,13 @@ final class GymModel {
     if accountTransition { rest.cancel() }
   }
   var hasData: Bool { personalCounts.values.contains { $0 > 0 } }
-  var phoneSummary: String? {
-    let kinds: [(String, GymCount.Noun)] = [(Routine.type, .routine), (Session.type, .workout), (WeighIn.type, .weighIn), (Note.type, .note),
+  // The room in one count: its workouts, or the first other kind it holds.
+  var phoneCount: String? {
+    let kinds: [(String, GymCount.Noun)] = [(Session.type, .workout), (Routine.type, .routine), (WeighIn.type, .weighIn), (Note.type, .note),
                                             (Exercise.type, .customMovement)]
-    let lines = kinds.compactMap { type, noun -> String? in
-      let count = personalCounts[type] ?? 0
-      return count == 0 ? nil : GymCount.of(count, noun)
-    }
-    return lines.isEmpty ? nil : lines.joined(separator: " · ")
+    return kinds.lazy.compactMap { [personalCounts] type, noun in
+      personalCounts[type].flatMap { $0 > 0 ? GymCount.of($0, noun) : nil }
+    }.first
   }
 
   // The sets the log has not confirmed as this phone holds them: absent there, hidden or changed since.

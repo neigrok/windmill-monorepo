@@ -634,6 +634,7 @@ mod tests {
         RevisionRepository, RowRepository, RowWrite, ScopeLocks, ScopeRepository, StoredResult,
         TextField,
     };
+    use sync_server::revisions::RevisionPrune;
 
     use super::*;
     use crate::state::{KeptSection, ServerState};
@@ -1242,7 +1243,8 @@ mod tests {
         let key =
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64, text: &str| {
-            Revision::new(key(field, rev), text, Object::default())
+            let archived_at = EpochMs::new(1000 * rev).unwrap();
+            Revision::new(key(field, rev), text, Object::default(), archived_at)
         };
 
         let mut batch = Batch::new();
@@ -1257,7 +1259,7 @@ mod tests {
 
         let mut batch = Batch::new();
         batch.keep_revision(revision(&title, 3, "Biggest task"));
-        batch.prune_revisions(title.clone(), 2);
+        batch.prune_revisions(RevisionPrune::Latest(BTreeMap::from([(title.clone(), 2)])));
         finished(write.commit(batch)).unwrap();
         let mut write = finished(store.maintain()).unwrap();
         let every_key = [

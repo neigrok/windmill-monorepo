@@ -19,7 +19,13 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let telemetry = Telemetry::start(config.telemetry());
+    let telemetry = match Telemetry::start(config.telemetry()) {
+        Ok(telemetry) => telemetry,
+        Err(error) => {
+            eprintln!("windmill-roadmap: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
 
     let ran = Service::run(&config, Arc::new(WallClock), CancellationToken::new()).await;
     telemetry.stop();

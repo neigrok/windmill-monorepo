@@ -6,6 +6,7 @@ import { Avatar, BrandWordmark, Icon } from '../../design-system';
 import { useAuth } from './AuthProvider.jsx';
 import { useSignInDoor } from './SignInDoor.jsx';
 import { fetchConsentClient, postDecision } from './OAuthClient.js';
+import { askingTool } from './askingTool.js';
 import { consentSummary } from './scopes.js';
 import { t } from '../i18n/index.js';
 
@@ -25,16 +26,13 @@ function readParams() {
   };
 }
 
-function hostOf(uri) {
-  try { return new URL(uri).host; } catch { return null; }
-}
-
 export function OAuthConsent() {
   const { user, status, signOut, refresh } = useAuth();
   const params = useMemo(readParams, []);
+  const tool = useMemo(() => askingTool(params.redirectUri), [params]);
   const missingParams = !params.clientId || !params.redirectUri || !params.codeChallenge;
 
-  const [client, setClient] = useState(null);
+  const [verified, setVerified] = useState(false);
   const [failure, setFailure] = useState(null); // null | 'unknown_client' | 'bad_redirect' | 'expired' | 'unreachable'
   const [phase, setPhase] = useState('idle');    // idle | approving | denying
   const openSignInDoor = useSignInDoor();
@@ -42,19 +40,19 @@ export function OAuthConsent() {
 
   const signedIn = status === 'signed-in' && Boolean(user);
 
-  // Fetch the verified client only once signed in, never from the URL.
+  // The answer may only go to an address this client registered; until that is known, nothing is asked.
   useEffect(() => {
-    if (missingParams || !signedIn || client || failure) return undefined;
+    if (missingParams || !signedIn || verified || failure) return undefined;
     let cancelled = false;
     fetchConsentClient(params.clientId)
-      .then((c) => {
+      .then((client) => {
         if (cancelled) return;
-        if (!c.redirect_uris?.includes(params.redirectUri)) { setFailure('bad_redirect'); return; }
-        setClient(c);
+        if (!tool || !client.redirect_uris?.includes(params.redirectUri)) { setFailure('bad_redirect'); return; }
+        setVerified(true);
       })
       .catch((err) => { if (!cancelled) setFailure(err.code ?? 'unreachable'); });
     return () => { cancelled = true; };
-  }, [missingParams, signedIn, client, failure, params.clientId, params.redirectUri]);
+  }, [missingParams, signedIn, verified, failure, tool, params.clientId, params.redirectUri]);
 
   const decide = useCallback(async (approve) => {
     setPhase(approve ? 'approving' : 'denying');
@@ -100,17 +98,16 @@ export function OAuthConsent() {
   }
 
   if (failure) return <Shell><FailureCard kind={failure} onRetry={failure === 'unreachable' ? () => setFailure(null) : null} /></Shell>;
-  if (!client) return <Shell><Loader /></Shell>;
-  if (phase === 'approving') return <Shell><ApprovedBloom clientName={client.client_name} /></Shell>;
+  if (!verified) return <Shell><Loader /></Shell>;
+  if (phase === 'approving') return <Shell><ApprovedBloom tool={tool} /></Shell>;
   if (phase === 'denying') return <Shell><QuietReturn /></Shell>;
 
   return (
     <Shell>
       <ConsentCard
         user={user}
-        client={client}
+        tool={tool}
         scope={params.scope}
-        redirectHost={hostOf(params.redirectUri)}
         onAllow={() => decide(true)}
         onCancel={() => decide(false)}
         onNotYou={signOut}
@@ -121,13 +118,13 @@ export function OAuthConsent() {
 
 export default OAuthConsent;
 
-function ConsentCard({ user, client, scope, redirectHost, onAllow, onCancel, onNotYou }) {
+function ConsentCard({ user, tool, scope, onAllow, onCancel, onNotYou }) {
   const name = user.name?.trim() || user.email;
   const { reach, groups, canDelete } = consentSummary(scope);
   return (
     <Card>
       <BrandWordmark size={24} style={mark} />
-      <h1 style={title}>{t('shell.oauth.title', { client: client.client_name })}</h1>
+      <h1 style={title}>{tool.onThisComputer ? t('shell.oauth.titleLocal') : t('shell.oauth.title', { client: tool.name })}</h1>
       <p style={{ ...cant, marginTop: 8 }}>{t('shell.oauth.review')}</p>
 
       <div style={acct}>
@@ -175,12 +172,12 @@ function ConsentCard({ user, client, scope, redirectHost, onAllow, onCancel, onN
         <button type="button" className="wm-oc-btn wm-oc-btn--allow" onClick={onAllow}>{t('shell.oauth.allow')}</button>
       </div>
 
-      {redirectHost && <p style={foot}>{t('shell.oauth.redirectNote', { host: redirectHost })}</p>}
+      <p style={foot}>{t('shell.oauth.redirectNote', { host: tool.host })}</p>
     </Card>
   );
 }
 
-function ApprovedBloom({ clientName }) {
+function ApprovedBloom({ tool }) {
   return (
     <Card>
       <div style={{ display: 'flex', justifyContent: 'center', margin: '10px 0 4px' }}>
@@ -189,7 +186,7 @@ function ApprovedBloom({ clientName }) {
         </span>
       </div>
       <h1 style={{ ...title, textAlign: 'center' }}>{t('shell.oauth.connected')}</h1>
-      <p style={{ ...cant, textAlign: 'center', marginTop: 4 }}>{t('shell.oauth.returning', { client: clientName })}</p>
+      <p style={{ ...cant, textAlign: 'center', marginTop: 4 }}>{t('shell.oauth.returning', { client: tool.name })}</p>
     </Card>
   );
 }

@@ -295,7 +295,7 @@ class RoadmapServerRules : ServerRules {
         }
     }
 
-    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, now: Long, scope: ScopeKey, context: ServerState) =
+    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, written: List<Row>, now: Long, scope: ScopeKey, context: ServerState) =
         revisions.sortedWith(ServerState.revisionOrder).groupBy { it.recordKey to it.member("field").str() }.values.map { it.last() }
 
     // The owner's roadmaps as their `tree` records hold them: where a subtree sits, which subtrees a step owns, and what lies under a roadmap.

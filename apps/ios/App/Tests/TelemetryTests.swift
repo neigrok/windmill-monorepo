@@ -615,7 +615,7 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
   @Test func echoNamesAndDiagnosticsAllowOnlyContentFreeLabels() {
     #expect(TelemetryPrivacy.events.filter { $0.hasPrefix("journal_echo_") } ==
             Set(["journal_echo_shown", "journal_echo_opened", "journal_echo_dismissed", "journal_echo_useful", "journal_echo_ink",
-                 "journal_echo_reader_opened", "journal_echo_intro_dismissed"]))
+                 "journal_echo_reader_opened"]))
     #expect(TelemetryPrivacy.properties(["action": "open"]) == ["action": .label("open")])
     #expect(TelemetryPrivacy.properties(["action": "close"]) == ["action": .label("close")])
     let content = ["text": "private-marker", "excerpt": "private-marker", "reason": "private-marker",
