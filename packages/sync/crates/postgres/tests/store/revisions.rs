@@ -44,12 +44,12 @@ async fn held_by_both(
     [in_memory, in_postgres]
 }
 
-// A case of the journal's own vectors: what its account held, one text just replaced, and the revs it keeps.
+// A case of the journal's own vectors: what its account held, the texts one save replaced or emptied, and the revs it keeps.
 struct JournalCase {
     name: Box<str>,
     revisions: Vec<Revision>,
     replaced: BTreeSet<TextField>,
-    empties_a_day: bool,
+    emptied: BTreeSet<TextField>,
     server_now: EpochMs,
     kept: Vec<u64>,
 }
@@ -79,13 +79,13 @@ impl JournalCase {
             name: case.get("name").and_then(Json::as_str).unwrap().into(),
             revisions: revisions.collect(),
             replaced: days.iter().map(day_body).collect(),
-            empties_a_day: !emptied.is_empty(),
+            emptied: emptied.iter().map(day_body).collect(),
             server_now: EpochMs::new(count(input.get("serverNow").unwrap())).unwrap(),
             kept: kept.iter().map(count).collect(),
         }
     }
 
-    // All but the first told stand, and one admission adds that one and prunes.
+    // All but the first told stand, and one admission adds that one, forgets what it emptied and prunes.
     fn batches(&self, head: &ScopeHead, budget: RevisionBudget) -> Vec<Batch> {
         let (added, standing) = self.revisions.split_first().unwrap();
         let mut seeded = Batch::new();
@@ -96,6 +96,10 @@ impl JournalCase {
 
         let mut admitted = Batch::new();
         admitted.keep_revision(added.clone());
+        for text in &self.emptied {
+            admitted.forget_text(text.clone());
+        }
+
         let prune = BudgetPrune::new(budget, self.replaced.clone(), self.server_now);
         admitted.prune_revisions(RevisionPrune::Within(prune));
 
@@ -119,14 +123,8 @@ async fn both_stores_keep_of_a_journals_replaced_texts_what_its_vectors_keep() {
     with_registry_store("journal_revisions", registry, async |store, pool| {
         let mut kept = Vec::new();
         let mut expected = Vec::new();
-        let mut left_to_the_binding = Vec::new();
         for case in cases.as_array().unwrap() {
             let case = JournalCase::new(store.registry(), &head, case);
-            if case.empties_a_day {
-                left_to_the_binding.push(case.name.into_string());
-                continue;
-            }
-
             let memory = empty_memory(&store);
             sqlx::raw_sql("truncate sync.text_revisions").execute(&pool).await.unwrap();
 
@@ -141,17 +139,13 @@ async fn both_stores_keep_of_a_journals_replaced_texts_what_its_vectors_keep() {
             }
         }
 
-        assert_eq!(kept.len(), 12);
+        assert_eq!(kept.len(), 14);
         assert_eq!(kept, expected);
-        assert_eq!(
-            left_to_the_binding,
-            ["an emptied day keeps none and every other day keeps all it had"]
-        );
     })
     .await;
 }
 
-// Each bound alone, then all: ties of time and rev, a clock that steps back, texts put again and dropped, two scopes.
+// Each bound alone, then all: ties of time and rev, a clock set back, texts put again, dropped and forgotten, two scopes.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
@@ -163,7 +157,7 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
                 ("card", "big-task", "body"),
                 ("card", "big-task", "title"),
                 ("card", "Small-task", "title"),
-                ("mark", "big-task", "memo"),
+                ("meta", "big-task", "title"),
             ] {
                 let type_decl = store.registry().type_decl(type_name).unwrap();
                 let id = RecordId::new(&Json::String(id.into())).unwrap();
@@ -192,6 +186,7 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
 
         let mut mismatches = Vec::new();
         let mut pruned = [0; 5];
+        let mut forgotten_count = 0;
         for (at, budget) in budgets.iter().enumerate() {
             let memory = empty_memory(&store);
             sqlx::raw_sql("truncate sync.text_revisions").execute(&pool).await.unwrap();
@@ -221,6 +216,12 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
                 }
                 let is_pruned = next(5) > 0;
 
+                let mut forgotten = BTreeSet::new();
+                if next(6) == 0 {
+                    forgotten.insert(fields[usize::try_from(next(8)).unwrap()].clone());
+                    forgotten.insert(fields[usize::try_from(next(8)).unwrap()].clone());
+                }
+
                 let batches = || {
                     let mut batch = Batch::new();
                     for head in &heads {
@@ -231,6 +232,9 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
                     }
                     if let Some(key) = dropped {
                         batch.drop_revision(key.clone());
+                    }
+                    for field in &forgotten {
+                        batch.forget_text(field.clone());
                     }
                     if is_pruned {
                         let prune = BudgetPrune::new(*budget, replaced.clone(), archived_at);
@@ -243,15 +247,20 @@ async fn a_budget_keeps_the_same_texts_in_both_stores_through_random_lives() {
                 if in_memory != in_postgres {
                     mismatches.push(format!("budget {at} at step {step}"));
                 }
-                let standing: BTreeSet<&RevisionKey> =
+                let mut standing: BTreeSet<&RevisionKey> =
                     held.iter().map(Revision::key).chain(puts.keys()).collect();
-                pruned[at] += standing.len() - usize::from(dropped.is_some()) - in_memory.len();
+                standing.retain(|key| dropped != Some(*key));
+                let standing_count = standing.len();
+                standing.retain(|key| !forgotten.contains(key.field()));
+                forgotten_count += standing_count - standing.len();
+                pruned[at] += standing.len() - in_memory.len();
                 held = in_memory;
             }
         }
 
         assert_eq!(mismatches, Vec::<String>::new());
         assert!(pruned.iter().all(|pruned| *pruned > 20), "{pruned:?}");
+        assert!(forgotten_count > 100, "{forgotten_count}");
     })
     .await;
 }

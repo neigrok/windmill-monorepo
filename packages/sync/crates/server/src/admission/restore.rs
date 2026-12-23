@@ -16,7 +16,8 @@ use crate::admission::working::{HeldRow, Working};
 use crate::errors::RuleError;
 use crate::ports::inverse::SkipCode;
 use crate::ports::product::{
-    CommandDelta, CommandOutcome, Effects, IdState, ServerDelta, TextReplacement, WriteStamp,
+    CommandDelta, CommandOutcome, Effects, HistoryWrite, IdState, ServerDelta, TextReplacement,
+    WriteStamp,
 };
 use crate::ports::store::{Epoch, RowAddress, Stored};
 
@@ -129,7 +130,8 @@ impl<'w> RestoredRecord<'w> {
                     delta.with_register(field, value.clone(), WriteStamp::Minted)?
                 }
                 Preimage::Text { field, text } => {
-                    let replacement = TextReplacement::new(text, false, Object::default());
+                    let history = HistoryWrite::Archive(Object::default());
+                    let replacement = TextReplacement::new(text, history);
                     delta.with_replacement(operation.field(*field), replacement)?
                 }
             },
