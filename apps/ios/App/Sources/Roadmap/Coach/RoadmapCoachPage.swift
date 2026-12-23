@@ -295,7 +295,8 @@ struct CoachHistoryView: View {
       }
     }.listRowBackground(RoadmapPalette.card).accessibilityIdentifier("roadmap-coach-history-row")
       .swipeActions(edge: .trailing) {
-        Button("Delete", role: .destructive) { asked = row.thread.id }
+        // The conversation Coach is answering in stays until it has.
+        if coach.running?.turn.thread != row.thread.id { Button("Delete", role: .destructive) { asked = row.thread.id } }
       }
       .confirmationDialog("Delete this conversation?", isPresented: Binding(get: { asked == row.thread.id }, set: { if !$0 { asked = nil } }),
                           titleVisibility: .visible) {

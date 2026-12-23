@@ -116,13 +116,14 @@ extension RoadmapCoach {
     room?.stack.last?.visit.chat == about && chat(about: about).thread == thread
   }
 
-  // A roadmap gone into went, deleted here or on another device, and its chat's page with it: what was typed there goes on in
-  // the chat about the roadmap outside, where that one holds nothing typed.
-  func roadmapGone(under about: About, into outside: String) {
-    let left = chat(about: about)
+  // Roadmaps gone into went, deleted here or on another device, and the pages of their chats with them: what was typed there
+  // goes on in the chat about the roadmap outside, after the words that one holds, a photo with them where that one holds none.
+  func roadmapsGone(under gone: [About], into outside: String) {
     let taking = chat(about: About(treeId: outside))
-    guard !left.isBlank, taking.isBlank else { return }
-    (taking.field, taking.picture) = (left.field, left.picture)
-    (left.field, left.picture) = ("", nil)
+    for left in gone.map({ chat(about: $0) }) where !left.isBlank {
+      taking.field = TextSpec.isBlank(taking.field) ? left.field : "\(taking.field) \(left.field)"
+      taking.picture = taking.picture ?? left.picture
+      (left.field, left.picture) = ("", nil)
+    }
   }
 }

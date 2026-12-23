@@ -117,7 +117,8 @@ public struct ApplyKeepingWords: ActAction {
 
 // The words the device kept go with what they belong to: those of a proposal the copy no longer draws, its conversation or
 // its roadmap deleted on another device, once the device has read the person's list whole; and all of them as the account that
-// applied signs out.
+// applied signs out. Only the ids of the proposals are read, so a record this build cannot read in full stands in no other's
+// way.
 public struct ForgetReplacedWords: ActAction {
   public enum Reach: Sendable {
     case orphaned, all
@@ -136,7 +137,7 @@ public struct ForgetReplacedWords: ActAction {
       case .all: return kept
       case .orphaned:
         guard !kept.isEmpty, try account.caughtUpWithItsLog() else { return [] }
-        let standing = Set(try account.repository(CoachProposal.self).all(in: .drawn).map { ReplacedWords.key(of: $0.id) })
+        let standing = Set(try account.repository(CoachProposal.self).records(in: .drawn).filter(\.isVisible).map { ReplacedWords.key(of: ID($0.id)) })
         return kept.filter { !standing.contains($0) }
       }
     }

@@ -1153,8 +1153,7 @@ words centred beneath in balanced lines.
   takes the free seat nearest the steps it links to, its caption leading the others. 11.11b's follower row wraps a long
   value under its label. 11.11c's foot is the band alone, and a step a confirmed delete took is named by the general
   line, since a proposal keeps no names of the steps it touches (plan node `m5-a-proposal-keeps-the-names-it-touches`).
-  While Coach's sheet stands, the Board keeps room under its last row for the half the sheet covers, so it scrolls that
-  much further than with the sheet down, which no board draws. The change lines no board draws, in
+  The change lines no board draws, in
   `packages/api-contract/roadmap/coach/changes.json`, the photo's *This photo couldn’t be loaded. Try again.*, *Writing
   a proposal…* and *Attach* are the owner's words of 2026-11-28.
 - **Roadmap · iOS · an allowance held or short.** A `subject_exhausted` refusal whose allowance shows something held or
@@ -1207,7 +1206,7 @@ words centred beneath in balanced lines.
   settle on one word.
 - **Roadmap · iOS · the composer's foot on iOS 26.** [Roadmap · iOS](ios/roadmap.md) stands the foot in one
   `.safeAreaBar(edge: .bottom)`. iOS 26 reports no focus for a text field in that bar, and Coach opens on its composer's
-  focus, so the conversation sheet's foot, which holds the composer, stands in `.safeAreaInset(edge: .bottom)` before
+  focus, so the foot of the chat's page, which holds the composer, stands in `.safeAreaInset(edge: .bottom)` before
   iOS 27, as on iOS 18 (`ReachBand`'s `holdsField`): a row passing beneath it goes under the bar material, not iOS 26's scroll edge. iOS 27
   keeps the bar. To draw or rule: the iOS 26 foot as built.
 - **Roadmap file · a prototype variable collection nothing on the iPhone pages binds.** *🧪 iOS 07 · Local picker

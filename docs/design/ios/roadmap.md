@@ -115,10 +115,12 @@ as in every room's chat (10q in [consistency](../consistency.md)), where F.11 dr
   doing (F.16). Once it has ended there it says *Answer ready*, or *Coach couldn’t finish* (F.17). Either opens that chat
   with the keyboard down, to be read, and the foot is *Ask Coach* again.
 - **A direct write is told by its receipt** in the conversation, and nothing takes it back but an ordinary edit. A receipt
-  opens its step's page over the chat, and Back returns to the line it was read on (F.15). What a turn adds to the Board
-  comes into view once the chat closes.
+  opens its step's page over the chat, and Back returns to the line it was read on (F.15). In a chat opened from that
+  step's own page the receipt goes back to the page and the chat closes: a step never stands twice on one stack. What a turn
+  adds to the Board comes into view once the chat closes.
 - **History** is a page over the chat. A conversation picked there takes the chat's place, and *Delete* on its row asks
-  once, naming the suggested changes that go with it (F.30).
+  once, naming the suggested changes that go with it (F.30). The conversation Coach is answering in offers no *Delete* until
+  the turn ends.
 - **The conversation** is drawn as 11T draws it, in the chat both rooms share (10q in [consistency](../consistency.md)).
 - **A proposal's card** offers *Reject* and *Review*. *Review* opens the one large sheet over the chat, the changes on
   the Graph and *Changes* one segment away, and *Apply* exists only there. A change that removes a step says what goes

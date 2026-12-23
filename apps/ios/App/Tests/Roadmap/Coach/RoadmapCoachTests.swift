@@ -482,8 +482,21 @@ import WindmillPlatform
     #expect(phone.room.path == [])
   }
 
-  // A roadmap gone into and deleted elsewhere closes with its chat: the words typed there go on in the chat about the roadmap
-  // outside, where that one holds none.
+  // Back from a chat over the page of a step that went lets go of that page alone: the chat under it stands.
+  @Test func backFromAChatOverAPageThatWentLeavesTheChatUnderIt() async throws {
+    let phone = try await phone()
+    let read = step("read", of: phone).id, about = RoadmapCoach.About(treeId: phone.planted.tree.description)
+    phone.room.path = [.coach(about, on: nil), .step(read, by: .link), .coach(.init(treeId: about.treeId, step: read), on: read)]
+    _ = try phone.runner.runAct(DeleteStep(tree: phone.planted.tree, step: ID(RecordID(read))))
+    await settle(phone) { phone.room.shown?.step(read) == nil }
+    #expect(phone.room.path.count == 3)
+
+    phone.room.path.removeLast()
+    #expect(phone.room.path == [.coach(about, on: nil)])
+  }
+
+  // A roadmap gone into and deleted elsewhere closes with its chats: the words typed on each of their pages go on in the chat
+  // about the roadmap outside, after those that one holds.
   @Test func theWordsTypedInARoadmapThatWentGoOnOutside() async throws {
     let phone = try await phone()
     let spanish = try RoadmapFixture.plant(RoadmapFixture.others[0], opening: phone.planted.tree, by: phone.runner)
@@ -493,15 +506,20 @@ import WindmillPlatform
     await settle(phone) { phone.room.shown?.rows.values.contains { $0.opening?.tree == spanish.tree.description } == true }
     phone.room.goIn(try #require(phone.room.shown?.rows.values.first { $0.opening?.tree == spanish.tree.description }), by: .swipe)
     await settle(phone) { phone.room.deepest.shown?.id == spanish.tree }
+    let word = try #require(spanish.steps.first?.id.description)
+    let (outside, inside) = (phone.coach.chat(about: .init(treeId: phone.planted.tree.description)), RoadmapCoach.About(treeId: spanish.tree.description))
+    outside.field = "Half a question."
     phone.coach.ask(in: phone.room.deepest, from: .foot)
     phone.chat.field = "Which words first?"
+    phone.room.deepest.path += [.step(word, by: .link), .coach(.init(treeId: inside.treeId, step: word), on: word)]
+    phone.chat.field = "Is this one common?"
 
     _ = try phone.runner.runAct(LeavesTheList(tree: spanish.tree))
     await settle(phone) { phone.room.inside == nil }
 
     #expect(phone.room.stack == [])
-    #expect(phone.coach.chat(about: .init(treeId: phone.planted.tree.description)).field == "Which words first?")
-    #expect(phone.coach.chat(about: .init(treeId: spanish.tree.description)).field.isEmpty)
+    #expect(outside.field == "Half a question. Which words first? Is this one common?")
+    #expect(phone.coach.chat(about: inside).isBlank && phone.coach.chat(about: .init(treeId: inside.treeId, step: word)).isBlank)
   }
 
   // F.30: the question a conversation's delete asks names the changes that still wait for an answer, and nothing else.
@@ -722,6 +740,17 @@ import WindmillPlatform
     #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["agent-host": ["failure_kind": "host"]]])
   }
 
+  // A photo attached while the turn ran stays as the question it never answered comes back.
+  @Test func aPhotoAttachedWhileATurnRanStaysAsItsQuestionComesBack() async throws {
+    let phone = try await phone(allowance: .spent)
+    phone.coach.ask(in: phone.room, from: .foot)
+    let chat = phone.chat
+    phone.relay.afterRefusal = { _, _ in await phone.coach.attach(Self.photo(), from: .library, to: chat) }
+    chat.field = "Should I add a night sail?"
+    await phone.coach.send(in: chat)
+    #expect(chat.field == "Should I add a night sail?" && chat.picture != nil)
+  }
+
   @Test func aTurnWhoseProcessEndedIsReadBackByItsRoundAndEnded() async throws {
     let phone = try await phone()
     guard case .committed(let turn, _) = try phone.runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: phone.planted.tree.description),
@@ -879,6 +908,35 @@ import WindmillPlatform
   // The words the phone kept as it applied, by the rows they stand in.
   func kept(_ phone: Phone) throws -> [String] {
     try phone.runner.read(CoachProposal.scope) { try $0.devices(prefix: "replaced:") }.members.map(\.key)
+  }
+
+  // The record of each other change that replaces words: the step folded into another with its note, the step split, and a
+  // kind by its earlier name.
+  @Test func theRecordOfAMergeASplitAndARenamedKindKeepsWhatEachReplaced() async throws {
+    let phone = try await phone()
+    let id = { (key: String) in JSON.string(self.step(key, of: phone).id) }
+    let split: JSON = ["op": "split", "nodeId": id("solo"), "parts": [["ref": "new:plan", "label": "Plan a route"], ["ref": "new:sail", "label": "Sail the route"]]]
+    let minted = try proposal([["op": "merge", "nodeId": id("read"), "removeId": id("rig")], split, ["op": "rename_kind", "kind": "learn", "label": "Theory"]],
+                              about: phone.planted.tree, on: phone)
+    phone.coach.review(minted)
+    phone.coach.apply(minted.id)
+
+    let record = try #require(phone.coach.proposal(try shown(minted.id, on: phone)))
+    #expect(record.rows.map { [ProposalWords.record($0).line, ProposalWords.record($0).subtitle] } == [
+      ["Merge Rig the boat into Read the wind", "Takes in Rig the boat"], ["Split Sail solo into 2 steps", "Split into 2 steps"],
+      ["Rename the kind Learn to Theory", "Kind renamed"],
+    ])
+    #expect(record.rows.flatMap { ProposalWords.passages($0, record.words) }.map { [$0.label, $0.text] } == [
+      ["Rig the boat · Description", "Step the mast and run the sheets."], ["Description", "Plan and sail a short route on your own."],
+    ])
+    #expect(record.words?.kinds.map(\.label) == ["Learn"])
+  }
+
+  // The proposal as its conversation shows it.
+  func shown(_ proposal: ID<CoachProposal>, on phone: Phone) throws -> Conversation.Shown {
+    try phone.runner.read(CoachProposal.scope) { read in
+      try Conversation.Shown(try #require(try read.repository(CoachProposal.self).find(proposal, in: .drawn)), in: read)
+    }
   }
 
   @Test func theWordsAnApplyReplacedLeaveThePhoneWithTheAccount() async throws {

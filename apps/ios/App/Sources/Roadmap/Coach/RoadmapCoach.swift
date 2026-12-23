@@ -271,8 +271,7 @@ import WindmillPlatform
       telemetry.failure("roadmap-coach-turn", kind: "storage")
       return
     }
-    // The room takes none of Coach's writes back, so it hears nothing of the host's receipts.
-    let tools = RoadmapToolHost(runner: runner, about: about.treeId, settles: seat.kind == .bound) { _, _ in }
+    let tools = RoadmapToolHost(runner: runner, about: about.treeId)
     self.tools = tools
     engine.host.next = RoadmapTurnHost.Opened(turn: turn, about: about.treeId, step: about.step, seat: seat, tools: tools)
     asked = (question, picture)
@@ -326,7 +325,7 @@ import WindmillPlatform
       let gone = (try? runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).find(turn.thread, in: .drawn) }) == nil
       // Words typed since the question left stay after it.
       chat.field = TextSpec.isBlank(chat.field) ? asked.question : "\(asked.question) \(chat.field)"
-      chat.picture = asked.picture
+      chat.picture = asked.picture ?? chat.picture
       if gone, chat.thread == turn.thread { chat.thread = nil }
     }
     if let end, end.state == .failed || withdrawn {
@@ -491,8 +490,7 @@ import WindmillPlatform
 
   func applied(_ record: CoachProposal, to treeId: String, in standing: StandingRoadmaps) -> Proposal {
     let words = reported { try runner.read(CoachProposal.scope) { try ReplacedWords(of: record.id, in: $0) } } ?? nil
-    let rows = ProposalReview.recorded(standing, treeId: treeId, changes: record.changes).map { $0.applied(over: words) }
-    let review = ProposalReview.applied(rows, to: treeId, in: standing)
+    let (rows, review) = ProposalReview.applied(record.changes, to: treeId, over: words, in: standing)
     return Proposal(record: record, state: .applied, review: review, rows: rows, deleted: [], words: words)
   }
 

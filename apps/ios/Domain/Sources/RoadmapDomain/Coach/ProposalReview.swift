@@ -126,11 +126,13 @@ public struct ProposalReview: Sendable, Equatable {
     return rows(changes, tree: tree, folded: nil)
   }
 
-  // An applied record's rows over the roadmap as the copy holds it now (Roadmap · iOS F.34): each step that stands, with those
-  // the changes made or changed by their marks, and each link they made. What went with them, or has gone since, is in no
-  // picture.
-  public static func applied(_ rows: [Row], to treeId: String, in standing: StandingRoadmaps) -> ProposalReview? {
-    (try? standing.open(treeId, about: treeId)).map { ProposalReview(rows, appliedTo: $0) }
+  // An applied record (Roadmap · iOS F.34): its rows, over the earlier words the device kept, and their picture on the roadmap
+  // as the copy holds it now, each step that stands, with those the changes made or changed by their marks, and each link they
+  // made. What went with them, or has gone since, is in no picture, and a roadmap the device cannot open has none.
+  public static func applied(_ changes: [JSON], to treeId: String, over words: ReplacedWords?, in standing: StandingRoadmaps) -> (rows: [Row], review: ProposalReview?) {
+    let now = try? standing.open(treeId, about: treeId)
+    let rows = recorded(standing, treeId: treeId, changes: changes).map { $0.applied(over: words, standing: now?.shown($0.id)) }
+    return (rows, now.map { ProposalReview(rows, appliedTo: $0) })
   }
 
   // Board 11.11c: the steps a record's changes name that were deleted after it, those the copy holds a record of but no longer
@@ -334,13 +336,14 @@ extension ProposalReview.Named {
 }
 
 extension ProposalReview.Row {
-  // An applied record's row, whose earlier words are those the device kept as it applied: the copy holds only what stands
-  // since. On a device that kept none, a new name takes the place of the old one, and no earlier description is told.
-  public func applied(over words: ReplacedWords?) -> ProposalReview.Row {
+  // An applied record's row, whose earlier words are those the device kept as it applied and whose words of now are the
+  // step's as it stands, none once it is gone. On a device that kept none, a new name takes the place of the old one, and no
+  // earlier description is told.
+  func applied(over words: ReplacedWords?, standing: Step?) -> ProposalReview.Row {
     let before = subject == .kind ? words?.kind(id) : words?.step(id)
     var row = self
     row.renamed = renamed.map { _ in before?.label ?? label }
-    row.described = described.map { (before?.description ?? "", $0.to) }
+    row.described = described.map { _ in (before?.description ?? "", standing?.description ?? "") }
     return row
   }
 

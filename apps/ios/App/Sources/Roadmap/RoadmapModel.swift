@@ -247,7 +247,8 @@ final class RoadmapModel {
       seatEditors()
       guard path.count > oldValue.count, let pushed = path.last else {
         // Back from a chat to a screen that lost what it showed meanwhile.
-        if standing(of: path) != path { path = [] }
+        let standing = standing(of: path)
+        if standing != path { path = standing }
         readBoard()
         root.coach?.followScreen()
         return

@@ -97,13 +97,13 @@ extension RoadmapModel {
   }
 
   // Back from a roadmap gone into, however many rooms it passes: each room leaves with its screens, the deepest first, a
-  // note open on one saved and its Back told once, and what was typed to Coach in a roadmap deleted meanwhile goes on in the
-  // chat about this one. The band is the root's, so it stands on for its time; the lines of the roadmap left go with it, and
-  // one of the roadmap now on top is offered.
+  // note open on one saved and its Back told once, and what was typed to Coach on a page of a roadmap deleted meanwhile goes
+  // on in the chat about the nearest one outside that stands. The band is the root's, so it stands on for its time; the lines
+  // of the roadmap left go with it, and one of the roadmap now on top is offered.
   func cameBack(from room: RoadmapModel) {
-    if let chat = room.path.last(where: { $0.chat != nil })?.chat, let standing, !account.trees.contains(where: { $0.id == room.standing }) {
-      root.coach?.roadmapGone(under: chat, into: standing)
-    }
+    let stands = { (room: RoadmapModel) in self.root.account.trees.contains { $0.id == room.standing } }
+    let gone = room.rooms.filter { !stands($0) }.flatMap { gone in gone.path.compactMap(\.chat).filter { $0.treeId == gone.standing } }
+    if let outside = sequence(first: self, next: { $0.outside }).first(where: stands)?.standing { root.coach?.roadmapsGone(under: gone, into: outside) }
     room.path = []
     inside = nil
     root.landed.keep(Set(root.rooms.compactMap { $0.shown?.id }))
