@@ -465,8 +465,12 @@ whose holder C++ reads in a separate snapshot today.
   bytes or marks the answer is `413` with a null-id JSON-RPC error, past the text a tool error, and each names its bound
   and says to send the work in parts.
 - **An answer's length.** One call is answered with at most 16 MiB (`ToolAnswer::MOST_BYTES`), more than the longest page
-  and within the agents' room at the least a service may hold. Past it the answer is a tool error. A read's says to ask
-  for less. A write's change is made by then, so its error says so and names the read that shows it.
+  and within the agents' room at the least a service may hold. Past it the answer is a tool error. A read's says how long
+  the answer is, and to ask for fewer `fields` or a smaller `limit` where the tool takes them. A write's change is made
+  by then, so its error says so and names the read that shows it.
+- **Two tool calls at once,** reads and edits of every account alike, since each loads whole roadmaps, up to some 150 MiB
+  for the fullest. The next wait in the package's one line, up to 10 s, and only then answer `busy`: the call did not begin
+  and wrote nothing (`ToolLine`, packages/service/ARCHITECTURE.md).
 - **A body is read for a caller it knows.** The origin, the credential and the transport's headers are judged from the
   head, and a request they refuse has its body discarded and never held, waited for 5 s at most. An admitted body is
   held in its account's share of the agents' room (§8.1) as it arrives, so an account has 4 requests in hand at once.
@@ -513,7 +517,7 @@ whose holder C++ reads in a separate snapshot today.
   name an overlay that gains one after the read.
 - **Three plans at most.** A call whose tree moves under each of its three plans answers `busy`: nothing
   was written, send the same call again.
-- **`busy`.** It is answered when the engine answers `503 unavailable`: "send the same call again". A call
+- **`busy`.** It is also answered when the engine answers `503 unavailable`: "send the same call again". A call
   without a `requestId` that runs several admits may have written some of them, so its `busy` says to read
   the tree before repeating (sync-server.md §9.1). `request-running` answers that another send of the same
   `requestId` is still running and may have written: send it again later with the same `requestId`, and it

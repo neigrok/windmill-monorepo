@@ -54,6 +54,9 @@ impl Service {
     // How long the listing worker rests while no listing is stale, and after a pass that failed or panicked.
     pub const LISTING_REST: Duration = Duration::from_secs(2);
 
+    // How many calls of its tools run at once: each may hold a whole roadmap, and what two of the fullest take is in RUNBOOK.md.
+    pub const TOOLS_AT_ONCE: usize = 2;
+
     // Starts and serves until SIGTERM, SIGINT or `stop`, which stop the start too; logs once the failure it ends by.
     pub async fn run(
         config: &Config,
@@ -126,7 +129,7 @@ impl Service {
         let tools = served_tools(&host, &codec, app_origin);
         let pass = PgListingPass::new(store, codec, Arc::clone(host.clock()));
         let running = host
-            .with_mcp(config.mcp(), tools)?
+            .with_mcp(config.mcp(), tools, Self::TOOLS_AT_ONCE)?
             .with_worker(ListingWorker::new(pass, Self::LISTING_REST))
             .listen(public, internal)
             .await?;

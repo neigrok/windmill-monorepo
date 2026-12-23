@@ -437,8 +437,9 @@ roadmap adds.
   The variables are in [RUNBOOK.md](RUNBOOK.md), and what production sets them to in its "Memory".
 - **Service** (`service.rs`): `Service::start` reads as a list of what roadmap is: its web root, its binding and its
   schema's `MIGRATOR` given to `Host::start`, then the sign-up fork doors, the apps' routes, the pages, the tools
-  (`public/mcp.rs`) and the listing worker, each composed from what the host lends and handed to it. `Service::run` starts
-  and serves it; `main` prints the failure it ends by once to stderr and exits `1`.
+  (`public/mcp.rs`), `TOOLS_AT_ONCE` (2) of their calls together, and the listing worker, each composed from what the host
+  lends and handed to it. `Service::run` starts and serves it; `main` prints the failure it ends by once to stderr and exits
+  `1`.
 - **The engine's calls** (`engine_calls.rs`): `EngineCalls` admits the forks', the plantings' and the edits' built calls,
   each on a turn of its caller's share of the engine's threads (`AccountTurns`), which the sync doors and the agents' room
   share, so an account holds at most half of them across every door. The call's place, share and turn move into the work the

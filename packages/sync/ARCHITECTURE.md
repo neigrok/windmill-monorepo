@@ -446,8 +446,8 @@ links it yet: the C++ server in `backend/platform` serves every product.
     which the memory store runs and PostgreSQL's statement answers as.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
-    the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
-    place that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
+    the adapter's `AdapterReport`), `Panic` (a caught panic, told as one and never by its message, and
+    `Panic::catch`, the one place that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
     `CredentialsFault`, `SessionReplicaFault`, `RuleError`, the pull's `PullRequestError`, the push's
     `PushRequestError`, the live socket's `ClientFrameError`, `ResetCause` and
     `ActionFault` (a store or the sessions failing an endpoint, which its door answers `503`), and why

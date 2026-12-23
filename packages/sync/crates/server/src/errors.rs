@@ -197,12 +197,10 @@ impl Panic {
     }
 }
 
+// That it panicked and nothing of what it said, which may hold a person's words; the process's hook tells its place.
 impl fmt::Display for Panic {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match &self.message {
-            Some(message) => write!(formatter, "a panic: {message}"),
-            None => formatter.write_str("a panic without a message"),
-        }
+        formatter.write_str("a panic")
     }
 }
 
@@ -1262,23 +1260,23 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_panic_is_the_failure_of_its_work_and_says_what_the_panic_said() {
+    async fn a_panic_is_the_failure_of_its_work_and_no_line_of_it_says_what_the_panic_said() {
         let finished = Panic::catch(async { Ok::<_, StoreFault>("Big task") }).await;
-        let said = Panic::catch(async { panic!("no such card") }).await;
-        let counted = Panic::catch(async { panic!("card {} of 3", 4) }).await;
-        let quoting = Panic::catch(async { panic!("no card {}", "a".repeat(1_000)) }).await;
+        let said = Panic::catch(async { panic!("Had tea.") }).await;
+        let quoting = Panic::catch(async { panic!("no card {}", "Had tea.") }).await;
         let silent = Panic::catch(async { panic_any(4) }).await;
 
-        let failures: [Result<(), StoreFault>; 4] = [said, counted, quoting, silent];
+        let panics: [Result<(), Panic>; 3] = [said, quoting, silent];
+        let told = panics.map(|failure| {
+            let panic = failure.unwrap_err();
+            let stored = StoreFault::from(panic.clone());
+            let asked = ActionFault::from(panic.clone());
+            format!("{panic}; {stored}; {asked}")
+        });
         assert_eq!(finished, Ok("Big task"));
         assert_eq!(
-            failures.map(|failure| failure.unwrap_err().to_string()),
-            [
-                "fault: a panic: no such card".to_string(),
-                "fault: a panic: card 4 of 3".to_string(),
-                format!("fault: a panic: no card {}", "a".repeat(492)),
-                "fault: a panic without a message".to_string(),
-            ]
+            told,
+            ["a panic; fault: a panic; the request ended in a panic"; 3]
         );
     }
 
