@@ -209,6 +209,18 @@ final class RoadmapNestedCaptures: DesignCapture {
     }
   }
 
+  // F.27, on the Board: the question on the row of a step that owns a subtree, with what goes with it.
+  func testDeleteQuestionOnAStepThatOwnsARoadmap() {
+    captureBoard("03.8c-roadmap-delete-question-with-a-subtree", settle: 2.5) { look in
+      let app = skipper(look, board: "roadmap-nested-subtree")
+      app.reach(app.roadmapStep("Night passage")).swipeLeft()
+      XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
+      app.buttons["Delete"].tap()
+      XCTAssertTrue(app.staticTexts["Delete Night passage?"].waitForExistence(timeout: 5))
+      return app
+    }
+  }
+
   // 07.12a and 07.12b: fork first, tapped with no connection, and signed out.
   func testForkFirst() {
     captureBoard("07.12a-roadmap-fork-first-no-connection") { look in

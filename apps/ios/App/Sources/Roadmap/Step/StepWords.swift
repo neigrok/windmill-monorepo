@@ -65,13 +65,14 @@ struct LineField: View {
   let kind: StepDraft.Line.Kind
   let focused: FocusState<StepField?>.Binding
   @Binding var starts: StepField?
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
     let isWriting = focused.wrappedValue == .line || editor.writesLine
     let prompt: LocalizedStringResource = kind == .shared ? "New Link" : "New Subtask"
     HStack(alignment: .firstTextBaseline, spacing: 12) {
       Image(systemName: Self.symbol(editor.draft.line?.kind ?? kind, isWriting: isWriting)).imageScale(.large).foregroundStyle(RoadmapPalette.inkDim)
-        .contentTransition(.symbolEffect(.replace)).modifier(SymbolColumn()).accessibilityHidden(true)
+        .contentTransition(RoomMotion.symbol(reduceMotion: reduceMotion)).modifier(SymbolColumn()).accessibilityHidden(true)
       HeldField(prompt: prompt, text: Bindable(editor).line, returned: add)
         .foregroundStyle(RoadmapPalette.ink).focused(focused, equals: .line)
         .keyboardType(kind == .shared ? .URL : .default).textInputAutocapitalization(kind == .shared ? .never : .sentences)

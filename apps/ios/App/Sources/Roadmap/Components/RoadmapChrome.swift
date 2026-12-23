@@ -20,7 +20,7 @@ struct RoadmapFoot<Control: View>: ViewModifier {
   @Environment(RoadmapCover.self) private var cover: RoadmapCover?
 
   func body(content: Content) -> some View {
-    content.reachBand(holdsField: holdsComposer) {
+    content.reachBand(fades: true, holdsField: holdsComposer) {
       VStack(spacing: 0) {
         if roadmap.drawsBand(typing: typing, inSheet: inSheet), let band = roadmap.band {
           RoomTransient(message: band.words, room: .roadmap, actionTitle: band.action, actionIdentifier: "roadmap-band-action",
@@ -97,16 +97,15 @@ struct DestructiveItem: View {
   }
 }
 
-// The words of a control that refused a gesture at a limit, over that control (Roadmap · iOS F.28, F.29), felt as the
-// system's error.
+// The words of a control that refused a gesture at a limit, over that control, which stays in sight (Roadmap · iOS F.28,
+// F.29), felt as the system's error.
 struct RefusedHere: ViewModifier {
   let roadmap: RoadmapModel
   let control: RoadmapModel.Refusing
-  var edge = Edge.bottom
 
   func body(content: Content) -> some View {
     let refused = roadmap.refusing == control
-    content.popover(isPresented: Binding(get: { refused }, set: { if !$0, roadmap.refusing == control { roadmap.refusing = nil } }), arrowEdge: edge) {
+    content.popover(isPresented: Binding(get: { refused }, set: { if !$0, roadmap.refusing == control { roadmap.refusing = nil } }), arrowEdge: .bottom) {
       Text(control.limit.words).font(.subheadline).foregroundStyle(RoadmapPalette.ink)
         .fixedSize(horizontal: false, vertical: true).padding(RoomSpace.inset)
         .presentationCompactAdaptation(.popover).accessibilityIdentifier("roadmap-refused")

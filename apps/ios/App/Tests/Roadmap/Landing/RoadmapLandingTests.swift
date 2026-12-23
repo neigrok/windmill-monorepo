@@ -98,6 +98,12 @@ import SyncTesting
     return line
   }
 
+  // The Board's rows washed while the band tells of their step, by the step's name.
+  func washed(_ model: RoadmapModel) -> [String] {
+    guard let open = model.shown else { return [] }
+    return open.groups.flatMap(\.rows).filter { BoardRow(roadmap: model, open: open, row: $0).told }.map(\.step.label)
+  }
+
   // The lines the phone's note says of a roadmap now, as the next visit would read them.
   func noted(_ tree: DomainKit.ID<RoadmapEntry>, by runner: ActionRunner) throws -> Int {
     try runner.read(tree.tree) { (scope: Reader) throws -> Int in
@@ -112,9 +118,9 @@ import SyncTesting
 
   // Roadmap · iOS 10.1 to 10.3. Offline, the phone makes Reefing basics after Read the wind, and the account's other phone
   // deletes Read the wind, the server taking its delete first. Once the phone syncs, the step lands and follows Name the
-  // boat parts past the deleted step, so it stands Up next. The band says so once, with Show, which opens its page, whose
-  // footer says when the phone made it and why it follows what it follows. The phone's note lets the line go, so the
-  // next visit tells nothing.
+  // boat parts past the deleted step, so it stands Up next. The band says so once, its row washed meanwhile, with Show,
+  // which opens its page, whose footer says when the phone made it and why it follows what it follows. The phone's note
+  // lets the line go, so the next visit tells nothing.
   @Test func aStepMadeOfflineInARoadmapChangedElsewhereIsToldOnceByTheBandAndOneFooter() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -153,12 +159,13 @@ import SyncTesting
     #expect(try !model.seen(line) && noted(planted.tree, by: runner) == 0)
     #expect([line.heading, line.detail, line.band]
             == ["Reefing basics synced", "Now follows Name the boat parts", "Reefing basics synced · it now follows Name the boat parts"])
+    #expect(washed(model) == ["Reefing basics"])
     let made = try #require(model.shown?.tree.step(step)?.createdAt).date.formatted(.dateTime.day().month(.abbreviated))
     #expect(model.lines(on: step).map(\.footer)
             == ["Made on this phone on \(made). Read the wind was deleted on another device before it synced, so this step now follows Name the boat parts."])
 
     model.showLanded(line)
-    #expect(model.path == [.step(step, by: .band)] && model.band == nil)
+    #expect(model.path == [.step(step, by: .band)] && model.band == nil && washed(model) == [])
     #expect(model.lines(on: step) == [line])
 
     let next = room(engine, runner, memory)

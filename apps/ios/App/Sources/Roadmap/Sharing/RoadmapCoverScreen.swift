@@ -61,7 +61,7 @@ struct RoadmapCoverScreen: View {
         Text("It may be private, or it may have moved.").foregroundStyle(RoadmapPalette.inkDim)
       } actions: {
         if !cover.signedIn {
-          Button("Sign In") { cover.signInToOpen() }.buttonStyle(RoomSecondaryStyle()).accessibilityIdentifier("roadmap-cover-sign-in")
+          Button("Sign In") { cover.signInToOpen() }.buttonStyle(RoomSecondaryStyle(room: .roadmap, alone: true)).accessibilityIdentifier("roadmap-cover-sign-in")
         }
       }
     // 09.11: no connection and no copy on the phone.
@@ -71,7 +71,7 @@ struct RoadmapCoverScreen: View {
       } description: {
         Text("This roadmap isn’t on this iPhone.").foregroundStyle(RoadmapPalette.inkDim)
       } actions: {
-        Button("Try Again") { cover.retry() }.buttonStyle(RoomSecondaryStyle()).accessibilityIdentifier("roadmap-cover-try-again")
+        Button("Try Again") { cover.retry() }.buttonStyle(RoomSecondaryStyle(room: .roadmap, alone: true)).accessibilityIdentifier("roadmap-cover-try-again")
       }
     // 01.5c in the reader's role: the phone's copy of the roadmap could not be read.
     case .failed:
@@ -80,7 +80,7 @@ struct RoadmapCoverScreen: View {
       } description: {
         Text("The copy on this iPhone couldn’t be read.").foregroundStyle(RoadmapPalette.inkDim)
       } actions: {
-        Button("Try Again") { cover.retry() }.buttonStyle(RoomSecondaryStyle()).accessibilityIdentifier("roadmap-cover-try-again")
+        Button("Try Again") { cover.retry() }.buttonStyle(RoomSecondaryStyle(room: .roadmap, alone: true)).accessibilityIdentifier("roadmap-cover-try-again")
       }
     }
   }

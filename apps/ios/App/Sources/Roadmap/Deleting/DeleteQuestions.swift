@@ -1,7 +1,7 @@
 import SwiftUI
 import RoadmapDomain
 
-// The question each delete asks (Roadmap · iOS F.9, F.27, F.31, 01.10): what goes by its name or its count, what goes
+// The question each delete asks (Roadmap · iOS F.9, F.27, F.31, 01.10, 06.5): what goes by its name or its count, what goes
 // with it, that it is final, and the one red answer. It stands on the view that stays on screen once the swipe or the
 // menu that asked has closed. Closed any other way, it deletes nothing.
 
@@ -25,7 +25,7 @@ struct DeleteQuestion: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    content.confirmationDialog(String(localized: "Delete \(asked?.name ?? "")?", comment: "The question a delete asks, with the name of the step or of the roadmap"),
+    content.confirmationDialog(String(localized: "Delete \(asked?.name ?? "")?", comment: "The question a delete asks, with the name of the step, the kind or the roadmap"),
                                isPresented: Binding(get: { asked != nil }, set: { if !$0 { roadmap.answer(delete: false) } }), titleVisibility: .visible) {
       Button("Delete Step", role: .destructive) { roadmap.answer(delete: true) }
     } message: {
@@ -179,6 +179,30 @@ struct DeleteStepsQuestion: ViewModifier {
   }
 }
 
+// A kind's, on its row in Kinds. Only a kind no step wears is asked of, so nothing else goes with it.
+struct DeleteKindQuestion: ViewModifier {
+  let roadmap: RoadmapModel
+  let asked: RoadmapLegend.Entry?
+
+  init(roadmap: RoadmapModel, kind: RoadmapLegend.Subject) {
+    self.roadmap = roadmap
+    guard case .kind(let entry, _) = roadmap.question, entry.id == kind else {
+      asked = nil
+      return
+    }
+    asked = entry
+  }
+
+  func body(content: Content) -> some View {
+    content.confirmationDialog(String(localized: "Delete \(asked?.name ?? "")?", comment: "The question a delete asks, with the name of the step, the kind or the roadmap"),
+                               isPresented: Binding(get: { asked != nil }, set: { if !$0 { roadmap.answer(delete: false) } }), titleVisibility: .visible) {
+      Button("Delete Kind", role: .destructive) { roadmap.answer(delete: true) }
+    } message: {
+      Text("You can’t undo this.")
+    }
+  }
+}
+
 // A roadmap's, on Roadmap Details' Delete Roadmap or the roadmap's row in All Roadmaps: what else goes, until the phone has
 // read every roadmap of the person's nothing, as a count from fewer would say less than goes, and once those reads land
 // the steps elsewhere that open it.
@@ -197,7 +221,7 @@ struct DeleteRoadmapQuestion: ViewModifier {
   }
 
   func body(content: Content) -> some View {
-    content.confirmationDialog(String(localized: "Delete \(asked?.name ?? "")?", comment: "The question a delete asks, with the name of the step or of the roadmap"),
+    content.confirmationDialog(String(localized: "Delete \(asked?.name ?? "")?", comment: "The question a delete asks, with the name of the step, the kind or the roadmap"),
                                isPresented: Binding(get: { asked != nil }, set: { if !$0 { roadmap.answer(delete: false) } }), titleVisibility: .visible) {
       Button("Delete Roadmap", role: .destructive) { roadmap.answer(delete: true) }
     } message: {

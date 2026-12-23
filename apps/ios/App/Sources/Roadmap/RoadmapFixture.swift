@@ -310,7 +310,7 @@ enum RoadmapFixture {
       // server receives it so: Done, newest first, and the account's roadmaps, most recent first, have an order.
       var sendings: Int64 = 0
       let sent = { () async throws -> Void in
-        server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
+        server.state.withLock { $0.laterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
         remote.replicas.leave()
@@ -370,7 +370,7 @@ enum RoadmapFixture {
         try await sent()
       }
       server.state.withLock { state in
-        state.pushesReceivedLaterMs = 0
+        state.laterMs = 0
         if board == "roadmap-first-read" { (state.pullsAnsweredBeforeHold, state.pullDelaySeconds) = (Int.max, 3) }
       }
       guard board != "roadmap-sign-in" else { return true }
@@ -469,7 +469,7 @@ enum RoadmapFixture {
       }
       var sendings: Int64 = 0
       let sent = { (remote: AppRuntime) async throws -> Void in
-        server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
+        server.state.withLock { $0.laterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
         remote.replicas.leave()
@@ -490,7 +490,7 @@ enum RoadmapFixture {
         }
         try await sent(owner)
       }
-      server.state.withLock { $0.pushesReceivedLaterMs = 0 }
+      server.state.withLock { $0.laterMs = 0 }
       sharing.owner = owner
       sharing.sent = sent
       if !board.hasSuffix("signed-out") && board != "roadmap-cover-no-connection" {
@@ -525,7 +525,7 @@ enum RoadmapFixture {
       }
       var sendings: Int64 = 0
       let sent = { (remote: AppRuntime) async throws -> Void in
-        server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
+        server.state.withLock { $0.laterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
         remote.replicas.leave()
@@ -552,7 +552,7 @@ enum RoadmapFixture {
       let send = { () async throws -> Void in if let mine { try await sent(mine) } }
       if board.hasPrefix("roadmap-nested-many") {
         model.preferences.set(try await plantManyPlaces(as: board, by: runner, sending: send).description, forKey: RoadmapModel.lastOpen)
-        server.state.withLock { $0.pushesReceivedLaterMs = 0 }
+        server.state.withLock { $0.laterMs = 0 }
         sharing.reader = mine
         return try await model.signIn(server.identity(email: "roadmap-fixture@example.com"))
       }
@@ -569,7 +569,7 @@ enum RoadmapFixture {
         try complete(step, of: sail, by: runner)
         try await send()
       }
-      server.state.withLock { $0.pushesReceivedLaterMs = 0 }
+      server.state.withLock { $0.laterMs = 0 }
       model.preferences.set(skipper.description, forKey: RoadmapModel.lastOpen)
       guard let mine else { return }
       sharing.reader = mine
@@ -650,7 +650,7 @@ enum RoadmapFixture {
       _ = try await remote.replicas.signIn(account: identity.account, token: identity.token)
       var sendings: Int64 = 0
       let sent = { () async throws -> Void in
-        server.state.withLock { $0.pushesReceivedLaterMs = sendings * 1_000 }
+        server.state.withLock { $0.laterMs = sendings * 1_000 }
         clock.step(to: sendings * 1_000)
         sendings += 1
         remote.replicas.leave()
@@ -697,7 +697,7 @@ enum RoadmapFixture {
         try complete(step, of: sail, by: other)
         try await sent()
       }
-      server.state.withLock { $0.pushesReceivedLaterMs = 0 }
+      server.state.withLock { $0.laterMs = 0 }
       model.preferences.set(sail.tree.description, forKey: RoadmapModel.lastOpen)
       try await model.signIn(identity)
       // The rest is played once the app shows the room, which reads the phone's copy from then on.

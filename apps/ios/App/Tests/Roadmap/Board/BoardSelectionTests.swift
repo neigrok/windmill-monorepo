@@ -143,6 +143,45 @@ import SyncTesting
     #expect(told(telemetry).filter { $0.contains("delete_refused") } == ["roadmap_board_bulk reason=last_root step=delete_refused"])
   }
 
+  // F.29: a roadmap whose other starting step another device deletes while the question stands keeps the last one, and Delete
+  // then says so over itself, as when it is tapped. The steps stay chosen.
+  @Test func aChoiceASyncLeftHoldingTheLastStartingStepSaysWhyItStaysAsItsQuestionIsAnswered() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let telemetry = TelemetryRecorder()
+    let model = room(engine, runner, memory, telemetry: telemetry)
+    try await learnToSail(model, on: engine, runner)
+    let tree = try #require(model.shown?.id)
+    guard case .committed = try runner.runAct(CreateStep(tree: tree, step: RoadmapStep.Changes(label: "Watch the tide"))) else {
+      Issue.record("Watch the tide was not created")
+      return
+    }
+    await reads(model, on: engine) { $0.shown?.board.overall.total == 9 }
+    let choose = try step("Choose a sailing course", in: model), tide = try step("Watch the tide", in: model)
+    model.startSelecting(choose, from: .menu)
+    let selection = try #require(model.selection)
+    selection.askDelete()
+    #expect(model.question != nil && model.refusing == nil)
+
+    let other = engine.device()
+    engine.sync()
+    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    guard case .committed = try elsewhere.runAct(DeleteStep(tree: tree, step: ID(RecordID(tide)))) else {
+      Issue.record("Watch the tide was not deleted")
+      return
+    }
+    engine.sync()
+    await reads(model, on: engine) { $0.shown?.board.overall.total == 8 }
+    model.answer(delete: true)
+    #expect(model.refusing == .deletedSteps && model.selection === selection && selection.steps == [choose])
+    await engine.settleViews()
+    model.observe()
+    #expect(model.shown?.board.overall.total == 8)
+    #expect(told(telemetry).filter { $0.hasPrefix("roadmap_board_delete") || $0.hasPrefix("roadmap_board_bulk") } == [
+      "roadmap_board_delete step=confirm view=board", "roadmap_board_bulk reason=last_root step=delete_refused",
+    ])
+  }
+
   // F.31: Select All takes every step of the roadmap, Done too; while Find is up it takes the matches alone. Deselect All
   // chooses none.
   @Test func selectAllTakesEveryStepTheBoardStandsFor() async throws {

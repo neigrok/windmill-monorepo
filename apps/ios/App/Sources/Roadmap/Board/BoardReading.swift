@@ -11,10 +11,15 @@ import SyncEngine
 // shown, and a step an act made is brought into view once the phone's copy holds it.
 @Observable @MainActor
 final class BoardReading {
+  // The Board as it is drawn: every part of it reads this one value, so held, nothing on the Board moves (`BoardSettling`).
   struct Shown {
+    let open: RoadmapModel.OpenRoadmap
     let groups: [RoadmapModel.Group]
     // Find narrows the Board, so each group is listed whole, under how many of its steps match.
     let finding: Bool
+
+    // Nothing is Up next or Locked: the Board says so, and Done stands on the Board itself, so it is never blank.
+    var everyStepDone: Bool { open.everyStepDone && !finding }
   }
 
   // Where in the list a step brought into view stands.
@@ -86,18 +91,22 @@ final class BoardReading {
 
   var narrows: Bool { !needle.isEmpty || !kinds.isEmpty }
 
+  // Find is up and looks for nothing yet, so the kinds in use stand in the Board's place (F.21). A roadmap whose steps wear
+  // one kind has none to narrow by, and its Board stays in sight.
+  func listsKinds(of legend: RoadmapLegend) -> Bool { finds && !narrows && !legend.inUse.isEmpty }
+
   // With nothing asked the groups are the open roadmap's own; otherwise the domain reads the roadmap under the query, and
   // each step kept is the row the open roadmap holds for it.
   func shown(in open: RoadmapModel.OpenRoadmap) -> Shown {
-    if let standing = settling.groups(in: open) { return Shown(groups: standing, finding: narrows) }
-    guard sort != .roadmap || narrows else { return Shown(groups: open.groups, finding: false) }
+    if let standing = settling.shown(in: open) { return standing }
+    guard sort != .roadmap || narrows else { return Shown(open: open, groups: open.groups, finding: false) }
 
     let read = BoardRead(open.graph, BoardQuery(sort: sort, kinds: kinds, search: finding))
     let groups = [BoardRead.Column.Name.upNext, .locked, .done].compactMap { (name: BoardRead.Column.Name) -> RoadmapModel.Group? in
       let rows = (read.columns.first { $0.name == name }?.ids ?? []).compactMap { (step: String) -> RoadmapModel.Row? in open.step(step) }
       return rows.isEmpty ? nil : RoadmapModel.Group(id: name, rows: rows)
     }
-    return Shown(groups: groups, finding: narrows)
+    return Shown(open: open, groups: groups, finding: narrows)
   }
 
   // Locked as the Board lists it at rest: its first steps in the group's order, and after them the step last brought into
@@ -140,6 +149,7 @@ final class BoardReading {
   // (`BoardRead.revealing`), and Find left with nothing to look for ends.
   func read(_ open: RoadmapModel.OpenRoadmap, shown lens: RoadmapModel.Lens) {
     self.lens = lens
+    settling.read(open)
     guard let arriving, let first = arriving.steps.first(where: { open.step($0) != nil }) else { return }
     self.arriving = nil
     guard lens == .board else { return }

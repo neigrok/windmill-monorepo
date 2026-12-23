@@ -35,10 +35,18 @@ struct RoadmapBoard: View {
       } description: {
         Text("Give your roadmap a place to start.").foregroundStyle(RoadmapPalette.inkDim)
       } actions: {
-        Button("New Step") { roadmap.newStep(from: .empty) }.buttonStyle(RoomSecondaryStyle()).accessibilityIdentifier("roadmap-first-step")
+        Button("New Step") { roadmap.newStep(from: .empty) }.buttonStyle(RoomSecondaryStyle(room: .roadmap, alone: true)).accessibilityIdentifier("roadmap-first-step")
       }
     } else {
-      board(roadmap.reading.shown(in: open)).overlay { FindKinds(reading: roadmap.reading, legend: open.legend) }
+      // Where Find's kinds stand over the Board, VoiceOver finds them alone.
+      let listsKinds = roadmap.reading.listsKinds(of: open.legend)
+      board(roadmap.reading.shown(in: open)).accessibilityHidden(listsKinds)
+        .overlay { if listsKinds { FindKinds(reading: roadmap.reading, legend: open.legend) } }
+        // Why Delete N Steps cannot delete. The popover of a bar's button grows out of its glass and covers it, so the words
+        // stand on the Board, over the middle of the button.
+        .overlay(alignment: .bottomTrailing) {
+          Color.clear.frame(width: 1, height: 1).modifier(RefusedHere(roadmap: roadmap, control: .deletedSteps)).padding(.trailing, 90)
+        }
         .modifier(FindField(reading: roadmap.reading, legend: open.legend))
     }
   }
@@ -61,8 +69,8 @@ struct RoadmapBoard: View {
     let whole = shown.finding || selection != nil
     return ScrollViewReader { list in
       List(selection: chosen) {
-        if open.everyStepDone && !shown.finding && roadmap.owns { Section {} header: { everyStepDone } }
-        ForEach(shown.groups) { group in section(group, whole: whole) }
+        if shown.everyStepDone && roadmap.owns { Section {} header: { everyStepDone(shown.open.board.overall.total) } }
+        ForEach(shown.groups) { group in section(group, of: shown, whole: whole) }
       }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
         .contentMargins(.bottom, roadmap.root.coach.map { $0.sheet || $0.reviewing != nil } == true ? height / 2 : 0, for: .scrollContent)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
@@ -78,30 +86,29 @@ struct RoadmapBoard: View {
     }
   }
 
-  // A group at rest, or `whole`: every step of it, as Find and selecting list it. Done stands on the Board itself once
-  // nothing else does, so the Board is never blank.
-  @ViewBuilder func section(_ group: RoadmapModel.Group, whole: Bool) -> some View {
+  // A group at rest, or `whole`: every step of it, as Find and selecting list it.
+  @ViewBuilder func section(_ group: RoadmapModel.Group, of shown: BoardReading.Shown, whole: Bool) -> some View {
     switch group.id {
     case .upNext:
-      Section { rows(group.rows) } header: { GroupHeader(group: group.id, count: group.count) }
+      Section { rows(group.rows, of: shown) } header: { GroupHeader(group: group.id, count: group.count) }
     case .locked:
       Section {
-        rows(whole ? group.rows : roadmap.reading.nearest(of: group))
+        rows(whole ? group.rows : roadmap.reading.nearest(of: group), of: shown)
         if !whole && group.rows.count > BoardReading.nearest {
           more(.locked) { Text("Show All").padding(.leading, 36) }.accessibilityIdentifier("roadmap-show-all")
         }
       } header: {
         GroupHeader(group: group.id, count: group.count)
       }
-    case .done where whole || open.everyStepDone:
-      Section { rows(group.rows) } header: { GroupHeader(group: group.id, count: group.count) }
+    case .done where whole || shown.everyStepDone:
+      Section { rows(group.rows, of: shown) } header: { GroupHeader(group: group.id, count: group.count) }
     case .done:
       Section { more(.done) { Text(group.id.title) }.accessibilityIdentifier("roadmap-done") }
     }
   }
 
-  func rows(_ rows: [RoadmapModel.Row]) -> some View {
-    ForEach(rows) { row in BoardRow(roadmap: roadmap, open: open, row: row) }
+  func rows(_ rows: [RoadmapModel.Row], of shown: BoardReading.Shown) -> some View {
+    ForEach(rows) { row in BoardRow(roadmap: roadmap, open: shown.open, row: row) }
   }
 
   // A line that opens a group's own list.
@@ -111,15 +118,17 @@ struct RoadmapBoard: View {
     }.listRowBackground(Color.clear).listRowSeparator(.hidden)
   }
 
-  // 01.12: what heads the list once nothing is Up next or Locked. Share is drawn and does nothing.
-  var everyStepDone: some View {
+  // 01.12: what heads the list once nothing is Up next or Locked, with Share where the title menu offers it.
+  func everyStepDone(_ steps: Int) -> some View {
     VStack(spacing: 0) {
       Image(systemName: "checkmark.circle.fill").font(.largeTitle).imageScale(.large).foregroundStyle(RoadmapPalette.act)
         .accessibilityHidden(true)
-      Text("All \(open.board.overall.total) steps done").font(.title2.bold()).foregroundStyle(RoadmapPalette.ink).padding(.top, 12)
+      Text("All \(steps) steps done").font(.title2.bold()).foregroundStyle(RoadmapPalette.ink).padding(.top, 12)
       Text("Add a step whenever you’re ready.").font(.subheadline).foregroundStyle(RoadmapPalette.inkDim).padding(.top, RoomSpace.small)
-      Button("Share") {}.buttonStyle(RoomSecondaryStyle()).fontWeight(.semibold).disabled(true).padding(.top, RoomSpace.inset)
-        .accessibilityIdentifier("roadmap-share")
+      if roadmap.shares {
+        Button("Share") { roadmap.openShare() }.buttonStyle(RoomSecondaryStyle(room: .roadmap, alone: true)).fontWeight(.semibold).padding(.top, RoomSpace.inset)
+          .accessibilityIdentifier("roadmap-share")
+      }
     }.frame(maxWidth: .infinity).multilineTextAlignment(.center).textCase(nil)
   }
 
@@ -137,7 +146,7 @@ struct RoadmapBoard: View {
       if roadmap.owns && !words.isEmpty {
         Button(String(localized: "New Step “\(words)”", comment: "Find matched no step: a new step named as the words looked for")) {
           roadmap.newStep(from: .find, named: words)
-        }.buttonStyle(RoomSecondaryStyle()).modifier(RefusedHere(roadmap: roadmap, control: .foundStep)).accessibilityIdentifier("roadmap-find-new-step")
+        }.buttonStyle(RoomSecondaryStyle(room: .roadmap, alone: true)).modifier(RefusedHere(roadmap: roadmap, control: .foundStep)).accessibilityIdentifier("roadmap-find-new-step")
       }
     }
   }
@@ -168,9 +177,9 @@ struct GroupList: View {
 
   var body: some View {
     List {
-      if let open = roadmap.shown {
-        ForEach(roadmap.reading.shown(in: open).groups.first { $0.id == group }?.rows ?? []) { row in
-          BoardRow(roadmap: roadmap, open: open, row: row, list: .group(group))
+      if let shown = roadmap.shown.map({ (open: RoadmapModel.OpenRoadmap) -> BoardReading.Shown in roadmap.reading.shown(in: open) }) {
+        ForEach(shown.groups.first { $0.id == group }?.rows ?? []) { row in
+          BoardRow(roadmap: roadmap, open: shown.open, row: row, list: .group(group))
         }
       }
     }.listStyle(.insetGrouped).scrollContentBackground(.hidden).contentMargins(.top, RoomSpace.related, for: .scrollContent)
@@ -206,25 +215,23 @@ struct FindField: ViewModifier {
   }
 }
 
-// F.21: the kinds in use, over the Board while Find is up and looks for nothing yet. A kind picked joins the field as a
-// token. A roadmap whose steps wear one kind has none to narrow by, so its Board stays in sight.
+// F.21: the kinds in use, over the Board while Find looks for nothing yet (`BoardReading.listsKinds`). A kind picked joins
+// the field as a token.
 struct FindKinds: View {
   let reading: BoardReading
   let legend: RoadmapLegend
   @ScaledMetric(relativeTo: .body) private var disc = 22.0
 
   var body: some View {
-    if reading.finds && !reading.narrows && !legend.inUse.isEmpty {
-      List(legend.inUse) { kind in
-        Button { reading.find(kind: kind.hue) } label: {
-          HStack(spacing: 12) {
-            Circle().fill(RoadmapPalette.kind(kind.hue)).frame(width: disc, height: disc).accessibilityHidden(true)
-            Text(kind.name).foregroundStyle(RoadmapPalette.ink).frame(maxWidth: .infinity, alignment: .leading)
-          }.contentShape(Rectangle())
-        }.buttonStyle(.plain).listRowBackground(RoadmapPalette.card).accessibilityIdentifier("roadmap-find-kind")
-      }.listStyle(.insetGrouped).scrollContentBackground(.hidden).contentMargins(.top, RoomSpace.related, for: .scrollContent)
-        .background { RoadmapPalette.canvas.ignoresSafeArea() }
-    }
+    List(legend.inUse) { kind in
+      Button { reading.find(kind: kind.hue) } label: {
+        HStack(spacing: 12) {
+          Circle().fill(RoadmapPalette.kind(kind.hue)).frame(width: disc, height: disc).accessibilityHidden(true)
+          Text(kind.name).foregroundStyle(RoadmapPalette.ink).frame(maxWidth: .infinity, alignment: .leading)
+        }.contentShape(Rectangle())
+      }.buttonStyle(.plain).listRowBackground(RoadmapPalette.card).accessibilityIdentifier("roadmap-find-kind")
+    }.listStyle(.insetGrouped).scrollContentBackground(.hidden).contentMargins(.top, RoomSpace.related, for: .scrollContent)
+      .background { RoadmapPalette.canvas.ignoresSafeArea() }
   }
 }
 
@@ -284,8 +291,7 @@ struct BoardSelectionBar: ToolbarContent {
           Text(DeleteStepsQuestion.delete(selection.steps.count))
         }
       }.disabled(selection.steps.isEmpty)
-        .modifier(DeleteStepsQuestion(roadmap: roadmap)).modifier(RefusedHere(roadmap: roadmap, control: .deletedSteps))
-        .accessibilityIdentifier("roadmap-delete-steps")
+        .modifier(DeleteStepsQuestion(roadmap: roadmap)).accessibilityIdentifier("roadmap-delete-steps")
     }
 
     // What Recolor would change: how many steps, and the one kind they wear or how many kinds.

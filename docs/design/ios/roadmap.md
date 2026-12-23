@@ -69,20 +69,26 @@ One `NavigationStack`, no `TabView`.
   *Activity*, each a page of the sheet; *Order*, how Up next and Locked are listed; *Paste Steps* and *Export*; and
   *Delete Roadmap*, which asks once. Over a roadmap gone into it has no name and no delete.
 - **The Board** (F.1): Up next stands whole on one card, Locked shows the five nearest and *Show All*, and Done is one
-  line that opens its list, or its rows once every step is done. A row is two lines: the state's symbol and the name,
+  line that opens its list, or its rows once every step is done, under *All 8 steps done* with *Share*. A row is two
+  lines: the state's symbol and the name,
   over what finishing it unlocks. A Locked row is quiet, with *N to go* at its end.
-- **Completing on the Board** (F.5, F.6): a tap on an Up next row's ring completes the step. The row stays where it is
-  for two seconds with its ring filled, and a second tap takes the mark back; then the Board moves it to Done.
+- **Completing on the Board** (F.5, F.6): a tap on an Up next row's ring completes the step. For two seconds nothing on
+  the Board moves, the row with its ring filled, and a second tap takes the mark back; then the Board moves it to Done.
+  VoiceOver says the step is done and that *Reset* takes it back, the row offers *Reset* on each of its parts, and it
+  stays until two seconds after VoiceOver has moved on.
 - **Find**, from the title menu, and from the foot past thirty steps: a `.searchable` field, with the kinds the
   roadmap's steps wear listed before anything is typed. A kind chosen becomes a token in the field, and narrows only
-  while Find is open. *New Step “…”* stands where no step matches. The foot leaves while Find is up.
+  while Find is open. While the kinds are listed VoiceOver finds them alone, not the Board under them. *New Step “…”*
+  stands where no step matches. The foot leaves while Find is up.
 - **The foot**, one `.safeAreaBar(edge: .bottom)` of one row: *Ask Coach* as a capsule and, at its trailing end, a
   glass `+` — New Step, in thumb reach; a long press is *New Step*, *Paste Steps*. On the Graph a circle between them
   offers *Next* while no Up next step is in view, and *Fit* while part of the roadmap is out of it. A step selected on
   the Graph, or a line told once after a sync, takes the capsule, and Coach becomes a circle beside it. On an Up next
   step page the foot is its primary, *Complete*, or *Open Roadmap*, *Open Subtree* or *Choose Roadmap* on a step that
   opens a roadmap not already on the stack, with a Coach circle beside it. For two seconds after *Complete* the same
-  place holds *Reset*; where nothing is left to complete, *Ask Coach* takes the row.
+  place holds *Reset*; where nothing is left to complete, *Ask Coach* takes the row. Rows fade into the canvas as they
+  pass under it: the bar's soft scroll edge, asked for by name, because iOS 27's automatic edge draws nothing under a bar
+  of glass buttons. iOS 18 puts the bar material there.
 - **Several steps selected** (F.29, F.31, F.32): *Select Steps* or a row's long press turns the rows into choices; the
   bar holds *Select All* and *Done*, and the foot *Recolor* and *Delete N Steps*.
 - **A roadmap gone into** (F.35) is pushed on the same stack with the same bar: Back in the room symbol's place, its
@@ -113,8 +119,9 @@ told by its receipt in the conversation, and nothing takes it back but an ordina
   sharing, export and paste are `ShareLink`, `.fileExporter` and `PasteButton`. The one custom part is the
   Graph's `Canvas`.
 - **One filled control.** *Complete* on an Up next step page, *Open Roadmap* on a step that opens one, *Create* in New
-  Step, the check while words are typed, and *Apply* in the review sheet. Every other button is glass on the canvas, `.bordered` on a card, or plain. Destructive is `role:
-  .destructive` in the system red; kind colours sit on symbols and discs.
+  Step, the check while words are typed, and *Apply* in the review sheet. Every other button is glass on the canvas,
+  `.bordered` on a card, or plain. Destructive is `role: .destructive` in the system red; kind colours sit on symbols and
+  discs.
 - **The Board shows what can be done now.** Up next is whole; Locked is its five nearest, with a step just made or
   landed listed after them; Done is one line. Nothing folds.
 - **A step page** is what everyone reads of the step over one card of the person's own. The name is its first text (the
@@ -134,13 +141,15 @@ told by its receipt in the conversation, and nothing takes it back but an ordina
   open wait in *Set Aside*.
 - **New Step** is a name, a description and one line that says where the step will land. The line unfolds *Kind*,
   *Requires*, *Opens*, *Roadmap* and *Links*, the rows a step's *Details* has. In Details a pick is written at once.
-- **Persistence.** Every change is written on the phone first. There is no *Saving…*, no save failure and no conflict
-  dialog. A change that met one made elsewhere is told once, at the foot and in one footer. A change to a roadmap that
-  was deleted elsewhere is set aside and listed in one place, with *Copy* and *Discard*. A limit is refused where the
-  gesture is made, in a popover on the control.
-- **No Undo.** The delete of a step, a roadmap or a note asks once, names what goes with it, and is written at once; a
-  subtask or a link goes with its swipe, without a question. A completed step is reset, by the same ring or in
-  *Complete*'s place for two seconds, and by *Reset* after that. Every other change is taken back by an ordinary edit.
+- **Persistence.** Every change is written on the phone first. There is no *Saving…* and no conflict dialog; words the
+  phone could not write stay in their field, and the line over the check says so. A change that met one made elsewhere
+  is told once, at the foot, its step's row washed meanwhile, and in one footer. A change to a roadmap that was deleted
+  elsewhere is set aside and listed in one place, with *Copy* and *Discard*. A limit is refused where the gesture is
+  made, in a popover over the control, which stays in sight.
+- **No Undo.** The delete of a step, a roadmap or a kind asks once, names what goes with it, says *You can’t undo this.*
+  and is written at once. A note emptied and checked asks once too; a subtask or a link goes with its swipe, without a
+  question. A completed step is reset, by the same ring or in *Complete*'s place for two seconds, and by *Reset* after
+  that. Every other change is taken back by an ordinary edit.
 - **Signed out is first class.** Everything works on the phone's copy with no banner. Where signed out and
   signed in differ — Share, Fork, the sign-in question — both are drawn. *Activity* and a step's
   *History* are read from the phone's copy, so they work signed out and with no connection.
@@ -168,7 +177,7 @@ kind ramp. They bind to the Roadmap file's *iOS · Roadmap roles* collection in 
 | `roadmap/ink-dim` | `#B4B2AC` | `#6F5F45` | reason lines, subtitles, a Locked step's title, every essential label that is not primary |
 | `roadmap/ink-faint` | `#7E7C77` | `#92805F` | non-essential meta only: an unselected selection ring, placeholder text |
 | `roadmap/accent` | `#D08A5E` | `#9D5330` | tint: links, selection, the primary fill |
-| `roadmap/accent-soft` | `#D08A5E` at 20 % | `#9D5330` at 12 % | an arrived or new row's one-time wash |
+| `roadmap/accent-soft` | `#D08A5E` at 20 % | `#9D5330` at 12 % | an arrived or new row's one-time wash, and the row of a step the foot tells of |
 | `roadmap/on-accent` | `#1B1408` | `#FFFFFF` | text and symbols on the accent fill |
 | `roadmap/act` | `#9D5330` | `#9D5330` | the Complete swipe action's fill |
 | `roadmap/on-act` | `#FFFFFF` | `#FFFFFF` | the symbol on a swipe action |

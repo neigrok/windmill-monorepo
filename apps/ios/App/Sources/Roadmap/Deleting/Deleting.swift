@@ -3,10 +3,10 @@ import DomainKit
 import RoadmapDomain
 import SyncCore
 
-// Deleting in the room (Roadmap · iOS F.9, F.27, F.29, F.31, 01.10): a step, several steps or a whole roadmap. A delete asks
-// once, where it was asked, naming what goes with it, and is final: answered, it is written and released at once, and the
-// room keeps nothing to take it back with. A roadmap keeps a starting step, so a delete that would take every one is
-// refused.
+// Deleting in the room (Roadmap · iOS F.9, F.27, F.29, F.31, 01.10, 06.5): a step, several steps, a kind or a whole
+// roadmap. A delete asks once, where it was asked, naming what goes with it, and is final: answered, it is written and
+// released at once, and the room keeps nothing to take it back with. A roadmap keeps a starting step, so a delete that
+// would take every one is refused.
 extension RoadmapModel {
   // The steps of the person's other roadmaps whose pointer opens a roadmap or one under it, as the domain reads them
   // (`RoadmapAccount.openers`, C-5′): what the server deletes with a roadmap that dies, and what shows Not found once the
@@ -38,6 +38,8 @@ extension RoadmapModel {
     case step(Row, by: Door)
     // Several steps', on the selection's Delete N Steps: the steps chosen.
     case steps([Row])
+    // A kind's, on its row in Kinds: the kind no step wears, and the sheet that asked.
+    case kind(RoadmapLegend.Entry, in: KindsSheet)
     // A roadmap's, in Roadmap Details or on its row in All Roadmaps.
     case roadmap(ListedRoadmap, from: Place)
   }
@@ -83,8 +85,8 @@ extension RoadmapModel {
     question = .roadmap(roadmap, from: place)
   }
 
-  // The question's answer: Delete Step, Delete N Steps or Delete Roadmap deletes what was asked of; closed any other way,
-  // nothing is written.
+  // The question's answer: Delete Step, Delete N Steps, Delete Kind or Delete Roadmap deletes what was asked of; closed any
+  // other way, nothing is written.
   func answer(delete confirmed: Bool) {
     guard let asked = question else { return }
     question = nil
@@ -95,6 +97,9 @@ extension RoadmapModel {
     case .steps(let rows):
       telemetry.event("roadmap_board_delete", properties: ["step": confirmed ? "confirm" : "cancel", "view": "board"])
       if confirmed { selection?.delete(rows) }
+    case .kind(let entry, let sheet):
+      telemetry.event("roadmap_kinds", properties: ["step": confirmed ? "confirm" : "cancel"])
+      if confirmed { sheet.remove(entry.id) }
     case .roadmap(let roadmap, let place):
       telemetry.event("roadmap_deletion", properties: ["step": confirmed ? "confirm" : "cancel"])
       if confirmed { delete(roadmap, from: place) }
