@@ -20,7 +20,6 @@ import urllib.parse
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
 from local_stack import ROOT, Account, LocalStack, Origin  # noqa: E402
 
-LEADS = json.loads((ROOT / "packages/api-contract/gym/coach/first-content.json").read_text())["contextLeads"]
 # The questions the suite asks, each the story the provider plays; any other is answered in words.
 ROUTINE, PROPOSAL, SHARE = "Make me a push day", "Make Push day heavier", "Share my last workout"
 STOP, LOST, SLOW, SPEND = "Take your time", "Lose the connection", "Answer slowly", "Use up my allowance"
@@ -28,6 +27,9 @@ STOP, LOST, SLOW, SPEND = "Take your time", "Lose the connection", "Answer slowl
 SETUP, SWAP = "Build a short full body routine for three days each week", "Swap chin-ups for pulldowns"
 # The code a phone types to sign in, in place of the one the backend mailed.
 SIGN_IN_CODE = "482913"
+# What a story reads before it acts, since a question carries nothing of the log: the routine to change, the newest workout.
+READS = {PROPOSAL: ("list_routines", {"routineId": None}), SWAP: ("list_routines", {"routineId": None}),
+         SHARE: ("list_sessions", {"before": None, "beforeId": None, "limit": 1})}
 # What the lifter and the provider write in the stories, by kind, which no log but the suite's may hold: the questions, the
 # answers, and the names of the routines and the proposal's summary.
 WRITTEN = {
@@ -43,21 +45,26 @@ WRITTEN = {
 def first_content(body):
     content = body["messages"][0]["content"]
     texts = [block.get("text", "") for block in content if block.get("type") == "text"]
-    told = {ability: json.loads(text.split("\n", 1)[1]) for text in texts for ability, lead in LEADS.items() if text.startswith(lead + "\n")}
-    return (texts[-1] if texts else ""), told, any(block.get("type") == "image" for block in content)
+    return (texts[-1] if texts else ""), any(block.get("type") == "image" for block in content)
 
 
+# The turn's calls so far, each by its ability's name with its result, in order.
 def results(body):
-    last = body["messages"][-1]
-    if last["role"] != "user" or not isinstance(last.get("content"), list):
-        return []
-    return [block for block in last["content"] if block.get("type") == "tool_result"]
+    blocks = [block for message in body["messages"] if isinstance(message.get("content"), list) for block in message["content"]]
+    names = {block["id"]: block["name"] for block in blocks if block.get("type") == "tool_use"}
+    return [(names[block["tool_use_id"]], block) for block in blocks if block.get("type") == "tool_result"]
+
+
+def answer(result):
+    content = result["content"]
+    return json.loads(content if isinstance(content, str) else "".join(block.get("text", "") for block in content))
 
 
 # Anthropic's streaming Messages API, playing a story by the question: a question answered in words, a routine created, a
 # change proposed to it, the workout the lifter logged shared through the Share door, a picture seen, a round slow enough
 # to stop, to lose the connection under or to end the app in, and a round the stack then charges the month's whole
-# allowance. A round that carries the calls' results says what they came to. It takes the backend's mail too.
+# allowance. A story that needs the log reads it first (`READS`), and the round after a story's last call says what it
+# came to. It takes the backend's mail too.
 class Provider(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *args):
@@ -70,7 +77,7 @@ class Provider(http.server.BaseHTTPRequestHandler):
             return self.json({"id": "local-fixture"})
         if self.path.endswith("count_tokens"):
             return self.json({"input_tokens": 10})
-        question, told, picture = first_content(body)
+        question, picture = first_content(body)
         answered = results(body)
         self.server.stack.log("provider", "round", "answered" if answered else "first")
         self.send_response(200)
@@ -79,10 +86,12 @@ class Provider(http.server.BaseHTTPRequestHandler):
         self.end_headers()
         self.events([{"type": "message_start", "message": {"id": "msg_local", "role": "assistant", "content": [],
             "usage": {"input_tokens": 10, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}}])
-        if answered:
-            return self.said(self.after(question, answered))
-        routines = told.get("list_routines", {}).get("routines", [])
-        sessions = told.get("list_sessions", {}).get("sessions", [])
+        if question in READS and not answered:
+            return self.tool(*READS[question])
+        if question in READS and len(answered) == 1:
+            read = answer(answered[0][1])
+        elif answered:
+            return self.said(self.after(question, answered[-1][1]))
         bench = {"exerciseId": "bench-press", "sets": [{"reps": 5, "weightKg": 40}] * 3}
         chin_up, pulldown = {"exerciseId": "chin-up", "sets": [{"reps": 8}] * 3}, {"exerciseId": "lat-pulldown", "sets": [{"reps": 8, "weightKg": 45}] * 3}
         if question == ROUTINE:
@@ -91,15 +100,15 @@ class Provider(http.server.BaseHTTPRequestHandler):
             return self.tools([("create_routine", {"id": "full-body-000" + str(day), "name": "Full body " + "ABC"[day - 1], "position": day,
                                                    "entries": [bench, chin_up] if day == 2 else [bench]}) for day in (1, 2, 3)])
         if question == SWAP:
-            second = next((routine["id"] for routine in routines if routine.get("name") == "Full body B"), "")
+            second = next((routine["id"] for routine in read["routines"] if routine["name"] == "Full body B"), "")
             return self.tool("propose_routine_change", {"id": "proposal-0002", "routineId": second, "name": None, "summary": "Pulldowns for chin-ups.",
                                                         "entries": [bench, pulldown]})
         if question == PROPOSAL:
-            push = next((routine["id"] for routine in routines if routine.get("name") == "Push day"), "")
+            push = next((routine["id"] for routine in read["routines"] if routine["name"] == "Push day"), "")
             return self.tool("propose_routine_change", {"id": "proposal-0001", "routineId": push, "name": None, "summary": "Five kilos more.",
                                                         "entries": [{"exerciseId": "bench-press", "sets": [{"reps": 5, "weightKg": 45}] * 3}]})
         if question == SHARE:
-            return self.tool("share_session", {"sessionId": sessions[0]["id"] if sessions else ""})
+            return self.tool("share_session", {"sessionId": next((session["id"] for session in read["sessions"]), "")})
         if question == STOP:
             self.slowly(["Let me ", "read ", "your ", "notes ", "first."], 1.5)
             return self.tool("list_notes", {}, index=1)
@@ -113,14 +122,11 @@ class Provider(http.server.BaseHTTPRequestHandler):
             return self.said(["That was a long answer."])
         self.said(["Start with the empty bar and add five kilos a set."])
 
-    def after(self, question, answered):
-        result = answered[0]
+    def after(self, question, result):
         if result.get("is_error"):
             return ["That did not work."]
         if question == SHARE:
-            content = result["content"]
-            content = content if isinstance(content, str) else "".join(block.get("text", "") for block in content)
-            return ["Here is the link: " + json.loads(content).get("url", "")]
+            return ["Here is the link: " + answer(result).get("url", "")]
         return {ROUTINE: ["Push day is in your routines."], PROPOSAL: ["Apply it when you are ready."], SWAP: ["Apply it when you are ready."],
                 STOP: ["Your notes are empty."], SETUP: ["Three full-body days are in your routines."]}.get(question, ["Done."])
 

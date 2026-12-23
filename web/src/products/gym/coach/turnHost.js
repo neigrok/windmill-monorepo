@@ -5,20 +5,11 @@ import { Id } from '../../../platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../platform/domain-kit/runner.js';
 import { ReplicaChanged } from '../../../platform/sync/engine.js';
 import { HostRefused, HostUnavailable } from '../../../platform/agent/turn.js';
-import { AbilityRefusals, CoachMessage, CoachRules, CoachThread, CoachTurnBounds, Conversation } from '../domain/coach/conversation.js';
+import { AbilityRefusals, CoachMessage, CoachRules, CoachThread, Conversation } from '../domain/coach/conversation.js';
 import { AbilityRequest, RecordShareCall, RunAbility, SERVER_RUN } from '../domain/coach/runAbility.js';
 import { BeginRound, CoachPictureRow, EndTurn, EndTurnAtSignOut, FailTurn, ForgetRunningTurn, Mark, RecoverMark, StreamTurnText, WithdrawTurn,
   writersOwn } from '../domain/coach/turn.js';
-import { LogRead } from '../domain/coach/abilityReads.js';
 import { TrainingLog } from '../domain/trainingReads.js';
-
-// Each context read as catalog/3 asks for it: the newest page, every routine.
-const CONTEXT_INPUTS = Object.freeze({
-  list_sessions: { before: null, beforeId: null, limit: LogRead.defaultPage },
-  list_notes: {},
-  list_exercises: {},
-  list_routines: { routineId: null },
-});
 
 // A refusal of the turn's own record that is not the record gone or ended: a defect of this browser's turn, which the
 // host reports once a turn and the engine ends `host-fault`.
@@ -47,10 +38,10 @@ export class GymTurn {
   }
 }
 
-// What gym does in a turn the engine runs (gym Coach on the AI service §4): it opens with the context reads, the history
-// and the pictures; runs every call through the replica executor, or a share through the Share door; writes the text at
-// the web's pace and the mark at each round; and ends, withdraws or recovers the turn, each in one local write on the
-// turn's replica.
+// What gym does in a turn the engine runs (gym Coach on the AI service §4): it opens with the history, the pictures and
+// which workout is open, and reads nothing of the log until the model asks; runs every call through the replica executor,
+// or a share through the Share door; writes the text at the web's pace and the mark at each round; and ends, withdraws or
+// recovers the turn, each in one local write on the turn's replica.
 export class GymTurnHost {
   constructor({ engine, catalog, profile, shares, appBaseUrl, telemetry, zone, newPictureId, now = () => performance.now(),
     timers = globalThis, textEvery = 1000 }) {
@@ -113,10 +104,6 @@ export class GymTurnHost {
     return this.answered(await runner.run(action), runner, lease);
   }
 
-  async ability(lease, request) {
-    return this.run(lease, new RunAbility(request, lease.turn.coach, 'bound', this.catalog, this.appBaseUrl));
-  }
-
   async open(input) {
     const lease = this.next?.turnId === input.turnId ? this.next : null;
     this.next = null;
@@ -124,27 +111,17 @@ export class GymTurnHost {
     lease.hold();
     this.answering({ message: lease.turn.coach, text: '' });
     const runner = this.runnerOn(lease.binding);
-    const workout = runner.read(CoachMessage.scope, (read) => new TrainingLog(read).open?.id ?? null);
-    const reads = [...Object.entries(CONTEXT_INPUTS), ...(workout ? [['get_session', { sessionId: workout.json, review: false }]] : [])];
-    const context = [];
-    let bytes = 0;
-    for (const [name, request] of reads) {
-      const answered = await this.ability(lease, AbilityRequest.context(name, request));
-      this.telemetry.ability({ name, outcome: answered.kind === 'result' ? 'ok' : 'refused', code: answered.kind === 'result' ? null : answered.code });
-      if (answered.kind !== 'result' || bytes + answered.jcs.length > CoachTurnBounds.contextReadBytes) continue;
-      bytes += answered.jcs.length;
-      context.push(this.profile.context(name, answered.jcs));
-    }
-    const { history, rows } = runner.read(CoachMessage.scope, (read) => {
+    const { openWorkout, history, rows } = runner.read(CoachMessage.scope, (read) => {
       const conversation = new Conversation(read.repository(CoachMessage).children(lease.turn.thread, 'threadId', 'drawn'));
-      return { history: conversation.history(lease.turn.coach),
+      return { openWorkout: new TrainingLog(read).open, history: conversation.history(lease.turn.coach),
         rows: conversation.contextPictures(lease.turn.lifter).map((picture) => CoachPictureRow.decode(picture.id, read.device(CoachPictureRow.key(picture.id)))) };
     });
     // The AI service holds a picture for the turn under an id this turn mints, so each turn uploads its pictures once.
     const pictures = rows.filter((row) => row !== null).map((row) => ({ pictureId: this.newPictureId(), mediaType: row.model.mediaType,
       bytes: Uint8Array.from(atob(row.model.data), (character) => character.charCodeAt(0)) }));
+    const opening = { lease, history: this.profile.history(history), context: this.profile.setting(openWorkout), pictures };
     lease.opened = true;
-    return { lease, history: this.profile.history(history), context, pictures };
+    return opening;
   }
 
   // Coach engine §5, the process ends: the turn the mark names, while its writer has not ended it, with the round the
@@ -212,7 +189,8 @@ export class GymTurnHost {
   // A call is the round that delivered it and the model's id for it (gym Coach on the AI service §4.2).
   async execute(lease, identity, call) {
     const request = new AbilityRequest({ round: identity.callId, callId: call.id, name: call.name, input: call.input });
-    const outcome = SERVER_RUN.includes(call.name) ? await this.share(lease, request) : await this.ability(lease, request);
+    const outcome = SERVER_RUN.includes(call.name) ? await this.share(lease, request)
+      : await this.run(lease, new RunAbility(request, lease.turn.coach, 'bound', this.catalog, this.appBaseUrl));
     if (outcome.kind === 'result') return { ok: true, content: new TextDecoder().decode(outcome.jcs) };
     return { ok: false, code: outcome.code };
   }

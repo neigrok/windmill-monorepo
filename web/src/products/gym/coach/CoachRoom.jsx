@@ -239,6 +239,11 @@ const END_LINES = {
   interrupted: () => t('gym.coach.end.interrupted'),
 };
 
+// Three dots that move while an answer is on its way, read aloud as `label` where no words beside them say it.
+function Working({ label }) {
+  return <span className="gym-coach-dots" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}><i /><i /><i /></span>;
+}
+
 function CoachAnswer({ message, live, stopping, catalog, movements }) {
   const [reading, setReading] = useState(false);
   const text = live ?? message.text;
@@ -246,10 +251,10 @@ function CoachAnswer({ message, live, stopping, catalog, movements }) {
   if (message.answering === 'elsewhere') {
     return <li className="gym-coach-turn is-coach">
       {text && <p className="gym-coach-text">{text}</p>}
-      <p className="gym-coach-elsewhere"><Smartphone size={16} aria-hidden="true" />{t('gym.coach.answeringElsewhere')}<span className="gym-coach-dots" aria-hidden="true"><i /><i /><i /></span></p>
+      <p className="gym-coach-elsewhere"><Smartphone size={16} aria-hidden="true" />{t('gym.coach.answeringElsewhere')}<Working /></p>
     </li>;
   }
-  const steps = message.steps.filter((step) => step.ok).map((step) => catalog?.ability(step.name)?.phrase).filter(Boolean);
+  const steps = [...new Set(message.steps.filter((step) => step.ok).map((step) => catalog?.ability(step.name)?.phrase).filter(Boolean))].join(' · ');
   return <li className="gym-coach-turn is-coach">
     {text && <p className="gym-coach-text">{text}</p>}
     {message.routines.length > 0 && <ul className="gym-coach-made" aria-label={t('gym.coach.routine.madeLabel')}>
@@ -261,7 +266,7 @@ function CoachAnswer({ message, live, stopping, catalog, movements }) {
     </ul>}
     {end && <p className="gym-coach-end">{end}</p>}
     {message.answering === 'here'
-      ? <p className="gym-coach-steps">{stopping ? t('gym.coach.stopping') : [...new Set(steps)].join(' · ')}</p>
+      ? <p className="gym-coach-steps">{stopping ? t('gym.coach.stopping') : steps || <Working label={t('gym.coach.thinking')} />}</p>
       : message.read && <button type="button" className="gym-coach-receipt-door" onClick={() => setReading(true)}>
         <BookOpen size={16} aria-hidden="true" />{receiptWords(message.read)}<ChevronRight size={16} aria-hidden="true" />
       </button>}

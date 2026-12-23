@@ -11,8 +11,6 @@ test('the room reads the words Coach\'s model reads as the contract\'s own files
   assert.equal(COACH_WORDS.prompt, contract('prompt.md'));
   assert.deepEqual(COACH_WORDS.firstContent, JSON.parse(contract('first-content.json')));
   assert.deepEqual(COACH_WORDS.refusals, JSON.parse(contract('refusals.json')));
-  assert.deepEqual(Object.keys(COACH_WORDS.firstContent.contextLeads).sort(),
-    ['get_session', 'list_exercises', 'list_notes', 'list_routines', 'list_sessions']);
   assert.equal(COACH_WORDS.firstContent.pictureOnlyQuestion, 'Please help me with this photo.');
 });
 

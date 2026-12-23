@@ -134,8 +134,9 @@ python3 tools/coach-e2e/gym_stack.py --backend-binary <build>/windmill_server --
 
 The ports are those of `room_stack.py`, in its order; the databases are on the Postgres socket in `/tmp`, on the port
 `PGPORT` names or 5432. The provider plays a story by the question a turn's first content ends with (`Provider` names each): a question
-answered in words, `create_routine`, `propose_routine_change` on the routine it made, `share_session` of the newest
-workout (Coach is not offered a workout's writes, so the suite trains the routine on the phone first), a picture seen,
+answered in words, `create_routine`, `propose_routine_change` on the routine it made after `list_routines` names it,
+`share_session` of the newest workout after `list_sessions` names it (Coach is not offered a workout's writes, so the
+suite trains the routine on the phone first), a picture seen,
 three full-body days created signed out and a change to the second, a round slow enough to stop, to lose the connection under or to end the app in,
 and one after which the stack spends the rest of the account's month in its throwaway ledger, so the next question is
 refused `subject_exhausted`. The origin cuts the
