@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use actions::calls::{CallPlace, PlannedCalls, ServerCalls};
+use actions::calls::{PlannedCalls, ServerCalls};
 use actions::claim_listing_refresh::ClaimListingRefresh;
 use actions::errors::CallFailure;
 use actions::refresh_listing::RefreshListing;
@@ -42,6 +42,7 @@ use sync_server::ports::clock::Clock;
 use sync_server::ports::product::{Binding, NothingElsewhere};
 use sync_server::ports::store::{ReadTransaction, Store};
 use sync_server::runtimes::InlineRuntime;
+use sync_server::threads::CallPlace;
 
 // Roadmap admitting the rails vectors with its read models written to the `roadmap` schema.
 pub struct ProjectedAdmission;

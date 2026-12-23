@@ -9,7 +9,7 @@ Talk runs every file here, and its runner fails on a file it does not run.
 it writes. `reference.py` is a second derivation: the pause rule, a take and a recovery, written from the
 specification and this file, reading nothing `generate.py` states. `check.py` requires the reference to give every
 answer the files state by hand, and holds the scripts to the AI wire and the marks to the registry;
-`check.py --self-test` also proves it refuses 130 wrong sets of files. The reference checks and writes nothing.
+`check.py --self-test` also proves it refuses wrong sets of files. The reference checks and writes nothing.
 
 ```sh
 python3 packages/api-contract/journal/talk/generate.py --check
@@ -21,8 +21,8 @@ python3 packages/api-contract/journal/talk/check.py --self-test
 | File | Cases | Runs |
 |---|---|---|
 | `pauses.json` | 6 frames and their energies, 22 sequences and their commits | `PauseRule` |
-| `saves.json` | 17 scenes | `SaveSpoken` |
-| `takes/<name>.json` | 170 stories, 1,163 steps | `Talk`, `Take`, `TakeRecovery` |
+| `saves.json` | 21 scenes | `SaveSpoken` |
+| `takes/<name>.json` | 175 stories, 1,187 steps | `Talk`, `Take`, `TakeRecovery` |
 
 `pauses.json` and `saves.json` are the kit's arrays of `{name, input, expect}`, compared by JCS
 ([kit forms](../../domain-kit/README.md)). A file of `takes/` is one story in the form `journal-take/v1`, a
@@ -136,7 +136,8 @@ The scene of the journal corpus's [`page-actions.json`](../domain/README.md#acti
 - `body` null leaves the page as it is, and `typedOver` is null with it: the decision writes the mark and nothing else.
 - Otherwise `typedOver` is the page the words were spoken over, a whole document: the page as the take or the recovery
   last saved it, or before that as it found it. The decision is `SavePage`'s for that document with `body` and `source` in
-  place of its own, and the mark's write with it. So a take's words join a page that has come since, each later save
+  place of its own, and the mark's write with it, but that no body deletes the page: one without writing takes out the
+  passage and leaves the day's ratings. So a take's words join a page that has come since, each later save
   takes their place there, and a passage emptied takes out its own words alone. A page as it was last saved writes the
   mark alone. A refusal of `SavePage`'s is the refusal, and then the mark is not written either.
 - `whilePage` null writes whatever the page holds. Otherwise it is a digest in the mark's form, and the decision
@@ -609,9 +610,10 @@ runner claims.
   digest of the page it was written with, and reads that page by its lengths. While
   `journal/sync/journal.registry.json` holds no such row, a mark is held to the Talk contract's shape, stated once in
   `check.py`; the check prints which it ran against.
-- `saves.json`: a guarded save is `unchanged` exactly when the digest of the page as the scene holds it differs; a save into a
-  day after today or over 131,072 bytes is refused; every other decision writes the mark, the page's words with the page they
-  were spoken over, and signed out in the place of the day's earlier saves. The mark alone writes nothing else.
+- `saves.json`: a guarded save is `unchanged` exactly when the digest of the page as the scene holds it differs; a save over
+  131,072 bytes is refused; every other decision writes the mark, and the page's words with the page they were spoken over;
+  signed out it joins them to the page drawn and writes the day whole, its ratings with it, in the place of the day's
+  earlier saves. The mark alone writes nothing else, and no save signed in writes a rating.
 - Every clause the files pin has a story, and every story is named by a clause: the table `PINS`.
-- The self-test changes the files 132 ways, each a mistake an implementation or an author could make, and requires
+- The self-test changes the files 134 ways, each a mistake an implementation or an author could make, and requires
   every one refused: 39 of them are a reviewer's, written without reading this folder's generator or checker.

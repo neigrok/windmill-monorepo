@@ -121,7 +121,7 @@ length (§2.4). A client draws a minted id again while it is taken (§4.4).
 | `const` | joins as `fww`; a client writes it only in the create |
 | `time` | a device-reported instant, an integer epoch ms; joins as `const`; clamped at admission (§10.4) |
 | `serial` | an integer assigned by the server at admission; command predictions may overlay it locally, never write it |
-| `text` | a string merged by the server, or replaced by a command (§6.11); clients never join it |
+| `text` | a string merged by the server, or replaced by a command (§6.11); a client's engine never joins it |
 
 Every field also has:
 - a **writer**: `client`, or `server` (only the server writes it);
@@ -454,14 +454,14 @@ A product's **rails** are the deployment that serves its registry: its own servi
 its live socket. A client keeps one store for each product it syncs, with its own replicas, door base and live socket,
 and each store speaks its product's registry alone.
 
-- **Hello names the registry.** Every `200` hello MUST answer `composition` (§9.2), the `registry` of the registry it
-  serves. No other status carries it, and a `composition` that is not a string is none.
+- **Hello names the registry.** Every `200` hello MUST answer `registry` (§9.2), the name of the registry it
+  serves. No other status carries it, and a `registry` that is not a string is none.
 - **Hello first.** A replica sends no pull, push or live upgrade after an engine start until a `200` hello names its
   registry. A `200` hello that names none, or another, MUST stop it: the replica applies nothing of that hello, not its
-  offset sample (§10.4) or its `as` (§9.1), and reports why, `composition-missing`, or `composition-mismatch` with the
-  name served.
+  offset sample (§10.4) or its `as` (§9.1), and reports why, `registry-missing`, or `registry-mismatch` with the name
+  served.
 - **The stop.** A stop holds the whole store, every replica of it, as `upgradeRequired` does (§7.4): it is kept
-  in memory, published in `SyncStatus` as `compositionStop` with its reason, and filed once as a telemetry issue.
+  in memory, published in `SyncStatus` as `registryStop` with its reason, and filed once as a telemetry issue.
   While it holds, the store sends no pull, push or live upgrade, and commits queue as they do offline. Hello is
   retried on §7.5's start, foreground and reconnect triggers, backing off as the sender does (§7.4). A `200` hello
   that names the registry clears the stop; a hello of any other status leaves it.
@@ -1297,12 +1297,10 @@ The owner gates are held until step R's transaction, or a fault path's (§6.6), 
    - `n ≤ last_n`: no stored row, or a digest ≠ `digest(intent)` → `409 replica-forked` (stop).
      Otherwise answer the stored result.
    - `n > last_n + 1` → `409 gap` (stop).
-   - An intent is refused `base-unknown` when it writes a text, one field of one record, that an earlier
-     intent of this request writes whose answer is `clock-skew` or `base-unknown`. Both come again, in
-     order (§7.7): admitted first, the later write would see the earlier one put back the words it took
-     out. Nothing else waits: an intent that writes other texts is judged on its own, and so is one whose
-     earlier write is refused for good. So a write waits until the one before it is answered `ok` or has
-     its notice, and no longer.
+   - An intent is refused `out-of-turn` when it writes a text, one field of one record, that an earlier
+     intent of this request writes whose answer is `clock-skew`, `base-unknown` or `out-of-turn`. Both
+     come again, in order (§7.7): admitted first, the later write would see the earlier one put back the
+     words it took out. It waits until that one is answered `ok` or refused for good, and nothing else waits.
    - Otherwise `admit`.
 5. **Bound the work.** Once the request has admitted an intent and `PUSH_WORK_MS` have passed, stop
    and return `retry {n, retryAfterMs: 0}` naming the first unprocessed intent. An answer from
@@ -2271,7 +2269,7 @@ command entry or an inverse slot that cannot bind yet, asks the server nothing, 
 for a kick: a held entry's release, a commit, an undo, a pull's new epoch and a sign-in each are one.
 
 **What holds work back.** The Swift and Kotlin engines publish it as `SyncStatus`: `online`,
-`authPaused`, `upgradeRequired`, `compositionStop` (§2.4 One registry a product) and `failedPushes`, the
+`authPaused`, `upgradeRequired`, `registryStop` (§2.4 One registry a product) and `failedPushes`, the
 records of the unsent entries of each scope whose last push failed with anything but a `400`, `409`
 or `413`, until a push of that scope is
 answered `200` or one of those three (a `400` or `413` changes the next push, a `409` re-identifies or
@@ -2630,6 +2628,7 @@ notice of its own, as step 3 states):
         out-stamp before.
      5. `meta.hlc` and `hlcHigh` become `max(admittedHigh, the new stamps)`, shared by every tab.
    - `base-unknown`: every text delta of `e` switches to `base: {text: baseTexts[…]}`.
+   - `out-of-turn`: `e` goes as it was written.
 2. **Remove `e`.**
 3. **Fold dependents.** A *dependent* is a delta or command of a later entry that touches, or whose
    ordinary references (D-10) name, a record created in `e` (by a delta or by `predict`), that carries
@@ -3111,7 +3110,8 @@ Then, in one local transaction:
   3. The finish, in one local transaction. Acked entries resolve: the server holds them. On Keep:
      delete A's confirmed rows, `SpentId` rows, cursors, `KnownScope` rows and staging, preserve its
      durable product device rows, and set `state := dormant`; remaining entries and pending work
-     resume on the next sign-in as A. On Discard:
+     resume on the next sign-in as A. A product may name, in an optional hook, the device rows that end with a
+     sign-out; Keep deletes those too, in the same transaction, and Cancel none. On Discard:
      delete the replica with its device rows, and its entries end `discarded`. Discard removes them from this device; it
      cannot recall a sent entry the server may already have admitted.
   4. The `anon` replica, created if absent, becomes the active one, unpaused (§9.1), and A's
@@ -3232,7 +3232,7 @@ doubt (§7.9), whether or not its id changed.
 | `ready` | an inverse slot materialized with nothing left to restore (§7.3 Undo of an act) | `resolved` (vacated, never numbered) |
 | `held`, `ready` | a write map merges its delete target into an existing record (§7.7) | `refused` (`target-merged`, a notice, or none for an orphan whose origin's notice decodes) |
 | `sent` | `ok` | `acked` |
-| `sent` | `clock-skew`, `base-unknown` | `ready` (recovered, same position) |
+| `sent` | `clock-skew`, `base-unknown`, `out-of-turn` | `ready` (recovered, same position) |
 | `sent` | another refusal; a 400 or 413 on a one-intent request (§7.4) | `refused` (a notice, or none for an orphan whose origin's notice decodes) |
 | `sent` | transport error, 401, 503, `retry`; a 400 or 413 on a several-intent request (halved, §7.4) | `sent` |
 | `sent` | re-identify (fork guard, `replica-forked`, `replica-foreign`, `gap`, epoch change) | `ready` |
@@ -3440,16 +3440,14 @@ A thin dead row is `{t, id, life, born?, seq}`.
 
 ```ts
 → { serverTime, epoch, as: string | null, schema: number, minSchema: number,
-    composition: string,                       // the registry's name (§2.4 One registry a product)
+    registry: string,                          // the registry's name (§2.4 One registry a product)
     holdsRecords?: Record<product, boolean>,   // authenticated callers; every product the registry declares
     holdings?: Record<product, { count: number, lastWrittenAt: number | null }> }
                                                 // authenticated callers; every product with a headline type
 ```
 
 A client reads `minSchema` from a `200` hello only: one above its registry `version` stops sync as
-the server's `426 upgrade-required` does (§9.6). Another status carrying a `minSchema` is no verdict. A replica reads
-`composition` before anything else of a `200` hello, and stops on one that names another registry or none (§2.4 One
-registry a product).
+the server's `426 upgrade-required` does (§9.6). Another status carrying a `minSchema` is no verdict.
 `holdsRecords` is present iff `as` is an account A; a hello whose credential does not resolve
 answers `401` (§9.1). `holdsRecords[p]` is true
 iff `acct:A/<p>` holds a row that `visible` (§7.6) accepts, of a `primary` type (§2.4): an existence
@@ -3590,6 +3588,7 @@ engine's telemetry budget of 30 a minute.
 | `stale` | §6.1 step 7; product checks and commands |
 | `cap` | §6.1 step 12; §7.1 step 8 (local) |
 | `base-unknown` | §6.11 (recovered, §7.7) |
+| `out-of-turn` | §6.2 step 4 (recovered, §7.7) |
 | `request-conflict` | §6.3 |
 | `request-running` | §6.3 (server origin; retry later) |
 | `internal` | §6.3; §6.6 |
@@ -3610,7 +3609,7 @@ product copy shows its generic refusal line.
 | `RECEIPT_MAX_BYTES` | 67 108 864 UTF-8 bytes (64 MiB) of canonical `windmillKit` metadata. Positive test overrides may only shrink it. |
 | `SCOPED_RESPONSE_MAX_BYTES` | 71 303 168 UTF-8 bytes (68 MiB), one complete opted result plus its push envelope. Positive test overrides may only shrink it. |
 | `PUSH_RESPONSE_MAX_BYTES` | 4 194 304 UTF-8 bytes (4 MiB), a complete push response of ordinary results with its envelope (§9.3): a batch stops before a result that would pass it (§6.2 step 5), and an ordinary result that would pass it alone is refused (§6.1 step 16). The copies of a batch's first `n` go together whatever their size. Positive test overrides may only shrink it. |
-| `HELLO_RESPONSE_MAX_BYTES` | 65 536 UTF-8 bytes (64 KiB), a complete hello response (§9.2). A registry's widest has `serverTime` and each holding's `count` and `lastWrittenAt` at 2^53 − 1, `as` at `ACCOUNT_ID_BYTES`, the epoch at its 64 bytes (D-18) and each `holdsRecords` false. Each product adds at most twice its name's bytes and 72 to it, and `composition` 17 bytes and the registry's name. A server serves no registry whose widest hello passes it, so it answers none longer. |
+| `HELLO_RESPONSE_MAX_BYTES` | 65 536 UTF-8 bytes (64 KiB), a complete hello response (§9.2). A registry's widest has `serverTime` and each holding's `count` and `lastWrittenAt` at 2^53 − 1, `as` at `ACCOUNT_ID_BYTES`, the epoch at its 64 bytes (D-18) and each `holdsRecords` false. Each product adds at most twice its name's bytes and 72 to it, and `registry` 14 bytes and the registry's name. A server serves no registry whose widest hello passes it, so it answers none longer. |
 | `PUSH_WORK_MS` | 50 |
 | `PULL_PAGE_BYTES` | 1 048 576 (at least one row) |
 | `PULL_MAX_SCOPES` / `PULL_MAX_BYTES` | 64 / 65 536 (admits `PULL_MAX_SCOPES` scopes with their cursors) |
@@ -3692,8 +3691,8 @@ service and its clients pass it for their role.
 
 | Role | Files |
 |---|---|
-| all | `constants.json`, `stamp/{order,codec}`, `hlc/{tick,observe}`, `jcs/values`, `join/{lww,ranked,fww,life,born,record}`, `derive/slug`, `identity/seeded`, `digest/{row,scope}`, `protocol/*.jsonl` (hello, push, pull, live, join, skew and whole transcripts) |
-| server | `identity/table` (every §4.3 cell), `admit/*`, `text/{tokens,script,diff3,merge}`, `envelope/{credentials,bodies,versions}`, `push/serve`, `pull/{serve,hello}`, `live/death`, `machine/scope` |
+| all | `constants.json`, `stamp/{order,codec}`, `hlc/{tick,observe}`, `jcs/values`, `join/{lww,ranked,fww,life,born,record}`, `derive/slug`, `identity/seeded`, `digest/{row,scope}`, `text/{tokens,script,diff3}`, `protocol/*.jsonl` (hello, push, pull, live, join, skew and whole transcripts) |
+| server | `identity/table` (every §4.3 cell), `admit/*`, `text/merge`, `envelope/{credentials,bodies,versions}`, `push/serve`, `pull/{serve,hello}`, `live/death`, `machine/scope` |
 | client | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `view/{drawn,stored,declared}`, `commit/*`, `hold/{release,undo}`, `refusal/{fold,restamp,base-unknown,transport}`, `write/map`, `lineage/{signin,signout,start}`, `pull/pages`, `machine/{intent,replica}`, `undo/*` |
 
 Runners assert exact equality, comparing values by `jcs`.
@@ -3782,7 +3781,13 @@ own changes revived, and the name of each step it linked from, until the person 
 [Roadmap on the sync engine](roadmap-on-the-engine.md) §6), `carry:<T>` (the carry-over's ledger of what it carried of
 the old bundle's roadmap `T` and the words of each record it set aside, Roadmap on the sync engine §8.2), `made:<T>`
 (`{}`: this device made the roadmap `T`, which reads as read while its scopes boot; an account change lets it go, and a
-subtree the server joins to another loses it, §7.7 step 1), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`) and `picture:<id>` (`localOnly`), as
+subtree the server joins to another loses it, §7.7 step 1), `stepDrafts:<T>` (`localOnly`: the words a person typed on the
+steps of the roadmap `T` and has not confirmed, one draft per step by the step's id, with the text each started from; pending
+work a sign-out counts), `chatDrafts:<T>` and `chatDrafts:all` (`localOnly`: the words and the photo a person has not sent to
+Coach about the roadmap `T` or about every roadmap, one draft for each thing asked about, by its step's id; pending work as
+the drafts of steps are), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`), `replaced:<proposalId>`
+(`localOnly`: the words an Apply on this device replaced or removed, kept until the proposal, its conversation or its roadmap
+is deleted or the account's sign-out finishes) and `picture:<id>` (`localOnly`), as
 [Roadmap Coach](roadmap-coach.md) §7–§9 use them.
 **Surfaces:** web, iOS. Roadmap's server-origin doors (MCP, the fork) are Roadmap on the sync engine
 §7's. **Subscriptions** (§7.9): a tree and its overlay for each `tree` record the replica holds; a reader's
@@ -4220,9 +4225,11 @@ text write over the text it was typed over (§6.11), so two edits of one page bo
 joins the account's page of its day, the account's words first. `check` refuses a day the Gregorian calendar does not
 have with `invalid`. A body is kept byte for byte.
 
-**Ratings** are registers: null is no answer and zero is one. A save writes only what a person answered or took back in
-it, so a page that joins keeps the account's answers where it gave none. A rating without words is kept and makes no
-page. `source` says how the words came: `typed`, or `spoken` from the first words of Talk on.
+**Ratings** are registers: null is no answer and zero is one. Signed in, a save writes only what a person answered or
+took back in it. A page that joins keeps the account's answers where it gave none. A rating without words is kept and
+makes no page. One given before the device has read the day, and equal to the one it holds, is not written (§7.1), so
+another device's change of it stands. `source` says how the words came: `typed`, or `spoken` from the first words of
+Talk on.
 
 **A delete** is a save of the empty page, a blank body, null ratings and `source` typed, whether a person deleted the
 page or typed its words away. It takes out the words its device saw, leaves those it did not, and erases the page's
@@ -4232,9 +4239,10 @@ Undo. The editor opens today's page alone; an earlier one can be deleted.
 **Older versions.** A write that replaces a page's text keeps the newest 10 of its day, then the account's newest 500,
 its newest 8 388 608 bytes, and none replaced more than 90 days before.
 
-**Signed out.** A day's save supersedes the one before it (§7.1), so one write a day waits for a sign-in, carrying all
-that it answered and retired. A device whose journal holds no written page joins an account without the question of
-§7.10.
+**Signed out.** With no server to join two edits the device does: a save merges its words into the page the device
+draws, by §6.11's `diff3`, and supersedes the day's save before it (§7.1). So one write a day waits for a sign-in,
+carrying all that was answered and retired; its ratings count as given when the last of its saves was made. A device
+whose journal holds no written page joins an account without the question of §7.10.
 
 **First run.** The first keystroke retires `placeholder`, and on the iPhone so does the press of Talk that begins a
 take ([Journal Talk](journal-talk.md) R-17). The first page kept retires `privacyLine` and `firstPage` in its own

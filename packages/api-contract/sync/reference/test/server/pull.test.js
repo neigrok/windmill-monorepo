@@ -41,11 +41,11 @@ test('pull/hello.json replays through hello', () => {
 
 test('the widest hello of every registry is a few hundred bytes, far within HELLO_RESPONSE_MAX_BYTES', () => {
   const widest = '9007199254740991';
-  assert.equal(jcs(widestHello(gymRegistry)), `{"as":"${'a'.repeat(64)}","composition":"gym","epoch":"${'e'.repeat(64)}",`
-    + `"holdings":{"gym":{"count":${widest},"lastWrittenAt":${widest}}},"holdsRecords":{"gym":false},"minSchema":17,"schema":17,"serverTime":${widest}}`);
+  assert.equal(jcs(widestHello(gymRegistry)), `{"as":"${'a'.repeat(64)}","epoch":"${'e'.repeat(64)}",`
+    + `"holdings":{"gym":{"count":${widest},"lastWrittenAt":${widest}}},"holdsRecords":{"gym":false},"minSchema":17,"registry":"gym","schema":17,"serverTime":${widest}}`);
 
   const measured = [gymRegistry, journalRegistry, roadmapRegistry, registry].map((served) => [served.name, utf8(jcs(widestHello(served))).length]);
-  assert.deepEqual(measured, [['gym', 333], ['journal', 345], ['roadmap', 276], ['probe', 337]]);
+  assert.deepEqual(measured, [['gym', 330], ['journal', 342], ['roadmap', 273], ['probe', 334]]);
   assert.ok(measured.every(([, bytes]) => bytes <= CONSTANTS.HELLO_RESPONSE_MAX_BYTES));
 });
 

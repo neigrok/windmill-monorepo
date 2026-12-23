@@ -18,7 +18,7 @@ import { RecordMap } from '../../core/references.js';
 import { checkArgument, checkFieldValue, checkId } from '../../core/values.js';
 import { Stamp } from '../../core/stamp.js';
 import { decide, opOf } from '../../server/identity.js';
-import { diff3, editScript, mergeText, mergedFlag, splitWords, tokenize } from '../../server/textmerge.js';
+import { diff3, editScript, mergeText, mergedFlag, splitWords, tokenize } from '../../core/textmerge.js';
 import { registry } from '../../vectors/fixtures.js';
 import { doubleOf } from '../../vectors/jcs.js';
 

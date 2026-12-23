@@ -15,7 +15,7 @@ import { checkArgument, checkFieldValue, checkId, lengthIn } from '../core/value
 import { aloneResponseBytes, holdsNul } from '../core/wire.js';
 import { accessOf, scopeKeyOf } from './access.js';
 import { decide, opOf } from './identity.js';
-import { isBlank, mergeText, mergedFlag } from './textmerge.js';
+import { isBlank, mergeText, mergedFlag } from '../core/textmerge.js';
 
 export class Refusal extends Error {
   constructor(code, detail) {

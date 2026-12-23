@@ -900,7 +900,7 @@
               "as": "A",
               "schema": 6,
               "minSchema": 2,
-              "composition": "probe"
+              "registry": "probe"
             }
           }
         },

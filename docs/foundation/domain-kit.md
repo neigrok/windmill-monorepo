@@ -50,9 +50,9 @@ with their test support `DomainKitTesting` and `:domain-kit-testing`.
 `Change`, `Command`, `DeviceWrite`, `Gesture`, `CommitOutcome`, `CommitReceipt`, `ViewMode`,
 `Record`, `Notice`, `UndoOffer`, the `Replica` port and the readers `ScopeReader` and
 `CommitContext`. `SyncCore` holds `JSON`, `Stamp`, `ScopeRef`, `Registry`, `RefusalCode`, `Quantum`,
-`MeasureUnit` and the engine's `Constants`. `SyncSchema` holds the generated registry and, per
-product, its scope and names (`Gym.scope`, `Gym.Types.note`). Together they are the kit's whole lower
-boundary.
+`MeasureUnit`, the text merge `diff3` (engine §6.11) and the engine's `Constants`. `SyncSchema` holds
+the generated registry and, per product, its scope and names (`Gym.scope`, `Gym.Types.note`). Together
+they are the kit's whole lower boundary.
 
 **D-3 Layer.** One of: engine API, engine runtime, kit, product domain, picture, agent, UI, test,
 composition (the app). Each module belongs to exactly one, the row of §2.2 that lists it.
@@ -2460,8 +2460,9 @@ pages asks before adoption on web and native; an empty account adopts silently. 
 `anonCount.page`; the decision also covers `journalState` entries, and an unanswered question sends nothing. A device
 whose journal holds no written page joins without a question. Work belonging to another account never joins.
 
-Signed-out pages join as any other record does. While the replica is anonymous nothing stands under a page, so a save
-writes the day whole over an empty page and names the day's earlier saves in engine `opts.supersede`, with every
-`journalState` field the device holds retired. The write and the supersession commit together; a failed commit leaves the
-earlier save intact. So one write a day reaches the account, which joins it to its own page of that day, the account's
-words first, and keeps its own answers where the write gives none.
+Signed-out pages join as any other record does. While the replica is anonymous no server joins two edits, so a save does:
+it merges its words into the page drawn by the engine's own `diff3`, over the text they were typed over. Then, as nothing
+stands under a page there, it writes the day whole over an empty page and names the day's earlier saves in engine
+`opts.supersede`, with every `journalState` field the device holds retired. The write and the supersession commit
+together; a failed commit leaves the earlier save intact. So one write a day reaches the account, which joins it to its
+own page of that day, the account's words first, and keeps its own answers where the write gives none.

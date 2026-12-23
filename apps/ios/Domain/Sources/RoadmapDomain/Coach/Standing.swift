@@ -78,16 +78,16 @@ enum RoadmapCaps {
 }
 
 // What reads the device's copy one scope at a time: the runner outside an act, or an act's reader during its load.
-protocol CopyReading {
+public protocol CopyReading {
   func reading<T>(_ scope: ScopeRef, _ body: (Reader) throws -> T) throws -> T
 }
 
 extension ActionRunner: CopyReading {
-  func reading<T>(_ scope: ScopeRef, _ body: (Reader) throws -> T) throws -> T { try read(scope, body) }
+  public func reading<T>(_ scope: ScopeRef, _ body: (Reader) throws -> T) throws -> T { try read(scope, body) }
 }
 
 extension ActReader: CopyReading {
-  func reading<T>(_ scope: ScopeRef, _ body: (Reader) throws -> T) throws -> T { try inScope(scope, body) }
+  public func reading<T>(_ scope: ScopeRef, _ body: (Reader) throws -> T) throws -> T { try inScope(scope, body) }
 }
 
 // Every roadmap the device holds as the room shows it: the account the domain reads over them, each roadmap's completed

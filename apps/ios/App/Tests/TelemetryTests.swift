@@ -183,15 +183,17 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
   }
 
   @Test func theRoadmapRoomTellsItsWritesByTheirKindAndNothingOfAStep() {
-    let events = ["roadmap_board_complete", "roadmap_board_delete", "roadmap_board_undo", "roadmap_write_refused"]
+    let events = ["roadmap_board_complete", "roadmap_board_delete", "roadmap_write_refused"]
     #expect(events.filter(TelemetryPrivacy.events.contains) == events)
-    #expect(TelemetryPrivacy.properties(["door": "swipe", "act": "delete", "step": "held", "view": "board", "write": "DeleteNode", "refusal": "startingStep",
+    #expect(TelemetryPrivacy.properties(["door": "details", "step": "delete", "view": "board", "write": "DeleteNode", "refusal": "startingStep",
                                          "outcome": "unavailable", "operation": "roadmap_write", "failure_kind": "storage",
                                          "title": "private-marker", "tree": "private-id", "node": "private-id", "steps": "8"]) ==
-            ["door": .label("swipe"), "act": .label("delete"), "step": .label("held"), "view": .label("board"), "write": .label("DeleteNode"),
+            ["door": .label("details"), "step": .label("delete"), "view": .label("board"), "write": .label("DeleteNode"),
              "refusal": .label("startingStep"), "outcome": .label("unavailable"), "operation": .label("roadmap_write"), "failure_kind": .label("storage")])
-    #expect(TelemetryPrivacy.properties(["door": "menu", "act": "complete", "write": "mark", "refusal": "gone", "step": "Read the wind"]) ==
-            ["door": .label("menu"), "act": .label("complete"), "write": .label("mark"), "refusal": .label("gone")])
+    for door in ["ring", "swipe", "menu", "page"] {
+      #expect(TelemetryPrivacy.properties(["door": door, "write": "mark", "refusal": "gone", "step": "Read the wind"]) ==
+              ["door": .label(door), "write": .label("mark"), "refusal": .label("gone")])
+    }
   }
 
   @Test func aStepsPageTellsItsOpeningAndItsActsByTheirKindAndNothingOfTheStep() {
@@ -205,9 +207,8 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       #expect(TelemetryPrivacy.properties(["surface": "document", "action": action, "node": "private-id", "label": "Read the wind", "locked": "2"]) ==
               ["surface": .label("document"), "action": .label(action)])
     }
-    #expect(TelemetryPrivacy.properties(["act": "reset", "outcome": "ok", "steps": "2"]) == ["act": .label("reset"), "outcome": .label("ok")])
-    #expect(TelemetryPrivacy.properties(["step": "held", "door": "page", "view": "board", "tree": "private-id"]) ==
-            ["step": .label("held"), "door": .label("page"), "view": .label("board")])
+    #expect(TelemetryPrivacy.properties(["step": "delete", "door": "page", "view": "board", "tree": "private-id"]) ==
+            ["step": .label("delete"), "door": .label("page"), "view": .label("board")])
   }
 
   // Activity, a step's History and the room's first read tell their screen, what their read came to, a fold opened with
@@ -238,7 +239,7 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       #expect(TelemetryPrivacy.properties(["rule": rule, "place": place, "step": "Reefing basics", "tree": "private-id"]) ==
               ["rule": .label(rule), "place": .label(place)])
     }
-    for reason in ["roadmapDeleted", "capFilled", "accessEnded", "noteTooLong"] {
+    for reason in ["roadmapDeleted", "capFilled", "accessEnded", "noteTooLong", "stepDeleted"] {
       #expect(TelemetryPrivacy.properties(["reason": reason, "title": "Anchor at night"]) == ["reason": .label(reason)])
     }
     #expect(TelemetryPrivacy.properties(["step": "copy", "door": "swipe", "reason": "roadmapDeleted", "outcome": "copied", "text": "Two on, two off."]) ==
@@ -261,15 +262,15 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     }
   }
 
-  // The Guide tells its sheet opened, how a draft began, a save with its length as a bucket or why it was not written, a
-  // draft gone past the limit, a save over a guide written elsewhere and the band's Undo of a save: never the guide's
-  // text, a count of characters or an id.
+  // The Guide tells its page opened, how a draft began, a save with its length as a bucket or why it was not written, a
+  // draft gone past the limit and a save over a guide written elsewhere: never the guide's text, a count of characters or
+  // an id.
   @Test func theGuideTellsItsStepsAndNothingOfItsText() {
-    let events = ["roadmap_guide", "roadmap_write_refused", "roadmap_board_undo"]
+    let events = ["roadmap_guide", "roadmap_write_refused"]
     #expect(events.filter(TelemetryPrivacy.events.contains) == events)
     for above in ["none", "some"] {
-      #expect(TelemetryPrivacy.properties(["step": "open", "door": "menu", "view": "graph", "above": above, "tree": "private-id", "guides": "2"]) ==
-              ["step": .label("open"), "door": .label("menu"), "view": .label("graph"), "above": .label(above)])
+      #expect(TelemetryPrivacy.properties(["step": "open", "door": "details", "view": "graph", "above": above, "tree": "private-id", "guides": "2"]) ==
+              ["step": .label("open"), "door": .label("details"), "view": .label("graph"), "above": .label(above)])
     }
     for via in ["edit", "add"] {
       #expect(TelemetryPrivacy.properties(["step": "edit", "via": via, "text": "Maya and I take the dinghy out"]) == ["step": .label("edit"), "via": .label(via)])
@@ -287,7 +288,6 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       #expect(TelemetryPrivacy.properties(["step": step, "over": "12"]) == ["step": .label(step)])
     }
     #expect(TelemetryPrivacy.properties(["write": "guide", "refusal": "invalid"]) == ["write": .label("guide"), "refusal": .label("invalid")])
-    #expect(TelemetryPrivacy.properties(["act": "guide", "outcome": "ok"]) == ["act": .label("guide"), "outcome": .label("ok")])
   }
 
   // Share, Export and Fork (Roadmap on iOS §11): each step by its kind, a fork by its mode, and nothing of a roadmap, its
@@ -310,11 +310,9 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
       #expect(TelemetryPrivacy.properties(["verb": "share", "step": step, "outcome": outcome, "title": "Learn to sail"]) ==
               ["verb": .label("share"), "step": .label(step), "outcome": .label(outcome)])
     }
-    for door in ["menu", "more"] {
-      #expect(TelemetryPrivacy.properties(["step": "open", "door": door, "file": "Learn to sail.md"]) == ["step": .label("open"), "door": .label(door)])
-      for outcome in ["saved", "cancelled", "failed"] {
-        #expect(TelemetryPrivacy.properties(["outcome": outcome, "door": door]) == ["outcome": .label(outcome), "door": .label(door)])
-      }
+    #expect(TelemetryPrivacy.properties(["step": "open", "file": "Learn to sail.md"]) == ["step": .label("open")])
+    for outcome in ["saved", "cancelled", "failed"] {
+      #expect(TelemetryPrivacy.properties(["outcome": outcome, "file": "Learn to sail.md"]) == ["outcome": .label(outcome)])
     }
     for mode in ["instant", "cover", "attach"] {
       #expect(TelemetryPrivacy.properties(["mode": mode, "outcome": "signed_out", "tree": "t_0000000000000001"]) ==
@@ -383,11 +381,8 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     }
     #expect(TelemetryPrivacy.properties(["step": "cancel", "door": "blank", "name": "Learn to sail"]) == ["step": .label("cancel"), "door": .label("blank")])
     for openers in ["none", "some"] {
-      #expect(TelemetryPrivacy.properties(["step": "held", "door": "list", "openers": openers, "steps": "1", "in": "Become a day skipper"]) ==
-              ["step": .label("held"), "door": .label("list"), "openers": .label(openers)])
-    }
-    for outcome in ["cancelled", "released"] {
-      #expect(TelemetryPrivacy.properties(["step": "undo", "outcome": outcome, "tree": "private-id"]) == ["step": .label("undo"), "outcome": .label(outcome)])
+      #expect(TelemetryPrivacy.properties(["step": "delete", "door": "list", "openers": openers, "steps": "1", "in": "Become a day skipper"]) ==
+              ["step": .label("delete"), "door": .label("list"), "openers": .label(openers)])
     }
     for write in ["createRoadmap", "title", "deleteRoadmap"] {
       #expect(TelemetryPrivacy.properties(["write": write, "refusal": "invalid", "title": "private-marker"]) == ["write": .label(write), "refusal": .label("invalid")])
@@ -395,7 +390,7 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
   }
 
   @Test func aPlanTellsItsDoorAndItsStepsAsABucketAndNothingOfItsText() {
-    let events = ["birth", "roadmap_board_create", "roadmap_board_undo", "roadmap_write_refused"]
+    let events = ["birth", "roadmap_board_create", "roadmap_write_refused"]
     #expect(events.filter(TelemetryPrivacy.events.contains) == events)
     for door in ["blank", "import", "file"] {
       #expect(TelemetryPrivacy.properties(["door": door, "count": "6-20", "title": "private-marker", "text": "- private-marker"]) ==
@@ -415,7 +410,6 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
             ["step": .label("refused"), "door": .label("paste"), "refusal": .label("gone")])
     #expect(TelemetryPrivacy.properties(["step": "unread", "door": "file", "reason": "too_large", "file": "Sailing plan.md"]) ==
             ["step": .label("unread"), "door": .label("file"), "reason": .label("too_large")])
-    #expect(TelemetryPrivacy.properties(["act": "graft", "outcome": "ok"]) == ["act": .label("graft"), "outcome": .label("ok")])
     #expect(TelemetryPrivacy.properties(["write": "ImportSubgraph", "refusal": "full"]) == ["write": .label("ImportSubgraph"), "refusal": .label("full")])
     for (operation, kind) in [("roadmap_plant", "refusal"), ("roadmap_plant", "marks"), ("roadmap_file", "unexpected")] {
       #expect(TelemetryPrivacy.properties(["operation": operation, "failure_kind": kind, "refusal": "invalid", "file": "Sailing plan.md"]) ==
@@ -434,59 +428,47 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     #expect(NewRoadmapDraft.labels(of: POSIXError(.ENOSPC)) == ["error_domain": "posix", "error_code": "space"])
   }
 
-  @Test func theStepFormTellsItsStepsByKindAndNothingOfTheStep() {
-    let events = ["roadmap_board_create", "roadmap_step_edit", "roadmap_board_edit", "roadmap_board_undo", "roadmap_write_refused", "roadmap_board_delete"]
+  @Test func aStepBeingWrittenTellsItsStepsByKindAndNothingOfTheStep() {
+    let events = ["roadmap_board_create", "roadmap_step_edit", "roadmap_board_edit", "roadmap_write_refused", "roadmap_board_delete"]
     #expect(events.filter(TelemetryPrivacy.events.contains) == events)
-    for (step, door) in [("open", "foot"), ("open", "empty"), ("open", "page"), ("cancel", "foot"), ("cancel", "page"), ("discard", "empty"), ("discard", "page")] {
+    for (step, door) in [("open", "foot"), ("open", "empty"), ("open", "page"), ("start", "page"), ("resume", "foot"), ("resume", "page"), ("cancel", "foot"),
+                         ("cancel", "page"), ("discard", "empty"), ("discard", "page")] {
       #expect(TelemetryPrivacy.properties(["step": step, "door": door, "view": "board", "node": "private-id", "label": "Reefing basics"]) ==
               ["step": .label(step), "door": .label(door), "view": .label("board")])
     }
     for column in ["locked", "upNext"] {
-      #expect(TelemetryPrivacy.properties(["step": "saved", "column": column, "coached": "true", "label": "Reefing basics", "requires": "2"]) ==
-              ["step": .label("saved"), "column": .label(column), "coached": .label("true")])
+      #expect(TelemetryPrivacy.properties(["step": "saved", "column": column, "label": "Reefing basics", "requires": "2"]) ==
+              ["step": .label("saved"), "column": .label(column)])
     }
     // Every refusal code of a Roadmap Coach call is a label an ability's outcome and a turn's code carry.
     for code in CoachRefusal.Code.allCases {
       #expect(TelemetryPrivacy.labels["outcome"]?.contains(code.rawValue) == true && TelemetryPrivacy.labels["code"]?.contains(code.rawValue) == true, "\(code.rawValue)")
     }
-    // Coach's fill of the New step form: its steps, how it was asked and how many fields it changed, never the sentence or a value.
-    #expect(TelemetryPrivacy.events.contains("roadmap_coach_draft"))
-    #expect(TelemetryPrivacy.properties(["step": "requested", "via": "suggestion", "question": "Reefing"]) == ["step": .label("requested"), "via": .label("suggestion")])
-    #expect(TelemetryPrivacy.properties(["step": "filled", "fields": "4", "label": "Reefing basics"]) == ["step": .label("filled"), "fields": .label("4")])
-    #expect(TelemetryPrivacy.properties(["state": "completed", "door": "form", "entry": "form", "name": "draft_step"]) ==
-            ["state": .label("completed"), "door": .label("form"), "entry": .label("form"), "name": .label("draft_step")])
     #expect(TelemetryPrivacy.properties(["step": "saved", "name": "true", "description": "false", "kind": "true", "prerequisites": "false", "opens": "true",
                                          "label": "Reefing basics", "color": "olive"]) ==
             ["step": .label("saved"), "name": .label("true"), "description": .label("false"), "kind": .label("true"), "prerequisites": .label("false"),
              "opens": .label("true")])
     #expect(TelemetryPrivacy.properties(["name": "Reefing basics", "description": "How to reduce sail area.", "kind": "olive", "opens": "3"]).isEmpty)
-    for (write, refusal) in [("CreateNode", "noName"), ("CreateNode", "loop"), ("EditNode", "loop"), ("EditNode", "invalid"), ("CreateNode", "full")] {
+    for (write, refusal) in [("EditNode", "invalid"), ("CreateNode", "full")] {
       #expect(TelemetryPrivacy.properties(["write": write, "refusal": refusal, "step": "Leave the dock"]) == ["write": .label(write), "refusal": .label(refusal)])
     }
-    for act in ["create", "edit"] {
-      #expect(TelemetryPrivacy.properties(["act": act, "outcome": "ok", "node": "private-id"]) == ["act": .label(act), "outcome": .label("ok")])
+    #expect(TelemetryPrivacy.properties(["step": "delete", "door": "page", "view": "board", "tree": "private-id"]) ==
+            ["step": .label("delete"), "door": .label("page"), "view": .label("board")])
+    for write in ["EditNode", "draft"] {
+      #expect(TelemetryPrivacy.properties(["operation": "roadmap_write", "failure_kind": "storage", "write": write, "error": "private-marker"]) ==
+              ["operation": .label("roadmap_write"), "failure_kind": .label("storage"), "write": .label(write)])
     }
-    #expect(TelemetryPrivacy.properties(["step": "held", "door": "form", "view": "board", "tree": "private-id"]) ==
-            ["step": .label("held"), "door": .label("form"), "view": .label("board")])
-    #expect(TelemetryPrivacy.properties(["operation": "roadmap_write", "failure_kind": "storage", "write": "EditNode", "error": "private-marker"]) ==
-            ["operation": .label("roadmap_write"), "failure_kind": .label("storage"), "write": .label("EditNode")])
   }
 
   @Test func aStepsWorkspaceTellsItsActsByKindAndNothingThePersonWrote() {
     let events = ["roadmap_board_workspace", "roadmap_board_step_action", "roadmap_board_edit", "roadmap_write_refused"]
     #expect(events.filter(TelemetryPrivacy.events.contains) == events)
-    for action in ["subtaskAdd", "subtaskToggle", "subtaskDelete", "linkOpen", "linkCancel", "linkAdd", "linkDelete", "noteSave"] {
+    for action in ["subtaskAdd", "subtaskToggle", "subtaskRename", "subtaskDelete", "linkAdd", "linkRename", "linkDelete", "noteSave", "noteDelete"] {
       #expect(TelemetryPrivacy.properties(["action": action, "label": "Check the harbour flag", "text": "private-marker", "title": "Telltale guide",
                                            "url": "https://rya.org.uk/telltales", "node": "private-id", "count": "2"]) == ["action": .label(action)])
     }
-    for act in ["subtaskToggle", "subtaskDelete", "linkDelete"] {
-      #expect(TelemetryPrivacy.properties(["action": "undo", "act": act, "outcome": "ok", "label": "Check the harbour flag"]) ==
-              ["action": .label("undo"), "act": .label(act), "outcome": .label("ok")])
-    }
-    #expect(TelemetryPrivacy.properties(["surface": "document", "action": "editNote", "text": "private-marker"]) ==
-            ["surface": .label("document"), "action": .label("editNote")])
     #expect(TelemetryPrivacy.properties(["step": "saved", "links": "true", "url": "https://rya.org.uk/telltales"]) == ["step": .label("saved"), "links": .label("true")])
-    #expect(TelemetryPrivacy.properties(["links": "https://rya.org.uk/telltales", "action": "Check the harbour flag", "act": "Telltale guide"]).isEmpty)
+    #expect(TelemetryPrivacy.properties(["links": "https://rya.org.uk/telltales", "action": "Check the harbour flag"]).isEmpty)
     for write in ["workspace", "note"] {
       #expect(TelemetryPrivacy.properties(["write": write, "refusal": "gone", "label": "Check the harbour flag"]) == ["write": .label(write), "refusal": .label("gone")])
       #expect(TelemetryPrivacy.properties(["operation": "roadmap_write", "failure_kind": "storage", "write": write, "error": "private-marker"]) ==
@@ -494,25 +476,26 @@ nonisolated final class TelemetryBuffer<Value: Sendable>: Sendable {
     }
   }
 
-  // The Board's Find, sort and filter, branch and selection, and the Kinds sheet: each step by its kind, the kinds shown
-  // and the steps chosen as buckets, and never Find's words, a kind's name or description, a step's name or an id.
+  // The Board's order, its Find, a group shown whole and the selection, Roadmap Details, and the Kinds list: each step by
+  // its kind, the steps chosen as a bucket, and never Find's words, a kind's name or description, a step's name or an id.
   @Test func theBoardsQueryItsSelectionAndKindsTellWhatWasDoneAndNothingWritten() {
-    let events = ["roadmap_board_menu", "roadmap_board_sort", "roadmap_board_filter", "roadmap_board_clear", "roadmap_board_branch",
-                  "roadmap_board_search", "roadmap_board_select", "roadmap_board_bulk", "roadmap_kinds", "roadmap_board_edit", "roadmap_board_undo"]
+    let events = ["roadmap_board_group", "roadmap_board_sort", "roadmap_board_search", "roadmap_board_select", "roadmap_board_bulk", "roadmap_sheet",
+                  "roadmap_kinds", "roadmap_board_edit"]
     #expect(events.filter(TelemetryPrivacy.events.contains) == events)
-    #expect(TelemetryPrivacy.properties(["menu": "sortFilter", "sort": "newest", "query": "reef", "search": "sail"]) ==
-            ["menu": .label("sortFilter"), "sort": .label("newest")])
-    #expect(TelemetryPrivacy.properties(["count": "2-5", "kinds": "olive,sky", "what": "kinds", "from": "empty"]) ==
-            ["count": .label("2-5"), "what": .label("kinds"), "from": .label("empty")])
-    #expect(TelemetryPrivacy.properties(["count": "4", "what": "Learn", "from": "Tie a bowline"]).isEmpty)
-    #expect(TelemetryPrivacy.properties(["step": "start", "door": "tool", "steps": "private-id"]) == ["step": .label("start"), "door": .label("tool")])
+    #expect(TelemetryPrivacy.properties(["column": "done", "sort": "newest", "query": "reef"]) == ["column": .label("done"), "sort": .label("newest")])
+    for what in ["words", "kind"] {
+      #expect(TelemetryPrivacy.properties(["what": what, "query": "reef", "search": "sail"]) == ["what": .label(what)])
+    }
+    #expect(TelemetryPrivacy.properties(["count": "4", "what": "Learn"]).isEmpty)
+    #expect(TelemetryPrivacy.properties(["step": "details", "title": "private-marker"]) == ["step": .label("details")])
+    #expect(TelemetryPrivacy.properties(["step": "start", "door": "title", "steps": "private-id"]) == ["step": .label("start"), "door": .label("title")])
+    #expect(TelemetryPrivacy.properties(["step": "recolor", "count": "2-5", "kinds": "olive"]) == ["step": .label("recolor"), "count": .label("2-5")])
     #expect(TelemetryPrivacy.properties(["step": "end", "via": "act"]) == ["step": .label("end"), "via": .label("act")])
     #expect(TelemetryPrivacy.properties(["step": "delete_refused", "reason": "last_root", "node": "private-id"]) ==
             ["step": .label("delete_refused"), "reason": .label("last_root")])
     #expect(TelemetryPrivacy.properties(["surface": "board", "action": "openInGraph"]) == ["surface": .label("board"), "action": .label("openInGraph")])
     #expect(TelemetryPrivacy.properties(["step": "saved", "legend": "rename", "label": "Practice", "description": "Hours on the water"]) ==
             ["step": .label("saved"), "legend": .label("rename")])
-    #expect(TelemetryPrivacy.properties(["act": "removeKind", "outcome": "ok"]) == ["act": .label("removeKind"), "outcome": .label("ok")])
     for write in ["BulkRecolor", "BulkDelete", "AddKind", "RenameKind", "DescribeKind", "RecolorKind", "RemoveKind"] {
       #expect(TelemetryPrivacy.properties(["write": write, "refusal": "full"]) == ["write": .label(write), "refusal": .label("full")])
     }

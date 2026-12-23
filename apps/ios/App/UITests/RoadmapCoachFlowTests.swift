@@ -1,9 +1,9 @@
 import XCTest
 
-// Roadmap Coach in the room (Roadmap · iOS section 11) on the simulator's boards, a turn played by the service a Debug launch
-// plays (`-coach-play`), so no flow calls the AI service: asked from the Board, by Send and by the keyboard's return, the
-// Graph, a step's page and a Board row's Ask Coach; a direct write's receipt in the band and its Undo; the thread's History
-// and What Coach Read; the New step form, whose draft Coach fills (05.9 to 05.15).
+// Roadmap Coach in the room (Roadmap · iOS section 11) on the simulator's boards, a turn played by the service a Debug
+// launch plays (`-coach-play`), so no flow calls the AI service: asked from the foot of the Board, by Send and by the
+// keyboard's return, and of the Graph, from a step's page and a Board row's Ask Coach; a turn whose chat closes, and its
+// answer waiting at the foot; a direct write's receipt, which opens its step; the thread's History and What Coach Read.
 @MainActor final class RoadmapCoachFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -11,7 +11,7 @@ import XCTest
     let app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", board, "-band-stands", "600", "-coach-play"] + more
     app.launch()
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
     return app
   }
 
@@ -28,32 +28,84 @@ import XCTest
 
   func answer(in app: XCUIApplication) -> XCUIElement { app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch }
 
-  func testAQuestionFromTheBoardStreamsItsAnswerIntoTheSheet() {
+  // The bar's title over what the chat is about.
+  func title(_ about: String, in app: XCUIApplication) -> Bool {
+    app.navigationBars["Coach"].staticTexts.matching(NSPredicate(format: "label CONTAINS %@", about)).firstMatch.waitForExistence(timeout: 10)
+  }
+
+  func testAQuestionFromTheBoardStreamsItsAnswerIntoItsChat() {
     let app = launch()
+    app.openRoadmapCoach()
     ask("What’s next?", in: app)
     XCTAssertTrue(answer(in: app).waitForExistence(timeout: 30))
     // The answer streams in word by word, so it is read once it has all come.
     XCTAssertTrue(answer(in: app).waitForLabel("Read the wind. It’s open now, and Tie a bowline can wait.", timeout: 30))
     XCTAssertTrue(element("roadmap-coach-read", in: app).waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["roadmap-coach-asked"].exists)
-    element("roadmap-coach-close", in: app).tap()
-    XCTAssertTrue(element("roadmap-coach-field", in: app).waitForHittable(timeout: 10), "the composer is back at the room's foot")
+    XCTAssertTrue(title("Learn to sail", in: app))
+    app.closeRoadmapCoach()
+    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10), "Ask Coach is back at the room's foot")
+    XCTAssertEqual(app.buttons["roadmap-ask-coach"].label, "Ask Coach", "an answer read in its chat is told nowhere else")
   }
 
-  // 11.1, 11.2: a tap on the field opens Coach, its suggestions over the field and the attach circle beside it, and a question
-  // leaves the field by Send at the foot, then by the keyboard's return in the sheet, on iOS 26 as on iOS 27.
-  func testATappedFieldOpensCoachAndAQuestionLeavesBySendAndByReturn() {
+  // F.16, F.17: the chat closed while Coach works, the foot says what it is doing and opens the chat with the keyboard down;
+  // closed again, it says Answer ready, which opens the chat at its answer, and then Ask Coach.
+  func testAChatClosedWhileCoachWorksLeavesItsAnswerWaitingAtTheFoot() {
+    let app = launch()
+    let foot = app.buttons["roadmap-ask-coach"], stop = app.buttons["roadmap-coach-stop"]
+    app.openRoadmapCoach()
+    ask("What’s next? Take your time.", in: app)
+    XCTAssertTrue(stop.waitForExistence(timeout: 10))
+    app.closeRoadmapCoach()
+    XCTAssertTrue(foot.waitForLabel("Reading your roadmap…", timeout: 10), "the foot says what Coach is doing")
+
+    foot.tap()
+    XCTAssertTrue(stop.waitForHittable(timeout: 10), "the chat of the turn that runs")
+    XCTAssertFalse(app.keyboards.firstMatch.exists, "the person came to read")
+    app.navigationBars["Coach"].buttons.firstMatch.tap()
+    XCTAssertTrue(foot.waitForLabel("Answer ready", timeout: 60))
+
+    foot.tap()
+    XCTAssertTrue(answer(in: app).waitForExistence(timeout: 10))
+    XCTAssertFalse(app.keyboards.firstMatch.exists)
+    app.closeRoadmapCoach()
+    XCTAssertTrue(foot.waitForLabel("Ask Coach", timeout: 10), "read once, the foot asks again")
+  }
+
+  // F.15: a receipt opens the page of its step over the chat, and Back returns to the line it was read on.
+  func testAReceiptOpensItsStepAndBackReturnsToItsLine() {
+    let app = launch()
+    let row = app.roadmapStep("Read the wind")
+    XCTAssertTrue(row.waitForHittable(timeout: 10))
+    row.press(forDuration: 1)
+    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-row-ask-coach"].tap()
+    ask("add a subtask: note the wind direction", in: app)
+    let line = receipt("Subtask added · Note the wind direction", in: app)
+    XCTAssertTrue(line.waitForHittable(timeout: 30))
+    app.putCoachKeyboardAway()
+    let stood = line.frame
+
+    line.tap()
+    XCTAssertTrue(app.roadmapStepPage("Read the wind"))
+    app.navigationBars.buttons.firstMatch.tap()
+    XCTAssertTrue(line.waitForHittable(timeout: 10))
+    XCTAssertEqual(line.frame.minY, stood.minY, accuracy: 1)
+    XCTAssertFalse(app.keyboards.firstMatch.exists)
+  }
+
+  // 11.1, 11.2: Ask Coach opens its chat to be typed in, its suggestions over the field and the attach circle beside it, and a
+  // question leaves the field by Send at the foot, then by the keyboard's return, on iOS 26 as on iOS 27.
+  func testAskCoachOpensAChatToTypeInAndAQuestionLeavesBySendAndByReturn() {
     let app = launch()
     let field = element("roadmap-coach-field", in: app)
-    XCTAssertTrue(field.waitForHittable(timeout: 30))
-    field.tap()
-    XCTAssertTrue(element("roadmap-coach-attach", in: app).waitForExistence(timeout: 10), "the tap on the field opened Coach")
+    app.openRoadmapCoach()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10) && element("roadmap-coach-attach", in: app).waitForExistence(timeout: 10))
     XCTAssertTrue(element("roadmap-coach-suggestion", in: app).waitForExistence(timeout: 10))
     field.typeText("What’s next?")
     XCTAssertTrue(app.buttons["roadmap-coach-send"].waitForHittable(timeout: 10))
     app.buttons["roadmap-coach-send"].tap()
     XCTAssertTrue(answer(in: app).waitForLabel("Read the wind. It’s open now, and Tie a bowline can wait.", timeout: 30), "Send sent the question")
-    // The field is now the sheet's, at its foot.
     XCTAssertTrue(field.waitForHittable(timeout: 30))
     field.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
@@ -65,46 +117,49 @@ import XCTest
 
   func testAQuestionFromTheGraph() {
     let app = launch()
-    app.buttons["Graph"].tap()
+    app.roadmapView("Graph").tap()
+    app.openRoadmapCoach()
     ask("What’s next?", in: app)
     XCTAssertTrue(answer(in: app).waitForExistence(timeout: 30))
   }
 
-  func testADirectWriteFromABoardRowIsItsReceiptAndItsUndoReadsUndone() {
+  // The receipt of a direct write in the conversation, by what it says.
+  func receipt(_ words: String, in app: XCUIApplication) -> XCUIElement {
+    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).firstMatch
+  }
+
+  func testADirectWriteAskedFromABoardRowShowsItsReceipt() {
     let app = launch()
     let row = app.roadmapStep("Read the wind")
     XCTAssertTrue(row.waitForHittable(timeout: 10))
     row.press(forDuration: 1)
-    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
-    app.buttons["roadmap-ask-coach"].tap()
+    XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-row-ask-coach"].tap()
     ask("add a subtask: note the wind direction", in: app)
-    let band = element("roadmap-band", in: app)
-    XCTAssertTrue(band.waitForExistence(timeout: 30))
-    XCTAssertTrue(app.staticTexts["Subtask added · Note the wind direction"].exists)
-    XCTAssertFalse(element("roadmap-coach-close", in: app).exists, "a direct write raises no sheet")
-    app.buttons["roadmap-undo"].tap()
-    XCTAssertTrue(app.staticTexts["Undone"].waitForExistence(timeout: 30))
+    XCTAssertTrue(receipt("Subtask added · Note the wind direction", in: app).waitForExistence(timeout: 30))
+    XCTAssertTrue(title("Read the wind", in: app))
   }
 
   func testAStepsPageAsksAboutItsStepAndItsConversationKeepsTheReceipt() {
     let app = launch()
     app.roadmapStep("Read the wind").tap()
     XCTAssertTrue(app.roadmapStepPage("Read the wind"))
-    XCTAssertTrue(app.buttons["roadmap-coach-circle"].waitForHittable(timeout: 10))
-    app.buttons["roadmap-coach-circle"].tap()
+    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-ask-coach"].tap()
     ask("add a subtask: note the wind direction", in: app)
-    XCTAssertTrue(app.staticTexts["Subtask added · Note the wind direction"].waitForExistence(timeout: 30))
-    // 11.3: the composer is back to its circle beside Complete.
-    XCTAssertTrue(app.buttons["roadmap-coach-circle"].waitForHittable(timeout: 10))
-    app.buttons["roadmap-coach-circle"].tap()
+    XCTAssertTrue(receipt("Subtask added · Note the wind direction", in: app).waitForExistence(timeout: 30))
     ask("How do I start?", in: app)
     XCTAssertTrue(answer(in: app).waitForExistence(timeout: 30))
-    XCTAssertTrue(app.staticTexts["About Read the wind"].exists || app.navigationBars.staticTexts["About Read the wind"].exists)
-    XCTAssertTrue(element("roadmap-coach-receipt", in: app).waitForExistence(timeout: 10))
+    XCTAssertTrue(title("Read the wind", in: app))
+    app.closeRoadmapCoach()
+    XCTAssertTrue(app.roadmapStepPage("Read the wind"))
+    // 11.3: Coach is a circle beside Complete again.
+    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
   }
 
   func testHistoryAndWhatCoachReadReadTheConversationFromThePhone() {
     let app = launch()
+    app.openRoadmapCoach()
     ask("What’s next?", in: app)
     XCTAssertTrue(answer(in: app).waitForExistence(timeout: 30))
     XCTAssertTrue(element("roadmap-coach-read", in: app).waitForHittable(timeout: 30))
@@ -123,6 +178,7 @@ import XCTest
 
   func testNewChatEmptiesTheThread() {
     let app = launch()
+    app.openRoadmapCoach()
     ask("What’s next?", in: app)
     XCTAssertTrue(answer(in: app).waitForExistence(timeout: 30))
     element("roadmap-coach-new-chat", in: app).tap()
@@ -132,102 +188,11 @@ import XCTest
 
   func testASpentAllowanceStandsAboveTheComposerAndKeepsTheQuestion() {
     let app = launch(asking: ["-coach-allowance", "spent"])
+    app.openRoadmapCoach()
     ask("Should I add a night sail?", in: app)
     let notice = app.staticTexts.matching(identifier: "roadmap-coach-notice").firstMatch
     XCTAssertTrue(notice.waitForExistence(timeout: 30))
     XCTAssertTrue(notice.label.hasPrefix("You have used all of your AI allowance."))
     XCTAssertEqual(element("roadmap-coach-field", in: app).value as? String, "Should I add a night sail?")
-  }
-
-  // MARK: - The New step form
-
-  // New Step from the foot, a name typed and the keyboard put away by its return, so the form's composer stands at its foot.
-  func newStep(named name: String? = nil, in app: XCUIApplication) {
-    XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
-    app.buttons["roadmap-new-step"].tap()
-    let field = element("roadmap-form-name", in: app)
-    XCTAssertTrue(field.waitForHittable())
-    guard let name else { return }
-    field.tap()
-    field.typeText(name + "\n")
-    XCTAssertTrue(field.waitForValue(name))
-  }
-
-  // 05.9, 05.9b: Draft this step fills the draft and keeps the typed name; Undo puts back what Coach wrote and the sentence;
-  // nothing is written until Create, so a draft discarded leaves the Board as it was.
-  func testDraftThisStepFillsTheFormAndUndoPutsItBack() {
-    let app = launch()
-    newStep(named: "Reefing basics", in: app)
-    let composer = element("roadmap-coach-field", in: app)
-    XCTAssertTrue(composer.waitForHittable(timeout: 10))
-    composer.tap()
-    let suggestion = app.buttons["Draft this step"]
-    XCTAssertTrue(suggestion.waitForHittable(timeout: 10))
-    suggestion.tap()
-    XCTAssertTrue(app.staticTexts["Draft updated"].waitForExistence(timeout: 30))
-    let description = element("roadmap-form-description", in: app)
-    XCTAssertTrue(description.waitForValue("How to reduce sail area safely in stronger wind."))
-    XCTAssertEqual(element("roadmap-form-name", in: app).value as? String, "Reefing basics")
-    XCTAssertTrue(app.buttons["roadmap-form-commit"].isEnabled)
-    app.buttons["roadmap-undo"].tap()
-    XCTAssertTrue(app.staticTexts["Undone"].waitForExistence(timeout: 10))
-    XCTAssertTrue(composer.waitForValue("Draft this step"))
-    XCTAssertEqual(element("roadmap-form-name", in: app).value as? String, "Reefing basics")
-    app.buttons["roadmap-form-cancel"].tap()
-    XCTAssertTrue(app.buttons["Discard"].waitForHittable(timeout: 10))
-    app.buttons["Discard"].tap()
-    XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
-    XCTAssertFalse(app.roadmapStep("Reefing basics").exists, "nothing was written")
-  }
-
-  // 05.11, 05.11c: a question back stands over the form's composer, which asks for a reply; a long answer raises the
-  // conversation over the form, its subtitle the form's, with no History.
-  func testCoachsWordsStandOverTheFormsComposerAndALongAnswerRaisesTheSheet() {
-    let app = launch()
-    newStep(in: app)
-    ask("Something for stronger wind", in: app)
-    let words = element("roadmap-coach-words", in: app)
-    XCTAssertTrue(words.waitForExistence(timeout: 30))
-    XCTAssertTrue(app.staticTexts["Reefing or heaving to? Each is a step of its own."].waitForExistence(timeout: 10))
-    // The composer asks for a reply once the turn has ended, so the next question is sent, not held behind a running turn.
-    let reply = XCTNSPredicateExpectation(predicate: NSPredicate(format: "placeholderValue == %@", "Reply to Coach"), object: element("roadmap-coach-field", in: app))
-    XCTAssertEqual(XCTWaiter.wait(for: [reply], timeout: 10), .completed)
-    ask("How do I practise reefing?", in: app)
-    XCTAssertTrue(element("roadmap-coach-close", in: app).waitForExistence(timeout: 30))
-    XCTAssertTrue(app.staticTexts["Learn to sail · New Step"].waitForExistence(timeout: 10))
-    XCTAssertFalse(element("roadmap-coach-history", in: app).exists)
-  }
-
-  // 05.12, 05.15: while Coach writes only Create is off; the form closed stops the turn, and History lists the form's
-  // conversation under the form's tag, the stopped turn reading Stopped. The played fill waits for the Stop, so Discard always
-  // lands on a running turn.
-  func testTheFormsConversationIsTaggedInHistoryAndItsStoppedTurnSaysSo() {
-    let app = launch()
-    newStep(named: "Reefing basics", in: app)
-    ask("Make it open Leave the dock", in: app)
-    XCTAssertTrue(element("roadmap-coach-stop", in: app).waitForExistence(timeout: 10))
-    XCTAssertFalse(app.buttons["roadmap-form-commit"].isEnabled, "Create waits for Coach's turn")
-    XCTAssertTrue(element("roadmap-form-description", in: app).isHittable, "the form stays live")
-    app.buttons["roadmap-form-cancel"].tap()
-    XCTAssertTrue(app.buttons["Discard"].waitForHittable(timeout: 10))
-    app.buttons["Discard"].tap()
-    ask("What’s next?", in: app)
-    XCTAssertTrue(answer(in: app).waitForExistence(timeout: 30))
-    XCTAssertTrue(element("roadmap-coach-history", in: app).waitForHittable(timeout: 30))
-    element("roadmap-coach-history", in: app).tap()
-    let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row",
-                                                                   "Learn to sail · New Step")).firstMatch
-    XCTAssertTrue(row.waitForHittable(timeout: 30))
-    row.tap()
-    XCTAssertTrue(element("roadmap-coach-stopped", in: app).waitForExistence(timeout: 30))
-  }
-
-  // 05.14: with the allowance used the form's sentence never leaves its field, and the notice stands over it.
-  func testASpentAllowanceKeepsTheFormsSentence() {
-    let app = launch(asking: ["-coach-allowance", "spent"])
-    newStep(in: app)
-    ask("Reefing", in: app)
-    XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-notice").firstMatch.waitForExistence(timeout: 30))
-    XCTAssertEqual(element("roadmap-coach-field", in: app).value as? String, "Reefing")
   }
 }

@@ -27,7 +27,7 @@ The work is the node `journal-server` of the Rust engine tree (`t_b367a955fc55bd
 
 **The precedent** is [roadmap-service.md](roadmap-service.md). Where journal does the same thing, this document
 names roadmap's section and says only what differs. The three products leave the C++ server in one switch
-(roadmap-service.md §11), and share the service shell and the owed calls for each service (C-1).
+(roadmap-service.md §11), and share the service shell (`packages/service`) and the owed calls for each service (C-1).
 
 ## §1 Why, and what is not like roadmap
 
@@ -118,15 +118,16 @@ services/journal/
 | `storage` | `pages`, `echoes`, `binding`, `sync_server`, `sync_postgres` |
 | `models` | `echoes` |
 | `actions` | `pages`, `echoes`, `binding`, `sync_server` |
-| `server` | every crate above, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `server` | every crate above, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 | `tools/copy` | `pages`, `echoes`, `binding`, `storage`, `actions`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. Beside it, `pages` and `echoes` may use `sha2` alone, as roadmap's domain
 does. `pages` does not know Echoes exists; only the binding's projection joins the two.
 
-The credential, revocation, rate-limit and CORS code is not written here a second time. It comes from the shared
-service shell taken out of `services/roadmap`, as telemetry comes from
-`shared-telemetry-crate`.
+The credential, revocation, internal-door, rate-limit, CORS, settings and telemetry code is not written here a second time.
+It comes from `service_shell` in `packages/service`
+([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md) says what a product writes to be served), which serves a product
+with no MCP as journal is.
 
 ## §5 Domain
 

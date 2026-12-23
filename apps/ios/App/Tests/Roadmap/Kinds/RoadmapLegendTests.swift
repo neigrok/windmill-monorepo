@@ -15,7 +15,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: account,
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-legend-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -52,7 +52,7 @@ import SyncTesting
 
   // Roadmap · iOS 06.1, 05.2 and 02.7: the legend is read once with the roadmap: the kinds that own their hues in the
   // roadmap's order, then the hue steps wear that no kind names, each with how many steps wear it. The step form's six
-  // kinds, Recolor's and the filter's kinds in use are that one value, and the form's Kind list reads it.
+  // kinds, Recolor's and Find's kinds in use are that one value, and the Kind row of a step's Details reads it.
   @Test func theLegendIsTheKindsThenTheHuesStepsWearUnnamedWithTheirSteps() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -66,7 +66,7 @@ import SyncTesting
     #expect(legend.entries.map(\.removable) == [false, false, false, false])
 
     model.newStep(from: .foot)
-    #expect(try #require(model.draft).kinds.map(\.name) == legend.choices.map(\.name))
+    #expect(try #require(model.creating).kinds.map(\.name) == legend.choices.map(\.name))
   }
 
   // 06.3, 06.4 and 10.6b: Add Kind makes a kind at once on the next free hue, called by its hue until it is named; a name
@@ -77,7 +77,7 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let kinds = KindsSheet(from: .details, over: try #require(model.shown?.id), in: model)
 
     let practice = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 5 }
@@ -105,18 +105,17 @@ import SyncTesting
     ])
   }
 
-  // 06.2 and 06.6: a free hue chosen for a kind recolors the kind and every step that wore it, with no band; a hue no
+  // 06.2 and 06.6: a free hue chosen for a kind recolors the kind and every step that wore it; a hue no
   // kind names moves its steps to the new hue; and a name given to such a hue makes it a kind wearing that hue.
   @Test func aFreeHueRecolorsTheKindAndEveryStepThatWearsIt() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let model = try await learnToSail(engine, runner, memory)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let kinds = KindsSheet(from: .details, over: try #require(model.shown?.id), in: model)
     let steps = { () -> [String] in model.shown?.tree.index.nodes.map { "\($0.label) \($0.color)" } ?? [] }
 
     #expect(kinds.recolour(.kind("learn"), to: "plum") == .kind("learn"))
     await reads(model, on: engine) { $0.shown?.legend.entry(.kind("learn"))?.hue == "plum" }
-    #expect(model.band == nil)
     #expect(steps().filter { $0.hasSuffix("plum") }.sorted() == ["Sail a triangle plum", "Tie a bowline plum"])
     #expect(model.shown?.step(model.shown?.tree.index.nodes.first { $0.label == "Tie a bowline" }?.id ?? "")?.colour == "Learn")
 
@@ -129,169 +128,46 @@ import SyncTesting
                                "Weather olive 2"])
   }
 
-  // 06.5 and 06.5b: only a kind no step wears is removed, at once with no question, and the band says so with Undo for
-  // six seconds, which brings it back.
-  @Test func onlyAKindNoStepWearsIsRemovedAndUndoBringsItBack() async throws {
+  // 06.5: only a kind no step wears is removed, once its question is answered. Closed unanswered, it stays.
+  @Test func aKindNoStepWearsIsRemovedOnceItsQuestionIsAnswered() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
-    let practice = try #require(kinds.addKind())
+    let kinds = KindsSheet(from: .details, over: try #require(model.shown?.id), in: model)
+    let atRest = entries(model)
+    _ = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 5 }
-    _ = kinds.name(practice, "Practice")
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice)?.name == "Practice" }
+    let added = entries(model)
 
-    #expect(!kinds.remove(.kind("build")) && model.band == nil)
-    #expect(kinds.remove(practice))
-    #expect(model.band?.says == .removedKind("Practice") && model.band?.undo?.held == false && model.band?.lasts == .seconds(6))
-    #expect(RoadmapModel.Band.Says.removedKind("Practice").words == "Practice removed")
+    kinds.askDelete(try entry("Brick", in: model))
+    guard case .kind(let asked, _)? = model.question else {
+      Issue.record("Delete asked nothing")
+      return
+    }
+    #expect(asked.name == "Brick")
+    model.answer(delete: false)
+    await engine.settleViews()
+    model.observe()
+    #expect(model.question == nil && entries(model) == added)
+
+    kinds.askDelete(try entry("Brick", in: model))
+    model.answer(delete: true)
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 4 }
-    model.undo()
-    await reads(model, on: engine) { $0.shown?.legend.entries.count == 5 }
-    #expect(entries(model)[3] == "Practice brick 0")
-    #expect(told(telemetry).filter { $0.contains("legend=remove") || $0.hasPrefix("roadmap_board_undo") } == [
-      "roadmap_board_edit legend=remove step=saved", "roadmap_board_undo act=removeKind outcome=ok",
+    #expect(entries(model) == atRest && model.question == nil && model.band == nil)
+    #expect(told(telemetry).filter { $0.hasPrefix("roadmap_kinds") || $0.contains("legend=remove") } == [
+      "roadmap_kinds step=cancel", "roadmap_kinds step=confirm", "roadmap_board_edit legend=remove step=saved",
     ])
   }
 
-  // 06.5c: a kind the account's other phone recolored after this phone removed it, the recolor reaching the account first,
-  // cannot come back: the engine writes nothing back over a change between what the removal read and the removal. The
-  // band at the sheet's foot names the kind, with no Undo, and the kind stays removed.
-  @Test func aKindAnotherPhoneRecoloredBeforeItsRemovalLandedCannotComeBackAndTheBandNamesIt() async throws {
-    let (engine, runner, memory, suite) = phone(account: "acct-1")
-    defer { memory.removePersistentDomain(forName: suite) }
-    let telemetry = TelemetryRecorder()
-    let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
-    let practice = try #require(kinds.addKind())
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice) != nil }
-    _ = kinds.name(practice, "Practice")
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice)?.name == "Practice" }
-    guard case .kind(let kind) = practice, let tree = model.shown?.id else {
-      Issue.record("Practice is no kind of an open roadmap")
-      return
-    }
-    engine.sync()
-    let other = engine.device()
-    let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    engine.sync()
-
-    #expect(kinds.remove(practice))
-    guard case .committed = try elsewhere.runAct(RecolourKind(tree: tree, kind: ID(RecordID(kind)), hue: "plum")) else {
-      Issue.record("Practice was not recolored on the other phone")
-      return
-    }
-    other.leave()
-    engine.sync()
-    model.undo()
-    #expect(model.band?.says == .unrestored(.removedKind("Practice")) && model.band?.undo == nil)
-    #expect(model.band?.says.words == "Couldn’t bring back Practice")
-    engine.sync()
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice) == nil }
-    #expect(model.removedKinds.isEmpty)
-    #expect(told(telemetry).last == "roadmap_board_undo act=removeKind outcome=unavailable")
-  }
-
-  // 06.5c: a removed kind cannot come back onto a hue another kind has come to wear since, as it could not be made on it:
-  // the domain refuses its Undo before anything is written, and the band names the kind, with no Undo.
-  @Test func aKindRemovedCannotComeBackOntoAHueAnotherKindHasComeToWear() async throws {
-    let (engine, runner, memory, suite) = phone()
-    defer { memory.removePersistentDomain(forName: suite) }
-    let telemetry = TelemetryRecorder()
-    let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
-    let practice = try #require(kinds.addKind())
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice) != nil }
-    _ = kinds.name(practice, "Practice")
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice)?.name == "Practice" }
-    #expect(kinds.remove(practice))
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice) == nil }
-    #expect(kinds.recolour(.kind("learn"), to: "brick") == .kind("learn"))
-    await reads(model, on: engine) { $0.shown?.legend.entry(.kind("learn"))?.hue == "brick" }
-
-    #expect(model.band?.says == .removedKind("Practice") && model.band?.undo != nil)
-    model.undo()
-    #expect(model.band?.says == .unrestored(.removedKind("Practice")) && model.band?.undo == nil)
-    await engine.settleViews()
-    model.observe()
-    #expect(entries(model) == ["Build terracotta 3 · Things you make", "Learn brick 2 · Things you figure out", "Milestone gold 1 · Moments that matter",
-                               "Sky sky 2"])
-    #expect(told(telemetry).last == "roadmap_board_undo act=removeKind outcome=unavailable")
-  }
-
-  // 06.5b: the sheet lets a removed kind's row go before the phone's copy is read again, and Undo may come first; the row
-  // stands again as the Undo is taken, and otherwise once a read no longer holds the kind.
-  @Test func aKindUndoneBeforeTheCopyIsReadAgainStandsInTheSheetAgain() async throws {
-    let (engine, runner, memory, suite) = phone()
-    defer { memory.removePersistentDomain(forName: suite) }
-    let model = try await learnToSail(engine, runner, memory)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
-    let practice = try #require(kinds.addKind())
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice) != nil }
-
-    #expect(kinds.remove(practice))
-    let gesture = try #require(model.band?.undo?.gesture)
-    #expect(model.removedKinds == [practice: gesture])
-    model.undo()
-    #expect(model.removedKinds.isEmpty)
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice) != nil }
-
-    #expect(kinds.remove(practice))
-    #expect(Array(model.removedKinds.keys) == [practice])
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice) == nil }
-    #expect(model.removedKinds.isEmpty)
-  }
-
-  // Signed in, a kind whose birth reached the server before its removal comes back with the removal's Undo.
-  @Test func aKindRemovedAfterItsBirthWasSentComesBackWithUndoSignedIn() async throws {
-    let (engine, runner, memory, suite) = phone(account: "acct-1")
-    defer { memory.removePersistentDomain(forName: suite) }
-    let telemetry = TelemetryRecorder()
-    let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
-    let brick = try #require(kinds.addKind())
-    engine.sync()
-    await reads(model, on: engine) { $0.shown?.legend.entry(brick) != nil }
-    #expect(kinds.remove(brick))
-    engine.sync()
-    await reads(model, on: engine) { $0.shown?.legend.entry(brick) == nil }
-
-    model.undo()
-    engine.sync()
-    await reads(model, on: engine) { $0.shown?.legend.entry(brick) != nil }
-    #expect(told(telemetry).filter { $0.hasPrefix("roadmap_board_undo") } == ["roadmap_board_undo act=removeKind outcome=ok"])
-  }
-
-  // Signed in, a kind added and removed before either reached the server comes back with the removal's Undo: the removal
-  // was read over the kind's birth, and its Undo walks from the row that birth left.
-  @Test func aKindRemovedBeforeItsBirthWasSentComesBackWithUndoSignedIn() async throws {
-    let (engine, runner, memory, suite) = phone(account: "acct-1")
-    defer { memory.removePersistentDomain(forName: suite) }
-    let telemetry = TelemetryRecorder()
-    let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
-    let brick = try #require(kinds.addKind())
-    await reads(model, on: engine) { $0.shown?.legend.entry(brick) != nil }
-    #expect(kinds.remove(brick))
-    engine.sync()
-    await reads(model, on: engine) { $0.shown?.legend.entry(brick) == nil }
-
-    model.undo()
-    engine.sync()
-    await reads(model, on: engine) { $0.shown?.legend.entry(brick) != nil }
-    #expect(told(telemetry).filter { $0.hasPrefix("roadmap_board_undo") } == ["roadmap_board_undo act=removeKind outcome=ok"])
-    #expect(model.removedKinds.isEmpty)
-  }
-
   // 06.5 against a screen drawn a moment before: a kind a step has come to wear is not removed, as the web's legend reads
-  // its live steps against a stale click, and the sheet keeps the row of a removal that wrote nothing.
+  // its live steps against a stale click.
   @Test func aRemoveOfAKindAStepHasComeToWearIsRefused() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let kinds = KindsSheet(from: .details, over: try #require(model.shown?.id), in: model)
     let brick = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entry(brick)?.removable == true }
     let open = try #require(model.shown)
@@ -302,8 +178,10 @@ import SyncTesting
     }
     await reads(model, on: engine) { $0.shown?.legend.entry(brick)?.steps == 1 }
 
-    #expect(!kinds.remove(brick))
-    #expect(model.band == nil && entries(model).contains("Brick brick 1"))
+    kinds.remove(brick)
+    await engine.settleViews()
+    model.observe()
+    #expect(entries(model).contains("Brick brick 1"))
     #expect(told(telemetry).filter { $0.contains("legend=remove") }.isEmpty)
   }
 
@@ -313,7 +191,7 @@ import SyncTesting
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let model = try await learnToSail(engine, runner, memory)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
+    let kinds = KindsSheet(from: .details, over: try #require(model.shown?.id), in: model)
     let page = RoadmapKindPage.LastRead()
     var subject = RoadmapLegend.Subject.hue("sky")
     #expect(page.read(model.shown?.legend.entry(subject))?.name == "Sky")
@@ -330,52 +208,30 @@ import SyncTesting
     #expect(page.read(model.shown?.legend.entry(subject))?.hue == "plum")
   }
 
-  // Add Kind ends the band standing over the sheet first, so the Undo of a kind removed a moment before cannot bring it
-  // back onto the hue Add Kind takes, leaving two kinds on one hue.
-  @Test func addKindEndsTheUndoOfAKindRemovedBeforeIt() async throws {
-    let (engine, runner, memory, suite) = phone()
-    defer { memory.removePersistentDomain(forName: suite) }
-    let model = try await learnToSail(engine, runner, memory)
-    let kinds = KindsSheet(from: .menu, over: try #require(model.shown?.id), in: model)
-    let practice = try #require(kinds.addKind())
-    await reads(model, on: engine) { $0.shown?.legend.entries.count == 5 }
-    _ = kinds.name(practice, "Practice")
-    await reads(model, on: engine) { $0.shown?.legend.entry(practice)?.name == "Practice" }
-    #expect(kinds.remove(practice) && model.band?.undo != nil)
-    await reads(model, on: engine) { $0.shown?.legend.entries.count == 4 }
-
-    let added = try #require(kinds.addKind())
-    #expect(model.band == nil)
-    await reads(model, on: engine) { $0.shown?.legend.entry(added) != nil }
-    model.undo()
-    await engine.settleViews()
-    model.observe()
-    #expect(entries(model) == ["Build terracotta 3 · Things you make", "Learn olive 2 · Things you figure out", "Milestone gold 1 · Moments that matter",
-                               "Brick brick 0", "Sky sky 2"])
-    #expect(model.shown?.legend.entry(added)?.hue == "brick")
-  }
-
-  // 01.3 and 05.2: the sheet opens from the title menu or the form's Edit Kinds, each told, and closes once.
-  @Test func theKindsSheetOpensFromTheMenuOrTheFormAndIsToldEachWay() async throws {
+  // F.20 and 05.2: Kinds is a page of Roadmap Details, or the sheet Edit Kinds raises over the form, each told, and the
+  // sheet closes once.
+  @Test func kindsOpensInDetailsOrOverTheFormAndIsToldEachWay() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
-    let sail = try #require(model.shown?.id)
-    model.openKinds(from: .menu)
-    #expect(model.kinds?.door == .menu && model.kinds?.tree == sail)
-    try #require(model.kinds).kindOpened()
+    model.openDetails()
+    model.details?.path = [.kinds]
+    model.details?.kinds.kindOpened()
+    model.details?.close()
+    #expect(model.details == nil && model.kinds == nil)
+
+    model.editKinds()
+    #expect(model.kinds?.door == .form && model.kinds?.tree == model.shown?.id)
     model.closeKinds()
     model.closeKinds()
-    model.openKinds(from: .form)
-    #expect(model.kinds?.door == .form && model.kinds?.tree == sail)
     #expect(told(telemetry).filter { $0.hasPrefix("roadmap_kinds") } == [
-      "roadmap_kinds door=menu step=open", "roadmap_kinds step=kind", "roadmap_kinds step=close", "roadmap_kinds door=form step=open",
+      "roadmap_kinds door=details step=open", "roadmap_kinds step=kind", "roadmap_kinds door=form step=open", "roadmap_kinds step=close",
     ])
   }
 
-  // The account's other phone deletes the roadmap the Kinds sheet stands over while a kind's page holds words not yet
-  // written: the room opens the next roadmap and the sheet goes, and the page's words, written as it leaves, reach no
+  // The account's other phone deletes the roadmap Roadmap Details stands over while a kind's page holds words not yet
+  // written: the room opens the next roadmap and Details goes, and the page's words, written as it leaves, reach no
   // roadmap, though the next one has a kind of the same id.
   @Test func aKindsPageLeftByADeleteElsewhereWritesToNoOtherRoadmap() async throws {
     let (engine, runner, memory, suite) = phone(account: "acct-1")
@@ -389,8 +245,8 @@ import SyncTesting
                              telemetry: NoopTelemetry(), wait: { _ in try await Task.sleep(for: .seconds(3_600)) })
     model.roomOpened()
     await reads(model, on: engine) { $0.shown?.id == sail.tree }
-    model.openKinds(from: .menu)
-    let kinds = try #require(model.kinds)
+    model.openDetails()
+    let kinds = try #require(model.details?.kinds)
 
     let elsewhere = ActionRunner(replica: other.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     guard case .committed = try elsewhere.runAct(DeleteRoadmap(tree: sail.tree)) else {
@@ -399,7 +255,7 @@ import SyncTesting
     }
     engine.sync()
     await reads(model, on: engine) { $0.shown?.id == harbour.tree }
-    #expect(model.kinds == nil)
+    #expect(model.details == nil)
     let harbourKinds = entries(model)
     #expect(harbourKinds == ["Build terracotta 3 · Things you make", "Learn olive 2 · Things you figure out",
                              "Milestone gold 1 · Moments that matter", "Sky sky 2"])

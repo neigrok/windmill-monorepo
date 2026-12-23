@@ -15,7 +15,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "paste-steps-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -62,18 +62,18 @@ import SyncTesting
     let empty = room(engine, runner, memory, telemetry: telemetry, copied: nil)
     try await learnToSail(empty, on: engine, runner)
     await empty.pasteSteps()
-    #expect(empty.pasting == nil && empty.band?.says == .noText && empty.band?.undo == nil)
+    #expect(empty.pasting == nil && empty.band == .noText)
     let whitespace = room(engine, runner, memory, telemetry: telemetry, copied: " \n\t")
     whitespace.roomOpened()
     await reads(whitespace, on: engine) { $0.shown != nil }
     await whitespace.pasteSteps()
-    #expect(whitespace.pasting == nil && whitespace.band?.says == .noText)
+    #expect(whitespace.pasting == nil && whitespace.band == .noText)
 
     let refused = room(engine, runner, memory, telemetry: telemetry, copied: "- Rig the boat", allowed: false)
     refused.roomOpened()
     await reads(refused, on: engine) { $0.shown != nil }
     await refused.pasteSteps()
-    #expect(refused.pasting == nil && refused.band?.says == .pasteRefused)
+    #expect(refused.pasting == nil && refused.band == .pasteRefused)
     refused.openedSettings()
     #expect(refused.band == nil)
     #expect(told(telemetry).filter { $0.hasPrefix("roadmap_board_create") } == [
@@ -83,9 +83,9 @@ import SyncTesting
   }
 
   // Roadmap · iOS 02.17 and 02.18, R-15: the copied list is read back under the roadmap's starting step in the states
-  // its steps will land in; Add writes them, with the marks the list brings done and the kind its heading adds, as one
-  // act whose Undo takes the whole paste back; Cancel writes nothing.
-  @Test func pastedStepsAreReadBackThenAddedWithTheirMarksAndOneUndoTakesThemBack() async throws {
+  // its steps will land in; Add writes them, with the marks the list brings done and the kind its heading adds, and the
+  // Board washes them; Cancel writes nothing. Paste Steps in Roadmap Details reads the clipboard once Details has gone.
+  @Test func pastedStepsAreReadBackThenAddedWithTheirMarksAndWashed() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
@@ -96,28 +96,28 @@ import SyncTesting
     try #require(model.pasting).cancel()
     #expect(model.pasting == nil && model.shown?.board.overall.total == 8)
 
-    await model.pasteSteps()
+    model.openDetails()
+    model.pasteFromDetails()
+    #expect(model.details == nil && model.pasting == nil)
+    model.detailsClosed()
+    for _ in 0..<500 where model.pasting == nil { try await Task.sleep(for: .milliseconds(10)) }
     let pasted = try #require(model.pasting)
     #expect(pasted.landing.map { "\($0.label) \($0.state.rawValue)" } == [
       "Day sail available", "Check the forecast complete", "Plan the passage locked", "Pack the boat locked",
     ])
     #expect([pasted.plan.readout.branches, pasted.graft.done.count, pasted.plan.imperfections.notes] as [Int] == [1, 1, 0])
     pasted.add()
-    #expect(model.pasting == nil && model.band?.says == RoadmapModel.Band.Says.added(steps: 4) && model.band?.undo != nil && model.band?.arrived.count == 4)
+    #expect(model.pasting == nil && model.band == nil)
     await reads(model, on: engine) { $0.shown?.board.overall.total == 12 && $0.shown?.board.overall.done == 4 }
     let open = try #require(model.shown)
     let start = try #require(open.tree.index.nodes.first { $0.label == "Choose a sailing course" })
     let day = try #require(open.tree.index.nodes.first { $0.label == "Day sail" })
     #expect(open.graph.followed(day.id).map(\.id) == [start.id])
     #expect(open.legend.entries.first { $0.hue == day.color }?.name == "Day sail")
-
-    model.undo()
-    await reads(model, on: engine) { $0.shown?.board.overall.total == 8 && $0.shown?.board.overall.done == 3 }
-    #expect(model.shown?.legend.entries.contains { $0.name == "Day sail" } == false)
-    #expect(told(telemetry).filter { $0.hasPrefix("roadmap_board_create") || $0.hasPrefix("roadmap_board_undo") } == [
+    #expect(model.reading.settling.washed.count == 4 && model.reading.settling.washed.contains(day.id) && model.reading.brought == nil)
+    #expect(told(telemetry).filter { $0.hasPrefix("roadmap_board_create") } == [
       "roadmap_board_create door=paste step=open view=board", "roadmap_board_create door=paste step=cancel",
       "roadmap_board_create door=paste step=open view=board", "roadmap_board_create count=2-5 door=paste step=saved view=board",
-      "roadmap_board_undo act=graft outcome=ok",
     ])
   }
 

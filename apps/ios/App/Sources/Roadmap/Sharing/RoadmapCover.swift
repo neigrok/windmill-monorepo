@@ -161,13 +161,6 @@ final class RoadmapCover: Identifiable {
     links.follow(link, in: owner, tells: false)
   }
 
-  // Copy Link in a step's … menu (09.5b): the step's share address on the pasteboard.
-  func copyLink(of step: String) {
-    guard let url = sources.address(of: address.tree, step: step) else { return }
-    UIPasteboard.general.url = url
-    room.telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "copyLink"])
-  }
-
   // The cover goes. What it followed is let go, so nothing of the roadmap is kept on the phone.
   func close(_ reason: Closing) {
     guard !closed else { return }

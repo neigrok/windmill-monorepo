@@ -4,70 +4,55 @@ import UniformTypeIdentifiers
 import DomainKit
 import RoadmapDomain
 
-// The composer (Roadmap · iOS 11T, 11.16a, 11.16b, 11.17, 11.19a to 11.21): one glass capsule of attach, the field and Send,
-// with up to three suggestions as small glass buttons above it while it is focused, and the draft's photo in it over the
-// words; while a turn runs, Stop in Send's place, and the turn's step line in the field's where no transcript shows it. A notice of what the AI service lets this phone ask stands in the band slot right above it, until the question is
-// sent, the field is cleared or the state changes. It stands at the foot of the Board, the Graph and a step's page, at the
-// foot of the New step form while it stands (05.10b), and at the sheet's foot while a conversation is open: one place at a time.
+// The composer (Roadmap · iOS 11T, 11.16a, 11.16b, 11.17, 11.19a to 11.21), at the foot of a chat's page: one glass capsule
+// of attach, the field and Send, with up to three suggestions as small glass buttons above it while it is focused, and the
+// draft's photo in it over the words; while a turn runs, Stop in Send's place. A notice of what the AI service lets this
+// phone ask stands in the band slot right above it, until the question is sent, the field is cleared or the state changes.
 struct CoachComposer: View {
-  @Bindable var coach: RoadmapCoach
-  let entry: RoadmapCoach.Entry
-  // The room the composer stands in, a roadmap gone into among them, whose roadmap it asks about; none in the sheet, which
-  // goes on with its conversation.
-  var room: RoadmapModel?
-  // The step a step's page asks about; none at the foot of the Board and the Graph, which ask about the roadmap.
-  var step: (id: String, label: String)?
+  let coach: RoadmapCoach
+  @Bindable var chat: RoadmapCoach.Chat
+  // The name of the step the chat is about.
+  let step: String?
+  let typing: FocusState<Bool>.Binding
   @Environment(AppModel.self) private var app
-  @FocusState private var focus: Bool
   @State private var library: PhotosPickerItem?
   @State private var choosingFile = false
   @State private var takingPhoto = false
 
-  // While the New step form stands, its composer is the one Coach has, and the room's gives way to it.
   var body: some View {
-    if coach.form == nil || entry == .form || entry == .sheet { composer }
-  }
-
-  var composer: some View {
     VStack(alignment: .leading, spacing: RoomSpace.related) {
-      if let notice = coach.notice { CoachNoticeBand(notice: notice, coach: coach, app: app) }
-      if coach.focused, coach.running == nil, coach.field.isEmpty { suggestions }
-      CoachCapsule(isTyping: coach.focused) {
-        if let picture = coach.picture { draft(picture) }
+      if let notice = chat.notice { CoachNoticeBand(notice: notice, coach: coach, app: app) }
+      if typing.wrappedValue, coach.running == nil, chat.field.isEmpty { suggestions }
+      CoachCapsule(isTyping: typing.wrappedValue) {
+        if let picture = chat.picture { draft(picture) }
       } attach: {
         attach
       } words: {
         words
       } action: {
         action
-      }.onTapGesture { focus = true }
+      }.onTapGesture { typing.wrappedValue = true }
     }
       .onChange(of: library) { _, item in
         guard let item else { return }
         Task {
           defer { library = nil }
           do {
-            guard let data = try await item.loadTransferable(type: Data.self) else { return coach.photoFailed(from: .library, unexpected: false) }
-            await take(data, from: .library)
-          } catch { coach.photoFailed(from: .library, unexpected: true) }
+            guard let data = try await item.loadTransferable(type: Data.self) else { return coach.photoFailed(from: .library, unexpected: false, in: chat) }
+            await coach.attach(data, from: .library, to: chat)
+          } catch { coach.photoFailed(from: .library, unexpected: true, in: chat) }
         }
       }
       .fileImporter(isPresented: $choosingFile, allowedContentTypes: [.image]) { chosen in
-        guard case .success(let url) = chosen else { return coach.photoFailed(from: .file, unexpected: true) }
+        guard case .success(let url) = chosen else { return coach.photoFailed(from: .file, unexpected: true, in: chat) }
         let opened = url.startAccessingSecurityScopedResource()
         defer { if opened { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url) else { return coach.photoFailed(from: .file, unexpected: true) }
-        Task { await take(data, from: .file) }
+        guard let data = try? Data(contentsOf: url) else { return coach.photoFailed(from: .file, unexpected: true, in: chat) }
+        Task { await coach.attach(data, from: .file, to: chat) }
       }
       .fullScreenCover(isPresented: $takingPhoto) {
-        CameraPicker(took: { data in Task { await take(data, from: .camera) } }, failed: { coach.photoFailed(from: .camera, unexpected: true) },
+        CameraPicker(took: { data in Task { await coach.attach(data, from: .camera, to: chat) } }, failed: { coach.photoFailed(from: .camera, unexpected: true, in: chat) },
                      close: { takingPhoto = false }).ignoresSafeArea()
-      }
-      .onChange(of: coach.focused, initial: true) { _, focused in focus = focused }
-      .onChange(of: focus) { _, focused in
-        if focused && !coach.focused, let room { coach.open(in: room, about: step, from: entry) }
-        else if focused && !coach.focused && entry == .form { coach.opened(from: .form) }
-        coach.focused = focused
       }
   }
 
@@ -83,7 +68,7 @@ struct CoachComposer: View {
           Button("Choose File", systemImage: "folder") {
             #if DEBUG && targetEnvironment(simulator)
             if let handed = PlayedAiService.photo() {
-              Task { await take(handed, from: .file) }
+              Task { await coach.attach(handed, from: .file, to: chat) }
               return
             }
             #endif
@@ -97,13 +82,6 @@ struct CoachComposer: View {
     }
     .menuOrder(.fixed).tint(RoadmapPalette.ink).accessibilityShowsLargeContentViewer { Label("Attach", systemImage: "paperclip") }
     .disabled(coach.running != nil).accessibilityIdentifier("roadmap-coach-attach")
-  }
-
-  // A photo picked before the field was ever touched opens Coach first, as the field does, so the question has its subject;
-  // the picker takes the focus, so a Coach that already asks about this keeps what it asks about.
-  func take(_ data: Data, from source: RoadmapCoach.PhotoSource) async {
-    if let room, !coach.asks(about: step, in: room) { coach.open(in: room, about: step, from: entry) }
-    await coach.attach(data, from: source)
   }
 
   // Where the attach menu takes a photo from: the library, the camera where the phone has one, and a file.
@@ -122,29 +100,23 @@ struct CoachComposer: View {
     }
     .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     .overlay(alignment: .topTrailing) {
-      Button { coach.removePhoto() } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(RoadmapPalette.ink, RoadmapPalette.raised) }
+      Button { coach.removePhoto(from: chat) } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(RoadmapPalette.ink, RoadmapPalette.raised) }
         .accessibilityLabel(Text("Remove photo")).offset(x: 6, y: -6).accessibilityIdentifier("roadmap-coach-photo-remove")
     }
     .padding(.leading, 16).padding(.top, 14).accessibilityIdentifier("roadmap-coach-photo")
   }
 
-  // The field, which sends on return; with no transcript in sight, the turn's step line stands in its place (11.2), from the
-  // catalog and never the model.
-  @ViewBuilder var words: some View {
-    if let running = coach.running, entry != .sheet {
-      Text(running.line).foregroundStyle(RoadmapPalette.inkDim).lineLimit(1).contentTransition(.opacity)
-        .frame(maxWidth: .infinity, alignment: .leading).accessibilityIdentifier("roadmap-coach-line")
-    } else {
-      // A field that grows takes return as a new line, so return is caught here and sends what was typed before it.
-      TextField(placeholder, text: $coach.field, prompt: Text(placeholder).foregroundStyle(RoadmapPalette.inkDim), axis: .vertical)
-        .lineLimit(1...5).focused($focus).submitLabel(.send)
-        .onChange(of: coach.field) { _, typed in
-          guard typed.contains("\n") else { return }
-          coach.field = typed.replacingOccurrences(of: "\n", with: "")
-          Task { await coach.send() }
-        }
-        .padding(.top, coach.focused ? 14 : 0).accessibilityIdentifier("roadmap-coach-field")
-    }
+  // The field, which sends on return. A field that grows takes return as a new line, so return is caught here and sends what
+  // was typed before it.
+  var words: some View {
+    TextField(placeholder, text: $chat.field, prompt: Text(placeholder).foregroundStyle(RoadmapPalette.inkDim), axis: .vertical)
+      .lineLimit(1...5).focused(typing).submitLabel(.send)
+      .onChange(of: chat.field) { _, typed in
+        guard typed.contains("\n") else { return }
+        chat.field = typed.replacingOccurrences(of: "\n", with: "")
+        send()
+      }
+      .padding(.top, typing.wrappedValue ? 14 : 0).accessibilityIdentifier("roadmap-coach-field")
   }
 
   // Send, dimmed with nothing to send, and Stop in its exact place while Coach works.
@@ -153,48 +125,40 @@ struct CoachComposer: View {
       CoachCapsuleAction(title: "Stop", symbol: "stop.fill", fill: RoadmapPalette.accent, ink: RoadmapPalette.onAccent) { coach.stop() }
         .accessibilityIdentifier("roadmap-coach-stop")
     } else {
-      let isEmpty = TextSpec.isBlank(coach.field) && coach.picture == nil
-      CoachCapsuleAction(title: "Send", symbol: "arrow.up", fill: RoadmapPalette.accent, ink: RoadmapPalette.onAccent, isDimmed: isEmpty) {
-        Task { await coach.send() }
-      }.disabled(isEmpty).accessibilityIdentifier("roadmap-coach-send")
+      CoachCapsuleAction(title: "Send", symbol: "arrow.up", fill: RoadmapPalette.accent, ink: RoadmapPalette.onAccent, isDimmed: chat.isBlank) {
+        send()
+      }.disabled(chat.isBlank).accessibilityIdentifier("roadmap-coach-send")
     }
   }
 
-  // The field's prompt: what the composer asks about (11.17), and in the sheet of a conversation about a step, the change it
-  // most often makes there (11.6c); in the New step form, the step, and a reply while Coach's words stand over it (05.11).
+  // Every way of asking puts the keyboard down first, so the question holds its last correction.
+  func send(_ words: String? = nil) {
+    Task {
+      Keyboard.resign()
+      await coach.send(words, in: chat)
+    }
+  }
+
+  // The field's prompt, which names the step the chat is about (F.14).
   var placeholder: String {
-    if entry == .form {
-      return coach.form?.answer == nil ? String(localized: "Describe your step", comment: "The Coach composer's prompt in the New step form")
-        : String(localized: "Reply to Coach", comment: "The Coach composer's prompt in the New step form while Coach's words stand over it")
-    }
-    let open = String(localized: "Ask or make a change…", comment: "The Coach composer's prompt")
-    guard let label = coach.about?.stepLabel else { return open }
-    if entry == .sheet {
-      return String(localized: "Ask or add a subtask…", comment: "The Coach composer's prompt in a conversation about one step")
-    }
-    if coach.focused || entry == .row || entry == .step {
-      return String(localized: "Ask about \(label)…", comment: "The Coach composer's prompt about one step: the step's name")
-    }
-    return open
+    guard let step else { return String(localized: "Ask or make a change…", comment: "The Coach composer's prompt") }
+    return String(localized: "Ask about \(step)…", comment: "The Coach composer's prompt in a chat about one step: the step's name")
   }
 
   // Up to three suggestions, which send their words as the question (11.1, 11.17).
   var suggestions: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: RoomSpace.related) {
-        ForEach(entry == .form ? Self.drafting : Self.suggestions(about: coach.about?.step != nil), id: \.self) { words in
-          Button(words) { Task { await coach.send(words) } }.modifier(GlassSuggestion())
+        ForEach(Self.suggestions(aboutStep: chat.about.step != nil), id: \.self) { words in
+          Button(words) { send(words) }.modifier(GlassSuggestion())
             .accessibilityIdentifier("roadmap-coach-suggestion")
         }
       }
     }.scrollClipDisabled()
   }
 
-  // The New step form's one suggestion (05.10b), which sends its own words as the person's message.
-  static var drafting: [String] { [String(localized: "Draft this step", comment: "The New step form's suggestion, which asks Coach to fill the draft")] }
-
-  static func suggestions(about step: Bool) -> [String] {
-    step ? [String(localized: "How do I start?"), String(localized: "Add a subtask"), String(localized: "What does it open?")]
+  static func suggestions(aboutStep: Bool) -> [String] {
+    aboutStep ? [String(localized: "How do I start?"), String(localized: "Add a subtask"), String(localized: "What does it open?")]
       : [String(localized: "What’s next?"), String(localized: "Is this realistic?"), String(localized: "Review links")]
   }
 }

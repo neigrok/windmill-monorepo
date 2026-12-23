@@ -1574,10 +1574,9 @@ gives to `EngineThreads::run`.
   `Pull::new(engine.store(), &credentials, &engine, limits)`.
 - **Hello** (§9.2). It answers from one read snapshot, opened once the credential has resolved:
   `holdsRecords` and `holdings` are store reads of each product scope's visible rows (`holds_visible`,
-  `tally_visible`), never a scan in the service. It carries `composition`, the
-  registry's name (R-9). `HelloAnswer::new` writes an account's answer, walking the registry's
-  products and taking each one's `Holding` by its `ProductId`; `HelloAnswer::anonymous` writes one for no
-  one, and `HelloAnswer::widest` measures the registry's longest with every member at engine.md §9.7's
+  `tally_visible`), never a scan in the service. It carries the registry's name
+  (R-9). `HelloAnswer::new` writes an account's answer, walking the registry's products and taking each
+  one's `Holding` by its `ProductId`; `HelloAnswer::anonymous` writes one for no one, and `HelloAnswer::widest` measures the registry's longest with every member at engine.md §9.7's
   widest. The epoch it carries is an `Epoch`, which holds D-18 by construction: a store whose epoch is empty
   or passes it faults where it is read. A client's `expectedEpoch` is an `ExpectedEpoch`, any text but an empty one,
   so a claim past D-18 is another epoch and skips `epoch-changed`. A row's stored visibility is derived, as
@@ -2261,7 +2260,8 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
     `LIVE_CLIENT_SOCKETS`, which one client reaches alone: `info`. The `LiveRefusal` names the bound;
   - a live socket's first message that is no frame: `info`, the `ClientFrameError`. The rest are counted on
     its line;
-  - a live socket that panicked: `error`, the `Panic`;
+  - a connection or a live socket that panicked: `error`, that it did, and nothing of its message, which may hold a
+    person's words. The process's own panic hook tells the place;
   - a batch of a sweep: `info`, its kind, how many replicas, results, requests, scopes, rows and revisions
     it deleted, and whether more is left; `info` where another sweeper holds the place; and where it failed
     the `StoreFault`, `warn` where it is transient and `error` where it is a fault, with whether the pass
@@ -2272,7 +2272,7 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
     requests, scopes, rows and revisions it removed, and no account id; `info` for a push, a call or an
     upgrade of an erased account refused, and for a call's result left unwritten;
   - a request its door has no answer to: `warn` where its `StoreFault` or `CredentialsFault` is transient,
-    `error` for any other fault and for a panic. It is written once, where the fault came to light and before
+    `error` for any other fault and for a panic, whose message it leaves out too. It is written once, where the fault came to light and before
     anything more is waited for, so it is there though the client has left;
   - a connection closed at `Connections::OPEN`: `warn`, how many are open;
   - a listener that accepts nothing: `error`, the system's error, and it is asked again;

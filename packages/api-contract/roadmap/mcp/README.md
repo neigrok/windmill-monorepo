@@ -74,7 +74,7 @@ when a tool listed there, an argument its schema declares, or a value its schema
 sent by no step that succeeds. Folders alone are let through, each path by its name, since the server that was recorded has none.
 
 Three answers stay out of the session, and the service's own tests pin them:
-- `pageBytes`, on a page of descriptions past 4 MB: its line would be ten times the whole file;
+- `pageBytes`, on a page past 4 MiB: its line would be ten times the whole file;
 - the refusal of a `roadmap_get_nodes` answer past 262144 bytes: 40 KB of arguments for one sentence;
 - what a reader is answered on someone else's shared roadmap: no tool shares one, and the fixture holds none.
 
@@ -190,9 +190,22 @@ meets no step of the session, so it has no line, and the service's own tests pin
     failed while writing this call, so it may have been written. <reread>`
 - `message-bytes`: **A message is at most 1 MiB, and a batch at most 4 messages** (not played), where the C++ door takes
   8 MiB and 16. A longer message answers `413` with a null-id error that names the bound and what to do: `a message is at
-  most 1048576 bytes, and this one is longer: send the work in several calls, a long import a part at a time`. One
+  most 1048576 bytes, and this one is longer: send the work in several calls, a long import a part at a time`. So does
+  one that holds more than 200000 of the marks `{ [ , :` outside its strings, which names that bound. One
   `roadmap_import_subgraph` carries at most 786432 bytes of description text, where the C++ door takes 6291456. An
   account has 4 requests in hand at once; the next answers `503` with `Retry-After: 1`.
+- `page-bytes`: **A page ends past 4 MiB of nodes whatever fields it shows**, with `nextCursor` and `pageBytes`, and the
+  descriptions of `roadmap_get_tree` and `roadmap_find_nodes` say so. The C++ door ends a page so only where it shows
+  descriptions; without them a page of many edges can pass 100 MiB. The listings alone play it.
+- `answer-bytes`: **An answer is at most 16 MiB** (not played): one longer is a tool error, `<tool>: the answer is longer
+  than 16777216 bytes, the most one call is answered with: ask for fewer fields or a smaller limit.` A tool that writes
+  has written by then, and says so: `<tool>: the call is done and what it changed is kept, but its answer is longer than
+  16777216 bytes, the most one call is answered with, so it is not sent. Read what changed with get_tree.`, or
+  `list_trees` for the three tools that say so when busy. The C++ door sends an answer of any length.
+- `unread-answers`: **An answer is held until its client has read it** (not played), at most 32 MiB of one account's
+  beside each other. One that finds no room answers `503` with `Retry-After: 1` and says that what was called has run:
+  sent again with the same `requestId` and body, a write answers what it left. A batch whose answers can never fit
+  together answers `400` and says to send fewer.
 - `parts-in-turn`: **A write lands its parts one after another, not together** (not played; the C++ door wrote them
   together, or not at all). Between two, a reader may see the first without the rest: a graph edit's tree without the
   caller's marks or pointers, or a subtree on its step without its legend. Each path that stops between them says so:

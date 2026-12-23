@@ -1,5 +1,5 @@
 // refusal/*.json (§7.7): refusals of sent entries, with the responses the reference server gives. A
-// refusal folds its dependents into one notice; clock-skew and base-unknown recover automatically.
+// refusal folds its dependents into one notice; clock-skew, base-unknown and out-of-turn recover automatically.
 
 import assert from 'node:assert/strict';
 import { PullFaults } from '../client/puller.js';
@@ -577,12 +577,19 @@ function baseUnknowns() {
   const kept = new ServerScript({ device: device({ [OVERLAY]: [mark('draft two', 4)] }), server: overlayServer })
     .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: 'draft two, edited' } }], undefined, 5000))
     .pushRound({ deviceNow: 5001 });
+  const behind = new ServerScript({ device: device({ [OVERLAY]: [mark('draft three', 5)] }), server: overlayServer })
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', f: { done: true }, x: { memo: { text: 'my draft three', from: 'draft three' } } }], undefined, skewed(5000)))
+    .add(commitStep(OVERLAY, [{ op: 'write', t: 'mark', id: 'oak', x: { memo: { text: 'draft three again', from: 'draft three' } } }], undefined, skewed(5001)))
+    .push(skewed(5002))
+    .respond({ serverNow: 5002, tRecv: skewed(5003) })
+    .pushRound({ deviceNow: skewed(5004), serverNow: 5010, tRecv: skewed(5005) });
   return [
     stale.vector('base-unknown switches every text base to the text it was edited from and returns the entry to ready'),
     again.vector('the recovered entry is numbered again and merges on its text base'),
     cut.vector('a later write the cut response left unanswered goes again after the recovered one, so the word it took out stays out'),
     outgrown.vector('a later write waits for the recovered one no longer than one push: that one is refused for good, and this one lands'),
     kept.vector('a base rev the server still keeps merges without recovery'),
+    behind.vector('a write answered out-of-turn goes again as it was written, after the one before it'),
   ];
 }
 
@@ -793,7 +800,7 @@ function transports() {
   const answer = (status, body, deviceNow) => ({ op: 'pushResponse', deviceNow, tSend: deviceNow - 10, tRecv: deviceNow, response: { status, body } });
   const base = () => device(CLIENT_PROBE);
   const reading = (wall, mono, boot = 'boot-1') => ({ wall, mono, boot });
-  const hello = (deviceNow, send, recv, serverTime) => ({ op: 'hello', deviceNow, send, recv, response: { status: 200, body: { ...at(serverTime), schema: 2, minSchema: 2, composition: 'probe' } } });
+  const hello = (deviceNow, send, recv, serverTime) => ({ op: 'hello', deviceNow, send, recv, response: { status: 200, body: { ...at(serverTime), schema: 2, minSchema: 2, registry: 'probe' } } });
   // A replica that has never heard the server's epoch pushes three creates, and dies after the first
   // result; the server is then restored from a backup taken before the push, under a new epoch.
   const empty = (epoch) => serverState({ epoch, scopes: { 'acct:A/probe': productScope('A') } });
@@ -848,11 +855,11 @@ function transports() {
     }),
     stepsVector('a hello served as anonymous pauses a bound replica and still takes an offset sample', {
       device: base(),
-      steps: [{ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200, body: { ...at(9020), as: null, schema: 2, minSchema: 2, composition: 'probe' } } }],
+      steps: [{ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200, body: { ...at(9020), as: null, schema: 2, minSchema: 2, registry: 'probe' } } }],
     }),
     ...(() => {
-      const naming = (composition, as = 'A') => ({ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200,
-        body: { ...at(9020), as, schema: 2, minSchema: 2, ...(composition === undefined ? {} : { composition }) } } });
+      const naming = (served, as = 'A') => ({ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200,
+        body: { ...at(9020), as, schema: 2, minSchema: 2, ...(served === undefined ? {} : { registry: served }) } } });
       const answering = (status, error, extra = {}) => ({ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030,
         response: { status, body: { serverTime: 9020, epoch: 'ep-1', ...extra, error } } });
       const push = { op: 'push', deviceNow: 5040 };
@@ -877,8 +884,8 @@ function transports() {
         steps: [rename('card0001', 'One', 5000), { op: 'engineStart', deviceNow: 5001 }, push, pull, answering(503, 'unavailable'), push, pull, naming('probe'), push, pull],
       });
 
-      const mismatch = { stopped: 'composition-mismatch', expected: 'probe', served: 'gym' };
-      assert.deepEqual(missing.expect.returns, [{ stopped: 'composition-missing', expected: 'probe' }]);
+      const mismatch = { stopped: 'registry-mismatch', expected: 'probe', served: 'gym' };
+      assert.deepEqual(missing.expect.returns, [{ stopped: 'registry-missing', expected: 'probe' }]);
       assert.deepEqual(mismatched.expect.returns, [mismatch, null]);
       assert.deepEqual(cleared.expect.returns.slice(1, 5), [mismatch, null, null, null]);
       assert.ok(cleared.expect.returns[5] !== null && cleared.expect.returns[6] !== null, 'a cleared stop pushes and pulls');
@@ -937,7 +944,7 @@ function transports() {
     }),
     stepsVector('hello takes an offset sample', {
       device: base(),
-      steps: [{ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200, body: { ...at(9020), schema: 2, minSchema: 2, composition: 'probe' } } }],
+      steps: [{ op: 'hello', deviceNow: 5030, tSend: 5010, tRecv: 5030, response: { status: 200, body: { ...at(9020), schema: 2, minSchema: 2, registry: 'probe' } } }],
     }),
     stepsVector('re-identify mints a replica id, restarts n at 1 and returns sent entries to ready, and the instance takes a new actor', {
       device: base(),

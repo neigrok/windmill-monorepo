@@ -70,8 +70,8 @@ impl LiveSockets {
             };
             let end = match Panic::catch(runs).await {
                 Ok(end) => end,
-                Err(panic) => {
-                    tracing::error!(%panic, "a live socket ended in a panic");
+                Err(_) => {
+                    tracing::error!("a live socket ended in a panic");
                     SocketEnd::Panicked
                 }
             };
