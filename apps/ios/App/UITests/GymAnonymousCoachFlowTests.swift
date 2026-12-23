@@ -14,7 +14,7 @@ import XCTest
     let scroll = app.coachTranscript
     for _ in 0..<16 {
       let frame = element.frame
-      let top = app.buttons["you"].frame.maxY + 8
+      let top = app.buttons["room-menu"].frame.maxY + 8
       let bottom = app.descendants(matching: .any)["coach-question"].frame.minY - 16
       if element.exists, element.isHittable, frame.minY >= top, frame.maxY <= bottom { return }
       let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))

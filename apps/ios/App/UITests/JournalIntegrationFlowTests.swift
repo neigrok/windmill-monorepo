@@ -30,12 +30,9 @@ import XCTest
 
   // You names whether the account holds everything this phone wrote; it closes again before the next step.
   func assertAccount(_ status: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    app.buttons["you"].tap()
-    let you = app.navigationBars["You"]
-    XCTAssertTrue(you.waitForExistence(timeout: 10), file: file, line: line)
+    app.openYou(file: file, line: line)
     XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 30), "You reads \(status)", file: file, line: line)
-    you.buttons["Done"].tap()
-    XCTAssertTrue(you.waitForNonExistence(timeout: 5), file: file, line: line)
+    app.closeYou(file: file, line: line)
   }
 
   func testAPageBacksUpWaitsWhileTheServerIsAwayAndBacksUpWhenItAnswers() throws {

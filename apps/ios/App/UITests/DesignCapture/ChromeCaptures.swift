@@ -1,7 +1,7 @@
 import XCTest
 
 final class ChromeCaptures: DesignCapture {
-  // 00.1: the bar on Routines and The log is the room menu and the account; on Coach the title, History and the account.
+  // 00.1: the bar on Routines and The log is the room menu; on Coach the room menu, the title, Notes and History.
   func testTopBars() {
     for look in Look.both {
       let app = launchSignedInCoach(look)
@@ -19,7 +19,7 @@ final class ChromeCaptures: DesignCapture {
     for look in Look.both {
       let app = launch("shell-anonymous", look)
       openGymFromWelcome(app, opensOn: .coach)
-      app.buttons["you"].tap()
+      app.openYou()
       XCTAssertTrue(app.buttons["email-sign-in"].waitForExistence(timeout: 5))
       capture("gym-you-signed-out", look, app)
       closeSheet(app)
@@ -32,25 +32,14 @@ final class ChromeCaptures: DesignCapture {
     }
   }
 
-  func testSignedOutHolding() {
-    for look in Look.both {
-      let app = launch("shell-anonymous", look, arguments: ["-gym-log-fixture"])
-      openGymFromWelcome(app, opensOn: .coach)
-      open(.log, app)
-      XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).firstMatch.waitForExistence(timeout: 20))
-      app.buttons["you"].tap()
-      XCTAssertTrue(app.staticTexts["On this phone"].waitForExistence(timeout: 5))
-      capture("gym-you-signed-out-holding", look, app)
-    }
-  }
-
   func testSignedIn() {
     for look in Look.both {
       let app = launchSignedInCoach(look)
-      app.buttons["you"].tap()
+      app.openYou()
       XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 5))
       capture("gym-you-signed-in", look, app)
-      app.reach(app.buttons["sign-out"]).tap()
+      app.openAccount()
+      app.buttons["sign-out"].tap()
       XCTAssertTrue(app.alerts["Sign out?"].waitForExistence(timeout: 5))
       capture("gym-sign-out-alert", look, app)
     }

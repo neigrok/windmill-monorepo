@@ -11,7 +11,6 @@ import struct SyncModelServer.ServerCall
 struct RoutinesTab: View {
   let gym: GymModel
   var onReviewProposal: ((ID<Proposal>) -> Void)?
-  @Environment(\.coachOpenAccount) private var openAccount
   @State private var building: RoutineEditingSession?
   @State private var selectedID: ID<Routine>?
   @State private var startID: ID<Routine>?
@@ -72,13 +71,12 @@ struct RoutinesTab: View {
       }
     }.modifier(GymPage(titleDisplayMode: .large))
       .navigationTitle("Routines").accessibilityElement(children: .contain).accessibilityIdentifier("gym-routines")
-      // New routine stands beside the account button (02L.1), the tab's one creation act in the bar.
+      // New routine stands alone at the bar's trailing end (02L.1), the tab's one creation act.
       .toolbar {
         ToolbarItem(placement: .topBarTrailing) {
           Button("New routine", systemImage: "plus") { building = RoutineEditingSession(gym: gym, routine: nil) }
             .disabled(gym.accountTransition).accessibilityIdentifier("new-routine")
         }
-        ToolbarItem(placement: .topBarTrailing) { RoomAccountButton(action: { openAccount?() }).disabled(gym.accountTransition) }
       }.roomBar(.gym)
       .reachBand { GymTransient(gym: gym) }
       .sheet(item: $building) { editing in RoutineEditor(gym: gym, editing: editing) { selectedID = $0 } }

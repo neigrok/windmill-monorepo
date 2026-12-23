@@ -36,24 +36,21 @@ extension GymModel {
   var coachNoteCount: Int { personalCounts[Note.type] ?? notes.count }
   var coachAccountAvailable: Bool { !isAnonymous && account != nil && !accountTransition }
   func coachMoveNote(_ note: Note, to index: Int) -> Bool {
-    guard coachAccountAvailable, let current = notes.firstIndex(where: { $0.id == note.id }) else { return false }
+    guard !accountTransition, let current = notes.firstIndex(where: { $0.id == note.id }) else { return false }
     var order = notes; order.remove(at: current); order.insert(note, at: min(max(0, index), order.count))
     let at = order.firstIndex { $0.id == note.id }!
     return run(MoveNote(note.id, below: at == 0 ? nil : order[at - 1].id))?.refusal == nil && error == nil
   }
 }
 
-// A room or screen that cannot open: its symbol and sentence, untitled since the bar names it, and Sign in when it can.
+// A room or screen that cannot open: its symbol and sentence, untitled since the bar names it.
 struct CoachUnavailable: View {
   let symbol: String
   let sentence: String
-  var signIn: (@MainActor () -> Void)?
   var body: some View {
     ContentUnavailableView {
       Label { EmptyView() } icon: { Image(systemName: symbol) }
-    } description: { Text(sentence) } actions: {
-      if let signIn { Button("Sign in", action: signIn).buttonStyle(RoomSecondaryStyle()).controlSize(.large).accessibilityIdentifier("coach-sign-in") }
-    }.accessibilityElement(children: .contain)
+    } description: { Text(sentence) }.accessibilityElement(children: .contain)
   }
 }
 
@@ -91,14 +88,11 @@ struct NotesScreen: View {
   let gym: GymModel
   @State var editor: NoteEditorIdentity?
   @State var ordered = false
-  @Environment(\.coachOpenAccount) var openAccount
   var body: some View {
-    Group {
-      if gym.coachAccountAvailable { notes }
-      else { CoachUnavailable(symbol: "note.text", sentence: String(localized: "Notes live with your account, so they need you signed in."), signIn: openAccount) }
-    }.navigationTitle("Notes").modifier(GymPage()).accessibilityIdentifier("gym-notes")
+    notes.disabled(gym.accountTransition)
+      .navigationTitle("Notes").modifier(GymPage()).accessibilityIdentifier("gym-notes")
       .gymTabBar()
-      .toolbar { if gym.coachAccountAvailable, !gym.notes.isEmpty { EditButton().tint(GymPalette.ink) } }
+      .toolbar { if !gym.notes.isEmpty { EditButton().tint(GymPalette.ink).disabled(gym.accountTransition) } }
       .reachBand { GymTransient(gym: gym, errorIdentifier: "gym-coach-error") }
       .sheet(item: $editor) { identity in NoteEditor(gym: gym, identity: identity) }
       .sensoryFeedback(.selection, trigger: ordered)
@@ -176,7 +170,7 @@ struct NoteEditor: View {
     _draft = State(initialValue: identity.isNew ? Draft(new: identity.note, placed: .bottom) : Draft(opening: identity.note))
     _typed = State(initialValue: identity.note.text)
   }
-  var current: Bool { owner == gym.account && gym.coachAccountAvailable }
+  var current: Bool { owner == gym.account && !gym.accountTransition }
   var bytes: Int { NoteRules.body.measure(draft.current.body) }
   var savable: Bool {
     current && !draft.current.title.isEmpty && bytes <= 500 && (identity.isNew || draft.isDirty)

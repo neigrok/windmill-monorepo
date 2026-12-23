@@ -2981,53 +2981,6 @@
         }
       }
     },
-    "%@ on" : {
-      "comment" : "The AI services row's value as VoiceOver reads it: the features that are on, as Coach and Talk",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ চালু"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ an"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@: activado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ : activé"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ aktif"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@: ativado"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включено: %@"
-          }
-        }
-      }
-    },
     "%@ removed" : {
       "comment" : "The band after a kind no step wears is removed: the kind's name",
       "localizations" : {
@@ -20449,7 +20402,7 @@
       }
     },
     "Account" : {
-      "comment" : "A term in Coach's greeting: the person's Windmill account",
+      "comment" : "The person's Windmill account: a term in Coach's greeting, and the page behind their name in You",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -29665,6 +29618,53 @@
         }
       }
     },
+    "Chats, photos, roadmap, log, notes" : {
+      "comment" : "What Coach shares with its AI service, in one line of You's AI services page",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "চ্যাট, ছবি, রোডম্যাপ, লগ, নোট"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, Fotos, Roadmap, Protokoll, Notizen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, fotos, hoja de ruta, registro, notas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discussions, photos, parcours, carnet, notes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrolan, foto, roadmap, log, catatan"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversas, fotos, roteiro, registro, notas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чаты, фото, карта, журнал, заметки"
+          }
+        }
+      }
+    },
     "Check my last workout." : {
       "localizations" : {
         "bn" : {
@@ -32250,48 +32250,48 @@
         }
       }
     },
-    "Connected log" : {
+    "Connected tools" : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "যুক্ত লগ"
+            "value" : "যুক্ত টুল"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verbundenes Protokoll"
+            "value" : "Verbundene Tools"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Registro conectado"
+            "value" : "Herramientas conectadas"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Carnet connecté"
+            "value" : "Outils connectés"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log terhubung"
+            "value" : "Alat yang terhubung"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Registro conectado"
+            "value" : "Ferramentas conectadas"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подключённый журнал"
+            "value" : "Подключённые инструменты"
           }
         }
       }
@@ -33986,6 +33986,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось скопировать карту себе. Попробуй ещё раз."
+          }
+        }
+      }
+    },
+    "Couldn’t load" : {
+      "comment" : "The Plan row's value in You, when the account's plan could not be read",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "লোড করা যায়নি"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht geladen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo cargar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement impossible"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak bisa dimuat"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível carregar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить"
           }
         }
       }
@@ -38500,52 +38547,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Доступ к редактированию закрыт."
-          }
-        }
-      }
-    },
-    "Either one opens this account." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "যেকোনোটি দিয়েই এই অ্যাকাউন্ট খোলে।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beide öffnen dieses Konto."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cualquiera de los dos abre esta cuenta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’un ou l’autre ouvre ce compte."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keduanya bisa dipakai untuk masuk ke akun ini."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Qualquer um dos dois abre esta conta."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Любой из них открывает этот аккаунт."
           }
         }
       }
@@ -43934,6 +43935,53 @@
         }
       }
     },
+    "Journal by voice, more from Coach" : {
+      "comment" : "What Windmill One gives, under its name in You",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "কথা বলে জার্নাল, Coach-এর কাছ থেকে আরও"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tagebuch per Stimme, mehr von Coach"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diario por voz y más de Coach"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Journal à la voix, davantage de Coach"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jurnal lewat suara, lebih banyak dari Coach"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diário por voz, mais do Coach"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дневник голосом, больше от Coach"
+          }
+        }
+      }
+    },
     "Journal pages, after you save" : {
       "localizations" : {
         "bn" : {
@@ -47536,48 +47584,48 @@
         }
       }
     },
-    "Manage or cancel it anytime in You › Plan." : {
+    "Manage or cancel it anytime in You › Windmill One." : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "যেকোনো সময় “আপনি › প্ল্যান” থেকে এটি পরিচালনা বা বাতিল করুন।"
+            "value" : "যেকোনো সময় “আপনি › Windmill One” থেকে এটি পরিচালনা বা বাতিল করুন।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verwalte oder kündige es jederzeit unter Profil › Tarif."
+            "value" : "Verwalte oder kündige es jederzeit unter Profil › Windmill One."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gestiónalo o cancélalo cuando quieras en Tú › Plan."
+            "value" : "Gestiónalo o cancélalo cuando quieras en Tú › Windmill One."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gère-le ou résilie-le à tout moment dans Profil › Offre."
+            "value" : "Gère-le ou résilie-le à tout moment dans Profil › Windmill One."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kelola atau batalkan kapan saja di Kamu › Paket."
+            "value" : "Kelola atau batalkan kapan saja di Kamu › Windmill One."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gerencie ou cancele quando quiser em Você › Plano."
+            "value" : "Gerencie ou cancele quando quiser em Você › Windmill One."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Управлять подпиской или отменить её можно в любой момент: «Профиль › Тариф»."
+            "value" : "Управлять подпиской или отменить её можно в любой момент: «Профиль › Windmill One»."
           }
         }
       }
@@ -52716,7 +52764,7 @@
       }
     },
     "Notes" : {
-      "comment" : "The notes Coach keeps: a term in Coach's greeting, a settings row and its screen's title",
+      "comment" : "The notes Coach keeps: a term in Coach's greeting, the button in Coach's bar and its screen's title",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -52758,52 +52806,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Заметки"
-          }
-        }
-      }
-    },
-    "Notes live with your account, so they need you signed in." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "নোট আপনার অ্যাকাউন্টের সঙ্গে থাকে, তাই এর জন্য সাইন ইন করা দরকার।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notizen gehören zu deinem Konto, deshalb musst du angemeldet sein."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas van con tu cuenta, así que necesitas iniciar sesión."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les notes vivent avec ton compte, il faut donc te connecter."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Catatan tersimpan bersama akunmu, jadi kamu perlu masuk."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As notas ficam na sua conta, então é preciso entrar."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Заметки хранятся в аккаунте, поэтому для них нужно войти."
           }
         }
       }
@@ -55533,48 +55535,49 @@
         }
       }
     },
-    "Payment issue" : {
+    "Payment didn’t go through" : {
+      "comment" : "Windmill One's row in You, while its payment fails or it is on hold",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "পেমেন্টে সমস্যা"
+            "value" : "পেমেন্ট সম্পন্ন হয়নি"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zahlungsproblem"
+            "value" : "Zahlung fehlgeschlagen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Problema con el pago"
+            "value" : "El pago no se completó"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Problème de paiement"
+            "value" : "Le paiement a échoué"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Masalah pembayaran"
+            "value" : "Pembayaran tidak berhasil"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Problema no pagamento"
+            "value" : "O pagamento não foi concluído"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Проблема с оплатой"
+            "value" : "Оплата не прошла"
           }
         }
       }
@@ -55949,7 +55952,7 @@
       }
     },
     "Plan" : {
-      "comment" : "The account sheet's row for the person's subscription: Free or Windmill One",
+      "comment" : "You's row for the subscription of a person who cannot buy one here: Free",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -65011,6 +65014,52 @@
         }
       }
     },
+    "Sign in again" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আবার সাইন ইন করুন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut anmelden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a iniciar sesión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se reconnecter"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masuk lagi"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrar de novo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войти снова"
+          }
+        }
+      }
+    },
     "Sign in again to add it." : {
       "localizations" : {
         "bn" : {
@@ -65652,52 +65701,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Войди в тот же аккаунт, чтобы возобновить резервное копирование. Твои страницы остаются в этом аккаунте."
-          }
-        }
-      }
-    },
-    "Sign in to the same account. Your writing stays on this phone." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "একই অ্যাকাউন্টে সাইন ইন করুন। আপনার লেখা এই ফোনেই থাকে।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Melde dich beim selben Konto an. Dein Text bleibt auf diesem iPhone."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inicia sesión en la misma cuenta. Lo que escribiste se queda en este teléfono."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connecte-toi au même compte. Ton texte reste sur ce téléphone."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masuk ke akun yang sama. Tulisanmu tetap di ponsel ini."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entre na mesma conta. O que você escreveu fica neste celular."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Войди в тот же аккаунт. Твои записи остаются на этом телефоне."
           }
         }
       }
@@ -68404,94 +68407,48 @@
         }
       }
     },
-    "Syncing paused · sign in again" : {
+    "Syncing paused" : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "সিঙ্ক থেমে আছে · আবার সাইন ইন করুন"
+            "value" : "সিঙ্ক থেমে আছে"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Synchronisierung pausiert · melde dich erneut an"
+            "value" : "Synchronisierung pausiert"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sincronización en pausa · vuelve a iniciar sesión"
+            "value" : "Sincronización en pausa"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Synchronisation en pause · reconnecte-toi"
+            "value" : "Synchronisation en pause"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sinkronisasi dijeda · masuk lagi"
+            "value" : "Sinkronisasi dijeda"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sincronização pausada · entre de novo"
+            "value" : "Sincronização pausada"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Синхронизация на паузе · войди снова"
-          }
-        }
-      }
-    },
-    "Syncing paused · update Windmill" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "সিঙ্ক থেমে আছে · Windmill আপডেট করুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Synchronisierung pausiert · aktualisiere Windmill"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sincronización en pausa · actualiza Windmill"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Synchronisation en pause · mets à jour Windmill"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sinkronisasi dijeda · perbarui Windmill"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sincronização pausada · atualize o Windmill"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Синхронизация на паузе · обнови Windmill"
+            "value" : "Синхронизация на паузе"
           }
         }
       }
@@ -80151,52 +80108,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Профиль"
-          }
-        }
-      }
-    },
-    "You and settings" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আপনি ও সেটিংস"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil und Einstellungen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tú y ajustes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil et réglages"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kamu dan pengaturan"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Você e configurações"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Профиль и настройки"
           }
         }
       }

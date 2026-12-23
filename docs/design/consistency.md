@@ -258,10 +258,11 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
     any longer, a workout made and deleted, it counts its changes (*2 changes*), as iOS does for a room holding only
     unnamed kinds. Its confirmation reads *Discard 2 movements and your settings?* (`gymRuntime.js` `signInWork`).
     Designer to draw the extra rows, or rule that the phones name them too.
-- **7g · Notes account-only.** Signed out, Notes is a sign-in door, and the signed-out Coach greeting
-  (boards 01.1–01.2) offers saving notes only after sign-in. `../foundation/mobile/gym_coach.md`
-  Appendix C gives `save_note` `seats: bound` to match, so a signed-out Coach turn is not offered it.
-  Rule whether Notes opens signed out, which would make `save_note` `seats: any`.
+- **7g · Notes opens signed out (owner ruling, 2026-12-22).** Notes is for everyone, with no sign-in door on any surface;
+  signed out the notes stay on the phone and join the account at sign-in. iOS builds it (Shell iOS S.10 `896:15385`). Still
+  to follow: Android's and the web's Notes, and Coach's `save_note`, which `../foundation/mobile/gym_coach.md` Appendix C
+  gives `seats: bound`, so a signed-out Coach turn is not offered it and the greeting (01.1–01.2) offers saving notes only
+  after sign-in.
 - **7i · A weight at the bound.** Web and Android refuse 19.996 kg against the 20 kg minimum. Under
   the engine a commit rounds to the quantum (0.01) and admission checks the rounded value (A.2
   `weighin` `kg` 20–400; engine §7.1 step 4), so 19.996 is saved as 20.00. Rule whether the sheet
@@ -296,11 +297,10 @@ Canon: `backend/AUTH.md` "Identities" and the Figma section
 Apple sign-in is off in every build, so no surface draws it yet.
 
 - **8b · The fork-guard footnote.** Boards 14, 02b and 16a carry no footnote;
-  `AccountSheet.swift` `authDoors` still draws *Signed up with email before? Use email, so it stays
-  one account.* Remove it in the change that ships 23a, never before: until then it is the only
-  guard.
+  iOS draws none (`You/SignInDoors.swift`).
 - **8f · How you sign in, everywhere.** Boards 24a–24d (section 4b): every surface lists the
-  account's doors, which `GET /v1/me` returns as `signInMethods`: iOS You under **How you sign in**, web Settings'
+  account's doors, which `GET /v1/me` returns as `signInMethods`: iOS Account, behind the name in You, under **How you
+  sign in** (S.7 `895:16283`), web Settings'
   Account under **Sign in with** (S.01), by each door's name alone; Android `YouSheet.kt` lists no doors.
 - **8g · Web Google forks the same way.** On the web, a Google address that differs from the
   account's creates a second account with no question. Decide whether Continue with Google asks
@@ -438,9 +438,9 @@ and Android disagree.
   Android builds it as `GymExtendedFab` over The log (`ui/LogScreen.kt:183`), the list's bottom
   padding keeping its last row clear.
 - **9r · No Gym settings anywhere (owner ruling, 2026-10-22; Android build).** Neither phone has a
-  Gym settings page. On iOS, Notes and Connected log are reached from You's Settings
-  (`AccountSheet.swift:419-431`) and a hidden workout from the tab bar's accessory on iOS 26 and the
-  **Hidden** row at the head of The log on iOS 18 (board 03.5). Android draws the same: You holds
+  Gym settings page. On iOS, Notes opens from Coach's bar, beside History (Shell iOS S.9 `896:15316`), the page Android
+  calls Connected log is You's *Connected tools* (S.1), and a hidden workout is reached from the tab bar's accessory on iOS
+  26 and the **Hidden** row at the head of The log on iOS 18 (board 03.5). On Android You holds
   *Notes*, *Connected log*, *About Windmill* (Shell · Android 16a/16b), the workout bar's trailing
   action is *Hide*, and Units go. Android builds this: the room gives You its *Notes* and
   *Connected log* rows (`GymRoom.kt:375-376`) beside *About Windmill* (`app/MainActivity.kt:282`),
@@ -464,9 +464,10 @@ and Android disagree.
   in every Log row's menu whatever the account state, and its sheet offers *Get a link* / *Try
   again* with no sign-in door (`SessionScreen.kt`, `LogScreen.kt`, `WorkoutSharing.kt`). Rule
   signed-out sharing and align Android.
-- **9x · Shared room-menu drawings.** The iOS app uses Roadmap, Journal and Gym in the room
-  menu, with account/settings reached once through the account button. Ink notes are onboarding
-  only. Update the Design System's `_Room capsule` variant descriptions (`117:52`, `226:4310`)
+- **9x · Shared room-menu drawings.** On iOS every room's bar leads with the room's symbol, heard by the room's name: its
+  menu lists Journal, Gym and Roadmap, then You, which carries *Syncing paused* under its name while the account must sign
+  in again or the app must be updated (Shell iOS S.11 `896:15471`, S.12 `896:15546`). No room draws an account button. Ink
+  notes are onboarding only. Update the Design System's `_Room capsule` variant descriptions (`117:52`, `226:4310`)
   and boards 21a/21b to this contract; its set description (`226:4315`) must name the three iOS rooms.
 - **iOS native specimens.** The Gym iOS boards use editable Inter
   specimens because Figma's SF Pro export returns zero-width glyphs, and local icon vectors
@@ -1756,8 +1757,6 @@ words centred beneath in balanced lines.
   and no filled accent button in the room, so the count is the same lamp-soft capsule in both states, in a
   44 pt target a stock mini capsule cannot hold, and its VoiceOver value says Open. Redraw the open count,
   or rule the exception.
-- **iOS journal bar before Search.** 05.1A–05.6P draw Search beside the account button; it is not built, so
-  the account button keeps its own capsule until it ships.
 
 - **Mood and energy entry.** [Input alternatives](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=204-1159)
   compare quiet rails, a folded picker and a number ribbon. The folded picker is the recommendation,
@@ -2196,7 +2195,7 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
   (`app/MainActivity.kt` `EngineAccountDecision`). `store/WriteOutcomes.kt` `SaveState.line` words
   each state, but no screen draws it. iOS's workout draws no band either, and its Finish ends the
   workout on the phone all the same (PARITY rows 51, 57); the app-wide *Update required* alert
-  (`UpdateRequiredAlert`) and You's *Syncing paused · update Windmill* say why. A 4xx refusal
+  (`UpdateRequiredAlert`) and You's *Syncing paused* over *Get the update* say why. A 4xx refusal
   other than 401 and 426 likewise names no blocker. Under the owner's 2026-11-03 ruling (11z, D1)
   the update state belongs to the You row and the screen it opens, never to the workout.
 - **11z · Review wave D1–D7 (owner rulings 2026-11-03).** The 2026-11-02 external review of the
@@ -2298,8 +2297,8 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
   has a readable receipt and two main actions: crowned *Share with Coach* and *Done*, each 56 dp
   with 12 dp between. *Discard* is in the native top-end overflow and asks once. Task 14 implements
   normal, ended-early and first signed-out variants; the first-workout Keep line follows 12f.
-- **12e · Delete account (owner ruling; build on every layer).** Both phones, signed in, from You's
-  last row: an explanation, *Type your email to confirm*, *Deleting…*, *Your account is deleted* /
+- **12e · Delete account (owner ruling; build on every layer).** Both phones, signed in, from the last row of You (on
+  iOS of Account, behind the name in You): an explanation, *Type your email to confirm*, *Deleting…*, *Your account is deleted* /
   *Sign in before Nov 21 to bring it back.*, and *Couldn’t delete your account. Check your connection
   and try again.* (Shell iOS section 4c `47:3852`, boards 27a–27e; Shell Android `33:1568`, 27a
   `54:1269`–27e `54:1606`). iOS builds it (`AccountDeletion.swift`); Android does not. Two iOS states

@@ -11,9 +11,11 @@ import SyncReplica
 import SyncSchema
 import SyncStore
 import SyncTesting
+import WindmillPlatform
 @testable import Windmill
 
-// Every state of the Windmill One screen, over a room and pushed from You, and of Delete account's subscription fact, as PNGs. README: Design captures.
+// Every state of the Windmill One screen, over a room and pushed from You, of its row in You, of You with it on, free and unpaid,
+// and of Delete account's subscription fact, as PNGs. README: Design captures.
 @Suite(.serialized, .enabled(if: ProcessInfo.processInfo.environment["WM_PLAN_CAPTURE"] != nil, "the Windmill One captures run under WM_PLAN_CAPTURE=<folder>"))
 @MainActor struct PlanCaptures {
   private nonisolated struct PlayedStore: SubscriptionStore {
@@ -107,16 +109,24 @@ import SyncTesting
     try #require(condition(), "\(what) within 5 s")
   }
 
-  // WM_PLAN_CAPTURE_LOOK picks the look: dark when unset, daylight, or ax5, which also draws a window tall enough to hold the scroll.
+  // WM_PLAN_CAPTURE_LOOK names the looks, commas between them, dark alone when unset.
   private func capture(_ state: String, until ready: () -> Bool = { true }, @ViewBuilder screen: () -> some View) async throws {
-    let environment = ProcessInfo.processInfo.environment
-    let folder = URL(fileURLWithPath: try #require(environment["WM_PLAN_CAPTURE"])), look = environment["WM_PLAN_CAPTURE_LOOK"] ?? "dark"
+    let looks = ProcessInfo.processInfo.environment["WM_PLAN_CAPTURE_LOOK"] ?? "dark"
+    for look in looks.split(separator: ",") {
+      try await capture(state, in: look == "dark" ? [] : look.split(separator: "-").map(String.init), until: ready, screen: screen)
+    }
+  }
+
+  // One look by its traits, none for Dark, which end the capture's name: daylight; ax5, the largest text, which also draws a
+  // window tall enough to hold the scroll; 320, a screen that many points wide.
+  private func capture(_ state: String, in look: [String], until ready: () -> Bool, @ViewBuilder screen: () -> some View) async throws {
+    let folder = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["WM_PLAN_CAPTURE"]))
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let window = UIWindow(windowScene: scene)
-    window.frame = scene.screen.bounds
-    window.overrideUserInterfaceStyle = look == "daylight" ? .light : .dark
-    if look == "ax5" { window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge }
+    window.frame = look.contains("320") ? CGRect(x: 0, y: 0, width: 320, height: 693) : scene.screen.bounds
+    window.overrideUserInterfaceStyle = look.contains("daylight") ? .light : .dark
+    if look.contains("ax5") { window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge }
     let shown = screen().environment(\.locale, .app)
     window.rootViewController = UIHostingController(rootView: ShellPalette.canvas.ignoresSafeArea().sheet(isPresented: .constant(true)) { shown })
     UIView.setAnimationsEnabled(false)
@@ -128,8 +138,9 @@ import SyncTesting
     window.isHidden = false
     try await wait("the sheet of \(state)") { window.rootViewController?.presentedViewController != nil }
     try await wait(state, for: ready)
-    for suffix in look == "dark" ? [""] : look == "ax5" ? ["-ax5", "-ax5-whole"] : ["-\(look)"] {
-      if suffix.hasSuffix("-whole") { window.frame.size.height = 2600 }
+    let name = ([state] + look).joined(separator: "-")
+    for file in look.contains("ax5") ? [name, name + "-whole"] : [name] {
+      if file.hasSuffix("-whole") { window.frame.size.height = 2600 }
       window.layoutIfNeeded()
       try await Task.sleep(for: .milliseconds(400))
       let format = UIGraphicsImageRendererFormat()
@@ -137,7 +148,7 @@ import SyncTesting
       let image = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in
         #expect(window.drawHierarchy(in: window.bounds, afterScreenUpdates: true))
       }
-      try #require(image.pngData()).write(to: folder.appending(path: "\(state)\(suffix).png"))
+      try #require(image.pngData()).write(to: folder.appending(path: "\(file).png"))
     }
   }
 
@@ -210,6 +221,73 @@ import SyncTesting
     try await capture("plan-not-added", until: { notAdded.activityState == .claimStopped }) { pushed { WindmillOneScreen(subscription: notAdded) } }
   }
 
+  // Windmill One's row as You draws it, every line it can say in one card (Shell · iOS S.13).
+  @Test func theRowOfYouInEveryLine() async throws {
+    let lines: [WindmillOneLine] = [.gives(on: true), .gives(on: false), .stands("Ends Jan 14"), .stands("Renewing"), .stands("Paused"),
+                                    .stands("Confirming"), .needsYou("Payment didn’t go through"), .needsYou("Couldn’t add your purchase"),
+                                    .needsYou("You’re paying twice"), .plan("Free"), .plan(nil), .plan("Couldn’t load")]
+    try await capture("S.13-windmill-one-row") {
+      NavigationStack {
+        List {
+          Section {
+            ForEach(lines.indices, id: \.self) { index in NavigationLink(value: index) { WindmillOneRow(line: lines[index]) } }
+          }.listRowBackground(ShellPalette.card)
+        }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(ShellPalette.canvas).listRowSeparatorTint(ShellPalette.line)
+      }
+    }
+  }
+
+  // A phone signed in as Sam, its subscription answered by the played service.
+  private func signedIn(_ service: PlayedService) async throws -> AppModel {
+    let server = JournalModelTransport(), tokens = InMemoryTokenStore(), binding = GymBinding()
+    let store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: .none,
+                                   deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios), bindings: [binding], store: store, transport: server,
+                                tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system, random: SeededRandomSource(seed: 17),
+                                connectivity: SwitchedConnectivity(), telemetry: NoopTelemetry())
+    let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
+    let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-model-server", "-server", "http://127.0.0.1:1"], bundle: .tests), engine: engine,
+                             auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore(),
+                             telemetry: NoopTelemetry(), gymBinding: binding)
+    let model = try AppModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, runtime: runtime,
+                             subscriptionStore: PlayedStore(), subscriptionTransport: service)
+
+    // The account's id is a UUID, as the server's are: the App Store sells Windmill One to no other.
+    let account = UUID().uuidString.lowercased(), token = UUID().uuidString
+    server.state.withLock {
+      $0.sessions[token] = account
+      $0.emails["sam@example.com"] = account
+    }
+    try await model.signIn(AuthIdentity(account: account, token: SessionToken(token), name: "Sam", email: "sam@example.com"))
+
+    return model
+  }
+
+  // You whole, every AI service on and Claude connected, by what Windmill One's row says (Shell · iOS S.1, S.2 and S.13). S.1 in
+  // the other looks is S.14 at the largest text, S.15 at 320 pt and S.16 in Dark.
+  @Test func youWithWindmillOneOnFreeAndUnpaid() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [CoachTestProtocol.self]
+    let connected = #"{"grants":[{"clientId":"claude","name":"Claude","grantedMs":1790448120000}],"keys":[]}"#
+    let answers = [("S.1-you-windmill-one-on", response(record(.active))), ("S.2-you-free", response(one: false, canBuy: true)),
+                   ("S.13-you-payment-failed", response(record(.grace)))]
+
+    for (state, answer) in answers {
+      let model = try await signedIn(PlayedService(response: answer))
+      defer { model.gym.stop() }
+      for feature in AiFeature.allCases { model.aiServices.change(feature, to: .on, from: .settings) }
+      model.sheet = .you
+
+      CoachTestProtocol.state.withLock { $0 = .init(reply: .http(200, connected)) }
+      let rest = GymRESTClient(runtime: model.runtime, telemetry: NoopTelemetry(), session: URLSession(configuration: config))
+      let tools = CoachConnections(gym: model.gym, rest: rest)
+
+      try await capture(state, until: { model.subscription.readState == .loaded(answer) && model.identityStatus == "Backed up" && tools.rows != nil }) {
+        YouSheet(model: model, tools: tools)
+      }
+    }
+  }
+
   @Test func deleteAccountInEveryState() async throws {
     let states: [(String, PlayedService)] = [
       ("delete-renewing", PlayedService(response: response(record(.active)))),
@@ -221,28 +299,16 @@ import SyncTesting
       ("delete-loading", PlayedService(response: response(record(.active)), answersLate: true)),
     ]
     for (state, service) in states {
-      let server = JournalModelTransport(), tokens = InMemoryTokenStore(), binding = GymBinding()
-      let store = try Store.inMemory(registry: SyncSchema.registry, crashPoints: .none,
-                                     deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-      let engine = try SyncEngine(config: EngineConfig(appVersion: "test", surface: .ios), bindings: [binding], store: store, transport: server,
-                                  tokens: tokens, forkGuard: InMemoryForkGuardStore(), clock: .system, random: SeededRandomSource(seed: 17),
-                                  connectivity: SwitchedConnectivity(), telemetry: NoopTelemetry())
-      let runner = ActionRunner(replica: engine, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
-      let runtime = AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests), engine: engine,
-                               auth: NativeAuth(baseURL: nil, fake: server), runner: runner, revocations: InMemoryTokenStore(),
-                               telemetry: NoopTelemetry(), gymBinding: binding)
-      let model = try AppModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!, runtime: runtime,
-                               subscriptionStore: PlayedStore(), subscriptionTransport: service)
+      let model = try await signedIn(service)
       defer { model.gym.stop() }
-      try await model.signIn(server.identity(email: "sam@example.com"))
       let read = Task { await model.subscription.refresh() }
       defer { read.cancel() }
       if service.answersLate {
-        try await capture(state, until: { model.subscription.readState == .loading }) { pushed { DeleteAccountScreen(model: model) } }
+        try await capture(state, until: { model.subscription.readState == .loading }) { pushed { DeleteAccountScreen(model: model) {} } }
         continue
       }
       await read.value
-      try await capture(state, until: { model.subscription.readState != .loading }) { pushed { DeleteAccountScreen(model: model) } }
+      try await capture(state, until: { model.subscription.readState != .loading }) { pushed { DeleteAccountScreen(model: model) {} } }
     }
   }
 }

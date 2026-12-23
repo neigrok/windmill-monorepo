@@ -199,11 +199,8 @@ import XCTest
   func testTheAccountSheetOverATakeEndsItAndTheBandStandsWithUndoOnceItCloses() {
     let app = launch("words")
     listening(app)
-    app.buttons["you"].tap()
-    let you = app.navigationBars["You"]
-    XCTAssertTrue(you.waitForExistence(timeout: 10))
-    you.buttons["Done"].tap()
-    XCTAssertTrue(you.waitForNonExistence(timeout: 5))
+    app.openYou()
+    app.closeYou()
     XCTAssertTrue(band(app).waitForExistence(timeout: 20))
     XCTAssertTrue(band(app).staticTexts["Added to today"].exists)
     XCTAssertEqual(app.buttons["talk-band-action"].label, "Undo")

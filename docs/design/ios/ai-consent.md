@@ -18,11 +18,8 @@ on the Shell file's iOS page. Each board is drawn Dark and Light.
 | 37b | Coach, Not now: the question waits | [`692:8801`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=692-8801) | [`693:9520`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9520) |
 | 37c | The journal after Turn on | [`692:8869`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=692-8869) | [`693:9542`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9542) |
 | 37d | The journal after Leave off | [`715:9574`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=715-9574) | [`715:9597`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=715-9597) |
-| 38a | You, signed in: the AI services row | [`693:8840`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-8840) | [`693:9551`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9551) |
-| 38b | The AI services page, all on | [`693:9028`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9028) | [`693:9629`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9629) |
-| 38c | The AI services page, mixed | [`716:9672`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=716-9672) | [`716:9820`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=716-9820) |
-| 38d | The AI services page, all off | [`716:9743`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=716-9743) | [`716:9891`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=716-9891) |
-| 38e | You, signed out: the same row | [`693:8941`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-8941) | [`693:9689`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=693-9689) |
+| S.1, S.3 | You, signed in and signed out: the AI services row | [`894:15369`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=894-15369), [`895:15962`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-15962) | S.2 [`895:15891`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=895-15891) |
+| S.8 | The AI services page | [`896:15226`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=896-15226) | — |
 
 The sheet is one local component set, `AI consent / Sheet`
 ([`712:9609`](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=712-9609)), with three variants:
@@ -67,8 +64,8 @@ Six rules make the whole model:
    behave alike.
 3. **The journal** asks about echoes whenever it opens while Echoes is unasked, so once, whatever Coach and Talk
    hold. The ask blocks: *Turn on* or *Leave off*. *Turn on* switches Echoes on; *Leave off* records it off.
-4. **Echoes left off never asks again.** The person turns it on in Settings.
-5. **Settings** has a switch for each feature. Turning one on is that feature's yes; an unasked feature draws off.
+4. **Echoes left off never asks again.** The person turns it on in You.
+5. **You › AI services** has a switch for each feature. Turning one on is that feature's yes; an unasked feature draws off.
 6. **Off is immediate.** A request already on its way finishes; nothing new is shared. Echoes found before stay on
    screen and still open.
 
@@ -82,7 +79,7 @@ and to the web. Signed out, they are this phone's.
 - **At sign-in**, feature by feature: where the account has an answer, it stands and the phone follows it.
   Where the account is unasked, only an answer the person gave on this phone while signed out becomes the account's.
   An answer the phone kept from another account stays for signed-out use but never enters this one, which is asked.
-- **Sign-out keeps the answers.** The phone keeps the answers it showed while signed in (38e).
+- **Sign-out keeps the answers.** The phone keeps the answers it showed while signed in.
 - **An answer that has not reached its account** when another account signs in is let go: it is written nowhere,
   and the phone sends `ai_consent_dropped` for it.
 - **The server honours the account's answers** for anything it does on its own: Echoes reads a saved page only
@@ -191,20 +188,18 @@ asked waits for a yes.
 
 ## Changing it later
 
-**The row (38a, 38e).** You › Settings has a row *AI services*, after Connected log:
-`NavigationLink { LabeledContent("AI services") { HStack of symbols } }`. The value is the symbols of the features
-that are on, in `.secondary`: `bubble.left.and.bubble.right` for Coach, `mic` for Talk, `quote.opening` for
-Echoes. When none is on, the value is `Text("Off")`. VoiceOver reads the row as words, for example "AI services,
-Coach and Talk on". Signed out, the row holds this phone's answers.
+**The row (S.1, S.3).** You has a row *AI services*, after Appearance, whose value names the features that are on,
+*Coach, Talk, Echoes*, or reads *Off* when none is. The value drops under the name where the two do not fit on one line,
+as You's other values do. Signed out, the row holds this phone's answers.
 
-**The page (38b, 38c, 38d).** The row pushes `AIServicesView`, titled *AI services* inline:
+**The page (S.8).** The row pushes `AiServicesView`, titled *AI services* inline:
 
 - `Form { Section { … } footer: { Link("Privacy policy") } }`, `.tint(ShellPalette.brand)`;
-- three `Toggle(isOn:) { Label { Text(title); Text(subtitle) } icon: { Image(systemName:) } }`, one each for
-  *Coach*, *Talk* and *Echoes*, with the sheet's subtitles;
-- the three symbols draw in ink, `.foregroundStyle(.primary)`, so the switches carry the only tint.
+- three `Toggle(isOn:) { Text(title); Text(uses) }`, one each for *Coach*, *Talk* and *Echoes*, with one short line of
+  what each shares and no symbol: *Chats, photos, roadmap, log, notes*; *Your voice, as you speak*; *Journal pages, after
+  you save*. The ask keeps its own words.
 
-There is no explanatory footer: what is shared is each row's subtitle, and who receives it is the policy.
+There is no explanatory footer: what is shared is each row's one line, and who receives it is the policy.
 
 **A flip** is saved at once, with no confirm and no Save.
 

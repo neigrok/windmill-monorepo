@@ -7,8 +7,7 @@ import WindmillPlatform
 
 private enum CoachDestination: Hashable { case history, notes, connectedLog }
 
-// Coach's room: the Coach tab, or a sheet over the open workout (08.54), which closes from its bar and leaves the account
-// to the tabs.
+// Coach's room: the Coach tab, or a sheet over the open workout (08.54), which closes from its bar.
 struct CoachTab: View {
   let gym: GymModel
   var escapeSetup: ((CoachSetupChoice) -> Void)?
@@ -52,15 +51,11 @@ struct CoachTab: View {
             else { Button("Close", action: close).accessibilityIdentifier("coach-close") }
           }
         }
-        if coach.allowed {
-          ToolbarItem(placement: .topBarTrailing) {
-            Button("History", systemImage: "clock") { destination = .history }
-              .accessibilityIdentifier("coach-history")
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          Button("Notes", systemImage: "note.text") { destination = .notes }.accessibilityIdentifier("coach-notes")
+          if coach.allowed {
+            Button("History", systemImage: "clock") { destination = .history }.accessibilityIdentifier("coach-history")
           }
-          if #available(iOS 26, *), close == nil { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
-        }
-        if close == nil {
-          ToolbarItem(placement: .topBarTrailing) { RoomAccountButton(action: { openAccount?() }).disabled(gym.accountTransition) }
         }
       }.roomBar(.gym)
       .navigationDestination(item: $destination) { destination in

@@ -80,12 +80,10 @@ import XCTest
     canvas.reveal(disclosure, towardTop: true); disclosure.tap()
     let sheet = app.descendants(matching: .any)["echo-sheet"]
     XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-    app.buttons["you"].tap()
-    let you = app.navigationBars["You"]
-    XCTAssertTrue(you.waitForExistence(timeout: 10), "You opens over the journal")
+    app.openYou()
+    XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 10), "You opens over the journal")
     XCTAssertFalse(sheet.exists)
-    you.buttons["Done"].tap()
-    XCTAssertTrue(you.waitForNonExistence(timeout: 5))
+    app.closeYou()
     let write = app.buttons["write-today"]
     XCTAssertTrue(write.wait(for: \.isHittable, toEqual: true, timeout: 10)); write.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))

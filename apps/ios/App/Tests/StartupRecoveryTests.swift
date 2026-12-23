@@ -291,10 +291,10 @@ import Synchronization
       for _ in 0..<300 where !met() { try await Task.sleep(for: .milliseconds(10)) }
       #expect(met() && model.observationTask != nil && model.timerTask != nil)
       #expect(model.account == account && model.runtime?.replicas.primary.status.online == (mode != .noNetwork))
-      // Signed out, You draws its doors, and `offline` is the flag each door is disabled by.
-      let you = AccountSheet(model: model)
-      #expect(you.youDoors == !signedIn && you.offline == (mode == .noNetwork))
-      #expect(you.youFooter == (!signedIn && mode == .noNetwork ? "Sign-in needs a connection." : nil))
+      // Signed out, You draws its doors, and `offline` is the flag each door is disabled by, which the footer under them says.
+      let you = YouSheet(model: model)
+      #expect(you.signsIn == !signedIn && model.offline == (mode == .noNetwork))
+      #expect(you.signInNote.map { String(localized: $0) } == (!signedIn && mode == .noNetwork ? "Sign-in needs a connection." : nil))
       model.openJournal()
       model.journal.type(model.journal.document.body + " Cold."); model.journal.done()
       #expect(model.journal.document.body == "Saved on this phone. Cold." && !model.journal.dirty && !model.editorReadOnly)
