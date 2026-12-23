@@ -246,6 +246,7 @@ mod tests {
         assert_eq!([refused.count().await, crowded.count().await], [990, 1_000]);
         assert_eq!(at_once, Some(()));
     }
+
     #[tokio::test(start_paused = true)]
     async fn a_refused_body_that_stops_arriving_is_waited_for_five_seconds() {
         let reader = BodyReader::new(
