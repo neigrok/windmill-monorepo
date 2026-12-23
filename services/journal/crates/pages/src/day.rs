@@ -11,6 +11,12 @@ pub struct Day {
 }
 
 impl Day {
+    pub const FIRST: Day = Day {
+        year: 1,
+        month: 1,
+        day: 1,
+    };
+
     pub fn new(text: &str) -> Result<Day, DayError> {
         let bytes = text.as_bytes();
         let form_fits = bytes.len() == 10

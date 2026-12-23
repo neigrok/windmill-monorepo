@@ -803,7 +803,7 @@ mod tests {
                         .to_string()
                 ),
                 Some(
-                    "types.card.size: the default is off the field's domain: 20 is above 10"
+                    "types.card.size: the default is off the field's domain: a number above 10"
                         .to_string()
                 ),
                 Some(

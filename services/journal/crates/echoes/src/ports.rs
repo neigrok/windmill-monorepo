@@ -6,7 +6,7 @@ use pages::clock::EpochMillis;
 use pages::day::Day;
 
 use crate::answers::Refusal;
-use crate::batch::EchoBatch;
+use crate::batch::{EchoBatch, PageLocks};
 use crate::echo_account::EchoAccount;
 use crate::echo_page::EchoPage;
 use crate::errors::BatchError;
@@ -15,6 +15,7 @@ use crate::passages::IdentityHash;
 use crate::reconcile::StoredPassage;
 use crate::retrieval::{EmbeddedPassage, Embedding};
 use crate::selection::Dismissal;
+use crate::signals::StandingEcho;
 use crate::verdicts::{CuratorQuestion, Verdict};
 use crate::versions::{EmbedVersion, PipelineVersions};
 
@@ -44,8 +45,9 @@ impl fmt::Debug for Pass {
 pub struct CallId(Box<str>);
 
 impl CallId {
-    pub fn new(id: &str) -> CallId {
-        CallId(id.into())
+    // Sixteen bytes that nobody can guess, since the name alone leads to the answer.
+    pub fn new(random: [u8; 16]) -> CallId {
+        CallId(format!("{:032x}", u128::from_be_bytes(random)).into())
     }
 
     pub fn as_str(&self) -> &str {
@@ -97,12 +99,12 @@ pub trait Curator: Send + Sync {
     ) -> impl Future<Output = Result<Vec<Verdict>, Refusal>> + Send;
 }
 
-// The ports of Echoes' tables, each read through the handle `H` its caller holds.
+// The ports of Echoes' tables, each read through the handle `H` its caller holds. One type may stand behind them all.
 
 pub trait EchoAccountRepository<H>: Send + Sync {
     type Fault: Send;
 
-    fn find(
+    fn find_account(
         &self,
         handle: &mut H,
         account: &AccountId,
@@ -121,7 +123,7 @@ pub trait EchoAccountRepository<H>: Send + Sync {
 pub trait EchoPageRepository<H>: Send + Sync {
     type Fault: Send;
 
-    fn find(
+    fn find_page(
         &self,
         handle: &mut H,
         account: &AccountId,
@@ -138,14 +140,14 @@ pub trait EchoPageRepository<H>: Send + Sync {
     ) -> impl Future<Output = Result<Vec<EchoPage>, Self::Fault>> + Send;
 
     // The pages of these days, in any order. A day without one is left out.
-    fn find_all(
+    fn find_pages(
         &self,
         handle: &mut H,
         account: &AccountId,
         days: &[Day],
     ) -> impl Future<Output = Result<Vec<EchoPage>, Self::Fault>> + Send;
 
-    // Every claim there is, for a start to release.
+    // Every claim there is, of whichever account.
     fn find_claimed(
         &self,
         handle: &mut H,
@@ -165,7 +167,7 @@ pub trait PassageRepository<H>: Send + Sync {
     type Fault: Send;
 
     // The page's passages in the order it holds them.
-    fn find_on(
+    fn find_passages(
         &self,
         handle: &mut H,
         account: &AccountId,
@@ -185,6 +187,14 @@ pub trait PassageRepository<H>: Send + Sync {
 pub trait EchoRepository<H>: Send + Sync {
     type Fault: Send;
 
+    // The page's own echoes, those waved away among them.
+    fn find_echoes(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        day: Day,
+    ) -> impl Future<Output = Result<Vec<StandingEcho>, Self::Fault>> + Send;
+
     // The newest days whose pages have an echo of this one.
     fn find_days_pointing_at(
         &self,
@@ -199,7 +209,7 @@ pub trait DismissalRepository<H>: Send + Sync {
     type Fault: Send;
 
     // Those whose trigger is one of these, which are the hashes of a page's own passages.
-    fn find(
+    fn find_dismissals(
         &self,
         handle: &mut H,
         account: &AccountId,
@@ -207,24 +217,52 @@ pub trait DismissalRepository<H>: Send + Sync {
     ) -> impl Future<Output = Result<HashSet<Dismissal>, Self::Fault>> + Send;
 }
 
+// All that is written of the six tables, by an admission as by a worker.
 pub trait BatchWriter<H>: Send + Sync {
     type Fault: Send;
 
-    // Whole or not at all: each echo's two pages locked, in day order, the rows at the versions loaded, and the reopenings last.
+    // The pages there are of these, held until the caller's transaction ends. They are taken in one pass in the order of their days, or two writers would wait for each other.
+    fn lock_pages(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        locks: &PageLocks,
+    ) -> impl Future<Output = Result<Vec<EchoPage>, Self::Fault>> + Send;
+
+    // Whole or not at all, and refused where a row it saves is no more at the version it was loaded at. It holds `EchoBatch::locks` first and saves `EchoBatch::saved_pages`. What names a passage gone by then is left out.
     fn write(
         &self,
         handle: &mut H,
         batch: &EchoBatch,
     ) -> impl Future<Output = Result<(), BatchError<Self::Fault>>> + Send;
+
+    // Every row of the account in every table, its pages held first as `lock_pages` holds them.
+    fn erase(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<(), Self::Fault>> + Send;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    // The AI service takes a name of 22 to 64 letters, digits, `-` and `_`.
+    #[test]
+    fn a_call_is_named_by_all_of_its_random_bytes() {
+        let mut random = [0; 16];
+        random[15] = 10;
+
+        assert_eq!(
+            CallId::new(random).as_str(),
+            "0000000000000000000000000000000a"
+        );
+    }
+
     #[test]
     fn neither_a_pass_nor_the_name_of_a_call_is_printed() {
         assert_eq!(format!("{:?}", Pass::new("signed")), "Pass(6 bytes)");
-        assert_eq!(format!("{:?}", CallId::new("call-1")), "CallId(..)");
+        assert_eq!(format!("{:?}", CallId::new([7; 16])), "CallId(..)");
     }
 }

@@ -172,7 +172,7 @@ impl Register {
     // The shape only: which field may hold it is Lattices::with_register's to check.
     pub fn decode(register: &Json) -> Result<Self, RecordError> {
         let Some([value, stamp]) = register.as_array() else {
-            let fault = RecordFault::NotARegister(register.clone());
+            let fault = RecordFault::NotARegister(register.kind());
             return Err(RecordError::new("", fault));
         };
 
@@ -230,7 +230,7 @@ impl LifeState {
             Some("alive") => Ok(Self::Alive),
             Some("dead") => Ok(Self::Dead),
             Some(_) | None => {
-                let fault = RecordFault::NotALifeState(state.clone());
+                let fault = RecordFault::NotALifeState(state.kind());
                 Err(RecordError::new("", fault))
             }
         }
@@ -258,7 +258,7 @@ impl Life {
 
     pub fn decode(life: &Json) -> Result<Self, RecordError> {
         let Some([state, stamp]) = life.as_array() else {
-            return Err(RecordError::new("", RecordFault::NotALife(life.clone())));
+            return Err(RecordError::new("", RecordFault::NotALife(life.kind())));
         };
 
         let state = LifeState::decode(state)?;
@@ -343,20 +343,20 @@ impl Text {
         let Some(text) = text.as_str() else {
             return Err(RecordError::new(
                 "text",
-                RecordFault::NotAString(text.clone()),
+                RecordFault::NotAString(text.kind()),
             ));
         };
 
         let rev = members.required("rev")?;
         let Some(rev) = Seq::parse(rev) else {
-            return Err(RecordError::new("rev", RecordFault::NotASeq(rev.clone())));
+            return Err(RecordError::new("rev", RecordFault::NotASeq(rev.kind())));
         };
 
         let merged = members.required("merged")?;
         let Some(merged) = merged.as_bool() else {
             return Err(RecordError::new(
                 "merged",
-                RecordFault::NotABool(merged.clone()),
+                RecordFault::NotABool(merged.kind()),
             ));
         };
 
@@ -470,7 +470,7 @@ impl Lattices {
                 let ranked =
                     register.value().as_str().is_some_and(|value| ranks.contains_key(value));
                 if !ranked {
-                    let fault = RecordFault::NotRanked(register.value().clone());
+                    let fault = RecordFault::NotRanked(register.value().kind());
                     return Err(RecordError::new("", fault));
                 }
             }
@@ -621,7 +621,7 @@ impl Record {
             let place = format!("v.{name}");
             Part::Serials.check(field).map_err(|error| error.within(&place))?;
             let Some(serial) = Serial::parse(serial) else {
-                let fault = RecordFault::NotASerial(serial.clone());
+                let fault = RecordFault::NotASerial(serial.kind());
                 return Err(RecordError::new(&place, fault));
             };
             serials.insert(field.id(), serial);
@@ -1135,16 +1135,16 @@ mod tests {
                 "the part f holds no field, where a record leaves an empty part out",
                 "life: a string is not a life [state, stamp]",
                 "life: the state is a string, neither alive nor dead",
-                "born: 5 is not a stamp string",
+                "born: a number is not a stamp string",
                 "born: a stamp lacks the two colons of ms:counter:actor",
                 "f.title: a string is not a register [value, stamp]",
                 "f.stage: a string is not a ranked value",
                 "x.title: a lww field is not carried in x",
                 "x.notes: missing member merged",
                 "x.notes: holds an unknown member",
-                "x.notes.rev: -1 is not a seq from 0 to 2^53 - 1",
-                "x.notes.text: 7 is not a string",
-                "v.number: 0 is not a serial from 1 to 2^53 - 1",
+                "x.notes.rev: a number is not a seq from 0 to 2^53 - 1",
+                "x.notes.text: a number is not a string",
+                "v.number: a number is not a serial from 1 to 2^53 - 1",
                 "life: the type pin declares no life",
                 "born: the type pin has no born identity",
             ]

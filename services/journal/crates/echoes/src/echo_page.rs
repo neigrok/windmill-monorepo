@@ -301,6 +301,11 @@ impl EchoPage {
             .is_some_and(|cut| cut.body == self.content.body && cut.segment == *segment)
     }
 
+    // Whether its passages are of a body it had before, so that they may say what it no longer does.
+    pub fn has_older_passages(&self) -> bool {
+        self.cut.as_ref().is_some_and(|cut| cut.body != self.content.body)
+    }
+
     // From when a worker may claim it, or none where nothing is owed. A claim that lapsed has used up its judgement.
     pub fn ready_at(&self) -> Option<EpochMillis> {
         match self.derivation {
@@ -363,14 +368,13 @@ impl EchoPage {
             unanswered: 0,
             ..self
         };
-        // Its passages go with the writing, so a body typed again is cut again.
         if !content.has_writing {
-            return Some(EchoPage {
-                cut: None,
+            let emptied = EchoPage {
                 derivation: Derivation::Settled(Settlement::Derived),
                 derived: None,
                 ..saved
-            });
+            };
+            return Some(emptied.without_passages());
         }
 
         let bytes = document.body().len();
@@ -393,6 +397,11 @@ impl EchoPage {
         let ready_at = if is_material { now } else { quiet_at };
 
         Some(saved.owe(ready_at, DueCause::Saved { opened_bytes }))
+    }
+
+    // The page without a cut, which storage keeps no passage of. A body typed again is cut again.
+    pub fn without_passages(self) -> EchoPage {
+        EchoPage { cut: None, ..self }
     }
 
     // The page held by one worker. A derivation counts among the day's judgements from here, so that no restart forgets it.
@@ -520,7 +529,8 @@ impl EchoPage {
             | Refusal::PassExpired
             | Refusal::PassRefused
             | Refusal::Unexpected
-            | Refusal::EchoesOff => Ok(refused.owe(now, cause)),
+            | Refusal::EchoesOff
+            | Refusal::AccountGone => Ok(refused.owe(now, cause)),
         }
     }
 
@@ -952,6 +962,7 @@ mod tests {
         assert_eq!(after(Refusal::PassRefused), (at_once, [0, 0], 0));
         assert_eq!(after(Refusal::Unexpected), (at_once, [0, 0], 0));
         assert_eq!(after(Refusal::EchoesOff), (at_once, [0, 0], 0));
+        assert_eq!(after(Refusal::AccountGone), (at_once, [0, 0], 0));
     }
 
     #[test]

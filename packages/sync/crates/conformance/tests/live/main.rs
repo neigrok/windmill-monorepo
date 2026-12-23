@@ -29,7 +29,6 @@ use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::postgres::MIGRATOR;
 use sync_probe::projection::ProbeProjection;
@@ -47,7 +46,7 @@ use sync_server::live::outbox::{CloseReason, Outbox};
 use sync_server::live::subscriber::Subscriber;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::principal::{Session, SessionId};
-use sync_server::ports::product::Origin;
+use sync_server::ports::product::{NothingElsewhere, Origin};
 use sync_server::ports::publisher::Publisher;
 use sync_server::ports::store::{Epoch, Store};
 use sync_server::runtimes::TokioRuntime;
@@ -57,7 +56,7 @@ type Served<S> = Engine<
     ProbeRules,
     ProbeCommands,
     ProbeInverses,
-    ProbeElsewhere,
+    NothingElsewhere,
     ProbeProjection,
     TokioRuntime,
 >;
