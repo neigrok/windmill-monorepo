@@ -1189,8 +1189,10 @@ reaches the UIKit editor, holds Done alone, trailing. A save the phone could not
 under the page with its cloud symbol, and a borderless *Try again* while the writing waits unsaved. A save sends the words alone (`SaveWords`): the page keeps the ratings the phone
 holds for it at that moment, another surface's included, and its source when it is `spoken`; a page emptied of words
 is removed whole. While the person writes, the editor takes the page the store holds only where it holds no writing itself or
-its day's claim has just joined the account's page (`JournalModel.refresh`), so the next words are never saved over a page
-that is not on the screen. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
+its words have just joined the account's page (`JournalModel.refresh`), by their claim or by a save, so the next words are
+never saved over a page that is not on the screen. A save says which page its words were typed over where that is not the
+account's own (`typedOver`): on a phone signed in that has not read today yet they join the account's page and never replace
+it, and emptied again they leave it alone. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
 though a save has taken them as they stood: claims and the page wait until they are finished.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.

@@ -95,10 +95,18 @@ public struct PendingClaim: Sendable {
   }
 
   public mutating func edit(_ document: PageDocument, retiring: [String: JSON]) {
-    for name in ["body", "mood", "energy", "source"] where document.fields[name] != latest.fields[name] {
-      if !touched.contains(name) { touched.append(name) }
-    }
+    for name in document.changed(from: latest) where !touched.contains(name) { touched.append(name) }
     latest = document; retirements.merge(retiring) { $1 }
+  }
+
+  // The page the account's day holds with a claim's edits worked in: the words joined account first, each other field as it was
+  // touched here or as the account has it. A confirmed spoken page stays spoken, and a page left without words is the emptied one.
+  static func reconcile(_ account: PageDocument, base: PageDocument, latest: PageDocument, touched: [String]) -> PageDocument {
+    let body = touched.contains("body") ? JournalWriting.reconcileBody(account.body, base: base.body, latest: latest.body) : account.body
+    let reconciled = PageDocument(body: body, mood: touched.contains("mood") ? latest.mood : account.mood,
+      energy: touched.contains("energy") ? latest.energy : account.energy,
+      source: touched.contains("source") && account.source != "spoken" ? latest.source : account.source)
+    return reconciled.hasText ? reconciled : PageDocument()
   }
 }
 
@@ -112,6 +120,10 @@ public struct JournalWriteState: Sendable {
   let pending: [PendingClaim]
   // The day's page as the device holds it: its pending claim's latest, else the drawn page.
   let held: PageDocument?
+  let claimStands: Bool
+  // Whether a save of the day is a contribution the account joins to its own page: written signed out, or on a day the first
+  // pull has not brought yet and this device holds nothing for, no save of its own on the way included.
+  let contributes: Bool
   let editorDraft: EditorDraft?
   let commands: [QueuedCommand]
   let checkpoint: ScopeCheckpoint
@@ -123,9 +135,15 @@ public struct JournalWriteState: Sendable {
     let deviceRows = try read.devices(prefix: "pendingClaim:")
     pending = try deviceRows.members.filter { $0.key != EditorDraft.key }.map { try PendingClaim(json: $0.value) }
     held = try pending.first(where: { $0.day == day })?.latest ?? read.repository(Page.self).find(ID(day), in: .drawn)?.document
+    claimStands = pending.contains { $0.day == day }
+    let holdsNothing = held == nil
+    contributes = try read.isAnonymous || (holdsNothing && !read.firstPullComplete())
     editorDraft = try deviceRows[EditorDraft.key].map(EditorDraft.init(json:))
     commands = try read.commands(); checkpoint = try read.checkpoint()
   }
+
+  // The day's page as an editor draws it where it is not the account's own: its claim's, or one the account has yet to join.
+  public var claimed: PageDocument? { claimStands || contributes ? held ?? PageDocument() : nil }
 }
 
 // The day's claims written signed out, none sent, which a newer claim replaces and a delete takes back.
@@ -149,48 +167,64 @@ struct UnsentClaims {
   }
 }
 
-// Local saves are durable commands; a bound day with an outstanding claim remains in its pending record.
+// Local saves are durable commands; a bound day with an outstanding claim remains in its pending record. `typedOver` is the
+// claimed page the words were typed over, where the editor drew one. Where the account's own page stands since, read only now,
+// the words join it as that claim's edits would have.
 public struct SavePage: Action {
   public typealias Refusal = JournalRefusal
   public let scope = Journal.scope
   public let day: LocalDay
   public let document: PageDocument
   public let retirements: [String]
-  public init(day: LocalDay, document: PageDocument, retiring: [String] = []) {
+  public let typedOver: PageDocument?
+  public init(day: LocalDay, document: PageDocument, retiring: [String] = [], typedOver: PageDocument? = nil) {
     self.day = day
     self.document = document
     retirements = retiring
+    self.typedOver = typedOver
   }
   public func load(_ read: Reader) throws -> JournalWriteState { try JournalWriteState(read, day: day) }
 
+  // The words over the page they were typed over, joined to the account's own where that stands in its place.
+  private func joined(_ loaded: JournalWriteState) -> PageDocument? {
+    guard loaded.claimed == nil, let held = loaded.held, let typedOver else { return nil }
+    let typed = document.hasText ? document : PageDocument()
+    return PendingClaim.reconcile(held, base: typedOver, latest: typed, touched: typed.changed(from: typedOver))
+  }
+
   public func decide(_ loaded: JournalWriteState, ids: IDSource) throws(Violation) -> Decision<String?, JournalRefusal> {
     guard day == loaded.moment.today else { throw Violation(rule: "journal.day", path: "day", reason: .custom("readOnlyDay")) }
-    let document = self.document.hasText ? self.document : PageDocument()
-    try JournalRules.check(document, body: loaded.anonymous ? ClaimPageCommand.body : JournalRules.body,
-      source: loaded.anonymous ? ClaimPageCommand.source : SavePageCommand.source)
+    let joined = self.joined(loaded)
+    let document = joined ?? (self.document.hasText ? self.document : PageDocument())
+    try JournalRules.check(document, body: loaded.contributes ? ClaimPageCommand.body : JournalRules.body,
+      source: loaded.contributes ? ClaimPageCommand.source : SavePageCommand.source)
     var retiring = JournalWriting.retired(loaded.state)
     for field in retirements {
       guard loaded.state.fields[field] != nil else { throw Violation(rule: "journalState", path: Path(field), reason: .custom("unknownState")) }
       retiring[field] = "retired"
     }
-    if document.hasText { retiring["placeholder"] = "retired" }
-    if document.isWritten { retiring["privacyLine"] = "retired"; retiring["firstPage"] = "retired" }
-    if document.mood != nil || document.energy != nil { retiring["scales"] = "retired" }
-    // A save with no words over a day this device holds none for would only write over another device's, not yet pulled.
-    if !document.isWritten && loaded.held?.isWritten != true && !loaded.pending.contains(where: { $0.day == day }) &&
-      !loaded.commands.contains(where: { $0.command.args["day"] == .string(day.text) }) {
+    // Nothing to save: words that leave the page they join as it is, emptied again before it was read, or none over a day this
+    // device holds none for, which would only write over another device's, not yet pulled.
+    let joinsNothing = joined != nil && joined == loaded.held
+    let nothingOverNothing = !document.isWritten && loaded.held?.isWritten != true && !loaded.claimStands &&
+      !loaded.commands.contains { $0.command.args["day"] == .string(day.text) }
+    if joinsNothing || nothingOverNothing {
       var plan = Plan()
       if loaded.editorDraft != nil { plan.device(EditorDraft.key, nil) }
       try JournalWriting.retire(retiring, in: &plan, at: loaded.moment)
       return .write(plan, nil)
     }
+
+    if document.hasText { retiring["placeholder"] = "retired" }
+    if document.isWritten { retiring["privacyLine"] = "retired"; retiring["firstPage"] = "retired" }
+    if document.mood != nil || document.energy != nil { retiring["scales"] = "retired" }
     if !loaded.anonymous, var pending = loaded.pending.first(where: { $0.day == day }) {
       pending.edit(document, retiring: retiring)
       var plan = Plan(); plan.device(pending.key, pending.json)
       if loaded.editorDraft != nil { plan.device(EditorDraft.key, nil) }
       return .write(plan, pending.claimId)
     }
-    if loaded.anonymous {
+    if loaded.contributes {
       let unsent = try UnsentClaims(on: day, in: loaded)
       retiring.merge(unsent.retirements) { $1 }
       var plan = Plan()
@@ -222,8 +256,9 @@ public struct SaveWords: Action {
   public let body: String
   public let source: String
   public let retirements: [String]
-  public init(day: LocalDay, body: String, source: String = "typed", retiring: [String] = []) {
-    self.day = day; self.body = body; self.source = source; retirements = retiring
+  public let typedOver: PageDocument?
+  public init(day: LocalDay, body: String, source: String = "typed", retiring: [String] = [], typedOver: PageDocument? = nil) {
+    self.day = day; self.body = body; self.source = source; retirements = retiring; self.typedOver = typedOver
   }
   public func load(_ read: Reader) throws -> JournalWriteState { try JournalWriteState(read, day: day) }
 
@@ -231,7 +266,7 @@ public struct SaveWords: Action {
     let held = loaded.held
     // A page Talk has written into stays spoken under typing (Journal Talk §5.3).
     let document = PageDocument(body: body, mood: held?.mood, energy: held?.energy, source: held?.source == "spoken" ? "spoken" : source)
-    return try SavePage(day: day, document: document, retiring: retirements).decide(loaded, ids: ids)
+    return try SavePage(day: day, document: document, retiring: retirements, typedOver: typedOver).decide(loaded, ids: ids)
   }
 }
 
@@ -323,15 +358,9 @@ public struct ReconcileClaim: Action {
     guard loaded.checkpoint.epoch == epoch, let covered = loaded.checkpoint.cleanSeq, covered >= seq, let row = loaded.page else { return .unchanged(false) }
     var plan = Plan()
     if !pending.touched.isEmpty {
-      var document = pending.latest
-      let joined = row.texts["body"]?.text ?? ""
-      document.body = pending.touched.contains("body") ? JournalWriting.reconcileBody(joined, base: pending.base.body, latest: pending.latest.body) : joined
-      if !pending.touched.contains("mood") { document.mood = row.values["mood"].flatMap { try? Int($0.asInteger()) } }
-      if !pending.touched.contains("energy") { document.energy = row.values["energy"].flatMap { try? Int($0.asInteger()) } }
-      // A confirmed spoken page stays spoken, and a reconciliation that empties the page saves the emptied page.
-      let confirmedSource = (try? row.values["source"]?.asString()) ?? "typed"
-      if !pending.touched.contains("source") || confirmedSource == "spoken" { document.source = confirmedSource }
-      if !document.hasText { document = PageDocument() }
+      let account = PageDocument(body: row.texts["body"]?.text ?? "", mood: row.values["mood"].flatMap { try? Int($0.asInteger()) },
+        energy: row.values["energy"].flatMap { try? Int($0.asInteger()) }, source: (try? row.values["source"]?.asString()) ?? "typed")
+      let document = PendingClaim.reconcile(account, base: pending.base, latest: pending.latest, touched: pending.touched)
       plan = try JournalWriting.savePlan(document, on: day, over: loaded)
     }
     try JournalWriting.retire(pending.retirements, in: &plan, at: loaded.moment)

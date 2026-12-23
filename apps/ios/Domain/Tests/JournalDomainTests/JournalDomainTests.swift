@@ -149,7 +149,7 @@ struct JournalDomainTests {
   @Test func clearingASyncedPageKeepsOnlyItsOrderingMarkerAndAllowsWritingAgain() throws {
     let d = try Device()
     var server = Self.server()
-    try d.bind()
+    try d.bind(); try d.pull(&server)
     for document in [PageDocument(body: "Words", mood: 4), PageDocument(body: "\n\u{a0}", mood: 4), PageDocument(body: "  New words\n")] {
       _ = try d.runner.run(SavePage(day: Self.day, document: document))
       let (request, response) = try d.push(&server)
@@ -207,7 +207,7 @@ struct JournalDomainTests {
     let d = try Device()
     var server = Self.server()
     let accountsPage = PageDocument(body: String(repeating: "a", count: 131_000))
-    try d.bind()
+    try d.bind(); try d.pull(&server)
     _ = try d.runner.run(SavePage(day: Self.day, document: accountsPage))
     let (save, saveResponse) = try d.push(&server)
     try d.result(save, saveResponse)
@@ -235,6 +235,7 @@ struct JournalDomainTests {
     let second = first.device()
     let deleting = ActionRunner(replica: first.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
     let writing = ActionRunner(replica: second.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    first.sync()
     _ = try deleting.run(SavePage(day: Self.day, document: PageDocument(body: "Morning.")))
     first.sync()
 
@@ -255,6 +256,7 @@ struct JournalDomainTests {
     let second = first.device()
     let clearing = ActionRunner(replica: first.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
     let writing = ActionRunner(replica: second.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    first.sync()
     _ = try clearing.run(SavePage(day: Self.day, document: PageDocument(body: "Morning.")))
     first.sync()
     _ = try clearing.run(SavePage(day: Self.day, document: PageDocument()))

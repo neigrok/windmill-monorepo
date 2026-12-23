@@ -42,7 +42,7 @@ The editor saves what it holds as typed: a page the device holds as `spoken` sta
 (`PageDocument.keepingSpoken`), and a page emptied of words goes as typed. Words carried into a new day are
 typed on its page, which is `spoken` only when Talk has written into it.
 
-An anonymous save, or typing before an account's first read without a confirmed page, queues a
+An anonymous save, or one before an account's first read on a day this browser holds nothing for, queues a
 receipt-protected contribution claim. Anonymous replacements retain cumulative retirements.
 Binding and terminal refusals retain edits under the original receipt; they cannot enqueue a new
 claim. Reconciliation requires both the result and a same-epoch, digest-checked covering pull; one a sign-in or a sign-out

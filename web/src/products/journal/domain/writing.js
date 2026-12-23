@@ -221,7 +221,6 @@ export class JournalWriteState {
     this.moment = read.moment;
     this.actor = read.actor;
     this.anonymous = read.isAnonymous;
-    this.firstPullComplete = read.firstPullComplete();
     this.clock = read.device('contentClock');
     this.page = read.confirmed(Page, Id.ofDay(day, Page));
     this.state = read.repository(JournalState).find(new Id('journalState', JournalState), 'drawn') ?? new JournalStateValue();
@@ -233,8 +232,9 @@ export class JournalWriteState {
     const draft = devices[EditorDraft.key];
     this.hasEditorDraft = draft !== undefined && EditorDraft.fromJSON(draft).day.text === day.text;
     this.claimStands = this.pending.some((claim) => claim.day.text === day.text);
-    // Whether a save of the day is a contribution the account joins to its own page, one this device has not read.
-    this.contributes = this.anonymous || (!this.firstPullComplete && this.page === null);
+    // Whether a save of the day is a contribution the account joins to its own page: written signed out, or on a day the first
+    // pull has not brought yet and this device holds nothing for, no save of its own on the way included.
+    this.contributes = this.anonymous || (!read.firstPullComplete() && this.held === null);
     this.commands = read.commands();
     this.checkpoint = read.checkpoint();
   }
@@ -305,17 +305,21 @@ export class SavePage {
       if (!STATE_FIELDS.includes(field)) throw new Violation('journalState', new Path(field), { kind: 'custom', custom: 'unknownState' });
       retiring[field] = 'retired';
     }
-    if (normalized.hasText) retiring.placeholder = 'retired';
-    if (normalized.isWritten) { retiring.privacyLine = 'retired'; retiring.firstPage = 'retired'; }
-    if (normalized.mood !== null || normalized.energy !== null) retiring.scales = 'retired';
-    // A save with no words over a day this device holds none for would only write over another device's, not yet pulled.
-    if (!normalized.isWritten && loaded.held?.isWritten !== true && !loaded.claimStands
-      && !loaded.commands.some(({ command }) => command.args.day === this.day.text)) {
+    // Nothing to save: words that leave the page they join as it is, emptied again before it was read, or none over a day this
+    // device holds none for, which would only write over another device's, not yet pulled.
+    const joinsNothing = base !== null && loaded.held !== null && normalized.equals(loaded.held);
+    const nothingOverNothing = !normalized.isWritten && loaded.held?.isWritten !== true && !loaded.claimStands
+      && !loaded.commands.some(({ command }) => command.args.day === this.day.text);
+    if (joinsNothing || nothingOverNothing) {
       const plan = new Plan();
       if (loaded.hasEditorDraft) plan.device(EditorDraft.key, null);
       JournalWriting.retire(retiring, plan, loaded.moment);
       return JournalWriting.write(plan, null);
     }
+
+    if (normalized.hasText) retiring.placeholder = 'retired';
+    if (normalized.isWritten) { retiring.privacyLine = 'retired'; retiring.firstPage = 'retired'; }
+    if (normalized.mood !== null || normalized.energy !== null) retiring.scales = 'retired';
     const pending = loaded.pending.find((claim) => claim.day.text === this.day.text);
     if (!loaded.anonymous && pending) {
       pending.edit(normalized, retiring);
@@ -352,12 +356,13 @@ export class SaveWords {
   scope = JOURNAL_SCOPE;
   refusals = JournalRefusals;
 
-  /** @param {{ day: DayInput, body: string, source?: string, retiring?: string[] }} input */
-  constructor({ day, body, source = 'typed', retiring = [] }) {
+  /** @param {{ day: DayInput, body: string, source?: string, retiring?: string[], typedOver?: PageDocument | DocumentFields | null }} input */
+  constructor({ day, body, source = 'typed', retiring = [], typedOver = null }) {
     this.day = dayOf(day);
     this.body = body;
     this.source = source;
     this.retiring = [...retiring];
+    this.typedOver = typedOver;
   }
 
   /** @param {Reader} read */
@@ -367,7 +372,7 @@ export class SaveWords {
   decide(loaded, ids) {
     const { held } = loaded;
     const doc = new PageDocument({ body: this.body, mood: held?.mood ?? null, energy: held?.energy ?? null, source: this.source }).keepingSpoken(held);
-    return new SavePage({ day: this.day, document: doc, retiring: this.retiring }).decide(loaded, ids);
+    return new SavePage({ day: this.day, document: doc, retiring: this.retiring, typedOver: this.typedOver }).decide(loaded, ids);
   }
 }
 

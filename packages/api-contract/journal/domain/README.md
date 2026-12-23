@@ -14,7 +14,7 @@ value/action scene with its records reversed.
 |---|---|
 | `rules.json` | One complete rule book: two entity facts and 18 rules |
 | `values.json` | 176 cases: bound specs, both command checks, state, content stamps and clocks, pending edits, contribution reconciliation, the page an editor takes, draft adoption and Talk's mark |
-| `page-actions.json` | 80 cases: bound and anonymous saves, words over a page's ratings and source, pages deleted, retirements, supersession, retained edits, confirmation proofs and reconciliation |
+| `page-actions.json` | 90 cases: bound and anonymous saves, days not yet read, words over a page's ratings and source, pages deleted, retirements, supersession, retained edits, confirmation proofs and reconciliation |
 | `echo-quotes.json` | 17 cases: NFC-equivalent quotations, original-body UTF-16 anchors, occurrence selection and real edits |
 
 `rules.json` is the gym corpus's `{entities,rules}` object. The other files are arrays of
@@ -106,9 +106,9 @@ pending-claim or draft bytes.
 ## Actions
 
 An action scene is `{action,input,records:{drawn,stored?,confirmed?},ids,now,offsetSeconds,actor}`,
-with optional `anonymous`, `devices`, `commands` and `checkpoint`. `stored` defaults to `drawn`;
+with optional `anonymous`, `firstPullComplete`, `devices`, `commands` and `checkpoint`. `stored` defaults to `drawn`;
 `confirmed` defaults to `stored`. Device entries are `{key:value}`, including `contentClock` and
-`pendingClaim:<claimId>`. Absent device rows and commands mean none, `anonymous` defaults false,
+`pendingClaim:<claimId>`. Absent device rows and commands mean none, `anonymous` defaults false, `firstPullComplete` true,
 and ids are consumed in order. Vectors specify the moment and writer actor explicitly.
 
 A queued command is `{gestureId,command:{name,args},canSupersede,isAdmitted?}`. A checkpoint is
@@ -118,8 +118,8 @@ in that result's epoch. A drawn prediction alone is never a confirmed joined row
 
 | Action | Input | Result |
 |---|---|---|
-| `SavePage`, `ClaimPage` | `{day,document,retiring?}` | Claim id for anonymous or retained pending work; null for an ordinary bound save |
-| `SaveWords` | `{day,body,source,retiring?}` | As `SavePage`, saving the words over the day's page as the device holds it: the pending claim's latest for its day, else the drawn page, else none. The save keeps that page's ratings, and its source when it is `spoken`; otherwise it saves the source it is handed. A body with no text removes the page whole: no ratings, source `typed` |
+| `SavePage`, `ClaimPage` | `{day,document,retiring?}`, and for `SavePage` `typedOver?`, the claimed page the words were typed over | Claim id for anonymous, unread or retained pending work; null for an ordinary bound save |
+| `SaveWords` | `{day,body,source,retiring?,typedOver?}` | As `SavePage`, saving the words over the day's page as the device holds it: the pending claim's latest for its day, else the drawn page, else none. The save keeps that page's ratings, and its source when it is `spoken`; otherwise it saves the source it is handed. A body with no text removes the page whole: no ratings, source `typed` |
 | `DeletePage` | `{day}` | null. Unchanged for a day that holds no page and no draft; refused with `journal.day`, `future`, for a day after today |
 | `RetireJournalInvitation` | `{field}` | null |
 | `ReconcileClaim` | `{day,claimId,unsaved?}` | true once reconciled, confirmed without edits, or, for a refused claim whose latest page has no text, removed; false while waiting, for typing no save has taken included, refusing unsafe reconciliation, or replaying an old-epoch receipt |
@@ -151,6 +151,11 @@ its companion delta into the same atomic intent.
 - **Nothing over nothing (A.3).** A document with no text saves nothing where the device holds none for the day, its page
   absent or blank, with no pending claim and no queued command: the save would only write over words another device wrote
   that this one has not pulled. Clearing real words, and `DeletePage` over them, still save the emptied page.
+- **A day not yet read (A.3).** Signed in, before the first pull has ended, a save of a day the device holds nothing for is a
+  claim, as it is signed out: the account joins the words to a page this device never showed. A save of its own still on the
+  way holds the day, and the next save follows it. `typedOver` is the claimed page the words were typed over, blank on an unread
+  day. It counts only where no claim stands and the account's page has come since: the words then join that page, account first,
+  as edits of `typedOver`, so words that joined it already replace themselves. Where that leaves the page as it is, nothing is sent.
 - **Pending edits (C.3, A.3).** Binding or a refusal does not grant permission to enqueue a fresh
   same-day save or claim. Edits remain under their original pending receipt until safe reconciliation;
   a new claim could append the original words twice. The retained field set records byte changes,
