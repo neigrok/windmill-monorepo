@@ -1,7 +1,5 @@
 #include "platform/adapters/http/OAuthApi.h"
 
-#include "platform/domain/ToolScope.h"
-
 #include "test/platform/Fakes.h"
 #include "test/testing.h"
 #include "test/DrogonLoopback.h"
@@ -20,7 +18,8 @@ using namespace wm::fake;
 namespace {
 
 const std::string kRedirect = "https://client.example/cb";
-const std::string kResource = "https://api.windmill.works/mcp";
+const std::string kResource = "https://api.windmill.works/roadmap/mcp";
+const std::string kGymResource = "https://api.windmill.works/gym/mcp";
 const std::string kIssuer = "https://api.windmill.works";
 const std::string kApp = "https://windmill.works";
 const std::string kConsent = "/#/oauth/authorize";
@@ -35,7 +34,8 @@ struct Harness {
   FakeAccountFootprint footprint;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(
       authRepo, email, tokens, *clock, footprint, kApp);
-  OAuthApi api{oauth, auth, kIssuer, kApp, kConsent, supportedScopes({"roadmap", "gym"})};
+  OAuthApi api{oauth, auth, kIssuer, kApp, kConsent,
+               {{ProductService::roadmap, kResource}, {ProductService::gym, kGymResource}}};
 
   UserId signIn(const std::string& sessionSecret, const std::string& address = "sam@example.com") {
     User user = authRepo.createUser(Email{address}, "sam");
@@ -287,7 +287,7 @@ TEST(oauth_a_valid_request_reaches_the_consent_screen_with_every_parameter_escap
            kApp + kConsent + "?client_id=" + clientId +
                "&redirect_uri=https%3A%2F%2Fclient.example%2Fcb"
                "&code_challenge=c%3Av&code_challenge_method=S256"
-               "&resource=https%3A%2F%2Fapi.windmill.works%2Fmcp"
+               "&resource=https%3A%2F%2Fapi.windmill.works%2Froadmap%2Fmcp"
                "&scope=roadmap%3Awrite&state=the+state+%26+more");
 }
 
@@ -502,6 +502,41 @@ TEST(oauth_the_connected_tools_list_is_the_caller_s_own_and_disconnecting_is_ide
   CHECK_EQ((*list("s-mine")->getJsonObject())["grants"].size(), 0u);
   CHECK_EQ(disconnect("s-mine", clientId)->getStatusCode(), drogon::k204NoContent);
   CHECK_EQ(disconnect("s-mine", "cli_never_existed")->getStatusCode(), drogon::k204NoContent);
+}
+
+// Each product is connected by itself: a tool reaches the ones its tokens are bound to, by the rule a token is admitted by.
+TEST(oauth_a_connected_tool_names_the_products_its_tokens_serve) {
+  Harness h;
+  const UserId mine = h.signIn("s-mine");
+  const UserId theirs = h.signIn("s-theirs", "ada@example.com");
+  int minted = 0;
+  const auto connect = [&](const std::string& clientId, const UserId& user, const std::string& resource) {
+    const std::string token = "token-" + std::to_string(++minted);
+    REQUIRE(h.oauthRepo.insertToken(token, token + "-refresh",
+                                    StoredToken{clientId, user, resource, "", h.clock->now + 1'000, 0},
+                                    h.clock->now + 2'000, h.clock->now));
+  };
+  connect("a-roadmap", mine, kResource);
+  connect("b-gym", mine, kGymResource);
+  connect("b-gym", theirs, kResource);
+  connect("c-both", mine, kGymResource);
+  connect("c-both", mine, kResource);
+  connect("d-origin", mine, "https://api.windmill.works");
+  connect("e-elsewhere", mine, "https://api.windmill.works/mcp");
+  h.oauthRepo.recordGrant(mine, "f-signed-out", h.clock->now, "");
+
+  drogon::HttpResponsePtr captured;
+  auto req = get("/v1/oauth/grants");
+  req->addCookie("wm_session", "s-mine");
+  h.api.listGrants(wm::test::DrogonLoopback::received(req), [&](const drogon::HttpResponsePtr& r) { captured = r; });
+  std::string reached;
+  for (const Json::Value& grant : (*captured->getJsonObject())["grants"]) {
+    reached += grant["clientId"].asString() + ":";
+    for (const Json::Value& product : grant["products"]) reached += " " + product.asString();
+    reached += "\n";
+  }
+  CHECK_EQ(reached, std::string("a-roadmap: roadmap\nb-gym: gym\nc-both: roadmap gym\nd-origin: roadmap gym\n"
+                                "e-elsewhere:\nf-signed-out:\n"));
 }
 
 // The two refusals are different facts and the door says which: a full burst ceiling is not invalid metadata.

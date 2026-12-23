@@ -16,7 +16,6 @@
 #include "platform/adapters/http/AccessLog.h"
 #include "platform/adapters/http/WriteRoutes.h"
 #include "platform/application/WriteObservation.h"
-#include "platform/domain/ToolScope.h"
 #include "platform/adapters/sentry/LogTee.h"
 #include "platform/adapters/sentry/SentryClient.h"
 #include "platform/adapters/http/AuthApi.h"
@@ -580,13 +579,9 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const std::map<ProductService, std::string> mcpPaths{{ProductService::roadmap, "/roadmap/mcp"},
                                                        {ProductService::gym, "/gym/mcp"}};
   std::map<ProductService, std::string> mcpResources;
-  std::vector<std::string> mcpProducts;
-  for (const auto& [service, path] : mcpPaths) {
-    mcpResources.emplace(service, apiBaseUrl + path);
-    mcpProducts.push_back(productServiceName(service));
-  }
+  for (const auto& [service, path] : mcpPaths) mcpResources.emplace(service, apiBaseUrl + path);
   auto oauthApi = std::make_shared<OAuthApi>(oauthService, authService, apiBaseUrl, appBaseUrl,
-                                             "/#/oauth/authorize", supportedScopes(mcpProducts));
+                                             "/#/oauth/authorize", mcpResources);
 
   WriteRoutes routes(app, "platform");
   // The stop of the process (ProcessStop), in this order. At the signal the product services' calls end while the
