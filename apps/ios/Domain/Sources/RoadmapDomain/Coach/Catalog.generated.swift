@@ -9,19 +9,15 @@ extension Catalog {
   static let roadmapAbilities: [Ability] = [
     Ability(
       name: "get_tree",
-      description: "A page of one roadmap. The first page opens with `tree`: its title, its kinds, its guide and how many steps it has. Then come its steps, each after the steps it follows; a step on a loop, or after one, comes last. A step whose state is unknown waits on a roadmap this device has not finished bringing. An answer goes on at `nextCursor`, and a step too long for one page comes in parts, `part` of `parts`, whose texts and lists join in order.",
+      description: "One roadmap. `tree` is its title, its kinds, and its steps counted by state, in all and of each kind. `guides` are the notes on the person's roadmaps above it and on itself, farthest first, `yours` where the person wrote them. `steps` come each after the steps it follows; a step on a loop, or after one, last. A roadmap too large for one answer gives `tree` and `guides` alone, and its steps from `nextCursor`.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read the roadmap",
       input: [
         "additionalProperties": false,
         "properties": [
-          "cursor": [
-            "description": "The `nextCursor` of the page before; leave it out for the first page. Send every other input as the first page's call did, `fields` among them.",
-            "pattern": "^(0|[1-9][0-9]{0,8})\\.[1-9][0-9]{0,8}\\.[0-9a-f]{16}$",
-            "type": "string",
-          ],
+          "cursor": ["type": "string"],
           "fields": [
-            "description": "The fields each step comes with; `id` always does. Left out: id, label, kind, state, prerequisites, unlockCount, summary. `summary` is the description's first 160 characters, with \u{2026} when it is longer.",
+            "description": "`id` always comes. Left out: id, label, kind, state, prerequisites, unlockCount and summary, the description's first 160 characters.",
             "items": [
               "enum": [
                 "id",
@@ -49,6 +45,22 @@ extension Catalog {
         "additionalProperties": false,
         "maxBytes": 16384,
         "properties": [
+          "guides": [
+            "items": [
+              "additionalProperties": false,
+              "properties": [
+                "part": ["type": "integer"],
+                "parts": ["type": "integer"],
+                "text": ["type": "string"],
+                "title": ["type": "string"],
+                "treeId": ["type": "string"],
+                "yours": ["type": "boolean"],
+              ],
+              "required": ["treeId", "text"],
+              "type": "object",
+            ],
+            "type": "array",
+          ],
           "nextCursor": ["type": "string"],
           "steps": [
             "items": [
@@ -92,48 +104,64 @@ extension Catalog {
           "tree": [
             "additionalProperties": false,
             "properties": [
-              "guide": ["type": "string"],
+              "counts": [
+                "additionalProperties": false,
+                "properties": [
+                  "available": ["type": "integer"],
+                  "done": ["type": "integer"],
+                  "locked": ["type": "integer"],
+                  "total": ["type": "integer"],
+                  "unknown": ["type": "integer"],
+                ],
+                "required": ["total", "done", "available", "locked", "unknown"],
+                "type": "object",
+              ],
               "kinds": [
                 "items": [
                   "additionalProperties": false,
                   "properties": [
+                    "counts": [
+                      "additionalProperties": false,
+                      "properties": [
+                        "available": ["type": "integer"],
+                        "done": ["type": "integer"],
+                        "locked": ["type": "integer"],
+                        "total": ["type": "integer"],
+                        "unknown": ["type": "integer"],
+                      ],
+                      "required": ["total", "done", "available", "locked", "unknown"],
+                      "type": "object",
+                    ],
                     "description": ["type": "string"],
                     "hue": ["enum": ["terracotta", "olive", "gold", "brick", "sky", "plum"], "type": "string"],
                     "id": ["type": "string"],
                     "label": ["type": "string"],
                   ],
-                  "required": ["id", "label", "hue", "description"],
+                  "required": ["id", "label", "hue", "description", "counts"],
                   "type": "object",
                 ],
                 "type": "array",
               ],
-              "part": ["type": "integer"],
-              "parts": ["type": "integer"],
-              "stepCount": ["type": "integer"],
               "title": ["type": "string"],
             ],
-            "required": [],
+            "required": ["title", "counts", "kinds"],
             "type": "object",
           ],
         ],
-        "required": ["steps"],
+        "required": ["guides", "steps"],
         "type": "object",
       ]),
     Ability(
       name: "get_nodes",
-      description: "Steps of one roadmap by exact id, in the order asked. An id asked twice, or one the roadmap does not hold, refuses the call. A step deleted where it can still be brought back with Undo is not there. An answer goes on at `nextCursor`, and a step too long for one page comes in parts, `part` of `parts`.",
+      description: "Steps of one roadmap by exact id, in the order asked. An id asked twice, or one the roadmap does not hold, refuses the call.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read some steps",
       input: [
         "additionalProperties": false,
         "properties": [
-          "cursor": [
-            "description": "The `nextCursor` of the page before; leave it out for the first page. Send every other input as the first page's call did, `fields` among them.",
-            "pattern": "^(0|[1-9][0-9]{0,8})\\.[1-9][0-9]{0,8}\\.[0-9a-f]{16}$",
-            "type": "string",
-          ],
+          "cursor": ["type": "string"],
           "fields": [
-            "description": "The fields each step comes with; `id` always does. Left out: id, label, kind, state, prerequisites, unlockCount, summary. `summary` is the description's first 160 characters, with \u{2026} when it is longer.",
+            "description": "`id` always comes. Left out: id, label, kind, state, prerequisites, unlockCount and summary, the description's first 160 characters.",
             "items": [
               "enum": [
                 "id",
@@ -208,19 +236,15 @@ extension Catalog {
       ]),
     Ability(
       name: "find_nodes",
-      description: "Steps of one roadmap that match every filter sent: a kind, a state, a text; with a text, the best match first. A kind the roadmap does not have matches nothing. `state: \"available\"` is the frontier, the steps that can be worked on now. A step whose state is unknown, because it waits on a roadmap this device has not finished bringing, matches no state. An answer goes on at `nextCursor`.",
+      description: "Steps of one roadmap that match every filter sent; with a text, the best match first. `state: \"available\"` is the frontier, the steps that can be worked on now. A step whose state is unknown matches no state, and a kind the roadmap does not have matches nothing.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "searched the roadmap",
       input: [
         "additionalProperties": false,
         "properties": [
-          "cursor": [
-            "description": "The `nextCursor` of the page before; leave it out for the first page. Send every other input as the first page's call did, `fields` among them.",
-            "pattern": "^(0|[1-9][0-9]{0,8})\\.[1-9][0-9]{0,8}\\.[0-9a-f]{16}$",
-            "type": "string",
-          ],
+          "cursor": ["type": "string"],
           "fields": [
-            "description": "The fields each step comes with; `id` always does. Left out: id, label, kind, state, prerequisites, unlockCount, summary. `summary` is the description's first 160 characters, with \u{2026} when it is longer.",
+            "description": "`id` always comes. Left out: id, label, kind, state, prerequisites, unlockCount and summary, the description's first 160 characters.",
             "items": [
               "enum": [
                 "id",
@@ -239,7 +263,8 @@ extension Catalog {
             ],
             "type": "array",
           ],
-          "kind": ["description": "A kind's id, as the roadmap's kinds name it.", "type": "string"],
+          "kind": ["description": "A kind's id.", "type": "string"],
+          "prerequisiteId": ["description": "A step's id: the steps that wait on it.", "type": "string"],
           "query": [
             "description": "Text to find in a step's id, label or description. ASCII letters match in either case; other letters match only as written.",
             "type": "string",
@@ -300,19 +325,12 @@ extension Catalog {
       ]),
     Ability(
       name: "get_progress",
-      description: "The steps of one roadmap marked complete, each `{id, at}`: `at` is the date this device holds of the completion, or null where it holds none, as for a step done before dates were kept. An answer goes on at `nextCursor`.",
+      description: "The steps of one roadmap marked complete, the newest first, each `{id, at}`: `at` is the date this device holds of the completion, or null where it holds none, as for a step done before dates were kept.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read the progress",
       input: [
         "additionalProperties": false,
-        "properties": [
-          "cursor": [
-            "description": "The `nextCursor` of the page before; leave it out for the first page. Send every other input as the first page's call did, `fields` among them.",
-            "pattern": "^(0|[1-9][0-9]{0,8})\\.[1-9][0-9]{0,8}\\.[0-9a-f]{16}$",
-            "type": "string",
-          ],
-          "treeId": ["pattern": "^t_[0-9a-f]{16}$", "type": "string"],
-        ],
+        "properties": ["cursor": ["type": "string"], "treeId": ["pattern": "^t_[0-9a-f]{16}$", "type": "string"]],
         "required": ["treeId"],
         "type": "object",
       ],
@@ -336,19 +354,12 @@ extension Catalog {
       ]),
     Ability(
       name: "get_diagnostics",
-      description: "What is wrong with one roadmap's graph: `cycles`, `dangling` links to steps that are missing, `selfEdges`, and `smells`; and, on a roadmap of the person's own, `treeLoops`, steps whose roadmaps lead back to this one, and `danglingPointers`, steps that open a roadmap that is gone. Each list holds its first 50, and `\u{2026}Omitted` counts the rest. Loops among the roadmaps steps open are found among the roadmaps this device holds. An answer goes on at `nextCursor`.",
+      description: "What is wrong with one roadmap's graph: `cycles`; `dangling`, links to steps that are missing; `selfEdges`; `smells`; and, on a roadmap of the person's own, `treeLoops`, steps whose roadmaps lead back to this one, and `danglingPointers`, steps that open a roadmap that is gone. Each list holds its first 50, and `\u{2026}Omitted` counts the rest. Loops of roadmaps are found among those this device holds.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "checked the roadmap for problems",
       input: [
         "additionalProperties": false,
-        "properties": [
-          "cursor": [
-            "description": "The `nextCursor` of the page before; leave it out for the first page. Send every other input as the first page's call did, `fields` among them.",
-            "pattern": "^(0|[1-9][0-9]{0,8})\\.[1-9][0-9]{0,8}\\.[0-9a-f]{16}$",
-            "type": "string",
-          ],
-          "treeId": ["pattern": "^t_[0-9a-f]{16}$", "type": "string"],
-        ],
+        "properties": ["cursor": ["type": "string"], "treeId": ["pattern": "^t_[0-9a-f]{16}$", "type": "string"]],
         "required": ["treeId"],
         "type": "object",
       ],
@@ -442,18 +453,12 @@ extension Catalog {
       ]),
     Ability(
       name: "list_trees",
-      description: "One row for each roadmap the person owns, newest first: `{id, title, counts, frontier, lastCompletedAt}`, with `counts` its steps by state, `frontier` the titles of its available steps, and `lastCompletedAt` the date of its newest completion, or null. A roadmap this device has not finished bringing has its `counts` and `frontier` null. An answer goes on at `nextCursor`.",
+      description: "One row for each roadmap the person owns, newest first: its steps counted by state, `frontier`, the first ten titles of its available steps, and `lastCompletedAt`, the date of its newest completion, or null. A roadmap this device has not finished bringing has its `counts` and `frontier` null.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your roadmaps",
       input: [
         "additionalProperties": false,
-        "properties": [
-          "cursor": [
-            "description": "The `nextCursor` of the page before; leave it out for the first page. Send every other input as the first page's call did, `fields` among them.",
-            "pattern": "^(0|[1-9][0-9]{0,8})\\.[1-9][0-9]{0,8}\\.[0-9a-f]{16}$",
-            "type": "string",
-          ],
-        ],
+        "properties": ["cursor": ["type": "string"]],
         "required": [],
         "type": "object",
       ],
@@ -512,7 +517,7 @@ extension Catalog {
       result: ["additionalProperties": false, "properties": [:], "required": [], "type": "object"]),
     Ability(
       name: "update_node",
-      description: "Change one step: its title, its description, its web links, or its checklist, naming at least one. A description or web links sent replace the step's whole value, so to add one web link send every link the step is to carry; what is left out stays. `subtasks` are new items added to the end of the step's checklist, the person's own; an item there is never edited, checked or removed.",
+      description: "Change one step's title, description, web links or checklist, naming at least one; what is left out stays. A description or web links sent replace the step's whole value, so to add one web link send every link the step is to carry. `subtasks` go at the end of the step's checklist, the person's own; an item there is never edited, checked or removed.",
       kind: .change, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "changed a step",
       input: [
@@ -521,7 +526,7 @@ extension Catalog {
           "description": ["type": "string"],
           "label": ["type": "string"],
           "links": [
-            "description": "Every web link the step is to carry, in order; a label left out is empty.",
+            "description": "In order; a label left out is empty.",
             "items": [
               "additionalProperties": false,
               "properties": ["label": ["type": "string"], "url": ["type": "string"]],
@@ -532,7 +537,7 @@ extension Catalog {
           ],
           "nodeId": ["type": "string"],
           "subtasks": [
-            "description": "New items for the end of the step's checklist, in order, each its label.",
+            "description": "New items, in order, each its label.",
             "items": ["type": "string"],
             "type": "array",
           ],
@@ -551,10 +556,7 @@ extension Catalog {
         "additionalProperties": false,
         "properties": [
           "description": ["type": "string"],
-          "kind": [
-            "description": "A kind's id, as the roadmap's kinds name it. Left out, the step takes terracotta, as the room's New step gives it.",
-            "type": "string",
-          ],
+          "kind": ["description": "A kind's id. Left out, the step takes terracotta.", "type": "string"],
           "label": ["type": "string"],
           "prerequisites": [
             "description": "The ids of the steps that come before it; none for a first step.",
@@ -574,14 +576,14 @@ extension Catalog {
       ]),
     Ability(
       name: "connect",
-      description: "Add one link between two steps of a roadmap: the step `nodeId` comes to wait on `prerequisiteId`. A link that would close a loop is refused.",
+      description: "Make the step `nodeId` wait on the step `prerequisiteId`. A link that would close a loop is refused.",
       kind: .add, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "linked two steps",
       input: [
         "additionalProperties": false,
         "properties": [
-          "nodeId": ["description": "The step that waits.", "type": "string"],
-          "prerequisiteId": ["description": "The step it waits on.", "type": "string"],
+          "nodeId": ["type": "string"],
+          "prerequisiteId": ["type": "string"],
           "treeId": ["pattern": "^t_[0-9a-f]{16}$", "type": "string"],
         ],
         "required": ["treeId", "nodeId", "prerequisiteId"],
@@ -590,7 +592,7 @@ extension Catalog {
       result: ["additionalProperties": false, "properties": [:], "required": [], "type": "object"]),
     Ability(
       name: "propose_roadmap_change",
-      description: "Propose one to 100 changes to one roadmap. Nothing is written until the person reviews the proposal and applies it, and a newer proposal replaces the one waiting on this roadmap. Changes apply in order. A field that names a step or a kind takes its id, or the `ref` an earlier change gave a new one. Each op takes exactly these fields:\u{A}add_step: required ref, label; optional description, kind, prerequisites, links. Without kind the step takes terracotta.\u{A}remove_step: required nodeId; optional none. The steps after it follow its own prerequisites.\u{A}rename: required nodeId, label; optional none.\u{A}describe: required nodeId; optional description, links. Send at least one; each replaces the step's whole value, so to add one web link send every link it is to carry.\u{A}set_kind: required nodeId, kind; optional none.\u{A}connect: required nodeId, prerequisiteId; optional none. The step nodeId comes to wait on prerequisiteId.\u{A}disconnect: required nodeId, prerequisiteId; optional none. The step nodeId stops waiting on prerequisiteId.\u{A}merge: required nodeId, removeId; optional label, description. removeId folds into nodeId, which keeps its mark and web links: the prerequisite links into and out of removeId move to nodeId, and removeId's web links go with it.\u{A}split: required nodeId, parts; optional none. Two or more parts, each with a ref and a label and, if wanted, a description, a kind and links. Each part follows the old step's prerequisites, precedes what it unlocked, and takes its mark and, unless it names one, its kind.\u{A}set_progress: required nodeId, status; optional none.\u{A}add_kind: required ref, label, hue; optional description. A hue another kind wears is refused.\u{A}rename_kind: required kind, label; optional none.\u{A}recolor_kind: required kind, hue; optional none. The steps that wear its hue take the new one. A hue another kind wears is refused, so two kinds cannot swap hues.\u{A}The answer names each step the proposal removes, with what it holds.",
+      description: "Suggest one to 100 changes to one roadmap, which apply in order. A step or a kind is named by its id, or by the `ref` an earlier change gave a new one. Each op takes exactly these fields, those with `?` optional:\u{A}add_step: ref, label, description?, kind?, prerequisites?, links?. Without kind the step takes terracotta.\u{A}remove_step: nodeId. The steps after it follow its own prerequisites.\u{A}rename: nodeId, label.\u{A}describe: nodeId, description?, links?. Send at least one; each replaces the step's whole value, so to add one web link send every link it is to carry.\u{A}set_kind: nodeId, kind.\u{A}connect: nodeId, prerequisiteId. The step nodeId comes to wait on prerequisiteId.\u{A}disconnect: nodeId, prerequisiteId. The step nodeId stops waiting on prerequisiteId.\u{A}merge: nodeId, removeId, label?, description?. removeId folds into nodeId, which keeps its mark and web links: the prerequisite links into and out of removeId move to nodeId, and removeId's web links go with it.\u{A}split: nodeId, parts. Two or more parts, each with a ref and a label and, if wanted, a description, a kind and links. Each part follows the old step's prerequisites, precedes what it unlocked, and takes its mark and, unless it names one, its kind.\u{A}set_progress: nodeId, status.\u{A}add_kind: ref, label, hue, description?.\u{A}rename_kind: kind, label.\u{A}recolor_kind: kind, hue. The steps that wear its hue take the new one.\u{A}A hue another kind wears is refused, so two kinds cannot swap hues.\u{A}The answer names each step the proposal removes, with what it holds.",
       kind: .change, agent: .proposes, seats: .any, declared: true, strict: false,
       phrase: "wrote a proposal for your roadmap",
       input: [
@@ -602,10 +604,7 @@ extension Catalog {
               "properties": [
                 "description": ["type": "string"],
                 "hue": ["enum": ["terracotta", "olive", "gold", "brick", "sky", "plum"], "type": "string"],
-                "kind": [
-                  "description": "A kind's id, or the `ref` an earlier add_kind gave a new kind.",
-                  "type": "string",
-                ],
+                "kind": ["type": "string"],
                 "label": ["type": "string"],
                 "links": [
                   "items": [
@@ -616,10 +615,7 @@ extension Catalog {
                   ],
                   "type": "array",
                 ],
-                "nodeId": [
-                  "description": "A step's id, or the `ref` an earlier change gave a new step.",
-                  "type": "string",
-                ],
+                "nodeId": ["type": "string"],
                 "op": [
                   "enum": [
                     "add_step",
@@ -639,7 +635,6 @@ extension Catalog {
                   "type": "string",
                 ],
                 "parts": [
-                  "description": "The steps a split makes, two or more.",
                   "items": [
                     "additionalProperties": false,
                     "properties": [
@@ -662,26 +657,14 @@ extension Catalog {
                   ],
                   "type": "array",
                 ],
-                "prerequisiteId": [
-                  "description": "The step `nodeId` waits on. A step's id, or the `ref` an earlier change gave a new step.",
-                  "type": "string",
-                ],
-                "prerequisites": [
-                  "items": [
-                    "description": "A step's id, or the `ref` an earlier change gave a new step.",
-                    "type": "string",
-                  ],
-                  "type": "array",
-                ],
+                "prerequisiteId": ["type": "string"],
+                "prerequisites": ["items": ["type": "string"], "type": "array"],
                 "ref": [
-                  "description": "The name a new step or kind goes by in this proposal: new: and up to 32 lowercase letters, digits and hyphens.",
+                  "description": "The name a new step or kind goes by in this proposal, such as new:reef.",
                   "pattern": "^new:[a-z0-9][a-z0-9-]{0,31}$",
                   "type": "string",
                 ],
-                "removeId": [
-                  "description": "The step a merge folds into `nodeId` and removes. A step's id, or the `ref` an earlier change gave a new step.",
-                  "type": "string",
-                ],
+                "removeId": ["type": "string"],
                 "status": ["enum": ["complete", "none"], "type": "string"],
               ],
               "required": ["op"],
@@ -720,7 +703,7 @@ extension Catalog {
       ]),
     Ability(
       name: "draft_step",
-      description: "Fill the draft of the New step form the person is asking from, which the context gives: a step they are writing and have not created. Name only the fields to set: a field left out keeps what the draft holds, which the person may have typed, and a list sent replaces the draft's whole, empty to clear it. The call is taken whole or refused whole. Nothing is created: the person reviews the form and taps Create. Here `opens` are steps, each of which comes to follow this one. Answers the fields it changed.",
+      description: "Fill the draft of the New step form the person is asking from: a step they are writing and have not created. Name only the fields to set: a field left out keeps what the draft holds, which the person may have typed, and a list sent replaces the draft's whole, empty to clear it. The call is taken whole or refused whole. Nothing is created: the person reviews the form and taps Create. Answers the fields it changed.",
       kind: .add, agent: .drafts, seats: .any, declared: true, strict: false,
       phrase: "filled the step's draft",
       input: [

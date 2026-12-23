@@ -56,9 +56,9 @@ AI service, a provider it plays and one origin in front of both, its databases, 
 [`tools/local-stack`](../local-stack/local_stack.py), which Talk's stack shares. It creates its databases
 (`--database-prefix`), signs a throwaway account in, and has `room_seed.mjs`, a browser on the web's domain and sync
 engine, plant *Learn to sail* and begin two conversations about it, the second answered by a proposal the web's domain
-mints, of a new step and a rewritten description. The provider answers in words, for a question "add a subtask:
-<words>" calls `update_node` and then says nothing, and for any question asked from the New step form calls
-`draft_step` and then says nothing.
+mints, of a new step and a rewritten description. The provider reads the roadmap a conversation is about with `get_tree`,
+then answers in words, for a question "add a subtask: <words>" calls `update_node` and then says nothing, and for any
+question asked from the New step form calls `draft_step` and then says nothing.
 
 ```sh
 python3 tools/coach-e2e/room_stack.py --backend-binary <build>/windmill_server --ai-binary <target>/windmill-ai \
@@ -137,17 +137,19 @@ python3 tools/coach-e2e/gym_stack.py --backend-binary <build>/windmill_server --
 
 The ports are those of `room_stack.py`, in its order; the databases are on the Postgres socket in `/tmp`, on the port
 `PGPORT` names or 5432. The provider plays a story by the question a turn's first content ends with (`Provider` names each): a question
-answered in words, `create_routine`, `propose_routine_change` on the routine it made, `share_session` of the newest
-workout (Coach is not offered a workout's writes, so the suite trains the routine on the phone first), a picture seen,
-three full-body days created signed out, a round slow enough to stop, to lose the connection under or to end the app in,
+answered in words, `create_routine`, `propose_routine_change` on the routine it made after `list_routines` names it,
+`share_session` of the newest workout after `list_sessions` names it (Coach is not offered a workout's writes, so the
+suite trains the routine on the phone first), a picture seen,
+three full-body days created signed out and a change to the second, a round slow enough to stop, to lose the connection under or to end the app in,
 and one after which the stack spends the rest of the account's month in its throwaway ledger, so the next question is
 refused `subject_exhausted`. The origin cuts the
 stream of the round asked to lose the connection after its third text event, once, so the phone reads the round's result
-from where it broke.
+from where it broke. The provider takes the backend's mail too (`RESEND_BASE_URL`): a mailed code's row in `magic_links` takes
+`482913` before the phone hears of it, so a suite signs in with the code every played server takes.
 
 The suite reads `WM_COACH_E2E_SERVER`, `WM_COACH_E2E_SESSION`, `WM_COACH_E2E_SENTRY`, `WM_ANONYMOUS_COACH_SERVER` and
 `WM_GYM_E2E_SENTRY`, and the `TEST_RUNNER_` copies Xcode forwards: the iPhone's are `GymCoachIntegrationFlowTests`, skipped
-without them, and the signed-out half of
+without them, and
 `GymAnonymousCoachFlowTests.testSignedOutCoachCreatesRoutinesKeepsAndContinuesSignedIn`. Both Sentry values name a DSN on the
 origin, so the phone's reports reach the stack. `evidence.json` counts the passes signed, the calls, the pictures put and
 the shares through the origin, the results read again, the Coach events and the Sentry reports the phone sent, and fails

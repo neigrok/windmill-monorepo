@@ -40,7 +40,7 @@ import XCTest
     XCTAssertTrue(anchor.exists && rota.exists)
 
     anchor.swipeLeft()
-    XCTAssertTrue(app.buttons["Discard"].waitForHittable(timeout: 5))
+    XCTAssertTrue(app.buttons["Discard"].waitForHittable())
     app.buttons["Discard"].tap()
     XCTAssertTrue(anchor.waitForNonExistence(timeout: 10) && rota.exists)
 

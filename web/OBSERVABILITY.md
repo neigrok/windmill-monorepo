@@ -339,8 +339,8 @@ without Coach) and, for a turn that ran, `duration_ms`. A picture chosen for a q
 `attached` or `failed`), and a conversation deleted from History `coach_conversation_delete` (`outcome`: `deleted`,
 `answering` when its turn runs on this page and it stays, `refused`, `failed`). The engine's port emits one
 `coach_turn` per turn (`state`, the one its record holds, `seat`, `code` from a closed list or `other`, `rounds`,
-`ability_calls`, `refusals`, `answer_bytes`, `duration_ms`) and one `coach_ability` per call, the turn's opening context
-reads included (`name`, a catalog/3 ability or `other`, and `outcome`, `ok` or a known refusal code). A turn recovered on
+`ability_calls`, `refusals`, `answer_bytes`, `duration_ms`) and one `coach_ability` per call the model made (`name`, a
+catalog/3 ability or `other`, and `outcome`, `ok` or a known refusal code). A turn recovered on
 return emits its `coach_turn` and no `gym_ask_outcome`. A message holds its answer with every U+0000 removed and cut
 at its bound between two characters; the first write that holds a cut answer marks it `truncated`, which no later
 write takes back, and `answer_bytes` counts the bytes the message holds. Neither is reported. Failures report to

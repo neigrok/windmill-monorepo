@@ -209,7 +209,8 @@ Roadmap Coach's abilities, which the web and the iPhone each run on the device's
   `max`; its `unit`, `characters` counted as Unicode code points, `bytes` of canonical text, or `items`; every
   declaration of `roadmap/sync/roadmap.registry.json` the sync engine admits it by; and, where the web's domain holds one, its
   spec in `RoadmapSpecs` (`web/src/products/roadmap/domain/roadmapRules.js`).
-- `abilities/` holds the ability vectors; [roadmap/abilities/README.md](roadmap/abilities/README.md) has their format,
+- `abilities/` holds the ability vectors, and those of the setting a turn opens with and of what its reads saw;
+  [roadmap/abilities/README.md](roadmap/abilities/README.md) has their format,
   and what of them the check holds and what it leaves to the executors.
 
 `check.py` runs in the Coach contracts workflow (`.github/workflows/coach.yml`), which runs when any of the three, the

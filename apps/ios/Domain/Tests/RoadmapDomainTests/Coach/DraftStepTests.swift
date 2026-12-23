@@ -4,7 +4,7 @@ import RoadmapDomain
 import SyncCore
 import Testing
 
-// Roadmap Coach §6.2, §8: what the turn tells of the New step form's draft beside the context, its kind the choice of the
+// Roadmap Coach §6.2, §8: what the turn tells of the New step form's draft beside the setting, its kind the choice of the
 // form's Kind list the draft wears. The fills themselves, and the addresses the form's link sheet stores, are the vectors'
 // (`AbilitiesCorpusTests`).
 struct DraftStepTests {

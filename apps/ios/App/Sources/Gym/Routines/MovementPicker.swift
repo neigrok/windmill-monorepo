@@ -229,7 +229,7 @@ struct MovementPicker: View {
         }
         if purpose == .workout && firstSession {
           Section {
-            Text(gym.isAnonymous ? "Have a written program? An agent can build it — sign in first." : "Have a written program? Ask Coach to build it into a routine.")
+            Text("Have a written program? Ask Coach to build it into a routine.")
             if let onBuildRoutine { Button("Build my routine") { dismiss(); onBuildRoutine() }.accessibilityIdentifier("gym-build-written-program") }
           }
         }

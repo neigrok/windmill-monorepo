@@ -299,16 +299,16 @@ test('the caps: the thirteenth call and the seventh write of a turn are refused 
   const refused = results.filter((result) => result.isError).map((result) => [result.id, JSON.parse(result.content).code]);
   const answer = messageOf(a, turn.coach);
   assert.deepEqual({ refused, receipts: answer.receipts.length, offered: coach.getSnapshot().writes.map((write) => write.index), calls: answer.calls.length },
-    { refused: [['w7', 'coach-turn-volume'], ['r7', 'coach-turn-volume']], receipts: 6, offered: [0, 1, 2, 3, 4, 5], calls: 15 });
+    { refused: [['w7', 'coach-turn-volume'], ['r7', 'coach-turn-volume']], receipts: 6, offered: [0, 1, 2, 3, 4, 5], calls: 14 });
   assert.deepEqual(answer.calls.filter((call) => call.outcome !== 'ok'), [{ ability: 'update_node', treeId: tree, outcome: 'coach-turn-volume' },
     { ability: 'get_progress', treeId: tree, outcome: 'coach-turn-volume' }], 'a call the gate refused is a fact of the turn too');
 });
 
-test('a step under the Board\'s held delete as the turn opens is in no context and no read, takes no write and no proposal', async (t) => {
+test('a step under the Board\'s held delete as the turn opens is in no read, takes no write and no proposal', async (t) => {
   const { a, tree, steps } = await sailing(t);
   let results = null;
   const ai = playedAi([
-    async () => ended('tool_calls', [called('get_nodes', { treeId: tree, nodeIds: [steps.knot] }, 'c1'), called('find_nodes', { treeId: tree, query: 'bowline' }, 'c2'),
+    async () => ended('tool_calls', [called('get_nodes', { treeId: tree, nodeIds: [steps.knot] }, 'c1'), called('get_tree', { treeId: tree }, 'c2'),
       called('update_node', { treeId: tree, nodeId: steps.knot, label: 'Tie a cleat hitch' }, 'c3'), called('set_progress', { treeId: tree, nodeId: steps.knot, status: 'complete' }, 'c4'),
       called('connect', { treeId: tree, nodeId: steps.knot, prerequisiteId: steps.dock }, 'c5'),
       called('propose_roadmap_change', { treeId: tree, changes: [{ op: 'rename', nodeId: steps.knot, label: 'Tie a cleat hitch' }] }, 'c6')]),
@@ -318,10 +318,9 @@ test('a step under the Board\'s held delete as the turn opens is in no context a
   coach.enterRoom({ ...await openRoom(t, a, tree), held: () => [steps.knot] });
   const turn = await coach.send({ question: 'Rename the knot', about: { treeId: tree } });
   await settle(coach);
-  const context = JSON.parse(ai.requests[0].request.messages[0].parts[0].text.split('\n')[1]).steps.map((step) => step.label);
-  const read = results.map((result) => (result.isError ? JSON.parse(result.content).code : JSON.parse(result.content).steps.length));
-  assert.deepEqual({ context, read, label: labelOf(a, tree, steps.knot), done: done(a, tree, steps.knot), proposals: a.drawn(CoachProposal).length, receipts: messageOf(a, turn.coach).receipts },
-    { context: ['Leave the dock', 'Sail with an instructor'], read: ['unknown-step', 0, 'roadmap-not-ready', 'roadmap-not-ready', 'roadmap-not-ready', 'roadmap-not-ready'],
+  const read = results.map((result) => (result.isError ? JSON.parse(result.content).code : JSON.parse(result.content).steps.map((step) => step.label)));
+  assert.deepEqual({ read, label: labelOf(a, tree, steps.knot), done: done(a, tree, steps.knot), proposals: a.drawn(CoachProposal).length, receipts: messageOf(a, turn.coach).receipts },
+    { read: ['unknown-step', ['Leave the dock', 'Sail with an instructor'], 'roadmap-not-ready', 'roadmap-not-ready', 'roadmap-not-ready', 'roadmap-not-ready'],
       label: 'Tie a bowline', done: false, proposals: 0, receipts: [] });
 });
 
@@ -372,8 +371,8 @@ test('a turn\'s records hold facts alone: no word a call answered, no carry; and
   const answer = messageOf(a, turn.coach);
   assert.deepEqual({ secret: stored.includes('ZEBRA-SECRET'), carry: stored.includes('carry'), parts: stored.includes('HIDDEN-PART'), told: JSON.stringify(told).includes('ZEBRA'), text: answer.text,
     calls: answer.calls, receipts: answer.receipts }, { secret: false, carry: false, parts: false, told: false, text: 'It is described.',
-    calls: [{ ability: 'context', treeId: tree, outcome: 'ok', steps: 3, done: 0 }, { ability: 'update_node', treeId: tree, outcome: 'ok' },
-      { ability: 'get_nodes', treeId: tree, outcome: 'ok', steps: 1, nodeIds: [steps.dock], fields: ['description', 'label'] }],
+    calls: [{ ability: 'update_node', treeId: tree, outcome: 'ok' },
+      { ability: 'get_nodes', treeId: tree, outcome: 'ok', steps: 1, fresh: 1, nodeIds: [steps.dock], fields: ['description', 'label'] }],
     receipts: [{ ability: 'update_node', treeId: tree, nodeId: steps.dock, label: 'Leave the dock', change: 'changed', fields: ['description'] }] });
   const later = [
     await a.runner.runAct(new StreamTurnText(turn.coach, 'Rewritten')),
@@ -477,7 +476,7 @@ test('a turn whose opening throws after its records opened is taken back; where 
   const broken = new TypeError('the roadmap could not be read');
   const open = coach.host.open.bind(coach.host);
   coach.host.open = async (input) => {
-    coach.host.next.tools.context = () => { throw broken; };
+    coach.host.next.tools.setting = () => { throw broken; };
     return open(input);
   };
   const seated = coach.host.records.bind(coach.host);
@@ -651,7 +650,7 @@ test('the states the builder did not run: a truncated turn, the shared capacity 
     async () => ({ id: 4, event: 'failed', data: { code: 'provider_failed', allowance: null } })]));
   const failed = messageOf(a, broke.turn.coach);
   assert.deepEqual({ state: failed.state, refusal: failed.refusal, text: failed.text, calls: failed.calls.length, snapshot: broke.coach.getSnapshot().refusal, draft: broke.coach.getSnapshot().draft },
-    { state: 'failed', refusal: 'provider-failed', text: 'Let me look. ', calls: 2, snapshot: null, draft: '' });
+    { state: 'failed', refusal: 'provider-failed', text: 'Let me look. ', calls: 1, snapshot: null, draft: '' });
 });
 
 test('a row found applying is settled as the room mounts on a seat: its Apply landed in a tab that closed before it could say so, and the proposal reads applied', async (t) => {

@@ -21,7 +21,7 @@ struct AccountScreen: View {
       }.listRowBackground(ShellPalette.card)
     }
     .listStyle(.insetGrouped).scrollContentBackground(.hidden).background(ShellPalette.canvas).listRowSeparatorTint(ShellPalette.line)
-    .navigationTitle("Account").navigationBarTitleDisplayMode(.inline)
+    .navigationTitle(Text("Account", comment: "The person's Windmill account: the page behind their name in You")).navigationBarTitleDisplayMode(.inline)
     .accessibilityIdentifier("account")
     .onAppear { model.screenViewed("account") }
   }

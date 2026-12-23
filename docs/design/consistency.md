@@ -262,10 +262,9 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
     account whatever the answer, in a product the account holds nothing of or one that adds it unasked: *Either way, 1 page
     and 1 weigh-in will join your account.* No board draws it (`productQuestions.js` `signInWords`).
 - **7g · Notes opens signed out (owner ruling, 2026-12-22).** Notes is for everyone, with no sign-in door on any surface;
-  signed out the notes stay on the phone and join the account at sign-in. iOS builds it (Shell iOS S.10 `896:15385`). Still
-  to follow: Android's and the web's Notes, and Coach's `save_note`, which `../foundation/mobile/gym_coach.md` Appendix C
-  gives `seats: bound`, so a signed-out Coach turn is not offered it and the greeting (01.1–01.2) offers saving notes only
-  after sign-in.
+  signed out the notes stay on the phone and join the account at sign-in. iOS builds it (Shell iOS S.10 `896:15385`), and
+  its Coach saves a note signed out too. Still to follow: Android's and the web's Notes, each with Coach's `save_note`, which
+  `../foundation/mobile/gym_coach.md` Appendix C keeps `bound` until both do.
 - **7i · A weight at the bound.** Web and Android refuse 19.996 kg against the 20 kg minimum. Under
   the engine a commit rounds to the quantum (0.01) and admission checks the rounded value (A.2
   `weighin` `kg` 20–400; engine §7.1 step 4), so 19.996 is saved as 20.00. Rule whether the sheet
@@ -282,6 +281,13 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
   iOS's counts only writing operations (`Translation.swift`); no iOS plan guards and writes one
   record. Rule whether a guard read may accompany a write to its record before a plan needs it,
   then align the kit spec and both kits. Owner: domain kit.
+- **7l · Gym's Coach whole signed out on iOS (owner, 2026-12-24; build).** Signed out, Coach asks for an account only once
+  its allowance is spent; a share, which only an account can make, is not offered. This phone is then the log: Apply and
+  Reject settle a card as they are made, with no *Applying…* and no *Try again*, and the account takes the changes at
+  sign-in. The greeting is the same signed in and out, 01.2's *Build*, *Goals*, *Notes* and *Changes*, where 01.1 still draws
+  *Account — sign in…*. The receipt's *Coach* asks at once, where it opened *Keep your log*, and the first session's *Build my
+  routine* opens Coach, where it opened You; under a lapsed session both still open the sign-in. Designer to redraw 01.1;
+  Android and the web to follow.
 
 ### Durable draft adoption on native clients
 
@@ -585,15 +591,15 @@ and Android disagree.
     *Changed a movement* cannot land: `update_exercise` is withheld (B-1).
   - 08.31 (iOS `1217:8214`, Android `1254:38214`, both 🚀) draws *I need your account to change a routine. Sign in,
     then ask again.* over one Sign in. The catalog gives a signed-out turn `create_routine`, `create_exercise` and every
-    `propose_*`; only `save_note`, `share_session`, `share_log` and `revoke_share` need an account. On a phone turn the
+    `propose_*`; only `save_note`, `share_session`, `share_log` and `revoke_share` need an account, and on iOS `save_note`
+    needs none (7g). On a phone turn the
     bubble is the model's words, and the product fixes only the Sign in under the answer, shown when a call recorded on
     it was refused `seat-required` (`coach/CoachAnswer.kt`, iOS `CoachMessages.swift`). Both phones now run the turn on the
-    device, where a signed-out turn is not offered those four (gym Coach on the AI service §3) and the engine refuses a call
+    device, where a signed-out turn is not offered them (gym Coach on the AI service §3) and the engine refuses a call
     to one `not-offered` without recording it, so that Sign in shows only under an answer a server-run turn recorded, and
-    iOS's 08.31 capture (`CoachCaptures.testAccessStates`) no longer reaches it. The fixed sentence stands only over a retained
-    onboarding answer. For the owner: whether the board is redrawn, with a caption such as *Signed out, Coach reads,
-    creates routines and movements, and writes proposals on this phone. A saved note or a share needs an account: one
-    Sign in under the answer.*
+    iOS captures no 08.31. The fixed sentence stands only over a retained
+    onboarding answer. For the owner: whether the board is redrawn, with a caption such as *Signed out, Coach reads, creates
+    routines and movements, and changes routines on this phone. A share needs an account.*, or goes.
   - A failed apply's red line and **Try again** and Reject disabled while Applying (08.29, 08.30) are built
     on iOS only.
   - Strings in code still carry the cut and pre-simple-English copy: *You decide the numbers at the rack.* (Android
@@ -1672,7 +1678,7 @@ words centred beneath in balanced lines.
   and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule
   the door's chrome for every room.
 - **Talk · the lit passage's colour in the NOTE.** The NOTE of 03 · Talk is live names
-  `JournalPalette.uiHighlight`, the lamp at 24 %, for the passage lit while Undo stands; the design's words and the
+  `JournalPalette.uiHighlight`, the lamp at 24 %, for the passage a take leaves lit; the design's words and the
   drawn 03.18P, 03.20P, 03.24P and 03.30P use `journal/lamp-soft` in a block radius 8, which the iPhone builds. Bring
   the NOTE to the boards.
 - **Talk · VoiceOver and the open microphone.** A take captures with echo cancellation off (§5.2), so VoiceOver's
@@ -1684,7 +1690,7 @@ words centred beneath in balanced lines.
   room's own line once three reads in a row of the page a take left have failed, *Your words are saved. To write,
   close Windmill and open it again.* (owner 2026-12-13, [journal-talk.md](../foundation/journal-talk.md) R-23), and
   the usual failed read's line before it. No board of Talk you can see or of 03 draws either over Talk's held page.
-  Draw both under today's page, with Write and Talk disabled and no Undo, beside J.4.
+  Draw both under today's page, with Write and Talk disabled, beside J.4.
 - **Talk · the timed Stop's element.** The NOTE names a `Label` with `.titleAndIcon`; the system's bottom bar draws a
   Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
   Bring the NOTE to the build.
@@ -2428,7 +2434,7 @@ Android. It and the product differ in these places.
   the drawings differ: the step line and the What Coach read rows take the catalog's own phrases
   (*read your program*, *wrote a proposal for one of your routines*) where 08.35 and 08.36 drew
   *read your routines* and *proposed a change*; 08.37 draws no receipt row, the build keeps it
-  (brand foundations: always visible); 08.35 and 08.36 omit the context reads the build lists; 08.56P and 08.57 draw *Read
+  (brand foundations: always visible); 08.35 and 08.36 omit the reads Android's build opens a turn with; 08.56P and 08.57 draw *Read
   this workout · 6 weeks*, where `CoachReading` prints a count; 08.49 and 08.50 draw a *Changed a movement* card, which no
   ability can land (`update_exercise` is withheld, B-1), so the build's landed write is *Made a
   movement*; 08.41's line counts UTF-8 bytes under the word *characters*, and its field grows to five

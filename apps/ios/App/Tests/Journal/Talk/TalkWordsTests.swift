@@ -6,8 +6,9 @@ import SyncCore
 @testable import Windmill
 
 // Every row of the design's three tables (docs/design/ios/journal-talk.md, When a take ends and When Talk cannot start),
-// one test case a row, each asserting the whole answer: the bar's Undo, or the band's sentence and its one control. A
-// refusal's lift is the one the driver publishes with it, from whether the room can open the store door.
+// one test case a row, each asserting the whole answer: the words lit with nothing said, or the band's sentence, its one
+// control and whether the words are lit under it. A refusal's lift is the one the driver publishes with it, from whether the
+// room can open the store door.
 @MainActor struct TalkAnswerTests {
   struct Row: CustomTestStringConvertible, Sendable {
     let name: String
@@ -16,14 +17,13 @@ import SyncCore
     let ending: TalkAnswer.Ending?
     let endedWhy: TalkRefusal?
     let stop: CaptureStop?
-    let offersUndo: Bool
-    let undone: Bool?
+    let addedWords: Bool
     let answer: TalkAnswer?
 
     init(_ name: String, refusal: TalkRefusal? = nil, canBuyWindmillOne: Bool = false, ending: TalkAnswer.Ending? = nil, endedWhy: TalkRefusal? = nil,
-         stop: CaptureStop? = nil, offersUndo: Bool = false, undone: Bool? = nil, _ answer: TalkAnswer?) {
+         stop: CaptureStop? = nil, addedWords: Bool = false, _ answer: TalkAnswer?) {
       self.name = name; self.refusal = refusal; self.canBuyWindmillOne = canBuyWindmillOne; self.ending = ending; self.endedWhy = endedWhy
-      self.stop = stop; self.offersUndo = offersUndo; self.undone = undone; self.answer = answer
+      self.stop = stop; self.addedWords = addedWords; self.answer = answer
     }
 
     var testDescription: String { name }
@@ -54,48 +54,43 @@ import SyncCore
   ]
 
   nonisolated static let takeEnds: [Row] = [
-    Row("the person pressed Stop", ending: TalkAnswer.Ending(.person), offersUndo: true, .added),
-    Row("ten minutes", ending: TalkAnswer.Ending(.limit), offersUndo: true, .band("Talk stops at ten minutes. Tap Talk to go on.", .undo)),
-    Row("15 seconds before midnight", ending: TalkAnswer.Ending(.dayEnd), offersUndo: true, .band("Talk stops just before midnight.", .undo)),
-    Row("the app left the foreground", ending: TalkAnswer.Ending(.background), offersUndo: true, .band("Talk stopped when you left Windmill.", .undo)),
-    Row("a call, an alarm or the assistant took the microphone", ending: TalkAnswer.Ending(.microphone), stop: .interrupted, offersUndo: true,
-        .band("Something else took the microphone, so Talk stopped.", .undo)),
-    Row("the microphone's device went", ending: TalkAnswer.Ending(.microphone), stop: .deviceGone, offersUndo: true,
-        .band("The microphone disconnected, so Talk stopped.", .undo)),
-    Row("capture failed", ending: TalkAnswer.Ending(.capture), stop: .failed(CaptureFailure(kind: .engine)), offersUndo: true,
-        .band("Talk lost the microphone and stopped.", .undo)),
-    Row("the service stopped listening, idle", ending: TalkAnswer.Ending(.service, code: "idle"), offersUndo: true,
-        .band("Talk heard no words for a while, so it stopped.", .undo)),
+    Row("the person pressed Stop", ending: TalkAnswer.Ending(.person), addedWords: true, .added),
+    Row("ten minutes", ending: TalkAnswer.Ending(.limit), addedWords: true, .band("Talk stops at ten minutes. Tap Talk to go on.", .dismiss, lit: true)),
+    Row("15 seconds before midnight", ending: TalkAnswer.Ending(.dayEnd), addedWords: true, .band("Talk stops just before midnight.", .dismiss, lit: true)),
+    Row("the app left the foreground", ending: TalkAnswer.Ending(.background), addedWords: true, .band("Talk stopped when you left Windmill.", .dismiss, lit: true)),
+    Row("a call, an alarm or the assistant took the microphone", ending: TalkAnswer.Ending(.microphone), stop: .interrupted, addedWords: true,
+        .band("Something else took the microphone, so Talk stopped.", .dismiss, lit: true)),
+    Row("the microphone's device went", ending: TalkAnswer.Ending(.microphone), stop: .deviceGone, addedWords: true,
+        .band("The microphone disconnected, so Talk stopped.", .dismiss, lit: true)),
+    Row("capture failed", ending: TalkAnswer.Ending(.capture), stop: .failed(CaptureFailure(kind: .engine)), addedWords: true,
+        .band("Talk lost the microphone and stopped.", .dismiss, lit: true)),
+    Row("the service stopped listening, idle", ending: TalkAnswer.Ending(.service, code: "idle"), addedWords: true,
+        .band("Talk heard no words for a while, so it stopped.", .dismiss, lit: true)),
     Row("the allowance ran out", ending: TalkAnswer.Ending(.service, code: "subject_exhausted"), endedWhy: .allowanceUsed(returnsAt: october),
-        offersUndo: true, .band("Your AI allowance is used. Talk returns on \(octoberDay).", .undo)),
-    Row("the period is not funded", ending: TalkAnswer.Ending(.service, code: "funding_required"), endedWhy: .notFunded, offersUndo: true,
-        .band("Talk returns when your Windmill One period is paid.", .undo)),
-    Row("paused, restarting or the provider unavailable", ending: TalkAnswer.Ending(.service, code: "paused"), endedWhy: .off, offersUndo: true,
-        .band("Talk is not available now.", .undo)),
-    Row("a defect", ending: TalkAnswer.Ending(.defect), offersUndo: true, .band("Talk is not available now.", .undo)),
-    Row("busy, rate_limited or accounting_unavailable", ending: TalkAnswer.Ending(.service, code: "busy"), endedWhy: .busy, offersUndo: true,
-        .band("Talk is busy. Try again in a moment.", .undo)),
+        addedWords: true, .band("Your AI allowance is used. Talk returns on \(octoberDay).", .dismiss, lit: true)),
+    Row("the period is not funded", ending: TalkAnswer.Ending(.service, code: "funding_required"), endedWhy: .notFunded, addedWords: true,
+        .band("Talk returns when your Windmill One period is paid.", .dismiss, lit: true)),
+    Row("paused, restarting or the provider unavailable", ending: TalkAnswer.Ending(.service, code: "paused"), endedWhy: .off, addedWords: true,
+        .band("Talk is not available now.", .dismiss, lit: true)),
+    Row("a defect", ending: TalkAnswer.Ending(.defect), addedWords: true, .band("Talk is not available now.", .dismiss, lit: true)),
+    Row("busy, rate_limited or accounting_unavailable", ending: TalkAnswer.Ending(.service, code: "busy"), endedWhy: .busy, addedWords: true,
+        .band("Talk is busy. Try again in a moment.", .dismiss, lit: true)),
     Row("a connection lost and not bridged, whatever its code", ending: TalkAnswer.Ending(.bridge, code: "concurrency_exhausted"),
-        endedWhy: .anotherRequest, offersUndo: true, .band("Talk lost the connection. The last words may be missing.", .undo)),
-    Row("a cut Talk has no sentence for", ending: TalkAnswer.Ending(.service, code: "went_away"), offersUndo: true,
-        .band("Talk stopped. Your words are on the page.", .undo)),
-    Row("the page is full", ending: TalkAnswer.Ending(.pageFull), offersUndo: true, .band("Today’s page is full. The last words did not fit.", .undo)),
+        endedWhy: .anotherRequest, addedWords: true, .band("Talk lost the connection. The last words may be missing.", .dismiss, lit: true)),
+    Row("a cut Talk has no sentence for", ending: TalkAnswer.Ending(.service, code: "went_away"), addedWords: true,
+        .band("Talk stopped. Your words are on the page.", .dismiss, lit: true)),
+    Row("the page is full", ending: TalkAnswer.Ending(.pageFull), addedWords: true, .band("Today’s page is full. The last words did not fit.", .dismiss, lit: true)),
     Row("a take the person ended before it wrote a word", ending: TalkAnswer.Ending(.person), nil),
     Row("Stop while connecting", ending: TalkAnswer.Ending(.person, started: false), nil),
-    Row("Stop before a quick open's session, over an earlier take's Undo", ending: TalkAnswer.Ending(.person, started: false), offersUndo: true, nil),
-    Row("a quick open the app left before its session, over an earlier take's Undo", ending: TalkAnswer.Ending(.background, started: false),
-        offersUndo: true, .band("Talk stopped when you left Windmill.", .dismiss)),
+    Row("Stop before a quick open's session, over an earlier take's words", ending: TalkAnswer.Ending(.person, started: false), addedWords: true, nil),
+    Row("a quick open the app left before its session, over an earlier take's words", ending: TalkAnswer.Ending(.background, started: false),
+        addedWords: true, .band("Talk stopped when you left Windmill.", .dismiss)),
     Row("a take that ended by itself and wrote nothing", ending: TalkAnswer.Ending(.service, code: "idle"),
         .band("Talk heard no words for a while, so it stopped.", .dismiss)),
     Row("a take the door refused, told by the refusal it published", refusal: .busy,
         ending: TalkAnswer.Ending(.refused, code: "busy", started: false), endedWhy: .busy, .band("Talk is busy. Try again in a moment.", .dismiss)),
-    Row("a refusal at the press over an earlier take that still offers Undo", refusal: .offline, ending: TalkAnswer.Ending(.person),
-        offersUndo: true, .band("Talk needs a connection. Typing works offline.", .dismiss)),
-    Row("03.34P an Undo a change made elsewhere refused", ending: TalkAnswer.Ending(.person), undone: false,
-        .band("Couldn’t undo. The page changed.", .dismiss)),
-    Row("an Undo the store did not take, offered again", ending: TalkAnswer.Ending(.limit), offersUndo: true, undone: false,
-        .band("Talk stops at ten minutes. Tap Talk to go on.", .undo)),
-    Row("an Undo that wrote takes the answer with it", ending: TalkAnswer.Ending(.limit), undone: true, nil),
+    Row("a refusal at the press over an earlier take's words", refusal: .offline, ending: TalkAnswer.Ending(.person),
+        addedWords: true, .band("Talk needs a connection. Typing works offline.", .dismiss)),
   ]
 
   @Test(arguments: cannotStart) func whenTalkCannotStart(_ row: Row) { expect(row) }
@@ -103,25 +98,25 @@ import SyncCore
   @Test(arguments: takeEnds) func whenATakeEnds(_ row: Row) { expect(row) }
 
   @Test func noTakeAndNoRefusalSaysNothing() {
-    #expect(TalkAnswer(refusal: nil, lift: nil, ending: nil, endedWhy: nil, stop: nil, offersUndo: false) == nil)
+    #expect(TalkAnswer(refusal: nil, lift: nil, ending: nil, endedWhy: nil, stop: nil, addedWords: false) == nil)
   }
 
-  // What VoiceOver hears as an answer stands: the take's words are in for the bar's Undo, else the band's sentence.
+  // What VoiceOver hears as an answer stands: that the take's words are in where they are only lit, else the band's sentence.
   @Test func anAnswerIsSpokenWhole() {
-    let answers: [TalkAnswer] = [.added, .band("Talk stops at ten minutes. Tap Talk to go on.", .undo)]
+    let answers: [TalkAnswer] = [.added, .band("Talk stops at ten minutes. Tap Talk to go on.", .dismiss, lit: true)]
     #expect(answers.map(\.spoken) == ["Added to today", "Talk stops at ten minutes. Tap Talk to go on."])
   }
 
   func expect(_ row: Row) {
     let lift = TalkLift(row.refusal, canBuyWindmillOne: row.canBuyWindmillOne)
     let answer = TalkAnswer(refusal: row.refusal, lift: lift, ending: row.ending, endedWhy: row.endedWhy, stop: row.stop,
-                            offersUndo: row.offersUndo, undone: row.undone)
+                            addedWords: row.addedWords)
     #expect(answer == row.answer)
   }
 }
 
 extension TalkAnswer {
-  static func band(_ sentence: String, _ control: TalkBand.Control) -> TalkAnswer { .says(TalkBand(sentence, control)) }
+  static func band(_ sentence: String, _ control: TalkBand.Control, lit: Bool = false) -> TalkAnswer { .says(TalkBand(sentence, control), lit: lit) }
 }
 
 // The take's time in the capsule: elapsed since the press, and from the last minute's first instant the time left, each

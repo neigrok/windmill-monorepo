@@ -73,7 +73,6 @@ nonisolated enum CoachTurnBounds {
   static let contextTurns = 24
   static let contextBytes = 24_000
   static let contextPictures = 2
-  static let contextReadBytes = 64 * 1024
   static let modelPictureEdge = CoachPhotoPreparation.modelEdge
   static let modelPictureBytes = CoachPhotoPreparation.modelBytes
   static let textCoalescing = Duration.milliseconds(250)

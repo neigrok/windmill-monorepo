@@ -11,7 +11,7 @@ struct RoadmapKinds: View {
       KindsList(sheet: sheet, path: $path) { $0 }
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
-            SheetClose(word: "Done") { sheet.room.closeKinds() }.accessibilityIdentifier("roadmap-kinds-close")
+            SheetClose(word: "Close") { sheet.room.closeKinds() }.accessibilityIdentifier("roadmap-kinds-close")
           }
         }
         .navigationDestination(for: RoadmapLegend.Subject.self) { subject in RoadmapKindPage(sheet: sheet, subject: subject) }

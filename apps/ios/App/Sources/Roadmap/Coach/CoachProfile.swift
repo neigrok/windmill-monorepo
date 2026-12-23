@@ -13,14 +13,14 @@ import SyncCore
 struct CoachProfile {
   // The words a turn's model reads (first-content.json and refusals.json beside the prompt).
   struct Words: Decodable {
-    struct Leads: Decodable {
+    struct Setting: Decodable {
       let roadmap: String
       let allRoadmaps: String
     }
     struct Earlier: Decodable {
       let marker: String
     }
-    let contextLeads: Leads
+    let setting: Setting
     let earlierConversation: Earlier
     let pictureOnlyQuestion: String
   }
@@ -87,8 +87,9 @@ struct CoachProfile {
     return kept.isEmpty ? "" : block()
   }
 
-  // The context as the model reads it: its lead, then the context in canonical form.
-  func context(_ told: JSON, about: String?) -> String {
-    (about == nil ? words.contextLeads.allRoadmaps : words.contextLeads.roadmap) + "\n" + told.jcsText
+  // The setting as the model reads it, on one line: the roadmap the conversation is about and the step it started from, in
+  // canonical form, or that it is about all of the person's.
+  func setting(_ setting: JSON?) -> String {
+    setting.map { words.setting.roadmap + " " + $0.jcsText } ?? words.setting.allRoadmaps
   }
 }

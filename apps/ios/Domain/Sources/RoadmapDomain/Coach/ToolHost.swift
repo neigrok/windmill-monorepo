@@ -24,23 +24,36 @@ public struct WriteReceipt: Equatable, Sendable {
   let act: String
 }
 
+// Where the tool host reads the standing roadmaps, and what it tells of each write that landed: the roadmap it wrote, which
+// the next read has as the write left it.
+public protocol StandingSource {
+  func standing() throws -> StandingRoadmaps
+  func wrote(in treeId: String) throws
+}
+
+// The device's copy itself, read whole at each call, a write that landed in it.
+extension ActionRunner: StandingSource {
+  public func standing() throws -> StandingRoadmaps { try StandingRoadmaps(reading: self) }
+  public func wrote(in treeId: String) {}
+}
+
 public final class RoadmapToolHost {
   let runner: ActionRunner
   let about: String?
-  let standing: () throws -> StandingRoadmaps
+  let source: any StandingSource
   // Each act the engine still holds of the turn's landed writes, until its receipt is forgotten.
   var held: [String] = []
-  // §5 The stamps of the registers the turn's context and reads returned, a later read's after an earlier one's, which a
-  // proposal's base is checked against; and §8 the roadmaps the turn has proposed about. A host serves one turn.
+  // §5 The stamps of the registers the turn's reads returned, a later read's after an earlier one's, which a proposal's base
+  // is checked against; and §8 the roadmaps the turn has proposed about. A host serves one turn.
   public private(set) var seen: [RecordStamps] = []
   var proposed: [String] = []
 
   // `runner` is the room's act runner over the phone's copy; `about` the roadmap the conversation is about, none for all of
-  // the person's; and `standing` reads the standing roadmap, by default the copy's through the runner.
-  public init(runner: ActionRunner, about: String?, standing: (() throws -> StandingRoadmaps)? = nil) {
+  // the person's; and `standing` reads the standing roadmaps, by default the copy's through the runner.
+  public init(runner: ActionRunner, about: String?, standing: (any StandingSource)? = nil) {
     self.runner = runner
     self.about = about
-    self.standing = standing ?? { try StandingRoadmaps(reading: runner) }
+    source = standing ?? runner
   }
 
   // One call of an ability the catalog runs on the copy: the answer the model reads, what it read or wrote or the refusal,
@@ -50,7 +63,7 @@ public final class RoadmapToolHost {
       preconditionFailure("the tool host runs no \(name)")
     }
     guard JSONSchema(ability.input).fault(in: input) == nil else { return (.failure(CoachRefusal(.invalidInput)), nil) }
-    let standing = try standing()
+    let standing = try source.standing()
     switch RoadmapAbilities.answer(name, input, over: standing, about: about, ids: mintStep) {
     case .result(let read):
       seen += RecordStamps.seen(by: read, of: try input.text(ifAny: "treeId"), over: standing)
@@ -64,7 +77,8 @@ public final class RoadmapToolHost {
         let receipt = WriteReceipt(ability: name, treeId: try input.text("treeId"), nodeId: try result.text(ifAny: "nodeId") ?? named ?? "",
                                    act: committed.undo.actId)
         // §7 The step the turn wrote is what the turn holds since: a proposal over the field it just wrote folds.
-        seen += RecordStamps.seen(by: ["steps": [["id": .string(receipt.nodeId)]]], of: receipt.treeId, over: try self.standing())
+        try source.wrote(in: receipt.treeId)
+        seen += RecordStamps.seen(by: ["steps": [["id": .string(receipt.nodeId)]]], of: receipt.treeId, over: try source.standing())
         return (.success(result), receipt)
       case .unchanged: return (.failure(CoachRefusal(.noChange, named)), nil)
       case .refused: return (.failure(CoachRefusal(.roadmapNotReady, named)), nil)
@@ -72,12 +86,9 @@ public final class RoadmapToolHost {
     }
   }
 
-  // §5 The context the turn was told, read over the standing roadmap as it is now: what it saw is noted as a read's is.
-  public func context(step: String?) throws -> Result<JSON, CoachRefusal> {
-    let standing = try standing()
-    let context = RoadmapContext.read(standing, about: about, step: step)
-    if case .success(let told) = context { seen += RecordStamps.seen(by: told, of: about, over: standing) }
-    return context
+  // D-8 The setting the turn opens with, over the standing roadmap as it is now: it is no read, so it notes nothing seen.
+  public func setting(step: String?) throws -> JSON? {
+    try source.standing().setting(about: about, step: step)
   }
 
   // §6.2 `draft_step`: the call checked over the standing roadmap as it is now and the draft of the New step form the turn
@@ -87,12 +98,12 @@ public final class RoadmapToolHost {
     guard let ability = Catalog.roadmap.ability(named: DraftStep.name), JSONSchema(ability.input).fault(in: input) == nil else {
       return .failure(CoachRefusal(.invalidInput))
     }
-    return DraftStep.answer(input, over: try standing(), draft: draft)
+    return DraftStep.answer(input, over: try source.standing(), draft: draft)
   }
 
   // §8 The draft a turn asked from the New step form is told beside the context, read over the standing roadmap as it is now.
   public func context(of draft: DraftedStep) throws -> JSON {
-    DraftStep.context(draft, over: try standing())
+    DraftStep.context(draft, over: try source.standing())
   }
 
   // §7 `propose_roadmap_change`: the proposal decided over the standing roadmap as it is now, against what the turn saw and
@@ -101,7 +112,7 @@ public final class RoadmapToolHost {
   // room's controls would mint. A mint the records refuse, the message gone with its conversation, wrote nothing:
   // `roadmap-not-ready`, as a door that wrote nothing is.
   public func propose(_ input: JSON, thread: ID<CoachThread>, message: ID<CoachMessage>) throws -> Result<JSON, CoachRefusal> {
-    let answer = RoadmapProposals.answer(input, over: try standing(), about: about, seen: seen, proposed: proposed) { (mint: ProposalMint) -> String in
+    let answer = RoadmapProposals.answer(input, over: try source.standing(), about: about, seen: seen, proposed: proposed) { (mint: ProposalMint) -> String in
       let tree = ID<RoadmapEntry>(RecordID((try? input.text("treeId")) ?? "")).tree
       switch mint {
       case .coachProposal: return runner.mint(CoachProposal.self).description

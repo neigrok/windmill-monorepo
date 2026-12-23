@@ -214,10 +214,9 @@ struct JournalScreen: View {
     if todayOnScreen && model.writable { focused = true }
   }
 
-  // The band's one control: Undo, the dismiss, the App Store's page for an update, or Windmill's page in Settings.
+  // The band's one control: the dismiss, the App Store's page for an update, or Windmill's page in Settings.
   func act(on control: TalkBand.Control) {
     switch control {
-    case .undo: model.undoTalk()
     case .dismiss: model.dismissTalkBand()
     case .update:
       model.followTalkBand("update")
@@ -370,9 +369,8 @@ struct JournalScreen: View {
 }
 
 // The room's bottom bar (03T.01–03T.17): the Talk line in the bar's row from the press until the last words have settled,
-// apart from the trailing capsule, which holds Talk and Write, or Stop alone once a take goes on without the finger. Undo of
-// the words a take added stands beside that capsule in its own (J.4). iOS 18 draws the classic bar, the line leading. At
-// accessibility sizes the line stands in the band's place and Talk takes a tap.
+// apart from the trailing capsule, which holds Talk and Write, or Stop alone once a take goes on without the finger. iOS 18
+// draws the classic bar, the line leading. At accessibility sizes the line stands in the band's place and Talk takes a tap.
 struct JournalBar: ViewModifier {
   let model: JournalModel
   @Binding var talkKey: CGRect
@@ -392,10 +390,6 @@ struct JournalBar: ViewModifier {
         } else {
           ToolbarSpacer(.flexible, placement: .bottomBar)
         }
-        if model.undoInBar {
-          ToolbarItem(placement: .bottomBar) { TakeUndo(undo: model.undoTalk) }
-          ToolbarSpacer(.fixed, placement: .bottomBar)
-        }
         if model.stopShown {
           ToolbarItem(placement: .bottomBar) { TakeStop(stop: model.stopTalk) }
         } else {
@@ -410,7 +404,6 @@ struct JournalBar: ViewModifier {
           } else {
             Spacer()
           }
-          if model.undoInBar { TakeUndo(undo: model.undoTalk) }
           if model.stopShown { TakeStop(stop: model.stopTalk) } else { trailing }
         }
       }

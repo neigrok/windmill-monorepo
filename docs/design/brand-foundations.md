@@ -32,7 +32,7 @@ wins.
   sold in the Windmill iPhone app, with no badge and no button; only the pricing page gives its price.
 - **The only unprompted mentions of signing in** are the quiet Sign in where a person starts (iOS
   Where to start?, the web's seat menu), the Keep offer after the first real thing, and You. An
-  account verb the person starts — Share, Connect, Notes, Talk, a Coach question past the allowance —
+  account verb the person starts — Share, Connect, Talk, a Coach question past the allowance —
   opens the same door and resumes the action after sign-in.
 - **Never prompt** on launch, on a timer, after N edits, on exit intent, as a banner, as "save your
   work" or in urgency colours. Nothing counts declines.

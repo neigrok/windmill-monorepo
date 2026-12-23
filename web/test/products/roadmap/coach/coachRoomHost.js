@@ -7,7 +7,8 @@
 //   &theme=dark|light  &offline
 //   &coach=unasked  leaves Coach as a browser that never answered its ask holds it; else Coach is on, as this browser's
 //               answer, and the shell's ask stands over the page when a question raises it
-// A test plays the AI service through `window.aiRounds`: each round `{ text }` or `{ chunks }` streams an answer;
+// A played turn about a roadmap first reads it whole, as the model does, then plays the test's rounds; a turn whose first
+// round is the service's failure reads nothing. A test plays the AI service through `window.aiRounds`: each round `{ text }` or `{ chunks }` streams an answer;
 // `{ calls: [{ name, input }] }` asks for abilities; `{ failure }` answers the service's failure. `pause` holds a round
 // until `window.aiResume()`, an answer after its first chunk and a round of calls before it answers.
 // `window.aiAllowance` is what the allowance read answers. A proposal's picture (`ProposalPreview`) throws as it is built
@@ -153,6 +154,10 @@ export class AiClient {
   clearPass() {}
   async allowance() { return window.aiAllowance ?? ${JSON.stringify(okAllowance)}; }
   async text({ onText, request, pictures }) {
+    const about = request.messages.length === 1 && request.messages[0].parts.map(({ text }) => /^This conversation is about: (.*)$/.exec(text ?? '')).find(Boolean);
+    if (about && !window.aiRounds[0]?.failure) {
+      return ended('tool_calls', [{ toolCall: { id: 'toolu_' + (calls += 1), name: 'get_tree', input: { treeId: JSON.parse(about[1]).roadmap.id } } }]);
+    }
     window.aiAsked.push({ tools: request.tools.map((tool) => tool.name), pictures: pictures?.length ?? 0 });
     const round = window.aiRounds.shift();
     if (!round) throw new Error('no round left to play');

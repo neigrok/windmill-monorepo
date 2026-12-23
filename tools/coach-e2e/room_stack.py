@@ -18,15 +18,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
 from local_stack import ROOT, Account, LocalStack, Origin, status  # noqa: E402
 
 
+WORDS = json.loads((ROOT / "packages/api-contract/roadmap/coach/first-content.json").read_text())
+
+
 def texts(body):
     content = body["messages"][0]["content"]
     return [block.get("text", "") for block in content if block.get("type") == "text"]
 
 
-# Anthropic's streaming Messages API, playing a story by the question the round's first content ends with: "add a subtask:
-# <words>" calls update_node on the step the conversation is about, or the roadmap's first; asked from the New step form,
-# whose draft the first content holds after the context, any question calls draft_step, filling the draft's description,
-# kind and what it requires; anything else answers in words.
+# What the part of the first content under this lead tells, none where no part is.
+def told(parts, lead):
+    return next((json.loads(part[len(lead):]) for part in parts if part.startswith(lead)), None)
+
+
+# What each call the turn has made was answered, in order.
+def results(body):
+    return [block["content"] for message in body["messages"][1:] if message["role"] == "user" and isinstance(message.get("content"), list)
+            for block in message["content"] if block.get("type") == "tool_result"]
+
+
+# Anthropic's streaming Messages API. About one roadmap it reads that roadmap first, as the model does, and then plays a
+# story by the question the first content ends with: "add a subtask: <words>" calls update_node on the step the
+# conversation is about, or the roadmap's first; asked from the New step form, whose draft the first content holds after
+# the setting, any question calls draft_step, filling the draft's description, kind and what it requires; anything else
+# answers in words.
 class Provider(http.server.BaseHTTPRequestHandler):
 
     def log_message(self, *args):
@@ -38,30 +53,32 @@ class Provider(http.server.BaseHTTPRequestHandler):
             return self.json({"input_tokens": 10})
         parts = texts(body)
         question = parts[-1] if parts else ""
-        answered = any(message["role"] == "user" and any(block.get("type") == "tool_result" for block in message["content"])
-                       for message in body["messages"][1:] if isinstance(message.get("content"), list))
-        self.server.stack.log("provider", "round", "answered" if answered else "first")
+        answers = results(body)
+        self.server.stack.log("provider", "round", "answered" if answers else "first")
         self.send_response(200)
         self.send_header("Content-Type", "text/event-stream")
         self.send_header("Connection", "close")
         self.end_headers()
         self.events([{"type": "message_start", "message": {"id": "msg_local", "role": "assistant", "content": [],
             "usage": {"input_tokens": 10, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}}])
-        told = [json.loads(part.split("\n", 1)[1]) for part in parts if "\n{" in part]
-        context = next(iter(told), {})
-        draft = next((part for part in told if "requires" in part), None)
-        steps = context.get("steps", [])
+        setting = told(parts, WORDS["setting"]["roadmap"]) or {}
+        draft = told(parts, WORDS["draftLead"])
+        tree = setting.get("roadmap", {}).get("id")
+        if tree and not answers:
+            return self.tool("get_tree", {"treeId": tree})
+        read = json.loads(answers[0]) if tree else {}
+        steps = read.get("steps", [])
+        answered = len(answers) > (1 if tree else 0)
         if draft is not None and not answered:
             wind = next((line["id"] for line in steps if line.get("label") == "Read the wind"), "")
-            learn = next((kind["id"] for kind in context.get("tree", {}).get("kinds", []) if kind.get("label") == "Learn"), "learn")
+            learn = next((kind["id"] for kind in read.get("tree", {}).get("kinds", []) if kind.get("label") == "Learn"), "learn")
             return self.tool("draft_step", {"treeId": draft["treeId"], "description": "How to reduce sail area safely in stronger wind.",
                                             "kind": learn, "requires": [wind]})
         subtask = re.search(r"add a subtask:\s*(.+)", question, re.IGNORECASE)
         if subtask and not answered:
-            step = (context.get("step") or (steps[0] if steps else {})).get("id", "")
+            step = (setting.get("step") or (steps[0] if steps else {})).get("id", "")
             words = subtask.group(1).strip()
-            return self.tool("update_node", {"treeId": context.get("tree", {}).get("id", ""), "nodeId": step,
-                                             "subtasks": [words[:1].upper() + words[1:]]})
+            return self.tool("update_node", {"treeId": tree, "nodeId": step, "subtasks": [words[:1].upper() + words[1:]]})
         if answered:
             return self.stop("end_turn", closed=True)
         frontier = [line["label"] for line in steps if line.get("state") == "available"]

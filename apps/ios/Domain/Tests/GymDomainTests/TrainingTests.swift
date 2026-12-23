@@ -331,7 +331,7 @@ struct TrainingTests {
     try Self.exercise(a)
     var finishes = PhoneFinishes()
     let told = {
-      let read = try b.runner.read(Session.scope) { (try TrainingLog($0), try $0.queuedFinishes(), try $0.removedFinishes()) }
+      let read = try b.runner.read(Session.scope) { (try TrainingLog($0), try $0.queuedFinishes(), try $0.removedFinishes(among: $0.queuedFinishes())) }
       let notices = try b.notices(GymRefusal.self)
       finishes.follow(read.0, queued: read.1, removed: read.2, notices: notices)
       return notices.filter { !$0.notice.isDismissed && !finishes.answers($0, in: read.0) }.compactMap(\.subject?.id.description)

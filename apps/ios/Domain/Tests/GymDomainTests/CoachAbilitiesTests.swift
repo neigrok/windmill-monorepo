@@ -331,12 +331,14 @@ struct CoachAbilitiesTests {
     #expect(!Catalog.gym.abilities.contains { $0.description.isEmpty })
   }
 
+  // Every seat is offered what the contract gives it, but for `save_note`: the iPhone's Notes opens signed out, and so does
+  // Coach's note there (gym Coach Appendix C).
   @Test func theCatalogOffersBySeat() {
     let bound = Catalog.gym.offered(seat: .bound).map(\.name)
     #expect(bound == ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats",
                       "list_notes", "list_bodyweight", "create_routine", "create_exercise", "save_note", "share_session",
                       "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share"])
-    #expect(Catalog.gym.offered(seat: .anon).map(\.name) == bound.filter { !["save_note", "share_session", "revoke_share"].contains($0) })
+    #expect(Catalog.gym.offered(seat: .anon).map(\.name) == bound.filter { !["share_session", "revoke_share"].contains($0) })
     #expect(Catalog.gym.ability(named: "log_set")?.agent == .withheld)
     #expect(Catalog.gym.ability(named: "get_record")?.declared == false)
     #expect(Catalog.gym.ability(named: "propose_routine_change")?.phrase == "wrote a proposal for one of your routines")
