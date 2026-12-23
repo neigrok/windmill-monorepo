@@ -4,10 +4,10 @@ import RoadmapDomain
 
 // The Roadmap room (Roadmap · iOS F.1 to F.6, F.10, F.18, 01.5, 01.5b, 01.5c, 10.5b): one stack, the open roadmap under
 // its name, its Board or its Graph, with one button in the bar for the other, and at the foot Coach and New Step. All
-// Roadmaps, a group's list, a step's page, its note and its History, the list a roadmap is attached from, and each
-// roadmap gone into with its own screens are pushed on the stack; New Roadmap, Share, Set Aside, Paste Steps, the step
-// form, Kinds over it and Roadmap Details are its sheets, and a reader's cover of a roadmap someone else shared stands
-// over it full screen. What the band says is announced once, whichever screen stands over it, and the room offers the
+// Roadmaps, a group's list, a step's page and its History, the list a roadmap is attached from, and each roadmap gone into
+// with its own screens are pushed on the stack; New Roadmap, Share, Set Aside, Paste Steps, New Step, a step's Details,
+// Kinds over either and Roadmap Details are its sheets, and a reader's cover of a roadmap someone else shared stands over
+// it full screen. What the band says is announced once, whichever screen stands over it, and the room offers the
 // band a change of theirs that met one made elsewhere only while it stands before them, on screen in the foreground with
 // no sheet of the shell's over it. While several steps are selected the bar and the bottom toolbar are the selection's.
 struct RoadmapRoom: View {
@@ -132,7 +132,6 @@ struct RoadmapScreen: View {
     case .roadmaps: RoadmapsList(roadmap: roadmap)
     case .group(let group): GroupList(roadmap: roadmap, group: group)
     case .step(let step, _): RoadmapStepPage(roadmap: roadmap, step: step)
-    case .note: RoadmapNoteEditor(roadmap: roadmap)
     case .history(let step): StepHistory(roadmap: roadmap, step: step)
     case .attach(let step): AttachRoadmap(roadmap: roadmap, step: step)
     case .roadmap: RoadmapInside(roadmap: roadmap, app: app)
@@ -172,7 +171,7 @@ struct RoadmapViews: View {
 }
 
 // The sheets the room on top of the stack raises over its screens, the root's or the deepest roadmap's gone into: Paste
-// Steps, the step form and Roadmap Details. They stand on the stack, not on a screen, so a screen pushed over a roadmap gone
+// Steps, New Step, a step's Details and Roadmap Details. They stand on the stack, not on a screen, so a screen pushed over a roadmap gone
 // into raises them too. What the stack's one band says is announced once, and an act the room shows where it stands is felt
 // once, whichever screen stands over it.
 struct RoomSheets: ViewModifier {
@@ -182,8 +181,11 @@ struct RoomSheets: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sheet(item: Binding(get: { roadmap.pasting }, set: { if $0 == nil { roadmap.pasting?.cancel() } })) { PasteStepsSheet(pasted: $0) }
-      .sheet(item: Binding(get: { roadmap.draft }, set: { if $0 == nil { roadmap.draft?.cancel() } })) { draft in
-        RoadmapStepForm(roadmap: roadmap, draft: draft).environment(app)
+      .sheet(item: Binding(get: { roadmap.creating }, set: { if $0 == nil { roadmap.creating?.cancel() } })) {
+        NewStep(roadmap: roadmap, editor: $0).environment(app)
+      }
+      .sheet(item: Binding(get: { roadmap.stepDetails }, set: { if $0 == nil { roadmap.closeStepDetails() } })) {
+        StepDetails(roadmap: roadmap, editor: $0).environment(app)
       }
       .sheet(item: Binding(get: { roadmap.details }, set: { if $0 == nil { roadmap.details?.close() } }), onDismiss: { roadmap.detailsClosed() }) {
         RoadmapDetails(details: $0, signedIn: app.account != nil)

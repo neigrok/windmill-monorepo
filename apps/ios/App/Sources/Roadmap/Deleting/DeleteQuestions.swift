@@ -5,7 +5,7 @@ import RoadmapDomain
 // with it, that it is final, and the one red answer. It stands on the view that stays on screen once the swipe or the
 // menu that asked has closed. Closed any other way, it deletes nothing.
 
-// A step's, on its Board row, its page's … button or its form's Delete Step.
+// A step's, on its Board row or its page's … button.
 struct DeleteQuestion: ViewModifier {
   let roadmap: RoadmapModel
   let asked: (name: String, message: String)?

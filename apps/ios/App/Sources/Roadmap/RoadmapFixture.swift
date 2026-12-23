@@ -720,16 +720,16 @@ enum RoadmapFixture {
               }
               try await sent()
             }
-            // *Reefing basics* made in the room's own form, as a person makes it.
+            // *Reefing basics* made in the room's own New Step, as a person makes it.
             room.newStep(from: .foot)
-            guard let draft = room.draft, let open = room.shown, let wind = open.step(try step("read").description),
-                  let leave = open.step(try step("leave").description) else { throw AppFailure(message: "The form did not open over Learn to sail.") }
-            draft.name = "Reefing basics"
-            draft.description = "How to reduce sail area safely in stronger wind."
-            draft.kind = "olive"
-            draft.toggle(wind, in: .requires)
-            draft.toggle(leave, in: .opens)
-            draft.save()
+            guard let editor = room.creating, let open = room.shown, let wind = open.step(try step("read").description),
+                  let leave = open.step(try step("leave").description) else { throw AppFailure(message: "New Step did not open over Learn to sail.") }
+            editor.name = "Reefing basics"
+            editor.description = "How to reduce sail area safely in stronger wind."
+            editor.set { $0.fields.color = "olive" }
+            editor.toggle(wind, in: .requires)
+            editor.toggle(leave, in: .opens)
+            editor.confirm()
             guard board == "roadmap-sync-landed" else { return }
             connection.set(online: true)
           case "roadmap-sync-came-back":

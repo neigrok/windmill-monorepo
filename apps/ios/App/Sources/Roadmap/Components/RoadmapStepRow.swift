@@ -1,53 +1,44 @@
 import SwiftUI
 import RoadmapDomain
 
-// The row of a step on another step's page (Roadmap · iOS 03.1, 12.1): a link to the step's page, with its state's symbol on
-// its first line, in its kind's colour and said by the kind's name, or by the hue's where no kind names it; the step's name;
-// and the line its list says under it. At the accessibility sizes the symbol leads the name alone, and what the row says
-// under it takes the row's full width.
+// The row of a step on another step's page (Roadmap · iOS S.3, S.7): a link to the step's page, with its state's symbol in
+// its kind's colour, its name, and at the end what the symbol alone does not say. At the accessibility sizes what stands at
+// the end takes the row's full width under the name.
 struct RoadmapStepRow: View {
   let roadmap: RoadmapModel
   let row: RoadmapModel.Row
-  let door: RoadmapModel.Visit.Door
-  // The step's state.
-  let line: String?
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
-    NavigationLink(value: roadmap.stacked(.step(row.id, by: door))) {
+    let state = Text(Self.state(row.card)).font(.subheadline).foregroundStyle(RoadmapPalette.inkDim)
+    NavigationLink(value: roadmap.stacked(.step(row.id, by: .step))) {
       if typeSize.isAccessibilitySize {
         // The row's height is its words' whole height: offered less, the list's cell cuts the name and the line short.
         VStack(alignment: .leading, spacing: 2) {
-          HStack(alignment: .firstTextBaseline, spacing: 12) {
-            symbol
-            name
-          }
-          under
+          name
+          state
         }.fixedSize(horizontal: false, vertical: true)
       } else {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-          symbol
-          VStack(alignment: .leading, spacing: 2) {
-            name
-            under
-          }
-        }
+        HStack(alignment: .firstTextBaseline, spacing: RoomSpace.related) {
+          name.frame(maxWidth: .infinity, alignment: .leading)
+          state
+        }.frame(minHeight: RoomSpace.minimumTarget)
       }
-    }.listRowInsets(EdgeInsets(top: 11, leading: RoomSpace.inset, bottom: 11, trailing: 13))
-      .accessibilityElement(children: .combine).accessibilityIdentifier("roadmap-step")
-  }
-
-  var symbol: some View {
-    Image(systemName: row.card.column.symbol).imageScale(.large).foregroundStyle(RoadmapPalette.kind(row.step.color))
-      .modifier(SymbolColumn()).accessibilityLabel(row.colour ?? "").accessibilityHidden(row.colour == nil)
+    }.accessibilityElement(children: .combine).accessibilityIdentifier("roadmap-step")
   }
 
   var name: some View {
-    Text(row.name).foregroundStyle(row.card.column == .locked ? RoadmapPalette.inkDim : RoadmapPalette.ink)
+    HStack(alignment: .firstTextBaseline, spacing: 12) {
+      Image(systemName: row.card.column.symbol).foregroundStyle(RoadmapPalette.kind(row.step.color)).modifier(SymbolColumn())
+        .accessibilityLabel(row.colour ?? "").accessibilityHidden(row.colour == nil)
+      Text(row.name).foregroundStyle(RoadmapPalette.ink)
+    }
   }
 
-  @ViewBuilder var under: some View {
-    if let line { Text(line).font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim) }
+  // Up next and Done in the Board's words, and how many steps a Locked one still has before it.
+  static func state(_ card: BoardRead.Card) -> String {
+    guard let needs = card.needs else { return card.column.title }
+    return String(localized: "\(needs.toGo) to go", locale: .app, comment: "A Locked step's row: how many steps stand before it")
   }
 }
 
@@ -107,19 +98,12 @@ extension BoardRead.Column.Name {
 }
 
 extension RoadmapModel.OpenRoadmap {
-  // Why a step stands in its group, in the room's words over the domain's facts; a Done step says nothing.
+  func name(of step: String) -> String { RoadmapModel.Row.name(of: tree.step(step)?.label ?? "") }
+
+  // What finishing an Up next step unlocks, as its Board row says it; none on any other step.
   func reason(_ card: BoardRead.Card) -> String? {
-    if let needs = card.needs {
-      let first = RoadmapModel.Row.name(of: tree.step(needs.first)?.label ?? "")
-      if needs.extra == 0 {
-        return String(localized: "Needs \(first) · \(needs.toGo) to go", locale: .app,
-                      comment: "A Locked step's reason: the step it still needs, and how many steps stand before it")
-      }
-      return String(localized: "Needs \(first) +\(needs.extra) · \(needs.toGo) to go", locale: .app,
-                    comment: "A Locked step's reason: the first step it still needs, how many more it needs, and how many steps stand before it")
-    }
     guard let unlocks = card.unlocks else { return nil }
-    let first = RoadmapModel.Row.name(of: tree.step(unlocks.first)?.label ?? "")
+    let first = name(of: unlocks.first)
     if unlocks.extra == 0 { return String(localized: "Unlocks \(first)", comment: "An Up next step's reason: the step that finishing it unlocks") }
     return String(localized: "Unlocks \(first) +\(unlocks.extra)", locale: .app,
                   comment: "An Up next step's reason: the first step that finishing it unlocks, and how many more")

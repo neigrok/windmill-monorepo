@@ -174,6 +174,19 @@ extension RoadmapModel {
     return root.roadmaps.contains { $0.id.utf8.elementsEqual(shown.listed.id.utf8) }
   }
 
+  // Whether other people can see the person's roadmap the room shows: the root it stands under, or is, has its link on.
+  var isPublic: Bool {
+    guard owns, let shown, let place = account.location(of: shown.listed.id).place else { return false }
+    return account.trees.first { $0.id.utf8.elementsEqual(place.root.utf8) }?.meta?.visibility == "public"
+  }
+
+  // Copy Link, in the … menu of a step other people can see: the step's address on the pasteboard.
+  func copyLink(of step: String) {
+    guard let shown, let address = root.links?.sources.address(of: shown.id.description, step: step) else { return }
+    clipboard.copy(address.absoluteString)
+    telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "copyLink"])
+  }
+
   // Share, in the title menu. The sheet is the stack's, raised by the root's room.
   func openShare() {
     guard shares, let shown else { return }

@@ -93,7 +93,7 @@ import SyncTesting
   // the band.
   func drawn(_ model: RoadmapModel) throws -> RoadmapModel.Landed.Line {
     let line = try #require(offered(model))
-    #expect(model.drawsBand(away: false, inSheet: false))
+    #expect(model.drawsBand(typing: false, inSheet: false))
     #expect(model.seen(line))
     return line
   }
@@ -133,13 +133,13 @@ import SyncTesting
     other.leave()
 
     model.newStep(from: .foot)
-    let draft = try #require(model.draft)
-    draft.name = "Reefing basics"
-    draft.kind = "olive"
-    draft.toggle(try row("Read the wind", in: model), in: .requires)
-    draft.toggle(try row("Leave the dock", in: model), in: .opens)
-    draft.save()
-    #expect(model.draft == nil && model.band == nil)
+    let editor = try #require(model.creating)
+    editor.name = "Reefing basics"
+    editor.set { $0.fields.color = "olive" }
+    editor.toggle(try row("Read the wind", in: model), in: .requires)
+    editor.toggle(try row("Leave the dock", in: model), in: .opens)
+    editor.confirm()
+    #expect(model.creating == nil && model.band == nil)
     await shows(model, board: ["3 of 9", "upNext: Read the wind, Tie a bowline", "locked: Reefing basics, Leave the dock, Sail a triangle, Sail solo",
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
     #expect(offered(model) == nil)
@@ -147,7 +147,7 @@ import SyncTesting
     engine.sync()
     await shows(model, board: ["3 of 8", "upNext: Reefing basics, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
                                "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
-    let step = draft.step.description
+    let step = editor.step.description
     #expect(try noted(planted.tree, by: runner) == 1)
     let line = try drawn(model)
     #expect(try !model.seen(line) && noted(planted.tree, by: runner) == 0)
@@ -171,9 +171,8 @@ import SyncTesting
   }
 
   // A line is told only once its band is drawn where the person can see it. The step lands while New Roadmap stands over
-  // the room, then while the step form stands with a field holding the keyboard: the band offers the line, no foot draws it,
-  // and nothing is told, the phone's note keeping it. Once the field lets the keyboard go, the form's foot draws the band
-  // and the line is told, once.
+  // the room, and then New Step: the band offers the line, no foot draws it, and nothing is told, the phone's note keeping
+  // it. Once New Step has gone and no field holds the keyboard, the foot draws the band and the line is told, once.
   @Test func aLineWaitsWhileNoOneCanSeeItsBandAndIsToldOnceItIsDrawn() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -196,16 +195,16 @@ import SyncTesting
     engine.sync()
     await reads(model, on: engine) { offered(model) != nil }
     let line = try #require(offered(model))
-    #expect(try !model.drawsBand(away: false, inSheet: false) && noted(planted.tree, by: runner) == 1)
+    #expect(try !model.drawsBand(typing: false, inSheet: false) && noted(planted.tree, by: runner) == 1)
 
     model.newRoadmap?.cancel()
     model.newStep(from: .foot)
-    #expect(model.draft != nil && offered(model) == line)
-    #expect(!model.drawsBand(away: false, inSheet: false) && !model.drawsBand(away: true, inSheet: true))
+    #expect(model.creating != nil && offered(model) == line && !model.drawsBand(typing: false, inSheet: false))
     #expect(try noted(planted.tree, by: runner) == 1)
     #expect(!events(telemetry).contains { $0.hasPrefix("roadmap_landing") })
 
-    #expect(model.drawsBand(away: false, inSheet: true))
+    model.creating?.cancel()
+    #expect(!model.drawsBand(typing: true, inSheet: false) && model.drawsBand(typing: false, inSheet: false))
     #expect(model.seen(line) && !model.seen(line))
     #expect(try noted(planted.tree, by: runner) == 0)
     #expect(events(telemetry).filter { $0.hasPrefix("roadmap_landing") } == ["roadmap_landing place=band rule=follows"])
@@ -269,10 +268,10 @@ import SyncTesting
     }
     other.leave()
 
-    model.edit(try #require(model.shown?.page(of: tie.description)))
-    let draft = try #require(model.draft)
-    draft.description = "A loop that holds, tied with my eyes closed."
-    draft.save()
+    model.path = [.step(tie.description, by: .card)]
+    let editor = try #require(model.editor(of: tie.description))
+    editor.description = "A loop that holds, tied with my eyes closed."
+    editor.confirm()
     engine.sync()
     let edited = { (room: RoadmapModel) -> Bool in room.shown?.tree.step(tie.description)?.description == "A loop that holds, tied with my eyes closed." }
     await reads(model, on: engine) { edited(model) }
@@ -304,8 +303,8 @@ import SyncTesting
     await reads(elsewhereRoom, on: other) { back(elsewhereRoom) }
     #expect(back(elsewhereRoom) && board(elsewhereRoom) == atRest && elsewhereRoom.band == nil)
     #expect(events(telemetry) == [
-      "roadmap_room_opened ", "roadmap_step_edit door=page step=open",
-      "roadmap_board_edit description=true kind=false links=false name=false opens=false prerequisites=false roadmap=false step=saved",
+      "roadmap_room_opened ", "roadmap_board_step_open column=upNext door=card surface=document",
+      "roadmap_board_edit description=true kind=false links=false name=false opens=false prerequisites=false step=saved",
       "roadmap_landing place=band rule=cameBack",
     ])
   }

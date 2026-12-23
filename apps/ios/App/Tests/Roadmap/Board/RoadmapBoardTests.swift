@@ -83,7 +83,7 @@ import SyncTesting
     #expect(model.path.isEmpty && model.lens == .graph && model.selected == tie)
     model.show(.board)
     model.edit(try #require(model.shown?.page(of: tie)), from: .menu)
-    #expect(model.draft?.door == .menu && model.draft?.isNew == false)
+    #expect(model.stepDetails?.door == .menu && model.stepDetails?.step.description == tie)
     #expect(told(telemetry).filter { $0.contains("openInGraph") || $0.hasPrefix("roadmap_step_edit") } == [
       "roadmap_board_step_action action=openInGraph surface=board", "roadmap_board_step_action action=openInGraph surface=document",
       "roadmap_step_edit door=menu step=open",
@@ -91,7 +91,7 @@ import SyncTesting
   }
 
   // F.28: a roadmap holding the steps the registry lets it hold refuses a step where it is asked for, over the control
-  // asked, and no form opens. Another roadmap's New Step opens the form, named as Find's words where Find asked.
+  // asked, and nothing opens. Another roadmap's New Step opens, named as Find's words where Find asked.
   @Test func aFullRoadmapRefusesNewStepWhereItIsTapped() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -110,9 +110,9 @@ import SyncTesting
     await reads(model, on: engine) { $0.shown?.board.overall.total == cap }
 
     model.newStep(from: .foot)
-    #expect(model.draft == nil && model.refusing == .newStep && model.band == nil)
+    #expect(model.creating == nil && model.refusing == .newStep && model.band == nil)
     model.newStep(from: .find, named: "Heave to")
-    #expect(model.draft == nil && model.refusing == .foundStep)
+    #expect(model.creating == nil && model.refusing == .foundStep)
     model.openDetails()
     model.pasteFromDetails()
     #expect(model.refusing == .pastedSteps && model.details != nil)
@@ -124,7 +124,7 @@ import SyncTesting
     model.open(sail.description, from: .menu)
     await reads(model, on: engine) { $0.shown?.listed.title == "Learn to sail" }
     model.newStep(from: .find, named: "Heave to")
-    #expect(model.draft?.name == "Heave to" && model.draft?.door == .find && model.draft?.isNew == true)
+    #expect(model.creating?.name == "Heave to" && model.creating?.door == .find)
   }
 
   // Find's words change at every key, and the steps chosen at every tap: neither rebuilds the room around the Board,

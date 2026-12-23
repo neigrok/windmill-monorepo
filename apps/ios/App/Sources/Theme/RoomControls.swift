@@ -35,24 +35,34 @@ struct RoomSecondaryStyle: PrimitiveButtonStyle {
   }
 }
 
-// A glass circle holding one symbol, 44 pt unless a smaller seat is asked for; its target is 44 pt either way.
+// A glass circle holding one symbol, 44 pt unless a smaller seat is asked for; its target is 44 pt either way. Filled, it is
+// the one that confirms, and fades while it cannot be tapped.
 struct RoomSeatStyle: ButtonStyle {
   var diameter = RoomSpace.minimumTarget
+  var fill: Color?
+  @Environment(\.isEnabled) private var isEnabled
 
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.frame(width: diameter, height: diameter).roomGlass(in: Circle(), interactive: true)
+    configuration.label.frame(width: diameter, height: diameter).roomGlass(in: Circle(), interactive: true, fill: fill)
       .frame(width: RoomSpace.minimumTarget, height: RoomSpace.minimumTarget).contentShape(Circle())
+      .opacity(isEnabled || fill == nil ? 1 : RoomColors.disabled)
   }
 }
 
-// Liquid Glass on iOS 26; before it the regular material, with the system shadow under a surface that floats over a list.
+// Liquid Glass on iOS 26, tinted where it has a fill; before it that fill, or the regular material, with the system shadow
+// under a surface that floats over a list.
 struct RoomGlass<Surface: Shape>: ViewModifier {
   let shape: Surface
   var interactive = false
   var floating = false
+  var fill: Color?
 
   @ViewBuilder func body(content: Content) -> some View {
-    if #available(iOS 26.0, *) { content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape) }
+    if #available(iOS 26.0, *) {
+      let glass: Glass = interactive ? .regular.interactive() : .regular
+      content.glassEffect(fill.map { glass.tint($0) } ?? glass, in: shape)
+    }
+    else if let fill { content.background(fill, in: shape) }
     else if floating { content.background(.regularMaterial, in: shape).shadow(radius: 8, y: 2) }
     else { content.background(.regularMaterial, in: shape) }
   }
@@ -213,8 +223,8 @@ struct RoomTitle: ViewModifier {
 
 extension View {
   func roomTitle(_ title: String, subtitle: String?) -> some View { modifier(RoomTitle(title: title, subtitle: subtitle)) }
-  func roomGlass(in shape: some Shape, interactive: Bool = false, floating: Bool = false) -> some View {
-    modifier(RoomGlass(shape: shape, interactive: interactive, floating: floating))
+  func roomGlass(in shape: some Shape, interactive: Bool = false, floating: Bool = false, fill: Color? = nil) -> some View {
+    modifier(RoomGlass(shape: shape, interactive: interactive, floating: floating, fill: fill))
   }
   func reachBand(spacing: CGFloat? = nil, onSurface: Bool = false, holdsField: Bool = false, @ViewBuilder _ band: () -> some View) -> some View {
     modifier(ReachBand(spacing: spacing, onSurface: onSurface, holdsField: holdsField, band: band()))

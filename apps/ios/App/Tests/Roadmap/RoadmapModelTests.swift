@@ -509,8 +509,8 @@ import SyncTesting
     #expect(model.path.isEmpty)
   }
 
-  // Roadmap · iOS 03.1, 03.4 and 03.6: Complete on a step's page keeps the page, which then reads Done with Reset, and the
-  // Board under it does not wait. Reset asks nothing: the step is Up next again and what it had opened is Locked, on the
+  // Roadmap · iOS S.1, S.4 and S.5: Complete on a step's page keeps the page, which then reads Done and offers Reset for the
+  // moment the Board under it keeps the row. Reset asks nothing: the step is Up next again and what it had opened is Locked, on the
   // account's other phone too, while a step already done stays Done.
   @Test func completeAndResetOnAStepsPageKeepThePage() async throws {
     let (engine, runner, memory, suite) = phone()
@@ -531,7 +531,7 @@ import SyncTesting
     #expect(try page("Read the wind", in: model) == [
       "Read the wind done [sky] resets deletes", "requires: Name the boat parts done", "opens: Leave the dock upNext", "relocks 1",
     ])
-    #expect(model.path == [read] && model.band == nil && model.reading.settling.stood == nil)
+    #expect(model.path == [read] && model.band == nil && model.reading.settling.completed.count == 1)
 
     model.reset(try row("Read the wind", in: model), by: .page)
     await shows(model, board: atRest, on: engine)

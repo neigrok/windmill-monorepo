@@ -52,7 +52,7 @@ struct RoomFoot: ViewModifier {
 
   var row: some View {
     HStack(spacing: RoomSpace.related) {
-      if roadmap.drawsBand(away: false, inSheet: false), let band = roadmap.band {
+      if roadmap.drawsBand(typing: false, inSheet: false), let band = roadmap.band {
         told(band).modifier(FootGlass(id: "lead", in: glass))
         beside(about: nil)
       } else if graph, let step = roadmap.selected.flatMap({ open.step($0) }) {
@@ -62,7 +62,7 @@ struct RoomFoot: ViewModifier {
         if let cover {
           if cover.forks { ForkButton(cover: cover).modifier(FootGlass(id: "lead", in: glass)) } else { Spacer(minLength: 0) }
         } else if let coach = roadmap.coach {
-          askCoach(coach).modifier(FootGlass(id: "lead", in: glass))
+          AskCoach(coach: coach, roadmap: roadmap, from: .foot, fills: true).modifier(FootGlass(id: "lead", in: glass))
         } else {
           Spacer(minLength: 0)
         }
@@ -118,21 +118,8 @@ struct RoomFoot: ViewModifier {
           .disabled(!cover.canFork).modifier(FootGlass(id: "end", in: glass)).accessibilityIdentifier("roadmap-fork")
       }
     } else if let coach = roadmap.coach {
-      Button("Ask Coach", systemImage: "bubble.left.and.bubble.right") { coach.ask(in: roadmap, about: step.map { ($0.id, $0.step.label) }, from: .foot) }
-        .buttonStyle(CapsuleCircle(ink: RoadmapPalette.ink)).heldAtBarSize(Label("Ask Coach", systemImage: "bubble.left.and.bubble.right"))
-        .modifier(FootGlass(id: "end", in: glass)).accessibilityIdentifier("roadmap-ask-coach")
+      AskCoach(coach: coach, roadmap: roadmap, about: step, from: .foot, fills: false).modifier(FootGlass(id: "end", in: glass))
     }
-  }
-
-  // Ask Coach, which says what Coach is doing while a turn of its runs, and opens that turn's conversation.
-  func askCoach(_ coach: RoadmapCoach) -> some View {
-    Button { coach.ask(in: roadmap, from: .foot) } label: {
-      HStack(spacing: 12) {
-        Image(systemName: "bubble.left.and.bubble.right").accessibilityHidden(true)
-        Text(coach.running?.line ?? String(localized: "Ask Coach")).lineLimit(1).minimumScaleFactor(0.7).contentTransition(.opacity)
-      }.foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, alignment: .leading)
-    }.buttonStyle(FootCapsule()).accessibilityShowsLargeContentViewer { Label("Ask Coach", systemImage: "bubble.left.and.bubble.right") }
-      .accessibilityIdentifier("roadmap-ask-coach")
   }
 
   @ViewBuilder func circle(_ offer: Offer) -> some View {
@@ -182,13 +169,47 @@ struct RoomFoot: ViewModifier {
   }
 }
 
-// The foot's leading capsule: the system's glass, as tall as the circles beside it. Its words stop growing where one line
-// still fits it.
+// Ask Coach at a foot of the room, about the step the foot stands under where there is one: the capsule that leads the row,
+// or the circle beside what does. The capsule says what Coach is doing while a turn of its runs, and opens that turn's
+// conversation.
+struct AskCoach: View {
+  let coach: RoadmapCoach
+  let roadmap: RoadmapModel
+  var about: RoadmapModel.Row?
+  let from: RoadmapCoach.Entry
+  let fills: Bool
+
+  var body: some View {
+    let largeContent = Label("Ask Coach", systemImage: "bubble.left.and.bubble.right")
+    Group {
+      if fills {
+        Button(action: ask) {
+          HStack(spacing: 12) {
+            Image(systemName: "bubble.left.and.bubble.right").accessibilityHidden(true)
+            Text(coach.running?.line ?? String(localized: "Ask Coach")).lineLimit(1).minimumScaleFactor(0.7).contentTransition(.opacity)
+          }.foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, alignment: .leading)
+        }.buttonStyle(FootCapsule()).accessibilityShowsLargeContentViewer { largeContent }
+      } else {
+        Button("Ask Coach", systemImage: "bubble.left.and.bubble.right", action: ask)
+          .buttonStyle(CapsuleCircle(ink: RoadmapPalette.ink)).heldAtBarSize(largeContent)
+      }
+    }.accessibilityIdentifier("roadmap-ask-coach")
+  }
+
+  func ask() { coach.ask(in: roadmap, about: about.map { ($0.id, $0.step.label) }, from: from) }
+}
+
+// The foot's leading capsule: the system's glass, as tall as the circles beside it, filled where it is the screen's one act.
+// Its words stop growing where one line still fits it.
 struct FootCapsule: ButtonStyle {
+  var fill: Color?
+  @Environment(\.isEnabled) private var isEnabled
+
   func makeBody(configuration: Configuration) -> some View {
     configuration.label.dynamicTypeSize(...DynamicTypeSize.accessibility2)
       .padding(.horizontal, 22).frame(maxWidth: .infinity).frame(height: CapsuleLayout.height)
-      .roomGlass(in: Capsule(), interactive: true).contentShape(Capsule())
+      .roomGlass(in: Capsule(), interactive: true, fill: fill).contentShape(Capsule())
+      .opacity(isEnabled ? 1 : RoomColors.disabled)
       .scaleEffect(configuration.isPressed ? 0.98 : 1).animation(.easeOut(duration: 0.12), value: configuration.isPressed)
   }
 }

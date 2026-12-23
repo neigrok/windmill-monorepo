@@ -130,4 +130,6 @@ struct RoomColors {
 
   // What takes something away for good, in every room: the system's red, as its destructive role draws words.
   static let destructive = Color.red
+  // How much of a filled control shows while it cannot be tapped.
+  static let disabled = 0.4
 }

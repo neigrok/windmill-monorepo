@@ -30,8 +30,7 @@ struct RoadmapCoverScreen: View {
           switch stacked.visit {
           case .group(let group): GroupList(roadmap: cover.room, group: group)
           case .step(let step, _): RoadmapStepPage(roadmap: cover.room, step: step)
-          case .history(let step): StepHistory(roadmap: cover.room, step: step)
-          case .roadmaps, .note, .attach, .roadmap: EmptyView()
+          case .roadmaps, .history, .attach, .roadmap: EmptyView()
           }
         }
     }.environment(cover)

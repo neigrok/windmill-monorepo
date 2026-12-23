@@ -52,7 +52,7 @@ import SyncTesting
 
   // Roadmap · iOS 06.1, 05.2 and 02.7: the legend is read once with the roadmap: the kinds that own their hues in the
   // roadmap's order, then the hue steps wear that no kind names, each with how many steps wear it. The step form's six
-  // kinds, Recolor's and Find's kinds in use are that one value, and the form's Kind list reads it.
+  // kinds, Recolor's and Find's kinds in use are that one value, and the Kind row of a step's Details reads it.
   @Test func theLegendIsTheKindsThenTheHuesStepsWearUnnamedWithTheirSteps() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -66,7 +66,7 @@ import SyncTesting
     #expect(legend.entries.map(\.removable) == [false, false, false, false])
 
     model.newStep(from: .foot)
-    #expect(try #require(model.draft).kinds.map(\.name) == legend.choices.map(\.name))
+    #expect(try #require(model.creating).kinds.map(\.name) == legend.choices.map(\.name))
   }
 
   // 06.3, 06.4 and 10.6b: Add Kind makes a kind at once on the next free hue, called by its hue until it is named; a name

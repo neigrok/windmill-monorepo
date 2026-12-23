@@ -8,7 +8,8 @@ import RoadmapDomain
 // (`RoadmapModel.drawsBand`), and a landing line is told as its band is drawn. A reader's screens stand on Fork.
 struct RoadmapFoot<Control: View>: ViewModifier {
   let roadmap: RoadmapModel
-  let away: Bool
+  // A field of the screen has the keyboard, over which the band has no place.
+  let typing: Bool
   // The foot stands in a sheet the room raised, in front of the room's own screens.
   let inSheet: Bool
   // The foot holds Coach's composer, a field whose focus opens Coach.
@@ -21,15 +22,15 @@ struct RoadmapFoot<Control: View>: ViewModifier {
   func body(content: Content) -> some View {
     content.reachBand(holdsField: holdsComposer) {
       VStack(spacing: 0) {
-        if roadmap.drawsBand(away: away, inSheet: inSheet), let band = roadmap.band {
+        if roadmap.drawsBand(typing: typing, inSheet: inSheet), let band = roadmap.band {
           RoomTransient(message: band.words, room: .roadmap, actionTitle: band.action, actionIdentifier: "roadmap-band-action",
                         action: band.action == nil ? nil : { roadmap.follow(band, opening: openURL) }, dismiss: { roadmap.endBand() },
                         type: .subheadline, actionWeight: .semibold)
             .accessibilityIdentifier("roadmap-band")
             .onAppear { roadmap.drew(band) }
         }
-        if !away { control }
-        if !away, let cover { ForkFoot(cover: cover) }
+        control
+        if let cover { ForkFoot(cover: cover) }
       }.roomMotion(roadmap.band)
     }
   }
@@ -85,6 +86,17 @@ extension RoadmapModel {
   }
 }
 
+// A menu's item that takes something away (Roadmap · iOS F.8): the room's tint, which reaches a menu's symbols, leaves this
+// one the red of its words.
+struct DestructiveItem: View {
+  let word: LocalizedStringResource
+  let action: () -> Void
+
+  var body: some View {
+    Button(role: .destructive, action: action) { Label { Text(word) } icon: { Image(systemName: "trash") } }.tint(RoomColors.destructive)
+  }
+}
+
 // The words of a control that refused a gesture at a limit, over that control (Roadmap · iOS F.28, F.29), felt as the
 // system's error.
 struct RefusedHere: ViewModifier {
@@ -115,24 +127,8 @@ struct SheetClose: View {
 }
 
 extension View {
-  func roadmapFoot(_ roadmap: RoadmapModel, away: Bool = false, inSheet: Bool = false, holdsComposer: Bool = false,
+  func roadmapFoot(_ roadmap: RoadmapModel, typing: Bool = false, inSheet: Bool = false, holdsComposer: Bool = false,
                    @ViewBuilder _ control: () -> some View) -> some View {
-    modifier(RoadmapFoot(roadmap: roadmap, away: away, inSheet: inSheet, holdsComposer: holdsComposer, control: control()))
-  }
-}
-
-// One symbol in a circle of the system's glass, bordered before iOS 26, in the room's ink: the step page's Ask Coach. It
-// keeps the bar's size at every text size.
-struct GlassCircle: ViewModifier {
-  // What the Large Content Viewer shows of the circle: its title and symbol.
-  let largeContent: Label<Text, Image>
-
-  func body(content: Content) -> some View {
-    shaped(content.labelStyle(.iconOnly)).buttonBorderShape(.circle).controlSize(.large).tint(RoadmapPalette.ink).heldAtBarSize(largeContent)
-  }
-
-  @ViewBuilder func shaped(_ control: some View) -> some View {
-    if #available(iOS 26.0, *) { control.buttonStyle(.glass) }
-    else { control.buttonStyle(.bordered) }
+    modifier(RoadmapFoot(roadmap: roadmap, typing: typing, inSheet: inSheet, holdsComposer: holdsComposer, control: control()))
   }
 }

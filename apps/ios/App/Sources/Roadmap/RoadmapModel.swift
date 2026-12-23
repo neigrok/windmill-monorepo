@@ -86,9 +86,9 @@ final class RoadmapModel {
 
   // A screen on the room's stack over the Board: All Roadmaps; every step of one of the Board's groups, Locked's or
   // Done's; a step's page with what opened it as its event names it, a Board row, the web's card, a row of another step's
-  // page, the Graph's capsule of the selected step, a row of Activity, or the line the foot tells once; a step's note over
-  // its page; a step's History; the list a roadmap is attached to a step from; or the roadmap a step opens, gone into
-  // through that step by a Board row's swipe, the step page's Roadmap row or its foot's button.
+  // page, the Graph's capsule of the selected step, a row of Activity, or the line the foot tells once; a step's History;
+  // the list a roadmap is attached to a step from; or the roadmap a step opens, gone into through that step by a Board row's
+  // swipe or its page's foot.
   enum Visit: Hashable {
     enum Door: String {
       case card, step, graph, activity, link, swipe, foot, band
@@ -97,16 +97,15 @@ final class RoadmapModel {
     case roadmaps
     case group(BoardRead.Column.Name)
     case step(String, by: Door)
-    case note(of: String)
     case history(of: String)
     case attach(to: String)
     case roadmap(String, through: String, by: Door)
 
-    // The step whose page, note, History or attach list the screen is.
+    // The step whose page, History or attach list the screen is.
     var step: String? {
       switch self {
       case .roadmaps, .group, .roadmap: nil
-      case .step(let step, _), .note(let step), .history(let step), .attach(let step): step
+      case .step(let step, _), .history(let step), .attach(let step): step
       }
     }
 
@@ -122,7 +121,7 @@ final class RoadmapModel {
       switch self {
       case .roadmaps: true
       case .group(let group): open.groups.contains { $0.id == group }
-      case .step(let step, _), .note(let step), .history(let step), .attach(let step): open.step(step) != nil
+      case .step(let step, _), .history(let step), .attach(let step): open.step(step) != nil
       case .roadmap(let roadmap, let step, _): open.step(step)?.opening.map { $0.leads && $0.tree.utf8.elementsEqual(roadmap.utf8) } == true
       }
     }
@@ -271,9 +270,9 @@ final class RoadmapModel {
   }
 
   // The gesture a write to a step came by, as its event names it: the ring that leads a Board row, the row's swipe or its
-  // long-press menu, the step's page, or the form that edits the step.
+  // long-press menu, or the step's page.
   enum Door: String {
-    case ring, swipe, menu, page, form
+    case ring, swipe, menu, page
   }
 
   // What the write door answers: what an act wrote, nothing where it changed nothing, the domain's refusal, a commit that
@@ -344,53 +343,52 @@ final class RoadmapModel {
   let graph: RoadmapGraph
   // What the Board measures of itself, where a launch asks for it.
   let boardFrames: BoardFrames
-  // A step that goes while its page, its note or its History is open, deleted here or by another device, takes the stack
-  // back to the Board, and so does a group's list left with no step, or the last roadmap going while All Roadmaps is
-  // open. The form and Roadmap Details follow the copy: once their roadmap is not the open one, or the step the form edits
-  // is gone, one holding the person's words stays on what it last read and one holding none closes. A selected step that
-  // is gone is selected no longer. A note open on its screen follows what the phone's copy now holds of it, and the
-  // Board's reading what the room shows.
+  // A step that goes while its page or its History is open, deleted here or by another device, takes the stack back to the
+  // Board, and so does a group's list left with no step, or the last roadmap going while All Roadmaps is open; a page that
+  // holds words of a step deleted elsewhere stays with them. The steps being written follow the copy, and New Step and
+  // Details go once what they stand over has gone, their words kept. Roadmap Details stays on what it last read where its
+  // guide holds the person's words, and else closes. A selected step that is gone is selected no longer. The Board's reading
+  // follows what the room shows.
   private(set) var phase = Phase.unread {
     didSet {
-      draft?.follow()
+      for editor in openEditors { editor.follow() }
+      if [creating, stepDetails].contains(where: { $0?.stands == false }) { putStepAway() }
       details?.follow()
       if let share = root.share, share.room === self {
         if share.gone { root.share = nil } else { share.follow() }
       }
       if let selected, shown?.step(selected) == nil { self.selected = nil }
-      note?.follow()
       if let shown { reading.read(shown, shown: view(of: shown)) }
       if !removedKinds.isEmpty { removedKinds = removedKinds.filter { shown?.legend.entry($0) != nil } }
       activities = [:]
       completions = nil
       guard !path.isEmpty else { return }
-      if case .open(let open) = phase, path.allSatisfy({ $0.stands(in: open) }) { return }
+      if case .open(let open) = phase {
+        let written = editors.filter { $0.isGone && $0.tree == open.id }.map(\.step.description)
+        if path.allSatisfy({ (visit: Visit) -> Bool in
+          if case .step(let step, _) = visit, written.contains(step) { return true }
+          return visit.stands(in: open)
+        }) { return }
+      }
       path = []
     }
   }
-  // The screens open over the Board, the one on screen last. A screen pushed is told once: All Roadmaps, a group's list, a
-  // step's page with the group its step stands in, a step's note, which opens on a draft, and a step's History with what
-  // its read came to. A note's screen that leaves the stack, by Done, by Back or with its step, saves its draft.
+  // The screens open over the Board, the one on screen last. A step's page has the step's editor while it stands. A screen
+  // pushed is told once: All Roadmaps, a group's list, a step's page with the group its step stands in, and a step's History
+  // with what its read came to.
   var path: [Visit] = [] {
     didSet {
       if let inside, !path.contains(where: { $0.roadmap != nil }) { cameBack(from: inside) }
-      if let note, !path.contains(.note(of: note.step.description)) {
-        note.save()
-        self.note = nil
-      }
+      seatEditors()
       guard path.count > oldValue.count, let pushed = path.last else { return }
       switch pushed {
       case .roadmap(let tree, let step, let door): wentIn(tree, through: step, by: door)
-      case .attach: telemetry.event("roadmap_tree_attach", properties: ["step": "open", "door": "page"])
+      case .attach: return
       case .roadmaps: telemetry.event("roadmap_sheet", properties: ["step": "open"])
       case .group(let group): telemetry.event("roadmap_board_group", properties: ["column": group.rawValue])
       case .step(let step, let door):
         guard case .open(let open) = phase, let row = open.step(step) else { return }
         telemetry.event("roadmap_board_step_open", properties: ["surface": "document", "column": row.card.column.rawValue, "door": door.rawValue])
-      case .note(let step):
-        guard case .open(let open) = phase, open.step(step) != nil else { return }
-        note = StepNoteDraft(of: ID(RecordID(step)), in: open.id, room: self)
-        telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "editNote"])
       case .history(let step):
         guard let shown, pushed.stands(in: shown) else { return }
         activityOpened(of: step)
@@ -422,15 +420,11 @@ final class RoadmapModel {
   var newRoadmap: NewRoadmapDraft?
   // Paste Steps' sheet stands open on the steps it read back.
   var pasting: PastedSteps?
-  // The draft the step form stands open on, New Step's or Edit's.
-  var draft: StepDraft? {
-    didSet {
-      // The words went, saved or let go: a link that waited on them is followed.
-      if draft == nil, oldValue != nil { root.links?.followPending(in: root) }
-    }
-  }
-  // The draft the note's screen stands open on.
-  private(set) var note: StepNoteDraft?
+  // What is being written of each step whose page stands on the stack, of the step New Step makes, and of the one whose
+  // Details stand open, which is its page's own where that stands under them (`StepEditor`).
+  var editors: [StepEditor] = []
+  var creating: StepEditor?
+  var stepDetails: StepEditor?
   // Roadmap Details stands open over the open roadmap, with its guide, its kinds and its Activity.
   var details: DetailsSheet?
   // Paste Steps was chosen in Roadmap Details, and reads the clipboard once Details has gone.
@@ -442,7 +436,7 @@ final class RoadmapModel {
   let reading: BoardReading
   // The steps chosen while the Board selects several.
   var selection: BoardSelection?
-  // The Kinds sheet stands open over the step form, whose roadmap's kinds it changes.
+  // The Kinds sheet stands open over New Step or a step's Details, whose roadmap's kinds it changes.
   var kinds: KindsSheet?
   // The kinds removed that the phone's copy is still read with: the list lets a row go as its delete is written, as the
   // system's edit mode asks, and the copy follows a moment later. A read without the kind ends it.
@@ -482,7 +476,7 @@ final class RoadmapModel {
   // What a sheet or a cover the room raises over its screens is, by the room on the stack that raised it.
   enum Raised {
     case newRoadmap, share, setAside, cover, coach, aiAsk, review
-    case paste(RoadmapModel), stepForm(RoadmapModel), kinds(RoadmapModel), details(RoadmapModel), exporter(RoadmapModel)
+    case paste(RoadmapModel), step(RoadmapModel), kinds(RoadmapModel), details(RoadmapModel), exporter(RoadmapModel)
   }
 
   // The roadmap the room waits for its list to hold, the one it opens next.
@@ -617,15 +611,15 @@ final class RoadmapModel {
     open.board.overall.total == 0 ? .board : lens
   }
 
-  // Whether a foot draws the band: not while the screen's foot is away, and on the room's own screens not while the room
+  // Whether a foot draws the band: not while a field has the keyboard, and on the room's own screens not while the room
   // raises a sheet or a cover over them, where no one could see it; a foot in a sheet the room raised stands in front.
-  func drawsBand(away: Bool, inSheet: Bool) -> Bool {
-    !away && (inSheet || !root.raisesSheet)
+  func drawsBand(typing: Bool, inSheet: Bool) -> Bool {
+    !typing && (inSheet || !root.raisesSheet)
   }
 
   // What the room raises over its screens: New Roadmap, Share, Set Aside, a shared roadmap's cover, the ask to turn Coach on,
-  // Coach's conversation or review, and of any room on the stack Paste Steps, the step form, its Kinds, Roadmap Details or
-  // the system's exporter.
+  // Coach's conversation or review, and of any room on the stack Paste Steps, New Step or a step's Details, their Kinds,
+  // Roadmap Details or the system's exporter.
   var raised: [Raised] {
     var raised: [Raised] = []
     if coach?.raisedAsk != nil { raised.append(.aiAsk) }
@@ -637,7 +631,7 @@ final class RoadmapModel {
     if coach?.reviewing != nil { raised.append(.review) }
     for room in rooms {
       if room.pasting != nil { raised.append(.paste(room)) }
-      if room.draft != nil { raised.append(.stepForm(room)) }
+      if room.creating != nil || room.stepDetails != nil { raised.append(.step(room)) }
       if room.kinds != nil { raised.append(.kinds(room)) }
       if room.details != nil { raised.append(.details(room)) }
       if room.exporting != nil { raised.append(.exporter(room)) }
@@ -647,20 +641,13 @@ final class RoadmapModel {
 
   var raisesSheet: Bool { !raised.isEmpty }
 
-  // A sheet the room raised holds the person's words: the step form's changes, or a guide being written in Roadmap Details.
-  var holdsWords: Bool {
-    raised.contains { sheet in
-      switch sheet {
-      case .stepForm(let room): room.draft?.isChanged == true
-      case .details(let room): room.details?.holdsWords == true
-      case .newRoadmap, .share, .setAside, .cover, .aiAsk, .coach, .review, .paste, .kinds, .exporter: false
-      }
-    }
-  }
+  // A guide is being written in Roadmap Details, whose words nothing but Save or Discard lets go.
+  var holdsWords: Bool { rooms.contains { $0.details?.holdsWords == true } }
 
   // A link followed (Roadmap on iOS §4): what the room raised goes as its own Cancel or Close sends it away, an ask to turn
-  // Coach on unanswered and a delete question with it, so the step form or a guide holding the person's words asks before it
-  // lets them go and stays until they answer. The cover is the link's to close or keep.
+  // Coach on unanswered and a delete question with it. A guide holding the person's words asks before it lets them go and
+  // stays until they answer; New Step and a step's Details go with their words kept on the phone. The cover is the link's to
+  // close or keep.
   func sendSheetsAway() {
     for room in rooms { room.answer(delete: false) }
     for sheet in raised {
@@ -673,7 +660,7 @@ final class RoadmapModel {
       case .coach: coach?.sheet = false
       case .review: coach?.closeReview()
       case .paste(let room): room.pasting?.cancel()
-      case .stepForm(let room): room.draft?.cancel()
+      case .step(let room): room.putStepAway()
       case .kinds(let room): room.closeKinds()
       case .details(let room): room.details?.close()
       case .exporter(let room): room.exported(nil)
@@ -1024,28 +1011,28 @@ final class RoadmapModel {
   }
 
   // Complete: the step's mark in the person's overlay. On the Board its row stays where it is for a moment, its ring filled
-  // (F.5), and the steps it brings up next then climb onto the card. The step's page tells its acts as the web's step page
-  // does.
+  // (F.5), and the steps it brings up next then climb onto the card; on the step's page Reset stands in Complete's place for
+  // the same moment (S.5). The step's page tells its acts as the web's step page does.
   func complete(_ row: Row, by door: Door) {
     guard let open = shown else { return }
-    let stood = door == .page ? nil : reading.shown(in: open).groups
+    let stood = reading.shown(in: open).groups
     guard write(MarkStep.complete(tree: open.id, step: ID(RecordID(row.id))), as: "mark").committed != nil else { return }
 
     feel(.success)
-    guard let stood else { return telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "complete"]) }
-    telemetry.event("roadmap_board_complete", properties: ["door": door.rawValue])
+    if door == .page { telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "complete"]) }
+    else { telemetry.event("roadmap_board_complete", properties: ["door": door.rawValue]) }
     reading.settling.completed(row.id, among: stood, unlocks: open.graph.unlocks(row.id))
   }
 
-  // A second tap on the ring of a step completed a moment before takes its mark back (F.6). The first half second takes
-  // none, so a double tap completes once.
-  func takeBack(_ row: Row) {
+  // A second tap on the ring of a step completed a moment before, or Reset where Complete stood on its page, takes its mark
+  // back (F.6, S.5). The first half second takes none, so a double tap completes once.
+  func takeBack(_ row: Row, by door: Door = .ring) {
     guard let open = shown, reading.settling.takesBack(row.id) else { return }
     guard write(MarkStep.reset(tree: open.id, step: ID(RecordID(row.id))), as: "mark").committed != nil else { return }
 
     reading.settling.tookBack(row.id)
     feel(.impact)
-    telemetry.event("roadmap_board_step_action", properties: ["surface": "board", "action": "reset"])
+    telemetry.event("roadmap_board_step_action", properties: ["surface": door == .page ? "document" : "board", "action": "reset"])
   }
 
   // Reset, on a Done step's page or its row in Done's list: the mark comes off and nothing is asked.
@@ -1055,18 +1042,6 @@ final class RoadmapModel {
 
     feel(.impact)
     telemetry.event("roadmap_board_step_action", properties: ["surface": door == .page ? "document" : "board", "action": "reset"])
-  }
-
-  // New Step, at the Board's foot, on a roadmap with no step and on a Find that matched nothing, and Add Next Step in a
-  // Board row's long-press menu raise the form on a new draft, whose step takes its id now, named as Find's words where
-  // Find asked and following the step whose menu asked. A roadmap already at the steps the rule book's registry lets it
-  // hold refuses where the gesture is made, and no form opens (F.28).
-  func newStep(from door: StepDraft.Door, named typed: String = "", after step: String? = nil) {
-    guard let open = shown, takesSteps(at: door == .find ? .foundStep : .newStep) else { return }
-    let made = StepDraft(new: runner.mint(RoadmapStep.self, in: open.id.tree), after: step, of: open.id, by: door, in: self)
-    if !typed.isEmpty { made.name = typed }
-    draft = made
-    telemetry.event("roadmap_board_create", properties: ["step": "open", "door": door.rawValue, "view": view(of: open).rawValue])
   }
 
   // Whether the open roadmap still takes a step: at its cap the control that asked says so over itself. A read of how
@@ -1083,13 +1058,6 @@ final class RoadmapModel {
       report(read: error)
     }
     return false
-  }
-
-  // Edit, in a step page's bar or a Board row's long-press menu, raises the form over the screen on a draft of the step.
-  func edit(_ step: OpenStep, from door: StepDraft.Door = .page) {
-    guard case .open(let open) = phase else { return }
-    draft = StepDraft(editing: step, of: open.id, by: door, in: self)
-    telemetry.event("roadmap_step_edit", properties: ["step": "open", "door": door.rawValue])
   }
 
   // Open in Graph, in a Board row's long-press menu or a step page's … menu: the room shows the Graph with the step
@@ -1193,10 +1161,10 @@ final class RoadmapModel {
     stackBand = nil
   }
 
-  // The app leaves the front or the account changes: a note open on the screen of any room on the stack is saved as it
-  // stands, the deepest first, and the band goes.
+  // The app leaves the front or the account changes: the phone keeps what is being written of any step on the stack, and the
+  // band goes.
   func flush() {
-    for room in rooms.reversed() { room.note?.save() }
+    for editor in rooms.flatMap(\.openEditors) { editor.keep() }
     root.letBandGo()
   }
 

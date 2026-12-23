@@ -4,7 +4,7 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 
-// A step's private workspace as its page reads it (Roadmap · iOS 03.2, 03.3, 03.5): the person's subtasks and links of
+// A step's private workspace as its page reads it (Roadmap · iOS S.1): the person's subtasks and links of
 // the step, each in the order of their overlay's list, and their note. It is read from the person's overlay of the
 // roadmap on the phone's copy, as the web's room reads one (`HeldRoadmap.workspace`). What a subtask, a link and a note
 // may hold is the domain's.
@@ -25,10 +25,6 @@ struct StepWorkspace {
   // The note the overlay draws: one that holds no text is not drawn.
   var note: StepNote?
 
-  var done: Int { subtasks.count { $0.done } }
-  // Every subtask is checked, which the list says under itself and which never completes the step.
-  var allDone: Bool { !subtasks.isEmpty && done == subtasks.count }
-
   // Every step's workspace that one overlay holds, by its step.
   static func read(_ overlay: [Record]) throws(DecodeError) -> [ID<RoadmapStep>: StepWorkspace] {
     let records = { (type: String) -> [Record] in overlay.filter { $0.type.utf8.elementsEqual(type.utf8) } }
@@ -48,45 +44,26 @@ struct StepWorkspace {
 }
 
 // A link's address as the web's room reads one. A page opens an address the domain's rule shows, http, https or mailto
-// (`RoadmapRules.showsAddress`, the web's `SAFE_URL`). An address a person types is held as the domain stores it
-// (`RoadmapRules.typedAddress`): https where it names no scheme, and a link once it is then a web address with a host, as
-// the web's `workspaceLink` and its link form's `valid` take one. Coach's `draft_step` stores a link by the same rule.
+// (`RoadmapRules.showsAddress`, the web's `SAFE_URL`).
 struct LinkAddress: Equatable {
   let url: URL
 
-  // The address a link holds; none where no page opens it.
+  // None where no page opens it.
   init?(_ held: String) {
     guard RoadmapRules.showsAddress(held), let url = URL(string: held) else { return nil }
     self.url = url
   }
 
-  // An address as a person typed it; none until the phone can open it.
-  init?(typed: String) {
-    guard let address = RoadmapRules.typedAddress(typed), let url = URL(string: address) else { return nil }
-    self.url = url
-  }
-
-  // The host a link's row says under its title, without a leading www. (the web's `domain`); none for a mail address.
+  // The host, which names a link with no title, without a leading www. (the web's `domain`); none for a mail address.
   var host: String? {
     guard let host = url.host(), !host.isEmpty else { return nil }
     return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
   }
 }
 
-// The workspace's acts, each one act of the domain in the person's overlay, through the room's write door, told as the web
-// tells it.
+// What a tap or a swipe does to a line of the workspace, each one act of the domain in the person's overlay, through the
+// room's write door, told as the web tells it. The lines themselves are written by the step's editor.
 extension RoadmapModel {
-  // Return in Add Subtask adds the words typed, without the blanks around them, at the bottom of the step's list, and
-  // answers whether they were taken: blanks alone add nothing.
-  func addSubtask(_ typed: String, to step: String) -> Bool {
-    let label = Self.name(typed: typed)
-    guard let shown, !label.isEmpty else { return false }
-    let add = AddSubtask(tree: shown.id, step: ID(RecordID(step)), item: Subtask.Changes(label: label))
-    guard write(add, as: "workspace").committed != nil else { return false }
-    telemetry.event("roadmap_board_workspace", properties: ["action": "subtaskAdd"])
-    return true
-  }
-
   // A tap on a subtask checks it or unchecks it in place.
   func toggle(_ subtask: Subtask) {
     guard let shown else { return }
@@ -99,25 +76,6 @@ extension RoadmapModel {
   func remove(_ subtask: Subtask) {
     guard let shown, write(DeleteSubtask(tree: shown.id, id: subtask.id), as: "workspace").committed != nil else { return }
     telemetry.event("roadmap_board_workspace", properties: ["action": "subtaskDelete"])
-  }
-
-  // Add Link raised the form, and the form left with no link added.
-  func linkFormOpened() {
-    telemetry.event("roadmap_board_workspace", properties: ["action": "linkOpen"])
-  }
-
-  func linkFormCancelled() {
-    telemetry.event("roadmap_board_workspace", properties: ["action": "linkCancel"])
-  }
-
-  // Add, in the link form: the address with its title, without the blanks around it, at the bottom of the step's links.
-  // It answers whether the link was added, which closes the form.
-  func addLink(_ address: LinkAddress, titled typed: String, to step: String) -> Bool {
-    guard let shown else { return false }
-    let link = WorkspaceLink.Changes(url: address.url.absoluteString, title: Self.name(typed: typed))
-    guard write(AddStepLink(tree: shown.id, step: ID(RecordID(step)), item: link), as: "workspace").committed != nil else { return false }
-    telemetry.event("roadmap_board_workspace", properties: ["action": "linkAdd"])
-    return true
   }
 
   // A link's swipe: it goes at once.

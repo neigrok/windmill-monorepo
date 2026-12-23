@@ -34,7 +34,7 @@ extension RoadmapModel {
   // The question a delete asks before anything is written, standing where it was asked. What goes is read as the question is
   // shown.
   enum Question {
-    // A step's, on its Board row, on its page or in its form: the step, and the gesture that asked.
+    // A step's, on its Board row or on its page: the step, and the gesture that asked.
     case step(Row, by: Door)
     // Several steps', on the selection's Delete N Steps: the steps chosen.
     case steps([Row])
@@ -101,7 +101,7 @@ extension RoadmapModel {
     }
   }
 
-  // Delete Step: the step alone goes, and the room stands on the Board, the form that asked closed. A step that came to be
+  // Delete Step: the step alone goes, with what was being written of it, and the room stands on the Board. A step that came to be
   // the roadmap's only start while the question stood stays, and the foot says why.
   func delete(_ row: Row, by door: Door) {
     guard let open = shown else { return }
@@ -111,8 +111,8 @@ extension RoadmapModel {
     }
     guard write(DeleteStep(tree: open.id, step: ID(RecordID(row.id))), as: "DeleteNode").committed != nil else { return }
 
+    editor(of: row.id)?.forget()
     path = []
-    draft = nil
     telemetry.event("roadmap_board_delete", properties: ["step": "delete", "door": door.rawValue, "view": "board"])
   }
 

@@ -64,16 +64,15 @@ import Synchronization
   // A step's row while a read is awaited, which may not hold it yet.
   func find(_ label: String, in model: RoadmapModel) -> RoadmapModel.Row? { model.shown?.rows.values.first { $0.step.label == label } }
 
-  // A row as the room shows it: its group, its second line on the Board, what its page's status row and Roadmap footer
-  // say, and its foot.
+  // A row as the room shows it: its group, its second line on the Board, how far its page says the roadmap is, the page's one
+  // line and what it says stands in the way, and its foot.
   func shown(_ label: String, in model: RoadmapModel) throws -> String {
     let row = try row(label, in: model)
     let open = try #require(model.shown)
     let page = try #require(open.page(of: row.id))
     let opening = try #require(row.opening)
-    let footer = [opening.rule(of: row, in: open, detaches: model.owns), open.setAside(of: row).map { RoadmapModel.Opened.markAside(relocks: $0.count) }]
-    return [row.card.column.rawValue, opening.face.rawValue, opening.boardLine ?? "-", opening.progress ?? "-", RoadmapStepPage.detail(of: page, in: open),
-            footer.compactMap { $0 }.joined(separator: " "), row.completes ? "completes" : opening.primary].joined(separator: " | ")
+    return [row.card.column.rawValue, opening.face.rawValue, opening.boardLine ?? "-", opening.line ?? "-", RoadmapStepPage.words(of: page, in: open),
+            opening.notes(on: row, in: open, detaches: model.owns) ?? "-", row.completes ? "completes" : opening.primary].joined(separator: " | ")
   }
 
   func told(_ telemetry: TelemetryRecorder, _ names: Set<String>) -> [String] {
@@ -92,19 +91,17 @@ import Synchronization
       == [sail.tree.description, "false", "open", "Learn to sail", "3 of 8"])
     #expect(!learn.completes && !learn.resets && model.shown?.setAside(of: learn) == nil)
     #expect(try shown("Learn to sail", in: model) == [
-      "upNext", "open", "Learn to sail · 3 of 8", "3 of 8 done", "Build · 5 to go in Learn to sail",
-      "Done when every step in Learn to sail is done.", "Open Roadmap",
+      "upNext", "open", "Learn to sail · 3 of 8", "3 of 8", "Build · Unlocks Skipper a day sail", "-", "Open Roadmap",
     ].joined(separator: " | "))
-    #expect(learn.opening?.line == "3 of 8")
     #expect(model.shown?.graphLines == [learn.id: "3 of 8"])
     #expect(try row("Crew a weekend", in: model).opening == nil)
 
-    // Every step inside done, the step is Done by its roadmap: no Reset, and the footer says why.
+    // Every step inside done, the step is Done by its roadmap, with no Reset.
     for step in ["read", "tie", "leave", "tri", "solo"] { try RoadmapFixture.complete(step, of: sail, by: runner) }
     engine.sync()
     await settle(model, on: engine) { self.find("Learn to sail", in: $0)?.card.column == .done }
     #expect(try shown("Learn to sail", in: model) == [
-      "done", "complete", "Learn to sail · 8 of 8", "8 of 8 done", "Build", "Done because every step in Learn to sail is done.", "Open Roadmap",
+      "done", "complete", "Learn to sail · 8 of 8", "8 of 8", "Build · Opened Skipper a day sail", "-", "Open Roadmap",
     ].joined(separator: " | "))
   }
 
@@ -133,17 +130,17 @@ import Synchronization
 
     // A roadmap with no step (07.5a), and the step's Done mark set aside while it opens one.
     #expect(try shown("Crew a weekend", in: model) == [
-      "upNext", "empty", "Night sailing · No steps", "No steps", "Build · Can’t complete yet",
+      "upNext", "empty", "Night sailing · No steps", "No steps", "Build · Unlocks Learn to sail",
       "A roadmap with no steps isn’t done. Add its first. Your Done mark is set aside while it opens a roadmap, so 1 step locks again.", "Open Roadmap",
     ].joined(separator: " | "))
     // A loop (07.5b): Learn to sail's last step opens Become a day skipper back.
     #expect(try shown("Learn to sail", in: model) == [
-      "locked", "loop", "Loops back", "3 of 8 done · Loops back", "Build · Needs Crew a weekend · 1 to go",
+      "locked", "loop", "Loops back", "Loops back", "Build · Needs Crew a weekend",
       "A loop with Become a day skipper: this never completes. Detach one side.", "Open Roadmap",
     ].joined(separator: " | "))
     // A roadmap the phone holds no copy of, and one that is not the person's (07.5c).
     #expect(try shown("Skipper a day sail", in: model) == [
-      "locked", "missing", "Not found", "-", "Build · Needs Learn to sail · 2 to go",
+      "locked", "missing", "Not found", "Not found", "Build · Needs Learn to sail",
       "This roadmap can’t be found. Choose another, or detach it.", "Choose Roadmap",
     ].joined(separator: " | "))
     #expect(try row("Skipper a day sail", in: model).opening?.leads == false)
@@ -172,11 +169,12 @@ import Synchronization
     await settle(model, on: engine) { self.find("Skipper a day sail", in: $0)?.opening != nil }
     #expect(try row("Skipper a day sail", in: model).opening?.tree == made.subtree.description)
     #expect(try shown("Skipper a day sail", in: model) == [
-      "locked", "empty", "No steps yet", "No steps yet", "Build · Needs Learn to sail · 1 to go",
+      "locked", "empty", "No steps yet", "No steps", "Build · Needs Learn to sail",
       "A roadmap with no steps isn’t done. Add its first.", "Open Subtree",
     ].joined(separator: " | "))
-    let draft = StepDraft(editing: try #require(model.shown?.page(of: day)), of: skipper, by: .page, in: model)
-    #expect(draft.subtree?.name == "Skipper a day sail" && draft.roadmap == nil)
+    model.path = [.step(day, by: .card)]
+    let editor = try #require(model.editor(of: day))
+    #expect(editor.opening?.name == "Skipper a day sail" && editor.draft.held.roadmap == nil)
 
     // A link to the subtree names one of the person's own, as a link to its root does; one the phone does not hold, none.
     #expect([made.subtree.description, skipper.description, "t_00000000000000ff"].map { model.ownRoot(of: $0) }
@@ -234,8 +232,8 @@ import Synchronization
     return spanish
   }
 
-  // Into *Learn to sail* from its step, and on into *Spanish B1* from *Read the wind*'s page, where *Order at a café*'s note
-  // stands open: the room two deep. A room gone into reads its roadmap from the room it was gone into from, at once.
+  // Into *Learn to sail* from its step, and on into *Spanish B1* from *Read the wind*'s page, where *Order at a café*'s page
+  // stands: the room two deep. A room gone into reads its roadmap from the room it was gone into from, at once.
   func twoDeep(_ model: RoadmapModel) throws -> (inside: RoadmapModel, deepest: RoadmapModel) {
     let learn = try row("Learn to sail", in: model)
     model.path = [.step(learn.id, by: .card)]
@@ -246,11 +244,11 @@ import Synchronization
     inside.goIn(wind, by: .foot)
     let deepest = try #require(inside.inside)
     let order = try row("Order at a café", in: deepest).id
-    deepest.path = [.step(order, by: .card), .note(of: order)]
+    deepest.path = [.step(order, by: .card)]
     return (inside, deepest)
   }
 
-  @Test func backAcrossTwoRoomsLetsEachGoTheDeepestFirstWithItsNoteSaved() async throws {
+  @Test func backAcrossTwoRoomsLetsEachGoTheDeepestFirstWithItsWordsKept() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
@@ -261,21 +259,21 @@ import Synchronization
     let (inside, deepest) = try twoDeep(model)
     #expect(deepest.depth == 2 && model.deepest === deepest && inside.deepest === deepest && deepest.root === model)
 
-    // The note's words wait in its draft.
-    try #require(deepest.note).text = "Practise at the market"
+    let order = try #require(deepest.editors.first)
+    order.note = "Practise at the market"
 
     // The system's Back to the root's step page, past both rooms at once.
     model.stack = Array(model.stack.prefix(1))
-    #expect(model.inside == nil && inside.inside == nil && inside.path.isEmpty && deepest.path.isEmpty && deepest.note == nil)
-    #expect(try runner.read(spanish.tree.overlay) { try $0.repository(StepNote.self).all(in: .drawn) }.map(\.text) == ["Practise at the market"])
+    #expect(model.inside == nil && inside.inside == nil && inside.path.isEmpty && deepest.path.isEmpty && deepest.editors.isEmpty)
+    #expect(model.keptDrafts(of: spanish.tree)?.draft(of: order.step)?.held.note == "Practise at the market")
     #expect(told(telemetry, ["roadmap_tree_open", "roadmap_tree_back", "roadmap_board_workspace"]) == [
-      "roadmap_tree_open door=foot view=board", "roadmap_tree_open door=foot view=board",
-      "roadmap_board_workspace action=noteSave", "roadmap_tree_back ", "roadmap_tree_back ",
+      "roadmap_tree_open door=foot view=board", "roadmap_tree_open door=foot view=board", "roadmap_tree_back ", "roadmap_tree_back ",
     ])
   }
 
-  // The app leaving the front, and an account change, save a note open two rooms deep as the root's room saves its own.
-  @Test func aNoteTwoRoomsDeepIsSavedAsTheAppLeavesTheFrontAndAsTheAccountChanges() async throws {
+  // As the app leaves the front, and as the account changes, the phone keeps what is typed on a page two rooms deep as it
+  // keeps the root's own.
+  @Test func wordsTwoRoomsDeepAreKeptAsTheAppLeavesTheFrontAndAsTheAccountChanges() async throws {
     let server = JournalModelTransport()
     let app = try LineageFlowTests().fixture(server)
     defer { app.gym.stop() }
@@ -291,16 +289,15 @@ import Synchronization
     // A read made while a pull lands may hold a roadmap half pulled, which reads as not read yet: the room is read again
     // until it holds every roadmap whole.
     try await settle(model) { room in room.roadmaps.count == 3 && room.roadmaps.allSatisfy { room.account.graph($0.id) != nil } }
-    let deepest = try twoDeep(model).deepest
-    let note = try #require(deepest.note)
-    let saved = { () throws -> [String] in try runner.read(spanish.tree.overlay) { try $0.repository(StepNote.self).all(in: .drawn) }.map(\.text) }
+    let editor = try #require(try twoDeep(model).deepest.editors.first)
+    let kept = { () -> String? in model.keptDrafts(of: spanish.tree)?.draft(of: editor.step)?.held.note }
 
-    note.text = "Practise at the market"
+    editor.note = "Practise at the market"
     app.background()
-    #expect(try saved() == ["Practise at the market"])
-    note.text = "Practise at the market, twice"
+    #expect(kept() == "Practise at the market")
+    editor.note = "Practise at the market, twice"
     app.beforeAccountChange()
-    #expect(try saved() == ["Practise at the market, twice"])
+    #expect(kept() == "Practise at the market, twice")
   }
 
   // The model server, answering each pull for the scopes `passes` lets through, so a test lands a roadmap's tree scope
@@ -357,8 +354,7 @@ import Synchronization
                  RoadmapModel.Stacked(depth: 0, visit: .roadmap(sail.tree.description, through: learn, by: .foot)),
                  RoadmapModel.Stacked(depth: 1, visit: .step(wind, by: .card)),
                  RoadmapModel.Stacked(depth: 1, visit: .roadmap(spanish.tree.description, through: wind, by: .foot)),
-                 RoadmapModel.Stacked(depth: 2, visit: .step(order, by: .card)),
-                 RoadmapModel.Stacked(depth: 2, visit: .note(of: order))]
+                 RoadmapModel.Stacked(depth: 2, visit: .step(order, by: .card))]
     let stands = { (room: RoadmapModel) -> Bool in
       room.stack == stack && room.inside === inside && inside.inside === deepest && deepest.inside == nil
         && [room, inside, deepest].map { $0.shown?.listed.title } == ["Become a day skipper", "Learn to sail", "Spanish B1"]
@@ -518,8 +514,8 @@ import Synchronization
     #expect(model.attach(sail.tree.description, to: try row("Crew a weekend", in: model)).committed != nil)
     await settle(model, on: engine) { self.find("Crew a weekend", in: $0)?.opening != nil }
     #expect(try shown("Crew a weekend", in: model) == [
-      "upNext", "open", "Learn to sail · 3 of 8", "3 of 8 done", "Build · 5 to go in Learn to sail",
-      "Done when every step in Learn to sail is done. Your Done mark is set aside while it opens a roadmap, so 1 step locks again.", "Open Roadmap",
+      "upNext", "open", "Learn to sail · 3 of 8", "3 of 8", "Build · Unlocks Learn to sail",
+      "Your Done mark is set aside while it opens a roadmap, so 1 step locks again.", "Open Roadmap",
     ].joined(separator: " | "))
     #expect(try row("Learn to sail", in: model).card.column == .locked)
 
@@ -569,31 +565,34 @@ import Synchronization
     #expect(Set(faces.dropFirst()) == ["open"], "\(faces) before \(before) after \(after)")
   }
 
-  @Test func theFormsRoadmapRowIsWrittenWithTheStepInOneSave() async throws {
+  @Test func theRoadmapANewStepOpensIsWrittenWithItAndDetailsDetachItAtOnce() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
-    let (model, sail, skipper) = try await skipper(on: engine, runner, memory, telemetry: telemetry)
+    let (model, sail, _) = try await skipper(on: engine, runner, memory, telemetry: telemetry)
 
-    // A new step that opens Learn to sail, made and attached in one save.
+    // A new step that opens Learn to sail lands where that roadmap puts it, made and attached in one write.
     model.newStep(from: .foot)
-    let made = try #require(model.draft)
-    made.name = "Sail at night"
-    made.roadmap = sail.tree.description
-    #expect(made.isChanged && made.commits)
-    made.save()
-    #expect(model.draft == nil)
+    let new = try #require(model.creating)
+    new.name = "Sail at night"
+    #expect(new.lands?.column == .upNext)
+    new.set { $0.roadmap = sail.tree.description }
+    #expect(new.draft.isReady && new.lands?.column == .upNext)
+    new.confirm()
+    #expect(model.creating == nil)
     await settle(model, on: engine) { self.find("Sail at night", in: $0)?.opening?.tree == sail.tree.description }
 
-    // Edited to None, the step is ordinary again.
+    // None in the step's Details, and the step is ordinary again.
     let night = try row("Sail at night", in: model)
-    let edit = StepDraft(editing: try #require(model.shown?.page(of: night.id)), of: skipper, by: .page, in: model)
-    #expect(edit.roadmap == sail.tree.description && !edit.isChanged)
-    edit.roadmap = nil
-    #expect(edit.isChanged)
-    edit.save()
+    model.edit(try #require(model.shown?.page(of: night.id)), from: .page)
+    let editor = try #require(model.stepDetails)
+    #expect(editor.draft.held.roadmap == sail.tree.description)
+    let list = AttachRoadmap(roadmap: model, step: night.id, editor: editor)
+    #expect(list.current == sail.tree.description)
+    model.detach(night)
     await settle(model, on: engine) { self.find("Sail at night", in: $0)?.opening == nil }
-    #expect(told(telemetry, ["roadmap_tree_attach"]) == ["roadmap_tree_attach door=form step=attach target=root", "roadmap_tree_attach door=form step=detach"])
+    #expect(editor.draft.held.roadmap == nil && !editor.draft.isChanged && list.current == nil)
+    #expect(told(telemetry, ["roadmap_tree_attach"]) == ["roadmap_tree_attach door=form step=attach target=root", "roadmap_tree_attach mark=none step=detach"])
   }
 
   // Roadmap · iOS 07.7: a pasted link whose roadmap the phone's copy cannot read, as a store damaged on the phone leaves
@@ -700,8 +699,8 @@ import Synchronization
     ])
   }
 
-  // Roadmap · iOS 14.5 to 14.7 and 14.10: a step that opens a subtree shows its name on the Board and its home on its page,
-  // and both on the Board once another roadmap carries its name; gone into, its room goes back to the step gone through,
+  // Roadmap · iOS 14.5 to 14.7 and 14.10: a step that opens a subtree shows its name on the Board and its page, with its home
+  // on the Board once another roadmap carries its name; gone into, its room goes back to the step gone through,
   // told as a roadmap gone into; every step of the subtree done, the step is done by it and the step after it opens; and a
   // subtree attached is told as one.
   @Test func aStepThatOpensASubtreeNamesItsHomeAndGoesBackToTheStepGoneThrough() async throws {
@@ -714,10 +713,9 @@ import Synchronization
     let opening = try #require(charter.opening)
     let open = try #require(model.shown)
     let page = try #require(open.page(of: charter.id))
-    #expect([charter.card.column.rawValue, opening.face.rawValue, opening.boardLine ?? "-", opening.progress ?? "-", RoadmapStepPage.detail(of: page, in: open),
-             opening.rule(of: charter, in: open, detaches: model.owns), opening.primary] == [
-      "upNext", "open", "Learn to sail · 3 of 8", "In My year · 3 of 8 done", "Build · 5 to go in Learn to sail",
-      "Done when every step in Learn to sail is done.", "Open Roadmap",
+    #expect([charter.card.column.rawValue, opening.face.rawValue, opening.boardLine ?? "-", opening.line ?? "-", RoadmapStepPage.words(of: page, in: open),
+             opening.notes(on: charter, in: open, detaches: model.owns) ?? "-", opening.primary] == [
+      "upNext", "open", "Learn to sail · 3 of 8", "3 of 8", "Build · Unlocks Sail to the islands", "-", "Open Roadmap",
     ])
 
     model.path = [.step(charter.id, by: .card)]
@@ -738,8 +736,7 @@ import Synchronization
     engine.sync()
     await settle(model, on: engine) { self.find("Sail to the islands", in: $0)?.card.column == .upNext }
     let done = try row("Charter a boat", in: model)
-    #expect([done.card.column.rawValue, done.opening?.face.rawValue, done.opening?.boardLine, done.opening?.progress]
-      == ["done", "complete", "Learn to sail · 8 of 8", "In My year · 8 of 8 done"])
+    #expect([done.card.column.rawValue, done.opening?.face.rawValue, done.opening?.boardLine] == ["done", "complete", "Learn to sail · 8 of 8"])
 
     #expect(model.attach(sail, to: try row("Sail to the islands", in: model)).committed != nil)
     #expect(model.attach(year, to: try row("Book the ferry", in: model)).committed != nil)
@@ -749,7 +746,6 @@ import Synchronization
     }
     engine.sync()
     await settle(model, on: engine) { self.find("Charter a boat", in: $0)?.opening?.boardLine == "My year › Learn to sail · 8 of 8" }
-    #expect(try row("Charter a boat", in: model).opening?.progress == "In My year · 8 of 8 done")
     #expect(told(telemetry, ["roadmap_tree_open", "roadmap_tree_back", "roadmap_subtree_open", "roadmap_subtree_back", "roadmap_tree_attach"]) == [
       "roadmap_tree_open door=foot view=board", "roadmap_tree_back ",
       "roadmap_tree_attach mark=none step=attach target=subtree", "roadmap_tree_attach mark=kept step=attach target=root",

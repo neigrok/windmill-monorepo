@@ -188,7 +188,7 @@ import SyncTesting
     #expect(try listed() == ["Two", "Three", "Four", "Five", "Six"])
 
     model.newStep(from: .foot, named: "Nine", after: try #require(planted.steps.last).id.description)
-    try #require(model.draft).save()
+    try #require(model.creating).confirm()
     await reads(model, on: engine) { $0.shown?.board.overall.total == 9 }
     #expect(try listed() == ["Two", "Three", "Four", "Five", "Six", "Nine"])
     let nine = try step("Nine", in: model)
@@ -292,16 +292,16 @@ import SyncTesting
     #expect(board(model) == [])
 
     model.newStep(from: .find, named: model.reading.needle)
-    try #require(model.draft).save()
+    try #require(model.creating).confirm()
     await reads(model, on: engine) { $0.shown?.board.overall.total == 9 }
     #expect(model.reading.finds && model.reading.finding == "reef the main" && model.reading.kinds.isEmpty)
     #expect(board(model) == ["upNext: reef the main"])
 
     model.reading.finding = "heave to"
     model.newStep(from: .find, named: model.reading.needle)
-    let draft = try #require(model.draft)
-    draft.name = "Stop the boat"
-    draft.save()
+    let editor = try #require(model.creating)
+    editor.name = "Stop the boat"
+    editor.confirm()
     await reads(model, on: engine) { $0.shown?.board.overall.total == 10 }
     #expect(!model.reading.finds && model.reading.finding.isEmpty)
     #expect(board(model) == ["upNext: Read the wind, reef the main, Tie a bowline, Stop the boat", "locked: Leave the dock, Sail a triangle, Sail solo",
