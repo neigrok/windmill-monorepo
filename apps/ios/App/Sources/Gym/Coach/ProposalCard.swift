@@ -269,8 +269,8 @@ struct ProposalChanges: View {
 }
 
 // Coach's change to the open workout, decided where it stands (08.56P): *This workout* under its clipboard, its changes in
-// the routine card's language, then Reject | Apply — the sheet's one prominent Apply, which rewrites the running plan and
-// no routine. Applied, it stays as the record of what changed; rejected, it folds to one line; out of date, it says why.
+// the routine card's language, then Reject | Apply, its one prominent button, which rewrites the running plan and no
+// routine. Applied, it stays as the record of what changed; rejected, it folds to one line; out of date, it says why.
 struct WorkoutProposalCard: View {
   let gym: GymModel
   let id: String

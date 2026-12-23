@@ -204,10 +204,6 @@ import XCTest
       if app.keyboards.firstMatch.exists { app.putCoachKeyboardAway() }
       return header
     }
-    func closeCoach() {
-      app.buttons["coach-close"].tap()
-      XCTAssertTrue(app.descendants(matching: .any)["coach-question"].waitForNonExistence(timeout: 5))
-    }
     func page(to movement: String) {
       for _ in 0..<4 where !app.movementHeader(movement).exists {
         app.descendants(matching: .any)["workout-current-set"].swipeLeft(); RunLoop.current.run(until: Date().addingTimeInterval(0.6))
@@ -222,13 +218,13 @@ import XCTest
     XCTAssertTrue(lighter.waitForValue("Applied", timeout: 10))
     XCTAssertTrue(lighter.label.hasPrefix("Applied · this workout"), lighter.label)
     XCTAssertFalse(apply.exists || app.buttons["coach-reject-workout-proposal"].exists)
-    closeCoach()
+    app.leaveWorkoutCoach()
     page(to: "Seated Cable Row")
     XCTAssertTrue(app.buttons["workout-reps"].waitForLabel("12 reps", timeout: 5), "The rack takes the applied plan's target")
     XCTAssertTrue(app.textFields["workout-load"].label.contains("40"), app.textFields["workout-load"].label)
     let belt = askOverTheWorkout("And the pull-ups?")
     XCTAssertTrue(belt.label.hasPrefix("This workout"), belt.label)
-    closeCoach()
+    app.leaveWorkoutCoach()
     page(to: "Pull Up")
     log.tap()
     XCTAssertTrue(coach.wait(for: \.isHittable, toEqual: true, timeout: 10)); coach.tap()
