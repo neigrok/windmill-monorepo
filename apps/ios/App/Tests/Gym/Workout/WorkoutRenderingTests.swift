@@ -429,6 +429,30 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(seen.reps, 12)
   }
 
+  // A key counts whenever it comes: before the field has reported its focus, and as it lets go.
+  func testALoadTypedAsTheFieldTakesFocusOrLetsGoIsKept() async throws {
+    var seen = -5.0
+    let window = try host(FixSetNumbersProbe(load: -5, reps: 8, changed: { load, _ in seen = load }), appearance: .light)
+    defer { window.isHidden = true; window.rootViewController = nil }
+    try await Task.sleep(for: .milliseconds(300))
+    window.layoutIfNeeded()
+    let field = try XCTUnwrap(views(window, UITextField.self).first)
+
+    XCTAssertTrue(field.becomeFirstResponder())
+    field.selectAll(nil)
+    field.insertText("12,5")
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(seen, 12.5)
+    XCTAssertEqual(field.text, LoadText.typed(12.5))
+
+    field.selectAll(nil)
+    field.insertText("20")
+    XCTAssertTrue(field.resignFirstResponder())
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(seen, 20)
+    XCTAssertEqual(field.text, LoadText.typed(20))
+  }
+
   func testUnavailableEstimateNeverRendersAnIneligibilityClaim() async throws {
     for unavailable in [false, true] {
       let helpers = TrainingLogUITests(), (_, gym) = helpers.fixture()

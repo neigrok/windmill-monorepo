@@ -78,10 +78,18 @@ struct LoadField: View {
     _load = load; self.kind = kind; self.basis = basis; self.focus = focus; self.identifier = identifier
   }
 
-  var standsFor: Double? { LoadText.standsFor(typed, signed: basis.signed, opening: opening, clearable: kind.clearable) }
+  var standsFor: Double? { standsFor(typed) }
+  func standsFor(_ text: String) -> Double? {
+    LoadText.standsFor(text, signed: basis.signed, opening: opening, clearable: kind.clearable)
+  }
 
   var body: some View {
-    TextField(kind.placeholder, text: $typed).keyboardType(.decimalPad).focused(focus)
+    // The load is written with its key, whether or not the field has reported its focus yet.
+    let text = Binding(get: { typed }, set: { written in
+      guard written != typed else { return }
+      typed = written; load = standsFor(written)
+    })
+    TextField(kind.placeholder, text: text).keyboardType(.decimalPad).focused(focus)
       .onAppear { typed = LoadText.typed(load) }
       .onChange(of: focus.wrappedValue) { _, typing in
         typed = LoadText.typed(load)
@@ -91,7 +99,6 @@ struct LoadField: View {
         DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
       }
       .onChange(of: load) { _, value in if !focus.wrappedValue || value != standsFor { typed = LoadText.typed(value) } }
-      .onChange(of: typed) { _, _ in if focus.wrappedValue { load = standsFor } }
       .preference(key: LoadFieldText.self, value: typed)
       .accessibilityLabel("Load, \(basis.unit)")
       .accessibilityIdentifier(identifier)
