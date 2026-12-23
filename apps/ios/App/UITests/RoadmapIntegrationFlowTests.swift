@@ -2,7 +2,7 @@ import XCTest
 
 // Share, Export and links against the verify skill's backend (Roadmap on iOS §3, §4, §6, §7.3, §7.4): signed in as the owner
 // of a roadmap the account holds, the phone makes it public, copies its link and exports it where the launch names; then,
-// signed in as another account, the link pasted into Attach a Roadmap is forked first, the copy arrives by sync and is
+// signed in as another account, the link pasted into a step's Roadmap list is forked first, the copy arrives by sync and is
 // attached to the reader's own step, which opens it. Against tools/roadmap-e2e/drive_stack.py, each case with accounts of
 // its own: a public roadmap's link opens on a cover in the app signed out; and a roadmap made public on the phone opens by
 // its link in a real browser signed out.
@@ -72,9 +72,8 @@ import XCTest
     XCTAssertTrue(title("A place to start", in: app).exists && app.roadmapStep("A place to start").waitForHittable(timeout: 30))
     app.roadmapStep("A place to start").tap()
     XCTAssertTrue(app.roadmapStepPage("A place to start"))
-    app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["Attach a Roadmap"].waitForExistence(timeout: 5))
-    app.buttons["Attach a Roadmap"].tap()
+    app.openStepDetails()
+    app.stepPlace("roadmap").tap()
     XCTAssertTrue(app.buttons["roadmap-attach-paste"].waitForHittable(timeout: 10))
     app.buttons["roadmap-attach-paste"].tap()
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-attach-pasted"].waitForExistence(timeout: 60))
@@ -84,10 +83,11 @@ import XCTest
     let copy = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", roadmap)).firstMatch
     XCTAssertTrue(copy.waitForHittable(timeout: 90), "the copy arrives by sync among the reader's roadmaps")
     copy.tap()
+    XCTAssertTrue(app.stepPlace("roadmap").waitForLabel("Roadmap, " + roadmap))
+    app.closeStepDetails()
     XCTAssertTrue(app.roadmapStepPage("A place to start"))
-    let attached = app.buttons["roadmap-step-roadmap"]
-    XCTAssertTrue(attached.waitForHittable(timeout: 10) && attached.label.hasPrefix(roadmap))
-    attached.tap()
+    XCTAssertTrue(app.stepField("roadmap-step-roadmap").label.hasPrefix(roadmap))
+    app.buttons["roadmap-open-roadmap"].tap()
     XCTAssertTrue(title(roadmap, in: app).exists)
   }
 

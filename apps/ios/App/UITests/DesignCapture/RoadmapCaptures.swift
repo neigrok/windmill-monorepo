@@ -1,9 +1,9 @@
 import UIKit
 import XCTest
 
-// The Roadmap room's boards (Roadmap · iOS): its Board, a step's page, the step form, its roadmaps, its Guide, a shared
-// roadmap's cover and Fork, the account's questions that name its work, and the room at the largest text, on a 320 pt
-// screen and on iOS 18 (section 12).
+// The Roadmap room's boards (Roadmap · iOS): its Board and Graph, its roadmaps, its Guide, a shared roadmap's cover and
+// Fork, the account's questions that name its work, and the room at the largest text, on a 320 pt screen and on iOS 18
+// (section 12). One step's are `RoadmapStepCaptures`.
 final class RoadmapCaptures: DesignCapture {
   // 01.1: *Learn to sail* on its Board, as it arrives from its account.
   func testBoardAtRest() {
@@ -90,297 +90,11 @@ final class RoadmapCaptures: DesignCapture {
     }
   }
 
-  // 03.1: an Up next step's page, with its workspace under what it opens and Complete at its foot.
-  func testStepUpNext() {
-    captureBoard("03.1-roadmap-step-up-next") { look in stepPage(["Read the wind"], look, board: "roadmap-workspace") }
-  }
-
-  // 03.2: the same page scrolled to its end: Subtasks, Note and Your links, each the person's alone.
-  func testStepWorkspace() {
-    captureBoard("03.2-roadmap-step-workspace") { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      app.reach(app.buttons["roadmap-add-link"])
-      return app
-    }
-  }
-
-  // 03.3: every subtask checked, which the list says under itself.
-  func testStepSubtasksDone() {
-    captureBoard("03.3-roadmap-step-subtasks-done") { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      app.switches["Check the harbour flag"].tap()
-      XCTAssertTrue(app.staticTexts["roadmap-subtasks-done"].waitForExistence(timeout: 10))
-      // The list is drawn up until what it says under itself stands clear of Complete.
-      let header = app.descendants(matching: .any)["roadmap-step-subtasks"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-      header.press(forDuration: 0.1, thenDragTo: header.withOffset(CGVector(dx: 0, dy: -130)))
-      return app
-    }
-  }
-
-  // 03.10: the note on its own screen with the keyboard up and a paragraph added; on iOS 26 two words set bold from the
-  // Format menu of the system's edit menu, which is paged to it. Before iOS 26 the note edits plain text, whose edit menu
-  // has no Format.
-  func testStepNote() {
-    captureBoard("03.10-roadmap-step-note") { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      // The page's end brings the note's row clear of Complete.
-      app.reach(app.buttons["roadmap-add-link"])
-      app.buttons["roadmap-note"].tap()
-      let note = app.textViews["roadmap-note-field"]
-      XCTAssertTrue(note.waitForExistence(timeout: 10) && app.keyboards.firstMatch.waitForExistence(timeout: 10))
-      if app.buttons["Continue"].waitForExistence(timeout: 2) { app.buttons["Continue"].tap() }
-      note.typeText("\n\nAsk which way the harbour flag points when the sea breeze fills in.")
-      guard #available(iOS 26.0, *) else { return app }
-      // The edit menu's page turn, which iOS 26 calls Forward and iOS 27 Next Page.
-      let nextPage = app.buttons.matching(NSPredicate(format: "label IN %@", ["Forward", "Next Page"])).firstMatch
-      // *dark* and *patches* stand on the field's first line, under the bar.
-      for word in [150.0, 205.0] {
-        app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: word, dy: app.navigationBars["Note"].frame.maxY + 22)).doubleTap()
-        XCTAssertTrue(app.menuItems["Copy"].waitForExistence(timeout: 5))
-        nextPage.tap()
-        XCTAssertTrue(app.buttons["Format"].waitForExistence(timeout: 5))
-        app.buttons["Format"].tap()
-        XCTAssertTrue(app.buttons["Bold"].waitForExistence(timeout: 5) && app.buttons["Italic"].exists && !app.buttons["Underline"].exists)
-        app.buttons["Bold"].tap()
-        XCTAssertTrue(app.buttons["Bold"].waitForNonExistence(timeout: 5))
-      }
-      // A tap under the words lets go of the selection.
-      note.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).tap()
-      return app
-    }
-  }
-
-  // 03.11: New Link over the page, filled as the board fills it.
-  func testStepNewLink() {
-    captureBoard("03.11-roadmap-step-new-link") { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      app.reach(app.buttons["roadmap-add-link"]).tap()
-      let title = app.textFields["roadmap-link-title"], address = app.textFields["roadmap-link-url"]
-      XCTAssertTrue(title.waitForExistence(timeout: 10))
-      title.tap()
-      title.typeText("Telltale guide")
-      address.tap()
-      address.typeText("rya.org.uk/telltales")
-      XCTAssertTrue(app.buttons["roadmap-link-add"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
-      return app
-    }
-  }
-
-  // 03.14: Add Subtask with the keyboard, the words typed in the row and the foot away.
-  func testStepAddingSubtask() {
-    captureBoard("03.14-roadmap-step-adding-subtask") { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      let field = app.textFields["roadmap-add-subtask"]
-      field.tap()
-      XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-      field.typeText("Ask about the tide table")
-      return app
-    }
-  }
-
-  // 03.4: the step completed in place, the page turned Done with Reset.
-  func testStepCompletedInPlace() {
-    captureBoard("03.4-roadmap-step-completed-in-place") { look in
-      let app = stepPage(["Read the wind"], look)
-      app.buttons["roadmap-complete"].tap()
-      XCTAssertTrue(app.buttons["roadmap-reset"].waitForExistence(timeout: 10))
-      return app
-    }
-  }
-
-  // 03.5: a Locked step's page, whose way through is its Requires rows.
-  func testStepLocked() {
-    captureBoard("03.5-roadmap-step-locked") { look in stepPage(["Sail solo"], look) }
-  }
-
-  // 03.6: a Done step's page, saying what Reset would lock.
-  func testStepDone() {
-    captureBoard("03.6-roadmap-step-done") { look in stepPage(["Read the wind", "Name the boat parts"], look) }
-  }
-
-  // 03.6b: the step reset, Up next again with Complete, what it had opened Locked.
-  func testStepReset() {
-    captureBoard("03.6b-roadmap-step-reset") { look in
-      let app = stepPage(["Read the wind", "Name the boat parts"], look)
-      app.buttons["roadmap-reset"].tap()
-      XCTAssertTrue(app.buttons["roadmap-complete"].waitForExistence(timeout: 10))
-      return app
-    }
-  }
-
-  // 03.7: a step page's … menu.
-  func testStepMenu() {
-    captureBoard("03.7-roadmap-step-menu") { look in
-      let app = stepPage(["Read the wind"], look)
-      app.buttons["roadmap-step-more"].tap()
-      XCTAssertTrue(app.buttons["Delete Step"].waitForExistence(timeout: 5))
-      return app
-    }
-  }
-
-  // 03.8: the delete question on the page's … button, with what the delete costs.
-  func testStepDeleteQuestion() {
-    captureBoard("03.8-roadmap-step-delete-question") { look in
-      let app = stepPage(["Read the wind"], look)
-      askDelete(app)
-      return app
-    }
-  }
-
-  // 05.1: New Step filled: Reefing basics, a Learn step that requires Read the wind and opens Leave the dock.
-  func testNewStep() {
-    captureBoard("05.1-roadmap-new-step") { look in reefingBasics(look) }
-  }
-
-  // 05.2: Kind, pushed inside the sheet, on a new draft's Sky.
-  func testKind() {
-    captureBoard("05.2-roadmap-kind") { look in
-      let app = newStep(look)
-      app.buttons["roadmap-form-kind"].tap()
-      XCTAssertTrue(app.roadmapKind("Learn").waitForExistence(timeout: 5))
-      return app
-    }
-  }
-
-  // 05.3: Requires opened again, what was chosen under Selected and the steps that come after the draft's dimmed.
-  func testRequires() {
-    captureBoard("05.3-roadmap-requires") { look in
-      let app = reefingBasics(look)
-      app.buttons["roadmap-form-requires"].tap()
-      XCTAssertTrue(app.staticTexts["Selected"].waitForExistence(timeout: 5))
-      return app
-    }
-  }
-
-  // 05.4: Opens, the same list for the steps the draft unlocks.
-  func testOpens() {
-    captureBoard("05.4-roadmap-opens") { look in
-      let app = reefingBasics(look)
-      app.buttons["roadmap-form-opens"].tap()
-      XCTAssertTrue(app.staticTexts["Selected"].waitForExistence(timeout: 5))
-      return app
-    }
-  }
-
-  // 05.5: Cancel on the changed draft asks once, over Cancel.
-  func testDiscardDraft() {
-    captureBoard("05.5-roadmap-discard-draft") { look in
-      let app = reefingBasics(look)
-      app.buttons["roadmap-form-cancel"].tap()
-      XCTAssertTrue(app.buttons["Discard"].waitForExistence(timeout: 5))
-      return app
-    }
-  }
-
-  // 05.6a: the name typed and cleared, refused in its section's footer.
-  func testRefusalNoName() {
-    captureBoard("05.6a-roadmap-refusal-no-name") { look in
-      let app = reefingBasics(look)
-      let name = app.textFields["roadmap-form-name"]
-      name.tap()
-      name.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 14) + "\n")
-      XCTAssertTrue(app.staticTexts["Enter a name for this step."].waitForExistence(timeout: 5))
-      XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-      return app
-    }
-  }
-
-  // 05.6b: a tap on the dimmed Leave the dock, named in its group's footer.
-  func testRefusalLoop() {
-    captureBoard("05.6b-roadmap-refusal-loop") { look in
-      let app = reefingBasics(look)
-      app.buttons["roadmap-form-requires"].tap()
-      XCTAssertTrue(app.roadmapChoice("Leave the dock").waitForExistence(timeout: 5))
-      app.roadmapChoice("Leave the dock").tap()
-      XCTAssertTrue(app.staticTexts["Leave the dock comes after this step."].waitForExistence(timeout: 5))
-      return app
-    }
-  }
-
-  // 05.7: the step created, shown washed in Locked on the Board.
-  func testCreated() {
-    captureBoard("05.7-roadmap-created") { look in
-      let app = reefingBasics(look)
-      app.buttons["roadmap-form-commit"].tap()
-      XCTAssertTrue(app.roadmapStep("Reefing basics").waitForHittable(timeout: 10))
-      return app
-    }
-  }
-
-  // 05.8: Edit raised over Read the wind's page.
-  func testEditStep() {
-    captureBoard("05.8-roadmap-edit-step") { look in
-      let app = stepPage(["Read the wind"], look)
-      app.buttons["roadmap-step-edit"].tap()
-      XCTAssertTrue(app.navigationBars["Edit Step"].waitForExistence(timeout: 10))
-      return app
-    }
-  }
-
-  // 05.10: Description has the keyboard, which the form keeps it above.
-  func testKeyboardUp() {
-    captureBoard("05.10-roadmap-keyboard-up") { look in
-      let app = reefingBasics(look)
-      app.descendants(matching: .any)["roadmap-form-description"].tap()
-      XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-      return app
-    }
-  }
-
-  // New Step raised by the foot's + over *Learn to sail*.
-  func newStep(_ look: Look) -> XCUIApplication {
-    let app = learnToSail(look)
-    app.buttons["roadmap-new-step"].tap()
-    XCTAssertTrue(app.textFields["roadmap-form-name"].waitForExistence(timeout: 10))
-    return app
-  }
-
-  // 05.1's draft, back on the form with the keyboard away.
-  func reefingBasics(_ look: Look) -> XCUIApplication {
-    let app = newStep(look)
-    let name = app.textFields["roadmap-form-name"], description = app.descendants(matching: .any)["roadmap-form-description"]
-    description.tap()
-    description.typeText("How to reduce sail area safely in stronger wind.")
-    // The name's return key lets go of the keyboard.
-    name.tap()
-    name.typeText("Reefing basics\n")
-    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-    // At the largest text a row, of the form or of a list it pushes, can stand below the fold, and is scrolled into reach.
-    let inReach = { (row: XCUIElement) -> XCUIElement in row.waitForHittable(timeout: 5) ? row : app.reach(row) }
-    inReach(app.buttons["roadmap-form-kind"]).tap()
-    inReach(app.roadmapKind("Learn")).tap()
-    for (list, title, step) in [("roadmap-form-requires", "Requires", "Read the wind"), ("roadmap-form-opens", "Opens", "Leave the dock")] {
-      inReach(app.buttons[list]).tap()
-      inReach(app.roadmapChoice(step)).tap()
-      app.leaveRoadmapList(title)
-    }
-    app.reach(app.staticTexts["Lands in Locked · Read the wind isn’t done"])
-    return app
-  }
-
   // The Board read, which shows once Up next heads it: at the largest text the groups below it stand past the fold.
   func learnToSail(_ look: Look, board: String = "roadmap-learn-to-sail", copying copied: String? = nil, standing seconds: Int? = nil) -> XCUIApplication {
     let app = launch(board, look, arguments: seconds.map { ["-band-stands", "\($0)"] } ?? [], copying: copied)
     XCTAssertTrue(app.roadmapGroup("upNext").waitForExistence(timeout: 30))
     return app
-  }
-
-  // The page of the last step named, reached from the Board through a row of each page before it.
-  func stepPage(_ steps: [String], _ look: Look, board: String = "roadmap-learn-to-sail") -> XCUIApplication {
-    let app = learnToSail(look, board: board)
-    for step in steps {
-      app.reach(app.roadmapStep(step)).tap()
-      XCTAssertTrue(app.roadmapStepPage(step))
-    }
-    return app
-  }
-
-  // Delete Step from the page's … menu, up to its question.
-  func askDelete(_ app: XCUIApplication) {
-    app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["Delete Step"].waitForExistence(timeout: 5))
-    app.buttons["Delete Step"].tap()
-    XCTAssertTrue(app.staticTexts["Delete Read the wind?"].waitForExistence(timeout: 5))
   }
 
   // *Learn to sail* on its Graph, the picture drawn and its captions past their wait.
@@ -648,19 +362,6 @@ final class RoadmapCaptures: DesignCapture {
     }
   }
 
-  // 03.12: *Read the wind* completed on its page (03.4), then its History from the page's last row.
-  func testStepHistory() {
-    captureBoard("03.12-roadmap-step-history") { look in
-      let app = stepPage(["Read the wind"], look)
-      app.buttons["roadmap-complete"].tap()
-      XCTAssertTrue(app.buttons["roadmap-reset"].waitForExistence(timeout: 10))
-      app.reach(app.buttons["roadmap-step-history"]).tap()
-      XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
-      XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "roadmap-history-row").firstMatch.waitForExistence(timeout: 10))
-      return app
-    }
-  }
-
   // Delete Roadmap from Details, up to its question.
   func askDeleteRoadmap(_ look: Look) -> XCUIApplication {
     let app = details(of: "roadmap-several", look)
@@ -842,13 +543,13 @@ final class RoadmapCaptures: DesignCapture {
     }
   }
 
-  // F.28: the foot's + on a roadmap at its 10,000 steps, refused on the +, and no form.
+  // F.28: the foot's + on a roadmap at its 10,000 steps, refused on the +, and no New Step.
   func testFullRoadmap() {
     captureBoard("10.6a-roadmap-full-roadmap") { look in
       let app = launch("roadmap-full", look)
       XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 240))
       app.buttons["roadmap-new-step"].tap()
-      XCTAssertTrue(app.staticTexts["This roadmap is at its limit."].waitForExistence(timeout: 10) && !app.buttons["roadmap-form-commit"].exists)
+      XCTAssertTrue(app.staticTexts["This roadmap is at its limit."].waitForExistence(timeout: 10) && !app.buttons["roadmap-new-step-create"].exists)
       return app
     }
   }
@@ -858,7 +559,7 @@ final class RoadmapCaptures: DesignCapture {
     captureBoard("10.6b-roadmap-hue-in-use") { look in kind("Build", look) }
   }
 
-  // 10.1: offline, Reefing basics just made in the form, in Locked, and Offline beside the progress.
+  // 10.1: offline, Reefing basics just made, in Locked, and Offline beside the progress.
   func testOffline() {
     captureBoard("10.1-roadmap-offline") { look in
       let app = launch("roadmap-sync-offline", look, arguments: ["-band-stands", "600"])
@@ -1200,38 +901,6 @@ final class RoadmapCaptures: DesignCapture {
     }
   }
 
-  // 12.2: Read the wind's page at the largest text: its name over two lines, the status line under its symbol, and Complete
-  // over the Coach circle at the foot.
-  func testStepPageAtLargestText() {
-    captureBoard("12.2-roadmap-step-page", in: Look.bothAtAX5) { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      targets([app.buttons["roadmap-complete"], app.buttons["roadmap-ask-coach"]])
-      return app
-    }
-  }
-
-  // 12.3: 05.1's draft at the largest text, scrolled to Kind, each row's label over its value. The board also draws
-  // Coach's composer at the form's foot, which the form does not have.
-  func testNewStepAtLargestText() {
-    captureBoard("12.3-roadmap-new-step", in: Look.bothAtAX5) { look in
-      let app = reefingBasics(look)
-      // Kind's row a quarter of the screen under the sheet's bar. The form is dragged from the screen's middle without
-      // momentum, a third of the screen at most each time so every drag lands on screen, toward the row, or down while
-      // the row stands so far above that the list holds it no longer.
-      let kind = app.buttons["roadmap-form-kind"]
-      let rest = app.navigationBars["New Step"].frame.maxY + app.frame.height / 4
-      let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-      for _ in 0..<8 {
-        let off = kind.exists && !kind.frame.isEmpty ? rest - kind.frame.minY : app.frame.height / 3
-        if abs(off) < 12 { break }
-        let step = max(-app.frame.height / 3, min(app.frame.height / 3, off))
-        middle.press(forDuration: 0.01, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: step)), withVelocity: .slow, thenHoldForDuration: 0.3)
-      }
-      XCTAssertTrue(kind.waitForHittable(timeout: 5))
-      return app
-    }
-  }
-
   // 12.5: the Board on a 320 × 568 screen, on a roadmap whose name the bar truncates. It runs on an iPhone SE (3rd
   // generation) whose display is zoomed (README, Design captures), and skips on any other screen.
   func testBoardAt320() throws {
@@ -1250,33 +919,6 @@ final class RoadmapCaptures: DesignCapture {
     captureBoard("12.6-roadmap-board", settle: 1.5) { look in
       let app = learnToSail(look)
       XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 30))
-      return app
-    }
-  }
-
-  // 12.7: Read the wind's page with Coach on as iOS 18 draws it: Back with the roadmap's name, Complete beside the circle.
-  func testStepPageOnIOS18() throws {
-    try requireIOS18(board: "12.7")
-    captureBoard("12.7-roadmap-step-page") { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
-      return app
-    }
-  }
-
-  // 12.8: 05.1's draft as iOS 18 draws the sheet. The board also draws Coach's composer at the form's foot, which the form
-  // does not have.
-  func testNewStepOnIOS18() throws {
-    try requireIOS18(board: "12.8")
-    captureBoard("12.8-roadmap-new-step") { look in reefingBasics(look) }
-  }
-
-  // 12.9: the delete question on Read the wind's page as iOS 18 draws it: the action sheet at the foot over the dim.
-  func testDeleteQuestionOnIOS18() throws {
-    try requireIOS18(board: "12.9")
-    captureBoard("12.9-roadmap-step-delete-question") { look in
-      let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      askDelete(app)
       return app
     }
   }

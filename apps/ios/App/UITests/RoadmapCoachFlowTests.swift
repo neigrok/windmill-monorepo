@@ -3,7 +3,7 @@ import XCTest
 // Roadmap Coach in the room (Roadmap · iOS section 11) on the simulator's boards, a turn played by the service a Debug
 // launch plays (`-coach-play`), so no flow calls the AI service: asked from the foot of the Board, by Send and by the
 // keyboard's return, and of the Graph, from a step's page and a Board row's Ask Coach; a direct write's receipt in its
-// conversation; the thread's History and What Coach Read; the New step form, whose draft Coach fills (05.9 to 05.15).
+// conversation; the thread's History and What Coach Read.
 @MainActor final class RoadmapCoachFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 

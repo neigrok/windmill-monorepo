@@ -1,6 +1,6 @@
 import XCTest
 
-// The boards of a step that opens a roadmap (Roadmap · iOS 04.6, 05.1's Roadmap row, 07.1 to 07.12b), on the simulator's
+// The boards of a step that opens a roadmap (Roadmap · iOS 04.6, 07.1 to 07.12b), on the simulator's
 // nested boards: *Become a day skipper*, whose *Learn to sail* opens *Learn to sail*; and of a roadmap opened from many
 // places (14.1 to 14.13), in Dark: *My year*'s subtree *Learn to sail*, which steps of *Holidays* and *Work* open.
 final class RoadmapNestedCaptures: DesignCapture {
@@ -18,12 +18,16 @@ final class RoadmapNestedCaptures: DesignCapture {
     XCTAssertTrue(app.roadmapStepPage(step))
   }
 
-  // The attach list from a step page's … menu.
+  // The list of roadmaps a step may open, pushed by the Roadmap row of its Details.
   func attachList(of step: String, in app: XCUIApplication) {
     page(of: step, in: app)
-    app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["Attach a Roadmap"].waitForExistence(timeout: 5))
-    app.buttons["Attach a Roadmap"].tap()
+    openAttachList(app)
+  }
+
+  func openAttachList(_ app: XCUIApplication) {
+    app.openStepDetails()
+    XCTAssertTrue(app.stepPlace("roadmap").waitForHittable(timeout: 5))
+    app.stepPlace("roadmap").tap()
     XCTAssertTrue(app.navigationBars["Roadmap"].waitForExistence(timeout: 10))
   }
 
@@ -57,19 +61,17 @@ final class RoadmapNestedCaptures: DesignCapture {
     }
   }
 
-  // 07.2 and 07.2b: the step's page Up next, and Locked once its prerequisite is reset.
-  func testStepPage() {
-    captureBoard("07.2-roadmap-step-opens-a-roadmap") { look in
-      let app = skipper(look)
-      page(of: "Learn to sail", in: app)
-      return app
-    }
+  // 07.2b: the step's page Locked, once its prerequisite is reset.
+  func testLockedStepPage() {
     captureBoard("07.2b-roadmap-step-locked-opens-a-roadmap") { look in
       let app = skipper(look, standing: 1)
       page(of: "Learn to sail", in: app)
+      app.stepField("roadmap-step-status").tap()
       page(of: "Day skipper theory", in: app)
+      app.buttons["roadmap-step-more"].tap()
+      XCTAssertTrue(app.buttons["roadmap-reset"].waitForHittable(timeout: 5))
       app.buttons["roadmap-reset"].tap()
-      XCTAssertTrue(app.buttons["roadmap-reset"].waitForNonExistence(timeout: 10))
+      XCTAssertTrue(app.buttons["roadmap-complete"].waitForExistence(timeout: 10))
       app.navigationBars.firstMatch.buttons.element(boundBy: 0).tap()
       XCTAssertTrue(app.roadmapStepPage("Learn to sail"))
       return app
@@ -112,7 +114,7 @@ final class RoadmapNestedCaptures: DesignCapture {
     captureBoard("07.5d-roadmap-odd-ends-on-the-board", settle: 1.5) { look in skipper(look, board: "roadmap-nested-odd") }
   }
 
-  // 07.6, 07.6b and 07.6c: the attach list from the … menu, with no other roadmap, and from Change Roadmap.
+  // 07.6, 07.6b and 07.6c: the attach list, with no other roadmap, and of a step that opens one.
   func testAttachList() {
     captureBoard("07.6-roadmap-attach-a-roadmap") { look in
       let app = skipper(look)
@@ -127,10 +129,7 @@ final class RoadmapNestedCaptures: DesignCapture {
     }
     captureBoard("07.6c-roadmap-attach-step-opens-one") { look in
       let app = skipper(look)
-      page(of: "Learn to sail", in: app)
-      app.buttons["roadmap-step-roadmap-more"].tap()
-      XCTAssertTrue(app.buttons["Change Roadmap"].waitForExistence(timeout: 5))
-      app.buttons["Change Roadmap"].tap()
+      attachList(of: "Learn to sail", in: app)
       XCTAssertTrue(app.buttons["roadmap-attach-none"].waitForExistence(timeout: 10))
       return app
     }
@@ -155,23 +154,22 @@ final class RoadmapNestedCaptures: DesignCapture {
     }
   }
 
-  // 07.8 to 07.10: *Learn to sail* attached with the band; the … menu; marked Done by hand first, attached with the mark
-  // set aside; and detached with the mark back. The board whose step opens no roadmap yet is attached afresh.
+  // 07.8 to 07.10: *Learn to sail* attached in Details; marked Done by hand first, attached with the mark set aside; and
+  // detached with the mark back. The board whose step opens no roadmap yet is attached afresh.
   func testAttachAndDetach() {
     let attached = { (app: XCUIApplication, completing: Bool) in
       self.page(of: "Learn to sail", in: app)
       XCTAssertTrue(app.buttons["roadmap-complete"].waitForHittable(timeout: 10))
       if completing {
         app.buttons["roadmap-complete"].tap()
-        XCTAssertTrue(app.buttons["roadmap-reset"].waitForHittable(timeout: 10))
+        XCTAssertTrue(app.buttons["roadmap-complete"].waitForNonExistence(timeout: 10))
       }
-      app.buttons["roadmap-step-more"].tap()
-      XCTAssertTrue(app.buttons["Attach a Roadmap"].waitForExistence(timeout: 5))
-      app.buttons["Attach a Roadmap"].tap()
+      self.openAttachList(app)
       let sail = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-attach-row", "Learn to sail")).firstMatch
       XCTAssertTrue(sail.waitForHittable(timeout: 10))
       sail.tap()
-      XCTAssertTrue(app.staticTexts["Roadmap attached"].waitForExistence(timeout: 10))
+      XCTAssertTrue(app.stepPlace("roadmap").waitForLabel("Roadmap, Learn to sail"))
+      app.closeStepDetails()
     }
     captureBoard("07.8-roadmap-attached") { look in
       let app = skipper(look, board: "roadmap-nested-unattached")
@@ -183,20 +181,13 @@ final class RoadmapNestedCaptures: DesignCapture {
       attached(app, true)
       return app
     }
-    captureBoard("07.9-roadmap-row-menu") { look in
-      let app = skipper(look)
-      page(of: "Learn to sail", in: app)
-      app.buttons["roadmap-step-roadmap-more"].tap()
-      XCTAssertTrue(app.buttons["Detach Roadmap"].waitForExistence(timeout: 5))
-      return app
-    }
     captureBoard("07.10-roadmap-detached-mark-back") { look in
       let app = skipper(look, board: "roadmap-nested-unattached")
       attached(app, true)
-      app.buttons["roadmap-step-roadmap-more"].tap()
-      XCTAssertTrue(app.buttons["Detach Roadmap"].waitForExistence(timeout: 5))
-      app.buttons["Detach Roadmap"].tap()
-      XCTAssertTrue(app.buttons["roadmap-step-roadmap-more"].waitForNonExistence(timeout: 10))
+      openAttachList(app)
+      app.buttons["roadmap-attach-none"].tap()
+      XCTAssertTrue(app.stepPlace("roadmap").waitForLabel("Roadmap, None"))
+      app.closeStepDetails()
       return app
     }
   }
@@ -238,17 +229,6 @@ final class RoadmapNestedCaptures: DesignCapture {
     }
   }
 
-  // 05.1: New Step with its Roadmap row.
-  func testNewStepRoadmapRow() {
-    captureBoard("05.1-roadmap-new-step-roadmap-row") { look in
-      let app = skipper(look)
-      XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 30))
-      app.buttons["roadmap-new-step"].tap()
-      XCTAssertTrue(app.buttons["roadmap-form-roadmap"].waitForExistence(timeout: 10))
-      return app
-    }
-  }
-
   // Section 14's board at rest, on *Holidays* unless the variation opens another roadmap.
   func manyPlaces(_ look: Look, board: String = "roadmap-nested-many", on roadmap: String = "Holidays", showing step: String = "Charter a boat") -> XCUIApplication {
     let app = launch(board, look)
@@ -269,17 +249,17 @@ final class RoadmapNestedCaptures: DesignCapture {
     app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.maxX - 36, dy: row.frame.midY)).tap()
   }
 
-  // Inside *Learn to sail*, gone into through *Holidays*' *Charter a boat*, by its page's Roadmap row.
+  // Inside *Learn to sail*, gone into through *Holidays*' *Charter a boat*, by its page's foot.
   func insideLearnToSail(_ app: XCUIApplication) {
     page(of: "Charter a boat", in: app)
-    app.buttons["roadmap-step-roadmap"].tap()
+    app.buttons["roadmap-open-roadmap"].tap()
     XCTAssertTrue(app.navigationBars["Learn to sail"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.roadmapStep("Sail solo").waitForExistence(timeout: 10))
   }
 
-  // 14.1 to 14.4b: Attach a Roadmap from *Holidays*, collapsed, disclosed, from Change Roadmap with *Learn to sail* checked
-  // and searched; and from inside *Learn to sail*, with the roadmaps a step there would close a loop with dimmed, and
-  // *Work*'s copied link pasted.
+  // 14.1 to 14.4b: the attach list from *Holidays*, collapsed, disclosed, with *Learn to sail* checked, and searched; and
+  // from inside *Learn to sail*, with the roadmaps a step there would close a loop with dimmed, and *Work*'s copied link
+  // pasted.
   func testAttachFromManyPlaces() {
     captureBoard("14.1-roadmap-attach-outline", in: Look.dark) { look in
       let app = manyPlaces(look)
@@ -297,10 +277,7 @@ final class RoadmapNestedCaptures: DesignCapture {
     }
     captureBoard("14.2b-roadmap-change-roadmap-to-a-subtree", in: Look.dark) { look in
       let app = manyPlaces(look)
-      page(of: "Charter a boat", in: app)
-      app.buttons["roadmap-step-roadmap-more"].tap()
-      XCTAssertTrue(app.buttons["Change Roadmap"].waitForExistence(timeout: 5))
-      app.buttons["Change Roadmap"].tap()
+      attachList(of: "Charter a boat", in: app)
       // The roadmap the step opens stands checked under the roadmap above it, disclosed as the list opens.
       let checked = NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@ AND selected == true", "roadmap-attach-row", "Learn to sail")
       XCTAssertTrue(app.buttons.matching(checked).firstMatch.waitForExistence(timeout: 10))

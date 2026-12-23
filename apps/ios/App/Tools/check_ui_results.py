@@ -20,8 +20,6 @@ EXPECTED_SKIPS = {
         "requires tools/coach-e2e/room_stack.py",
     ("RoadmapCoachIntegrationFlowTests", "testAProposalMintedInABrowserAppliesOnThePhone"):
         "requires tools/coach-e2e/room_stack.py",
-    ("RoadmapCoachIntegrationFlowTests", "testASentenceInTheNewStepFormFillsTheDraftThroughTheStack"):
-        "requires tools/coach-e2e/room_stack.py",
     **{(suite, case): "requires tools/roadmap-e2e/drive_stack.py" for suite, case in (
         ("RoadmapIntegrationFlowTests", "testASharedLinkOpensOnACoverInTheAppSignedOut"),
         ("RoadmapIntegrationFlowTests", "testARoadmapMadePublicOnThePhoneOpensInABrowserSignedOut"),
@@ -35,7 +33,7 @@ EXPECTED_SKIPS = {
         ("RoadmapSyncIntegrationFlowTests", "testAPlanPastedIntoNewRoadmapIsPlanted"),
         ("RoadmapSyncIntegrationFlowTests", "testStepsPastedIntoARoadmapReachABrowser"),
         ("RoadmapSyncIntegrationFlowTests", "testActivityShowsACompletionMadeInABrowserOnceItHasSynced"),
-        ("RoadmapSyncIntegrationFlowTests", "testAStepFormHoldingWordsStaysWhenABrowserDeletesItsStep"),
+        ("RoadmapSyncIntegrationFlowTests", "testAPageHoldingWordsStaysWhenABrowserDeletesItsStep"),
         ("RoadmapSyncIntegrationFlowTests", "testASharedLinkSaysItNeedsAConnectionWhileTheServerDoesNotAnswer"),
     )},
     **{("GymCoachIntegrationFlowTests", case): "requires tools/coach-e2e/gym_stack.py" for case in (

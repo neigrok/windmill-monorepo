@@ -5,10 +5,9 @@ import XCTest
 // browser seeded, the phone opens the browser's conversation from History, asks from the Board and has its answer stream
 // into the sheet, and a direct write lands on the phone's copy with its receipt; and a
 // proposal the browser's domain minted opens from History and applies on the phone, which the stack's read-back then has a
-// second browser read applied by sync; and a sentence in the New step form is a turn the AI service takes, whose draft_step
-// fills the form's draft, which Create alone writes. Against tools/roadmap-e2e/drive_stack.py, each case with accounts of
-// its own: Coach's direct write reaches a browser; a proposal applied away from the server lands once the
-// phone is back; and a conversation had signed out joins the account at sign-in.
+// second browser read applied by sync. Against tools/roadmap-e2e/drive_stack.py, each case with accounts of its own: Coach's
+// direct write reaches a browser; a proposal applied away from the server lands once the phone is back; and a conversation
+// had signed out joins the account at sign-in.
 @MainActor final class RoadmapCoachIntegrationFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -69,26 +68,6 @@ import XCTest
     XCTAssertTrue(field.waitForHittable(timeout: 10))
     field.typeText("add a subtask: note the wind direction\n")
     XCTAssertTrue(receipt("Subtask added · Note the wind direction", in: app).waitForExistence(timeout: 90), "the direct write's receipt")
-  }
-
-  func testASentenceInTheNewStepFormFillsTheDraftThroughTheStack() throws {
-    let app = try launch()
-    XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
-    app.buttons["roadmap-new-step"].tap()
-    let name = app.descendants(matching: .any)["roadmap-form-name"]
-    XCTAssertTrue(name.waitForHittable(timeout: 10))
-    name.tap()
-    name.typeText("Reefing basics\n")
-    let field = app.descendants(matching: .any)["roadmap-coach-field"]
-    XCTAssertTrue(field.waitForHittable(timeout: 10))
-    field.tap()
-    field.typeText("Something for stronger wind\n")
-    XCTAssertTrue(app.descendants(matching: .any)["roadmap-form-description"].waitForValue("How to reduce sail area safely in stronger wind.", timeout: 90),
-                  "the form's turn ran through the AI service and filled the draft")
-    XCTAssertFalse(app.roadmapStep("Reefing basics").exists, "nothing is written until Create")
-    XCTAssertTrue(app.buttons["roadmap-form-commit"].waitForHittable(timeout: 10))
-    app.buttons["roadmap-form-commit"].tap()
-    XCTAssertTrue(app.roadmapStep("Reefing basics").waitForExistence(timeout: 30), "Create writes the person's step")
   }
 
   func testAProposalMintedInABrowserAppliesOnThePhone() throws {

@@ -1,8 +1,8 @@
 import XCTest
 
 // Roadmap Coach in the room (Roadmap · iOS section 11), on *Learn to sail* with a turn played by the service a Debug launch
-// plays: the boards of part 1, then part 2's proposals, their review and a photo, the New step form whose draft Coach fills
-// (section 05), and section 12's review at the largest text and answer on iOS 18.
+// plays: the boards of part 1, then part 2's proposals, their review and a photo, and section 12's review at the largest
+// text and answer on iOS 18.
 final class RoadmapCoachCaptures: DesignCapture {
   // The Board read, which shows once Up next heads it: at the largest text the groups below it stand past the fold.
   func coach(_ look: Look, board: String = "roadmap-learn-to-sail", arguments: [String] = []) -> XCUIApplication {

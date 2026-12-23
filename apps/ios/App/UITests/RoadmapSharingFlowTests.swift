@@ -15,8 +15,6 @@ import XCTest
     return app
   }
 
-  func subtasks(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["roadmap-step-subtasks"] }
-
   // Share's sheet, raised from the title's menu.
   func openShare(_ app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
     app.openRoadmapMenu("Learn to sail", file: file, line: line)
@@ -161,7 +159,7 @@ import XCTest
   }
 
   // F.37, 09.4 to 09.8: another account's public roadmap opens by its link on a cover, on its Graph with the owner's
-  // progress; its Board's rows open read-only pages with Copy Link and no Edit or Complete; Fork copies it, the copy
+  // progress; its Board's rows open read-only pages with no card, no … menu and no Complete; Fork copies it, the copy
   // arrives by sync and opens on its Board, and the cover is gone.
   func testASharedLinkOpensOnACoverAndForkBringsTheCopyToItsBoard() {
     let app = launch("roadmap-cover")
@@ -178,10 +176,9 @@ import XCTest
     XCTAssertTrue(app.roadmapStep("Read the wind").waitForExistence(timeout: 10))
     app.roadmapStep("Read the wind").tap()
     XCTAssertTrue(app.roadmapStepPage("Read the wind"))
-    XCTAssertFalse(app.buttons["roadmap-step-edit"].exists || app.buttons["roadmap-complete"].exists || subtasks(app).exists)
-    app.buttons["roadmap-step-more"].tap()
-    XCTAssertTrue(app.buttons["Copy Link"].waitForExistence(timeout: 5) && !app.buttons["Delete Step"].exists)
-    app.buttons["Copy Link"].tap()
+    XCTAssertFalse(app.buttons["roadmap-step-more"].exists || app.buttons["roadmap-complete"].exists || app.stepField("roadmap-new-subtask").exists)
+    app.stepField("roadmap-step-description").tap()
+    XCTAssertFalse(app.buttons["roadmap-edit-cancel"].waitForExistence(timeout: 2))
     XCTAssertTrue(fork.waitForHittable(timeout: 10))
 
     fork.tap()
