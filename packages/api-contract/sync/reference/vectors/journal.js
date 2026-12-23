@@ -8,11 +8,13 @@ import { admit } from "../server/admit.js";
 import { ServerState } from "../server/state.js";
 import { push } from "../server/push.js";
 import { Device, Replica } from "../client/replica.js";
-import { ACTOR, vector } from "./fixtures.js";
+import { ACTOR, composedRegistry, vector } from "./fixtures.js";
 import { runSteps } from "./steps.js";
 export const journalRegistry = new Registry(
   JSON.parse(readFileSync(new URL("../../journal.registry.json", import.meta.url), "utf8")),
 );
+// Journal's own composition, version 17: the registry its service and the apps' journal stores speak.
+export const journalRailsRegistry = composedRegistry(new URL("../../../journal/sync/", import.meta.url));
 export const journalProduct = new JournalProduct();
 const NOW = 1760000000000,
   DAY = "2026-10-01",
@@ -89,16 +91,10 @@ function state(rows = [], revisions = [], product = {}) {
   s.product = structuredClone(product);
   return s.toJSON();
 }
-function admission(
-  name,
-  intent,
-  before = state(),
-  origin = ORIGIN,
-  serverNow = NOW,
-) {
+function admittedUnder(registry, name, { state: before, origin, intent, serverNow }) {
   const outcome = admit({
     state: new ServerState(before),
-    registry: journalRegistry,
+    registry,
     product: journalProduct,
     origin,
     intent,
@@ -111,6 +107,8 @@ function admission(
     { result: outcome.result, state: outcome.state.toJSON() },
   );
 }
+const admission = (name, intent, before = state(), origin = ORIGIN, serverNow = NOW) =>
+  admittedUnder(journalRegistry, name, { state: before, origin, intent, serverNow });
 export function admissionVectors() {
   const old = state([page()]);
   // An account page stored spoken; one whose body holds no text is only what Appendix D's adoption could leave.
@@ -391,7 +389,7 @@ export function admissionVectors() {
   out.push(
     admission(
       "valid save replaces oversized adopted head",
-      save(),
+      save({ stamp: content(NOW + 10000001) }),
       state(
         [
           page({
@@ -744,22 +742,25 @@ export function clientVectors() {
       server: occupied ? state([page()]) : state(),
       serverNow: NOW + 3,
     };
-    const expect = runSteps(input, journalRegistry);
-    const last = expect.returns.at(-1);
-    if (last?.intents) {
-      const served = push({
-        state: new ServerState(input.server),
-        registry: journalRegistry,
-        product: journalProduct,
-        account: "A",
-        request: last,
-        serverNow: input.serverNow,
-      });
-      expect.server = served.state.toJSON();
-      expect.response = served.response;
-    }
-    return vector(name, input, expect);
+    return clientUnder(journalRegistry, name, input);
   });
+}
+export function clientUnder(registry, name, input) {
+  const expect = runSteps(input, registry);
+  const last = expect.returns.at(-1);
+  if (last?.intents) {
+    const served = push({
+      state: new ServerState(input.server),
+      registry,
+      product: journalProduct,
+      account: "A",
+      request: last,
+      serverNow: input.serverNow,
+    });
+    expect.server = served.state.toJSON();
+    expect.response = served.response;
+  }
+  return vector(name, input, expect);
 }
 export function files() {
   return {
@@ -767,5 +768,43 @@ export function files() {
     "journal/revisions.json": revisionVectors(),
     "journal/content-clock.json": clockVectors(),
     "journal/client.json": clientVectors(),
+  };
+}
+
+// The cases that tell version 17's whole words from version 16's any run of letters, each an account's page and the
+// device's claim of the same day, and the order of a save's refusals.
+function railsAdmissions() {
+  const over = (text) => state([page({ x: { body: { text, rev: 1, merged: false } } })]);
+  const joins = (name, account, here) => [name, claim({ body: here }), over(account)];
+  // 131,068 bytes that hold "words" only inside "swords": joined after it, they pass the cap.
+  const filled = `swords ${"x".repeat(131061)}`;
+  return [
+    joins("an account's word inside a longer word of the claim is not part of it", "no", "I know"),
+    joins("an account's word that ends a longer word of the claim is not part of it", "well", "Farewell"),
+    joins("an account's word that stands at the claim's end is part of it", "no", "oh no"),
+    joins("an account's word that stands before a line break is part of it", "no", "oh no\nwell"),
+    joins("an account's word is part of a claim where only a later occurrence stands alone", "no", "I know, no doubt"),
+    joins("a later occurrence that overlaps the first is tried too", "no no", "piano no no"),
+    joins("an account's words cut mid-word are not part of the whole ones", "Had a good mor", "Had a good morning"),
+    joins("a comma after the account's words is no boundary", "a walk", "a walk, and lunch"),
+    joins("a quote before the account's word is no boundary", "no", "\"no way\""),
+    joins("every whitespace of the trim is a boundary", "no", "oh\u3000no\ufeffwell"),
+    joins("the next line character is no whitespace, so no boundary", "no", "oh no\u0085well"),
+    joins("an account's page is trimmed before it is looked for", "  no\n", "oh no"),
+    joins("a join that whole words ask for is refused past the cap, where any run of letters lets the claim stand", "words", filled),
+    ["an over-long body with an invalid stamp is too large", save({ body: "x".repeat(131073), stamp: content(NOW, 0, "bad\u0001actor") })],
+    ["an impossible day comes before an over-long body", save({ day: "2026-02-30", body: "x".repeat(131073) })],
+  ].map(([name, intent, before]) => admission(name, intent, before));
+}
+
+// Journal's rails corpus (journal/sync/corpus): every shared case's input answered again under the rails registry, then
+// its own.
+export function railsFiles() {
+  const under = (judge, vectors) => vectors.map(({ name, input }) => judge(journalRailsRegistry, name, input));
+  return {
+    "admit.json": under(admittedUnder, [...admissionVectors(), ...railsAdmissions()]),
+    "revisions.json": revisionVectors(),
+    "content-clock.json": clockVectors(),
+    "client.json": under(clientUnder, clientVectors()),
   };
 }

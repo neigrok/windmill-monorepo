@@ -1,0 +1,6 @@
+{
+  "composition": "journal",
+  "registries": [
+    "journal.registry.json"
+  ]
+}

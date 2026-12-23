@@ -9,6 +9,7 @@ import { isAlive } from '../core/rows.js';
 import { drawn, stored } from './views.js';
 import { endScopeProjections } from './puller.js';
 import { effectsOf } from './projections.js';
+import { ProductShare } from './share.js';
 
 export function subscriptionsOf(replica, registry, products, opened = []) {
   const bound = replica.meta.state === 'bound';
@@ -30,7 +31,8 @@ export function subscriptionsOf(replica, registry, products, opened = []) {
     scopes.push(scope);
     if (bound && tree) scopes.push(`self/overlay/${scope.slice('tree/'.length)}`);
   }
-  if (bound) for (const entry of replica.entries()) {
+  const own = ProductShare.declaredBy(registry);
+  if (bound) for (const entry of replica.entries().filter((candidate) => own.holdsEntry(candidate))) {
     for (const projection of entry.predictions ?? []) if (!projection.covered) scopes.push(projection.scope);
   }
   return [...new Set(scopes.filter((scope) => !replica.known[scope]))];
@@ -67,11 +69,12 @@ export function unsubscribe(replica, ctx, scope) {
 
 // Unsubscribes every held scope no longer in `scopes`; an acked entry of a scope outside the set
 // resolves, whether or not the replica ever pulled it. Ending one scope's projections may resolve a later entry
-// of the same pass, which is then passed over.
+// of the same pass, which is then passed over. What belongs to a product the registry does not declare stays (§7.10).
 export function reconcile(replica, ctx, scopes) {
-  for (const scope of Object.keys(replica.cursors)) if (!scopes.includes(scope)) unsubscribe(replica, ctx, scope);
+  const own = ProductShare.declaredBy(ctx.registry);
+  for (const scope of Object.keys(replica.cursors)) if (!scopes.includes(scope) && own.holdsScope(scope)) unsubscribe(replica, ctx, scope);
   for (const entry of replica.entries()) {
-    if (entry.state !== 'acked' || replica.entry(entry.localId) !== entry) continue;
+    if (entry.state !== 'acked' || replica.entry(entry.localId) !== entry || !own.holdsEntry(entry)) continue;
     if (entry.predictions) {
       for (const projection of entry.predictions) if (!scopes.includes(projection.scope)) endScopeProjections(replica, ctx, projection.scope);
     } else if (!scopes.includes(entry.scope)) moveEntry(replica, ctx.ended, entry, 'resolve');

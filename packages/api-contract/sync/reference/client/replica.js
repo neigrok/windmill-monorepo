@@ -105,6 +105,12 @@ export class Replica {
     return this.meta.replica;
   }
 
+  // Whether the replica holds no row, no work, no notice and no act: its cursors and known scopes are nobody's to miss.
+  holdsNothing() {
+    const { meta, cursors, known, ...held } = this.toJSON();
+    return Object.keys(held).length === 0;
+  }
+
   // §10.2 observe() over stamps the replica receives: the clock and hlcHigh rise to the greatest (§2.5).
   observe(stamps) {
     this.meta.hlc = observedPair(this.meta.hlc, stamps);
@@ -219,6 +225,15 @@ export class Replica {
   deviceRows(product) {
     this.device[product] ??= {};
     return this.device[product];
+  }
+
+  // What the replica holds of a product's scope, as the product's hooks read it.
+  holding(product) {
+    const scope = `self/${product}`;
+    return {
+      entries: this.entries(scope), rows: this.deviceRows(product), confirmed: this.confirmedRows(scope), notices: this.notices,
+      epoch: this.meta.serverEpoch,
+    };
   }
 }
 

@@ -1,0 +1,127 @@
+// The carry (§7.13) and the unsent page (A.3): journal/sync/corpus/carry.json replays, and each case ends with the page
+// it is named for. Random play is test/fuzz/carry.test.js.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import { jcs } from "../../core/jcs.js";
+import { Cursor } from "../../core/wire.js";
+import { drawnPages } from "../../journal/client.js";
+import { DayWriting } from "../../journal/day.js";
+import { journalHooks } from "../../journal/hooks.js";
+import { Scenario, TwoStores, runCarry } from "../../vectors/carry-scenario.js";
+import { journalRailsRegistry } from "../../vectors/journal.js";
+
+const cases = JSON.parse(readFileSync(new URL("../../../../journal/sync/corpus/carry.json", import.meta.url), "utf8"));
+const OLDER = { build: "older" };
+
+test("journal/sync/corpus/carry.json replays over the two stores", () => {
+  for (const { name, input, expect } of cases) assert.equal(jcs(runCarry(input)), jcs(expect), name);
+});
+
+test("a run cut before any of its transactions, or repeated after them, ends as the whole one does", () => {
+  const ends = [[3], [0, 3], [1, 3], [2, 3], [1, 1, 3], [3, 3]].map((runs) => {
+    const phone = new Scenario().elsewhere("Morning walk").signIn("shared", OLDER).sync("shared", OLDER);
+    phone.write("Morning walk then tea", OLDER).begin();
+    const stores = new TwoStores(phone.input);
+    for (const commits of runs) {
+      stores.step({ op: "carry", commits, at: phone.now });
+      stores.step({ op: "restart" });
+    }
+
+    const { shared, own } = stores.toJSON();
+    for (const { meta } of own.replicas) delete meta.replica;
+    return jcs({ shared, own: { ...own, active: null } });
+  });
+
+  assert.deepEqual(ends, ends.map(() => ends[0]));
+});
+
+test("the shared store keeps nothing of journal once it let go, and both stores record it", () => {
+  const whole = cases.filter(({ input }) => input.steps.some(({ op, commits }) => op === "carry" && commits === 3));
+  for (const { name, expect } of whole) {
+    const left = expect.shared.replicas.flatMap((replica) => [...Object.keys(replica.confirmed ?? {}), ...Object.keys(replica.cursors ?? {}),
+      ...[...(replica.outbox ?? []), ...(replica.notices ?? [])].map(({ scope }) => scope), ...Object.keys(replica.device ?? {})]);
+    assert.deepEqual(left.filter((scope) => scope !== "self/gym"), [], name);
+    assert.deepEqual([expect.shared.meta.carried, expect.own.meta.carried], [["journal"], ["journal"]], name);
+  }
+});
+
+test("a refused save an older build left is added once, however often the run is cut short", () => {
+  const phone = new Scenario().elsewhere("Morning walk").signIn("shared", OLDER).sync("shared", OLDER).carry().restart();
+  phone.sync("shared", OLDER).write("a".repeat(131_073), OLDER);
+  phone.push("shared", OLDER);
+
+  phone.restart().carry(1).restart().carry();
+
+  const notices = phone.stores.own.activeReplica.notices.map(({ code, content }) => [code, content.cmd.args.day]);
+  assert.deepEqual(notices, [["too-large", "2026-10-01"]]);
+});
+
+test("an unsent page settles only after the first pull, and only over the whole page of rows its server holds", () => {
+  const phone = new Scenario().elsewhere("Morning walk").signIn("shared", OLDER).sync("shared", OLDER).write("Morning walk then tea", OLDER).switched().carry();
+  const settled = () => phone.stores.step({ op: "settle", store: "own", at: phone.now });
+
+  const beforeThePull = settled();
+  phone.pull("own");
+  phone.pull("own");
+  const { staging } = phone.stores.own.activeReplica;
+  staging["self/journal"] = { rows: [] };
+  const amidAPull = settled();
+  delete staging["self/journal"];
+  const afterIt = settled();
+
+  assert.deepEqual([beforeThePull, amidAPull, afterIt], [[], [], [{ day: "2026-10-01", outcome: "saved" }]]);
+});
+
+test("a second run leaves the pages here where the older build pulled only part of its server's", () => {
+  const phone = new Scenario().elsewhere("Morning walk").signIn("shared", OLDER).sync("shared", OLDER).carry().restart();
+  phone.elsewhere("Written elsewhere").sync("shared", OLDER);
+  const record = phone.stores.shared.activeReplica.cursors["self/journal"];
+  record.cursor = Cursor.encode({ ...Cursor.decode(record.cursor), k: ["page", "2026-10-01"] });
+
+  phone.restart().carry();
+
+  const pages = drawnPages(phone.stores.own.activeReplica, journalRailsRegistry);
+  assert.deepEqual(pages.map(({ day, body }) => [day, body]), [["2026-10-01", "Morning walk"]]);
+});
+
+test("a claim edited past what a page may hold waits on the device, and is saved once it is shortened", () => {
+  const phone = new Scenario().elsewhere("Morning walk").carry().switched().write("Evening").signIn("own", { decisions: { journal: "add" } });
+  phone.write(`Evening ${"a".repeat(131_060)}`).sync("own");
+  const whileTooLong = phone.served();
+  const refused = phone.stores.own.activeReplica.notices.length;
+  phone.write("Morning walk\n\nEvening tea").sync("own");
+
+  assert.deepEqual([whileTooLong, refused, phone.served()], ["Morning walk\n\nEvening", 0, "Morning walk\n\nEvening tea"]);
+});
+
+test("where two stores meet, the higher content clock and the take heard later stand, whichever side has them", () => {
+  const { adoptDeviceRows } = journalHooks(journalRailsRegistry);
+  const take = (heardAt) => ({ day: "2026-10-01", bytesBefore: 0, pageDigest: "0123456789abcdef", sessions: [{ callId: "aaaaaaaaaaaaaaaaaaaaaa", bytesSaved: 0, heardAt }] });
+  const earlier = { contentClock: { ms: 1000, counter: 2 }, talkTake: take(1000) };
+  const later = { contentClock: { ms: 2000, counter: 1 }, talkTake: take(2000) };
+
+  assert.deepEqual([adoptDeviceRows("journal", later, earlier), adoptDeviceRows("journal", earlier, later)], [later, later]);
+});
+
+test("a day's claims stand in the order they were written, answered by this epoch, by an earlier one, or by none", () => {
+  const document = { body: "Big task", mood: null, energy: null, source: "typed" };
+  const day = "2026-10-01";
+  const claim = (claimId, claimResult) => [`pendingClaim:${claimId}`, {
+    day, claimId, base: document, latest: document, touched: [], retirements: {}, claimResult, refusal: null,
+  }];
+  const entry = (claimId, commitOrder) => ({
+    state: "ready", commitOrder, intent: { cmd: { name: "journal.claimPage", args: { day, claimId } } },
+  });
+  const rows = Object.fromEntries([
+    claim("claim_a", null), claim("claim_b", null),
+    claim("claim_c", { epoch: "ep-old", seq: 9 }), claim("claim_d", { epoch: "ep-old", seq: 5 }),
+    claim("claim_e", { epoch: "ep-new", seq: 20 }),
+  ]);
+  const entries = [entry("claim_b", 1), entry("claim_a", 2), entry("claim_d", 3)];
+
+  const writing = new DayWriting({ entries, rows, confirmed: [], notices: [], epoch: "ep-new" }, day, journalRailsRegistry);
+
+  assert.deepEqual(writing.claims.map(({ claimId }) => claimId), ["claim_e", "claim_d", "claim_c", "claim_b", "claim_a"]);
+});

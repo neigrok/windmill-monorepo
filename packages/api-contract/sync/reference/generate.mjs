@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// Generates the golden corpora from the reference model: the engine's (../corpus), and roadmap's and gym's rails vectors
-// (../../roadmap/sync/corpus, ../../gym/sync/corpus). `--check` writes nothing and exits 1 when any file on disk differs
-// from what the reference generates, or is no longer generated.
+// Generates the golden corpora from the reference model: the engine's (../corpus), and the rails vectors of roadmap, gym
+// and journal (../../<product>/sync/corpus). `--check` writes nothing and exits 1 when any file on disk differs from what
+// the reference generates, or is no longer generated.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { CONSTANTS } from './core/constants.js';
 import * as admitVectors from './vectors/admit.js';
 import * as actVectors from './vectors/acts.js';
+import * as carryVectors from './vectors/carry.js';
 import * as commitVectors from './vectors/commit.js';
 import * as conformVectors from './vectors/conform.js';
 import * as bodiesVectors from './vectors/bodies.js';
@@ -54,6 +55,7 @@ const CORPORA = [
   { dir: fileURLToPath(new URL('../corpus/', import.meta.url)), builders: [() => ({ 'constants.json': CONSTANTS }), ...BUILDERS.map((builder) => builder.files)] },
   { dir: fileURLToPath(new URL('../../roadmap/sync/corpus/', import.meta.url)), builders: [roadmapVectors.railsFiles] },
   { dir: fileURLToPath(new URL('../../gym/sync/corpus/', import.meta.url)), builders: [gymVectors.railsFiles] },
+  { dir: fileURLToPath(new URL('../../journal/sync/corpus/', import.meta.url)), builders: [journalVectors.railsFiles, journalClaimVectors.railsFiles, carryVectors.files] },
 ];
 
 // Every file's text, by its absolute path.

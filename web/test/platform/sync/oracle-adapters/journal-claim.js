@@ -6,9 +6,11 @@ import { epochChange, signIn, signOut } from "../../../../../packages/api-contra
 import { Device, Replica } from "../../../../../packages/api-contract/sync/reference/client/replica.js";
 import { onPullResponse, pullRequest } from "../../../../../packages/api-contract/sync/reference/client/puller.js";
 import { nextPush, onPushResponse } from "../../../../../packages/api-contract/sync/reference/client/sender.js";
+import { pendingClaimKey } from "../../../../../packages/api-contract/sync/reference/journal/claims.js";
 import {
-  editPendingClaim, onClaimPushResponse, pendingClaimKey, pendingClaimWork, queueClaim, reconcilePendingClaim,
+  editPendingClaim, onClaimPushResponse, queueClaim, reconcilePendingClaim,
 } from "../../../../../packages/api-contract/sync/reference/journal/client.js";
+import { pendingJournalWork } from "../../../../../packages/api-contract/sync/reference/journal/hooks.js";
 import { nextDocumentStamp } from "../../../../src/platform/sync/core/content.js";
 import { pull } from "../../../../../packages/api-contract/sync/reference/server/pull.js";
 import { push } from "../../../../../packages/api-contract/sync/reference/server/push.js";
@@ -26,7 +28,7 @@ export function runClaimEdit(input) {
   const ctx = (at) => ({
     registry: journalRegistry, device, actor: ACTOR, deviceNow: now + at + skewMs,
     limits: CONSTANTS, ended, telemetry, events, nextGestureId: () => `g${++gestures}`,
-    pendingDeviceWork: pendingClaimWork,
+    pendingDeviceWork: pendingJournalWork,
     newReplicaId: () => "rp_00000000000000000000000000000002",
     newActor: () => ACTOR,
   });

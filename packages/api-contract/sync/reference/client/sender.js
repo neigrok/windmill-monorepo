@@ -14,24 +14,27 @@ import { bodyBytes, intentDigest } from '../core/wire.js';
 import { Dependents, isEmpty, scopedKey } from './dependents.js';
 import { applyInverseResult, checkInverseResult, passesBarrier, resolveReferences, waitsAtBarrier } from './inverse.js';
 import { retainOutcome, stepPreimagesOver } from './journal.js';
-import { epochChange, reidentify, renewActor } from './lifecycle.js';
+import { epochChange, giveNumberBack, reidentify, renewActor } from './lifecycle.js';
 import { resolveIfCovered } from './puller.js';
 import { applyAcceptedVersions, applyWriteMap, joinedPredictions, joinedScopes, onRefused, refuseOutgrown } from './refusal.js';
 import { effectsOf, mergePredictions } from './projections.js';
+import { ProductShare } from './share.js';
 
 // §7.4 held back: the ready entries that depend (§7.7 step 3) on a held or held-back entry or on an
 // orphan awaiting its result (sent, or returned to ready), that carry the born of a joined prediction
 // (§7.7) until a pull covers its scope, or touch a record an earlier held-back entry touches, by a
 // delta, a guard or a prediction. Each ready entry comes in commit order with its verdict, which reads only the
-// entries before it, so a reader that has its answer stops walking the outbox.
-function* readyEntries(replica, registry) {
+// entries before it, so a reader that has its answer stops walking the outbox. An entry that does not go is passed over:
+// it neither comes nor holds a later one back.
+function* readyEntries(replica, registry, goes) {
+  const entries = replica.entries().filter(goes);
   const sources = new Dependents(registry);
   const touched = new Set();
-  const unknown = new Set(replica.entries().flatMap((entry) => joinedPredictions(registry, entry))
+  const unknown = new Set(entries.flatMap((entry) => joinedPredictions(registry, entry))
     .map(({ scope, delta }) => `${scopedKey(scope, delta.t, delta.id)}|${delta.born}`));
   const carriesUnknown = (entry) => effectsOf(entry).some(({ scope, d }) => d.some((delta) => [delta.born, delta.life?.[1]]
     .some((stamp) => stamp !== undefined && unknown.has(`${scopedKey(scope, delta.t, delta.id)}|${stamp}`))));
-  for (const entry of replica.entries()) {
+  for (const entry of entries) {
     let back = false;
     if (entry.state === 'ready') {
       const records = [...effectsOf(entry).flatMap(({ scope, d }) => d.map((target) => scopedKey(scope, target.t, target.id))),
@@ -45,16 +48,28 @@ function* readyEntries(replica, registry) {
   }
 }
 
-function heldBack(replica, registry) {
-  return new Set([...readyEntries(replica, registry)].filter(({ back }) => back).map(({ entry }) => entry));
+function heldBack(replica, registry, goes) {
+  return new Set([...readyEntries(replica, registry, goes)].filter(({ back }) => back).map(({ entry }) => entry));
+}
+
+// Whether an entry may go now. One of a product the registry does not declare never does, and a ready one waits while the
+// product's hook says so: `waitsItsTurn(product, entry, holding)`.
+function entriesThatGo(replica, { registry, waitsItsTurn }) {
+  const own = ProductShare.declaredBy(registry);
+  const waits = (entry) => {
+    const product = registry.productOfRef(entry.scope);
+    return waitsItsTurn(product, entry, replica.holding(product));
+  };
+  return (entry) => own.holdsEntry(entry) && !(waitsItsTurn && entry.state === 'ready' && waits(entry));
 }
 
 // §7.4 whether a push would carry anything now, read without changing the replica: a sent entry to send again, or a
 // ready entry the sender would number before it stops at a held-back command entry or at an inverse slot that cannot
 // bind yet. A sender with nothing to send asks the server nothing, and waits for a kick.
-export function hasWorkToSend(replica, registry) {
-  if (replica.entries().some((entry) => entry.state === 'sent')) return true;
-  for (const { entry, back } of readyEntries(replica, registry)) {
+export function hasWorkToSend(replica, registry, { waitsItsTurn } = {}) {
+  const goes = entriesThatGo(replica, { registry, waitsItsTurn });
+  if (replica.entries().some((entry) => entry.state === 'sent' && goes(entry))) return true;
+  for (const { entry, back } of readyEntries(replica, registry, goes)) {
     if (waitsAtBarrier(replica, entry)) return false;
     if (!back) return true;
     if (entry.intent.cmd !== undefined) return false;
@@ -70,21 +85,27 @@ export function hasWorkToSend(replica, registry) {
 // (after a several-intent 400 or 413) sends at most that many sent entries and numbers none beyond
 // them. Every sent entry, and every entry it numbers, is first conformed (`conform`: what the registry
 // retires goes) and stored so: a sent one changed takes a new digest, and one left empty ends as a silent
-// fold ends it, a sent one giving its n back first, with every later sent entry, as a one-intent 400 does.
+// fold ends it, a sent one giving its n back first, with every later sent entry, as a one-intent 400 does. An entry of a
+// product the registry does not declare is passed over, a sent one giving its n back alike and staying `ready`, and so is a
+// ready one its product keeps waiting.
 // Answers the push request, or null.
 export function nextPush(replica, ctx, { limit } = {}) {
   const limits = ctx.limits ?? CONSTANTS;
   const maxIntents = Math.min(limits.PUSH_MAX_INTENTS, limit ?? Infinity);
   const { meta } = replica;
   if (meta.state !== 'bound' || meta.authPaused) return null;
+  const own = ProductShare.declaredBy(ctx.registry);
   const sent = () => replica.entries().filter((entry) => entry.state === 'sent').sort((a, b) => a.n - b.n);
   for (const entry of sent()) {
     if (entry.state !== 'sent') continue;
+    if (!own.holdsEntry(entry)) {
+      giveNumberBack(replica, ctx.ended, entry);
+      continue;
+    }
     const intent = conform(entry.intent, ctx.registry);
     if (sameJson(intent, entry.intent)) continue;
     if (isEmpty(ctx.registry, { intent })) {
-      meta.nextN = entry.n;
-      for (const later of sent().filter((other) => other.n >= entry.n)) moveEntry(replica, ctx.ended, later, 'rewind');
+      giveNumberBack(replica, ctx.ended, entry);
       moveEntry(replica, ctx.ended, entry, 'silent-fold');
       continue;
     }
@@ -93,12 +114,13 @@ export function nextPush(replica, ctx, { limit } = {}) {
   }
   if (!sent().some((entry) => entry.intent.cmd !== undefined)) {
     const intents = sent().map((entry) => entry.intent);
-    let back = heldBack(replica, ctx.registry);
-    for (const entry of replica.entries().filter((candidate) => candidate.state === 'ready')) {
+    const goes = entriesThatGo(replica, ctx);
+    let back = heldBack(replica, ctx.registry, goes);
+    for (const entry of replica.entries().filter((candidate) => candidate.state === 'ready' && goes(candidate))) {
       if (replica.entry(entry.localId) !== entry || entry.state !== 'ready') continue;
       if (entry.inverseOf !== undefined) {
         if (!passesBarrier(replica, ctx, entry)) break;
-        back = heldBack(replica, ctx.registry);
+        back = heldBack(replica, ctx.registry, goes);
         if (replica.entry(entry.localId) !== entry) continue;
       }
       if (back.has(entry)) {
@@ -117,7 +139,7 @@ export function nextPush(replica, ctx, { limit } = {}) {
       const bytesWith = (batch) => bodyBytes(pushRequest(meta, batch));
       if (bytesWith([intent]) > limits.PUSH_MAX_BYTES) {
         refuseOutgrown(replica, ctx, entry);
-        back = heldBack(replica, ctx.registry);
+        back = heldBack(replica, ctx.registry, goes);
         continue;
       }
       const fits = bytesWith([...intents, intent]) <= limits.PUSH_MAX_BYTES;

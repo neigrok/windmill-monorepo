@@ -131,6 +131,14 @@ version 17, minimum 17, which is `sync/gym.registry.json` with a proposal's `thr
 conversation; its composition `gym` in `composition.json`; and `corpus/`, the vectors the sync reference generates for
 them. [gym/sync/corpus/README.md](gym/sync/corpus/README.md) has what they add to the shared gym vectors.
 
+## `journal/sync/`
+
+Journal's sync rails ([journal-service.md](../../docs/foundation/journal-service.md) §6.1): the registry
+`journal.registry.json`, version 17, minimum 17, which is `sync/journal.registry.json` with one more device row, the
+unsent page of a day; its composition `journal` in `composition.json`; and `corpus/`, the vectors the sync reference
+generates for them. [journal/sync/corpus/README.md](journal/sync/corpus/README.md) has what they add to the shared
+journal vectors, the carry between two stores among them.
+
 ## `genesis.js`
 
 The kinds a roadmap is born with when it is given none: build · learn · milestone. Two modules import

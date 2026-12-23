@@ -18,7 +18,7 @@ corpus for its role.
 Run from this directory. `.github/workflows/contract.yml` runs the last three on every change here.
 
 ```sh
-node reference/generate.mjs           # regenerate corpus/ and the rails corpora, ../{roadmap,gym}/sync/corpus/
+node reference/generate.mjs           # regenerate corpus/ and the rails corpora, ../{roadmap,gym,journal}/sync/corpus/
 node reference/generate.mjs --check   # exit 1 when any differs from what the reference generates
 node --test reference/test/           # unit, property, replay-fuzz and regeneration tests
 FUZZ_N=500 FUZZ_SEED=1 FUZZ_STEPS=300 node --test reference/test/fuzz/
@@ -57,7 +57,8 @@ its effective version is the version those registries share, not a second versio
 composition manifest. From version 17 (`HELLO_COMPOSITION_SCHEMA` in `reference/core/composition.js`) hello names
 the composition, its manifest's `composition`, and a replica at that version says hello first and stops its whole
 store on a hello naming another or none (engine.md §2.4 Product rails): the rails of roadmap
-(`../roadmap/sync/composition.json`) and of gym (`../gym/sync/composition.json`) start there.
+(`../roadmap/sync/composition.json`), of gym (`../gym/sync/composition.json`) and of journal
+(`../journal/sync/composition.json`) start there.
 
 ## What the reference does not model
 
@@ -134,7 +135,12 @@ bundle.
 | `probe/product.js` | the probe's product rules (its Appendix A) |
 | `gym/product.js` | gym's product rules and R118 metadata (A.2) |
 | `journal/product.js` | journal's whole-page save and claim rules, content clock and audit pruning (A.3) |
-| `journal/client.js` | durable pending-claim edits and result/covering-pull reconciliation before a newer-stamped save (A.3) |
+| `journal/join.js` | how two texts of a day become one page (A.3 claimPage steps 2 and 3): any run of letters up to version 16, whole words from 17 |
+| `journal/claims.js` | the device rows under `pendingClaim:` (A.3): the claims, the editor's draft, and how a landed claim is settled |
+| `journal/unsent.js` | the unsent page of a day (A.3): its row, how two of them join, and its settle table |
+| `journal/day.js` | one day as the device holds it (A.3): its parts, the text they draw, where an edit goes, and which claim is next |
+| `journal/hooks.js` | what the engine asks of journal: pending work, device rows merged, queued saves as unsent pages, a claim's turn (§7.4, §7.10, §7.13) |
+| `journal/client.js` | the claims of writing signed out, the one writer of a bound page, reconciling a claim, settling an unsent page, and the pages a reader draws (A.3) |
 | `roadmap/product.js` | roadmap's server rules (A.1): its commands and their inverses, a change's revival, a root's visibility and its branch's reach, a roadmap's death with its subtrees, its pointer steps and Coach's records about it, the owner's workspace and Coach's records |
 | `client/replica.js` | §2.5 the local store, D-3 the device |
 | `client/views.js` | §7.6 |
@@ -143,6 +149,8 @@ bundle.
 | `client/dependents.js` | §7.7 step 3's dependents: a refusal's fold, the silent fold of an undo and a retire (§7.3), and §7.4's held-back entries |
 | `client/refusal.js` | §7.7 refusal, recovery, the restamp rule, write maps, and D-17's dismissal |
 | `client/subscriptions.js` | §7.9, scopes in doubt included |
+| `client/share.js` | the share some products have of a replica: what a store's registry declares (§7.4, §7.10), and what a carry takes |
+| `client/carry.js` | §7.13, over two devices, one a store; each transaction is a step its caller may stop after |
 | `client/lifecycle.js` | §7.10, §7.11, engine start (§7.3 releases, the per-store fork guard, a fresh actor), §7.12's `activeReplicaChanged` |
-| `vectors/` | corpus builders, one per corpus directory; `steps.js` is the client-step language |
-| `test/fuzz/` | §11.3 the replay simulator, journal's whole-page histories, and gym's judged at version 16 and 17 |
+| `vectors/` | corpus builders, one per corpus directory; `steps.js` is the client-step language and `carry-scenario.js` the carry's |
+| `test/fuzz/` | §11.3 the replay simulator, journal's whole-page histories, gym's and journal's judged at version 16 and 17, and journal's carry |

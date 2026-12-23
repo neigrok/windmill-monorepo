@@ -6,17 +6,17 @@ import { epochChange, signIn, signOut } from "../client/lifecycle.js";
 import { Device, Replica } from "../client/replica.js";
 import { onPullResponse, pullRequest } from "../client/puller.js";
 import { nextPush, onPushResponse } from "../client/sender.js";
-import {
-  editPendingClaim, onClaimPushResponse, pendingClaimKey, pendingClaimWork, queueClaim, reconcilePendingClaim,
-} from "../journal/client.js";
+import { pendingClaimKey } from "../journal/claims.js";
+import { editPendingClaim, onClaimPushResponse, queueClaim, reconcilePendingClaim } from "../journal/client.js";
+import { pendingJournalWork } from "../journal/hooks.js";
 import { nextDocumentStamp } from "../journal/product.js";
 import { pull } from "../server/pull.js";
 import { push } from "../server/push.js";
 import { ServerState } from "../server/state.js";
 import { ACTOR, vector } from "./fixtures.js";
-import { journalRegistry, journalProduct, admissionVectors } from "./journal.js";
+import { journalRailsRegistry, journalRegistry, journalProduct, admissionVectors } from "./journal.js";
 
-export function runClaimEdit(input) {
+export function runClaimEdit(input, registry = journalRegistry) {
   const { now, day, claim, edit, claimAt, editAt, saveAt } = input;
   let device = new Device({ active: input.replica, replicas: [Replica.fresh({ replica: input.replica }).toJSON()] });
   let state = new ServerState(input.server);
@@ -24,9 +24,9 @@ export function runClaimEdit(input) {
   const skewMs = input.skewMs ?? 0;
   const trace = [], ended = [], telemetry = [], events = [];
   const ctx = (at) => ({
-    registry: journalRegistry, device, actor: ACTOR, deviceNow: now + at + skewMs,
+    registry, device, actor: ACTOR, deviceNow: now + at + skewMs,
     limits: CONSTANTS, ended, telemetry, events, nextGestureId: () => `g${++gestures}`,
-    pendingDeviceWork: pendingClaimWork,
+    pendingDeviceWork: pendingJournalWork,
     newReplicaId: () => "rp_00000000000000000000000000000002",
     newActor: () => ACTOR,
   });
@@ -76,7 +76,7 @@ export function runClaimEdit(input) {
     request = nextPush(device.activeReplica, ctx(editAt + 2));
     snapshot("claimRetriedAfterSignIn", request);
   }
-  let served = push({ state, registry: journalRegistry, product: journalProduct,
+  let served = push({ state, registry, product: journalProduct,
     account: "A", request, serverNow: now + claimAt });
   state = served.state;
   if (skewMs) {
@@ -85,13 +85,13 @@ export function runClaimEdit(input) {
     device = new Device(device.toJSON());
     request = nextPush(device.activeReplica, ctx(claimAt + 1));
     snapshot("skewRetry", request);
-    served = push({ state, registry: journalRegistry, product: journalProduct,
+    served = push({ state, registry, product: journalProduct,
       account: "A", request, serverNow: now + claimAt + 1 });
     state = served.state;
   }
   const applyPull = (at) => {
-    const request = pullRequest(device.activeReplica, journalRegistry, ["self/journal"]);
-    const pulled = pull({ state, registry: journalRegistry, product: journalProduct,
+    const request = pullRequest(device.activeReplica, registry, ["self/journal"]);
+    const pulled = pull({ state, registry, product: journalProduct,
       account: "A", request, serverNow: now + at });
     snapshot("pull", onPullResponse(device.activeReplica, ctx(at), request, pulled.response,
       timing(at)));
@@ -121,7 +121,7 @@ export function runClaimEdit(input) {
     snapshot("epochReplayCommit", reconcilePendingClaim(device.activeReplica, ctx(saveAt), claim.claimId));
     device = new Device(device.toJSON());
     const replayRequest = nextPush(device.activeReplica, ctx(saveAt));
-    const replayed = push({ state, registry: journalRegistry, product: journalProduct,
+    const replayed = push({ state, registry, product: journalProduct,
       account: "A", request: replayRequest, serverNow: now + saveAt });
     state = replayed.state;
     onClaimPushResponse(device.activeReplica, ctx(saveAt), replayRequest, replayed.response,
@@ -142,7 +142,7 @@ export function runClaimEdit(input) {
   const saveRequest = nextPush(device.activeReplica, ctx(saveAt));
   let saveResponse = null;
   if (saveRequest) {
-    const saved = push({ state, registry: journalRegistry, product: journalProduct,
+    const saved = push({ state, registry, product: journalProduct,
       account: "A", request: saveRequest, serverNow: now + saveAt });
     state = saved.state;
     saveResponse = saved.response;
@@ -156,7 +156,7 @@ export function runClaimEdit(input) {
     pending: device.activeReplica.deviceRows("journal")[pendingClaimKey(claim.claimId)] ?? null };
 }
 
-export function files() {
+function claimEdits() {
   const empty = admissionVectors().find((v) => v.name === "new whole page").input.state;
   const occupied = admissionVectors().find((v) => v.name === "equal stamp retains stored bytes and scales").input.state;
   const day = "2026-10-01", now = 1760000000000;
@@ -196,8 +196,28 @@ export function files() {
     ["a spoken edit named before a scale marks a typed account page spoken, its touched fields in document order", {
       occupied: true, server: occupied, edit: { body: base.edit.body, source: "spoken", mood: 0 } }],
   ];
-  return { "journal/claim-edit.json": cases.map(([name, extra]) => {
-    const input = { ...base, ...extra };
-    return vector(name, input, runClaimEdit(input));
-  }) };
+  return cases.map(([name, extra]) => [name, { ...base, ...extra }]);
+}
+
+export function files() {
+  return { "journal/claim-edit.json": claimEdits().map(([name, input]) => vector(name, input, runClaimEdit(input))) };
+}
+
+// Journal's rails corpus: the shared cases under the rails registry, then the reconciliations whole words change.
+export function railsFiles() {
+  const [, [, base]] = claimEdits();
+  const over = (text) => {
+    const server = structuredClone(base.server);
+    server.rows["acct:A/journal"][0].x.body.text = text;
+    const state = new ServerState(server);
+    state.scope("acct:A/journal").digest = scopeDigest(state.rowsOf("acct:A/journal"));
+    return state.toJSON();
+  };
+  const cases = [
+    ["an account's word inside a longer word of the edited contribution is kept beside it",
+      { ...base, server: over("no"), claim: { ...base.claim, body: "Good day." }, edit: { body: "I know." } }],
+    ["an account's word that stands alone in the edited contribution is not added again",
+      { ...base, server: over("no"), claim: { ...base.claim, body: "Good day." }, edit: { body: "oh no\nwell" } }],
+  ];
+  return { "claim-edit.json": [...claimEdits(), ...cases].map(([name, input]) => vector(name, input, runClaimEdit(input, journalRailsRegistry))) };
 }

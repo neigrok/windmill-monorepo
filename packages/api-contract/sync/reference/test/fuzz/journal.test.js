@@ -4,7 +4,8 @@ import test from "node:test";
 import { ZERO_DIGEST, replaceRow } from "../../core/digest.js";
 import { jcs } from "../../core/jcs.js";
 import { isVisible, stampsOf } from "../../core/rows.js";
-import { claimBody, JOURNAL_STATE_FIELDS } from "../../journal/product.js";
+import { PageJoin } from "../../journal/join.js";
+import { JOURNAL_STATE_FIELDS } from "../../journal/product.js";
 import { admit } from "../../server/admit.js";
 import { ServerState } from "../../server/state.js";
 import { journalProduct, journalRegistry } from "../../vectors/journal.js";
@@ -170,7 +171,7 @@ function simulate(seed) {
       const blankContribution = args.body.trim() === "";
       const expected = {
         ...args,
-        body: claimBody(old?.body ?? "", args.body),
+        body: new PageJoin(journalRegistry).body(old?.body ?? "", args.body),
         mood: blankContribution ? old?.mood ?? null : args.mood ?? old?.mood ?? null,
         energy: blankContribution ? old?.energy ?? null : args.energy ?? old?.energy ?? null,
         source: blankContribution ? old?.source ?? "typed"

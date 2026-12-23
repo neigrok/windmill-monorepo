@@ -32,7 +32,7 @@ test('§7.9: a bound replica subscribes its product scope and each alive board\'
 test('§8.1: leaving the subscription set forgets the scope and resolves its acked entries, pending ones stay', () => {
   const replica = boundWithBoards();
   const ended = [];
-  reconcile(replica, { ended }, subscriptionsOf(replica, registry, ['probe']));
+  reconcile(replica, { registry, ended }, subscriptionsOf(replica, registry, ['probe']));
   assert.deepEqual(ended, [{ localId: 'g1/0', outcome: 'resolved', event: 'resolve' }]);
   assert.deepEqual(Object.keys(replica.cursors), ['self/probe']);
   assert.deepEqual(replica.outbox.map((entry) => [entry.localId, entry.state]), [['g2/0', 'ready']]);

@@ -22,6 +22,8 @@ const echoesFile = 'journal/domain/echo-quotes.json';
 const spokenFile = 'journal/talk/saves.json';
 // talk.test.js runs Talk's pause rule and its stories.
 const talkRuns = ['journal/talk/pauses.json', 'journal/talk/takes/'];
+// The sync rails' composition, registry and corpus are the engine's: the sync reference reads and replays them.
+const rails = Contract.files('journal/sync');
 const graphemes = new Intl.Segmenter('und', { granularity: 'grapheme' });
 
 /** @type {Record<string, (vector: Vector) => unknown>} */
@@ -57,12 +59,12 @@ const handlers = {
 // One corpus, every runner: a file under packages/api-contract/journal/ that no runner here claims fails the suite.
 test('the web claims every journal file', (t) => {
   const files = Contract.files('journal');
-  const claims = (/** @type {string} */ file) => file === rulesFile || Object.hasOwn(handlers, file)
+  const claims = (/** @type {string} */ file) => file === rulesFile || Object.hasOwn(handlers, file) || rails.includes(file)
     || talkRuns.some((entry) => entry.endsWith('/') ? file.startsWith(entry) : file === entry);
   assert.deepEqual(files.filter((file) => !claims(file)), []);
   assert.deepEqual(talkRuns.filter((entry) => !files.some((file) => entry.endsWith('/') ? file.startsWith(entry) : file === entry)), []);
   assert.deepEqual(Object.keys(handlers).filter((file) => !files.includes(file)), []);
-  t.diagnostic(`journal corpus: ${files.length} files claimed, ${1 + Object.keys(handlers).reduce((sum, file) => sum + Contract.vectors(file).length, 0)} comparisons here`);
+  t.diagnostic(`journal corpus: ${files.length - rails.length} files claimed, ${rails.length} of the sync rails, ${1 + Object.keys(handlers).reduce((sum, file) => sum + Contract.vectors(file).length, 0)} comparisons here`);
 });
 
 test('the two-entity journal book equals the pinned bytes', () => RuleBookParity.check(JournalRules.book, rulesFile));

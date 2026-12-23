@@ -12,6 +12,7 @@ import { deathFrameFor, hello, pull, widestHello } from '../../server/pull.js';
 import { ServerState } from '../../server/state.js';
 import { Rng, product, registry, registryAt, serverState, windmill } from '../../vectors/fixtures.js';
 import { gymRailsRegistry } from '../../vectors/gym.js';
+import { journalRailsRegistry } from '../../vectors/journal.js';
 import { railsRegistry } from '../../vectors/roadmap.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(`../../../corpus/${path}`, import.meta.url), 'utf8'));
@@ -46,8 +47,8 @@ test('the widest hello each composition answers is a few hundred bytes, far with
     + `"gym":{"count":${widest},"lastWrittenAt":${widest}},"journal":{"count":${widest},"lastWrittenAt":${widest}}},`
     + `"holdsRecords":{"gym":false,"journal":false,"roadmap":false},"minSchema":16,"schema":16,"serverTime":${widest}}`);
 
-  const measured = [windmill, railsRegistry, gymRailsRegistry, registry].map((served) => [served.name, utf8(jcs(widestHello(served))).length]);
-  assert.deepEqual(measured, [['windmill', 415], ['roadmap', 276], ['gym', 333], ['probe', 315]]);
+  const measured = [windmill, railsRegistry, gymRailsRegistry, journalRailsRegistry, registry].map((served) => [served.name, utf8(jcs(widestHello(served))).length]);
+  assert.deepEqual(measured, [['windmill', 415], ['roadmap', 276], ['gym', 333], ['journal', 345], ['probe', 315]]);
   assert.ok(measured.every(([, bytes]) => bytes <= CONSTANTS.HELLO_RESPONSE_MAX_BYTES));
 });
 

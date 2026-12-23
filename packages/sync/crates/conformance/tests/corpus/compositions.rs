@@ -58,12 +58,14 @@ fn the_widest_hello_of_every_registry_the_repository_serves_is_a_few_hundred_byt
     let windmill = Composition::load(&root.join("sync")).unwrap();
     let roadmap = Composition::load(&root.join("roadmap/sync")).unwrap();
     let gym = Composition::load(&root.join("gym/sync")).unwrap();
+    let journal = Composition::load(&root.join("journal/sync")).unwrap();
     let probe = Registry::load(&Json::parse(ProbeBinding::REGISTRY).unwrap()).unwrap();
 
     let registries = [
         windmill.registry(),
         roadmap.registry(),
         gym.registry(),
+        journal.registry(),
         &probe,
     ];
     let widest: Vec<(&str, ByteCount)> =
@@ -73,6 +75,7 @@ fn the_widest_hello_of_every_registry_the_repository_serves_is_a_few_hundred_byt
         ("windmill", 415),
         ("roadmap", 276),
         ("gym", 333),
+        ("journal", 345),
         ("probe", 315),
     ]
     .map(|(name, bytes)| (name, ByteCount::new(bytes)));

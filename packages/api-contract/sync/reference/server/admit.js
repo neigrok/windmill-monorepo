@@ -271,14 +271,15 @@ class Admission {
     return state;
   }
 
-  // What a product's commands and checks read: the origin's kind, the intent's own deltas and the op each
-  // names (§4.1), the intent scope's rows, and another tree's rows when its scope is readable by the
-  // origin (a command that reads another scope, INV-7(e)).
+  // What a product's commands and checks read: the registry that judges them, the origin's kind, the intent's own
+  // deltas and the op each names (§4.1), the intent scope's rows, and another tree's rows when its scope is
+  // readable by the origin (a command that reads another scope, INV-7(e)).
   context(scopeKey = this.scopeKey) {
     const { work, registry } = this;
     return {
       scopeKey,
       originScopeKey: this.scopeKey,
+      registry,
       inScope: (key) => this.context(key),
       serverNow: this.serverNow,
       account: this.origin.account,

@@ -301,6 +301,48 @@ test('gym\'s rails compose their registry alone at version 17, minimum 17: the s
   assert.deepEqual(unlinked, { ...shared, $schema: '../../sync/registry.schema.json', version: 17, minVersion: 17 });
 });
 
+// Journal's rails compose journal's registry alone, at version 17 and minimum 17: the shared journal registry with one more
+// device row, the unsent page of a day (A.3), which never leaves the device.
+test('journal\'s rails compose their registry alone at version 17, minimum 17: the shared journal registry with the unsent page\'s device row', () => {
+  const composition = readRails('journal', 'composition.json');
+  assert.deepEqual(composition, { composition: 'journal', registries: ['journal.registry.json'] });
+  const rails = readRails('journal', 'journal.registry.json');
+  assert.deepEqual(errorsOf(SCHEMA, rails), []);
+  assert.doesNotThrow(() => new Registry(composeRegistry(composition, { 'journal.registry.json': rails })));
+
+  const { unsentPage, ...device } = rails.products.journal.device;
+  const scale = { type: 'number', integer: true, min: 0, max: 10, nullable: true };
+  const stamp = {
+    type: 'object', required: ['ms', 'counter', 'actor'],
+    properties: {
+      ms: { type: 'number', integer: true, min: 0, max: 9007199254740991 },
+      counter: { type: 'number', integer: true, min: 0, max: 4294967295 },
+      actor: { type: 'string', unit: 'bytes', max: 64 },
+    },
+  };
+  const base = {
+    type: 'object', required: [],
+    properties: { rev: { type: 'number', integer: true, min: 0, max: 9007199254740991 }, text: { type: 'string' } },
+  };
+  assert.deepEqual(unsentPage, {
+    keyPattern: '^unsentPage:[0-9]{4}-[0-9]{2}-[0-9]{2}$',
+    localOnly: true,
+    value: {
+      type: 'object', required: ['latest', 'stamp', 'seen', 'over'],
+      properties: {
+        latest: {
+          type: 'object', required: ['body', 'mood', 'energy', 'source'],
+          properties: { body: { type: 'string' }, mood: scale, energy: scale, source: { type: 'string', enum: ['typed', 'spoken'] } },
+        },
+        stamp, seen: { type: 'array', items: stamp }, over: { type: 'array', items: base },
+      },
+    },
+  });
+  const shared = PRODUCTS.find((registry) => registry.registry === 'journal');
+  const products = { journal: { ...rails.products.journal, device } };
+  assert.deepEqual({ ...rails, products }, { ...shared, $schema: '../../sync/registry.schema.json', version: 17, minVersion: 17 });
+});
+
 test('gym authoritative metadata preserves server writers, frozen values and unknown creation counts', () => {
   const gym = PRODUCTS.find((registry) => registry.registry === 'gym');
   const fields = (name) => gym.types.find((type) => type.type === name).fields;

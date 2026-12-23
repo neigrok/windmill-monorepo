@@ -17,8 +17,8 @@ and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journa
 server and the C++ binding.
 
 **Registry contract:** The composed source registry is version 16 with minimum version 16. Roadmap's rails compose
-their own registry at version 18, minimum 17 (§2.4 Product rails). Gym's
-finite normalized loads carry no registry bound; gym's binding holds every load a write sets within ±2,000 kg
+their own registry at version 18, minimum 17, and gym's and journal's theirs at version 17, minimum 17
+(§2.4 Product rails). Gym's finite normalized loads carry no registry bound; gym's binding holds every load a write sets within ±2,000 kg
 (A.2, Load bound), and a load stored past it stands. Exact zero is a load and an absent target remains
 last time. Derived volume and estimates are explicit null when unavailable. Older clients must
 upgrade. The explicit `other` equipment value remains supported. All legacy
@@ -560,7 +560,9 @@ gym, journal and roadmap. Roadmap's rails serve the composition `roadmap`
 (`packages/api-contract/roadmap/sync/composition.json`, version 18, minimum 17) from a service of its own
 ([roadmap-service.md](roadmap-service.md)). Gym's rails serve the composition `gym`
 (`packages/api-contract/gym/sync/composition.json`, version 17, minimum 17) from the service
-[gym-service.md](gym-service.md) specifies. A client keeps one store for each rails it syncs with, with its own
+[gym-service.md](gym-service.md) specifies, and journal's the composition `journal`
+(`packages/api-contract/journal/sync/composition.json`, version 17, minimum 17) from the service
+[journal-service.md](journal-service.md) specifies. A client keeps one store for each rails it syncs with, with its own
 replicas, door base and live socket, and each store speaks its rails' composition alone.
 
 - **Composition in hello.** From composition version `HELLO_COMPOSITION_SCHEMA` (17), every `200` hello MUST
@@ -596,14 +598,15 @@ replicas, door base and live socket, and each store speaks its rails' compositio
 - **Moving a product.** While a product moves to rails of its own, the shared composition keeps composing and
   binding it and withholds it (§9.2), which changes no version, so no client of the shared composition has to
   upgrade. Dropping the product from the shared composition is a later, normal release: a dropped product
-  raises `minVersion` (above).
+  raises `minVersion` (above). A device whose shared store holds the product's rows and unsent work carries them to
+  the store of the product's own rails (§7.13).
 
 ### §2.5 Client: the local store
 
 The store MUST provide atomic, durable transactions spanning every table below.
 
 ```ts
-type DeviceMeta  = { forkGuard?: string, pendingSignIn?: { account: string } }  // one per local database
+type DeviceMeta  = { forkGuard?: string, pendingSignIn?: { account: string }, carried?: string[] }  // one per local database
 type ReplicaMeta = { replica: string, state: 'anon'|'bound'|'dormant', account?: string,
                      nextN: number, hlc: {ms: number, counter: number}, hlcHigh: Stamp, admittedHigh: Stamp,
                      serverOffsetMs: number, offsetSamples: {offset: number, rtt: number}[],
@@ -696,6 +699,7 @@ type VersionReference = { kind: 'accepted', epoch: string | null, version: E7Ver
   `storeCleared`, its mark of a clear the backend reported, naming the account it was told for ([the web as a
   device](web-device-parity.md) §7 Cleared).
 - `DeviceMeta.pendingSignIn`: an incomplete sign-in, resumed at the next engine start (§7.10).
+- `DeviceMeta.carried`: the products carried out of this store, or into it (§7.13).
 - `DeviceRow`: a product's own device work, which only its product reads and writes. The browser
   engine answers the active replica's rows of a product (`readDeviceRows(product)`, frozen, the same
   object while they stand), and drops one kind of them, the registry's device row `row` matched by
@@ -2346,8 +2350,9 @@ with its work; an Add carries them. Slots stay counted as unsent work until then
 loop while state = bound ∧ ¬authPaused ∧ online:
   tx: number ready entries in commitOrder, up to PUSH_MAX_INTENTS, and while the request body stays
       within PUSH_MAX_BYTES (the first entry of a request always goes), passing over held-back
-      entries, and stopping after the first command entry, at a held-back command entry, or at an
-      inverse slot still waiting once it is offered materialization (§7.3 Undo of an act):
+      entries, those of an undeclared product and those that wait their turn (below), and stopping
+      after the first command entry, at a held-back command entry, or at an inverse slot still
+      waiting once it is offered materialization (§7.3 Undo of an act):
       first conform every sent entry, then each ready entry as it comes to be numbered (Conformance,
           below): a changed entry is stored conformed, and an emptied one ends undone
       n := nextN++, digest, state := sent
@@ -2393,6 +2398,18 @@ server-requested wait: a 503's or a retry's retryAfterMs, from the response's re
          starts before it ends: a kick wakes the sender no earlier, and a leave (§7.3) attempts no
          push during it
 ```
+
+**Undeclared products.** A store may hold entries of a product its registry does not declare: one its composition
+dropped, until the carry takes them (§7.13). An entry is such a one when its scope, or a scope it predicts, belongs to
+no product the registry declares; a tree or an overlay belongs to none where no type governs trees. The sender passes
+over it, a command too, and nothing waits behind it: it takes no number, counts as no work to send, and stays as it is,
+with no notice. In the numbering transaction a `sent` one first gives its `n` back, as an emptied entry does
+(Conformance, below).
+
+**Its turn.** A product whose service answers otherwise in another order of commands may hold an entry back with the hook
+`waitsItsTurn(product, entry, holding)`. `holding` is what the replica keeps of the product: `{entries, rows, confirmed,
+notices, epoch}`, its device rows as `rows`. The sender asks it of each `ready` entry in the numbering transaction, and
+passes over one that waits as over an undeclared product's; a `sent` entry never waits. Journal's hook is A.3's.
 
 **Conformance.** A push carries no name the replica's registry retires (§2.4). A write queued under an older
 registry, by a build since updated or by an older bundle's tab sharing the store (§7.8), may hold a field or
@@ -2553,6 +2570,8 @@ engine stops on any `426`.
    1. `serverEpoch := epoch`.
    2. Every cursor becomes `null`, and every staging is dropped.
    3. Every `acked` entry with `resultEpoch ≠ epoch` returns to `ready` at its commit position.
+      Steps 2 and 3 pass over what belongs to a product the registry does not declare (§7.4): its rows came from another
+      server, whose epoch its cursor names.
    4. Re-identify (§7.11).
 
    A pull that gives the replica an epoch it did not hold, its first or a changed one, kicks the sender
@@ -3028,6 +3047,8 @@ before its own result is recorded; its resend then carries another digest, the s
 
 A native build can run over a store a newer build wrote, as a build rolled back on TestFlight does.
 
+- The record that a product was carried (§7.13) is kept in both stores, apart from every record an older build writes
+  whole: such a build over the shared store neither reads it nor removes it.
 - A record that never leaves the device is read from the store by every native engine with unknown keys ignored, so an
   older build reads what a newer build wrote as it would without the keys it does not know. These are the journal's
   records (§7.3 Undo of an act: a reversible act and its source entries, preimages, attempts, written values and device
@@ -3168,7 +3189,8 @@ a puller run in the background for another trigger takes it with its own scopes.
 foreground pulls every subscribed scope (§7.5). `k` keeps its value across the background.
 
 Reconciling the subscription set unsubscribes each scope that left it, and resolves the acked
-entries of every scope outside it. It runs at the start of every puller run (§7.5); a push result
+entries of every scope outside it. It leaves alone the scopes and entries of a product the registry does not declare
+(§7.4). It runs at the start of every puller run (§7.5); a push result
 resolves no entry of a scope outside the set. The engine exposes `firstPullComplete(scope)`:
 `CursorRec.booted` for a scope the replica pulls, and true for a scope it does not pull (an `anon`
 replica pulls no product scope). It also exposes `pulledSinceStart(scope)`: true once a pull asked
@@ -3185,6 +3207,12 @@ whose digest check reset the cursor counts on the web, while iOS counts the scop
 it goes again with reaches the head. Observers hear of a scope the first time it gets there.
 
 ### §7.10 Replica lifecycle
+
+A store leaves alone what belongs to a product its registry does not declare (§7.4). No sign-in, sign-out or Discard
+below moves, counts, sends or deletes it, or asks about it: it stays in the replica it was written in until a carry
+takes it (§7.13). A sign-in that would rebind an `anon` replica holding such work makes a new `bound(A)` replica
+instead, and a Discard keeps a replica that still holds some, `dormant` and emptied of the declared products'. Otherwise a
+sign-in between a failed carry and the next would give signed-out work to the account without asking.
 
 **Sign-in as A** follows the lineage rule (D-27), per product. It runs after a hello served as A
 (`as`, §9.1), which states the products in which A holds records (§9.2). An entry's product is its
@@ -3247,7 +3275,8 @@ Then, in one local transaction:
    and retains the source replica and both documents. Other device-row collisions retain the
    destination value. Web and the JS reference accept an optional
    `adoptDeviceRows(product, incomingRows, keptRows)` hook returning the merged product rows, or
-   `undefined` when the product is unhandled.
+   `undefined` when the product is unhandled. Then the hook `entriesToRows` (§7.13), where the product gives it, runs over
+   `bound(A)`: work queued before a sign-out with Keep may meet what other devices wrote since.
 4. Every entry added to A, rebound or moved, takes lineage A, and `bound(A)` observes its stamps
    into `hlc` and `hlcHigh`. `authPaused := false`, and `pendingSignIn` is cleared.
 
@@ -3370,6 +3399,75 @@ transaction holds its caller up.
 
 A sign-in, a sign-out or a re-identify of the active replica runs the puller (§7.5) and ends every
 doubt (§7.9), whether or not its id changed.
+
+### §7.13 Carrying a product to a store of its own
+
+A product that moves to rails of its own (§2.4) leaves a device's **shared store** for its **own store**. The **carry**
+takes the product's **share** of every replica of the shared store, the `anon` and `dormant` ones included: the confirmed
+rows, `SpentId` rows and cursor of its scope, its entries, its notices and its device rows. The registry that declared the
+product in the shared store says what is its. A product whose entries predict into another product's scopes, or that
+keeps an undo journal (§7.3), is not carried so.
+
+The carry runs at each engine start of a build whose shared composition no longer declares the product, before the own
+store says anything. It needs no network. It is three transactions, in this order:
+
+1. **Copy**, in the own store: its replicas become what the shared store holds of the product, with the shared store's
+   active seat and its `pendingSignIn`, whatever an earlier run left there.
+2. **Let go**, in the shared store: record that the product was carried, and drop its share. A `sent` entry among it first
+   gives its `n` back, as §7.4 has it. A `dormant` replica left with nothing is deleted.
+3. **Record**, in the own store: that the product was carried.
+
+The product **lives in** its own store once either store holds that record. Until then its room reads and writes the
+shared store through the registry that declared it, and its own store says no hello and takes no sign-in.
+
+**A run that is cut short or fails** leaves the product where the records say it is, and the next start runs the carry
+again. The other products sync meanwhile, and the shared store leaves the product's share alone (§7.4, §7.10). The room
+draws the `anon` replica while it holds work of the product, whoever is signed in, and otherwise the active one. Work is an
+entry, or a device row §7.10 counts as pending.
+
+**A second run.** Once either store holds the record, step 1 **adds** instead: it takes what an older build, put back over
+the shared store, wrote there since. Nothing in the own store is removed. Two records are needed for this: with the
+shared store's alone, a shared store that was lost or made anew would have the next run replace a store in use. For each
+replica of the shared store that holds anything of the product:
+- it goes to the own store's `anon` replica, or to the replica of its account, made `dormant` where there is none;
+- an entry or a notice that replica already holds, by its local id or its id, is passed over;
+- the rest is added as a sign-in adds work (§7.10 step 3), its device rows merged by the same hook;
+- in a `bound` replica, the confirmed rows of a scope take the place of the own store's when their cursor is whole and of
+  the epoch the own store's replica holds, or that one holds none yet. The run before left the shared store none, so they
+  are the later.
+
+*Work an account took.* A sign-in between two runs gives an account what then still stands signed out in the other store.
+The account keeps it, and the signed-out replica gives it up, whichever store that is in, so nobody signed out reads what
+the account wrote in it since. An entry is known by its local id. A device row under a minted id is known by its key: the
+hook `mintedRows(product, holding)` names each such row, with the local id of the entry that sends it or null, and that
+entry goes with it.
+
+**Signed-out work beside a signed-in seat**, as a sign-in between two runs may leave it, asks its own Add or Discard,
+after a copy and after a second run alike: the `anon` replica becomes the active one, the account's waits `dormant`,
+without the rows it pulled, and `pendingSignIn` names the account (§7.10). A second run moves no other seat: where an
+older build signed in or out over the shared store, the app does the same in the own one.
+
+A run that finds both records and none of the product in the shared store commits nothing.
+
+**What a replica takes across.** Its share, `state` and `account`; `hlc`, `hlcHigh`, `admittedHigh`, its clock offsets
+and reading; and as `serverEpoch` the epoch its cursor names, since the shared store may have met another epoch after a
+failed run. Held entries are released first. It takes a new replica id, `nextN := 1` and `ackThrough := 0`, since the shared
+store goes on using the old id, and every `sent` or `acked` entry returns to `ready` in its commit order: no answer of the
+server it leaves holds at the one it goes to. Staging is not taken. A `dormant` replica takes no confirmed rows.
+
+**The first pull.** The copied cursor was brought to its head by another server, so it does not count: `booted` is cleared,
+and `firstPullComplete` (§7.9) is false until a pull under the own service's epoch is whole. The rows stay drawn meanwhile.
+That service answers a new epoch, which the store meets as §7.5 has it.
+
+**Entries into device rows.** Where sending an entry again could lose its writing, the product gives the hook
+`entriesToRows(product, {entries, rows, confirmed, meeting})`. It returns the product's device rows and, by local id, what
+is left of the intent of each entry it took from. The engine runs it over each `bound` or `dormant` replica at either kind
+of run, over `bound(A)` at every sign-in (§7.10 step 3), and in a second run also over the replica of the own store that
+late work goes to, with `meeting`, the late rows: the hook then takes only the entries whose writing meets one of them. An
+entry left with neither a delta nor a command ends with no notice. One that keeps something stays at its commit position
+without its prediction, `ready`. Journal's hook is A.3's.
+
+`packages/api-contract/journal/sync/corpus/carry.json` plays the carry over two stores and a scripted server.
 
 ---
 
@@ -4412,8 +4510,9 @@ The clock's pair is the registry's `device/journal` row `contentClock`, `localOn
 with the command. Its replica lifecycle is §7.10; it is distinct from the install's ink preference.
 
 **`journal.savePage`** (`day`, `body`, `mood`, `energy`, `source`, `stamp`), both origins:
-1. Validate the actual day and content stamp; invalid → `invalid`. A raw body over the text cap →
-   `too-large`, before considering whether its stamp loses.
+1. Validate in this order, the first that fails deciding: a day that does not exist → `invalid`; a raw body over the
+   text cap → `too-large`; an invalid content stamp → `invalid`. An over-long body with an invalid stamp is `too-large`,
+   and so is one whose stamp would lose.
 2. If a standing page has a content stamp ≥ `stamp`, answer `ok` with no writes: the whole stored
    page wins, including on a tie. No revision, receipt time or watcher changes.
 3. For a blank body under §6.11's whitespace set, use body `""`, null scales and source `typed`.
@@ -4435,9 +4534,13 @@ with the command. Its replica lifecycle is §7.10; it is distinct from the insta
    and are written in the admitting transaction, not a read cache.
 2. Read the account's day under the scope lock. Let `account` be its body or `""`, `here` the
    anonymous body. If `account.trim()` is empty use `here`; else if `here.trim()` is empty use
-   `account`; else if `here` contains `account.trim()` use `here`; else use
+   `account`; else if `here` holds `account` use `here`; else use
    `rtrim(account) + "\n\n" + ltrim(here)`. Here trim uses §6.11's ECMAScript whitespace set.
    This joins account prose first, then the device's, and avoids the contained-body duplicate.
+   **Whole words.** A text holds another where the other, trimmed, stands in it with whitespace of that set, or the
+   text's edge, on both sides. Any occurrence may be the one, an overlapping one too. Punctuation is no boundary, so
+   "a walk, and lunch" does not hold "a walk". This is the rule from composition version 17. Up to version 16 a text holds
+   any run of letters that stands in it: "I know" holds "no", and the "no" is not added.
 3. A blank incoming body retains the account's scales and source. For written input, an incoming
    null scale keeps the account's value, or null when absent; zero replaces it, and source is
    `spoken` when the incoming source is `spoken` or the account's page is `spoken` and its body
@@ -4504,16 +4607,97 @@ behind flag or digest failure. Either arrival order is legal. In one local read-
   persist the new clock, and remove the pending record in that same transaction. Its durable outbox
   now retains the edits. A failed commit or exhausted content clock leaves the pending record intact.
 
-An epoch change invalidates the covering proof, not the retained writing. If the engine has already
-resolved the claim entry, requeue its exact frozen arguments under the **same** claimId/receipt and
-clear the old result atomically; otherwise let its existing entry recover through §7.5/§7.11.
-Wait for the new result and covering pull before reconciliation. Receipt replay appends nothing.
+An epoch change invalidates the covering proof, not the retained writing. If the engine has already resolved the claim
+entry, requeue its exact frozen arguments under the **same** claimId/receipt and clear the old result atomically (beside
+another claim of its day it stays until the new one: *Order*, below); otherwise let its existing entry recover through
+§7.5/§7.11. Wait for the new result and covering pull before reconciliation. Receipt replay appends nothing.
+
+**A day in parts.** From version 17, in a store of journal's own, a day's writing on the device stands in parts, and each
+holds only what was written in it: first the page, or the unsent page over it (below), and then every claim of the day, in
+the order they were written. Several claims of one day come of writing from several seats, as when a person signs out with
+Keep, writes the day again and signs in. They are never merged on the device, and a claim takes in neither the page nor an
+unsent page. In a shared store, up to version 16, a day is drawn from one claim, the first by key that no refusal ended, and
+only without one from its page.
+- *Order.* First the claims this epoch answered, by the `seq` of the answer; then those an earlier epoch answered, by its;
+  then the others, in commit order. So a claim asked again after an epoch change, where another claim of its day stands,
+  keeps its old answer in the record until the new one replaces it: a claim written after it does not pass it.
+- *Drawing.* The screen draws all the parts that hold text, a blank line between them. Scales and source follow `claimPage`
+  step 3 in the same order, with each claim's touched ones over its frozen ones. A claim whose frozen text ends the page, as
+  reconciling finds it below, has **landed**: the page is drawn without that text, the last claim tried first.
+- *Editing.* An edit goes to the part it was made in. The parts at the front and at the back that the new text still begins
+  and ends with stay as they are. What lies between them goes to the first part that changed, and the other parts that
+  changed are emptied. The scales and the source, where the edit changed them, go to the last claim.
+- *Sending.* The service stamps a claim above every save it finds, so a claim that passes an older save wins over it, and
+  what the save deleted comes back. A day's writing therefore goes to the service one piece at a time, in the order it was
+  written. A claim waits (`waitsItsTurn`, §7.4) while the day has an unsent page or an unanswered `savePage`, and while a
+  claim stands before it that no refusal ended.
+- *Settling.* A claim is reconciled over the page without the claims that landed after it. An unsent page of the day
+  settles first, in the same transaction and the same save. An answer settles nothing while the claim's entry is still to
+  be sent. Every save of the day holds the claims that have landed after its first part. A result over the text cap is not
+  saved: the claim stays, takes the edits, and is reconciled once it fits.
+
+A repeated line is the price of claims that are not merged: where another device rewrote the page in between, or a server
+that lost a receipt takes the claim again.
 
 With no intervening page edits, confirmation removes the pending record and displays the joined
 row, committing any retained first-run retirements as a state delta in that same transaction.
 With page edits, backed up requires the reconciled save's result and covering pull; the claim's
 confirmation alone is insufficient. `journal/claim-edit.json` includes the T+4/T+100 loss as a
 negative control and the required delayed-admission, restart and reordered-response outcomes.
+
+**The unsent page.** A save sent again under its first content stamp loses to any later one, and its words go without a
+trace. So a store of journal's own rails keeps the unsent writing of a bound replica's first part in one device row a day,
+`unsentPage:<day>` (`localOnly`): from the bind or the carry (§7.13) until the first pull is complete (§7.9), and after that
+while the row stands or a claim of the day is on its way, from its numbering until it is reconciled. The row holds:
+- `latest`, the document as last written, and `stamp`, the content stamp minted for it;
+- `seen`, the content stamps of the pages whose writing it holds: the confirmed one it was written over, and its own saves,
+  any of which a server may have admitted;
+- `over`, the texts it was written over, each as a prediction keeps its base: `{rev}`, or `{text}` whole.
+
+*Who writes it.*
+- The hook `entriesToRows` (§7.13) takes the `savePage` out of every queued entry, in commit order; what else the entry
+  holds is still sent. The latest save gives `latest`, without the claims it was sent with, and `stamp`. The stamp of
+  every save is in `seen`. `over` is the base the first of them was predicted over, or its own text where it left the text
+  alone, and the confirmed page's stamp is in `seen` where that base is its text and the save is the later. A base
+  outlives a sign-out with Keep, which deletes the rows, and the move to the own service, which keeps each body's rev.
+- Every writer of a save then updates the row and commits no `savePage`: the editor, Talk and a claim reconciled here. The
+  row first takes in what is still queued for the day.
+- Where two rows of a day meet, at a second run, the one here stands if it knows every stamp of the other. Otherwise, if
+  either is blank, the later one's document stands; if neither is, the two are joined by `claimPage` steps 2 and 3, the one
+  here first. The row keeps the later stamp, and `seen` and `over` of both.
+
+*Settling.* Once the first pull is complete, one local transaction for each day settles the row over the page the replica
+holds, without the claims that landed in it, and deletes it. A day with a claim on its way settles with that claim. The
+first line that fits decides:
+
+| The page | Then | Outcome |
+|---|---|---|
+| there is none, or its stamp is in `seen` | nobody else wrote: `latest` is saved | `saved` |
+| holds no text, and its stamp is above the row's | a clearing erases what was written before it: the day is blank | `cleared` |
+| its text is one of `over` | only its scales changed since: the text of `latest` is saved, with the scales and source of `claimPage` step 3 | `saved` |
+| holds text, and `latest` holds none | nobody deletes words they never saw: the page stands | `unseen` |
+| holds `latest` in whole words (`claimPage` step 2) | the page's text and source stand, with the scales of `claimPage` step 3 | `held` |
+| does not hold it | the two are joined by `claimPage` steps 2 and 3, the page as the account's | `joined` |
+
+A result that equals the page is not saved again. A save is an ordinary `savePage`, under a content stamp minted above the
+page's and the content clock. The second line writes nothing, so it brings back no text whose versions the service erased.
+The fourth is this device's alone: it sends no clearing over words it has only now learned of. A clearing already sent
+replaces them, as any newer save does.
+- **Too long to join.** A result over the text cap is not saved. The row stays with its `latest`, takes the day's writing
+  on, and is settled again at each change, until it fits.
+
+**The editor's draft** is writing the device's own rules refused to save, in a device row of its own:
+`pendingClaim:__editorDraft__`, with `day` and `document`. It is no claim: its key alone tells it from one, and nothing
+sends, orders or settles it. There is one. A write of its day clears it, and a draft of another day takes its place.
+Either way the old draft, where its words are not the ones just written, goes on under
+`pendingClaim:__editorRecovery__<hash>`, the SHA-256 of its JCS. Where two drafts meet, at a sign-in or a second run, the
+one here stays and the incoming one goes on as a recovery.
+
+**Reading and pending work.** Every reader of a day takes the first of these: the editor's draft of the day; the day's
+parts, whose first part is a refused save newer than the day's queued saves, unsent page and confirmed page, else the
+unsent page settled over the page, else the page. So an unsent page hides an older refused save, and not a newer one. A
+day whose parts hold no text is not drawn. In §7.10's pending work each unsent page, each draft and each recovery counts
+as one item, beside the claims counted above.
 
 **First run.** The UI follows Journal's first-run principle in
 [brand foundations](../design/brand-foundations.md) and the first-run boards on

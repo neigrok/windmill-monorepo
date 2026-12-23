@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { COUNTER_LIMIT, MS_LIMIT } from "../core/constants.js";
 import { jcs } from "../core/jcs.js";
 import { ownValue, setOwn } from "../core/maps.js";
+import { BLANK_DOCUMENT, PageJoin, argsDocument, isBlank, rowDocument } from "./join.js";
 import { Refusal, replacementText } from "../server/admit.js";
 
 export const MAX_PAGE_BYTES = 131072;
@@ -81,13 +82,6 @@ export function nextDocumentStamp({
   return stamp;
 }
 
-export function claimBody(account, here) {
-  if (account.trim() === "") return here;
-  if (here.trim() === "") return account;
-  if (here.includes(account.trim())) return here;
-  return `${account.trimEnd()}\n\n${here.trimStart()}`;
-}
-
 function book(ctx, name) {
   ctx.productState[name] ??= {};
   return (ctx.productState[name][ctx.scopeKey] ??= {});
@@ -134,8 +128,8 @@ export class JournalProduct {
       return { deltas: [], write: [] };
     }
     const current = ctx.stored("page", cmd.args.day);
-    const body = claimBody(current?.x.body.text ?? "", cmd.args.body);
-    checkedBody(body);
+    const document = new PageJoin(ctx.registry).document(rowDocument(current), argsDocument(cmd.args));
+    checkedBody(document.body);
     const clocks = book(ctx, "journalContentClocks");
     const stamp = nextDocumentStamp({
       pair: clocks.server,
@@ -144,18 +138,7 @@ export class JournalProduct {
       actor: "srv",
     });
     clocks.server = { ms: stamp.ms, counter: stamp.counter };
-    const written = cmd.args.body.trim() !== "";
-    // The account's page lends its `spoken` to written input only while its body holds text.
-    const standing = (current?.x.body.text ?? "").trim() !== "" ? current.f.source[0] : "typed";
-    const args = {
-      ...cmd.args,
-      body,
-      mood: (written ? cmd.args.mood : null) ?? current?.f.mood[0] ?? null,
-      energy: (written ? cmd.args.energy : null) ?? current?.f.energy[0] ?? null,
-      source: written && standing !== "spoken" ? cmd.args.source : standing,
-      stamp,
-    };
-    const outcome = this.replace(ctx, args);
+    const outcome = this.replace(ctx, { day: cmd.args.day, ...document, stamp });
     setOwn(claims, cmd.args.claimId, {
       digest,
       day: cmd.args.day,
@@ -165,7 +148,7 @@ export class JournalProduct {
   }
 
   replace(ctx, args) {
-    if (args.body.trim() === "") args = { ...args, body: "", mood: null, energy: null, source: "typed" };
+    if (isBlank(args.body)) args = { ...args, ...BLANK_DOCUMENT };
     const current = ctx.stored("page", args.day);
     book(ctx, "journalPages")[args.day] = { updatedAt: ctx.serverNow };
     const names = ["mood", "energy", "source"];

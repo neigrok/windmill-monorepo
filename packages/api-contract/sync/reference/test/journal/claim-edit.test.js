@@ -3,8 +3,11 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { CONSTANTS } from "../../core/constants.js";
 import { stampsOf } from "../../core/rows.js";
+import { PageJoin } from "../../journal/join.js";
 import { compareDocumentStamps } from "../../journal/product.js";
-import { editPendingClaim, onClaimPushResponse, pendingClaimKey, pendingClaimWork, queueClaim, reconcileClaimBody, reconcilePendingClaim } from "../../journal/client.js";
+import { pendingClaimKey, reconciledClaim } from "../../journal/claims.js";
+import { editPendingClaim, onClaimPushResponse, queueClaim, reconcilePendingClaim } from "../../journal/client.js";
+import { pendingJournalWork } from "../../journal/hooks.js";
 import { Device, Replica } from "../../client/replica.js";
 import { signIn, signOut } from "../../client/lifecycle.js";
 import { steadyTiming } from "../../core/clock.js";
@@ -131,9 +134,15 @@ test("pending edits keep their touched fields in document order, whatever order 
 });
 
 test("local reconciliation preserves account prefix on deletion and preserves ambiguous joined text", () => {
-  assert.equal(reconcileClaimBody("Account.\n\nOriginal.", "Original.", ""), "Account.");
-  assert.equal(reconcileClaimBody("Original.", "Original.", "Replacement."), "Replacement.");
-  assert.equal(reconcileClaimBody("Concurrent account rewrite.", "Original.", "New typing."), "Concurrent account rewrite.\n\nNew typing.");
+  const join = new PageJoin(journalRegistry);
+  const reconciled = (joined, latest) => {
+    const document = (body) => ({ body, mood: null, energy: null, source: "typed" });
+    return reconciledClaim(join, document(joined), { base: document("Original."), latest: document(latest), touched: ["body"] }).body;
+  };
+
+  assert.equal(reconciled("Account.\n\nOriginal.", ""), "Account.");
+  assert.equal(reconciled("Original.", "Replacement."), "Replacement.");
+  assert.equal(reconciled("Concurrent account rewrite.", "New typing."), "Concurrent account rewrite.\n\nNew typing.");
 });
 
 test("Keep retains delayed claim edits and resumes their reconciliation after sign-in", () => {
@@ -182,7 +191,7 @@ test("Discard pins pending claim bytes and asks again when edits changed after t
   const v = vectors.find((v) => v.input.occupied && !v.input.strategy);
   const device = new Device(v.expect.trace.find((t) => t.op === "editCommit").device);
   const ctx = { registry: journalRegistry, device, actor: ACTOR, deviceNow: v.input.now + v.input.editAt + 1,
-    pendingDeviceWork: pendingClaimWork, ended: [], nextGestureId: () => "late", newReplicaId: () => "rp_00000000000000000000000000000002" };
+    pendingDeviceWork: pendingJournalWork, ended: [], nextGestureId: () => "late", newReplicaId: () => "rp_00000000000000000000000000000002" };
   const question = signOut(device, ctx);
   assert.equal(question.pending, 1);
   const body = v.input.edit.body + " Later.";

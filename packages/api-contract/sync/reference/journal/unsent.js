@@ -1,0 +1,72 @@
+// A.3 the unsent page: a day's writing in journal's own store from the bind or the carry (§7.13) until the page the service
+// holds is known. Its row is `unsentPage:<day>`.
+
+import { BLANK_DOCUMENT, isBlank, normalized } from "./join.js";
+import { compareDocumentStamps } from "./product.js";
+
+const PREFIX = "unsentPage:";
+export const unsentPageKey = (day) => `${PREFIX}${day}`;
+export const isUnsentPageKey = (key) => key.startsWith(PREFIX);
+export const dayOfUnsentPage = (key) => key.slice(PREFIX.length);
+
+const holdsStamp = (stamps, stamp) => stamps.some((known) => compareDocumentStamps(known, stamp) === 0);
+const union = (stamps, more) => [...stamps, ...more.filter((stamp) => !holdsStamp(stamps, stamp))];
+
+// `latest` is the document as last written and `stamp` its content stamp. `seen` are the content stamps of the pages whose
+// writing it holds: the confirmed one it was written over, and its own saves, which a server may have admitted. `over` are
+// the texts it was written over, each as a prediction keeps its base: by its rev, or whole.
+export class UnsentPage {
+  constructor({ latest, stamp, seen, over }) {
+    Object.assign(this, { latest, stamp, seen, over });
+  }
+
+  // The day written over `page` as the device holds it and draws it, `earlier` unsent writing included. A device that holds
+  // no page of the day has seen none.
+  static writtenOver(page, earlier, latest, stamp) {
+    const seen = earlier?.seen ?? [];
+    return new UnsentPage({
+      latest, stamp,
+      seen: page?.stamp ? union(seen, [page.stamp]) : seen,
+      over: page ? [{ text: page.document.body }] : earlier?.over ?? [],
+    });
+  }
+
+  // Takes in a queued save of the day.
+  withSave(document, stamp) {
+    const written = compareDocumentStamps(this.stamp, stamp) < 0 ? { latest: document, stamp } : { latest: this.latest, stamp: this.stamp };
+    return new UnsentPage({ ...written, seen: union(this.seen, [stamp]), over: this.over });
+  }
+
+  // Two rows of one day: the one here takes in a later run's, unless it knows it already. A clearing erases what was
+  // written before it.
+  joinedWith(late, join) {
+    if ([late.stamp, ...late.seen].every((stamp) => holdsStamp([this.stamp, ...this.seen], stamp))) return this;
+    const last = compareDocumentStamps(this.stamp, late.stamp) < 0 ? late : this;
+    const isCleared = isBlank(this.latest.body) || isBlank(late.latest.body);
+    return new UnsentPage({
+      latest: isCleared ? last.latest : join.both(this.latest, late.latest),
+      stamp: last.stamp,
+      seen: union(this.seen, late.seen),
+      over: [...this.over, ...late.over],
+    });
+  }
+
+  // The settle table: what the day becomes over `page`, `{document, stamp, rev}` or null for none. The first line that fits
+  // decides.
+  settledOver(page, join) {
+    const latest = normalized(this.latest);
+    if (page === null || (page.stamp && holdsStamp(this.seen, page.stamp))) return { outcome: "saved", document: latest };
+
+    const { document, stamp, rev } = page;
+    const isClearedSince = isBlank(document.body) && stamp && compareDocumentStamps(this.stamp, stamp) < 0;
+    if (isClearedSince) return { outcome: "cleared", document };
+
+    const isTextSeen = this.over.some((base) => (base.rev === undefined ? base.text === document.body : base.rev === rev));
+    if (isTextSeen) return { outcome: "saved", document: normalized({ ...join.document(document, latest), body: latest.body }) };
+
+    // Nobody deletes words they never saw.
+    if (isBlank(latest.body)) return { outcome: "unseen", document };
+
+    return { outcome: join.holds(document.body, latest.body) ? "held" : "joined", document: normalized(join.both(document, latest)) };
+  }
+}

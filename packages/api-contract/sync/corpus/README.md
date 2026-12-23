@@ -341,7 +341,7 @@ and no gym subscription.
 
 `journal/` runs against `../journal.registry.json` and Appendix A.3. It has a keyed `page` and a
 nonprimary singleton `journalState`. A blank page remains a stored REST resource and participates
-in the feed and digest; visibility and `holdsRecords` depend on body, mood or energy being answered.
+in the feed and digest; visibility and `holdsRecords` depend on its body alone (`visibleWhen`).
 A `journalState` alone does not make an account hold journal records. Its four ranked fields default
 to `pending`, and `retired` outranks it independently of the envelope stamp.
 
@@ -1176,7 +1176,7 @@ Client vectors drive one device through **client steps**. `reference/vectors/ste
 Input: `{device, ids?, actors?, forkGuards?, draws?, actor?, limits?, renameDeviceKeys?, version?, steps}`.
 
 - `device`: `{meta?, active, replicas: [Replica]}`, where `active` is the id of the replica the steps act
-  on and `meta` is §2.5 `DeviceMeta` `{forkGuard?, pendingSignIn?: {account}}`, present when not empty.
+  on and `meta` is §2.5 `DeviceMeta` `{forkGuard?, pendingSignIn?: {account}, carried?: [product]}`, present when not empty.
 - A Replica is `{meta, confirmed?, spentIds?, cursors?, staging?, known?, outbox?, notices?, device?}`:
   - `meta`: §2.5 `ReplicaMeta`; `clockReading` `{wall, mono, boot}` is present once a sample was taken.
   - `confirmed`: `{scopeRef: [Row]}`.
@@ -1856,4 +1856,6 @@ conflicts claim receipts, alternates server and replica origins, and injects fut
 After each admission it compares the full page to an independent strict-stamp winner, checks digest
 and envelope-clock bounds and checks audit retention. At 60×160 or larger it requires each journal
 path (save, stale save, claim, replay, conflict, blank, future content and a typed claim that keeps a
-spoken page spoken) to occur.
+spoken page spoken) to occur. `reference/test/fuzz/journal-rails.test.js` judges histories at version 16 and
+17 side by side, and `reference/test/fuzz/carry.test.js` plays journal's carry between two stores; both take the same
+controls, and [journal's rails corpus](../../journal/sync/corpus/README.md) says what they hold.
