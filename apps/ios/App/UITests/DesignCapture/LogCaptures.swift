@@ -25,7 +25,7 @@ final class LogCaptures: DesignCapture {
     revealInLog(moment, app)
     capture("gym-log-moment", look, app)
     moment.tap()
-    XCTAssertTrue(app.staticTexts["gym-chart-caption"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["gym-chart-holding"].waitForExistence(timeout: 5))
     capture("gym-movement-record-from-moment", look, app, settle: 1.5)
     back(app)
     XCTAssertTrue(app.descendants(matching: .any)["gym-log"].waitForExistence(timeout: 5))
@@ -66,7 +66,7 @@ final class LogCaptures: DesignCapture {
     XCTAssertTrue(app.buttons["gym-fix-save"].waitForNonExistence(timeout: 5))
     app.buttons["gym-session-movement"].firstMatch.tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-movement-record"].waitForExistence(timeout: 5))
-    choose("gym-record-rename", from: "gym-record-more", app, capturing: "gym-movement-record-menu", look)
+    app.buttons["gym-record-rename"].tap()
     XCTAssertTrue(app.textFields["gym-rename-movement-name"].waitForExistence(timeout: 5))
     app.buttons["Cancel"].tap()
     XCTAssertTrue(app.textFields["gym-rename-movement-name"].waitForNonExistence(timeout: 5)); back(app)
@@ -219,7 +219,7 @@ final class LogCaptures: DesignCapture {
 
   // Bodyweight scrubs like the Record; its rows open the Weigh in sheet.
   func testBodyweight() {
-    captureBoard("06.2-bodyweight", settle: 1.5) { look in
+    captureBoard("R.12-bodyweight", in: Look.both + Look.bothAtAX5, settle: 1.5) { look in
       let app = openLog(look)
       openBodyweightFromLog(app)
       XCTAssertTrue(app.descendants(matching: .any)["gym-bodyweight-chart"].waitForExistence(timeout: 5))
@@ -234,9 +234,9 @@ final class LogCaptures: DesignCapture {
     return app
   }
   func testRecord() {
-    captureBoard("05.6-record", settle: 1.5) { look in openRecord(look) }
+    captureBoard("R.11-record", in: Look.both + Look.bothAtAX5, settle: 1.5) { look in openRecord(look) }
   }
-  // A finger held on the plot rules the point under it and reads it in the window line's place.
+  // A finger held on the plot rules the point under it and reads it in the place of what the window holds.
   func testRecordScrub() {
     captureBoard("05.7-record-scrub", settle: 0.2) { look in
       let app = openRecord(look)
@@ -249,9 +249,6 @@ final class LogCaptures: DesignCapture {
   }
   func openEditMovement(_ look: Look) -> XCUIApplication {
     let app = openRecord(look)
-    for _ in 0..<3 where !app.buttons["gym-record-rename"].exists {
-      app.buttons["gym-record-more"].tap(); _ = app.buttons["gym-record-rename"].waitForExistence(timeout: 3)
-    }
     app.buttons["gym-record-rename"].tap()
     XCTAssertTrue(app.textFields["gym-rename-movement-name"].waitForExistence(timeout: 5))
     return app
@@ -276,13 +273,14 @@ final class LogCaptures: DesignCapture {
     }
   }
 
-  // The whole series, panned back to its earliest workouts.
+  // Everything logged, panned back to its earliest workouts.
   func testRecordPanned() {
     captureBoard("05.8-record-panned", settle: 1.0) { look in
       let app = openRecord(look)
-      let all = app.segmentedControls["gym-record-window"].buttons["All"]
-      all.tap()
-      XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", "the whole series")).firstMatch.waitForExistence(timeout: 5))
+      let window = app.buttons["gym-record-window"]
+      XCTAssertTrue(app.tap({ window.tap() }, until: { app.buttons["All"].waitForExistence(timeout: 3) }))
+      app.buttons["All"].tap()
+      XCTAssertTrue(window.waitForValue("All"))
       let viewport = app.descendants(matching: .any)["gym-chart-viewport"]
       let left = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
       left.press(forDuration: 0.01, thenDragTo: viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)), withVelocity: .fast, thenHoldForDuration: 0)

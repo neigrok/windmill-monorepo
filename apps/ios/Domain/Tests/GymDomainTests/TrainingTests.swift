@@ -13,8 +13,8 @@ struct TrainingTests {
   static let sessionID = ID<Session>(RecordID("session1"))
   static let exerciseID = ID<Exercise>(RecordID("custom01"))
 
-  static func phone() -> Harness {
-    Harness(registry: SyncSchema.registry, start: Instant(ms: now), rules: GymServerRules())
+  static func phone(holdRemovals: Bool = true) -> Harness {
+    Harness(holdRemovals: holdRemovals, registry: SyncSchema.registry, start: Instant(ms: now), rules: GymServerRules())
   }
 
   static func exercise(_ h: Harness) throws {
@@ -240,6 +240,88 @@ struct TrainingTests {
     #expect(try a.drawn(Session.self).isEmpty && b.drawn(Session.self).isEmpty)
     #expect(try a.drawn(TrainingSet.self).isEmpty && b.drawn(TrainingSet.self).isEmpty)
     #expect(try a.runner.cancelHeld(again.gestureId) == false)
+  }
+
+  @Test func discardingAnOpenWorkoutFinishesAndRemovesItAsOneAct() throws {
+    let a = Self.phone(holdRemovals: false), b = a.device()
+    try Self.exercise(a)
+    _ = try Self.start(a)
+    _ = try a.runner.run(AppendSet(Self.set(a)))
+    a.sync()
+
+    a.failNextCommit()
+    #expect(throws: (any Error).self) { try a.runner.runAct(DiscardOpenSession(Self.sessionID)) }
+    #expect(try a.drawn(Session.self).map(\.isOpen) == [true] && a.drawn(TrainingSet.self).map(\.weightKg) == [80])
+
+    _ = try a.runner.run(AppendSet(Self.set(a, weight: 85)))
+    guard case .committed = try a.runner.runAct(DiscardOpenSession(Self.sessionID)) else { Issue.record("the open workout was not discarded"); return }
+    #expect(try a.drawn(Session.self).isEmpty)
+    #expect(try b.drawn(Session.self).map(\.isOpen) == [true])
+
+    a.sync()
+    #expect(try a.drawn(TrainingSet.self).isEmpty && b.drawn(Session.self).isEmpty && b.drawn(TrainingSet.self).isEmpty)
+    #expect(try a.notices(GymRefusal.self).isEmpty)
+    guard case .unchanged = try a.runner.runAct(DiscardOpenSession(Self.sessionID)) else { Issue.record("a discarded workout is already as asked"); return }
+  }
+
+  @Test func aWorkoutStartedAndDiscardedOfflineLeavesTheAccountNothingToRefuse() throws {
+    let a = Self.phone(holdRemovals: false), b = a.device()
+    try Self.exercise(a)
+    _ = try Self.start(a)
+    _ = try a.runner.run(AppendSet(Self.set(a)))
+    a.advance(ms: 60_000)
+    guard case .committed = try a.runner.runAct(DiscardOpenSession(Self.sessionID)) else { Issue.record("the open workout was not discarded"); return }
+    let next = try Self.start(a, id: ID("session2"))
+
+    a.sync()
+    #expect(try a.notices(GymRefusal.self).isEmpty)
+    #expect(try a.drawn(Session.self).map(\.id) == [next])
+    #expect(try b.drawn(Session.self).map(\.id) == [next])
+    #expect(try b.drawn(TrainingSet.self).isEmpty)
+  }
+
+  @Test func anOpenWorkoutFinishedOnAnotherDeviceIsStillDiscarded() throws {
+    let a = Self.phone(holdRemovals: false), b = a.device()
+    try Self.exercise(a)
+    _ = try Self.start(a)
+    _ = try a.runner.run(AppendSet(Self.set(a)))
+    a.sync()
+
+    _ = try a.runner.run(FinishSession(id: Self.sessionID))
+    a.advance(ms: 60_000)
+    #expect(try b.drawn(Session.self).map(\.isOpen) == [true])
+    guard case .committed = try b.runner.runAct(DiscardOpenSession(Self.sessionID)) else { Issue.record("the workout open here was not discarded"); return }
+    a.sync()
+    #expect(try a.drawn(Session.self).isEmpty && b.drawn(Session.self).isEmpty)
+    #expect(try a.notices(GymRefusal.self).isEmpty && b.notices(GymRefusal.self).isEmpty)
+
+    _ = try Self.start(a, id: ID("session2"))
+    _ = try a.runner.run(FinishSession(id: ID("session2")))
+    a.sync()
+    guard case .committed = try b.runner.runAct(DiscardOpenSession(ID("session2"))) else { Issue.record("the finished workout was not discarded"); return }
+    a.sync()
+    #expect(try a.drawn(Session.self).isEmpty && b.drawn(Session.self).isEmpty)
+    #expect(try b.notices(GymRefusal.self).isEmpty)
+  }
+
+  @Test func anOpenWorkoutDiscardedOnTwoDevicesIsGoneOnBoth() throws {
+    let a = Self.phone(holdRemovals: false), b = a.device()
+    try Self.exercise(a)
+    _ = try Self.start(a)
+    a.sync()
+
+    guard case .committed = try a.runner.runAct(DiscardOpenSession(Self.sessionID)),
+          case .committed = try b.runner.runAct(DiscardOpenSession(Self.sessionID)) else { Issue.record("each device discards the workout it shows open"); return }
+    a.sync()
+    #expect(try a.drawn(Session.self).isEmpty && b.drawn(Session.self).isEmpty)
+    #expect(try a.notices(GymRefusal.self).isEmpty)
+    #expect(try b.notices(GymRefusal.self).map(\.refusal) == [GymRefusal(Refused(.unknownRecord, subject: Self.sessionID.ref, path: .notice))])
+    let log = try b.runner.read(Session.scope) { try TrainingLog($0) }
+    #expect(try b.notices(GymRefusal.self).map { $0.isAnswered(by: log) } == [true])
+
+    // The same refusal on a phone that still draws the workout is news there.
+    let held = TrainingLog(sessions: [Session(id: Self.sessionID, startedAt: Instant(ms: Self.now))], sets: [], moment: log.moment, catalogue: log.catalogue)
+    #expect(try b.notices(GymRefusal.self).map { $0.isAnswered(by: held) } == [false])
   }
 
   @Test func importReceiptDistinguishesAnOmittedAndAnEmptyNoteDespiteIdenticalPrediction() throws {

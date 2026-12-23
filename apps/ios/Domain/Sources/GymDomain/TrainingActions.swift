@@ -148,7 +148,9 @@ public struct FinishSession: Action {
   public init(id: ID<Session>, finishedAt: Instant? = nil) { self.id = id; self.finishedAt = finishedAt }
   public var scope: ScopeRef { Session.scope }
   public func load(_ read: Reader) throws -> TrainingState { try TrainingState(read) }
-  public func decide(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+  public func decide(_ loaded: TrainingState, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> { try decide(loaded) }
+  // A finish mints nothing, so the act that discards an open workout decides it here too.
+  func decide(_ loaded: TrainingState) throws(Violation) -> Decision<Void, GymRefusal> {
     guard let session = loaded.session(id), loaded.drawn.contains(where: { $0.id == id }) else { return .refuse(.gone(id.ref, .predicted)) }
     let at = finishedAt ?? SessionRules.finishAt(session, sets: loaded.sets, now: loaded.moment.now)
     guard SessionRules.canFinishAt(session, sets: loaded.sets, at: at) else { return .refuse(.badInstant(Refused(Gym.Codes.badInstant, subject: id.ref, path: .predicted))) }
@@ -239,6 +241,27 @@ public struct DiscardSession: Action {
       return .refuse(.sessionOpen(Refused(Gym.Codes.sessionOpen, subject: id.ref, path: .predicted)))
     }
     var plan = Plan(); plan.remove(id); return .write(plan)
+  }
+}
+
+// The open workout, discarded from its own screen: its finish, then its removal, as one act, since the account removes no
+// workout it still holds open. One already finished elsewhere is only removed, and one already gone is as asked.
+public struct DiscardOpenSession: ActAction {
+  public let id: ID<Session>
+  public init(_ id: ID<Session>) { self.id = id }
+  public func load(_ read: ActReader) throws -> TrainingState { try read.inScope(Session.scope) { try TrainingState($0) } }
+  public func decide(_ loaded: TrainingState, ids: ActIDSource) throws(Violation) -> ActDecision<Void, GymRefusal> {
+    guard loaded.drawn.contains(where: { $0.id == id }) else { return .unchanged(()) }
+    var segments: [ScopedPlan] = []
+    switch try FinishSession(id: id).decide(loaded) {
+    case .write(let finish, _): segments.append(ScopedPlan(Session.scope, finish))
+    case .unchanged: break
+    case .refuse(let refusal): return .refuse(refusal)
+    }
+    var removal = Plan()
+    removal.remove(id)
+    segments.append(ScopedPlan(Session.scope, removal))
+    return .write(ActPlan(segments), ())
   }
 }
 

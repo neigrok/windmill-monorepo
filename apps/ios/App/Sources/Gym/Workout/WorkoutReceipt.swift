@@ -9,7 +9,9 @@ import SyncCore
   let session: Session
   let sets: [TrainingSet]
   let suggestsKeep: Bool
-  // This workout's plan against its routine as the finish found it (03.32), and the routine's name for its sentences.
+  // What this workout changed in the plan it started with, kept by this phone or read from its routine as the finish found
+  // it (03.32), and the routine's name for its sentences.
+  let started: SessionPlan?
   let changes: PlanChanges
   let routine: String
   var review: WorkoutReview?
@@ -21,10 +23,10 @@ import SyncCore
   var routineMoved = false
   // Done saved the plan: a second Done closes without saving or reporting again.
   var planSaved = false
-  init(session: Session, sets: [TrainingSet], suggestsKeep: Bool = false, routine: Routine? = nil) {
-    self.session = session; self.suggestsKeep = suggestsKeep
+  init(session: Session, sets: [TrainingSet], suggestsKeep: Bool = false, routine: Routine? = nil, started: SessionPlan? = nil) {
+    self.session = session; self.suggestsKeep = suggestsKeep; self.started = started
     self.sets = sets.filter { $0.sessionId == session.id }.sorted { $0.completedAt == $1.completedAt ? $0.id < $1.id : $0.completedAt < $1.completedAt }
-    changes = PlanChanges(session: session, routine: routine)
+    changes = PlanChanges(session: session, routine: routine, started: started)
     self.routine = routine?.name ?? session.name ?? GymReadout.noRoutine
   }
   var offersSave: Bool { changes.offer == .save && !routineMoved }
@@ -34,7 +36,7 @@ import SyncCore
     guard savesPlan, offersSave, !planSaved else { return true }
     let report = { (outcome: String) in gym.telemetry.event("gym_receipt_plan_saved", properties: ["outcome": outcome]) }
     let current = gym.routines.first { $0.id == session.routineId }
-    guard let current, let plan = session.plan, PlanChanges(session: session, routine: current).offer == .save else {
+    guard let current, let plan = session.plan, PlanChanges(session: session, routine: current, started: started).offer == .save else {
       routineMoved = true; report("refused"); return false
     }
     var saved = current; saved.entries = plan.entries
@@ -49,15 +51,43 @@ import SyncCore
   }
   var slight: Bool { sets.count < 4 }
   var title: String { slight ? String(localized: "Ended early.") : String(localized: "Well done.") }
-  func subtitle(_ dates: GymDate) -> String { "\(session.name ?? GymReadout.noRoutine) · \(dates.subtitle(session.startedAt))" }
-  // Each movement once, in the order its first set was logged, with its sets; then each planned movement never begun.
-  var performed: [(exerciseId: ID<Exercise>, reading: String)] {
-    let logged = SetRow.movements(sets)
-    let begun = logged.map { id in
-      (exerciseId: id, reading: GymReadout.target(sets.filter { $0.exerciseId == id }.map { SetTarget(reps: $0.reps, weightKg: $0.weightKg) }))
+  // The workout in one line, each fact only while it is known: *56 min · 15 sets · 4,978 kg*.
+  func facts(_ catalogue: Catalogue) -> String {
+    let readout = SessionReadout(session: session, sets: sets, catalogue: catalogue)
+    let length = readout.durationMs.map { ms in
+      Duration.seconds(max(1, ms / 60_000) * 60).formatted(.units(allowed: [.hours, .minutes], width: .abbreviated).locale(.app))
     }
-    let unbegun = (session.plan?.entries ?? []).map(\.exerciseId).filter { !logged.contains($0) }.map { (exerciseId: $0, reading: String(localized: "not started")) }
-    return begun + unbegun
+    let volume = readout.volumeKg.map { kg in
+      String(localized: "\(kg.formatted(.number.precision(.fractionLength(0...2)).locale(.app))) kg")
+    }
+    return [length, GymCount.of(readout.workingSetCount, .set), volume].compactMap { $0 }.joined(separator: " · ")
+  }
+  // A movement's line: what was lifted, set by set where the sets differ, what the workout changed in its plan, and how it
+  // compares.
+  struct Line: Equatable {
+    let exerciseId: ID<Exercise>
+    let readings: [SpokenText]
+    let changes: [SpokenText]
+    let comparison: SpokenText?
+  }
+  // Each movement once, in the order its first set was logged, then each planned movement never begun, then each one the
+  // workout took out of its plan.
+  @MainActor var lines: [Line] {
+    let logged = SetRow.movements(sets)
+    let unbegun = (session.plan?.entries ?? []).map(\.exerciseId).filter { !logged.contains($0) }
+    let removed = changes.changes.filter { $0.kind == "removed" }.map(\.exerciseId).filter { !logged.contains($0) && !unbegun.contains($0) }
+    let line = { (id: ID<Exercise>, readings: [SpokenText]) in
+      let changed = self.changes.changes.enumerated().filter { $0.element.exerciseId == id }
+      return Line(exerciseId: id, readings: readings, changes: changed.flatMap { $0.element.notes(moved: self.changes.moved.contains($0.offset)) },
+                  comparison: self.review?.against?.movements.first { $0.exerciseId == id.description }?.comparison)
+    }
+
+    let begun = logged.map { id in
+      let lifted = sets.filter { $0.exerciseId == id }.map { SetTarget(reps: $0.reps, weightKg: $0.weightKg) }
+      return line(id, SetTarget.straight(lifted) ? [.scheme(lifted)] : lifted.map(SpokenText.set))
+    }
+    let notStarted = SpokenText(String(localized: "Not started", comment: "The finish receipt: a planned movement with no set logged"))
+    return begun + unbegun.map { line($0, [notStarted]) } + removed.map { line($0, []) }
   }
   // The server reviews the workout it holds, so the review is read once the log has answered its finish, the last sets
   // landed before it.
@@ -86,15 +116,19 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     let reps: Int
     let previous: Double?
     let previousAt: Int64?
-    func sentence(_ catalogue: Catalogue, dates: GymDate) -> String? {
+    // What was lifted, and the best it passed: *Pull-up 12.5 × 8*, *Past 10 from Oct 15*. Nothing without a best before it.
+    func lines(_ catalogue: Catalogue, dates: GymDate) -> (record: SpokenText, past: String)? {
       guard let previous, let previousAt, value.isFinite, previous.isFinite, weightKg.isFinite else { return nil }
       let name = catalogue.find(ID(RecordID(exerciseId)))?.name ?? String(localized: "Movement")
-      let past = String(localized: "past \(GymReadout.weight(previous)) from \(dates.day(Instant(ms: previousAt), inSentence: true))",
-                        comment: "The record a set beat: past 100 from Sep 23, or past 100 from yesterday")
+      let past = String(localized: "Past \(GymReadout.weight(previous)) from \(dates.day(Instant(ms: previousAt), inSentence: true))",
+                        comment: "The record a set beat: Past 100 from Sep 23, or Past 100 from yesterday")
       switch kind {
-      case "e1rm": return String(localized: "\(name) e1RM \(GymReadout.weight(value)) kg — \(past).")
-      case "heaviest": return String(localized: "\(name) \(GymReadout.weight(value)) kg × \(reps) — \(past).", locale: .app)
-      case "reps-at-weight": return String(localized: "\(name) \(reps) reps at \(GymReadout.weight(weightKg)) kg — \(past).", locale: .app)
+      case "e1rm": return (SpokenText("\(name) \(GymReadout.estimate(value))"), past)
+      case "heaviest": return (SpokenText.set(SetTarget(reps: reps, weightKg: value)).within { "\(name) \($0)" }, past)
+      case "reps-at-weight":
+        return (SpokenText.load(weightKg).within {
+          String(localized: "\(name) \(GymCount.of(reps, .rep)) at \($0)", comment: "A record of reps at a load, after the movement's name: Pull-up 10 reps at 12.5")
+        }, past)
       default: return nil
       }
     }
@@ -103,7 +137,10 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     let sets: Int
     let reps: Int
     let weightKg: Double
-    var reading: String { "\(sets) × \(reps)" + (weightKg == 0 ? "" : " · \(GymReadout.weight(weightKg))") }
+    var reading: SpokenText {
+      SpokenText("\(sets) × \(reps) · \(GymReadout.weight(weightKg))",
+                 spoken: "\(GymCount.of(sets, .set)), \(SpokenText.set(SetTarget(reps: reps, weightKg: weightKg)).spoken)")
+    }
   }
   struct Planned: Decodable, Sendable {
     struct Target: Decodable, Sendable { let reps: Int?; let weightKg: Double? }
@@ -121,36 +158,17 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     let now: Effort
     let before: Effort?
     let planned: Planned?
-    enum Basis { case plan, lastTime, performed }
-    var basis: Basis { planned?.top != nil ? .plan : before != nil ? .lastTime : .performed }
-    var source: String {
-      switch basis {
-      case .plan: String(localized: "receipt-basis.plan", defaultValue: "Plan", comment: "What the finish receipt compares a set against: the routine's plan")
-      case .lastTime: String(localized: "Last time")
-      case .performed: String(localized: "receipt-basis.performed", defaultValue: "Performed",
-                              comment: "What the finish receipt compares a set against: nothing, only what was lifted")
-      }
-    }
-    var detail: String {
+    // The plan the movement fell short of or, planned with none, the last time; nothing once it met its plan.
+    var comparison: SpokenText? {
       if let planned, let top = planned.top {
         let short = top.reps.map { now.reps < $0 } == true && (top.weightKg.map { now.weightKg <= $0 } ?? true)
-        return short ? String(localized: "planned \(GymReadout.target(planned.scheme)) — did \(now.reading)") : "\(GymReadout.target(planned.scheme)) → \(now.reading)"
+        guard short else { return nil }
+        return SpokenText.scheme(planned.scheme).within { String(localized: "Planned \($0)", comment: "The finish receipt: the plan a movement fell short of, Planned 3 × 8 · 16") }
       }
-      if let before { return "\(before.reading) → \(now.reading)" }
-      return now.reading
+      return before?.reading.within { String(localized: "Last time \($0)", comment: "The finish receipt: the same movement in the workout before, Last time 3 × 8 · 16") }
     }
   }
-  struct Against: Decodable, Sendable {
-    let routine: String?
-    let movements: [Movement]
-    var title: String {
-      let bases = Set(movements.map(\.basis))
-      if bases == [.plan] { return String(localized: "Against plan") }
-      if bases == [.lastTime] { return routine.map { String(localized: "Against last \($0)") } ?? String(localized: "Against last time") }
-      if bases == [.performed] { return String(localized: "Performed", comment: "A section of the finish receipt: the movements as performed") }
-      return String(localized: "Comparison")
-    }
-  }
+  struct Against: Decodable, Sendable { let movements: [Movement] }
   let record: Record?
   let against: Against?
   enum CodingKeys: String, CodingKey { case record, against }
@@ -181,228 +199,155 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
   }
 }
 
+// The finish receipt (W.13), all of it one list: the outcome over the workout in one line, the record it set once the log
+// has reviewed it, then a line per movement, the routine's switch ending them. Coach stands beside Done. A workout is
+// discarded from its page or the log.
 struct WorkoutReceipt: View {
   let gym: GymModel
   @Bindable var receipt: WorkoutReceiptData
   @Environment(\.dismiss) var dismiss
   @Environment(\.dynamicTypeSize) var typeSize
   @ScaledMetric(relativeTo: .headline) private var crownSpace = 22
-  @State var discard = false
-  // The large receipt has no grabber; its native toolbar holds the outcome and workout options.
-  var content: some View {
-      List {
-        Group {
-          Section {
-            if typeSize.isAccessibilitySize {
-              Text(receipt.title).font(.title.weight(.bold)).foregroundStyle(GymPalette.ink)
-                .frame(maxWidth: .infinity).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
-                .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            }
-            Text(receipt.subtitle(gym.dates)).font(.subheadline).foregroundStyle(GymPalette.inkDim)
-              .frame(maxWidth: .infinity).multilineTextAlignment(.center)
-              .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            FactTiles(SessionReadout(session: receipt.session, sets: receipt.sets, catalogue: gym.catalogue), ground: .own)
-              .listRowInsets(EdgeInsets(top: RoomSpace.inset, leading: 0, bottom: 0, trailing: 0)).listRowBackground(Color.clear)
-            if receipt.suggestsKeep {
-              Button {
-                gym.telemetry.event("gym_setup_step", properties: ["screen": "receipt", "action": "keep"])
-                gym.workout.handoff = .keep(receipt.session.id); dismiss()
-              } label: {
-                HStack(spacing: RoomSpace.related) {
-                  Image(systemName: "iphone").accessibilityHidden(true)
-                  Text("Only on this phone · \(Text("Keep it").foregroundStyle(GymPalette.accent))")
-                }.font(.footnote).foregroundStyle(GymPalette.inkDim).frame(minHeight: RoomSpace.minimumTarget)
-              }.buttonStyle(.plain).accessibilityIdentifier("workout-keep")
-                .listRowInsets(EdgeInsets(top: 0, leading: RoomSpace.inset, bottom: 0, trailing: 0)).listRowBackground(Color.clear)
-            }
-          }.listRowSeparator(.hidden)
-          if receipt.changes.changeCount > 0 {
-            Section { planChanges.listRowInsets(EdgeInsets()).listRowBackground(Color.clear) }
-          }
-          if let sentence = receipt.review?.record?.sentence(gym.catalogue, dates: gym.dates) {
-            Section {
-              VStack(alignment: .leading, spacing: RoomSpace.small) {
-                Text("Personal record").font(.footnote.weight(.semibold)).foregroundStyle(GymPalette.record)
-                Text(sentence).font(.subheadline).foregroundStyle(GymPalette.ink)
-              }.accessibilityElement(children: .combine).modifier(RecordArrival())
-            }
-          }
-          Section("Performed") {
-            ForEach(receipt.performed, id: \.exerciseId) { movement in
-              GymRow(title: gym.catalogue.find(movement.exerciseId)?.name ?? String(localized: "Movement"), trailing: .fact(movement.reading))
-            }
-          }
-          if let against = receipt.review?.against {
-            Section(against.title) {
-              ForEach(Array(against.movements.enumerated()), id: \.offset) { _, movement in
-                GymRow(title: gym.catalogue.find(ID(RecordID(movement.exerciseId)))?.name ?? String(localized: "Movement"),
-                            meta: Set(against.movements.map(\.basis)).count > 1 ? String(localized: "\(movement.source): \(movement.detail)") : movement.detail)
-              }
-            }
-          }
-          if receipt.readingReview { Section { ProgressView().frame(maxWidth: .infinity) } }
-          if receipt.reviewFailed {
-            Section {
-              RoomTransient(message: String(localized: "The log didn’t answer. The workout is saved."), room: .gym, actionTitle: String(localized: "Try again"),
-                            actionIdentifier: "workout-review-retry") {
-                gym.telemetry.event("gym_action", properties: ["screen": "receipt", "action": "retry"])
-                Task { await receipt.loadReview(gym) }
-              }
-            }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
-          }
-        }.listRowBackground(GymPalette.card)
-      }.modifier(GymPage()).contentMargins(.top, 0, for: .scrollContent)
-        .disabled(gym.accountTransition)
-  }
 
   var body: some View {
-    NavigationStack {
-      content
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-          ToolbarItem(placement: .principal) {
-            if !typeSize.isAccessibilitySize {
-              Text(receipt.title).font(.title.weight(.bold)).foregroundStyle(GymPalette.ink)
-                .accessibilityAddTraits(.isHeader)
+    List {
+      Group {
+        head.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+        if let record = receipt.review?.record?.lines(gym.catalogue, dates: gym.dates) {
+          Section {
+            HStack(spacing: RoomSpace.inset) {
+              Image(systemName: "medal").font(.title2).foregroundStyle(GymPalette.record).accessibilityHidden(true)
+              VStack(alignment: .leading, spacing: 2) {
+                Text(record.record.text).font(.headline).foregroundStyle(GymPalette.record)
+                Text(record.past).font(.subheadline).foregroundStyle(GymPalette.inkDim)
+              }
+            }.accessibilityElement(children: .ignore).accessibilityLabel(String(localized: "Personal record") + ", " + record.record.spoken + ", " + record.past)
+              .accessibilityIdentifier("workout-receipt-record").modifier(RecordArrival())
+          }
+        }
+        Section {
+          ForEach(Array(receipt.lines.enumerated()), id: \.offset) { _, line in
+            ReceiptLine(name: gym.catalogue.find(line.exerciseId)?.name ?? String(localized: "Movement"), line: line)
+              .accessibilityIdentifier("workout-receipt-movement-\(line.exerciseId)")
+          }
+          routine
+        }
+        if receipt.reviewFailed {
+          Section {
+            RoomTransient(message: String(localized: "The log didn’t answer. The workout is saved."), room: .gym, actionTitle: String(localized: "Try again"),
+                          actionIdentifier: "workout-review-retry") {
+              gym.telemetry.event("gym_action", properties: ["screen": "receipt", "action": "retry"])
+              Task { await receipt.loadReview(gym) }
             }
-          }
-          if #available(iOS 26.0, *) {
-            ToolbarItem(placement: .topBarTrailing) { options }.sharedBackgroundVisibility(.hidden)
-          } else {
-            ToolbarItem(placement: .topBarTrailing) { options }
-          }
-        }.roomBar(.gym)
-        .reachBand(onSurface: true) { band }
-    }.modifier(GymPage()).presentationDetents([.large]).presentationDragIndicator(.hidden)
-      .discardWorkoutQuestion(gym, screen: "workout", isPresented: $discard, sets: receipt.sets.count) {
-        guard let result = gym.run(DiscardSession(receipt.session.id)), result.refusal == nil else { return }
-        gym.workout.handoff = .detail(nil); dismiss()
-      }
+          }.listRowInsets(EdgeInsets()).listRowBackground(Color.clear).listRowSeparator(.hidden)
+        }
+      }.listRowBackground(GymPalette.card)
+    }.listSectionSpacing(RoomSpace.panel).contentMargins(.top, RoomSpace.minimumTarget, for: .scrollContent)
+      .disabled(gym.accountTransition)
+      .modifier(GymPage())
+      .reachBand(onSurface: true) { band }
+      .presentationDetents([.large]).presentationDragIndicator(.hidden)
       .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": "receipt"]) }
       .task(id: gym.queuedFinishes.contains(receipt.session.id)) { await receipt.loadReview(gym) }
   }
 
-  // PLAN CHANGES (03.32): every edit of this workout's plan against its routine — the lifter's and applied Coach changes
-  // alike — in the proposal card's change blocks, then one switch that saves them to the routine when Done is taken. A
-  // routine that changed since the start gives the switch's place to a sentence; a workout whose start recorded no
-  // routine revision lists its changes alone.
-  var planChanges: some View {
-    let rank: [ProposalDiff.Kind] = [.changed, .removed, .added]
-    let blocks = receipt.changes.changes.compactMap { change -> (kind: ProposalDiff.Kind, change: RoutineChange)? in
-      switch change.kind {
-      case "retargeted": (.changed, change)
-      case "removed": (.removed, change)
-      case "added": (.added, change)
-      default: nil
+  var head: some View {
+    Section {
+      VStack(spacing: RoomSpace.small) {
+        Text(receipt.title).font(.largeTitle.bold()).foregroundStyle(GymPalette.ink).accessibilityAddTraits(.isHeader)
+        Text(receipt.facts(gym.catalogue)).font(.body).foregroundStyle(GymPalette.inkDim).accessibilityIdentifier("workout-receipt-facts")
+      }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+      if receipt.suggestsKeep {
+        Button {
+          gym.telemetry.event("gym_setup_step", properties: ["screen": "receipt", "action": "keep"])
+          gym.workout.handoff = .keep(receipt.session.id); dismiss()
+        } label: {
+          HStack(spacing: RoomSpace.related) {
+            Image(systemName: "iphone").accessibilityHidden(true)
+            Text("Only on this phone · \(Text("Keep it").foregroundStyle(GymPalette.accent))")
+          }.font(.footnote).foregroundStyle(GymPalette.inkDim).frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget)
+        }.buttonStyle(.plain).accessibilityIdentifier("workout-keep")
       }
-    }.enumerated().sorted { a, b in
-      let left = rank.firstIndex(of: a.element.kind)!, right = rank.firstIndex(of: b.element.kind)!
-      return left != right ? left < right : a.offset < b.offset
-    }.map(\.element)
-    return VStack(alignment: .leading, spacing: 10) {
-      HStack(alignment: .firstTextBaseline) {
-        Text("Plan changes").font(.footnote.weight(.semibold)).textCase(.uppercase).foregroundStyle(GymPalette.accent)
-        Spacer()
-        Text(GymCount.of(receipt.changes.changeCount, .change)).font(.subheadline).foregroundStyle(GymPalette.inkDim)
-      }.accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader).accessibilityIdentifier("workout-receipt-plan-changes")
-      ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
-        Divider().overlay(GymPalette.line)
-        ChangeBlock(kind: block.kind, title: gym.catalogue.find(block.change.exerciseId)?.name ?? String(localized: "Movement"),
-                    fields: ProposalDiff.fields(before: block.change.before, after: block.change.after,
-                                                each: MovementEquipment(gym.catalogue.find(block.change.exerciseId)).each))
-          .padding(.vertical, 4)
-      }
-      if receipt.offersSave {
-        Toggle("Save to \(receipt.routine)", isOn: $receipt.savesPlan).tint(GymPalette.accent).foregroundStyle(GymPalette.ink)
-          .frame(minHeight: RoomSpace.minimumTarget).accessibilityIdentifier("workout-receipt-save-plan")
-      } else if receipt.routineMoved || receipt.changes.offer == .routineChanged {
-        Text("\(receipt.routine) changed since you started.").font(.body).foregroundStyle(GymPalette.inkDim)
-          .frame(minHeight: RoomSpace.minimumTarget, alignment: .leading).accessibilityIdentifier("workout-receipt-routine-changed")
-      }
-    }.modifier(ChangeCard(stroke: GymPalette.accent))
+    }
   }
 
-  var options: some View {
-    WorkoutReceiptMenu(enabled: !gym.accountTransition) {
-      gym.telemetry.event("gym_action", properties: ["screen": "receipt", "action": "menu"])
-    } requestDiscard: {
-      guard !gym.accountTransition else { return }
-      discard = true
-    }.frame(width: RoomSpace.minimumTarget, height: RoomSpace.minimumTarget)
+  // The switch, off until it is turned, saves this workout's plan to its routine when Done is taken. A routine that changed
+  // since the start gives its place to a sentence; a workout whose start recorded no routine revision has neither.
+  @ViewBuilder var routine: some View {
+    if receipt.offersSave {
+      Toggle("Save to \(receipt.routine)", isOn: $receipt.savesPlan).tint(GymPalette.accent).foregroundStyle(GymPalette.ink)
+        .accessibilityIdentifier("workout-receipt-save-plan")
+    } else if receipt.routineMoved || receipt.changes.offer == .routineChanged {
+      Text("\(receipt.routine) changed since you started.").foregroundStyle(GymPalette.inkDim)
+        .accessibilityIdentifier("workout-receipt-routine-changed")
+    }
   }
 
   var band: some View {
-    VStack(spacing: 12) {
+    let stacked = typeSize.isAccessibilitySize
+    let layout = stacked ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+    return VStack(spacing: 12) {
       if GymTransient(gym: gym).shown != nil { GymTransient(gym: gym) }
-      Button {
-        gym.telemetry.event("gym_action", properties: ["screen": "workout", "action": "share"])
-        gym.workout.handoff = .coach
-        dismiss()
-      } label: {
-        HStack(spacing: 8) {
-          Image("gym/coach-crown").renderingMode(.original).resizable().scaledToFit()
-            .frame(width: crownSpace, height: crownSpace * 24 / 22)
-            .frame(width: crownSpace, height: crownSpace).accessibilityHidden(true)
-          Text("Share with Coach")
-        }.frame(maxWidth: .infinity, minHeight: 22)
+      layout {
+        Button {
+          gym.telemetry.event("gym_action", properties: ["screen": "workout", "action": "share"])
+          gym.workout.handoff = .coach
+          dismiss()
+        } label: {
+          HStack(spacing: 8) {
+            Image("gym/coach-crown").renderingMode(.original).resizable().scaledToFit()
+              .frame(width: crownSpace, height: crownSpace * 24 / 22)
+              .frame(width: crownSpace, height: crownSpace).accessibilityHidden(true)
+            Text("Coach")
+          }.padding(.horizontal, RoomSpace.small).frame(maxWidth: stacked ? .infinity : nil, minHeight: 22)
+        }
+          .buttonStyle(RoomSecondaryStyle(room: .gym)).controlSize(.large).buttonBorderShape(.capsule)
+          .accessibilityIdentifier("workout-share-coach")
+          .accessibilityHint(gym.sharingNeedsSignIn ? "Sign in to continue" : gym.coachUnavailable ? "Coach is unavailable" : "Opens Coach to review this workout")
+          .disabled(gym.coachUnavailable)
+        Button {
+          gym.telemetry.event("first_run_choice", properties: ["screen": "workout", "action": "close"])
+          guard receipt.savePlan(gym) else { return }
+          dismiss()
+        } label: { Text("Done").frame(maxWidth: .infinity, minHeight: 22) }
+          .buttonStyle(RoomPrimaryStyle(room: .gym)).accessibilityIdentifier("workout-done")
       }
-        .buttonStyle(RoomSecondaryStyle()).controlSize(.large).buttonBorderShape(.capsule)
-        .accessibilityLabel("👑 Share with Coach")
-        .accessibilityIdentifier("workout-share-coach")
-        .accessibilityHint(gym.sharingNeedsSignIn ? "Sign in to continue" : gym.coachUnavailable ? "Coach is unavailable" : "Opens Coach to review this workout")
-        .disabled(gym.coachUnavailable)
-      Button {
-        gym.telemetry.event("first_run_choice", properties: ["screen": "workout", "action": "close"])
-        guard receipt.savePlan(gym) else { return }
-        dismiss()
-      } label: { Text("Done").frame(maxWidth: .infinity, minHeight: 22) }
-        .buttonStyle(RoomPrimaryStyle(room: .gym)).accessibilityIdentifier("workout-done")
     }.font(.headline).padding(.horizontal, RoomSpace.inset).padding(.top, RoomSpace.inset)
       .disabled(gym.accountTransition)
   }
 }
 
-struct WorkoutReceiptMenu: UIViewRepresentable {
-  let enabled: Bool
-  let opened: () -> Void
-  let requestDiscard: () -> Void
+// A movement on the receipt: its name, what changed in its plan in the accent and what it compares with in dim ink under
+// it, and its reading trailing, or under the name where one line does not hold both sides.
+struct ReceiptLine: View {
+  let name: String
+  let line: WorkoutReceiptData.Line
 
-  func makeCoordinator() -> Coordinator { Coordinator(opened: opened, requestDiscard: requestDiscard) }
-  func makeUIView(context: Context) -> UIButton {
-    let button = UIButton(type: .system)
-    var configuration = UIButton.Configuration.plain()
-    if #available(iOS 26.0, *) { configuration = .glass() }
-    configuration.cornerStyle = .capsule
-    configuration.image = UIImage(systemName: "ellipsis")
-    configuration.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(textStyle: .body)
-    configuration.contentInsets = .zero
-    button.configuration = configuration
-    button.showsMenuAsPrimaryAction = true
-    button.accessibilityLabel = String(localized: "Workout options")
-    button.accessibilityIdentifier = "workout-receipt-options"
-    button.menu = UIMenu(children: [
-      UIAction(title: String(localized: "Discard workout"), image: UIImage(systemName: "trash"), identifier: UIAction.Identifier("workout-discard-receipt"), attributes: .destructive) { [weak coordinator = context.coordinator] _ in
-        coordinator?.requestDiscard()
-      },
-    ])
-    button.addAction(UIAction { [weak coordinator = context.coordinator] _ in coordinator?.opened() }, for: .menuActionTriggered)
-    return button
+  var spoken: String {
+    let reading = line.readings.isEmpty ? [] : [line.readings.map(\.spoken).joined(separator: SpokenText.then)]
+    return ([name] + reading + line.changes.map(\.spoken) + [line.comparison?.spoken].compactMap { $0 }).joined(separator: ", ")
   }
-  func updateUIView(_ button: UIButton, context: Context) {
-    context.coordinator.opened = opened
-    context.coordinator.requestDiscard = requestDiscard
-    button.isEnabled = enabled
-    button.tintColor = UIColor(GymPalette.ink)
+
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: RoomSpace.inset) {
+        VStack(alignment: .leading, spacing: 2) { title; notes }
+        Spacer(minLength: 0)
+        reading
+      }
+      VStack(alignment: .leading, spacing: 2) { title; reading; notes }.frame(maxWidth: .infinity, alignment: .leading)
+    }.accessibilityElement(children: .ignore).accessibilityLabel(spoken)
   }
-  func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIButton, context: Context) -> CGSize? {
-    CGSize(width: RoomSpace.minimumTarget, height: RoomSpace.minimumTarget)
+
+  var title: some View { Text(name).foregroundStyle(GymPalette.ink) }
+
+  @ViewBuilder var reading: some View {
+    if !line.readings.isEmpty { Text(line.readings.map(\.text).joined(separator: " › ")).font(.subheadline).foregroundStyle(GymPalette.inkDim) }
   }
-  @MainActor final class Coordinator {
-    var opened: () -> Void
-    var requestDiscard: () -> Void
-    init(opened: @escaping () -> Void, requestDiscard: @escaping () -> Void) {
-      self.opened = opened; self.requestDiscard = requestDiscard
-    }
+
+  @ViewBuilder var notes: some View {
+    if !line.changes.isEmpty { Text(line.changes.map(\.text).joined(separator: ", ")).font(.subheadline).foregroundStyle(GymPalette.accent) }
+    if let comparison = line.comparison { Text(comparison.text).font(.subheadline).foregroundStyle(GymPalette.inkDim) }
   }
 }
 
