@@ -511,7 +511,7 @@ import XCTest
     return ids
   }
 
-  // Coach over a signed-out workout leads out of it: Build my own closes the sheet, hides the workout and opens a new
+  // Coach over a signed-out workout leads out of it: Build my own leaves Coach, hides the workout and opens a new
   // routine in Routines, and the hidden workout comes back as it was.
   func testCoachOverTheWorkoutOpensItsDoorsBehindIt() {
     let app = XCUIApplication()

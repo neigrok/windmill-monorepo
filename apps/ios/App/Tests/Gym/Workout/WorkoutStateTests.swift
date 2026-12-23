@@ -768,16 +768,40 @@ struct StorePastBound: Action {
             [RestTarget(seconds: 120), RestTarget(seconds: 90), RestTarget(seconds: 90)])
     let reached = { recorder.entries.withLock { $0.filter { $0.name == "gym_rest_target_reached" }.map(\.properties) } }
     workout.reachRest()
-    #expect(workout.restReaches == 0 && reached().isEmpty, "no set, no rest")
+    #expect(workout.rest(first) == nil && workout.restReaches == 0 && reached().isEmpty, "no set, no rest")
     #expect(workout.logSet())
     workout.reachRest(); workout.reachRest()
-    #expect(workout.restReaches == 1 && reached() == [["screen": "workout"]])
+    #expect(workout.rest(first)?.target == RestTarget(seconds: 120) && workout.restReaches == 1 && reached() == [["screen": "workout"]])
     #expect(workout.logSet())
     workout.reachRest()
     #expect(workout.restReaches == 2 && reached() == [["screen": "workout"], ["screen": "workout"]])
-    #expect([WorkoutFacts.spokenRest(sinceMs: 134_000, target: RestTarget(seconds: 120)), WorkoutFacts.spokenRest(sinceMs: 97_000, target: nil),
+    #expect([WorkoutRest(sinceMs: 134_000, target: RestTarget(seconds: 120)).spoken, WorkoutRest(sinceMs: 97_000, target: nil).spoken,
              WorkoutClocks.spoken(3_661_000), WorkoutClocks.spoken(0)] ==
             ["2 minutes, 14 seconds, target 2 minutes", "1 minute, 37 seconds", "1 hour, 1 minute, 1 second", "0 seconds"])
+  }
+
+  @Test func aRestIsReportedAsItsTargetIsReachedAndNeverLate() async throws {
+    let (harness, gym) = try fixture()
+    var draft = Draft(new: Routine(id: gym.runner.mint(Routine.self), name: "Private training name", entries: [
+      RoutineEntry(exerciseId: first, sets: Array(repeating: SetTarget(reps: 5, weightKg: 80), count: 3), restSeconds: 120),
+    ]))
+    #expect(saved(gym.save(&draft)))
+    let planned = try #require(gym.routines.first(where: { $0.id == draft.current.id })), workout = try begin(gym, routine: planned)
+    #expect(workout.restAhead == nil, "no set, no rest")
+
+    #expect(workout.logSet())
+    harness.advance(ms: 119_990)
+    let waiting = Task { await workout.awaitRest() }
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(workout.restReaches == 0)
+    harness.advance(ms: 10)
+    await waiting.value
+    #expect(workout.restReaches == 1)
+
+    #expect(workout.logSet())
+    harness.advance(ms: 120_000)
+    await workout.awaitRest()
+    #expect(workout.restReaches == 1, "the target is already behind")
   }
 
   @Test func setsLoggedOnAStillClockKeepTheirLoggedOrderOnTheLedgerAndTheReceipt() async throws {

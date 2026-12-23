@@ -17,6 +17,8 @@ struct WorkoutClocks: Equatable {
     workoutMs = max(0, until.ms - session.startedAt.ms)
     sinceSetMs = latest.map { max(0, until.ms - $0.ms) }
   }
+  // None before the first set.
+  func rest(target: RestTarget?) -> WorkoutRest? { sinceSetMs.map { WorkoutRest(sinceMs: $0, target: target) } }
   // A clock as the app's locale writes one: *2:14*, *1:02:05*.
   static func reading(_ ms: Int64) -> String {
     let duration = Duration.seconds(max(0, ms / 1_000))
@@ -26,6 +28,27 @@ struct WorkoutClocks: Equatable {
   static func spoken(_ ms: Int64) -> String {
     Duration.seconds(max(0, ms / 1_000)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(.app))
   }
+}
+
+// The rest under way before a movement's next set: the time since the last set, and the movement's rest target where it has one.
+struct WorkoutRest: Equatable {
+  let sinceMs: Int64
+  let target: RestTarget?
+  var reached: Bool { target?.isReached(sinceMs: sinceMs) ?? false }
+  // None with no target.
+  var leftMs: Int64? { target.map { max(0, Int64($0.seconds) * 1_000 - sinceMs) } }
+  var reading: String { WorkoutClocks.reading(sinceMs) }
+  var targetReading: String? { target.map { "/ " + WorkoutClocks.reading(Int64($0.seconds) * 1_000) } }
+  var spoken: String {
+    let since = WorkoutClocks.spoken(sinceMs)
+    guard let target else { return since }
+    return String(localized: "\(since), target \(WorkoutClocks.spoken(Int64(target.seconds) * 1_000))", comment: "Time since the last set, then the rest target")
+  }
+}
+
+struct RestAhead: Equatable {
+  let after: ID<TrainingSet>
+  let target: RestTarget
 }
 
 // One movement in this workout: its sets in the order they were logged, then the current set and the plan still ahead.
@@ -62,6 +85,8 @@ nonisolated struct MovementLedger: Equatable {
     return logged + [open(at: performed, expected: expected, place: .current)]
       + targets.indices.dropFirst(performed + 1).map { open(at: $0, expected: expected, place: .planned) }
   }
+  // The set that waits.
+  var current: Row { rows[performed] }
   // The row at a slot still to lift: the plan's target for it and, from the loads the plan expects of the open slots, its
   // load, nil while it waits on last time.
   func open(at slot: Int, expected: [Double?], place: Place) -> Row {
@@ -439,8 +464,23 @@ struct LogWorkoutSet: Action {
   func restTarget(_ id: ID<Exercise>) -> RestTarget? {
     RestTarget.of(session?.plan?.entries.first { $0.exerciseId == id }, rest: gym.restSettings)
   }
+  func rest(_ id: ID<Exercise>) -> WorkoutRest? { clocks?.rest(target: restTarget(id)) }
+  var latestSet: TrainingSet? { sets.max { $0.completedAt.ms < $1.completedAt.ms } }
+  // The rest before the selected movement's next set, by the set it began after and its target.
+  var restAhead: RestAhead? {
+    guard session?.isOpen == true, let selected, let latestSet, let target = restTarget(selected) else { return nil }
+    return RestAhead(after: latestSet.id, target: target)
+  }
+  // Waits for the rest ahead and reports its target as it is reached. A target already behind is never reported late.
+  func awaitRest() async {
+    guard let selected else { return }
+    while let left = rest(selected)?.leftMs, left > 0 {
+      guard (try? await Task.sleep(for: .milliseconds(left))) != nil else { return }
+      if rest(selected)?.reached == true { reachRest() }
+    }
+  }
   func reachRest() {
-    guard let latest = sets.max(by: { $0.completedAt.ms < $1.completedAt.ms })?.id, latest != restReachedAfter else { return }
+    guard let latest = latestSet?.id, latest != restReachedAfter else { return }
     restReachedAfter = latest
     restReaches += 1
     gym.telemetry.event("gym_rest_target_reached", properties: ["screen": "workout"])

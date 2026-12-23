@@ -688,7 +688,7 @@ final class CoachCaptures: DesignCapture {
     }
   }
 
-  // Push A's workout running, Coach opened from its toolbar on a fresh chat, then Close back to the rack exactly as it was.
+  // Push A's workout running, Coach opened from its toolbar on a fresh chat, then Back to the rack exactly as it was.
   func openCoachOverTheWorkout(_ look: Look, board: String = "change") -> XCUIApplication {
     let app = launchSignedInCoach(look, arguments: ["-coach-board", board])
     open(.routines, app)
@@ -702,9 +702,8 @@ final class CoachCaptures: DesignCapture {
     XCTAssertTrue(coach.wait(for: \.isHittable, toEqual: true, timeout: 5)); coach.tap()
     XCTAssertTrue(app.descendants(matching: .any)["coach-question"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.buttons["coach-history"].exists && !app.descendants(matching: .any)["coach-proposal-header"].exists)
-    app.buttons["coach-close"].tap()
-    XCTAssertTrue(app.descendants(matching: .any)["coach-question"].waitForNonExistence(timeout: 5))
-    XCTAssertEqual([app.textFields["workout-load"].label, app.buttons["workout-reps"].label], [weight, reps], "Close leaves the rack's draft as it was")
+    app.leaveWorkoutCoach()
+    XCTAssertEqual([app.textFields["workout-load"].label, app.buttons["workout-reps"].label], [weight, reps], "Back leaves the rack's draft as it was")
     XCTAssertTrue(app.buttons["workout-log"].isHittable)
     coach.tap()
     XCTAssertTrue(app.descendants(matching: .any)["coach-question"].waitForExistence(timeout: 10))
@@ -712,7 +711,13 @@ final class CoachCaptures: DesignCapture {
   }
 
   func testCoachOverTheWorkout() {
-    captureBoard("08.54-coach-over-the-workout", settle: 1.5) { look in openCoachOverTheWorkout(look) }
+    // W.12: the title is the set that waits, over its rest once a set is logged.
+    captureBoard("W.12-coach-before-the-first-set", settle: 1.5) { look in openCoachOverTheWorkout(look) }
+    captureBoard("W.12-coach-over-the-workout", in: Look.both + Look.bothAtAX5, settle: 1.5) { look in
+      let app = askOverUpperA(look, board: "workout")
+      reveal(app.descendants(matching: .any)["coach-answer"].firstMatch, app)
+      return app
+    }
     captureBoard("08.56-coach-routine-card-next-time", settle: 1.5) { look in
       let app = openCoachOverTheWorkout(look)
       ask("Is Push A still doing anything?", app)
@@ -722,11 +727,7 @@ final class CoachCaptures: DesignCapture {
       XCTAssertTrue(header.label.hasPrefix("Push A, ") && header.label.hasSuffix("suggested changes · next time"), header.label)
       if app.keyboards.firstMatch.exists { app.putCoachKeyboardAway() }
       XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
-      let bar = app.navigationBars["Coach"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-      bar.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
-      RunLoop.current.run(until: Date().addingTimeInterval(1))
-      XCTAssertLessThan(app.navigationBars["Coach"].frame.minY, app.frame.height / 4, "The sheet stands at its large detent")
-      for _ in 0..<6 where header.frame.minY < app.navigationBars["Coach"].frame.maxY { app.coachTranscript.swipeDown(velocity: .slow) }
+      reveal(header, app)
       return app
     }
   }
@@ -751,13 +752,10 @@ final class CoachCaptures: DesignCapture {
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     return app
   }
-  // The sheet at its large detent, the conversation dragged until `element` stands under its bar.
-  func raise(_ app: XCUIApplication, showing element: XCUIElement) {
-    let bar = app.navigationBars["Coach"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    bar.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
-    RunLoop.current.run(until: Date().addingTimeInterval(1))
-    XCTAssertLessThan(app.navigationBars["Coach"].frame.minY, app.frame.height / 4, "The sheet stands at its large detent")
-    for _ in 0..<6 where element.frame.minY < app.navigationBars["Coach"].frame.maxY { app.coachTranscript.swipeDown(velocity: .slow) }
+  // The conversation dragged until `element` stands under the bar; the transcript builds a row only near the screen, so one
+  // far above is not there yet.
+  func reveal(_ element: XCUIElement, _ app: XCUIApplication) {
+    for _ in 0..<6 where !element.exists || element.frame.minY < app.navigationBars["Coach"].frame.maxY { app.coachTranscript.swipeDown(velocity: .slow) }
   }
 
   func testWorkoutProposals() {
@@ -765,7 +763,7 @@ final class CoachCaptures: DesignCapture {
       let app = askOverUpperA(look, board: "workout")
       let header = app.descendants(matching: .any)["coach-workout-proposal-header"]
       XCTAssertTrue(header.label == "This workout, 1 suggested change · now", header.label)
-      raise(app, showing: app.descendants(matching: .any)["coach-answer"].firstMatch)
+      reveal(app.descendants(matching: .any)["coach-answer"].firstMatch, app)
       return app
     }
     // Both waiting: this workout's Apply is the prominent one, the routine's waits for next time in glass (08.56P); then
@@ -774,26 +772,25 @@ final class CoachCaptures: DesignCapture {
       let app = askOverUpperA(look, board: "workout-and-routine")
       let header = app.descendants(matching: .any)["coach-workout-proposal-header"]
       XCTAssertEqual(app.descendants(matching: .any)["coach-proposal-header"].label, "Upper A, 1 suggested change · next time")
-      raise(app, showing: header)
+      reveal(header, app)
       return app
     }
     captureBoard("08.56-coach-proposal-one-of-each-applied", settle: 1.5) { look in
       let app = askOverUpperA(look, board: "workout-and-routine")
-      // The answer settles on the routine's card, this workout's under the bar: raise the sheet and bring it down to reach.
+      // The answer settles on the routine's card, this workout's under the bar: bring it down to reach.
       let apply = app.buttons["coach-apply-workout-proposal"]
-      raise(app, showing: apply)
+      reveal(apply, app)
       apply.tap()
       let header = app.descendants(matching: .any)["coach-workout-proposal-header"]
       XCTAssertTrue(header.waitForValue("Applied", timeout: 10))
       XCTAssertTrue(app.buttons["coach-apply-proposal"].isEnabled, "The routine's change is decided apart")
       XCTAssertEqual(app.descendants(matching: .any)["coach-proposal-header"].label, "Upper A, 1 suggested change · next time")
-      raise(app, showing: header)
+      reveal(header, app)
       return app
     }
     captureBoard("08.57-coach-proposal-out-of-date", settle: 1.5) { look in
       let app = askOverUpperA(look, board: "workout")
-      app.buttons["coach-close"].tap()
-      XCTAssertTrue(app.descendants(matching: .any)["coach-question"].waitForNonExistence(timeout: 5))
+      app.leaveWorkoutCoach()
       for _ in 0..<2 where !app.movementHeader("Seated Cable Row").exists {
         app.descendants(matching: .any)["workout-current-set"].swipeLeft(); RunLoop.current.run(until: Date().addingTimeInterval(0.6))
       }
@@ -806,7 +803,7 @@ final class CoachCaptures: DesignCapture {
       let header = app.descendants(matching: .any)["coach-workout-proposal-header"]
       XCTAssertTrue(header.waitForValue("Out of date", timeout: 10))
       XCTAssertEqual(app.staticTexts["coach-workout-proposal-out-of-date"].label, "You logged Seated Cable Row since this suggestion. Nothing was applied.")
-      raise(app, showing: app.descendants(matching: .any)["coach-answer"].firstMatch)
+      reveal(app.descendants(matching: .any)["coach-answer"].firstMatch, app)
       return app
     }
   }

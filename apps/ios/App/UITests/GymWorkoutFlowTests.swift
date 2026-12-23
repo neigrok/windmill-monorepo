@@ -421,8 +421,8 @@ import XCTest
     let question = app.descendants(matching: .any)["coach-question"]
     XCTAssertTrue(question.waitForExistence(timeout: 10)); question.tap(); question.typeText("Hi")
     clear(question, "Coach's composer")
-    app.buttons["coach-close"].tap()
-    XCTAssertTrue(app.buttons["coach-close"].waitForNonExistence(timeout: 5))
+    XCTAssertFalse(app.buttons["workout-load-done"].exists, "The rack's ✓ stays with the rack's keyboard")
+    app.leaveWorkoutCoach()
     app.descendants(matching: .any)["workout-current-set"].swipeLeft()
     let menu = app.movementHeader("Overhead Press")
     XCTAssertTrue(menu.waitForExistence(timeout: 5)); menu.tap()
@@ -497,17 +497,37 @@ import XCTest
     XCTAssertTrue(load.waitForLabel("Weight, 130 kg total"))
   }
 
-  // Coach over a typed load closes back to the rack exactly as it was, the load in the field.
-  func testCoachOverATypedLoadClosesBackToTheFieldAsItWas() {
+  // Coach over a typed load takes the set that waits for its title, and going back finds the rack as it was, the load in the
+  // field: by the back button, then by a swipe from the edge.
+  func testCoachOverATypedLoadGoesBackToTheFieldAsItWas() {
     let app = launchTypingTheRack()
     let load = app.textFields["workout-load"]
     load.typeText("123")
     XCTAssertTrue(load.waitForValue("123"))
     app.buttons["workout-coach"].tap()
-    XCTAssertTrue(app.buttons["coach-close"].waitForExistence(timeout: 10)); app.buttons["coach-close"].tap()
-    XCTAssertTrue(app.buttons["coach-close"].waitForNonExistence(timeout: 5))
+    let title = app.descendants(matching: .any)["coach-waiting-set"].firstMatch
+    XCTAssertTrue(title.waitForExistence(timeout: 10))
+    XCTAssertTrue(title.label.hasPrefix("Set 3, current, "), title.label)
+    app.leaveWorkoutCoach()
     XCTAssertTrue(load.waitForValue("123") && load.waitForLabel("Weight, 123 kg total"))
-    XCTAssertTrue(app.buttons["workout-log"].isHittable)
+    XCTAssertTrue(app.buttons["workout-log"].isHittable && !app.keyboards.firstMatch.exists)
+
+    let swipeBack = {
+      app.buttons["workout-coach"].tap()
+      XCTAssertTrue(title.waitForExistence(timeout: 10))
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+      XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+      XCTAssertTrue(load.waitForValue("123") && app.buttons["workout-log"].isHittable && !app.keyboards.firstMatch.exists)
+    }
+    swipeBack()
+
+    // Brought back from where a hidden workout waits, the screen zooms, and the swipe is still Coach's alone.
+    app.chooseFromWorkoutTitle("Hide Workout")
+    if #unavailable(iOS 26.0) { app.tabBars.buttons["The log"].tap() }
+    let hidden = app.buttons["gym-hidden-workout"]
+    XCTAssertTrue(hidden.waitForHittable(timeout: 5)); hidden.tap()
+    XCTAssertTrue(app.buttons["workout-log"].waitForHittable(timeout: 5))
+    swipeBack()
   }
 
   // Fix set's load emptied and saved keeps the set's load: only a readable value replaces it.
