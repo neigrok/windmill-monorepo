@@ -8,7 +8,7 @@ them.
 
 **Status:** Approved by the owner on 2026-11-17 and built as a repoint (R-5). Echoes derives, on the
 server, links between a person's past journal pages
-([Echoes](../../backend/products/journal/ECHOES.md)). Its two model calls, one that cuts a page into
+([Echoes](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/journal/ECHOES.md)). Its two model calls, one that cuts a page into
 passages and one that judges pairings, go to the AI service's text door as the writer's background
 work, paid from Windmill's own budgets. The prompts, the schemas, the parsing, the rules of selection
 and the queue of pages due are the backend's, as they were before the move. The build order lives in
@@ -24,6 +24,9 @@ hosted call. The rework of Echoes the owner plans (R-5).
 
 **Depends on:** the AI service's text door, with the background work §3 asks of it; the backend's
 pass signer.
+
+**Now.** The C++ server derives no echo any more: journal left it, and [the journal service](journal-service.md) §7 derives them
+as this document says, through a pass the backend signs for it. Where a line below says the backend calls, read the service.
 
 ## §1 Principles
 
@@ -124,7 +127,7 @@ A page is derived again when the version of a step differs from the one it was d
 that version names the model and effort. The service answers with a class, not a model.
 
 - The backend keeps the model the service serves `medium` from, `claude-sonnet-5`, and the effort
-  `low` by hand (`backend/products/journal/adapters/llm/EchoModel.h`), so every version stored before
+  `low` by hand, so every version stored before
   the move still matches and nothing is derived again (P-6). Each step's test pins its version string.
 - The model is changed by hand, in the change that makes the AI service's tier table serve another
   model for the class. Nothing compares the two automatically.

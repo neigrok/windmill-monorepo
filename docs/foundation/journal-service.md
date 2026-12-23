@@ -19,7 +19,7 @@ tree (`t_b367a955fc55bdce`) and those around it.
 **Not here:**
 - What a page means and how a device edits it: [engine.md A.3](engine.md#a3-journal). This document cites it and
   changes it only where §2 burns or adds something.
-- What an echo is and how one is chosen: [ECHOES.md](../../backend/products/journal/ECHOES.md). The algorithms,
+- What an echo is and how one is chosen: [ECHOES.md](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/journal/ECHOES.md). The algorithms,
   prompts and thresholds move as they are. Their planned rework comes after the move (R-4).
 - Talk, which runs between the device and the AI service, and touches no journal server
   ([journal-talk.md](journal-talk.md)).
@@ -492,7 +492,7 @@ service has acknowledged (C-1).
 ### §8.3 REST
 
 The routes, their status codes and their error sentences are
-[the journal's ARCHITECTURE.md](../../backend/products/journal/ARCHITECTURE.md)'s.
+[the journal's ARCHITECTURE.md](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/journal/ARCHITECTURE.md)'s.
 
 | Route | Answers |
 |---|---|

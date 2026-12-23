@@ -18,11 +18,8 @@ struct WriteRequestState {
   std::atomic<bool> reported{false};
   std::atomic<std::uint64_t> nextObservation{0};
   std::atomic<std::uint64_t> infoOwner{0};
-  std::atomic<std::uint64_t> transportOwner{0};
   std::atomic<bool> infoEmitted{false};
   std::atomic<std::uint64_t> writes{0};
-  std::mutex tallyMutex;
-  std::map<std::string, std::uint64_t> tally;  // the tallies of the request's writes that succeeded, summed
 };
 
 namespace {
@@ -33,7 +30,7 @@ std::shared_ptr<FailureReporter> installedReporter;
 std::function<void(const WriteCompletion&)> installedSink;
 
 bool validMetadata(const std::string& key, const std::string& value) {
-  constexpr std::array reserved{"operation", "product", "door", "outcome", "duration_ms", "request_id", "refused", "code"};
+  constexpr std::array reserved{"operation", "product", "door", "outcome", "duration_ms", "request_id", "code"};
   return !key.empty() && key.size() <= 64 &&
       key.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_") == std::string::npos &&
       std::find(reserved.begin(), reserved.end(), key) == reserved.end() &&
@@ -75,7 +72,6 @@ std::string writeCompletionJson(const WriteCompletion& completion) {
   fields["outcome"] = completion.outcome;
   fields["duration_ms"] = completion.durationMs;
   fields["request_id"] = completion.requestId;
-  if (completion.refused) fields["refused"] = static_cast<Json::UInt64>(completion.refused);
   if (!completion.code.empty()) fields["code"] = completion.code;
   for (const auto& [key, value] : completion.metadata) if (validMetadata(key, value)) fields[key] = value;
   Json::StreamWriterBuilder builder;
@@ -88,7 +84,6 @@ std::string writeCompletionJson(const WriteCompletion& completion) {
 std::string writeRequestId() { return current ? current->id : newRequestId(); }
 std::string freshWriteRequestId() { return newRequestId(); }
 std::string currentWriteRequestId() { return current ? current->id : std::string{}; }
-std::string currentWriteDoor() { return currentObservation ? currentObservation->door() : std::string{}; }
 bool claimWriteIssue() { return !current || !current->reported.exchange(true); }
 void reportWriteWarning(const std::string& operation, const std::string& product, const std::string& door,
                         const std::string& outcome, const std::string& requestId,
@@ -120,23 +115,14 @@ void reportCurrentWriteFailure(const std::exception& error) {
 void reportCurrentUnknownWriteFailure() {
   if (currentObservation) currentObservation->reportUnknownFailure();
 }
-void finishCurrentWriteRefusal(const std::string& code) {
-  if (currentObservation) currentObservation->finish(code);
-}
 void finishCurrentWriteUnchanged() {
   if (currentObservation) currentObservation->finish("unchanged");
 }
 void settleCurrentWriteAs(const std::string& outcome) {
   if (currentObservation) currentObservation->settleAs(outcome);
 }
-void countCurrentWriteRefused(std::uint64_t count) {
-  if (currentObservation) currentObservation->countRefused(count);
-}
 void labelCurrentWrite(const WriteMetadataField& field, const std::string& value) {
   if (currentObservation) currentObservation->metadata({&field, 1}, {{std::string(field.key), value}});
-}
-void labelCurrentWriteCount(const std::string& key, std::uint64_t count) {
-  if (currentObservation) currentObservation->tally(key, count);
 }
 void markCurrentWrite() {
   if (current) ++current->writes;
@@ -167,8 +153,7 @@ WriteObservation::WriteObservation(std::string operation, std::string product, s
   completion_.requestId = state_->id;
   if (completion_.operation == "auth.session.refresh") return;
   std::uint64_t absent = 0;
-  if (state_->infoOwner.compare_exchange_strong(absent, serial_) && completion_.operation == "mcp.transport")
-    state_->transportOwner = serial_;
+  state_->infoOwner.compare_exchange_strong(absent, serial_);
 }
 
 WriteObservation::~WriteObservation() {
@@ -180,12 +165,6 @@ const std::string& WriteObservation::requestId() const { return completion_.requ
 std::uint64_t WriteObservation::writeCount() const { return state_->writes.load(); }
 void WriteObservation::wrote() { ++state_->writes; }
 bool WriteObservation::reportedFailure() const { return failed_ || state_->reported; }
-
-void WriteObservation::ownInfo() {
-  if (state_->infoEmitted) return;
-  std::uint64_t transport = state_->transportOwner.load();
-  if (transport != 0) state_->infoOwner.compare_exchange_strong(transport, serial_);
-}
 
 void WriteObservation::metadata(std::span<const WriteMetadataField> schema,
                                 const std::map<std::string, std::string>& values) {
@@ -214,7 +193,7 @@ void WriteObservation::skip() {
 
 void WriteObservation::finish(std::string outcome) {
   if (finished_.exchange(true)) return;
-  completion_.outcome = failed_ ? failedOutcome_
+  completion_.outcome = failed_ ? "failed"
                         : outcome == "failed" || settledOutcome_.empty() ? std::move(outcome) : settledOutcome_;
   const double elapsed = std::chrono::duration<double, std::milli>(
       std::chrono::steady_clock::now() - started_).count();
@@ -224,16 +203,6 @@ void WriteObservation::finish(std::string outcome) {
   else if (succeeded_ || completion_.outcome == "ok" || completion_.outcome == "unchanged" || completion_.outcome == "stopped")
     completion_.severity = state_->infoOwner == serial_ && !state_->infoEmitted.exchange(true) ? WriteSeverity::info : WriteSeverity::debug;
   quiet_ = completion_.severity == WriteSeverity::info || completion_.severity == WriteSeverity::debug;
-  std::map<std::string, std::uint64_t> carried;
-  {
-    std::lock_guard lock(state_->tallyMutex);
-    if (completion_.severity == WriteSeverity::info || completion_.severity == WriteSeverity::debug) {
-      for (const auto& [key, count] : tally_) state_->tally[key] += count;
-      carried = tally_;
-    }
-    if (state_->infoOwner == serial_) carried = state_->tally;
-  }
-  for (const auto& [key, count] : carried) countBucket(key, count);
   std::function<void(const WriteCompletion&)> sink;
   {
     std::lock_guard lock(configurationMutex);
@@ -266,7 +235,7 @@ void WriteObservation::failure(const std::string& exceptionType) {
     FailureReporter* target = reporter_ ? reporter_ : reporter.get();
     try {
       if (target) target->reportWrite(failureOperation_.empty() ? completion_.operation : failureOperation_, completion_.product, completion_.door,
-                                     failedOutcome_, completion_.requestId, exceptionType);
+                                     "failed", completion_.requestId, exceptionType);
     } catch (...) {}
   }
 }
@@ -276,11 +245,6 @@ void WriteObservation::reportUnknownFailure() { failure("UnknownException"); }
 void WriteObservation::fail(const std::exception& error) {
   reportFailure(error);
   finish("failed");
-}
-void WriteObservation::fail(const std::exception& error, std::string outcome) {
-  if (!finished_) failedOutcome_ = std::move(outcome);
-  reportFailure(error);
-  finish(failedOutcome_);
 }
 void WriteObservation::failUnknown() {
   reportUnknownFailure();

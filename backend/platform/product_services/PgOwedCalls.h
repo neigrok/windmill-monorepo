@@ -23,11 +23,6 @@ public:
 
   const std::vector<ProductService>& services() const { return services_; }
 
-  // The calls an image before owed_service_calls left in owed_roadmap_calls, moved here in one transaction as roadmap's,
-  // and how many. Of a call owed in both, the one whose body carries the later order stands. Asked at the start of a
-  // backend with roadmap configured, before anything is owed.
-  int adoptRoadmapCalls();
-
   // The account's name owed in `txn`: a PUT not yet acknowledged takes this name, its attempts start over, and it moves
   // to a new version, so a sweep calling the name before finishes nothing. It comes due at once, or once a claim's lease
   // or a wait already set ends, so two names are never in flight together from this backend. Its body carries an order

@@ -29,21 +29,22 @@ TEST(oauth_full_authorization_code_flow_with_pkce) {
   CHECK(granted.error == OAuthService::GrantError::ok);
   REQUIRE(granted.tokens.has_value());
 
-  std::optional<ToolCaller> caller = svc.resolveAccessToken(granted.tokens->accessToken, "https://mcp.example.com");
-  REQUIRE(caller.has_value());
-  CHECK_EQ(caller->user, UserId{"u1"});
-  CHECK((caller->connection == ToolConnection{client->clientId, "Claude"}));
+  const std::optional<AccessToken> used = svc.useAccessToken(granted.tokens->accessToken, "https://mcp.example.com");
+  REQUIRE(used.has_value());
+  CHECK_EQ(used->token.user, UserId{"u1"});
+  CHECK_EQ(used->token.clientId, client->clientId);
+  CHECK_EQ(used->clientName, std::string("Claude"));
 
   CHECK(svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource).error ==
         OAuthService::GrantError::invalidGrant);
 
   OAuthService::TokenResult rotated = svc.refresh(granted.tokens->refreshToken, client->clientId);
   CHECK(rotated.error == OAuthService::GrantError::ok);
-  CHECK(svc.resolveAccessToken(rotated.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(rotated.tokens->accessToken, kResource).has_value());
   CHECK(svc.refresh(granted.tokens->refreshToken, client->clientId).error == OAuthService::GrantError::invalidGrant);
 }
 
-TEST(oauth_a_token_whose_client_row_is_gone_still_resolves_with_an_empty_connection_name) {
+TEST(oauth_a_token_whose_client_row_is_gone_still_serves_under_an_empty_name) {
   FakeOAuthRepository repo;
   fake::FakeTokens tokens;
   fake::FakeClock clock;
@@ -57,11 +58,12 @@ TEST(oauth_a_token_whose_client_row_is_gone_still_resolves_with_an_empty_connect
   REQUIRE(granted.tokens.has_value());
 
   repo.clients.erase(client->clientId);
-  std::optional<ToolCaller> caller = svc.resolveAccessToken(granted.tokens->accessToken, kResource);
+  const std::optional<AccessToken> used = svc.useAccessToken(granted.tokens->accessToken, kResource);
 
-  REQUIRE(caller.has_value());
-  CHECK_EQ(caller->user, UserId{"u1"});
-  CHECK((caller->connection == ToolConnection{client->clientId, ""}));
+  REQUIRE(used.has_value());
+  CHECK_EQ(used->token.user, UserId{"u1"});
+  CHECK_EQ(used->token.clientId, client->clientId);
+  CHECK_EQ(used->clientName, std::string(""));
 }
 
 TEST(oauth_token_exchange_rejects_wrong_pkce_verifier) {
@@ -149,7 +151,7 @@ TEST(oauth_grant_date_is_stable_across_refresh_rotation_and_last_used_advances) 
   std::string code = svc.issueCode(client->clientId, kRedirect, challenge, kResource, "", UserId{"u1"}, "session");
   OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource);
 
-  CHECK(svc.resolveAccessToken(granted.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(granted.tokens->accessToken, kResource).has_value());
   CHECK_EQ(svc.listGrants(UserId{"u1"})[0].lastUsedMs, grantedAt);
 
   clock.now += OAuthPolicy::grantTouchThrottleMs + 1;
@@ -157,7 +159,7 @@ TEST(oauth_grant_date_is_stable_across_refresh_rotation_and_last_used_advances) 
   OAuthService::TokenResult rotated = svc.refresh(granted.tokens->refreshToken, client->clientId);
   CHECK(rotated.error == OAuthService::GrantError::ok);
 
-  CHECK(svc.resolveAccessToken(rotated.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(rotated.tokens->accessToken, kResource).has_value());
   std::vector<GrantView> grants = svc.listGrants(UserId{"u1"});
   REQUIRE_EQ(grants.size(), 1u);
   CHECK_EQ(grants[0].grantedMs, grantedAt);
@@ -175,13 +177,13 @@ TEST(oauth_disconnect_drops_the_grant_and_kills_the_token) {
   std::optional<OAuthClient> client = svc.registerClient({kRedirect}, "Claude").client;
   std::string code = svc.issueCode(client->clientId, kRedirect, challenge, kResource, "", UserId{"u1"}, "session");
   OAuthService::TokenResult granted = svc.exchangeCode(code, client->clientId, kRedirect, verifier, kResource);
-  CHECK(svc.resolveAccessToken(granted.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(granted.tokens->accessToken, kResource).has_value());
   CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), 1u);
 
   svc.disconnect(UserId{"u1"}, client->clientId);
 
   CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), 0u);
-  CHECK_FALSE(svc.resolveAccessToken(granted.tokens->accessToken, kResource).has_value());
+  CHECK_FALSE(svc.useAccessToken(granted.tokens->accessToken, kResource).has_value());
   CHECK(svc.refresh(granted.tokens->refreshToken, client->clientId).error == OAuthService::GrantError::invalidGrant);
 }
 
@@ -201,14 +203,14 @@ TEST(oauth_replaying_a_rotated_refresh_token_revokes_the_whole_grant) {
   REQUIRE(first.tokens.has_value());
   OAuthService::TokenResult second = svc.refresh(first.tokens->refreshToken, client->clientId);
   REQUIRE(second.tokens.has_value());
-  CHECK(svc.resolveAccessToken(second.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(second.tokens->accessToken, kResource).has_value());
 
   clock.now += OAuthPolicy::refreshReplayGraceMs + 1;
   OAuthService::TokenResult replayed = svc.refresh(first.tokens->refreshToken, client->clientId);
   CHECK(replayed.error == OAuthService::GrantError::invalidGrant);
   CHECK_FALSE(replayed.tokens.has_value());
 
-  CHECK_FALSE(svc.resolveAccessToken(second.tokens->accessToken, kResource).has_value());
+  CHECK_FALSE(svc.useAccessToken(second.tokens->accessToken, kResource).has_value());
   CHECK(svc.refresh(second.tokens->refreshToken, client->clientId).error ==
         OAuthService::GrantError::invalidGrant);
   CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), static_cast<std::size_t>(0));
@@ -230,7 +232,7 @@ TEST(oauth_a_refresh_token_nobody_ever_issued_leaves_the_live_grant_alone) {
 
   CHECK(svc.refresh("s999999", client->clientId).error == OAuthService::GrantError::invalidGrant);
 
-  CHECK(svc.resolveAccessToken(granted.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(granted.tokens->accessToken, kResource).has_value());
   CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), static_cast<std::size_t>(1));
   CHECK(svc.refresh(granted.tokens->refreshToken, client->clientId).error == OAuthService::GrantError::ok);
 }
@@ -312,7 +314,7 @@ TEST(oauth_an_honest_clients_immediate_retry_of_a_spent_refresh_token_keeps_the_
   CHECK(retried.error == OAuthService::GrantError::invalidGrant);
   CHECK_FALSE(retried.tokens.has_value());
 
-  CHECK(svc.resolveAccessToken(won.tokens->accessToken, kResource).has_value());
+  CHECK(svc.useAccessToken(won.tokens->accessToken, kResource).has_value());
   CHECK_EQ(svc.listGrants(UserId{"u1"}).size(), static_cast<std::size_t>(1));
   OAuthService::TokenResult next = svc.refresh(won.tokens->refreshToken, client->clientId);
   CHECK(next.error == OAuthService::GrantError::ok);

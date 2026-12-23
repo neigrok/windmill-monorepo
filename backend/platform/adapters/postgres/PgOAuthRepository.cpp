@@ -162,7 +162,8 @@ std::optional<AccessToken> PgOAuthRepository::findAccessToken(const std::string&
   pqxx::work txn{*conn};
   pqxx::result rows = txn.exec_params(
       "SELECT t.client_id, t.user_id::text, t.resource, t.scope, t.expires_ms, t.account_generation, "
-      "g.id::text AS grant_id FROM oauth_tokens t JOIN users u ON u.id = t.user_id "
+      "coalesce(c.client_name, '') AS client_name, g.id::text AS grant_id "
+      "FROM oauth_tokens t JOIN users u ON u.id = t.user_id LEFT JOIN oauth_clients c ON c.client_id = t.client_id "
       "LEFT JOIN oauth_grants g ON g.user_id = t.user_id AND g.client_id = t.client_id "
       "WHERE t.token_hash = $1 AND u.deleted_at IS NULL AND u.oauth_generation = t.account_generation "
       "AND g.revoked_ms IS NULL",
@@ -173,6 +174,7 @@ std::optional<AccessToken> PgOAuthRepository::findAccessToken(const std::string&
                                  row["resource"].as<std::string>(), row["scope"].as<std::string>(),
                                  static_cast<UnixMs>(row["expires_ms"].as<long long>()),
                                  row["account_generation"].as<std::uint64_t>()},
+                     row["client_name"].as<std::string>(),
                      row["grant_id"].is_null() ? std::nullopt : std::optional(row["grant_id"].as<std::string>())};
 }
 

@@ -3,33 +3,27 @@
 `SENTRY_DSN` enables Sentry Issues for uncaught request exceptions and handled failures reported
 through `FailureReporter`, and level-warning events for the expected events filed through
 `reportWriteWarning`: never the one failure a request reports, and under a per-minute cap apart from
-the failures' cap, so no burst of them drops a failure. A lapsed AI hold's release is their one
-caller.
+the failures' cap, so no burst of them drops a failure. The conflicts of a paid period's grant are their
+callers.
 `SENTRY_ENVIRONMENT` identifies the deployment and `SENTRY_RELEASE` identifies its build. Unexpected
 request exceptions carry their compiled exception type and matched route, excluding their raw
 messages. Audited application `LOG_*` messages are forwarded separately as structured Sentry Logs; a
-log at error level does not by itself create an Issue. Every composition root installs a
-privacy-safe exception handler before forwarding. It preserves the server JSON 500 response and the
-standalone host's framework error response. Framework, vendor and unknown-source log bodies become a
+log at error level does not by itself create an Issue. The server installs a
+privacy-safe exception handler before forwarding, which preserves its JSON 500 response. Framework, vendor and unknown-source log bodies become a
 fixed diagnostic; only a bounded filename and line number remain.
 
 Each write boundary emits one `write {…}` completion record with static `operation`, bounded
 `product` and `door`, `outcome`, numeric `duration_ms` rounded to 0.01 ms, and an internally generated
-`request_id`, and `refused`, a count, on a write that refused parts of itself while the rest applied — the pointers it
-sent steps that own a subtree (`SPEC.md`, Model, Subtrees) — whatever its outcome, absent when none was and on a
-dry run, which writes nothing. Exactly one successful outer door completion is INFO per request; nested successful
-admissions, commands, publication, server calls and MCP transport use DEBUG. MCP write tools own the
-INFO completion instead of their transport. Refusals use WARN and failures ERROR at every boundary; a write
-that lands nothing completes `unchanged`, and one a person stopped `stopped`, at the level `ok` would take, and
-neither creates an Issue.
+`request_id`. Exactly one successful outer door completion is INFO per request; nested successful
+writes use DEBUG. Refusals use WARN and failures ERROR at every boundary; a write
+that lands nothing completes `unchanged`, at the level `ok` would take, and creates no Issue.
 `WINDMILL_LOG_LEVEL` controls emitted levels and `SENTRY_LOG_LEVEL` independently controls forwarding;
 both default to INFO. Use DEBUG for inner outcomes and timings. Background runs emit a completion only
 after a committed write or failure. Session refresh emits only for a matched UPDATE or failure; its
 successful housekeeping completion always uses DEBUG, including authenticated read requests.
-HTTP response codes, engine codes and tool outcomes are read without modifying wire objects.
-Refusals without a machine code use `http_NNN` or `refused`. Expected refusals — unavailable
-configuration, a busy gym engine, rate limits, invalid tool arguments and every 4xx, a retired path's
-410 included — never create Issues.
+HTTP response codes are read without modifying wire objects.
+Refusals without a machine code use `http_NNN` or `refused`. Expected refusals (unavailable
+configuration, rate limits and every 4xx) never create Issues.
 The 503 `anonymous_ai_unavailable` the issue door (`POST /v1/ai/installations`) and the pass door
 (`POST /v1/ai/passes`) answer while anonymous AI is off keeps its bounded code on their own routes. Storage failures
 and unknown 503 responses remain Issues.
@@ -38,19 +32,12 @@ observation failed or reported a failure, whatever it answered; otherwise INFO f
 4xx and for a 5xx its route reads as an expected refusal (`writeHttpOutcome` under the route's static
 operation and its policy, a read route's included), ERROR for every other 5xx. Its `caller=` is the account the request
 was served as, `anon` for one that sends no credential, or `refused` or `lapsed` for credentials that fail (`SentCaller`,
-`platform/adapters/http/Caller.h`), so a refused credential is a WARN line and never an Issue. A socket's upgrade line
-is written as the connection upgrades, after its gate has read the caller. An upgrade the live channel's gate refuses
-(`/v1/sync/live`) writes no access line: its one line is a WARN `write` completion under `sync.live.upgrade`, door
-`websocket`, naming the refusal (`untrusted-origin`, `malformed`, `upgrade-required`, `unauthenticated`, `unavailable`).
-An upgrade of the retired `/v1/socket` is `roadmap.GET.v1.socket`'s refusal (below).
+`platform/adapters/http/Caller.h`), so a refused credential is a WARN line and never an Issue.
 A full worker-pool queue answers 503 `unavailable` (the App Store claim door, `subscriptions_unavailable`) and files one
-`worker_pool.saturated` Issue per five minutes per pool (`FailureWindow`), the pool named in its detail; a stopping pool files none. A push whose
-bind fails transiently answers 503 `unavailable` and files one `sync.push.bind_unavailable` Issue per five
-minutes, with the exception type.
+`worker_pool.saturated` Issue per five minutes per pool (`FailureWindow`), the pool named in its detail; a stopping pool files none.
 Unexpected exceptions and unclassified 5xx create Issues grouped by static operation and compiled
 exception type; the Issue's `tags.request_id` matches its completion. Nested boundaries share the
-request state and report its first unexpected failure once. Admission, command and postcommit
-publication are separate completions: a failed watcher leaves the committed admission successful.
+request state and report its first unexpected failure once.
 
 `WriteRoutes` registers all HTTP handlers, automatically wrapping mutating verbs and explicitly
 marking GET authentication/OAuth writes. The early advice finds declared write routes before rate
@@ -65,31 +52,9 @@ account-mismatch, clock-ahead, unauthenticated and unavailable results create no
 retention is counted in `platform.retention`. No account/operation id, proof, digest or deadline
 enters these observations. OAuth admission races return the existing `login_required` or
 `invalid_grant` refusal on their existing route completion, without an Issue.
-`WriteRoutes::retire` registers the 20 retired gym write paths and the 14 routes of the server's Coach (the web's
-conversation, the phones' turn wire and anonymous onboarding) listed in `products/gym/routes.cpp`,
-the four writes and four reads of roadmap's own sync listed in
-`products/roadmap/routes.cpp`, and the backend's AI allowance read, `GET /v1/ai/allowance`, in `platform/infra/main.cpp`;
-`WriteRoutes::retireSocket` retires `/v1/socket`, its upgrade refused by a gate and a
-plain GET of it answered as a retired read, both under `roadmap.GET.v1.socket`. Each answers 410
-`client-update-required` before authentication with nothing behind it and emits one WARN completion with outcome
-`client-update-required`, without an Issue, and the rate limiter skips it (`retiredRoute`). MCP's `CompositeToolHost`
-dispatches by the tools' access declarations. Sync admission instruments every intent and catalog command;
-it validates labels against its sealed registry, and a product refusal code (gym's `plan-logged` and `session-finished`
-on a workout plan write, `proposal-superseded` on a workout proposal out of date) completes at WARN under that
-code with no Issue; the movement and the reason stay in the result detail, off the log. A product rule may name a
-refusal by a bounded `rule` from its own allowlist (`labelCurrentWrite`): gym's refusal of a Coach message whose `calls`
-or `receipt` break their shapes completes `invalid` with `rule` `coach-message-shape`, and no part of the message
-reaches the line; a set or target whose load a write enters past ±2,000 kg completes `invalid` with `rule` `load-bound`,
-and the load stays off the line. A consequence beneath the door may count what it did (`labelCurrentWriteCount`): a
-nested write that succeeds carries its own count on its line as a bucket (`1`, `2-5`, `6-20` or `over-20`), a refused or
-failed one carries none, and the request's INFO line — the MCP tool's, `sync.push`, the fork route's — carries the
-counts of every nested write of the request that succeeded, summed, in the same buckets, so the count reaches the line
-production keeps. A roadmap's death that deletes
-the steps of the owner's other roadmaps whose pointer opened it counts `openers_deleted`, how many, and never a roadmap
-or a step. `Heartbeat` and `MailSweep` cover scheduled work
-and mail slots. A tool process writes its structured logs to stderr and keeps stdout for what it answers. Every composition root stops its heartbeat, worker and vendor producers before draining logs and
+`Heartbeat` covers scheduled work. The server stops its heartbeats, workers and vendor producers before draining logs and
 envelopes. `ObservabilityLifetime` preserves producer dependencies, stops producers in reverse order,
-then closes and joins the writer, including stdio EOF and exception exits. Sentry shutdown cancels its
+then closes and joins the writer, on an exception's exit too. Sentry shutdown cancels its
 timer, waits for pending envelopes and releases its HTTP client before stopping its loop.
 
 Stdout/stderr output uses one joinable asynchronous writer and a queue of at most 1,024 records, each
@@ -109,18 +74,13 @@ and SIGTRAP use a signal-safe path over the committed queue slots and preopened 
 the signal. Fatal delivery may leave a partial primary record; the emergency record carries the same
 request id. Queue overflow cannot recover an unqueued record and reports its count. If the emergency
 file cannot be opened, recoverable output and Sentry still receive shutdown counts; a fatal signal
-cannot send a network report. Admission keeps ordered feed publication inside the owner gate and
-emits publication/digest completions after releasing the transaction and gate.
+cannot send a network report.
 
-No completion or Issue contains request/response bodies, names, journal text, training notes,
-questions/answers, email addresses, cookies, tokens, raw exception messages, digest values, cursors,
-replica ids or caller-supplied deduplication ids. Existing authentication/access diagnostics use
+No completion or Issue contains request/response bodies, names, email addresses, cookies, tokens, raw exception
+messages, digest values or replica ids. Existing authentication/access diagnostics use
 account UUIDs; new completion records use no account identifier. Access paths are matched templates
 or `unmatched`. Machine-code allowlists discard arbitrary body strings. Exception messages remain
 available only to existing application responses/storage where those contracts require them.
-
-What the AI service answers reaches a log line as a bounded code word, `unreadable` for anything else
-(`AiServiceClient`), never as its body.
 
 The `/v1/events` endpoint accepts anonymous or authenticated client batches:
 
@@ -203,94 +163,20 @@ healthy events behind them still deliver. While `AMPLITUDE_API_KEY` is unset, th
 `forwarded_at` stays null without errors or retries. A sandbox purchase costs its buyer nothing; it is recorded
 with `environment: sandbox`, and analysis of subscribers excludes it by that property.
 
-The inventory has 91 HTTP write registrations: REST platform 28, roadmap 11 (four of them retired paths of roadmap's own
-sync), gym 34 (29 of them retired paths), journal 11, probe 2; sync 3; MCP transport 2. Excluding the two dev routes
-leaves 89 production HTTP operations. MCP has one write operation
-per write tool in the tables below, and a compatibility alias shares its canonical operation. The catalogs have twenty-two production commands (gym 9, journal 2, roadmap 11: five of its own and
-the engine's three captures and three restores), plus
-fourteen probe commands. Background coverage is every row of the table below whose path is marked
-(background), plus sync publication, Amplitude forwarding and server-event forwarding confirmation. Server-origin entry points include the gym door, ServerCall metadata, session refresh,
-signup fork and the erasure of an account a sign-in finds past its grace.
-
 The HTTP coverage test enumerates every source registration, rejects alternate registration APIs,
-and requires the shared registrar, including handlers in headers and computed method lists; a second
-case requires the registered retired paths to equal the Retire rows of gym's route ledger, and roadmap's routes case
-(`test/products/roadmap/RoutesTest.cpp`) every route its registration declares, with its static operation. `retired_routes` asks the real server each of them and the backend's AI allowance read, and reads its
-refusal lines back. MCP
-and command tests enumerate the real catalogs and exercise each write through the dispatcher
-or admission. Failure, refusal, asynchronous correlation, exact JSON preservation and callback
+and requires the shared registrar, including handlers in headers and computed method lists. Failure, refusal,
+asynchronous correlation, exact JSON preservation and callback
 exception cases use capture sinks. Every test source is listed in `CMakeLists.txt`. Process-level
-`log_lifecycle` regressions run `windmill_log_lifecycle_probe` through 500 rejected MCP writes at EOF and SIGABRT
-with unread stderr, and through shutdown with a permanently full stderr pipe.
-Queue, heartbeat, session and dispatcher tests cover bounded shutdown/loss accounting, idle ticks,
+`log_lifecycle` regressions run `windmill_log_lifecycle_probe` through 500 refused writes at EOF and at SIGABRT,
+and through shutdown with a permanently stalled stdout.
+Queue, heartbeat and session tests cover bounded shutdown/loss accounting, idle ticks,
 actual writes, one INFO completion per request id and two-decimal duration serialization.
 
-Client scope digest mismatches, doubts and scheduled re-pulls are local client transitions. The
-server receives only a scope and cursor, so it cannot label a request as an actual client mismatch
-or doubt. It logs each scope pull/reset and intent/call digest disagreement. Scope digests are
-maintained transactionally; admission/pull do not perform a new full-table digest scan.
-
 In the table, **completion** means all six fields above; **unexpected** means a correlated Issue
-with static operation and compiled type, excluding expected refusals. Export/download reads are
-listed separately because their only server writes are authentication refresh or lazy settlement.
+with static operation and compiled type, excluding expected refusals.
 
 | Path / boundary | Operation | Logged | Sentry Issues |
 | --- | --- | --- | --- |
-| Restore epoch tool (platform; tool) | `sync.epoch.rotate` | completion: `ok`, `already-applied`, argument/configuration refusal, `epoch-mismatch` or failure; no epochs | unexpected |
-| Subtree inventory tool (roadmap; tool; reads only) | `roadmap.subtree.inventory` | completion: `ok`, `configuration-unavailable` or failure; the counts go to stdout, never to a log line | unexpected |
-| Demo seeder (roadmap; tool) | `roadmap.seed-demo` | completion, its verdict the outcome: INFO for `seeded` or `present`, WARN for `noSource` or `stops`, ERROR on a failure; the counts go to stdout, never to a log line | unexpected |
-| `PATCH /v1/journal/nudge` (journal; rest) | `journal.PATCH.v1.journal.nudge` | completion; bounded refusal or result | unexpected |
-| `POST /v1/journal/nudge/pause` (journal; rest) | `journal.POST.v1.journal.nudge.pause` | completion; bounded refusal or result | unexpected |
-| `POST /v1/journal/nudge/unsubscribe` (journal; rest) | `journal.POST.v1.journal.nudge.unsubscribe` | completion; bounded refusal or result | unexpected |
-| `POST /v1/admin/journal/nudge/sweep` (journal; rest) | `journal.POST.v1.admin.journal.nudge.sweep` | completion; bounded refusal or result | unexpected |
-| `POST /v1/journal/echoes/{triggerDay}/offer/dismiss` (journal; rest) | `journal.POST.v1.journal.echoes.triggerday.offer.dismiss` | completion; bounded refusal or result | unexpected |
-| `POST /v1/journal/echoes/{triggerDay}/dismiss` (journal; rest) | `journal.POST.v1.journal.echoes.triggerday.dismiss` | completion; bounded refusal or result | unexpected |
-| `POST /v1/journal/echoes/{triggerDay}/{matchDay}/dismiss` (journal; rest) | `journal.POST.v1.journal.echoes.triggerday.matchday.dismiss` | completion; bounded refusal or result | unexpected |
-| `POST /v1/journal/echoes/{triggerDay}/{matchDay}/useful` (journal; rest) | `journal.POST.v1.journal.echoes.triggerday.matchday.useful` | completion; bounded refusal or result | unexpected |
-| `POST /v1/journal/echoes/{triggerDay}/{matchDay}/opened` (journal; rest) | `journal.POST.v1.journal.echoes.triggerday.matchday.opened` | completion; bounded refusal or result | unexpected |
-| `POST /v1/admin/journal/echo/sweep` (journal; rest) | `journal.POST.v1.admin.journal.echo.sweep` | completion; bounded refusal or result | unexpected |
-| `POST /v1/trees`, `PATCH /v1/trees/{id}`, `DELETE /v1/trees/{id}` and `PUT /v1/trees/{tree}/steps/{step}/subtree` (roadmap; rest; retired) | `roadmap.POST.v1.trees`, `roadmap.PATCH.v1.trees.id`, `roadmap.DELETE.v1.trees.id`, `roadmap.PUT.v1.trees.tree.steps.step.subtree` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/journal/transcribe` (journal; rest; retired) | `journal.POST.v1.journal.transcribe` | completion; `client-update-required` | none: expected refusal |
-| `GET /v1/ai/allowance` (platform; rest; retired) | `platform.GET.v1.ai.allowance` | completion; `client-update-required` | none: expected refusal |
-| `GET /v1/trees`, `GET /v1/trees/{id}`, `GET /v1/trees/{id}/guides`, `GET /v1/trees/{id}/diagnostics`, and `/v1/socket`'s upgrade and plain GET (roadmap; rest; retired) | `roadmap.GET.v1.trees`, `roadmap.GET.v1.trees.id`, `roadmap.GET.v1.trees.id.guides`, `roadmap.GET.v1.trees.id.diagnostics`, `roadmap.GET.v1.socket` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/trees/{id}/fork` (roadmap; rest) | `roadmap.POST.v1.trees.id.fork` | completion; bounded refusal or result; `not-a-root` for a subtree's id; `bad-request-id` for a request key that could name a part or runs past 128 characters; `busy` (503) for a fork the engine could not take now and `request-conflict` (409) for a key sent before with another fork | unexpected |
-| `PUT /v1/trees/{id}/og-image` (roadmap; rest) | `roadmap.PUT.v1.trees.id.og.image` | completion; bounded refusal or result | unexpected |
-| `PUT /v1/trees/{id}/og-video` (roadmap; rest) | `roadmap.PUT.v1.trees.id.og.video` | completion; bounded refusal or result | unexpected |
-| `PATCH /v1/reminders` (roadmap; rest) | `roadmap.PATCH.v1.reminders` | completion; bounded refusal or result | unexpected |
-| `POST /v1/reminders/pause` (roadmap; rest) | `roadmap.POST.v1.reminders.pause` | completion; bounded refusal or result | unexpected |
-| `POST /v1/reminders/unsubscribe` (roadmap; rest) | `roadmap.POST.v1.reminders.unsubscribe` | completion; bounded refusal or result | unexpected |
-| `POST /v1/admin/reminders/sweep` (roadmap; rest) | `roadmap.POST.v1.admin.reminders.sweep` | completion; bounded refusal or result | unexpected |
-| `POST /v1/gym/exercises` (gym; rest; retired) | `gym.POST.v1.gym.exercises` | completion; `client-update-required` | none: expected refusal |
-| `PATCH /v1/gym/exercises/{id}` (gym; rest; retired) | `gym.PATCH.v1.gym.exercises.id` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/gym/sessions` (gym; rest; retired) | `gym.POST.v1.gym.sessions` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/gym/sessions/import` (gym; rest) | `gym.POST.v1.gym.sessions.import` | completion; bounded refusal or result | unexpected |
-| `POST /v1/gym/sessions/{id}/sets` (gym; rest; retired) | `gym.POST.v1.gym.sessions.id.sets` | completion; `client-update-required` | none: expected refusal |
-| `PATCH /v1/gym/sessions/{id}/sets/{setId}` (gym; rest; retired) | `gym.PATCH.v1.gym.sessions.id.sets.setid` | completion; `client-update-required` | none: expected refusal |
-| `DELETE /v1/gym/sessions/{id}/sets/{setId}` (gym; rest; retired) | `gym.DELETE.v1.gym.sessions.id.sets.setid` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/gym/sessions/{id}/finish` (gym; rest; retired) | `gym.POST.v1.gym.sessions.id.finish` | completion; `client-update-required` | none: expected refusal |
-| `DELETE /v1/gym/sessions/{id}` (gym; rest; retired) | `gym.DELETE.v1.gym.sessions.id` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/gym/routines` (gym; rest; retired) | `gym.POST.v1.gym.routines` | completion; `client-update-required` | none: expected refusal |
-| `PUT /v1/gym/routines/{id}` (gym; rest; retired) | `gym.PUT.v1.gym.routines.id` | completion; `client-update-required` | none: expected refusal |
-| `DELETE /v1/gym/routines/{id}` (gym; rest; retired) | `gym.DELETE.v1.gym.routines.id` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/gym/proposals/{id}/apply` (gym; rest; retired) | `gym.POST.v1.gym.proposals.id.apply` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/gym/proposals/{id}/dismiss` (gym; rest; retired) | `gym.POST.v1.gym.proposals.id.dismiss` | completion; `client-update-required` | none: expected refusal |
-| `PUT /v1/gym/preferences` (gym; rest; retired) | `gym.PUT.v1.gym.preferences` | completion; `client-update-required` | none: expected refusal |
-| `PUT /v1/gym/notes` (gym; rest; retired) | `gym.PUT.v1.gym.notes` | completion; `client-update-required` | none: expected refusal |
-| `PUT /v1/gym/notes/{id}` (gym; rest; retired) | `gym.PUT.v1.gym.notes.id` | completion; `client-update-required` | none: expected refusal |
-| `DELETE /v1/gym/notes/{id}` (gym; rest; retired) | `gym.DELETE.v1.gym.notes.id` | completion; `client-update-required` | none: expected refusal |
-| `PUT /v1/gym/bodyweight/{dateLocal}` (gym; rest; retired) | `gym.PUT.v1.gym.bodyweight.datelocal` | completion; `client-update-required` | none: expected refusal |
-| `DELETE /v1/gym/bodyweight/{dateLocal}` (gym; rest; retired) | `gym.DELETE.v1.gym.bodyweight.datelocal` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/gym/sessions/{id}/share` (gym; rest) | `gym.POST.v1.gym.sessions.id.share` | completion; bounded refusal or result | unexpected |
-| `DELETE /v1/gym/sessions/{id}/share` (gym; rest) | `gym.DELETE.v1.gym.sessions.id.share` | completion; bounded refusal or result | unexpected |
-| `POST /v1/gym/sessions/{id}/corrections` (gym; rest; retired) | `gym.POST.v1.gym.sessions.id.corrections` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/gym/log-shares` (gym; rest) | `gym.POST.v1.gym.log.shares` | completion; bounded refusal or result | unexpected |
-| `DELETE /v1/gym/log-shares/{id}` (gym; rest) | `gym.DELETE.v1.gym.log.shares.id` | completion; bounded refusal or result | unexpected |
-| `POST /v1/gym/ask`, `GET /v1/gym/threads`, `GET` and `DELETE /v1/gym/threads/{id}`, `PUT` and `GET /v1/gym/threads/{thread}/attachments/{id}`, `POST /v1/gym/threads/{thread}/generations/{request}/stop` and `POST /v1/gym/threads/{thread}/generations/{request}/routines/{operation}/confirm` (gym; rest; retired) | `gym.POST.v1.gym.ask`, `gym.GET.v1.gym.threads`, `gym.GET.v1.gym.threads.id`, `gym.DELETE.v1.gym.threads.id`, `gym.PUT.v1.gym.threads.thread.attachments.id`, `gym.GET.v1.gym.threads.thread.attachments.id`, `gym.POST.v1.gym.threads.thread.generations.request.stop`, `gym.POST.v1.gym.threads.thread.generations.request.routines.operation.confirm` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/gym/coach/turns`, `GET /v1/gym/coach/turns/{turnId}`, `POST /v1/gym/coach/turns/{turnId}/results`, `POST /v1/gym/coach/turns/{turnId}/stop`, `POST /v1/gym/coach/onboarding` and `GET /v1/gym/coach/onboarding/{requestId}` (gym; rest; retired) | `gym.POST.v1.gym.coach.turns`, `gym.GET.v1.gym.coach.turns.turnid`, `gym.POST.v1.gym.coach.turns.turnid.results`, `gym.POST.v1.gym.coach.turns.turnid.stop`, `gym.POST.v1.gym.coach.onboarding`, `gym.GET.v1.gym.coach.onboarding.requestid` | completion; `client-update-required` | none: expected refusal |
-| `POST /v1/dev/sign-in` (probe; rest) | `probe.POST.v1.dev.sign.in` | completion; bounded refusal or result | unexpected |
-| `POST /v1/dev/sync/epoch` (probe; rest) | `probe.POST.v1.dev.sync.epoch` | completion; bounded refusal or result | unexpected |
-| `POST /mcp (MCP_PATH)` (platform; mcp) | `mcp.transport` | completion; bounded refusal or result | unexpected |
-| `DELETE /mcp (MCP_PATH)` (platform; mcp) | `mcp.session.delete` | completion; bounded refusal or result | unexpected |
 | `POST /v1/auth/magic-link` (platform; rest) | `platform.POST.v1.auth.magic.link` | completion; bounded refusal or result | unexpected |
 | `POST /v1/auth/verify` (platform; rest) | `platform.POST.v1.auth.verify` | completion; bounded refusal or result | unexpected |
 | `POST /v1/auth/verify-code` (platform; rest) | `platform.POST.v1.auth.verify.code` | completion; bounded refusal or result | unexpected |
@@ -319,96 +205,8 @@ listed separately because their only server writes are authentication refresh or
 | `POST /internal/ai-passes` (platform; internal), while `JOURNAL_PLATFORM_SECRET` is set | `ai.server_pass.sign` | completion; `ok`, `unchanged` (INFO, and its access line too) for a person's answer that is not on, `409`, or an account that is gone or closed, `404`; `http_400` (WARN line naming the shape it expected) for another body or feature; no account or pass on the line. Refused `401` as the replica doors are | `503` without `AI_PASS_PRIVATE_SEED`, with a WARN line; anything else unexpected |
 | `POST /v1/events` (platform; rest) | `platform.POST.v1.events` | completion; bounded refusal or result | unexpected |
 | `POST /v1/feedback` (platform; rest) | `platform.POST.v1.feedback` | completion; bounded refusal or result | unexpected |
-| `POST /mcp (MCP_PATH)` (platform; mcp) | `mcp.transport` | completion; bounded refusal or result | unexpected |
-| `DELETE /mcp (MCP_PATH)` (platform; mcp) | `mcp.session.delete` | completion; bounded refusal or result | unexpected |
-| `POST /v1/resend/webhook` (platform; rest) | `platform.POST.v1.resend.webhook` | completion; bounded refusal or result | unexpected |
-| `GET /v1/sync/hello` (platform; sync) | `sync.hello` | completion; bounded refusal or result | unexpected |
-| `POST /v1/sync/push` (platform; sync) | `sync.push` | completion; bounded refusal or result; `openers_deleted`, a count bucket, the steps elsewhere its intents' roadmap deaths deleted | unexpected |
-| `POST /v1/sync/pull` (platform; sync) | `sync.pull` | completion; bounded refusal or result | unexpected |
-| `MCP roadmap_create_tree` (and unambiguous `create_tree` alias) | `mcp.roadmap_create_tree` | completion; bounded refusal or result | unexpected |
-| `MCP roadmap_create_subtree` (and unambiguous `create_subtree` alias) | `mcp.roadmap_create_subtree` | completion, door `mcp`: `ok` for a subtree created, `unchanged` at INFO for one the step already owned, a retry among them; the refusal's code for `kinds-refused`, `no-such-tree`, `not-yours`, `step-gone`, `depth-limit`, `step-opens-a-tree`, nothing created; `refused` for an argument the door cannot read — `nodeId` missing, `kinds` that is no list of kinds; `not-granted` for a grant without write | unexpected |
-| `MCP roadmap_delete_tree` (and unambiguous `delete_tree` alias) | `mcp.roadmap_delete_tree` | completion; bounded refusal or result; `not-a-root` for a subtree's id; `openers_deleted`, a count bucket, the steps elsewhere the deletion took | unexpected |
-| `MCP roadmap_update_tree` (and unambiguous `update_tree` alias) | `mcp.roadmap_update_tree` | completion; bounded refusal or result | unexpected |
-| `MCP roadmap_create_node` (and unambiguous `create_node` alias) | `mcp.roadmap_create_node` | completion; bounded refusal or result; `opens-not-yours` when an `opens` sent a step that owns no subtree names a tree that does not stand or is not the caller's, nothing written; a pointer sent a step that owns a subtree — a present one the create lands on, or the deleted one it revives — that would change its register is answered in `opensRefused` on an `ok` line counting it as `refused`; `kind-unknown` when a `kind` names a kind the legend does not hold, `kind-hue-mismatch` when the `color` sent beside it is another hue than that kind wears, `kind-unnamed` when the node names neither `kind` nor `color` in a legend that has kinds and none of them terracotta | unexpected |
-| `MCP roadmap_delete_node` (and unambiguous `delete_node` alias) | `mcp.roadmap_delete_node` | completion; bounded refusal or result; `branch-unconfirmed` when a step it deletes owns a subtree its `branches` do not name, nothing deleted | unexpected |
-| `MCP roadmap_add_kind` (and unambiguous `add_kind` alias) | `mcp.roadmap_add_kind` | completion; bounded refusal or result | unexpected |
-| `MCP roadmap_remove_kind` (and unambiguous `remove_kind` alias) | `mcp.roadmap_remove_kind` | completion; bounded refusal or result | unexpected |
-| `MCP roadmap_update_kind` (and unambiguous `update_kind` alias) | `mcp.roadmap_update_kind` | completion; bounded refusal or result | unexpected |
-| `MCP roadmap_import_subgraph` (and unambiguous `import_subgraph` alias) | `mcp.roadmap_import_subgraph` | completion; bounded refusal or result; `opens-not-yours` when an `opens` sent a step that owns no subtree names a tree that does not stand or is not the caller's, nothing written, a dry run's too; `owns-a-subtree` when the graft, not a dry run, changed nothing, carried no `progress[]`, and an `opens` it sent a step that owns a subtree, whatever tree it named, was refused — one refused beside a graft that landed, or in a dry run, is answered in `opensRefused` on an `ok` line; every line but a dry run's counts the refused ones as `refused`; `kind-unknown` when a `kind` on any node names a kind the legend does not hold, `kind-hue-mismatch` when the `color` sent beside it is another hue than that kind wears, `kind-unnamed` when a node it would create names neither `kind` nor `color` and the legend the batch leaves has kinds and none of them terracotta; `branch-unconfirmed` when a `tombstone` step owns a subtree its `branches` do not name, nothing applied, a dry run's too; `opens-a-tree` when the graft changed nothing and its `progress[]` recorded no mark and had at least one refused as on a node that opens a tree; | unexpected |
-| `MCP roadmap_update_nodes` (and unambiguous `update_nodes` alias) | `mcp.roadmap_update_nodes` | completion; bounded refusal or result; `opens-not-yours` when an `opens` sent a step that owns no subtree names a tree that does not stand or is not the caller's, nothing written, a dry run's too; `owns-a-subtree` when the call, not a dry run, landed no tree op, carried no mark, and an `opens` it sent a step that owns a subtree, whatever tree it named, was refused — one refused beside a tree op that landed, or in a dry run, is answered in `opensRefused` on an `ok` line; every line but a dry run's counts the refused ones as `refused`; `kind-unknown` when a `kind` in any row names a kind the legend does not hold, `kind-hue-mismatch` when the `color` sent beside it is another hue than that kind wears. `opens-a-tree` when the marks are the call, recorded none and had at least one refused as on a node that opens a tree | unexpected |
-| `MCP roadmap_change_edges` (and unambiguous `change_edges` alias) | `mcp.roadmap_change_edges` | completion; bounded refusal or result | unexpected |
-| `MCP gym_save_note` (and unambiguous `save_note` alias) | `mcp.gym_save_note` | completion; bounded refusal or result | unexpected |
-| `MCP gym_start_session` (and unambiguous `start_session` alias) | `mcp.gym_start_session` | completion; bounded refusal or result | unexpected |
-| `MCP gym_log_set` (and unambiguous `log_set` alias) | `mcp.gym_log_set` | completion; bounded refusal or result (`load-bound` for a load past ±2,000 kg, `load-floor` for a load below its movement's load floor, `clock-ahead` for a set completed past the skew) | unexpected |
-| `MCP gym_finish_session` (and unambiguous `finish_session` alias) | `mcp.gym_finish_session` | completion; bounded refusal or result (`bad-instant` for a finish before the start or the last set) | unexpected |
-| `MCP gym_create_routine` (and unambiguous `create_routine` alias) | `mcp.gym_create_routine` | completion; bounded refusal or result (`load-bound` for a target past ±2,000 kg, `load-floor` for a target below its movement's load floor) | unexpected |
-| `MCP gym_propose_routine_change` (and unambiguous `propose_routine_change` alias) | `mcp.gym_propose_routine_change` | completion; bounded refusal or result (`load-bound` for a changed target past ±2,000 kg, `load-floor` for a target below its movement's load floor) | unexpected |
-| `MCP gym_update_exercise` (and unambiguous `update_exercise` alias) | `mcp.gym_update_exercise` | completion; bounded refusal or result | unexpected |
-| `MCP gym_create_exercise` (and unambiguous `create_exercise` alias) | `mcp.gym_create_exercise` | completion; bounded refusal or result | unexpected |
-| `MCP gym_share_session` (and unambiguous `share_session` alias) | `mcp.gym_share_session` | completion; bounded refusal or result | unexpected |
-| `MCP gym_discard_session` (and unambiguous `discard_session` alias) | `mcp.gym_discard_session` | completion; bounded refusal or result | unexpected |
-| `MCP gym_propose_routine_removal` (and unambiguous `propose_routine_removal` alias) | `mcp.gym_propose_routine_removal` | completion; bounded refusal or result | unexpected |
-| `MCP gym_revoke_share` (and unambiguous `revoke_share` alias) | `mcp.gym_revoke_share` | completion; bounded refusal or result | unexpected |
-| `MCP gym_log_sets` (and unambiguous `log_sets` alias) | `mcp.gym_log_sets` | completion; bounded refusal or result (`load-bound` for a load past ±2,000 kg, judged on every set before any floor, `load-floor` for a load below its movement's load floor) | unexpected |
-| `MCP gym_import_session` (and unambiguous `import_session` alias) | `mcp.gym_import_session` | completion; bounded refusal or result (`load-bound` for a load past ±2,000 kg, judged on every set before any floor, `load-floor` for a load below its movement's load floor) | unexpected |
-| `gym` registry command `gym.start` | `sync.command.gym.start` | completion; command result | unexpected |
-| `gym` registry command `gym.importSession` | `sync.command.gym.importSession` | completion; command result | unexpected |
-| `gym` registry command `gym.correctSession` | `sync.command.gym.correctSession` | completion; command result | unexpected |
-| `gym` registry command `gym.finish` | `sync.command.gym.finish` | completion; command result | unexpected |
-| `gym` registry command `gym.applyProposal` | `sync.command.gym.applyProposal` | completion; command result | unexpected |
-| `gym` registry command `gym.dismissProposal` | `sync.command.gym.dismissProposal` | completion; command result | unexpected |
-| `gym` registry command `gym.applyWorkoutProposal` | `sync.command.gym.applyWorkoutProposal` | completion; command result, `proposal-settled` or `proposal-superseded` | unexpected |
-| `gym` registry command `gym.dismissWorkoutProposal` | `sync.command.gym.dismissWorkoutProposal` | completion; command result, `proposal-settled` or `proposal-superseded` | unexpected |
-| `gym` registry command `gym.closeStale` | `sync.command.gym.closeStale` | completion; command result | unexpected |
-| `journal` registry command `journal.savePage` | `sync.command.journal.savePage` | completion; command result | unexpected |
-| `journal` registry command `journal.claimPage` | `sync.command.journal.claimPage` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.createSubtree` | `sync.command.roadmap.createSubtree` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.recolourKind` | `sync.command.roadmap.recolourKind` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.undoCreateRoadmap` | `sync.command.roadmap.undoCreateRoadmap` | completion; command result, skipped `scope-changed` in its detail while a step elsewhere opens what it would kill | unexpected |
-| `roadmap` registry command `roadmap.undoCreateSubtree` | `sync.command.roadmap.undoCreateSubtree` | completion; command result, skipped `scope-changed` in its detail while a step opens what it would kill | unexpected |
-| `roadmap` registry command `roadmap.redoCreateSubtree` | `sync.command.roadmap.redoCreateSubtree` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.capture` | `sync.command.roadmap.capture` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.captureTree` | `sync.command.roadmap.captureTree` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.captureOverlay` | `sync.command.roadmap.captureOverlay` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.restore` | `sync.command.roadmap.restore` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.restoreTree` | `sync.command.roadmap.restoreTree` | completion; command result | unexpected |
-| `roadmap` registry command `roadmap.restoreOverlay` | `sync.command.roadmap.restoreOverlay` | completion; command result | unexpected |
-| `probe` registry command `probe.capture` | `sync.command.probe.capture` | completion; command result | unexpected |
-| `probe` registry command `probe.captureTree` | `sync.command.probe.captureTree` | completion; command result | unexpected |
-| `probe` registry command `probe.captureOverlay` | `sync.command.probe.captureOverlay` | completion; command result | unexpected |
-| `probe` registry command `probe.restore` | `sync.command.probe.restore` | completion; command result | unexpected |
-| `probe` registry command `probe.restoreTree` | `sync.command.probe.restoreTree` | completion; command result | unexpected |
-| `probe` registry command `probe.restoreOverlay` | `sync.command.probe.restoreOverlay` | completion; command result | unexpected |
-| `probe` registry command `probe.unbranch` | `sync.command.probe.unbranch` | completion; command result | unexpected |
-| `probe` registry command `probe.branch` | `sync.command.probe.branch` | completion; command result | unexpected |
-| `probe` registry command `probe.sprout` | `sync.command.probe.sprout` | completion; command result | unexpected |
-| `probe` registry command `probe.adopt` | `sync.command.probe.adopt` | completion; command result | unexpected |
-| `probe` registry command `probe.start` | `sync.command.probe.start` | completion; command result | unexpected |
-| `probe` registry command `probe.end` | `sync.command.probe.end` | completion; command result | unexpected |
-| `probe` registry command `probe.copy` | `sync.command.probe.copy` | completion; command result | unexpected |
-| `probe` registry command `probe.tick` | `sync.command.probe.tick` | completion; command result | unexpected |
-| `Admission::admit` / `admitBuilt` (replica and server-origin intents; gym 13 types, journal 2 types, roadmap 14 types, probe 10 types) | `sync.admit` | completion; bounded refusal or result; `rule` `coach-message-shape` on gym's refusal of a Coach message's calls or receipt, `rule` `load-bound` on its refusal of a load a write enters past ±2,000 kg; `openers_deleted`, a count bucket, on a roadmap death that deleted steps elsewhere, which the request's INFO line carries summed | unexpected |
-| Roadmap's binding recording a deed in `tree_ops` inside an admission (`products/roadmap/sync/PgRoadmap`, `PgDeeds`) | `roadmap.activity.record` | ERROR report `seq-taken` only, at the admission's door and request: a row already holds the roadmap's seq, so the deed is lost and the intent still lands. A deed that writes leaves no line of its own; its admission's `sync.admit` line is the write's. No report carries a tree id, a gesture id or a label | the `seq-taken` report |
-| `Admission::commitAndPublish` committed change publication | `sync.publish` | completion; bounded refusal or result | unexpected |
-| `GymDoor::execute` (engine writes from MCP, `POST /v1/gym/sessions/import` and the lazy close of a stale workout; `proposeWorkout`, which only the ability corpus calls, included) | `gym.server_call` | completion; actual call result, expected training refusal, and a door's refusal before admitting: `append` (`load-bound`, `load-floor`, `clock-ahead`), `appendSets` (`load-bound`, `load-floor`), `importSession` (`load-bound`, and `load-floor` when entered), `finish` (`unknown-record`, `bad-instant`), `createRoutine` (`id-taken`, `unknown-exercise`, `load-bound`, `load-floor`), `propose` and `proposeRemoval` (`unknown-record`, `no-change`, `id-taken`, `id-reused`, `unknown-exercise`, `load-bound`, `load-floor`), `proposeWorkout` (`unknown-record`, `no-plan`, `id-reused`, `no-change`, `id-taken`, `load-bound`, `load-floor`) | unexpected |
-| `RoadmapDoor::run` (roadmap's engine writes: the MCP roadmap tools, `POST /v1/trees/{id}/fork` and the fork at sign-up) | `roadmap.server_call` | completion at the calling door (`mcp`, `rest`, `background`); `unchanged` for a call answered its stored reply under its requestId; `busy` when the door's queue is full, a scope stayed locked or the call is still running, nothing written; an engine refusal is the `sync.admit` line's | unexpected |
-| `ServerCall::admit` / `admitBuilt` invalid dedupe id | `sync.server_call.admit` | completion; bounded refusal or result | log only |
-| `ServerCall::finish` dedupe metadata write | `sync.server_call.finish` | completion; bounded refusal or result | unexpected |
-| `Admission::storedAnswer` / `callAnswer` call digest disagreement | `sync.call.digest` | completion; expected digest conflict | log only |
-| `ReplicaPush::storedAnswer` replay intent digest disagreement | `sync.intent.digest` | completion; expected digest conflict | log only |
-| `ScopePull::page` each requested scope including reset/re-pull | `sync.scope.pull` | completion; scope result/reset | unexpected |
-| `SyncApi::onWorker` async exception boundary | route operation `sync.hello`, `sync.push`, `sync.pull` | completion; bounded refusal or result | unexpected |
-| `SyncUpgradeGate` credential resolution on a worker (`proveUpgrade`) | `sync.live.upgrade` | ERROR completion, door `websocket`, only when the credential cannot be resolved; the upgrade answers 503 | unexpected, with the exception type |
-| `WorkerPool::post` refused for a full queue (`sync`, `ai-installation-http`, `ai-pass-http`, `subscription-claim`) | `worker_pool.saturated` | none; the caller answers 503 | once per five minutes per pool |
-| `ReplicaPush::bind` transient failure | `sync.push.bind_unavailable` | none; the push answers 503 `unavailable` | once per five minutes |
-| `SyncService::push` recording a push answered 200 as the replica of the session it was served through (`sessions.sync_replica`, which `GET /v1/me` answers) | `sync.push.session_replica` | DEBUG completion `ok` under the push's request id when the session's replica changed, none when the session already held it; WARN `session-absent`, no Issue, when no session of the push's account has the digest it was served through, gone since it was resolved or another account's, so a miss on every push shows as a line on every push; ERROR `failed` when the write throws. In each, the push is still answered with what it admitted, its `sync.push` completion still `ok`. No replica id, session digest or token on the line or the report | unexpected: the push's one report, with the exception type |
+| `WorkerPool::post` refused for a full queue (`ai-installation-http`, `ai-pass-http`, `subscription-claim`, `fork-descriptions`, `sign-in-plants`) | `worker_pool.saturated` | none; the caller answers 503 | once per five minutes per pool |
 | `platform/application/RetentionSweep.h via platform/application/Heartbeat.h` (background) | `background.retention` | completion; bounded stage outcome | unexpected |
-| `products/roadmap/application/ReminderSweep.cpp via platform/application/Heartbeat.h` (background) | `background.reminder` | completion; bounded stage outcome | unexpected |
-| `products/journal/application/NudgeSweep.cpp via platform/application/Heartbeat.h` (background) | `background.journal-nudge` | completion; bounded stage outcome | unexpected |
-| `products/journal/application/EchoSweep.cpp via platform/application/Heartbeat.h` (background) | `background.journal-echo` | completion; bounded stage outcome | unexpected |
-| `products/journal/application/EchoDerivations.cpp via platform/application/Heartbeat.h` (background) | `background.journal-echo-live` | completion; bounded stage outcome | unexpected |
-| `platform/adapters/ws/SyncSocket.cpp via platform/application/Heartbeat.h` (background) | `background.sync-live` | completion only for actual writes or failure | unexpected |
-| `products/journal/application/EchoExplain.cpp via platform/application/Heartbeat.h` (background) | `background.journal-echo-explain` | completion; bounded stage outcome | unexpected |
 | `platform/application/RetentionSweep.h` (background) | `platform.retention` | completion; bounded stage outcome | unexpected |
 | `platform/application/ClosedAccountSweep.h via platform/application/Heartbeat.h` (background) | `background.closed-accounts` | completion only for an erased account or failure | unexpected |
 | `platform/subscriptions/UnbindSweep.cpp via platform/application/Heartbeat.h` (background) | `background.subscription-unbinds` | completion only for a pass that failed, as one that cannot read the owed unbinds; each attempt writes its own `subscription.unbind` | unexpected |
@@ -423,26 +221,11 @@ any up also writes one WARN `retention: gave up N apple revokes Apple did not ta
 left to Apple` line, which reaches Sentry as a Log. Each call to Apple also writes its vendor line, `vendor=apple op=revoke status=…`. No line or report carries an account id, a subject, a token, the client secret or a body | `owed`: an Issue at level error under `auth.apple.revoke`, outcome `owed`, tagged with `code` (the answer), `attempt` and the attempt's `request_id`, once the revoke has been owed five minutes and then at most once an hour for each, so a restart shorter than five minutes raises none; an `unsealable` one only once, since every attempt answers alike until its seal key is back. `failed`: unexpected, with the exception type; a pass that cannot read the owed revokes fails `background.apple-revokes` |
 | `platform/subscriptions/GrantRecorder.cpp consume` (background, in the follower's page transaction, per event of a production period, after the copy and the lifecycle events; a rebuild being one page holding the whole ledger) | `subscription.grant.owe` for the grant each paid period owes the AI service, one row of `period_grants` (docs/foundation/ai-service.md I-7, subscriptions.md §6.3) | one completion per statement it records, door `background`, under a request id of its own, written once the page commits, so a page that rolls back writes none: `ok` (INFO), a grant recorded, or one that comes to want something else, owed unless what is known of the service is what it now wants; `unchanged` (INFO), a statement that leaves what the grant wants as it was, or one no later than the row's in the same epoch; `no_account` (WARN), a period of an account the backend no longer holds, which records nothing; `conflict` (WARN), a recording under another account than its grant's, which records nothing; `failed` (ERROR, at once, no report of its own) with `code` `read` or `write`, which fails the page. A sandbox period, an event the contract does not name, and a period with no row whose entry would fund nothing write no line. No line or report carries an account id, a period id, a price or a body | `conflict`: a Sentry event at level warning under `subscription.grant.owe`, outcome `conflict`, tag `event`, once the page commits. A failure is the page's Issue under `subscription.follow` as it rolls back |
 | `platform/subscriptions/GrantSweep.cpp deliver` via `OwedSweep.h attempt` (background, on its own thread: a pass soon after a page that left a grant owed commits, 10 s after start, then every minute, each taking at most 20 grants under the sweep's lock: those owed and due, every running period's grant among them once after the first apply of `db/schema.sql`'s step `period_grants_owed_for_ai_grant_starts`, which the `migrate` one-shot logs as a `NOTICE` reading `period_grants: N grants of running periods owed to the AI service again`, then, with room left, those of a running period settled 24 h ago or more, whatever the service answered, every Close before any Fund, then by period start and the statement that recorded the grant; a pass ends between attempts once the server is told to stop, and the door ends the call in flight. With `AI_INTERNAL_URL` and `AI_FUNDING_SECRET` unset one INFO `subscriptions: the AI service's grants door is off (…)` line says so at start, and set one INFO `subscriptions: each paid period's grant is brought to the AI service until it takes it, every 60 s` line) | `subscription.grant.deliver` for an attempt at the AI service's grants door: the grant claimed (nothing known of the service until its answer is written), then Fund, Reopen where it answers `replay`, or Close at the earliest of the period's end, its refund and its account's erasure; and `unattempted` for a pass that can attempt nothing | one completion per attempt, door `background`, under a request id of its own, labelled `step` (`fund`, `reopen`, `close`) with the door's answer as its `code` (`ok`, `replay`, `conflict`, `not_found`, `400`, `401`, a 5xx, `timeout`, `unreachable`, `network`, `tls`, `malformed`, `stopping`, `reference`): `funded`, `closed` (INFO) and `unchanged` (INFO, a close of a reference the service funded nothing under, asked again each day while the period runs), the answer written whatever the row became; `conflict` (WARN), the service holds the period's reference under another account or period and funded nothing, asked again each day; `moved` (WARN), the answer written while a page made the row want something else, which stays owed and is due at once; `held` (WARN, `code` `held`), the grant's row held by a page past a 500 ms wait, or a deadlock with one, left to the next pass; `owed` (WARN) for an answer that says nothing of the service, its attempt counted and the next due after a wait that doubles from one minute to at most an hour, beside one WARN `subscription grant: a paid period's grant is still owed to the AI service (step=… answer=… attempt=N)` line, the pass ending where the door gave no answer; `failed` (ERROR) with `code` `claim` or `write`, which ends the pass; `unattempted` (WARN, `code` `door_off` or `locked`, label `owed`, the count) when the door is off or another session holds the lock and grants have been owed five minutes, then hourly, beside one WARN `subscription grant: no grant can be brought to the AI service (cause=… owed=N)` line. An erased account's grant is removed once the service has taken its Close. No line or report carries an account id, a period id, the funding secret or a body; the period id travels only in the request's path | `conflict`: a Sentry event at level warning under `subscription.grant.deliver`, outcome `conflict`, tag `step`, the first time a grant meets it. `owed`: an Issue at level error under `subscription.grant.deliver`, outcome `owed`, tagged `step`, `answer` and `attempt`, once the grant has been owed five minutes and then at most once an hour. `unattempted`: an Issue tagged `cause` and `owed`, on the same pace. `failed`: unexpected, with the exception type; a pass that cannot read the owed grants fails `background.subscription-grants` |
-| `platform/application/MailSweep.h + ReminderSweep.cpp` (background) | `roadmap.reminder.sweep` | completion; bounded stage outcome | unexpected |
-| `platform/application/MailSweep.h + ReminderSweep.cpp` (background) | `roadmap.reminder.sweep.slot` | completion; bounded stage outcome | unexpected |
-| `platform/application/MailSweep.h + NudgeSweep.cpp` (background) | `journal.nudge.sweep` | completion; bounded stage outcome | unexpected |
-| `platform/application/MailSweep.h + NudgeSweep.cpp` (background) | `journal.nudge.sweep.slot` | completion; bounded stage outcome | unexpected |
-| `products/journal/application/EchoSweep.cpp run` (background) | `journal.echo.sweep` | completion per pass over the accounts that wrote or turned Echoes on since its window opened; bounded stage outcome, with `code` naming the word that ended the pass early (the AI service's refusal for itself, no answer, or a refused pass) when one did, and `withheld` (INFO) for a pass whose only work was accounts whose Echoes is not on, which it gives none. The pass is one request: its pages' completions share its `request_id` | unexpected; one Issue a pass at most, the first its pages report |
-| `products/journal/application/EchoSweep.cpp settlePage` (background) | `journal.echo.derive` | completion per page, as `EchoSweep::fateOf` maps the AI service's answer ([ECHOES.md](products/journal/ECHOES.md)), with `code` the word the step failed with: `ok`; `refused` for a declined call; `budget_limited` (WARN) for a page deferred, no attempt counted, `page_moved` where a save changed its text during the pass; `failed` (ERROR) for an unsettled step, an attempt counted. A page deferred by the account's own refusal ends that account's part of the pass, and one deferred by the service's own refusal, no answer, a refused pass or an answer no background call should get ends the pass | unexpected, once per request — the repair pass's first such page, and each live derivation's: an unsettled step as `journal.echo.derive`; a pass the service would not take (`pass_*`) as `journal.echo.pass_refused`; an answer no background call should get (a person's free pool, `funding_required`, an unknown code) as `journal.echo.unexpected_answer`, both completing `budget_limited` at ERROR. Expected deferrals file none. A page the client's gate met (`feature_unasked`, `feature_off`: the account turned Echoes off while its pass ran) is withheld: nothing is recorded, no line when nothing was written, else `withheld` at the level `ok` takes with that code, and the account's part of the pass ends |
-| `products/journal/application/EchoSweep.cpp derivePage` (background) | `journal.echo.derive_page` | completion; bounded stage outcome; `withheld` (INFO) for a saved page whose account's Echoes is not on, given no work | unexpected |
-| `products/journal/application/EchoSweep.cpp turnedOn` (background, on the repair heartbeat's loop, queued when an account turns Echoes on through `PUT /v1/me/ai-services/echoes`, at most one waiting per account) | `journal.echo.catch_up` | completion as `journal.echo.sweep` reads its pages, for the one account, newest due pages first; a catch-up that wrote nothing and withheld nothing leaves no line. A request of its own (`freshWriteRequestId`), never the answer's | unexpected, once per catch-up, as the repair pass |
-| Echoes' model call (`platform/ai_service/AiServiceClient.cpp ask`, inside `journal.echo.derive`; a question for an account whose answer for its feature is not on is never sent and leaves no line) | `ai_text_call` structured line | one line per call: `operation` (`echo.segment`, `echo.curate`), `label` (`echoes`, the question's feature), `code` (the `ended` stop, the `failed` or refusal code, or the client's `unreachable` or `unreadable`), `asks` (a broken stream and an expired pass are each asked once more) and `duration_ms`, with the derivation's `request_id`; INFO for `completed`, WARN for every other code. Never a prompt, a passage, an answer, a pass or a callId | `ai_service.unreachable` (`unanswered_minutes=N`), once in a five-minute window, when calls have gone unanswered for 15 minutes with none answered between, beside an ERROR `ai_service_unreachable unanswered_minutes=N` line; one unanswered call, or a deploy restarting the service, files none. Otherwise none of its own: `journal.echo.derive` tells Sentry what the answer does to the page |
-| `AuthService::revalidate` (REST/MCP/WS reads and writes) | `auth.session.refresh` | DEBUG completion only for actual session UPDATE; ERROR on failure | unexpected |
+| `AuthService::revalidate` (every request a session serves) | `auth.session.refresh` | DEBUG completion only for actual session UPDATE; ERROR on failure | unexpected |
 | Sign-in (link, code, Google, Apple, account link) meeting a close past its grace | `auth.account.erase` | DEBUG completion, door `server-origin`, nested in the sign-in route's INFO completion, before the new account is made; one INFO `auth: closed account erased` line with the door, the erased account's id and the route's `request_id` | unexpected |
-| `ForkSignup::plant` | `roadmap.signup.fork` | completion; `ok`, `source-missing-or-id-taken`, `failed` | unexpected |
 | `AmplitudeClient::forward` | `amplitude.forward` | completion after all retries; `ok`, `http_NNN`, `rate_limited`, `failed` | unexpected transport/5xx |
 | `PgLifecycleEvents` marking `events.forwarded_at` after confirmed initial Amplitude delivery (bounded 250 ms `StatementLimits` deadline so slow Postgres never blocks Amplitude's event loop) | `events.mark_forwarded` | ERROR completion `failed` only when the update throws or times out, door `background`, under a request id of its own; a successful mark writes no line, and a failed mark leaves `forwarded_at` null for `events.resend` to recover with the same `insert_id`. No event props, user id, email, key or API key | unexpected storage failure |
 | `platform/application/ServerEventResender.cpp pass` (background, on its own thread: 30 s after boot, then every 60 s, up to 50 due unforwarded server events at least 30 s old per pass; transient failures back off per row 2 min–60 min and trip the pass breaker after 3 consecutive transient failures; non-429 4xx rejections back off per row 1 h–24 h without tripping the breaker so newer rows keep delivering; off while `AMPLITUDE_API_KEY` is unset, which one INFO line says at start) | `events.resend` | one completion per pass that finds due unforwarded work or fails, door `background`, carrying bounded numeric `sent`, `failed` and `rejected` counts and `duration_ms`: `ok` (INFO) when every event in the batch was confirmed and marked forwarded; `partial`, `unavailable` or `rejected` (WARN) when one or more deliveries failed transiently or were rejected with 4xx; `stopped` (INFO) when shutdown cut a pass after sending at least one event; `failed` (ERROR) when reading, marking or backing off the store threw. A pass that finds no due unforwarded rows writes no line. No event props, user id, email, key or API key | `failed`: unexpected storage failure under `events.resend`, with the exception type. `events.resend.failed` (`failed=N`) once per five minutes (`FailureWindow`) when transient resend failures persist for at least five minutes, cleared once a pass completes with zero transient failures. `events.resend.rejected` (`rejected=N`) at most once per hour (`FailureWindow`) when a pass encounters non-429 4xx rejections |
-| `TreeApi::readRecords` (`GET /v1/trees/{id}/progress` and `/activity`, read from the engine's records, `EngineReadModels`) | `roadmap.tree.read` | ERROR completion `failed` only, door `rest`; a read that does not fail leaves no line, and a failed one still answers the 404 an absent tree gets | unexpected, with the exception type |
-| `SharePageApi::page` (`GET /t/{id}`) reading the roadmap's records | `roadmap.share.read` | ERROR completion `failed` only, door `share`; a read that does not fail leaves no line, and a failed one serves the shell unchanged, `200`, as for a tree the caller may not read. No line or report carries a tree id | unexpected, with the exception type |
-| The gallery (`GET /gallery`, `GET /v1/gallery`) following each owner's engine records to show the owner's derived completion (`EngineReadModels::wall`, under the bounds `OwnerFollows` keeps), under a 750 ms budget for each owner and 1,500 ms for all its owners | `roadmap.progress.follow`; `roadmap_progress_follow_recovered` and `roadmap_gallery_follows` structured lines | door `gallery`; a follow that answers leaves no line. A follow that runs its whole budget or fails puts its owner in a five-minute cool-off, in the process's memory, during which the gallery shows that owner's steps that hold a pointer unread without trying: entering it writes one WARN completion `timeout` or one ERROR completion `failed`, whose duration counts the wait for a pooled connection; a follow that fails while a racing request already began the cool-off writes nothing. The first follow of theirs that answers after it ends it with one INFO `roadmap_progress_follow_recovered` line: the door and `degraded_replies`, the replies that showed the owner unread. A gallery view that showed anyone unread writes one INFO `roadmap_gallery_follows` line of counts: `followed`, `timed_out`, `failed`, `cooling_off`, and `past_cap` for owners the 1,500 ms cap cut short or never reached, who are shown unread for that view alone, with no other line and no cool-off. The door answers `200` either way. No line or report carries a pointer, a title, a tree id or a user id | unexpected failure only, one per owner per cool-off, with the exception type; a `timeout` files none |
-| `DoorForks::fork` (`POST /v1/trees/{id}/fork`, the signup fork), copying a root and its standing branch through `RoadmapDoor`, the root's meta last | `roadmap_tree_fork` structured line | one INFO line per fork that stored its copies: `trees`, how many it copied, the root's among them, `duration_ms` from the call to the commit of the root's meta, and the `request_id` it shares with the door's completion. Nothing is written per tree. No line carries a title, a step or a tree id | none: the door's completion carries a failure |
-| `GET /v1/journal/export`, `GET /v1/gym/history`, session/share/download reads | `auth.session.refresh` or `gym.server_call` | authentication refresh; actual lazy settlement where applicable; no export body | unexpected write failure |
 | `POST /v1/ai/passes` | `ai.pass.sign` | one completion, including the durable address admission; bounded `client`, configured `use`, positive `version`, principal kind and plan; no pass or identifier | `ai-pass` for unexpected authentication, entitlement, counter or signer failures; ordinary refusals, including a full pass queue, are log-only |
 | `POST /v1/ai/installations` | `ai.installation.issue` | bounded issue or rate-limit outcome | unexpected storage/credential failures |
 | `GET /v1/ai/installations/current` | `ai.installation.read` | HTTP status via access log; a read that fails answers 503 `ai_accounting_unavailable` with an ERROR completion `failed` and an ERROR access line; no credential, balance or identifier | unexpected read failures |
@@ -458,9 +241,7 @@ The pass feature declares its metadata schema and route policy. The shared write
 bounded labels and reserved fields; the final response boundary applies the route’s `no-store`
 policy, including responses sent before a write observation starts.
 
-MCP accepts unprefixed tool aliases; completions use canonical operations
-(for example `mcp.roadmap_create_tree`). Process construction/teardown exceptions use `server.lifecycle` or
-`process.shutdown` with the same privacy rules.
+Process construction and teardown exceptions use `server.lifecycle` or `process.shutdown` with the same privacy rules.
 
 ## Gym setup and workout events
 

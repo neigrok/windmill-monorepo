@@ -1,9 +1,9 @@
 # Embedder sidecar
 
-The journal backend calls this Node service through `HttpEmbedder` to turn passages into
-384-dimensional unit vectors. It uses `Xenova/paraphrase-multilingual-MiniLM-L12-v2` with q8 weights,
-mean pooling and L2 normalization. Browser search uses a separate `bge-small-en-v1.5` index;
-vectors never cross between them.
+A Node service that turns passages into 384-dimensional unit vectors, for the journal service's Echoes
+([journal-service.md](../../docs/foundation/journal-service.md) §7.4). Until that service runs, nothing calls it.
+It uses `Xenova/paraphrase-multilingual-MiniLM-L12-v2` with q8 weights, mean pooling and L2 normalization.
+Browser search uses a separate `bge-small-en-v1.5` index; vectors never cross between them.
 
 ## Run
 
@@ -18,8 +18,7 @@ The default port is 8081; `PORT` overrides it. Models load from `../../web/publi
 `MODEL_DIR`. The fetch script downloads both models into that ignored directory and reuses existing
 files. It is also web's `prebuild` step.
 
-Set `JOURNAL_EMBEDDER_URL=http://127.0.0.1:8081` on the backend to enable this boundary. Without it,
-the echo sweep is disabled.
+The journal service will reach it at `JOURNAL_EMBEDDER_URL`, here `http://127.0.0.1:8081`.
 
 ## HTTP contract
 

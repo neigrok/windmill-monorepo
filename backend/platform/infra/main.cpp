@@ -9,20 +9,17 @@
 #include "platform/ai_passes/AiPassApi.h"
 #include "platform/ai_passes/SignServerPass.h"
 #include "platform/ai_service/AiGrantsClient.h"
-#include "platform/ai_service/AiServiceClient.h"
 #include "platform/ai_installations/PgAiInstallations.h"
 #include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 #include "platform/adapters/email/ResendClient.h"
 #include "platform/adapters/email/ResendEmailSender.h"
-#include "platform/adapters/email/ResendWebhookApi.h"
 #include "platform/adapters/http/AccessLog.h"
 #include "platform/adapters/http/WriteRoutes.h"
 #include "platform/application/WriteObservation.h"
+#include "platform/domain/ToolScope.h"
 #include "platform/adapters/sentry/LogTee.h"
-#include "platform/adapters/sentry/ObservedTool.h"
 #include "platform/adapters/sentry/SentryClient.h"
 #include "platform/adapters/http/AuthApi.h"
-#include "products/roadmap/adapters/auth/ForkSignup.h"
 #include "platform/adapters/http/EventsApi.h"
 #include "platform/adapters/http/FeedbackApi.h"
 #include "platform/adapters/http/InternalDoors.h"
@@ -32,33 +29,18 @@
 #include "platform/adapters/http/OAuthApi.h"
 #include "platform/adapters/http/RateLimiter.h"
 #include "platform/adapters/http/ReplyWait.h"
-#include "platform/adapters/mcp/CompositeToolHost.h"
-#include "platform/adapters/mcp/McpHttpEndpoint.h"
-#include "platform/adapters/mcp/McpServer.h"
-#include "products/roadmap/adapters/mcp/RoadmapResources.h"
-#include "products/roadmap/adapters/mcp/RoadmapDoorTools.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/adapters/postgres/PgEventRepository.h"
 #include "platform/adapters/postgres/PgFeedbackRepository.h"
 #include "platform/adapters/postgres/PgMcpKeyRepository.h"
 #include "platform/adapters/postgres/PgOAuthRepository.h"
 #include "platform/adapters/postgres/PgOwedAppleRevokes.h"
-#include "products/roadmap/adapters/postgres/PgOgImageRepository.h"
-#include "products/roadmap/adapters/postgres/PgOgVideoRepository.h"
-#include "products/roadmap/adapters/postgres/PgOpLog.h"
-#include "products/roadmap/adapters/postgres/PgRoadmapRecords.h"
-#include "products/roadmap/adapters/email/ResendReminderSender.h"
-#include "products/roadmap/adapters/postgres/PgReminderRepository.h"
 #include "platform/adapters/postgres/PgRetentionStore.h"
 #include "platform/adapters/postgres/PgServerErrorRepository.h"
 #include "platform/adapters/postgres/PgSweepMutex.h"
-#include "products/roadmap/adapters/postgres/PgRoadmapErasure.h"
 #include "platform/adapters/postgres/PgPool.h"
 #include "platform/application/AuthService.h"
 #include "platform/application/Entitlements.h"
-#include "platform/application/LiveSessions.h"
-#include "platform/domain/MailArming.h"
-#include "products/roadmap/application/DoorForks.h"
 #include "platform/application/CredentialResolution.h"
 #include "platform/application/McpKeyService.h"
 #include "platform/application/OAuthService.h"
@@ -66,33 +48,9 @@
 #include "platform/application/ClosedAccountSweep.h"
 #include "platform/application/RetentionSweep.h"
 #include "platform/application/ServerEventResender.h"
-#include "products/roadmap/application/ReminderSweep.h"
-#include "products/roadmap/application/RoadmapDoor.h"
-#include "products/roadmap/routes.h"
-#include "products/journal/adapters/email/ResendNudgeSender.h"
-#include "products/journal/adapters/llm/AiServiceCurator.h"
-#include "products/journal/adapters/llm/UnconfiguredModels.h"
-#include "products/journal/adapters/llm/AiServiceSegmenter.h"
-#include "products/journal/adapters/llm/HttpEmbedder.h"
-#include "products/journal/adapters/postgres/PgEchoRepository.h"
-#include "products/journal/adapters/postgres/PgJournalRepository.h"
-#include "products/journal/adapters/postgres/PgNudgeRepository.h"
-#include "products/journal/application/EchoDerivations.h"
-#include "products/journal/sync/JournalFeed.h"
-#include "products/journal/routes.h"
-#include "products/gym/adapters/mcp/GymToolCatalog.h"
-#include "products/gym/adapters/mcp/GymTools.h"
-#include "products/gym/adapters/postgres/PgBodyweightRepository.h"
-#include "products/gym/adapters/postgres/PgCatalogRepository.h"
-#include "products/gym/adapters/postgres/PgLogRepository.h"
-#include "products/gym/adapters/postgres/PgNotesRepository.h"
-#include "products/gym/adapters/postgres/PgPreferencesRepository.h"
-#include "products/gym/adapters/postgres/PgProgramRepository.h"
-#include "products/gym/application/TrainingService.h"
-#include "products/gym/sync/GymDoor.h"
+#include "platform/application/ObservabilityLifetime.h"
+#include "platform/application/WorkerPool.h"
 #include "platform/infra/AppOrigin.h"
-#include "platform/infra/SyncProducts.h"
-#include "products/gym/routes.h"
 #include "platform/product_services/CallAttempts.h"
 #include "platform/product_services/CallSweep.h"
 #include "platform/product_services/PgOwedCalls.h"
@@ -110,21 +68,6 @@
 #include "platform/subscriptions/SubscriptionApi.h"
 #include "platform/subscriptions/SubscriptionServiceClient.h"
 #include "platform/subscriptions/UnbindSweep.h"
-
-#include "platform/adapters/http/SyncApi.h"
-#include "platform/adapters/http/SyncStop.h"
-#include "platform/adapters/postgres/PgSyncStore.h"
-#include "platform/adapters/ws/SyncSocket.h"
-#include "platform/application/WorkerPool.h"
-#include "platform/application/sync/Admission.h"
-#include "platform/application/sync/SyncCatalog.h"
-#include "platform/application/sync/SyncLive.h"
-#include "platform/application/sync/SyncService.h"
-#ifdef WM_SYNC_PROBE
-#include "products/probe/ProbeRegistry.h"
-#include "products/probe/adapters/http/DevApi.h"
-#include "products/probe/adapters/postgres/PgProbe.h"
-#endif
 
 #include <curl/curl.h>
 #include <drogon/drogon.h>
@@ -146,47 +89,6 @@
 #include <vector>
 
 namespace {
-struct SyncChanges : wm::sync::ChangeFeed {
-  explicit SyncChanges(std::shared_ptr<wm::sync::ChangeFeed> feed) : target(std::move(feed)) {}
-  std::shared_ptr<wm::sync::ChangeFeed> target;
-  void publish(const wm::sync::CommittedChange& change) override { target->publish(change); }
-};
-
-struct SyncEngine {
-  SyncEngine(std::shared_ptr<wm::sync::SyncCatalog> catalog, std::shared_ptr<wm::PgPool> pool,
-             wm::Clock& clock, wm::FailureReporter& errors, std::shared_ptr<wm::SessionReplicas> sessionReplicas,
-             std::size_t workerCount, std::size_t queueCeiling)
-      : catalog(std::move(catalog)), store(std::move(pool), limits.lockTimeoutMs),
-        physicalClock(std::make_shared<wm::sync::PhysicalClock>(clock)),
-        live(std::make_shared<wm::sync::SyncLive>(*this->catalog, store, limits)),
-        changes{live}, admission(*this->catalog, store, changes, serverClock, errors, limits),
-        service(std::make_shared<wm::sync::SyncService>(*this->catalog, store, admission, *physicalClock,
-                                                        std::make_shared<wm::FailureWindow>(errors, "sync.push.bind_unavailable"),
-                                                        std::move(sessionReplicas))),
-        workers(std::make_shared<wm::WorkerPool>("sync", workerCount, queueCeiling,
-                                                 std::make_shared<wm::FailureWindow>(errors, "worker_pool.saturated"))) {}
-
-  ~SyncEngine() { stop(); }
-  void stop() {
-    wm::sync::uninstallSyncSocket();
-    workers->stopAndJoin();
-    changes.target = live;
-    watcher.reset();
-  }
-
-  std::shared_ptr<wm::sync::SyncCatalog> catalog;
-  wm::sync::Limits limits;
-  wm::sync::PgSyncStore store;
-  wm::sync::ServerClock serverClock;
-  std::shared_ptr<wm::sync::PhysicalClock> physicalClock;
-  std::shared_ptr<wm::PageWatcher> watcher;
-  std::shared_ptr<wm::sync::SyncLive> live;
-  SyncChanges changes;
-  wm::sync::Admission admission;
-  std::shared_ptr<wm::sync::SyncService> service;
-  std::shared_ptr<wm::WorkerPool> workers;
-};
-
 // A retention window in days. Unset or unreadable keeps the built-in default; 0 or less means keep
 // forever, which the sweep honours by skipping that table.
 int envDays(const char* name, int fallback) {
@@ -220,29 +122,16 @@ static constexpr std::chrono::milliseconds kReportsFlushLimit = wm::ProcessStop:
 static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::SentryClient>& reporter) {
   using namespace wm;
 
-#ifdef WM_SYNC_PROBE
-  // windmill_server_probe serves the probe, a test and dev product: never where the app is served over https.
-  if (const char* appUrl = std::getenv("WINDMILL_APP_URL"); appUrl && std::string(appUrl).rfind("https://", 0) == 0) {
-    std::fprintf(stderr, "windmill_server_probe refuses an https WINDMILL_APP_URL: the probe product never runs in production\n");
-    return 1;
-  }
-#endif
-
-  // Also sizes the database pool, with the sync engine's workers (engine.md §6) beside the IO threads.
+  // Also sizes the database pool.
   const unsigned int ioThreads = std::max(4u, std::thread::hardware_concurrency());
-  constexpr std::size_t kSyncWorkers = 4;
-  constexpr std::size_t kSyncQueueCeiling = 256;
 
   const char* url = std::getenv("DATABASE_URL");
   std::string connString = url ? url : "postgresql://localhost/windmill";
   auto pool = std::make_shared<PgPool>(
-      connString, std::min(PgPool::kMaxConnections, ioThreads + kSyncWorkers + PgPool::kReservedConnections));
-
-
-  auto oplog = std::make_shared<PgOpLog>(pool);
+      connString, std::min(PgPool::kMaxConnections, ioThreads + PgPool::kReservedConnections));
 
   // The session rides in an HttpOnly cookie whose Secure flag and scopes follow the deployment: the live Domain, and
-  // every Domain it was set in before (engine.md §9.1 Session cookie scopes).
+  // every Domain it was set in before (AUTH.md).
   std::string appBaseUrl = appOriginFromEnvironment();
   const char* resendKey = std::getenv("RESEND_API_KEY");
   const char* resendFrom = std::getenv("RESEND_FROM");
@@ -296,9 +185,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     owedCalls = std::make_shared<product_services::PgOwedCalls>(pool, serviceSettings.called());
     owing = std::make_shared<product_services::PgServiceOwing>(owedCalls);
   }
-  if (serviceDoors.contains(ProductService::roadmap))
-    if (const int adopted = owedCalls->adoptRoadmapCalls(); adopted > 0)
-      LOG_INFO << "roadmap service: " << adopted << " calls an earlier image owed it were taken over";
 
   // Built before PgAuthRepository, which revokes an account's tools and keys through them when it closes.
   const char* apiUrlEnv = std::getenv("WINDMILL_API_URL");
@@ -309,59 +195,18 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto mcpKeyRepo = std::make_shared<PgMcpKeyRepository>(pool, owing);
   auto mcpKeyService = std::make_shared<McpKeyService>(*mcpKeyRepo, *tokens, *systemClock);
 
-  // Does this account hold anything. EVERY product must appear: one missing reports an account
-  // empty that is not, and the link door then deletes real data. Every product service configured is asked too.
+  // Does this account hold anything. Every table of the platform's own that a link would lose must appear: one missing
+  // reports an account empty that is not, and the link door then deletes real data. Every product service configured is
+  // asked for its product.
   auto accountFootprint = std::make_shared<PgAccountFootprint>(
       pool, std::vector<OwnedTable>{
-                {"trees", "owner_id"},                // roadmap
-                {"node_progress", "user_id", true},
-                {"reminder_subscription", "user_id"},
-                {"reminder_week", "user_id"},
-                {"journal_page", "user_id"},          // journal
-                {"journal_page_revision", "user_id"},
-                {"journal_nudge", "user_id"},
-                {"journal_nudge_day", "user_id"},
-                {"journal_span", "user_id"},
-                {"journal_echo", "user_id"},
-                {"journal_echo_dismissal", "user_id"},
-                {"journal_echo_signal", "user_id"},
-                {"journal_echo_offer_dismissal", "user_id"},
-                {"journal_page_curation", "user_id"},
-                {"gym_sessions", "user_id"},          // gym
-                {"gym_sets", "user_id"},              // gym
-                {"gym_set_revisions", "user_id"},
-                {"gym_write_receipts", "user_id"},     // gym
-                {"gym_routines", "user_id"},          // gym
-                {"gym_proposals", "user_id"},         // gym
-                {"gym_proposal_applies", "user_id"},
-                {"gym_proposal_changes", "user_id"},  // gym
-                {"gym_workout_proposals", "user_id"},
-                {"gym_workout_proposal_applies", "user_id"},
-                {"gym_session_shares", "user_id"},
-                {"gym_log_shares", "user_id"},
-                {"gym_correction_receipts", "user_id"},    // gym
-                {"gym_routine_creations", "user_id"},
-                {"gym_threads", "user_id"},           // gym
-                {"gym_messages", "user_id"},          // gym
-                {"gym_note_saves", "user_id"},
-                {"gym_notes", "user_id"},             // gym
-                {"gym_bodyweight", "user_id"},        // gym
-                // created_by is null on the catalog seeds, so they match no account.
-                {"gym_exercises", "created_by"},
-                {"gym_exercise_names", "user_id"},    // gym
-                {"gym_exercise_aliases", "user_id"},  // gym
-                {"gym_preferences", "user_id"},
-                {"org_members", "user_id"},
                 {"feedback", "user_id"},
                 {"account_entitlements", "account_id"},
-                {"period_grants", "account_id"},     // a fold would close its paid grants in the AI service
-                {"mcp_keys", "user_id"},              // platform
-                {"oauth_grants", "user_id"},          // platform
+                {"period_grants", "account_id"},  // a fold would close its paid grants in the AI service
+                {"mcp_keys", "user_id"},
+                {"oauth_grants", "user_id"},
                 {"oauth_codes", "user_id"},
                 {"oauth_tokens", "user_id"},
-                {"sync_scopes", "owner"},             // the sync engine
-                {"sync_replicas", "account"},         // the sync engine
-                {"sync_requests", "account"},         // the sync engine
             },
       serviceFootprints);
   // The subscription service's internal doors (docs/foundation/subscriptions.md §5.2), which the feed follower below and
@@ -417,9 +262,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   };
   AppleSettings appleSettings{setting("APPLE_CLIENT_ID"), setting("APPLE_TEAM_ID"), setting("APPLE_KEY_ID"),
                               setting("APPLE_PRIVATE_KEY"), setting("APPLE_TOKEN_SEAL_KEY")};
-#ifdef WM_TEST_CLOCK
-  if (const char* played = std::getenv("WM_TEST_APPLE_ORIGIN")) appleSettings.origin = played;
-#endif
   std::shared_ptr<AppleOAuthClient> appleClient;
   try {
     appleClient = AppleOAuthClient::configure(appleSettings);
@@ -437,29 +279,21 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     appleRevokeSweep = std::make_shared<AppleRevokeSweep>(*owedAppleRevokes, *appleClient, *systemClock);
     lifetime.watch(appleRevokeSweep, owedAppleRevokes, appleClient, systemClock);
   }
-  AccountErasure appleErasure{{}, [appleRevokeSweep](const std::vector<std::string>&) {
-                                if (appleRevokeSweep) appleRevokeSweep->soon();
-                              }};
 
-  // Erasing a closed account takes, beside the platform's own rows, every product row that no foreign
-  // key to users cascades from. Gym and journal rows all cascade; roadmap's trees do not. Once an erasure commits, the
-  // unbind it owes the subscription service and the revoke it owes Apple are tried at once.
-  AccountErasure roadmapErasure = roadmapAccountErasure();
-  AccountErasure subscriptionErasure = subscriptions::unbindOnErasure([unbindSweep] {
+  // Once an erasure commits, the unbind it owes the subscription service and the revoke it owes Apple are tried at once.
+  const auto tryOwedEnds = [unbindSweep, appleRevokeSweep] {
+    if (appleRevokeSweep) appleRevokeSweep->soon();
     if (unbindSweep) {
       unbindSweep->soon();
       return;
     }
     LOG_WARN << "subscriptions: an erased account's unbind is owed to the subscription service and waits, since the "
                 "unbind sweep is off while SUBSCRIPTIONS_INTERNAL_URL and SUBSCRIPTIONS_INTERNAL_TOKEN are unset";
-  });
-  auto authRepo = std::make_shared<PgAuthRepository>(
-      pool, accountFootprint, std::vector<AccountErasure>{roadmapErasure, subscriptionErasure, appleErasure}, oauthRepo,
-      mcpKeyRepo, owing);
-  // The sessions live sync sockets hold: every session AuthService revokes closes its sockets at once.
-  auto liveSessions = std::make_shared<LiveSessions>();
+  };
+  auto authRepo =
+      std::make_shared<PgAuthRepository>(pool, accountFootprint, tryOwedEnds, oauthRepo, mcpKeyRepo, owing);
   auto authService = std::make_shared<AuthService>(*authRepo, *emailSender, *tokens, *systemClock, *accountFootprint,
-                                                   *liveSessions, appBaseUrl);
+                                                   appBaseUrl);
   // Empty client id/secret leaves configured() false and the routes bounce to the app. The redirect
   // URI must be registered verbatim in the Google Cloud console.
   const char* googleClientId = std::getenv("GOOGLE_CLIENT_ID");
@@ -494,15 +328,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   }
 
   auto mcpKeyApi = std::make_shared<McpKeyApi>(authService, mcpKeyService);
-
-  auto ogImages = std::make_shared<PgOgImageRepository>(pool);
-
-  // Built before the share page, which advertises og:video only for a tree that carries one.
-  auto ogVideos = std::make_shared<PgOgVideoRepository>(pool);
-
-  // The share page reads the built index.html from here. A private or absent tree gets the shell
-  // verbatim, so the two stay indistinguishable.
-  const char* webRootEnv = std::getenv("WINDMILL_WEB_ROOT");
 
   // Every paid feature gates through this one seam, which reads Windmill One from the backend's own copy of each
   // account's entitlement whether or not the follower below runs (docs/foundation/subscriptions.md §6.1).
@@ -588,8 +413,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   lifetime.onStop([aiInstallationWorkers] { aiInstallationWorkers->stopAndJoin(); }, aiInstallationApi, authService,
                   aiInstallations, sentry);
 
-  // The backend's pass issuer, for the pass door (POST /v1/ai/passes) and for the backend's own background calls to the
-  // AI service. Without AI_PASS_PRIVATE_SEED there is neither.
+  // The backend's pass issuer, for the pass door (POST /v1/ai/passes) and for the passes a product service asks of the
+  // internal doors. Without AI_PASS_PRIVATE_SEED there is neither.
   std::shared_ptr<AiPasses> aiPasses;
   std::shared_ptr<AiPassApi> aiPassApi;
   std::shared_ptr<WorkerPool> aiPassWorkers;
@@ -612,37 +437,13 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   // Each account's answers about the AI services, one about Echoes owed to the journal service with the answer itself.
   auto aiConsent = std::make_shared<PgAiConsent>(pool, owing);
+  auto aiConsentAnswering = std::make_shared<AnswerAiFeature>(*aiConsent, *systemClock);
+  auto aiConsentApi = std::make_shared<AiConsentApi>(authService, aiConsent, aiConsentAnswering);
 
-  auto productsCatalog = sync::productCatalog();
-  // Roadmap's read models (the activity, the progress, the share page, the gallery and reminders' readiness) read the
-  // engine's records (roadmap-on-the-engine.md §7).
-  auto roadmapRecords = std::make_shared<PgRoadmapRecords>(pool);
-  auto engineReads = std::make_shared<EngineReadModels>(*roadmapRecords, *oplog, *systemClock);
-#ifdef WM_SYNC_PROBE
-  auto syncCatalog = std::make_shared<sync::SyncCatalog>(probe::registry());
-  probe::PgProbe probeTables(probe::registry());
-  probeTables.bindTo(*syncCatalog);
-  syncCatalog->seal();
-#else
-  auto syncCatalog = productsCatalog;
-#endif
-  auto syncEngine = std::make_shared<SyncEngine>(syncCatalog, pool, *systemClock, *sentry, authRepo, kSyncWorkers, kSyncQueueCeiling);
-  lifetime.watch(syncEngine, systemClock, sentry);
-  const std::string syncEpoch = [&] {
-    const auto txn = syncEngine->store.begin(sync::TxnMode::snapshot);
-    return syncEngine->store.epoch(*txn);
-  }();
-
-  // Every roadmap write the server makes for a person goes through roadmap's door (Roadmap on the sync engine §7): MCP's
-  // tools, the fork and the fork at sign-up, beside the engine's own admissions on its store and clock.
-  auto roadmapDoor = std::make_shared<roadmap::RoadmapDoor>(*productsCatalog, syncEngine->store, *syncEngine->live,
-                                                           syncEngine->serverClock, *systemClock, *sentry);
-  lifetime.watch(roadmapDoor, syncEngine, systemClock, sentry);
-  auto forks = std::make_shared<DoorForks>(*roadmapDoor, *tokens);
-  // A sign-up's fork is the roadmap service's to describe and plant once it is configured, else roadmap's own door's.
-  std::shared_ptr<SignupFork> signupFork = std::make_shared<ForkSignup>(*forks);
   // Calls owed to the product services, each service's on a sweep of its own, and a fork sign-up's steps, off every IO
-  // thread, stopped at the signal in order.
+  // thread, stopped at the signal in order. A sign-up's fork is the roadmap service's to describe and plant; without the
+  // service there is none.
+  std::shared_ptr<SignupFork> signupFork;
   std::vector<std::shared_ptr<product_services::CallSweep>> callSweeps;
   std::map<ProductService, std::shared_ptr<product_services::CallAttempts>> callAttempts;
   for (const auto& [service, doors] : serviceDoors) {
@@ -763,8 +564,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   closedAccountSweep->start();
   for (const auto& sweep : callSweeps) sweep->start();
   if (callSweeps.empty()) {
-    LOG_INFO << "roadmap service: off (ROADMAP_INTERNAL_URL and ROADMAP_INTERNAL_SECRET unset): every credential ends at "
-                "once, nothing is owed to it, and a call owed from before waits until they are set";
+    LOG_INFO << "product services: off (no <SERVICE>_INTERNAL_URL and <SERVICE>_INTERNAL_SECRET set): every credential "
+                "ends at once, nothing is owed, and a call owed from before waits until they are set";
   }
   if (appleRevokeSweep) {
     appleRevokeSweep->start();
@@ -774,89 +575,20 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
              << " sign_in_key=" << flag(appleSettings.teamId) << " seal_key=" << flag(appleSettings.tokenSealKey);
   }
 
-  // MCP runs in this process, so agent edits go through roadmap's door as every other server write does. Tokens are
-  // audience-bound to the MCP resource URL, which defaults to this host.
-  const char* mcpPathEnv = std::getenv("WINDMILL_MCP_PATH");
-  const std::string mcpPath = mcpPathEnv ? mcpPathEnv : "/mcp";
-  const char* mcpUserEnv = std::getenv("WINDMILL_MCP_USER");
-  const UserId mcpFallbackUser{std::string(mcpUserEnv ? mcpUserEnv : "dev")};
-  const char* mcpPublicEnv = std::getenv("WINDMILL_MCP_PUBLIC_URL");
-  const std::string mcpPublicUrl = mcpPublicEnv ? mcpPublicEnv : apiBaseUrl;
-  const std::string mcpResource = mcpPublicUrl + mcpPath;
-  const std::string mcpResourceMetadataUrl = mcpPublicUrl + "/.well-known/oauth-protected-resource";
-  const char* mcpTokenEnv = std::getenv("WINDMILL_MCP_TOKEN");
-  const std::string mcpToken = mcpTokenEnv ? mcpTokenEnv : "";  // shared bearer fallback for CI/agents
-  const char* mcpOriginsEnv = std::getenv("WINDMILL_MCP_ALLOWED_ORIGINS");
-  const std::set<std::string> mcpOrigins = parseOriginList(mcpOriginsEnv ? mcpOriginsEnv : "");
-
-  // The one setting that stops the sync engine for gym and journal, for the day their data moves to their services. Their
-  // doors answer 503 below, and nothing of theirs runs by itself: the nudge sweep, the echo sweep with its catch-ups, the
-  // live echo derivations, the engine's feed to them and its live sockets are neither started nor fed.
-  std::shared_ptr<const SyncStop> syncStop;
-  try {
-    syncStop = SyncStop::from(std::getenv("WINDMILL_SYNC_STOPPED"), serviceSettings.called(), mcpPath, syncEpoch,
-                              *systemClock);
-  } catch (const std::invalid_argument& malformed) {
-    std::fprintf(stderr, "refusing to start: %s\n", malformed.what());
-    return 1;
+  // The products an agent reaches over MCP, each at its own service: a credential bound to one is resolved for that
+  // service alone, and the scopes this authorization server grants are theirs. Journal has none.
+  const std::map<ProductService, std::string> mcpPaths{{ProductService::roadmap, "/roadmap/mcp"},
+                                                       {ProductService::gym, "/gym/mcp"}};
+  std::map<ProductService, std::string> mcpResources;
+  std::vector<std::string> mcpProducts;
+  for (const auto& [service, path] : mcpPaths) {
+    mcpResources.emplace(service, apiBaseUrl + path);
+    mcpProducts.push_back(productServiceName(service));
   }
-  if (syncStop)
-    LOG_WARN << "sync engine: stopped (WINDMILL_SYNC_STOPPED=1): /v1/sync, /v1/gym, /v1/journal, /v1/admin/journal and "
-             << mcpPath << " answer 503, and no nudge, echo or live socket runs";
-
-  std::shared_ptr<ToolHost> mcpTools = std::make_shared<RoadmapDoorTools>(*roadmapDoor, *tokens, *systemClock, appBaseUrl);
-
-  // Weekly reminders, on a dedicated thread — never a drogon request loop, which must not block on
-  // libpqxx. Dark twice over: REMINDERS_ENABLED must say so AND the user be named in
-  // REMINDERS_ALLOWLIST. Both gates are read at send time, so the ledger keeps recording.
-  const char* remindersEnabledEnv = std::getenv("REMINDERS_ENABLED");
-  const std::string remindersEnabledFlag = remindersEnabledEnv ? remindersEnabledEnv : "";
-  const char* remindersAllowlistEnv = std::getenv("REMINDERS_ALLOWLIST");
-  const char* remindersAdminEnv = std::getenv("REMINDERS_ADMIN_TOKEN");
-  auto reminderRepo = std::make_shared<PgReminderRepository>(pool);
-  MailArming reminderArming(remindersEnabledFlag == "true" || remindersEnabledFlag == "1",
-                            remindersAllowlistEnv ? remindersAllowlistEnv : "");
-  auto reminderMail = std::make_shared<ResendReminderSender>(*resendClient);
-  auto reminderSweep = std::make_shared<ReminderSweep>(*reminderRepo, *reminderMail, *tokens,
-                                                       *systemClock, reminderArming, appBaseUrl, *engineReads);
-  lifetime.watch(reminderSweep, reminderRepo, reminderMail, tokens, systemClock, resendClient, engineReads, roadmapRecords);
-  reminderSweep->start();
-
-  // Built here because its tools are part of the MCP surface below, constructed once before the
-  // server takes traffic. It takes appBaseUrl and NOT apiBaseUrl: a share is a link a human opens.
-  auto gymLog = std::make_shared<gym::PgLogRepository>(pool);
-  auto gymCatalog = std::make_shared<gym::PgCatalogRepository>(pool);
-  auto gymProgram = std::make_shared<gym::PgProgramRepository>(pool);
-  auto gymPreferences = std::make_shared<gym::PgPreferencesRepository>(pool);
-  auto gymNotes = std::make_shared<gym::PgNotesRepository>(pool);
-  auto gymBodyweight = std::make_shared<gym::PgBodyweightRepository>(pool);
-  auto gymDoor = std::make_shared<gym::GymDoor>(pool, *systemClock, *sentry, *gymLog, *gymProgram,
-      *gymCatalog, productsCatalog, *syncEngine->live);
-  auto gymTrainingService = std::make_shared<gym::TrainingService>(*gymLog, *systemClock, *tokens, *gymDoor);
-  auto gymTools = std::make_shared<gym::GymTools>(*gymTrainingService, *gymDoor, *gymCatalog,
-                                                  *gymProgram, *gymNotes,
-                                                  *gymBodyweight, appBaseUrl);
-
-  // Every product's module behind one host, filtered by the grant the credential carries. A
-  // duplicate tool name across two products refuses to boot.
-  const std::vector<ToolModule> mcpModules{{*mcpTools, roadmapInstructions()},
-                                           {*gymTools, gym::gymInstructions()}};
-  auto mcpComposite = std::make_shared<CompositeToolHost>(mcpModules);
-
-  // The shared bearer and the no-auth local door carry the account-wide grant.
-  McpAuth mcpAuth{oauthService.get(), mcpResource,     mcpResourceMetadataUrl,   mcpToken,
-                  mcpFallbackUser,    mcpKeyService.get(), ToolScope::everything()};
-  auto mcpServer = std::make_shared<McpServer>(
-      *mcpComposite, windmillServerInfo(*mcpComposite, sentryRelease ? sentryRelease : ""),
-      roadmapResources());
-  auto mcpEndpoint = std::make_shared<McpHttpEndpoint>(*mcpServer, mcpOrigins, mcpAuth);
-
-  // After the composite, so `scopes_supported` is derived from the tool surface.
   auto oauthApi = std::make_shared<OAuthApi>(oauthService, authService, apiBaseUrl, appBaseUrl,
-                                             "/#/oauth/authorize", supportedScopes(mcpComposite->products()));
+                                             "/#/oauth/authorize", supportedScopes(mcpProducts));
 
   WriteRoutes routes(app, "platform");
-  WriteRoutes mcpRoutes(app, "platform", "mcp");
   // The stop of the process (ProcessStop), in this order. At the signal the product services' calls end while the
   // loops still run: a sign-in waiting on its plant is answered plain, and a fork link waiting on its description goes on to
   // its link and its plain mail. The mail is lost if Resend's loop stops before it leaves, and the answer if the mail
@@ -893,13 +625,10 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     return unavailable;
   });
   // Next, so each listener serves its own paths alone, and a door's request without its secret is answered before any
-  // other advice reads it or a write's observation begins (roadmap-service.md §8.5). The roadmap service's resource is
-  // `/roadmap/mcp`, whose protected-resource metadata the service serves: the authorization server binds a token to it as
-  // to any resource a client names, and resolution serves the service the tokens bound to it. Gym's service takes over this
-  // backend's own (gym-service.md §7), and journal's has none.
+  // other advice reads it or a write's observation begins (roadmap-service.md §8.5). A service serves its MCP resource's
+  // metadata itself: the authorization server binds a token to it as to any resource a client names, and resolution
+  // answers a service only the tokens bound to its own.
   if (internalListener) {
-    const std::map<ProductService, std::string> mcpResources{{ProductService::roadmap, apiBaseUrl + "/roadmap/mcp"},
-                                                             {ProductService::gym, mcpResource}};
     auto credentialResolution = std::make_shared<CredentialResolution>(*authService, *mcpKeyService, *oauthService,
                                                                        entitlements, mcpResources);
     auto serverPasses = aiPasses ? std::make_shared<SignServerPass>(*authRepo, *aiConsent, *aiPasses, *systemClock)
@@ -930,40 +659,16 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // CORS preflight must be answered at the sync join point: it is ahead of Drogon's own OPTIONS
   // responder, and only that hook short-circuits on its return value — a pre-routing lambda of this
   // shape binds to the void(req) observer overload and its response is dropped.
-  app.registerSyncAdvice([writeCors, mcpPath](const drogon::HttpRequestPtr& req) -> drogon::HttpResponsePtr {
+  app.registerSyncAdvice([writeCors](const drogon::HttpRequestPtr& req) -> drogon::HttpResponsePtr {
     if (req->method() != drogon::Options) return nullptr;  // real requests are dressed on the way out
-    if (req->path() == mcpPath) return nullptr;            // the MCP endpoint answers its own preflight
     auto resp = drogon::HttpResponse::newHttpResponse();
     resp->setStatusCode(drogon::k204NoContent);
     writeCors(req, resp);
     resp->addHeader("Access-Control-Allow-Methods", "GET, PUT, PATCH, POST, DELETE, OPTIONS");
-    resp->addHeader("Access-Control-Allow-Headers", "content-type, authorization, sync-schema, x-windmill-installation");
+    resp->addHeader("Access-Control-Allow-Headers", "content-type, authorization, x-windmill-installation");
     resp->addHeader("Access-Control-Max-Age", "600");
     return resp;
   });
-
-  // MCP's own origin policy: token auth, not cookies, so no Allow-Credentials.
-  auto mcpCors = [mcpOrigins](const drogon::HttpRequestPtr& req, const drogon::HttpResponsePtr& resp) {
-    const std::string origin = req->getHeader("Origin");
-    if (origin.empty()) return;
-    if (!mcpOrigins.count("*") && !mcpOrigins.count(origin)) return;
-    resp->addHeader("Access-Control-Allow-Origin", mcpOrigins.count("*") ? "*" : origin);
-    resp->addHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
-    resp->addHeader("Vary", "Origin");
-  };
-
-  // Ahead of the rate limits, so a client waiting the stop out is told to wait, never that it asks too often. It
-  // short-circuits post-handling, so it is dressed for its door's origins here.
-  if (syncStop)
-    app.registerSyncAdvice(
-        [syncStop, writeCors, mcpCors, mcpPath](const drogon::HttpRequestPtr& req) -> drogon::HttpResponsePtr {
-          const drogon::HttpResponsePtr refused = syncStop->refusal(req);
-          if (!refused) return nullptr;
-          if (req->path() == mcpPath) mcpCors(req, refused);
-          else writeCors(req, refused);
-          finishWriteRequest(req, refused);
-          return refused;
-        });
 
   // Enforced at the sync join point so the 429 short-circuits. Keyed on the real visitor IP
   // (clientIp); internal traffic with no proxy header is never limited.
@@ -976,7 +681,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       [apiLimiter, magicPerIp, magicGlobal, codePerIp, claimPerIp,
        writeCors](const drogon::HttpRequestPtr& req) -> drogon::HttpResponsePtr {
         if (req->method() == drogon::Options) return nullptr;  // preflight already answered above
-        if (retiredRoute(req)) return nullptr;
         const std::string ip = clientIp(req);
         if (ip.empty()) return nullptr;  // internal / health-check traffic
         // Per-IP before global, so a hammering client never drains the shared ceiling. Drogon routes
@@ -985,9 +689,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
         std::string path = req->path();
         std::transform(path.begin(), path.end(), path.begin(),
                        [](unsigned char c) { return std::tolower(c); });
-        // The vendor webhook verifies an HMAC first and bursts from a small egress pool onto one bucket
-        // here: a 429 burns a retry.
-        if (path == "/v1/resend/webhook") return nullptr;
         bool ok = apiLimiter->allow(ip);
         if (ok && path == "/v1/auth/magic-link")
           ok = magicPerIp->allow(ip) && magicGlobal->allow("global");
@@ -1006,19 +707,11 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       });
 
   app.registerPostHandlingAdvice(
-      [writeCors, mcpPath](const drogon::HttpRequestPtr& req, const drogon::HttpResponsePtr& resp) {
-        if (req->path() == mcpPath) return;  // MCP responses carry their own origin policy (below)
-        writeCors(req, resp);
-      });
+      [writeCors](const drogon::HttpRequestPtr& req, const drogon::HttpResponsePtr& resp) { writeCors(req, resp); });
 
   app.registerPreSendingAdvice([](const drogon::HttpRequestPtr& request, const drogon::HttpResponsePtr& response) {
     applyWriteResponsePolicy(request, response);
   });
-
-  app.registerPostHandlingAdvice(
-      [mcpCors, mcpPath](const drogon::HttpRequestPtr& req, const drogon::HttpResponsePtr& resp) {
-        if (req->path() == mcpPath) mcpCors(req, resp);
-      });
 
   routes.registerHandler(
       "/v1/auth/magic-link",
@@ -1065,8 +758,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   routes.registerHandler("/v1/ai/installations/current", installationHandler(&AiInstallationApi::current), {drogon::Get});
   routes.registerWriteHandler("ai.installation.bind", "/v1/ai/installations/bind",
       installationHandler(&AiInstallationApi::bind), {drogon::Post});
-  // The backend keeps no AI allowance: a device reads its own from the AI service.
-  routes.retire(drogon::Get, "/v1/ai/allowance");
 
   routes.registerHandler(
       "/v1/subscription",
@@ -1171,18 +862,17 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       },
       {drogon::Delete});
 
-  // The bare RFC 8414 URL plus the shapes MCP clients probe before it (the path-aware variant and
-  // openid-configuration, with and without the path). Each must answer JSON, or a client that tries
-  // one first gets the SPA's index.html through Caddy and reads it as "no authorization support".
-  for (const char* asMetadataPath : {"/.well-known/oauth-authorization-server",
-                                     "/.well-known/oauth-authorization-server/mcp",
-                                     "/.well-known/openid-configuration",
-                                     "/.well-known/openid-configuration/mcp"}) {
-    routes.registerHandler(
-        asMetadataPath,
-        [oauthApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { oauthApi->metadata(req, std::move(cb)); },
-        {drogon::Get});
-  }
+  // The bare RFC 8414 URL plus the shapes MCP clients probe before it (openid-configuration, and either with the path of
+  // the MCP server they are pointed at). Each must answer JSON, or a client that tries one first reads another answer as
+  // "no authorization support".
+  std::vector<std::string> discoverySuffixes{""};
+  for (const auto& [service, path] : mcpPaths) discoverySuffixes.push_back(path);
+  for (const std::string document : {"/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"})
+    for (const std::string& suffix : discoverySuffixes)
+      routes.registerHandler(
+          document + suffix,
+          [oauthApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { oauthApi->metadata(req, std::move(cb)); },
+          {drogon::Get});
   routes.registerHandler(
       "/oauth/register",
       [oauthApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { oauthApi->registerClient(req, std::move(cb)); },
@@ -1227,113 +917,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
       [feedbackApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { feedbackApi->submit(req, std::move(cb)); },
       {drogon::Post});
 
-  // Its own preflight, advertising the MCP headers the generic one skips.
-  mcpRoutes.registerWriteHandler("mcp.transport",
-      mcpPath,
-      [mcpEndpoint](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { mcpEndpoint->handlePost(req, std::move(cb)); },
-      {drogon::Post});
-  routes.registerHandler(
-      mcpPath,
-      [mcpEndpoint](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { mcpEndpoint->handleGet(req, std::move(cb)); },
-      {drogon::Get});
-  mcpRoutes.registerWriteHandler("mcp.session.delete",
-      mcpPath,
-      [mcpEndpoint](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { mcpEndpoint->handleDelete(req, std::move(cb)); },
-      {drogon::Delete});
-  routes.registerHandler(
-      mcpPath,
-      [](const drogon::HttpRequestPtr&, HttpCallback&& cb) {
-        auto resp = drogon::HttpResponse::newHttpResponse();
-        resp->setStatusCode(drogon::k204NoContent);
-        resp->addHeader("Access-Control-Allow-Methods", "POST, GET, DELETE, OPTIONS");
-        resp->addHeader("Access-Control-Allow-Headers",
-                        "content-type, mcp-session-id, mcp-protocol-version, authorization");
-        resp->addHeader("Access-Control-Max-Age", "86400");
-        cb(resp);
-      },
-      {drogon::Options});
-
-  // RFC 9728. Public, unauthenticated. Served at both the bare URL the 401 challenge points at and
-  // the path-aware variant §3.1 derives, which is the one MCP 2025-06-18 clients probe first.
-  auto protectedResourceMetadata = [mcpResource, apiBaseUrl](const drogon::HttpRequestPtr&, HttpCallback&& cb) {
-    Json::Value metadata(Json::objectValue);
-    metadata["resource"] = mcpResource;
-    Json::Value servers(Json::arrayValue);
-    servers.append(apiBaseUrl);
-    metadata["authorization_servers"] = servers;
-    Json::Value methods(Json::arrayValue);
-    methods.append("header");
-    metadata["bearer_methods_supported"] = methods;
-    cb(drogon::HttpResponse::newHttpJsonResponse(metadata));
-  };
-  routes.registerHandler("/.well-known/oauth-protected-resource", protectedResourceMetadata, {drogon::Get});
-  routes.registerHandler("/.well-known/oauth-protected-resource/mcp", protectedResourceMetadata, {drogon::Get});
-
-  RoadmapDeps roadmapDeps{
-      .authService = authService, .forkService = forks,
-      .ogImages = ogImages, .ogVideos = ogVideos, .webRoot = webRootEnv ? webRootEnv : "", .appBaseUrl = appBaseUrl,
-      .reminderSweep = reminderSweep, .reminderRepo = reminderRepo,
-      .tokens = tokens, .clock = systemClock,
-      .remindersAdminToken = remindersAdminEnv ? remindersAdminEnv : "",
-      .engineReads = engineReads};
-  lifetime.onStop([] {}, oplog, authService, systemClock, authRepo, emailSender, resendClient, tokens, oauthService, oauthRepo,
-                  accountFootprint, liveSessions, engineReads, roadmapRecords);
-  registerRoutes(app, roadmapDeps);
-
-  auto journalPages = std::make_shared<PgJournalRepository>(pool);
-  // JOURNAL_NUDGE_ENABLED must say so AND the user be named in JOURNAL_NUDGE_ALLOWLIST before any
-  // mail leaves; both gates are read at send time.
-  const char* journalNudgeEnabledEnv = std::getenv("JOURNAL_NUDGE_ENABLED");
-  const std::string journalNudgeEnabledFlag = journalNudgeEnabledEnv ? journalNudgeEnabledEnv : "";
-  const char* journalNudgeAllowlistEnv = std::getenv("JOURNAL_NUDGE_ALLOWLIST");
-  const char* journalNudgeAdminEnv = std::getenv("JOURNAL_NUDGE_ADMIN_TOKEN");
-  auto journalNudges = std::make_shared<PgNudgeRepository>(pool);
-  MailArming journalNudgeArming(journalNudgeEnabledFlag == "true" || journalNudgeEnabledFlag == "1",
-                                journalNudgeAllowlistEnv ? journalNudgeAllowlistEnv : "");
-  auto journalNudgeMail = std::make_shared<ResendNudgeSender>(*resendClient);
-  auto journalNudgeSweep = std::make_shared<NudgeSweep>(*journalNudges, *journalNudgeMail, *tokens,
-                                                        *systemClock, journalNudgeArming, appBaseUrl);
-  lifetime.watch(journalNudgeSweep, journalNudges, journalNudgeMail, tokens, systemClock, resendClient);
-  if (!syncStop) journalNudgeSweep->start();
-  // Any boundary unwired makes an echo pass a no-op: NullEmbedder and NullCurator answer
-  // configured() false. No vector reaches a client: the browser embeds page bodies on the device.
-  const char* embedderUrlEnv = std::getenv("JOURNAL_EMBEDDER_URL");
-  std::shared_ptr<Embedder> journalEmbedder;
-  if (embedderUrlEnv && *embedderUrlEnv) {
-    auto transport = std::make_shared<HttpEmbedder>(embedderUrlEnv);
-    lifetime.watch(transport);
-    journalEmbedder = transport;
-  } else
-    journalEmbedder = std::make_shared<NullEmbedder>();
-
-  // Echoes' two model calls go to the AI service's text door (AI_SERVICE_URL) as each writer's background work, under a
-  // pass the backend signs for the writer's account (docs/foundation/echoes-on-ai-service.md). Without the pass signer
-  // or the address, the line-and-sentence rule cuts the page and no curator is configured, so no echo pass runs.
-  const char* aiServiceUrlEnv = std::getenv("AI_SERVICE_URL");
-  std::shared_ptr<Curator> journalCurator = std::make_shared<NullCurator>();
-  std::shared_ptr<Segmenter> journalSegmenter = std::make_shared<RuleSegmenter>();
-  if (aiPasses && aiServiceUrlEnv && *aiServiceUrlEnv) {
-    auto aiService = std::make_shared<AiServiceClient>(aiServiceUrlEnv, aiPasses, aiConsent, *systemClock, *sentry);
-    journalCurator = std::make_shared<AiServiceCurator>(aiService);
-    journalSegmenter = std::make_shared<AiServiceSegmenter>(aiService);
-  }
-  auto journalEchoes = std::make_shared<PgEchoRepository>(pool);
-  const char* journalEchoAdminEnv = std::getenv("JOURNAL_ECHO_ADMIN_TOKEN");
-  auto journalEchoSweep = std::make_shared<EchoSweep>(*journalEchoes, *aiConsent, *journalSegmenter, *journalEmbedder,
-                                                      *journalCurator, *systemClock, SelectionRules{}, SweepBudget{});
-  lifetime.watch(journalEchoSweep, journalEchoes, aiConsent, journalSegmenter, journalEmbedder, journalCurator,
-                 systemClock, sentry);
-  if (!syncStop) journalEchoSweep->start();
-  // Derives on its own thread, never a drogon request thread: a curator call is seconds long.
-  auto journalEchoDerivations =
-      std::make_shared<EchoDerivations>(*journalEchoSweep, *systemClock, LiveDerivationRules{});
-  lifetime.watch(journalEchoDerivations, journalEchoSweep, systemClock);
-  if (!syncStop) journalEchoDerivations->start();
-  // Turning Echoes on is the one answer some backend work waits on: the sweep catches the account up.
-  std::map<AiFeature, std::reference_wrapper<AiConsentWatcher>> aiConsentWatchers;
-  if (!syncStop) aiConsentWatchers.emplace(AiFeature::echoes, *journalEchoSweep);
-  auto aiConsentAnswering = std::make_shared<AnswerAiFeature>(*aiConsent, aiConsentWatchers, *systemClock);
-  auto aiConsentApi = std::make_shared<AiConsentApi>(authService, aiConsent, aiConsentAnswering);
   routes.registerHandler(
       "/v1/me/ai-services",
       [aiConsentApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) { aiConsentApi->get(req, std::move(cb)); },
@@ -1344,78 +927,14 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
         aiConsentApi->put(req, std::move(cb), feature);
       },
       {drogon::Put});
-  if (!syncStop) {
-    syncEngine->watcher = journalEchoDerivations;
-    syncEngine->changes.target = std::make_shared<journal::engine::JournalFeed>(
-        *journalEchoDerivations, *syncEngine->live);
-  }
-  // Writes nothing; holds the same corpus, embedder and curator the live path does.
-  auto journalEchoExplainer = std::make_shared<EchoExplainer>(
-      *journalEchoes, *journalSegmenter, *journalEmbedder, *journalCurator, *journalPages);
-  lifetime.watch(journalEchoExplainer, journalEchoes, journalSegmenter, journalEmbedder, journalCurator,
-                 journalPages, systemClock, sentry);
-  journal::JournalDeps journalDeps{.pages = journalPages, .authService = authService,
-                                   .nudges = journalNudges, .nudgeSweep = journalNudgeSweep,
-                                   .tokens = tokens, .clock = systemClock,
-                                   .nudgeAdminToken = journalNudgeAdminEnv ? journalNudgeAdminEnv : "",
-                                   .echoes = journalEchoes, .echoSweep = journalEchoSweep,
-                                   .echoExplainer = journalEchoExplainer,
-                                   .echoAdminToken = journalEchoAdminEnv ? journalEchoAdminEnv : "",
-                                   .entitlements = entitlements};
-  journal::registerRoutes(app, journalDeps);
 
-  gym::GymDeps gymDeps{.trainingService = gymTrainingService,
-                       .door = gymDoor,
-                       .catalog = gymCatalog,
-                       .program = gymProgram,
-                       .notes = gymNotes,
-                       .preferences = gymPreferences,
-                       .bodyweight = gymBodyweight,
-                       .authService = authService,
-                       .appBaseUrl = appBaseUrl};
-  gym::registerRoutes(app, gymDeps);
-
-  const auto& syncRegistry = syncCatalog->registry();
-  sync::registerSyncRoutes(app, std::make_shared<sync::SyncApi>(sync::SyncDeps{.service = syncEngine->service,
-                                                                             .auth = authService,
-                                                                             .workers = syncEngine->workers,
-                                                                             .clock = syncEngine->physicalClock,
-                                                                             .minSchema = syncRegistry.minVersion(),
-                                                                             .epoch = syncEpoch,
-                                                                             .limits = syncEngine->limits}));
-  if (!syncStop)
-    sync::installSyncSocket(sync::SyncSocketDeps{.live = syncEngine->live,
-                                               .workers = syncEngine->workers,
-                                               .auth = authService,
-                                               .sessions = liveSessions,
-                                               .clock = syncEngine->physicalClock,
-                                               .allowedOrigins = allowedOrigins,
-                                               .minSchema = syncRegistry.minVersion(),
-                                               .epoch = syncEpoch});
-#ifdef WM_SYNC_PROBE
-  probe::registerDevRoutes(app, std::make_shared<probe::DevApi>(*authService, *authRepo, *tokens, *systemClock, syncEngine->store));
-#endif
-
-  // EVERY product that sends mail must appear in this list, or it keeps mailing an address the
-  // provider has already called dead. An empty secret refuses every delivery (Svix retries): set
-  // the secret FIRST, then register the endpoint in Resend, or every genuine delivery burns a retry.
-  const char* resendWebhookSecretEnv = std::getenv("RESEND_WEBHOOK_SECRET");
-  auto resendWebhookApi = std::make_shared<ResendWebhookApi>(
-      std::vector<MailStream>{{"roadmap reminder", reminderRepo}, {"journal nudge", journalNudges}},
-      systemClock, resendWebhookSecretEnv ? resendWebhookSecretEnv : "");
-  routes.registerHandler(
-      "/v1/resend/webhook",
-      [resendWebhookApi](const drogon::HttpRequestPtr& req, HttpCallback&& cb) {
-        resendWebhookApi->webhook(req, std::move(cb));
-      },
-      {drogon::Post});
+  lifetime.onStop([] {}, authService, systemClock, authRepo, emailSender, resendClient, tokens, oauthService, oauthRepo,
+                  accountFootprint);
 
   LOG_INFO << "windmill-backend listening on :" << port;
-  // Backstop cap; a posted document can be large. Above it Drogon answers a bare 413 before any handler runs,
-  // which engine.md §9.1 allows a transport: it sits above PUSH_MAX_BYTES and PULL_MAX_BYTES.
+  // Backstop cap: above it Drogon answers a bare 413 before any handler runs.
   app.setClientMaxBodySize(8 * 1024 * 1024);
   app.setClientMaxMemoryBodySize(2 * 1024 * 1024);
-  app.setClientMaxWebSocketMessageSize(sync::kMaxLiveMessageBytes);
   app.setMaxConnectionNum(20000);                    // global socket ceiling (all arrive via Caddy)
   // A connection waiting on its reply is idle to the framework, and is dropped with the reply at this limit (ReplyWait.h).
   app.setIdleConnectionTimeout(kIdleConnectionLimit);
@@ -1442,7 +961,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
 int main() {
   using namespace wm;
-  // libcurl's process-wide state, set up once before any thread can start a transfer (AiServiceClient):
+  // libcurl's process-wide state, set up once before any thread can start a transfer (AiGrantsClient):
   // the libcurl the image carries does not set it up safely from two threads at once.
   if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
     std::fprintf(stderr, "refusing to start: libcurl could not be initialised\n");

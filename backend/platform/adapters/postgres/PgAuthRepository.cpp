@@ -14,9 +14,9 @@
 namespace wm {
 
 PgAuthRepository::PgAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<PgAccountFootprint> footprint,
-                                   std::vector<AccountErasure> productErasures, std::shared_ptr<PgOAuthRepository> oauth,
+                                   std::function<void()> erased, std::shared_ptr<PgOAuthRepository> oauth,
                                    std::shared_ptr<PgMcpKeyRepository> keys, std::shared_ptr<ServiceOwing> owing)
-    : pool_(std::move(pool)), footprint_(std::move(footprint)), productErasures_(std::move(productErasures)),
+    : pool_(std::move(pool)), footprint_(std::move(footprint)), erased_(std::move(erased)),
       owing_(owing ? std::move(owing) : std::make_shared<OwingNothing>()),
       oauth_(oauth ? std::move(oauth) : std::make_shared<PgOAuthRepository>(pool_, owing_)),
       keys_(keys ? std::move(keys) : std::make_shared<PgMcpKeyRepository>(pool_, owing_)) {}
@@ -36,20 +36,14 @@ User userFrom(const auto& row) {
 const char* kUserColumns =
     "id::text, email::text, name, (extract(epoch from deleted_at) * 1000)::bigint AS deleted_ms, "
     "(extract(epoch from closes_at) * 1000)::bigint AS closes_ms";
-// The column of a session's row each service's replica is recorded in: gym's is the one the platform's own sync writes.
+// The column of a session's row each service's replica is recorded in.
 std::string replicaColumn(ProductService service) {
   switch (service) {
     case ProductService::roadmap: return "roadmap_replica";
-    case ProductService::gym: return "sync_replica";
+    case ProductService::gym: return "gym_replica";
     case ProductService::journal: return "journal_replica";
   }
   throw std::logic_error("a session keeps no replica of an unknown service");
-}
-// The token_hash of every row a statement answered.
-std::vector<std::string> digestsOf(const pqxx::result& rows) {
-  std::vector<std::string> digests;
-  for (const auto& row : rows) digests.push_back(row["token_hash"].template as<std::string>());
-  return digests;
 }
 // Binds the Apple door ($1 subject) to the account ($2) unless another account holds it, answering the account when it
 // did. A sealed refresh token ($5 key, $6 box) replaces the one the door kept; a sign-in that brought none keeps it.
@@ -124,15 +118,15 @@ void PgAuthRepository::updateName(const UserId& userId, const std::string& name)
 
 RevokedCredentials PgAuthRepository::revokeCredentials(pqxx::work& txn, const UserId& userId) {
   const pqxx::result sessions = txn.exec_params(
-      "SELECT id::text, token_hash FROM sessions WHERE user_id = $1::uuid AND revoked_ms IS NULL ORDER BY id FOR UPDATE",
+      "SELECT id::text FROM sessions WHERE user_id = $1::uuid AND revoked_ms IS NULL ORDER BY id FOR UPDATE",
       userId.str());
-  std::vector<std::string> digests = endSessions(txn, sessions);
+  endSessions(txn, sessions);
   oauth_->revokeAllGrants(txn, userId);
   const std::size_t keys = keys_->revokeAll(txn, userId);
-  return {std::move(digests), keys};
+  return {static_cast<std::size_t>(sessions.size()), keys};
 }
 
-std::vector<std::string> PgAuthRepository::endSessions(pqxx::work& txn, const pqxx::result& selected) {
+void PgAuthRepository::endSessions(pqxx::work& txn, const pqxx::result& selected) {
   std::vector<std::string> ids;
   for (const auto& row : selected) ids.push_back(row["id"].template as<std::string>());
 
@@ -147,7 +141,6 @@ std::vector<std::string> PgAuthRepository::endSessions(pqxx::work& txn, const pq
                         id);
       break;
   }
-  return digestsOf(selected);
 }
 
 LegacyCloseResult PgAuthRepository::closeAccount(const UserId& userId, UnixMs now, UnixMs closesAt) {
@@ -157,14 +150,14 @@ LegacyCloseResult PgAuthRepository::closeAccount(const UserId& userId, UnixMs no
   // sessions.
   if (txn.exec_params("SELECT 1 FROM users WHERE id = $1::uuid FOR UPDATE", userId.str()).empty())
     throw std::runtime_error("Account closure unavailable");
-  RevokedCredentials revoked = revokeCredentials(txn, userId);
+  const RevokedCredentials revoked = revokeCredentials(txn, userId);
   const auto rows = txn.exec_params("UPDATE users SET deleted_at = coalesce(deleted_at, to_timestamp($2::double precision / 1000.0)), "
                   "closes_at = coalesce(closes_at, to_timestamp($3::double precision / 1000.0)), "
                   "oauth_generation = oauth_generation + CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END WHERE id = $1::uuid "
                   "RETURNING (extract(epoch from closes_at) * 1000)::bigint",
                   userId.str(), static_cast<long long>(now), static_cast<long long>(closesAt));
   txn.commit();
-  return {rows[0][0].as<UnixMs>(), std::move(revoked)};
+  return {rows[0][0].as<UnixMs>(), revoked};
 }
 
 AccountCloseResult PgAuthRepository::closeWithReceipt(const UserId& userId, const AccountClosure& operation,
@@ -197,12 +190,12 @@ AccountCloseResult PgAuthRepository::closeWithReceipt(const UserId& userId, cons
       "VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6) ON CONFLICT (operation_id) DO NOTHING",
       operation.operationId, userId.str(), operation.proofDigest, operation.requestedAt, deadline, expires);
   if (inserted.affected_rows() == 0) return {};
-  RevokedCredentials revoked = revokeCredentials(txn, userId);
+  const RevokedCredentials revoked = revokeCredentials(txn, userId);
   txn.exec_params("UPDATE users SET deleted_at = to_timestamp($2::double precision / 1000.0), "
                  "closes_at = to_timestamp($3::double precision / 1000.0), oauth_generation = oauth_generation + 1 WHERE id = $1::uuid", userId.str(), now, deadline);
   txn.commit();
   markCurrentWrite();
-  return {{ClosureOutcome::closed, deadline, expires}, std::move(revoked)};
+  return {{ClosureOutcome::closed, deadline, expires}, revoked};
 }
 
 ClosureReceipt PgAuthRepository::closureReceipt(const UserId& userId, const AccountClosure& operation, UnixMs now) {
@@ -260,16 +253,10 @@ AuthRepository::AccountEnd PgAuthRepository::endAccount(const UserId& userId, Un
 }
 
 AuthRepository::AccountEnd PgAuthRepository::endFinalClose(const UserId& userId, UnixMs now, ServiceOwing& owing) {
-  std::vector<std::vector<std::string>> erasedKeys(productErasures_.size());
   {
     PgLease conn{*pool_};
     pqxx::work txn{*conn};
-    // A push holds its replica's row from its first statement, and shares the account's row again when it sets last_n,
-    // so the account's replicas are held before its row is.
-    txn.exec_params("SELECT 1 FROM sync_replicas WHERE account = $1::uuid ORDER BY replica COLLATE \"C\" FOR UPDATE", userId.str());
-
-    // The lock re-reads the row once it is held, so a revive that committed first leaves nothing to erase. Held, it keeps
-    // every scope, replica and request of the account from being inserted: their foreign keys share it.
+    // The lock re-reads the row once it is held, so a revive that committed first leaves nothing to erase.
     const pqxx::result locked = txn.exec_params(
         "SELECT email::text FROM users WHERE id = $1::uuid AND deleted_at IS NOT NULL "
         "AND closes_at <= to_timestamp($2::double precision / 1000.0) FOR UPDATE",
@@ -285,41 +272,17 @@ AuthRepository::AccountEnd PgAuthRepository::endFinalClose(const UserId& userId,
         break;
     }
 
-    // Every scope the erasure ends is locked before any of it goes, in a death's order: its product scopes and then its
-    // trees in one ascending pass, then every overlay it ends, whoever's, in another. The second pass reads once the trees
-    // are held, and an overlay's write holds its tree, so it finds every overlay of them and none is made after.
-    const std::string ownTrees = "SELECT key FROM sync_scopes WHERE owner = $1::uuid AND kind = 'tree'";
-    const std::string ended = "SELECT key FROM sync_scopes WHERE owner = $1::uuid OR governed_by IN (" + ownTrees + ")";
-    txn.exec_params("SELECT key FROM sync_scopes WHERE owner = $1::uuid AND kind <> 'overlay' ORDER BY key COLLATE \"C\" FOR UPDATE",
-                    userId.str());
-    txn.exec_params("SELECT key FROM sync_scopes WHERE kind = 'overlay' AND key IN (" + ended + ") ORDER BY key COLLATE \"C\" FOR UPDATE",
-                    userId.str());
-
-    for (std::size_t product = 0; product < productErasures_.size(); ++product)
-      for (const std::string& statement : productErasures_[product].statements) {
-        const pqxx::result erased = txn.exec_params(statement, userId.str());
-        if (erased.columns() == 0) continue;
-        for (const auto& row : erased) erasedKeys[product].push_back(row[0].template as<std::string>());
-      }
-    // The engine's rows reference the account without a cascade; spent records hang off their scopes, and a scope's own
-    // rows cascade with it.
-    txn.exec_params("DELETE FROM sync_spent WHERE scope_key IN (" + ended + ")", userId.str());
-    txn.exec_params("DELETE FROM sync_scopes WHERE key IN (" + ended + ")", userId.str());
-    txn.exec_params("DELETE FROM sync_replicas WHERE account = $1::uuid", userId.str());
-    txn.exec_params("DELETE FROM sync_requests WHERE account = $1::uuid", userId.str());
-    txn.exec_params("DELETE FROM org_members WHERE user_id = $1::uuid", userId.str());
     // What the person did and said, and the errors they met. Feedback left signed out is theirs by the
     // address typed into it; an open account's own feedback stays, whatever address it typed.
     txn.exec_params("DELETE FROM events WHERE user_id = $1::uuid", userId.str());
     txn.exec_params("DELETE FROM feedback WHERE user_id = $1::uuid OR (user_id IS NULL AND lower(email) = lower($2))",
                     userId.str(), email);
     txn.exec_params("DELETE FROM server_errors WHERE actor = $1::uuid", userId.str());
-    // Everything else references the row and cascades with it: sessions, doors, keys, grants, reminders, journal, gym.
+    // Everything else references the row and cascades with it: sessions, doors, keys, grants.
     txn.exec_params("DELETE FROM users WHERE id = $1::uuid", userId.str());
     txn.commit();
   }
-  for (std::size_t product = 0; product < productErasures_.size(); ++product)
-    if (productErasures_[product].committed) productErasures_[product].committed(erasedKeys[product]);
+  if (erased_) erased_();
   return AccountEnd::erased;
 }
 
@@ -459,11 +422,11 @@ AuthRepository::TakeOverOutcome PgAuthRepository::takeOverIdentity(const Provide
         identity.subject, from.str(), to.str(), sealKeyOf(identity.appleRefreshToken),
         sealedBoxOf(identity.appleRefreshToken));
     if (moved.empty()) return FoldRefused{};
-    RevokedCredentials revoked = revokeCredentials(txn, from);
+    revokeCredentials(txn, from);
     if (const std::optional<ReleaseMoved> releaseMoved = owing_->accountDropped(txn, from, held)) return *releaseMoved;
     txn.exec_params("DELETE FROM users WHERE id=$1::uuid", from.str());
     txn.commit();
-    return Folded{std::move(revoked.sessions)};
+    return Folded{};
   });
 }
 
@@ -493,11 +456,11 @@ AuthRepository::FoldOutcome PgAuthRepository::foldAccount(const UserId& from, co
     // The destination may already hold a door for the same provider; the (provider, subject) pair is the key and only
     // the folded account's own doors move, so a collision is impossible.
     txn.exec_params("UPDATE user_identities SET user_id = $2::uuid WHERE user_id = $1::uuid", from.str(), to.str());
-    RevokedCredentials revoked = revokeCredentials(txn, from);
+    revokeCredentials(txn, from);
     if (const std::optional<ReleaseMoved> releaseMoved = owing_->accountDropped(txn, from, held)) return *releaseMoved;
     txn.exec_params("DELETE FROM users WHERE id = $1::uuid", from.str());
     txn.commit();
-    return Folded{std::move(revoked.sessions)};
+    return Folded{};
   });
 }
 
@@ -725,23 +688,34 @@ void PgAuthRepository::insertForkedSession(const std::string& digest, const User
 }
 
 std::optional<StoredSession> PgAuthRepository::findSession(const std::string& digest) {
+  return sessionWhere("token_hash = $1", digest);
+}
+
+// A session's id is a uuid, so text that is none names no session, and never reaches the cast.
+std::optional<StoredSession> PgAuthRepository::findSessionById(const std::string& sessionId) {
+  if (!isUuid(sessionId)) return std::nullopt;
+  return sessionWhere("id = $1::uuid", sessionId);
+}
+
+std::optional<StoredSession> PgAuthRepository::sessionWhere(const std::string& condition, const std::string& value) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  pqxx::result rows = txn.exec_params(
-      "SELECT id::text, user_id::text, expires_ms, sync_replica, roadmap_replica, journal_replica FROM sessions "
-      "WHERE token_hash = $1 AND revoked_ms IS NULL",
-      digest);
+  const pqxx::result rows = txn.exec_params(
+      "SELECT id::text, token_hash, user_id::text, expires_ms, roadmap_replica, gym_replica, journal_replica "
+      "FROM sessions WHERE " + condition + " AND revoked_ms IS NULL",
+      value);
   if (rows.empty()) return std::nullopt;
 
   const auto& row = rows[0];
-  const auto replica = [&row](const char* column) {
-    return row[column].is_null() ? std::nullopt : std::optional(row[column].as<std::string>());
+  const auto replica = [&row](const char* name) {
+    return row[name].is_null() ? std::nullopt : std::optional(row[name].as<std::string>());
   };
   return StoredSession{row["id"].as<std::string>(),
+                       row["token_hash"].as<std::string>(),
                        UserId{row["user_id"].as<std::string>()},
                        static_cast<UnixMs>(row["expires_ms"].as<long long>()),
-                       replica("sync_replica"),
                        replica("roadmap_replica"),
+                       replica("gym_replica"),
                        replica("journal_replica")};
 }
 
@@ -761,30 +735,15 @@ void PgAuthRepository::deleteSession(const std::string& digest) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result sessions = txn.exec_params(
-      "SELECT id::text, token_hash FROM sessions WHERE token_hash = $1 AND revoked_ms IS NULL FOR UPDATE", digest);
+      "SELECT id::text FROM sessions WHERE token_hash = $1 AND revoked_ms IS NULL FOR UPDATE", digest);
   endSessions(txn, sessions);
   txn.commit();
 }
 
-SessionReplicas::Recorded PgAuthRepository::recordSyncReplica(const std::string& sessionDigest, const UserId& account,
-                                                              const std::string& replica) {
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  const pqxx::result held = txn.exec_params(
-      "SELECT sync_replica FROM sessions WHERE token_hash = $1 AND user_id = $2::uuid AND revoked_ms IS NULL FOR UPDATE",
-      sessionDigest, account.str());
-  if (held.empty()) return Recorded::absent;
-  // A session already holding the replica is left untouched, so a push of the same replica writes no row.
-  if (!held[0]["sync_replica"].is_null() && held[0]["sync_replica"].as<std::string>() == replica) return Recorded::unchanged;
-  txn.exec_params("UPDATE sessions SET sync_replica = $2 WHERE token_hash = $1", sessionDigest, replica);
-  txn.commit();
-  return Recorded::changed;
-}
-
 bool PgAuthRepository::recordServiceReplica(ProductService service, const std::string& sessionId,
                                             const std::string& replica, UnixMs now) {
-  // A session's id is a uuid, so text that is none names no session, and never reaches the cast.
   if (!isUuid(sessionId)) return false;
+
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result recorded = txn.exec_params(
@@ -815,42 +774,27 @@ std::vector<SessionRow> PgAuthRepository::listSessions(const UserId& userId) {
   return sessions;
 }
 
-std::optional<std::string> PgAuthRepository::revokeSession(const UserId& userId,
-                                                           const std::string& sessionId) {
-  // Compare id::text (not $1::uuid) so a malformed path id matches nothing instead of raising.
+void PgAuthRepository::revokeSession(const UserId& userId, const std::string& sessionId) {
+  if (!isUuid(sessionId)) return;
+
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result sessions = txn.exec_params(
-      "SELECT id::text, token_hash FROM sessions WHERE id::text = $1 AND user_id = $2::uuid AND revoked_ms IS NULL "
-      "FOR UPDATE",
+      "SELECT id::text FROM sessions WHERE id = $1::uuid AND user_id = $2::uuid AND revoked_ms IS NULL FOR UPDATE",
       sessionId, userId.str());
-  const std::vector<std::string> digests = endSessions(txn, sessions);
+  endSessions(txn, sessions);
   txn.commit();
-  if (digests.empty()) return std::nullopt;
-  return digests[0];
 }
 
-std::vector<std::string> PgAuthRepository::revokeSessionsExcept(const UserId& userId, const std::string& keepDigest) {
+void PgAuthRepository::revokeSessionsExcept(const UserId& userId, const std::string& keepDigest) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result sessions = txn.exec_params(
-      "SELECT id::text, token_hash FROM sessions WHERE user_id = $1::uuid AND token_hash <> $2 AND revoked_ms IS NULL "
+      "SELECT id::text FROM sessions WHERE user_id = $1::uuid AND token_hash <> $2 AND revoked_ms IS NULL "
       "ORDER BY id FOR UPDATE",
       userId.str(), keepDigest);
-  std::vector<std::string> digests = endSessions(txn, sessions);
+  endSessions(txn, sessions);
   txn.commit();
-  return digests;
-}
-
-std::vector<std::string> PgAuthRepository::revokeAllSessions(const UserId& userId) {
-  PgLease conn{*pool_};
-  pqxx::work txn{*conn};
-  const pqxx::result sessions = txn.exec_params(
-      "SELECT id::text, token_hash FROM sessions WHERE user_id = $1::uuid AND revoked_ms IS NULL ORDER BY id FOR UPDATE",
-      userId.str());
-  std::vector<std::string> digests = endSessions(txn, sessions);
-  txn.commit();
-  return digests;
 }
 
 }

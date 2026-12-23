@@ -1,14 +1,12 @@
-# Automatic HTTPS via Let's Encrypt. Caddy proxies WebSockets transparently, so the collab
-# socket needs no extra config. No stream_timeout is set, so an idle sync live socket stays open past
-# LIVE_PING_MS + LIVE_PONG_MS (35 s, engine.md §6.8); keep any timeout added here above that
-# (test/e2e/deployment_conformance.mjs checks it through this file).
+# Automatic HTTPS via Let's Encrypt. Caddy proxies WebSockets transparently. No stream_timeout is
+# set, so an idle sync live socket stays open past LIVE_PING_MS + LIVE_PONG_MS (35 s, engine.md
+# §6.8); keep any timeout added here above that.
 #
 # Single origin: the app and its own backend share $DOMAIN_APP —
-# the SPA is served statically, store and AI doors go to their services' public ports, and
-# the rest of /v1, /mcp, /oauth and the OAuth well-knowns are path-routed to windmill_server
-# (REST + the sync engine + MCP, one process), but for roadmap's own paths once $ROADMAP_ROUTES
-# is on, which go to the roadmap service. $DOMAIN_API is kept as a transitional alias while the
-# deployed frontend build is flipped to same-origin; retire it once nothing points at it.
+# the SPA is served statically, store and AI doors and each product's own paths go to their services'
+# public ports, and the rest of /v1, /oauth and the OAuth well-knowns are path-routed to
+# windmill_server. $DOMAIN_API is kept as a transitional alias while the deployed frontend build is
+# flipped to same-origin; retire it once nothing points at it.
 # test/deploy/caddyfile_routes_test.py drives this file against stand-ins for each upstream.
 {
 	email {$ACME_EMAIL}
@@ -141,19 +139,16 @@
 	}
 }
 
-# Roadmap's own paths (docs/foundation/roadmap-service.md §8.1), the roadmap service's once $ROADMAP_ROUTES is on, which
-# the deploy renders from a repository variable (README.md, "The roadmap service"). Off, as an unset one is, imports the
-# empty snippet: this file then routes as if the service were not there, and windmill_server serves roadmap. Any other
-# value names no snippet, so Caddy refuses the file. Import it before the `handle` that sends windmill_server the rest.
+# Each product's own paths belong to its service, on both hosts: a product has its matcher and its handle here, and
+# nowhere else (docs/foundation/roadmap-service.md §8.1). Import it before the `handle` that sends windmill_server the
+# rest.
 #
 # Cookie and Authorization pass untouched: the service reads the session cookie, and MCP's bearer, as windmill_server
-# does. Only its public listener, 8086, is named; the internal one binds no network Caddy is on.
+# does. Only its public listener is named; the internal one binds no network Caddy is on.
 #
 # request_buffers holds a body until all of it is here, so a slow one costs Caddy memory and the service no
 # connection. It covers every body a route takes, 2 MiB at most; a longer one streams on past it to its refusal.
-(roadmap_doors_off) {
-}
-(roadmap_doors_on) {
+(product_doors) {
 	@roadmap path /roadmap/v1/* /roadmap/mcp /.well-known/oauth-protected-resource/roadmap/mcp /v1/trees/* /v1/gallery /t/* /gallery /og/*
 	handle @roadmap {
 		reverse_proxy roadmap:8086 {
@@ -177,16 +172,11 @@
 	}
 	import store_doors
 	import ai_doors
-	import roadmap_doors_{$ROADMAP_ROUTES:off}
+	import product_doors
 
-	# The app's own backend: REST, the sync engine and its live WebSocket, MCP, the OAuth authorization-server
-	# endpoints, the OAuth discovery documents, the /t/:id share pages (served with per-tree
-	# unfurl meta), the /gallery public wall (gallery.html with the card grid spliced in), and the
-	# /og/:id.png unfurl cards the og:image tags point at. Hash-routed SPA otherwise (try_files is
-	# a net). NOTE /gallery is exact, never /gallery* — the server reads the template off disk
-	# (GalleryApi.cpp, readWebFile) and a wider matcher would send /gallery.html here too, where
-	# nothing answers it. Its own 301 back to /gallery lives with the other aliases below.
-	@backend path /v1/* /t/* /og/* /gallery /mcp /mcp/* /oauth/* /.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/* /.well-known/oauth-protected-resource /.well-known/oauth-protected-resource/* /.well-known/openid-configuration /.well-known/openid-configuration/*
+	# The app's own backend: REST, the OAuth authorization-server endpoints and its discovery documents.
+	# Hash-routed SPA otherwise (try_files is a net).
+	@backend path /v1/* /oauth/* /.well-known/oauth-authorization-server /.well-known/oauth-authorization-server/* /.well-known/openid-configuration /.well-known/openid-configuration/*
 	handle @backend {
 		reverse_proxy server:8080
 	}
@@ -215,9 +205,9 @@
 		@shelfAlias path /pricing /privacy /terms /refunds /changelog /connect /support
 		redir @shelfAlias {path}.html permanent
 
-		# The gallery is the one page whose file name is not its URL: the wall is server-rendered at
-		# /gallery (the backend splices the cards into this very file), and gallery.html canonicals
-		# itself there. Serving the empty template at its own URL too is one page under two links.
+		# The gallery is the one page whose file name is not its URL: the roadmap service renders the wall
+		# at /gallery, splicing the cards into this very file, and gallery.html canonicals itself there.
+		# Serving the empty template at its own URL too is one page under two links.
 		redir /gallery.html /gallery permanent
 
 		# The caching policy, stated at the origin because guessing is worse.
@@ -282,10 +272,9 @@
 	}
 }
 
-# Transitional alias: the previous separate API hostname, still proxying everything but store and AI
-# doors, and roadmap's while they are on, to the same server so the currently-deployed frontend build
-# keeps working until it is rebuilt same-origin. Retire once no client references it. (The old
-# mcp.$DOMAIN subdomain is gone — MCP lives at /mcp now.)
+# Transitional alias: the previous separate API hostname, with the same store, AI and product doors, still
+# proxying everything else to the server so the currently-deployed frontend build keeps working until it
+# is rebuilt same-origin. Retire once no client references it.
 {$DOMAIN_API} {
 	import cloudflare_only
 	import maintenance
@@ -294,16 +283,15 @@
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "no-referrer"
 		# This host answers /gallery and /t/:id with real, indexable HTML — the same pages the app
-		# host serves. Their canonicals name the app host (gallery.html says windmill.works, and
-		# SharePageApi builds a tree's from WINDMILL_APP_URL), so a crawler that found them here
-		# would fold them back anyway, but only after crawling a
-		# whole second copy of the site. Say it at the door instead. Never index anything on the
+		# host serves. Their canonicals name the app host, so a crawler that found them here would fold
+		# them back anyway, but only after crawling a whole second copy of the site. Say it at the door
+		# instead. Never index anything on the
 		# transitional hostname; the app host is the site.
 		X-Robots-Tag "noindex"
 	}
 	import store_doors
 	import ai_doors
-	import roadmap_doors_{$ROADMAP_ROUTES:off}
+	import product_doors
 	# A 404 on /robots.txt reads as "crawl everything" — and this host has no file server to answer
 	# it, so it 404s. Answer it here, in the only words this hostname has for a crawler.
 	handle /robots.txt {

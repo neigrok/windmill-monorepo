@@ -49,18 +49,4 @@ bool PgAiConsent::save(const UserId& account, AiFeature feature, const FeatureAn
   return true;
 }
 
-std::vector<UserId> PgAiConsent::turnedOnSince(AiFeature feature, UnixMs sinceMs) {
-  PgLease connection{*pool_};
-  pqxx::read_transaction txn{*connection};
-  const pqxx::result rows = txn.exec(
-      "SELECT user_id::text FROM ai_consent WHERE feature = $1 AND answer = 'on' AND stored_at_ms >= $2 "
-      "ORDER BY stored_at_ms, user_id",
-      pqxx::params{std::string(aiFeatureName(feature)), static_cast<long long>(sinceMs)});
-
-  std::vector<UserId> accounts;
-  accounts.reserve(rows.size());
-  for (const auto& row : rows) accounts.emplace_back(row[0].as<std::string>());
-  return accounts;
-}
-
 }

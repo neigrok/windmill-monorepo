@@ -1,5 +1,6 @@
 #include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 
+#include "platform/adapters/crypto/Sha256.h"
 #include "platform/domain/Auth.h"  // AuthPolicy::codeLength
 
 #include <array>
@@ -40,17 +41,8 @@ std::string OpenSslTokenGenerator::mintCode() {
   return code;
 }
 
-// SHA-256 of the secret's bytes, lowercase hex (64 chars).
 std::string OpenSslTokenGenerator::digestOf(const std::string& secret) {
-  std::array<unsigned char, SHA256_DIGEST_LENGTH> hash{};
-  SHA256(reinterpret_cast<const unsigned char*>(secret.data()), secret.size(), hash.data());
-  static constexpr char digits[] = "0123456789abcdef";
-  std::string hex(hash.size() * 2, '0');
-  for (std::size_t i = 0; i < hash.size(); ++i) {
-    hex[2 * i] = digits[hash[i] >> 4];
-    hex[2 * i + 1] = digits[hash[i] & 0x0F];
-  }
-  return hex;
+  return sha256Hex(secret);
 }
 
 // PKCE S256: base64url, unpadded, of the verifier's SHA-256 — the RFC 7636 challenge form.

@@ -28,7 +28,7 @@ the internal doors (§8.5) and the MCP protocol (§7.1).
 
 The C++ gym works, and its rules are right. Its shape is what a rewrite mends:
 - **Every write reads everything.** A check or a command loads every row of all 13 types and every receipt the
-  account has (`load` in `backend/products/gym/sync/GymProduct.cpp`). Logging one set costs the whole history.
+  account has (`load` in its `GymProduct.cpp`). Logging one set costs the whole history.
 - **Two engines in one process.** `GymDoor` runs its own store, clock and worker pool beside the shared engine.
 - **One record, many tables.** 27 tables hold 13 types, six kinds of receipt and the shares. A routine alone takes
   three.

@@ -61,9 +61,8 @@ struct Harness {
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth =
-      std::make_shared<AuthService>(authRepo, email, tokens, clock, footprint, revocations, "https://windmill.works");
+      std::make_shared<AuthService>(authRepo, email, tokens, clock, footprint, "https://windmill.works");
   std::shared_ptr<FakeEventRepository> repo = std::make_shared<FakeEventRepository>();
   std::shared_ptr<RecordedFailures> failures = std::make_shared<RecordedFailures>();
   std::shared_ptr<RecordedForwards> forwards = std::make_shared<RecordedForwards>();
