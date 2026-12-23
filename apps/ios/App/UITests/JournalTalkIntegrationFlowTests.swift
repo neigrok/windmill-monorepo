@@ -108,12 +108,12 @@ import XCTest
     app.launch()
     let menu = app.buttons["room-menu"]
     XCTAssertTrue(menu.waitForHittable(timeout: 30))
-    if menu.label != "Journal" {
-      menu.tap()
-      let journal = app.roomItem("Journal")
-      XCTAssertTrue(journal.waitForExistence(timeout: 5))
-      journal.tap()
-    }
+    // The scenario opens Gym once the first pull has ended, whichever room the app came back to, so Journal is opened after it.
+    XCTAssertTrue(menu.wait(for: \.label, toEqual: "Gym", timeout: 30))
+    menu.tap()
+    let journal = app.roomItem("Journal")
+    XCTAssertTrue(journal.waitForExistence(timeout: 5))
+    journal.tap()
     XCTAssertTrue(app.buttons["talk"].waitForExistence(timeout: 20))
     return app
   }
