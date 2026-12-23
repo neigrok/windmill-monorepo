@@ -552,29 +552,37 @@ change with words of the person's under the roadmap its notice's scope names and
 by the name the room last read since the account last changed (`Landed.remembered`), the phone keeping nothing of a
 roadmap deleted elsewhere; a note goes by its step's name. Its sheet, from the title menu, groups the changes
 by roadmap with the reason as the footer; what was being written of a step whose step or roadmap went elsewhere stands
-among them (`StepDraft.lost`), unless its page is open and shows it; a row's … menu and its trailing swipe offer *Copy*, every word the person
+among them (`StepDrafts.lost`), unless its page is open and shows it; a row's … menu and its trailing swipe offer *Copy*, every word the person
 wrote, and *Discard*, which asks nothing and dismisses the notice; *Discard All* asks once on its row; the sheet closes
 once the list holds nothing. Each change that cannot land is told once on this phone, by the ids of the notices it has
 told that the engine still holds (`RoadmapModel.toldNotices`), which signing out and deleting the account clear.
 
 `Step/StepEditor.swift` is what a person writes of one step: the words edited where they stand, what its Details set, and
 everything New Step holds before *Create*. It stands over the domain's `StepDraft`, which knows its step, what the step
-held as last read and what the person has made of it, and which decides what a save writes, what follows the step when it
-changes elsewhere and when letting go asks first. The editor writes through the room's door:
+held as last read and what the person has made of it, and which decides what each act of theirs writes and leaves
+(`StepDraft.taking`), what follows the step when it changes elsewhere and when letting go asks first. The editor carries
+the act out through the room's door (`take(_:)`), one write after another:
 
 - **The device keeps the draft** (`KeepStepDraft`, the row `stepDrafts:<roadmap>`, never sent) a second after the last
   key, when the app leaves the front or the account changes, and when the page or the sheet goes. A roadmap holds one
   draft of each step and one of a new step at most. The page, or New Step, opens again on what was kept. A draft goes with
-  the check, with the cross, with its step or its roadmap deleted on this phone, and with *Discard* at a sign-out.
-- **The check writes everything typed as one gesture** and lets the kept draft go in it (`confirm()`); a note is saved by
-  the kit's own `Draft<StepNote>`, which merges it. Refused or failed, the words stay and say so over the keyboard. Return
-  on a new subtask writes that line alone (`enter()`), and a pick in Details is written at once (`set(_:)`), whatever else
-  is still being typed.
+  the check, with the cross, with its step or its roadmap deleted on this phone, whose question names it, and with
+  *Discard* at a sign-out. An editor the room no longer holds keeps nothing: a field may give its last word, corrected by
+  the keyboard, after *Create* ended its draft.
+- **The check writes everything typed**: a note by the kit's own `Draft<StepNote>`, which merges it, then the rest as one
+  gesture, which lets the kept draft go. Return on a new subtask or link writes that line alone, and a pick in Details its
+  own part, whatever else is still being typed. A link typed in Details and left waits on the page for the check. Refused or
+  failed, the words stay and the line at the foot says so (`UnsavedLine`), or that the choice was not made, and VoiceOver
+  hears it.
 - **The cross lets the draft go** and asks *Discard Changes?* once where a description or a note goes with it, as Back does.
-  A note left empty asks *Delete this note?*.
+  A note left empty asks *Delete this note?*, over the check that asked or the note whose own *Delete* it is. A step may
+  have two pages on the stack, which share its editor; the one shown asks.
 - **A step changed elsewhere** is followed where the person typed nothing (`follow()`). A step deleted elsewhere leaves
-  the page standing with the words and says so; the check brings the step back with them, the cross lets both go. Words
-  whose page is not open go to Set Aside.
+  the page standing with the words and says so, to VoiceOver too; the check alone writes, and brings the step back with
+  them, and the cross lets both go. Words whose page is not open go to Set Aside.
+
+`Step/OpenEditors.swift` is where the room keeps its editors: one of each step whose page stands on the stack, New Step's
+and Details', and the drafts the device holds under them.
 
 `Step/StepWords.swift` is those words on the screen: a field held to the domain's limit (`HeldField`), the line at the end
 of a list (`LineField`), the note's field, the bar over the keyboard (`EditBar`), its symbols that make a line a link or

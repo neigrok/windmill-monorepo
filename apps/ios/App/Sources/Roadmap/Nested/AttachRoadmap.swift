@@ -123,7 +123,7 @@ struct AttachRoadmap: View {
   func choose(_ tree: String) {
     refused = nil
     if let editor, editor.isNew {
-      editor.set { $0.roadmap = tree }
+      editor.attach(tree)
       return dismiss()
     }
     guard tree != current else { return dismiss() }
@@ -139,7 +139,7 @@ struct AttachRoadmap: View {
   // None: the step is detached at once, or a new step's draft lets go of its roadmap; either pops.
   func chooseNone() {
     if let editor, editor.isNew {
-      editor.set { $0.roadmap = nil }
+      editor.attach(nil)
       return dismiss()
     }
     if let row = roadmap.shown?.step(step) { roadmap.detach(row) }

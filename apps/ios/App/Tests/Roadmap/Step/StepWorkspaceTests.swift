@@ -50,7 +50,7 @@ import SyncTesting
     for line in lines {
       editor.startLine(.subtask)
       editor.line = line
-      editor.enter()
+      editor.take(.line)
     }
   }
 
@@ -99,13 +99,13 @@ import SyncTesting
     let editor = try editor(of: "Read the wind", in: model)
     editor.startLine(.subtask)
     editor.line = "   "
-    editor.enter()
+    editor.take(.line)
     #expect(!editor.writesLine)
     editor.line = "  Watch the telltales for ten minutes "
-    editor.enter()
+    editor.take(.line)
     #expect(editor.draft.line == StepDraft.Line(.subtask))
     editor.line = "Check the harbour flag"
-    editor.enter()
+    editor.take(.line)
     await shows(model, "Read the wind", ["subtasks: [ ] Watch the telltales for ten minutes, [ ] Check the harbour flag", "note: none", "links: "], on: engine)
 
     let telltales = try #require(try workspace(of: "Read the wind", in: model).subtasks.first)
@@ -121,7 +121,7 @@ import SyncTesting
     editor.rename(telltales.id.description, .subtask, called: telltales.label)
     #expect(editor.line == "Watch the telltales for ten minutes" && !editor.draft.isChanged)
     editor.line = "Watch the telltales"
-    editor.enter()
+    editor.take(.line)
     #expect(editor.draft.line == nil)
     model.remove(try #require(try workspace(of: "Read the wind", in: model).subtasks.last))
     await shows(model, "Read the wind", ["subtasks: [x] Watch the telltales", "note: none", "links: "], on: engine)
@@ -150,7 +150,7 @@ import SyncTesting
     let editor = try editor(of: "Read the wind", in: model)
     editor.startLine(.subtask)
     let type = { (now: String, before: String) -> String in
-      HeldField.hold(now, after: before, in: Bindable(editor).line) { editor.enter() }
+      HeldField.hold(now, after: before, in: Bindable(editor).line) { editor.take(.line) }
     }
 
     #expect(type("Buy onins", "Buy onin") == "Buy onins")
@@ -191,13 +191,13 @@ import SyncTesting
     editor.startLine(.subtask)
     editor.line = "https://www.metoffice.gov.uk/weather"
     #expect(editor.draft.line?.kind == .link)
-    editor.enter()
+    editor.take(.line)
     editor.line = "Telltale guide"
     editor.turnLine()
-    editor.enter()
+    editor.take(.line)
     #expect(editor.writesLine && editor.draft.line?.isReady == false)
     editor.line = "rya.org.uk/telltales"
-    editor.enter()
+    editor.take(.line)
     // A link another surface wrote with an address no page opens stays in the overlay and off the page.
     guard case .committed = try runner.runAct(AddStepLink(tree: planted.tree, step: editor.step, item: WorkspaceLink.Changes(url: "javascript:alert(1)", title: "Run"))) else {
       Issue.record("the unopenable link was not written")
@@ -211,7 +211,7 @@ import SyncTesting
     let guide = try #require(try workspace(of: "Read the wind", in: model).links.last)
     editor.rename(guide.id.description, .link, called: guide.link.title)
     editor.line = "Telltale guide"
-    editor.enter()
+    editor.take(.line)
     model.remove(try #require(try workspace(of: "Read the wind", in: model).links.first))
     editor.startLine(.subtask)
     editor.line = "Gusts show as dark patches."

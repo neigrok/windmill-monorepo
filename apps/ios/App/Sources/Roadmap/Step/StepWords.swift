@@ -88,7 +88,7 @@ struct LineField: View {
       focused.wrappedValue = nil
       return
     }
-    editor.enter()
+    editor.take(.line)
     focused.wrappedValue = editor.draft.line == nil ? nil : .line
   }
 
@@ -120,7 +120,7 @@ struct NoteField: View {
 // instead, and the check, all in the thumb's reach. Words that could not be saved say so over it. The text fades out over
 // the bar's top edge, so nothing of it stands under a button.
 struct EditBar<Between: View>: View {
-  let unsaved: StepEditor.Unsaved?
+  let editor: StepEditor
   let saves: Bool
   let cancel: () -> Void
   let save: () -> Void
@@ -128,7 +128,7 @@ struct EditBar<Between: View>: View {
 
   var body: some View {
     VStack(spacing: RoomSpace.related) {
-      if let unsaved { RoomTransient(message: unsaved.words, room: .roadmap, type: .subheadline).accessibilityIdentifier("roadmap-edit-unsaved") }
+      UnsavedLine(editor: editor)
       HStack {
         Button("Cancel", systemImage: "xmark", action: cancel).foregroundStyle(RoadmapPalette.ink).buttonStyle(RoomSeatStyle())
           .accessibilityIdentifier("roadmap-edit-cancel")
@@ -150,8 +150,17 @@ struct EditBar<Between: View>: View {
 }
 
 extension EditBar where Between == EmptyView {
-  init(unsaved: StepEditor.Unsaved?, saves: Bool, cancel: @escaping () -> Void, save: @escaping () -> Void) {
-    self.init(unsaved: unsaved, saves: saves, cancel: cancel, save: save) {}
+  init(editor: StepEditor, saves: Bool, cancel: @escaping () -> Void, save: @escaping () -> Void) {
+    self.init(editor: editor, saves: saves, cancel: cancel, save: save) {}
+  }
+}
+
+// Why the last act wrote nothing, at the foot of the screen it was made on, until one does.
+struct UnsavedLine: View {
+  let editor: StepEditor
+
+  var body: some View {
+    if let unsaved = editor.unsaved { RoomTransient(message: unsaved.words, room: .roadmap, type: .subheadline).accessibilityIdentifier("roadmap-edit-unsaved") }
   }
 }
 
@@ -159,7 +168,8 @@ extension StepEditor.Unsaved {
   var words: String {
     switch self {
     case .full: RoadmapModel.Limit.full.words
-    case .failed: String(localized: "Couldn’t save. Your words are still here.", comment: "Over the keyboard, where a step's words could not be saved")
+    case .words: String(localized: "Couldn’t save. Your words are still here.", comment: "Over the keyboard, where a step's words could not be saved")
+    case .choice: String(localized: "Your choice couldn’t be saved. Try again.")
     }
   }
 }
@@ -191,10 +201,11 @@ struct LineKinds: View {
 struct DiscardQuestion: ViewModifier {
   let editor: StepEditor
   var goesBack = false
+  var isShown = true
   var left: () -> Void = {}
 
   func body(content: Content) -> some View {
-    let asks = editor.question == .discard(goesBack: goesBack)
+    let asks = isShown && editor.question == .discard(goesBack: goesBack)
     content.confirmationDialog(editor.isNew ? Text("Discard Step?") : Text("Discard Changes?"),
                                isPresented: Binding(get: { asks }, set: { if !$0, asks { editor.question = nil } }), titleVisibility: .visible) {
       Button(role: .destructive) {

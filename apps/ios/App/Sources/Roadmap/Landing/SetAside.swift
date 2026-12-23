@@ -184,10 +184,8 @@ extension RoadmapModel {
     }
     do {
       let open = Set(rooms.flatMap(\.openEditors).map(\.step))
-      let kept = try runner.read(RoadmapEntry.scope) { (account: Reader) in try StepDrafts.all(in: account) }
-      let lost = kept.flatMap { tree, drafts in
-        drafts.filter { !open.contains($0.step) }.compactMap { draft in draft.lost(in: tree, of: account).map { (tree: tree, draft: draft, reason: $0) } }
-      }
+      let account = self.account
+      let lost = try runner.read(RoadmapEntry.scope) { (list: Reader) in try StepDrafts.lost(of: account, in: list) }.filter { !open.contains($0.draft.step) }
       for (tree, draft, _) in lost where draft.words.isEmpty { _ = write(KeepStepDraft(nil, of: draft.step, in: tree), as: "draft") }
       return lost.filter { !$0.draft.words.isEmpty }
     } catch {

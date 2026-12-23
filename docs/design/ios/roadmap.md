@@ -138,7 +138,7 @@ told by its receipt in the conversation, and nothing takes it back but an ordina
 - **Words not yet confirmed are kept on this phone**, on their step, through a call, a closed app and a sign-in, and come
   back in their fields. Where the step changed elsewhere, what was typed stays and the rest follows. Where it was deleted
   elsewhere, the open page stays and says so, and the check brings the step back with the words; words whose page was not
-  open wait in *Set Aside*.
+  open wait in *Set Aside*. A link typed in *Details* and left half written waits on the page, under its check.
 - **New Step** is a name, a description and one line that says where the step will land. The line unfolds *Kind*,
   *Requires*, *Opens*, *Roadmap* and *Links*, the rows a step's *Details* has. In Details a pick is written at once.
 - **Persistence.** Every change is written on the phone first. There is no *Saving…* and no conflict dialog; words the
@@ -146,8 +146,9 @@ told by its receipt in the conversation, and nothing takes it back but an ordina
   is told once, at the foot, its step's row washed meanwhile, and in one footer. A change to a roadmap that was deleted
   elsewhere is set aside and listed in one place, with *Copy* and *Discard*. A limit is refused where the gesture is
   made, in a popover over the control, which stays in sight.
-- **No Undo.** The delete of a step, a roadmap or a kind asks once, names what goes with it, says *You can’t undo this.*
-  and is written at once. A note emptied and checked asks once too; a subtask or a link goes with its swipe, without a
+- **No Undo.** The delete of a step, a roadmap or a kind asks once, names what goes with it, says *You can’t undo
+  this.* and is written at once. Where words of the step were typed and not saved, its question says *Your unsaved
+  words go too.* A note emptied and checked asks once too; a subtask or a link goes with its swipe, without a
   question. A completed step is reset, by the same ring or in *Complete*'s place for two seconds, and by *Reset* after
   that. Every other change is taken back by an ordinary edit.
 - **Signed out is first class.** Everything works on the phone's copy with no banner. Where signed out and

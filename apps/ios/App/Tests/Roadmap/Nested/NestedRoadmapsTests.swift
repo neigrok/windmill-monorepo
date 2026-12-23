@@ -576,7 +576,7 @@ import Synchronization
     let new = try #require(model.creating)
     new.name = "Sail at night"
     #expect(new.lands?.column == .upNext)
-    new.set { $0.roadmap = sail.tree.description }
+    new.attach(sail.tree.description)
     #expect(new.draft.isReady && new.lands?.column == .upNext)
     new.confirm()
     #expect(model.creating == nil)

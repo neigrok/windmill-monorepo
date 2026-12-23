@@ -12,6 +12,7 @@ struct StepCard: View {
   let roadmap: RoadmapModel
   let editor: StepEditor
   let workspace: StepWorkspace
+  let isShown: Bool
   let focused: FocusState<StepField?>.Binding
   @Binding var starts: StepField?
   @State private var fold = TextFold()
@@ -39,7 +40,8 @@ struct StepCard: View {
             .accessibilityIdentifier("roadmap-subtask")
         }
       }
-      if editor.draft.line?.renames == nil, editor.draft.line?.kind != .shared {
+      // A step deleted elsewhere shows none of its lines, so one being renamed stands where a new one does.
+      if editor.draft.line?.kind != .shared, editor.draft.line?.renames == nil || editor.isGone {
         LineField(editor: editor, kind: .subtask, focused: focused, starts: $starts)
       }
     } footer: {
@@ -70,10 +72,9 @@ struct StepCard: View {
         } else {
           FoldedText(text: NoteText.read(editor.note), lines: Self.noteLines, fold: $fold) { starts = .note }
             .modifier(LineActs { editor.question = .deleteNote(saves: false) })
-            .accessibilityIdentifier("roadmap-note")
+            .modifier(DeleteNoteQuestion(editor: editor, saves: false, isShown: isShown)).accessibilityIdentifier("roadmap-note")
         }
       }.foregroundStyle(RoadmapPalette.ink).padding(.top, RoomSpace.inset).padding(.bottom, RoomSpace.related)
-        .modifier(DeleteNoteQuestion(editor: editor))
     }
   }
 }
@@ -95,13 +96,16 @@ struct LineActs: ViewModifier {
   }
 }
 
-// S.16: the note's delete, asked over the note. Sent away, the note stays as it was.
+// S.16: the note's delete, asked over what asked it: the note, whose own Delete it is, or the check, which saves the rest with
+// it and stands on screen wherever the note has scrolled. Sent away, the note stays as it was.
 struct DeleteNoteQuestion: ViewModifier {
   let editor: StepEditor
+  let saves: Bool
+  let isShown: Bool
 
   func body(content: Content) -> some View {
-    let asks = if case .deleteNote = editor.question { true } else { false }
-    content.confirmationDialog("Delete this note?", isPresented: Binding(get: { asks }, set: { if !$0 { editor.keepNote() } }), titleVisibility: .visible) {
+    let asks = isShown && editor.question == .deleteNote(saves: saves)
+    content.confirmationDialog("Delete this note?", isPresented: Binding(get: { asks }, set: { if !$0, asks { editor.keepNote() } }), titleVisibility: .visible) {
       Button("Delete Note", role: .destructive) { editor.deleteNote() }
     }
   }

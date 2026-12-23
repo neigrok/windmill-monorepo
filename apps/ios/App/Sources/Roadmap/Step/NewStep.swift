@@ -38,9 +38,7 @@ struct NewStep: View {
         }.roomBar(.roadmap)
         .reachBand {
           VStack(spacing: RoomSpace.related) {
-            if let unsaved = editor.unsaved {
-              RoomTransient(message: unsaved.words, room: .roadmap, type: .subheadline).accessibilityIdentifier("roadmap-edit-unsaved")
-            }
+            UnsavedLine(editor: editor)
             Button("Create") { editor.confirm() }.buttonStyle(FootCapsule(fill: RoadmapPalette.accent)).foregroundStyle(RoadmapPalette.onAccent)
               .fontWeight(.semibold).disabled(!editor.draft.isReady).padding(.horizontal, RoomSpace.panel).accessibilityIdentifier("roadmap-new-step-create")
           }.padding(.vertical, 6).onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height.foot = $0 }

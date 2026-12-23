@@ -83104,6 +83104,53 @@
         }
       }
     },
+    "Your unsaved words go too." : {
+      "comment" : "The delete question of a step or of several: what the person typed of them and has not saved goes with them",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আপনার সেভ না করা লেখাও মুছে যাবে।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein ungespeicherter Text wird auch gelöscht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "También se elimina lo que escribiste sin guardar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ton texte non enregistré est aussi supprimé."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tulisanmu yang belum disimpan ikut terhapus."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O que você escreveu e não salvou também é excluído."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Несохранённый текст тоже удалится."
+          }
+        }
+      }
+    },
     "“%@” is too large to read." : {
       "comment" : "New Roadmap's footer when the file chosen is past the size the phone reads: the file's name",
       "localizations" : {

@@ -33,29 +33,26 @@ struct StepDetails: View {
         .toolbar {
           ToolbarItem(placement: .confirmationAction) {
             SheetCheck {
-              if isRenamed, !TextSpec.isBlank(editor.name), !rename() { return }
               if TextSpec.isBlank(editor.name) { editor.name = name }
+              guard !isRenamed || editor.take(.name) else { return }
               roadmap.closeStepDetails()
             }
           }
         }.roomBar(.roadmap)
         .reachBand {
           if focused || isRenamed {
-            EditBar(unsaved: editor.unsaved, saves: !TextSpec.isBlank(editor.name)) {
+            EditBar(editor: editor, saves: !TextSpec.isBlank(editor.name)) {
               editor.name = name
               focused = false
             } save: {
-              if rename() { focused = false }
+              if editor.take(.name) { focused = false }
             }
+          } else {
+            UnsavedLine(editor: editor)
           }
         }
         .navigationDestination(for: StepPlace.self) { place in StepPlaceList(roadmap: roadmap, editor: editor, place: place) }
     }.modifier(StepSheet(roadmap: roadmap, height: height, isTyping: focused))
-  }
-
-  func rename() -> Bool {
-    let name = editor.name
-    return editor.set { $0.fields.label = name }
   }
 }
 
@@ -96,7 +93,7 @@ struct StepPlaces: View {
   var kind: some View {
     LabeledContent {
       Menu {
-        Picker("Kind", selection: Binding(get: { editor.fields.color }, set: { hue in editor.set { $0.fields.color = hue } })) {
+        Picker("Kind", selection: Binding(get: { editor.fields.color }, set: { editor.take(.kind($0)) })) {
           ForEach(editor.kinds) { kind in
             // A menu draws a template symbol in its own ink, so the kind's colour is the image's own.
             Label { Text(kind.name) } icon: {
@@ -202,7 +199,7 @@ struct StepChoices: View {
       .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.visibleRect.height } action: { _, passes in if passes { isLong = true } }
     Group {
       if isLong { list.searchable(text: $query, prompt: "Find a step") } else { list }
-    }.navigationTitle(side == .requires ? Text("Requires") : Text("Opens")).navigationBarTitleDisplayMode(.inline).roomBar(.roadmap)
+    }.reachBand { UnsavedLine(editor: editor) }.navigationTitle(side == .requires ? Text("Requires") : Text("Opens")).navigationBarTitleDisplayMode(.inline).roomBar(.roadmap)
   }
 
   // Why the last steps cannot be chosen.
@@ -241,10 +238,10 @@ struct StepLinks: View {
     List {
       Group {
         ForEach(Array(editor.fields.links.enumerated()), id: \.offset) { link in
-          if editor.renames(link.element.url) {
+          if editor.renames(linkAt: link.offset) {
             LineField(editor: editor, kind: .shared, focused: $focused, starts: $starts)
           } else {
-            shared(link.element, at: link.offset)
+            shared(link.element)
           }
         }
         if editor.draft.line?.renames == nil, editor.takesLink { LineField(editor: editor, kind: .shared, focused: $focused, starts: $starts) }
@@ -259,13 +256,15 @@ struct StepLinks: View {
       .navigationTitle("Links").navigationBarTitleDisplayMode(.inline).roomBar(.roadmap)
       .reachBand {
         if focused == .line || editor.writesLine {
-          EditBar(unsaved: editor.unsaved, saves: editor.draft.line?.isReady == true) {
+          EditBar(editor: editor, saves: editor.draft.line?.isReady == true) {
             focused = nil
             editor.dropLine()
           } save: {
-            editor.enter()
+            editor.take(.line)
             focused = nil
           }
+        } else {
+          UnsavedLine(editor: editor)
         }
       }
       .onChange(of: focused) { left, now in
@@ -275,7 +274,7 @@ struct StepLinks: View {
       .onDisappear { editor.leaveLine() }
   }
 
-  func shared(_ link: RoadmapDomain.Step.Link, at place: Int) -> some View {
+  func shared(_ link: RoadmapDomain.Step.Link) -> some View {
     let address = LinkAddress(link.url)
     let title = link.label.nilIfEmpty ?? address?.host ?? link.url
     return Group {
@@ -285,7 +284,7 @@ struct StepLinks: View {
       guard !editor.writesLine else { return }
       starts = .line
       editor.rename(link.url, .shared, called: link.label)
-    }) { editor.removeLink(at: place) }).accessibilityIdentifier("roadmap-place-link")
+    }) { editor.take(.dropLink(link)) }).accessibilityIdentifier("roadmap-place-link")
   }
 }
 
