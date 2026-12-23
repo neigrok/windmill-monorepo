@@ -19,7 +19,7 @@ const GROUPS = Object.freeze([
 // Gym's profile for the Coach engine, for each seat (gym Coach on the AI service §3): catalog/3's tools the seat is
 // offered, each strict as the catalog states it, the words every app ships, the limits of phone-hosted Coach abilities
 // Appendix A and the groups the gate allows once. The engine builds the first content around what the host gives it,
-// so the words of history and context are put together here, as the server puts them together.
+// so the words of the history and the setting are put together here.
 export class GymProfile {
   static name = COACH_USE.name;
   static version = COACH_USE.version;
@@ -58,10 +58,10 @@ export class GymProfile {
     return earlier.marker + messages.map((message) => `\n\n${earlier[message.role]}: ${message.text}`).join('');
   }
 
-  // A context read as the model reads it: its lead sentence, then its result in canonical form.
-  /** @param {string} ability @param {Uint8Array} result */
-  context(ability, result) {
-    return `${this.words.firstContent.contextLeads[ability]}\n${new TextDecoder().decode(result)}`;
+  // The setting of a question: which workout is open, since the model would not know to look; nothing when none is.
+  /** @param {import('../domain/training.js').SessionValue | null} openWorkout */
+  setting(openWorkout) {
+    return openWorkout === null ? [] : [this.words.firstContent.openWorkout.replace('{sessionId}', openWorkout.id.record)];
   }
 
   // The sentence beside each code the model may read. `one-proposal` names no target, since one code answers both groups;
