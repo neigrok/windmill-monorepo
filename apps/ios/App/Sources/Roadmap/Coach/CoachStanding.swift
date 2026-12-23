@@ -39,7 +39,7 @@ extension RoadmapModel {
 
       let records = held.tree.flatMap(\.records)
       let deleting = records.filter { $0.type == RoadmapStep.type && $0.isHeld && !$0.isVisible }.map { ID<RoadmapStep>($0.id) }
-      let undoable = try deleting.isEmpty ? [] : runner.read(id.tree) { read in
+      let undoable: [ID<RoadmapStep>] = try deleting.isEmpty ? [] : runner.read(id.tree) { read in
         let steps = read.repository(RoadmapStep.self)
         return try deleting.filter { try steps.find($0, in: .stored) != nil }
       }
