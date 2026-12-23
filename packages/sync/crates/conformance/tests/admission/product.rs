@@ -15,7 +15,6 @@ use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
@@ -28,8 +27,8 @@ use sync_server::errors::{
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Binding, BindingPart, Change, CommandCall, CommandDelta, CommandOutcome, Commands, Committed,
-    Declared, Discovery, Effects, Elsewhere, IntentView, Locked, Origin, OwnScope, Projection,
-    ResolvedPart, RevisionsKept, Rules, ServerDelta, WriteEntry, WriteStamp,
+    Declared, Discovery, Effects, Elsewhere, IntentView, Locked, NothingElsewhere, Origin,
+    OwnScope, Projection, ResolvedPart, RevisionsKept, Rules, ServerDelta, WriteEntry, WriteStamp,
 };
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::store::Epoch;
@@ -365,7 +364,7 @@ fn a_rule_writes_into_the_tree_its_intents_governing_create_makes_and_no_other_a
         ),
         ProbeCommands::new(&registry).unwrap(),
         ProbeInverses::new(&registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     )
@@ -482,7 +481,7 @@ fn a_check_writing_a_card_its_intent_killed_finds_it_dead_and_the_intent_is_refu
         CardTitling::new(&registry, WriteStamp::Minted),
         ProbeCommands::new(&registry).unwrap(),
         ProbeInverses::new(&registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     )
@@ -607,7 +606,7 @@ fn a_command_write_map_that_mints_ticks_the_clock_once_on_the_first_pass() {
             registry: Arc::clone(&registry),
         },
         ProbeInverses::new(&registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     )
@@ -657,7 +656,7 @@ fn a_product_reaching_past_what_its_intent_declared_is_a_fault_naming_the_scope(
             rules,
             ProbeCommands::new(&registry).unwrap(),
             ProbeInverses::new(&registry).unwrap(),
-            ProbeElsewhere::new(),
+            NothingElsewhere,
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
         )
@@ -740,7 +739,7 @@ fn a_binding_takes_parts_of_any_load_of_its_registry_and_refuses_one_of_another_
                 ProbeRules::new(rules).unwrap(),
                 ProbeCommands::new(commands).unwrap(),
                 ProbeInverses::new(inverses).unwrap(),
-                ProbeElsewhere::new(),
+                NothingElsewhere,
                 ProbeProjection::new(projection).unwrap(),
                 RevisionsKept::Latest(1),
             );
@@ -842,7 +841,7 @@ fn an_engine_starts_while_its_registrys_widest_hello_is_within_hello_response_ma
             ProbeRules::new(&registry).unwrap(),
             ProbeCommands::new(&registry).unwrap(),
             ProbeInverses::new(&registry).unwrap(),
-            ProbeElsewhere::new(),
+            NothingElsewhere,
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
         )
@@ -859,7 +858,7 @@ fn an_engine_starts_while_its_registrys_widest_hello_is_within_hello_response_ma
     };
 
     assert_eq!(
-        [refusal(65_190), refusal(65_191)],
+        [refusal(65_193), refusal(65_194)],
         [
             None,
             Some(
@@ -928,7 +927,7 @@ fn the_deltas_a_command_and_a_check_generate_share_one_bound() {
             ScriptedRules::new(&registry, &[], &[], Some(parent.clone())),
             ProbeCommands::new(&registry).unwrap(),
             ProbeInverses::new(&registry).unwrap(),
-            ProbeElsewhere::new(),
+            NothingElsewhere,
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
         )
@@ -1032,7 +1031,7 @@ fn a_command_tells_a_call_sent_again_by_its_arguments_as_sent_while_it_writes_th
             ran: Mutex::new(None),
         },
         ProbeInverses::new(&registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     )
@@ -1178,7 +1177,7 @@ fn a_replay_of_a_command_and_an_inverse_write_the_deltas_and_the_write_map_they_
             ProbeRules::new(&registry).unwrap(),
             retitling(),
             retitling(),
-            ProbeElsewhere::new(),
+            NothingElsewhere,
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
         )

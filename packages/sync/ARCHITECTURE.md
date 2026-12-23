@@ -145,8 +145,9 @@ service links it (`services/roadmap`, `services/gym`).
     `IdError`; `PatternError`, `RegistryError` and `ValueError`; `RecordError` and
     `JoinError`; `MergeError`; `DigestError` and `CursorError`. They are plain data: the module imports no
     declaration or stamp, and a bound a refusal names travels in the refusal. An error's text reaches the log,
-    so a value an error found prints through `FoundValue`: by its kind where it may hold a person's words, whole
-    where it is a number, a truth or null. A name prints through `FoundName` and a stored record's id through
+    so a fault holds the kind of a value it found and the bound that broke, and never the value: it may be a
+    person's, number or text. A registry's own values print through `DeclaredValue`, whole where they are
+    scalars. A name prints through `FoundName` and a stored record's id through
     `FoundId`: whole up to 40 bytes of JCS, past that by its kind. A stamp that does not read, and a member, a
     field, a property or an argument no declaration names, may hold a person's words, so only their place and
     what is wrong is told. A key an object repeats, and all a cursor holds, print by their place alone. Only a
@@ -285,7 +286,8 @@ service links it (`services/roadmap`, `services/gym`).
     neither writes an engine row past broken evidence nor leaves its outcome unsaid. What it writes to the
     product's own tables through `OwnScope::storage()` is outside that, and commits beside a `skipped`
     outcome. The inverses are a part of the `Binding`, so a product that forgets them does not compile, and
-    `NoInverses`, the part of a product that has none, is made only for a registry that declares none.
+    `NoInverses`, the part of a product that has none, is made only for a registry that declares none, as
+    `NoCommands` is. `NothingElsewhere` is the part of a product that holds no global id outside its scopes.
   - `ports::call`: what a server-origin call admits. An `IntentBuilder` opens an intent or a scope with
     its trees (`Initial`) and, under their locks, builds what it writes there (`Built`). `CallAdmits`
     gives a call's first builder and each later one from the results so far. `FixedIntent` is the
@@ -618,7 +620,7 @@ service links it (`services/roadmap`, `services/gym`).
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
   codec, its books named by `ProbeBook`, and `postgres` for `PgProductStorage` over `PgProbeTables`, in the
-  `probe` schema its own `MIGRATOR` creates. `rules`, `elsewhere` and `projection` each hold one port's
+  `probe` schema its own `MIGRATOR` creates. `rules` and `projection` each hold one port's
   implementation, and `commands` one file per command behind `dispatch`'s `ProbeCommands`;
   `unbranch` is its one inverse, behind `ProbeInverses`: it asks its evidence for the board and the
   tree the branch made, skips while its caller's overlay of that tree has moved, and writes the parent's
@@ -768,7 +770,7 @@ service links it (`services/roadmap`, `services/gym`).
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
+| `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule

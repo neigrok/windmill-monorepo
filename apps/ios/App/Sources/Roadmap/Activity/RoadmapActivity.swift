@@ -2,11 +2,11 @@ import SwiftUI
 import DomainKit
 import RoadmapDomain
 
-// A roadmap's Activity (Roadmap · iOS 01.13, 01.13b, 01.15), pushed from the title menu: the domain's read of the phone's
+// A roadmap's Activity (Roadmap · iOS 01.13, 01.13b, 01.15), a page of Roadmap Details: the domain's read of the phone's
 // copy, so it asks no server and reads the same signed out and with no connection, and a change the copy comes to hold
 // shows as it lands. Each step's creation and completion, the symbol in the step's kind colour, its name and its time,
 // under Today, Yesterday and Earlier; more than three steps added within a minute fold into one row a tap opens in place,
-// and which stays open as a step lands within that minute. A row opens its step's page.
+// and which stays open as a step lands within that minute. A row opens its step's page, in the room Details gives way to.
 struct RoadmapActivity: View {
   let roadmap: RoadmapModel
   // The folds opened, by their ids.
@@ -40,7 +40,6 @@ struct RoadmapActivity: View {
       .tint(RoadmapPalette.accent)
       .navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
       .roomBar(.roadmap)
-      .roadmapFoot(roadmap) {}
   }
 
   @ViewBuilder func entry(_ entry: ActivityDays.Entry, on day: ActivityDays.Day, in open: RoadmapModel.OpenRoadmap, days: ActivityDays) -> some View {
@@ -76,13 +75,14 @@ struct RoadmapActivity: View {
     let step = open.step(row.step)
     let name = step?.name ?? RoadmapModel.Row.name(of: "")
     let time = days.time(of: row.at, on: day)
-    return NavigationLink(value: roadmap.stacked(.step(row.step, by: .activity))) {
+    return Button { roadmap.openFromActivity(row.step) } label: {
       HStack(spacing: 12) {
         ActivitySymbol(kind: row.kind, colour: RoadmapPalette.kind(step?.step.color ?? ""))
         Text(name).foregroundStyle(RoadmapPalette.ink).frame(maxWidth: .infinity, alignment: .leading)
         Text(time).foregroundStyle(RoadmapPalette.inkDim)
-      }
-    }.listRowInsets(ActivitySymbol.insets)
+        DoorChevron(room: .roadmap)
+      }.contentShape(Rectangle())
+    }.buttonStyle(.plain).listRowInsets(ActivitySymbol.insets)
       .accessibilityElement(children: .ignore)
       .accessibilityLabel(row.kind == .completed
                           ? String(localized: "Completed \(name), \(time)", comment: "VoiceOver on an Activity row: the step completed, and when")
@@ -243,14 +243,27 @@ struct ActivityDays {
     return Array(entries.reversed())
   }
 
+  // The day a moment fell on, in a word or as its date: what a Done step's row on the Board says (F.7).
+  static func day(of instant: Instant, now: Moment) -> String {
+    let fell = LocalDay(instant, in: now.zone)
+    if fell >= now.today { return Day.today.title }
+    return fell == now.today.adding(days: -1) ? Day.yesterday.title : date(of: instant, now: now)
+  }
+
+  // A date as Activity writes it, the year only where it is not this one.
+  static func date(of instant: Instant, now: Moment) -> String {
+    let style = style(at: instant, now: now).day().month(.abbreviated)
+    let year = LocalDay(instant, in: now.zone).year
+    return (year == now.today.year ? style : style.year()).format(Date(timeIntervalSince1970: Double(instant.ms) / 1_000))
+  }
+
+  static func style(at instant: Instant, now: Moment) -> Date.FormatStyle {
+    .app(in: TimeZone(secondsFromGMT: now.zone.offsetSeconds(at: instant)) ?? .gmt)
+  }
+
   // A row's time as its day's section shows it.
   func time(of instant: Instant, on day: Day) -> String {
-    let date = Date(timeIntervalSince1970: Double(instant.ms) / 1_000)
-    let zone = TimeZone(secondsFromGMT: now.zone.offsetSeconds(at: instant)) ?? .gmt
-    var style = Date.FormatStyle.app(in: zone)
-    guard day == .earlier else { return style.hour().minute().format(date) }
-    style = style.day().month(.abbreviated)
-    let year = LocalDay(instant, in: now.zone).year
-    return (year == now.today.year ? style : style.year()).format(date)
+    guard day != .earlier else { return Self.date(of: instant, now: now) }
+    return Self.style(at: instant, now: now).hour().minute().format(Date(timeIntervalSince1970: Double(instant.ms) / 1_000))
   }
 }

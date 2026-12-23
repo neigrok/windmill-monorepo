@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CONSTANTS } from '../../core/constants.js';
-import { diff3, editScript, mergeText, splitWords } from '../../server/textmerge.js';
+import { diff3, editScript, mergeText, splitWords } from '../../core/textmerge.js';
 import { Rng } from '../../vectors/fixtures.js';
 
 const WORDS = ['a', 'b', 'c', 'dd', 'e', 'fox'];

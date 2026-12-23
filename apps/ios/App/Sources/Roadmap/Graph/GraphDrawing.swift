@@ -36,13 +36,14 @@ nonisolated struct GraphMarks: Equatable, Sendable {
 // and each form is one path a colour, filled once. Two frames are equal when they draw the same.
 nonisolated struct GraphDrawing: Equatable {
   // The kit's node is 42 pt across at the phone's working zoom, the layout's body there: a Done disc fills it, an Up
-  // next disc is 38 inside a 54 halo, a Locked disc is its 38 fill inside a ring to 42, the dot is 12, and the
-  // selection ring is 2.5 wide around 52.
+  // next disc is 38 inside a ring of the accent 2.5 wide to 54, a Locked disc is its 38 fill inside a ring to 42, the dot
+  // is 12, and the selection ring is 3 wide around 52.
   static let inner = 38.0 / 42
-  static let halo = 54.0 / 42
+  static let nextRing = 54.0 / 42
+  static let nextStroke = 2.5 / 42
   static let dot = 12.0 / 42
   static let ringInside = 52.0 / 42
-  static let ringStroke = 2.5 / 42
+  static let ringStroke = 3.0 / 42
   // The selection ring is drawn at any zoom: never thinner than this, nor closer to its disc.
   static let thinnestRing = 1.5
   static let nearestRing = 3.0
@@ -137,7 +138,7 @@ nonisolated struct GraphDrawing: Equatable {
     let reach = max(camera.body(crowned: true) * (Self.ringInside / 2 + Self.ringStroke), camera.body(crowned: true) / 2 + Self.nearestRing + Self.thinnestRing)
     let held = camera.holds(margin: reach)
     let blank = [Path](repeating: Path(), count: picture.hues.count)
-    var (halos, dots, done, upNext, lockedRings, lockedFills, lockedDots) = (Path(), Path(), blank, blank, blank, blank, blank)
+    var (nextRings, dots, done, upNext, lockedRings, lockedFills, lockedDots) = (Path(), Path(), blank, blank, blank, blank, blank)
     var badges: [(centre: CGPoint, body: Double, mark: ProposalReview.Mark)] = []
     for (place, node) in nodes.enumerated() where node.x >= held.minX && node.x <= held.maxX && node.y >= held.minY && node.y <= held.maxY {
       let (centre, body, hue) = (camera.screen(node.x, node.y), camera.body(crowned: node.crowned), picture.hueOf[place])
@@ -152,7 +153,10 @@ nonisolated struct GraphDrawing: Equatable {
         done[hue].addEllipse(in: disc(body))
         dots.addEllipse(in: disc(body * Self.dot))
       case .available:
-        if place != selected { halos.addEllipse(in: disc(body * Self.halo)) }
+        if place != selected {
+          nextRings.addEllipse(in: disc(body * Self.nextRing))
+          nextRings.addEllipse(in: disc(body * (Self.nextRing - 2 * Self.nextStroke)))
+        }
         upNext[hue].addEllipse(in: disc(body * Self.inner))
         dots.addEllipse(in: disc(body * Self.dot))
       case .locked:
@@ -161,7 +165,7 @@ nonisolated struct GraphDrawing: Equatable {
         lockedDots[hue].addEllipse(in: disc(body * Self.dot))
       }
     }
-    context.fill(halos, with: .color(RoadmapPalette.accentSoft))
+    context.fill(nextRings, with: .color(RoadmapPalette.accent), style: FillStyle(eoFill: true))
     for (hue, name) in picture.hues.enumerated() {
       let locked = RoadmapPalette.locked(name)
       context.fill(lockedRings[hue], with: .color(locked.ring))

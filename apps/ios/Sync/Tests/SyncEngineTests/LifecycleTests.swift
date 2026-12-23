@@ -673,6 +673,40 @@ struct LifecycleTests {
     #expect(try rig.engine.dormantReplicas().isEmpty)
   }
 
+  // The device rows a product ends with the account's sign-out stand while it is asked and once it is cancelled; Keep takes
+  // them, and leaves the person's own work for the account's next sign-in.
+  @Test func theRowsASignOutEndsGoOnlyAsItFinishesAndTheKeptWorkStays() async throws {
+    let scope = ScopeRef.product("roadmap"), kept = "replaced:p000000000000001", work = "stepDrafts:t_0000000000000001"
+    let rig = try Rig(account: "A", registry: SyncSchema.registry, deviceHooks: DeviceHooks(
+      pendingWork: { _, rows in rows.members.map(\.key).filter { $0.hasPrefix("stepDrafts:") } },
+      endsWithSignOut: { _, rows in rows.members.map(\.key).filter { $0.hasPrefix("replaced:") } }))
+    rig.connectivity.set(online: false)
+    _ = try rig.engine.commit(scope, Gesture(changes: [], local: [DeviceWrite(key: kept, value: ["steps": []]), DeviceWrite(key: work, value: ["drafts": []])]))
+    let held = { () throws -> [Bool] in try rig.engine.read(scope) { read in try [kept, work].map { try read.device($0) != nil } } }
+
+    try await rig.engine.signOut().cancel()
+    #expect(try held() == [true, true])
+
+    try await rig.engine.signOut().finish(.keep)
+    #expect(try held() == [false, false])
+    rig.connectivity.set(online: true)
+    #expect(try await rig.signIn("A", holds: ["roadmap": false]).isComplete)
+    #expect(try held() == [false, true])
+  }
+
+  // A product that names no row, as none does unless it says so, signs out with every device row it holds.
+  @Test func aSignOutKeepsEveryDeviceRowOfAProductThatNamesNone() async throws {
+    let scope = ScopeRef.product("roadmap"), rows = ["replaced:p000000000000001", "stepDrafts:t_0000000000000001"]
+    let rig = try Rig(account: "A", registry: SyncSchema.registry)
+    rig.connectivity.set(online: false)
+    _ = try rig.engine.commit(scope, Gesture(changes: [], local: rows.map { DeviceWrite(key: $0, value: ["steps": []]) }))
+
+    try await rig.engine.signOut().finish(.keep)
+    rig.connectivity.set(online: true)
+    #expect(try await rig.signIn("A", holds: ["roadmap": false]).isComplete)
+    #expect(try rig.engine.read(scope) { read in try rows.map { try read.device($0) } } == [["steps": []], ["steps": []]])
+  }
+
   // The flush runs for at most SIGNOUT_FLUSH_MS; then the sender holds the replica, so nothing more is numbered and the
   // count stays true. The push still in flight is abandoned: its answer, when it comes, is recorded. Keep leaves the
   // unsent dormant, and the account's token leaves the device.

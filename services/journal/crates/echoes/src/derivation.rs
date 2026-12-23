@@ -3,7 +3,7 @@ use std::cmp::Reverse;
 use pages::clock::EpochMillis;
 
 use crate::answers::Refusal;
-use crate::batch::{EchoBatch, EchoesWrite, Reopening};
+use crate::batch::{EchoBatch, EchoesWrite, Sweep};
 use crate::echo_account::{EchoAccount, EchoesAnswer};
 use crate::echo_page::{BodyHash, CutFrom, DueCause, EchoPage};
 use crate::errors::StepError;
@@ -199,7 +199,7 @@ impl Claim {
             for reopened in newest.into_iter().filter_map(|page| page.match_changed(now)) {
                 batch.save_page(reopened);
             }
-            batch.reopen(account, Reopening::Later { day, now });
+            batch.sweep(account, Sweep::Later { day, now });
         }
         batch.replace_passages(account, day, passages);
 
@@ -598,19 +598,13 @@ mod tests {
             expected.map(|(number, cause)| (day(number).text(), Some(cause))).collect::<Vec<_>>()
         );
 
-        let reopening = Reopening::Later {
+        let later = Sweep::Later {
             day: day(1),
             now: now(),
         };
-        assert_eq!(
-            batch.reopenings().values().collect::<Vec<_>>(),
-            [&reopening]
-        );
-        assert_eq!(reopening.apply(settled(1)), None);
-        assert_eq!(
-            reopening.apply(settled(2)),
-            settled(2).history_changed(now())
-        );
+        assert_eq!(batch.sweeps().values().collect::<Vec<_>>(), [&later]);
+        assert_eq!(later.apply(settled(1)), None);
+        assert_eq!(later.apply(settled(2)), settled(2).history_changed(now()));
 
         let texts: Vec<&str> = batch
             .passages()
@@ -637,7 +631,7 @@ mod tests {
 
         assert_eq!(batch.pages().len(), 1);
         assert_eq!(batch.passages().len(), 1);
-        assert_eq!(batch.reopenings().len(), 0);
+        assert_eq!(batch.sweeps().len(), 0);
     }
 
     #[test]

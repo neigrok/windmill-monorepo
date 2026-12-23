@@ -382,8 +382,8 @@ public struct RecordWriteFate: ActAction {
 }
 
 // History's delete (board 11.7): a conversation and the proposals it minted go in one held write; its messages and their write
-// fates are the server's consequence of the conversation's removal (engine A.1). The photos its questions kept on this device
-// are forgotten at once.
+// fates are the server's consequence of the conversation's removal (engine A.1). The photos its questions kept on this device,
+// and the words it kept of what those proposals replaced, are forgotten at once.
 public struct DeleteConversation: ActAction {
   public let thread: ID<CoachThread>
 
@@ -391,19 +391,29 @@ public struct DeleteConversation: ActAction {
     self.thread = thread
   }
 
-  public func load(_ read: ActReader) throws -> (thread: CoachThread?, messages: [CoachMessage], proposals: [CoachProposal]) {
-    try read.inScope(Roadmap.scope) { account in
-      (try account.repository(CoachThread.self).find(thread, in: .drawn),
-       try account.repository(CoachMessage.self).children(of: thread, via: "threadId", in: .stored),
-       try account.repository(CoachProposal.self).all(in: .drawn).filter { $0.threadId == thread })
+  public struct Loaded {
+    let thread: CoachThread?
+    let messages: [CoachMessage]
+    let proposals: [ID<CoachProposal>]
+    // The device's rows of the words those proposals replaced.
+    let rows: [String]
+  }
+
+  public func load(_ read: ActReader) throws -> Loaded {
+    try read.inScope(Roadmap.scope) { (account: Reader) throws -> Loaded in
+      let proposals = try account.repository(CoachProposal.self).all(in: .drawn).filter { $0.threadId == thread }.map(\.id).sorted()
+      return Loaded(thread: try account.repository(CoachThread.self).find(thread, in: .drawn),
+                    messages: try account.repository(CoachMessage.self).children(of: thread, via: "threadId", in: .stored),
+                    proposals: proposals, rows: try proposals.map(ReplacedWords.key(of:)).filter { try account.device($0) != nil })
     }
   }
 
-  public func decide(_ loaded: (thread: CoachThread?, messages: [CoachMessage], proposals: [CoachProposal]), ids: ActIDSource) -> ActDecision<Void, RoadmapRefusal> {
+  public func decide(_ loaded: Loaded, ids: ActIDSource) -> ActDecision<Void, RoadmapRefusal> {
     guard loaded.thread != nil else { return .refuse(.gone(thread.ref, .predicted)) }
     var plan = Plan()
     plan.remove(thread)
-    for proposal in loaded.proposals.sorted(by: { $0.id < $1.id }) { plan.remove(proposal.id) }
+    for proposal in loaded.proposals { plan.remove(proposal) }
+    for row in loaded.rows { plan.device(row, nil) }
     plan.forgetPictures(of: loaded.messages)
     return .write(plan, in: Roadmap.scope, ())
   }

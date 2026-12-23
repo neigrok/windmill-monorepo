@@ -200,7 +200,7 @@ export function widestHello(registry) {
 
 // A hello's 200 to `account`, or to no one: `held(product, headline)` answers what the product's scope holds.
 function helloBody({ registry, epoch, account, serverTime, held }) {
-  const body = { serverTime, epoch, as: account, schema: registry.version, minSchema: registry.minVersion, composition: registry.name };
+  const body = { serverTime, epoch, as: account, schema: registry.version, minSchema: registry.minVersion, registry: registry.name };
   if (account === null) return body;
   body.holdsRecords = {};
   body.holdings = {};

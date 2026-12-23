@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
+use binding::binding::{RoadmapBinding, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use sqlx::PgPool;
@@ -18,7 +18,7 @@ use sync_conformance::scratch_database::ScratchDatabase;
 use sync_core::json::Json;
 use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::{KeptSection, ServerState};
-use sync_server::ports::product::Binding;
+use sync_server::ports::product::{Binding, NothingElsewhere};
 
 // Roadmap admitting the rails vectors with its read models written to the `roadmap` schema.
 pub struct ProjectedAdmission;
@@ -28,7 +28,7 @@ impl
         RoadmapRules,
         RoadmapCommands,
         RoadmapInverses,
-        RoadmapElsewhere,
+        NothingElsewhere,
         RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
     > for ProjectedAdmission
 {
@@ -41,7 +41,7 @@ impl
             RoadmapRules,
             RoadmapCommands,
             RoadmapInverses,
-            RoadmapElsewhere,
+            NothingElsewhere,
             RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
         >,
         StateError,

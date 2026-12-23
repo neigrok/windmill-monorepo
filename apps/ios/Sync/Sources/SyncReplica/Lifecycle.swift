@@ -179,12 +179,12 @@ public enum SubscriptionSet: Sendable, Hashable {
 public struct ReplicaLifecycle: Sendable {
   public let registry: Registry
   let hold: Hold
-  let pendingDeviceWork: PendingDeviceWork
+  let hooks: DeviceHooks
 
-  public init(registry: Registry, pendingDeviceWork: @escaping PendingDeviceWork = { _, _ in [] }) {
+  public init(registry: Registry, hooks: DeviceHooks = .none) {
     self.registry = registry
     hold = Hold(registry: registry)
-    self.pendingDeviceWork = pendingDeviceWork
+    self.hooks = hooks
   }
 
   // MARK: Re-identify and epochs
@@ -558,14 +558,15 @@ public struct ReplicaLifecycle: Sendable {
   public func pendingWork(in replica: LoadedReplica) -> [String] {
     replica.deviceRows.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.flatMap { product in
       let rows = replica.deviceRows[product]!
-      return Set(pendingDeviceWork(product, rows)).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.compactMap { key in
+      return Set(hooks.pendingWork(product, rows)).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.compactMap { key in
         rows[key].map { "device:\(product):\(key):\(SHA256Hex.of($0.jcs))" }
       }
     }
   }
 
-  // The finish: acked entries resolve, since the server holds them; then Keep purges the caches and leaves the unsent
-  // entries and durable device rows dormant, and Discard deletes the replica. The anon replica, created if absent, becomes active.
+  // The finish: acked entries resolve, since the server holds them; then Keep purges the caches and the device rows a product
+  // ends with the sign-out and leaves the unsent entries and every other device row dormant, and Discard deletes the replica.
+  // The anon replica, created if absent, becomes active.
   func finishSignOut(_ device: inout LoadedDevice, keeping: Bool, identities: IdentitySource) throws {
     let bound = device.active
     try device.modify(bound) { replica in
@@ -576,6 +577,9 @@ public struct ReplicaLifecycle: Sendable {
         _ = try Machines.replica.transition(from: replica.meta.node, .signOutKeep, to: .dormant)
         replica.update { $0.state = .dormant }
         replica.apply(.purgeCaches)
+        for (product, rows) in replica.deviceRows {
+          for key in hooks.endsWithSignOut(product, rows) { replica.apply(.deleteDeviceRow(product: product, key: key)) }
+        }
       }
     } else {
       try device.modify(bound) { replica in

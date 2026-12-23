@@ -183,8 +183,8 @@ final class AppRuntime {
   let rails: RoadmapRails
   // Gym's and Journal's actions remove at once, over the one replica that serves both.
   let runner: ActionRunner
-  // Roadmap's actions hold a removal for the engine's nine seconds, while Undo can take it back.
-  lazy var roadmapRunner = ActionRunner(replica: roadmapEngine, registry: roadmapEngine.registry, zone: DeviceZone(), holdRemovals: true)
+  // Roadmap's removals leave as they are written: the iPhone's room asks before a delete and takes none back.
+  lazy var roadmapRunner = ActionRunner(replica: roadmapEngine, registry: roadmapEngine.registry, zone: DeviceZone(), holdRemovals: false)
   let auth: NativeAuth
   let lifecycle: AppLifecycle
   // The background time a Coach turn keeps the process alive within (Coach §4.5).
@@ -405,7 +405,8 @@ final class AppRuntime {
   // What every product does to its own device rows as the engine applies the server's answers: gym's coach-import
   // receipts follow a joined routine or movement, and its Live Activity record a joined workout; each product's key for a
   // row keyed by a write map's joined id, in turn, until one drops it, and roadmap's two landing notes become one (engine
-  // §7.7); the result writes above; and the journal's unsaved work.
+  // §7.7); the result writes above; the work the person has not saved, the journal's, a step's being written and what was
+  // typed to Coach; and the words an Apply of Coach's replaced, which end with the account's sign-out.
   nonisolated static let deviceHooks = DeviceHooks(
     rewriteValue: { product, key, value, type, from, to in
       WorkoutActivityRecord.rewriteDeviceValue(product, key, ImportCoachRoutineBatch.rewriteDeviceValue(product, key, value, type, from, to), type, from, to)
@@ -413,7 +414,9 @@ final class AppRuntime {
     renameKey: { product, key, type, from, to in
       [WorkoutWalk.renameDeviceKey, RoadmapEntry.renameDeviceKey].reduce(key) { kept, rename in kept.flatMap { rename(product, $0, type, from, to) } }
     },
-    mergeRow: RoadmapEntry.mergeDeviceRow, commandResultWrites: commandResultWrites, pendingWork: JournalWriting.pendingWork)
+    mergeRow: RoadmapEntry.mergeDeviceRow, commandResultWrites: commandResultWrites,
+    pendingWork: { product, rows in JournalWriting.pendingWork(product, rows) + RoadmapEntry.pendingWork(product, rows) },
+    endsWithSignOut: RoadmapEntry.endsWithSignOut)
 
   func prepareRevocation(account: String) throws -> String? {
     guard let token = replicas.primary.tokens.token(for: account) else { return nil }

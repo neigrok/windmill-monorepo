@@ -13,11 +13,10 @@ use sync_core::json::Json;
 use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::errors::{CallError, StoreFault, TransientCause};
-use sync_server::ports::product::Origin;
+use sync_server::ports::product::{NothingElsewhere, Origin};
 use sync_server::runtimes::TokioRuntime;
 use tokio::task::JoinHandle;
 
@@ -33,7 +32,7 @@ struct Server {
             ProbeRules,
             ProbeCommands,
             ProbeInverses,
-            ProbeElsewhere,
+            NothingElsewhere,
             ProbeProjection,
             TokioRuntime,
         >,

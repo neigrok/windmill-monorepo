@@ -6,9 +6,10 @@ Journal's backend. Specification:
 
 ## What exists
 
-The workspace and its two domain crates: `pages`, what a journal page is to the service, and `echoes`, which older
-passages a page echoes and what is owed for it. Neither holds I/O, reads a clock, or knows JSON or an engine type. The
-sync binding, storage, the models, the actions and the doors come later; until they do, nothing calls either.
+Two domain crates: `pages`, what a journal page is to the service, and `echoes`, which older passages a page echoes and
+what is owed for it. Neither holds I/O, reads a clock, or knows JSON or an engine type. Two crates put journal on the sync
+library: `binding` and `storage`. The models, the actions and the doors come later; until they do, no program runs any of
+it, and nothing cuts a page into passages or judges one.
 
 ### `pages`
 
@@ -20,8 +21,7 @@ It depends on no crate.
   whitespace. `Debug` prints a body's length, and never a word.
 - **Errors** (`errors.rs`): why a text names no day.
 
-A page's text, its ratings and its older versions are the engine's: the binding will add the calendar and the budget of
-older versions, and run journal's vectors.
+A page's text, its ratings and its older versions are the engine's.
 
 ### `echoes`
 
@@ -52,11 +52,41 @@ Its second half decides what is owed, when, and for whom:
 - **Answers** (`answers.rs`): every way a call can fail, whether it was paid for, and how long the worker pauses.
 - **Derivation** (`derivation.rs`): `DueAccount` chooses the next claim, what was just saved first and every cut before
   a judgement, and `Claim` turns each step's outcome into a batch.
-- **Batch** (`batch.rs`): all that one step stores, whole or not at all. `Reopening` is a change to more pages than a
-  step loads: storage makes it in one statement, and `Reopening::apply` is the rule that statement has to follow.
-- **Ports** (`ports.rs`): what the models and the storage will implement.
+- **Page saves** (`page_saves.rs`): what an admission's pages are to Echoes. A deleted page loses its passages and the
+  pairs waved apart on it, and the later days are looked at again. What was edited out goes at the next cut, or at once
+  while Echoes is off.
+- **Signals** (`signals.rs`): what the reader did with an echo. One waved away is a `Dismissal` of its two texts.
+- **Batch** (`batch.rs`): all that one step or one admission stores, whole or not at all. `Sweep` is a change to more
+  pages than it names: `EchoBatch::locks` says which pages the writer has to hold, and `saved_pages` what it saves of them.
+- **Ports** (`ports.rs`): what the models and the storage implement. The tables are read by a port each and written by
+  one, `BatchWriter`.
 
 No type that holds a person's words, their hash, a vector, a pass or the name of a call prints it.
+
+### `binding`
+
+Journal on the library's ports, over journal's committed registry:
+
+- **Rules** (`rules.rs`): a page's id is a day that exists. The registry states every other rule.
+- **Binding** (`binding.rs`): the budget of older versions, and that journal has no command, no inverse and reads no other
+  scope.
+- **Page codec** (`page_codec.rs`): a page's row to its day and `Document`.
+- **Projection** (`projection.rs`): an admission's changed pages and forgotten texts as `PageSaves`, whose batch is stored
+  in the admission's own transaction. A purge and an erasure take every row of the account.
+
+### `storage`
+
+The schema `journal`, in `migrations/`, a file for each of its six tables. One type, `PgEchoTables`, stands behind every
+port of them.
+
+- **Echo tables** (`echo_tables.rs`): the one writer. It takes the account's row, then its pages in the order of their
+  days, and refuses a batch whose row has moved. The passages of each page it saves without a cut go.
+- **Echo accounts, echo pages** (`echo_accounts.rs`, `echo_pages.rs`): the two versioned rows. A save is one statement
+  that matches the version it was decided on or changes nothing.
+- **Spans, echoes** (`spans.rs`, `echoes.rs`): a passage goes with its page's row, and an echo with either of its passages,
+  by foreign keys, so no delete can forget one.
+- **Echo dismissals, echo signals** (`echo_dismissals.rs`, `echo_signals.rs`): what the reader said of an echo, each thing
+  once, and nothing of one whose passage is gone.
 
 ## Tests
 
@@ -66,7 +96,25 @@ checks after each step that no page is forgotten, paid for twice or judged from 
 stories hold what a person would notice: a backlog, a writer who pauses, a new embedder, an edit of an old day, a page
 that is never answered.
 
+`storage/tests/rails` runs the binding over the memory store and over PostgreSQL: journal's corpus whole; and histories of
+three devices that type on one page, which `fuzz.mjs` draws and the JS reference admits. `JOURNAL_FUZZ_SEED` and
+`JOURNAL_FUZZ_HISTORIES` ask the memory store for others. On PostgreSQL alone:
+
+- `echo_pages.rs`, `echo_tables.rs`: each table read back as it was last saved; a sweep held to `Sweep::apply` on pages of
+  every state; a write that names an old version refused; the rows the schema refuses.
+- `forgetting.rs`: a deleted page's words are looked for in every table of the database, and after an account's erasure
+  every table of the schema must be empty of it. The test asks PostgreSQL for the tables, and fails for one it has not
+  filled, so a new table cannot be forgotten.
+- `locks.rs`: a second connection finds which rows a writer holds while it waits. Every wait in it is bounded.
+
+The PostgreSQL tests are built where `JOURNAL_TEST_DATABASE_URL` names a server on which the role may create databases:
+
+```sh
+JOURNAL_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' cargo test
+```
+
 ## Dependency rule
 
 `check-dependencies.sh` holds the crate table of the specification: an edge it does not name fails. Beside the table,
-`pages` and `echoes` may depend on `sha2` alone. It also keeps every comment to one line.
+`pages` and `echoes` may depend on `sha2` alone. It also holds `binding` and `storage`
+to the library's rule for a product's SQL, which names no table of the engine's, and keeps every comment to one line.

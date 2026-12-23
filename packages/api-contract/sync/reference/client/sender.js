@@ -349,9 +349,9 @@ export class SenderWait {
 // names its own registry.
 export function helloStop(registry, response) {
   if (response.status !== 200) return null;
-  const served = response.body?.composition;
-  if (typeof served !== 'string') return { stopped: 'composition-missing', expected: registry.name };
-  if (served !== registry.name) return { stopped: 'composition-mismatch', expected: registry.name, served };
+  const served = response.body?.registry;
+  if (typeof served !== 'string') return { stopped: 'registry-missing', expected: registry.name };
+  if (served !== registry.name) return { stopped: 'registry-mismatch', expected: registry.name, served };
   return null;
 }
 
@@ -362,14 +362,14 @@ export function helloStop(registry, response) {
 export function onHello(replica, ctx, response, timing) {
   const stop = helloStop(ctx.registry, response);
   if (stop) {
-    ctx.device.compositionStop = stop;
+    ctx.device.registryStop = stop;
     return stop;
   }
 
   if (response.body?.serverTime !== undefined) replica.takeOffsetSample(response.body.serverTime, timing, ctx.limits);
   if (replica.isUnauthenticated(response)) replica.meta.authPaused = true;
   if (response.status === 200) {
-    ctx.device.compositionStop = null;
+    ctx.device.registryStop = null;
     ctx.device.awaitsHello = false;
   }
   return null;

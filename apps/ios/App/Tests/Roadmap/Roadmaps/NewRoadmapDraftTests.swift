@@ -16,7 +16,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "new-roadmap-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -88,7 +88,7 @@ import SyncTesting
 
   // Roadmap · iOS 01.8 and 01.8b: a copied plan is read back before anything is planted, named by its first line, with
   // the grammar's counts and its steps in the states they will land in; Create plants its steps, links and kinds, marks
-  // the steps it brings done, opens it and says what it planted, with no Undo.
+  // the steps it brings done, and opens it with nothing told.
   @Test func aCopiedPlanIsReadBackThenPlantedWithItsDoneMarks() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -107,7 +107,7 @@ import SyncTesting
     ])
 
     draft.create()
-    #expect(model.newRoadmap == nil && model.band?.says == RoadmapModel.Band.Says.planted(steps: 6, done: 2) && model.band?.undo == nil && engine.undoOffers().isEmpty)
+    #expect(model.newRoadmap == nil && model.band == nil && engine.undoOffers().isEmpty)
     await reads(model, on: engine) { Array(self.board($0).prefix(3)) == ["Summer cruise 2 of 6", "upNext: Summer cruise, Plan the route", "locked: Sea, Cast off"] }
     let open = try #require(model.shown)
     #expect(Set(open.groups.last?.rows.map(\.step.label) ?? []) == ["Pick the week", "Book the boat"])

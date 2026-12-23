@@ -1,9 +1,9 @@
 import XCTest
 
-// Roadmap Coach's proposals in the room (Roadmap · iOS 11.9 to 11.16c), a turn played by the service a Debug launch plays,
-// so no flow calls the AI service: a proposal's card and its review, Apply as one act and its Undo, a newer proposal and
-// Reject, a photo that becomes a proposal, a proposal made on the account's other device applied here, a review over a step
-// deleted since, and an Apply refused.
+// Roadmap Coach's proposals in the room (Roadmap · iOS 11.9 to 11.16c), a turn played by the service a Debug launch
+// plays, so no flow calls the AI service: a proposal's card and its review, Apply as one act, a newer proposal and
+// Reject, a photo that becomes a proposal, a proposal made on the account's other device applied here, a review over a
+// step deleted since, and an Apply refused.
 @MainActor final class RoadmapProposalFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -11,7 +11,7 @@ import XCTest
     let app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", board, "-band-stands", "600", "-coach-play"] + more
     app.launch()
-    XCTAssertTrue(app.buttons["roadmap-group-locked"].waitForExistence(timeout: 30))
+    XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
     return app
   }
 
@@ -33,33 +33,34 @@ import XCTest
     app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
   }
 
-  // The keyboard put away by a scroll of the thread, so the card's decisions are in reach.
-  func settleThread(in app: XCUIApplication) {
-    card(in: app).swipeUp()
-    let away = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 0"), object: app.keyboards)
-    XCTAssertEqual(XCTWaiter().wait(for: [away], timeout: 10), .completed)
-  }
-
   // The review of the pending card, opened from it.
   func review(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    settleThread(in: app)
+    app.putCoachKeyboardAway()
     XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable(timeout: 30), file: file, line: line)
     app.buttons["roadmap-coach-review"].firstMatch.tap()
     XCTAssertTrue(element("roadmap-review-graph", in: app).waitForExistence(timeout: 30), file: file, line: line)
   }
 
-  // A conversation History lists, opened in the sheet a question raised.
+  // A conversation History lists, opened in its chat.
   func history(_ question: String, in app: XCUIApplication) {
-    ask("What’s next?", in: app)
+    app.openRoadmapCoach()
     XCTAssertTrue(app.buttons["roadmap-coach-history"].waitForHittable(timeout: 30))
     app.buttons["roadmap-coach-history"].tap()
     let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", question)).firstMatch
     XCTAssertTrue(row.waitForHittable(timeout: 30))
     row.tap()
+    XCTAssertTrue(app.navigationBars["Coach"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the person came to read")
   }
 
-  func testAProposalIsItsCardItsReviewAndOneApplyThatOneUndoTakesBack() {
+  // The card of an applied proposal, one button that opens its record.
+  func applied(in app: XCUIApplication) -> XCUIElement {
+    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-proposal", "Applied")).firstMatch
+  }
+
+  func testAProposalIsItsCardItsReviewAndOneApply() {
     let app = launch()
+    app.openRoadmapCoach()
     ask("Plan a supervised sail", in: app)
     XCTAssertTrue(card(in: app).waitForExistence(timeout: 30))
     XCTAssertTrue(app.staticTexts["Sail solo follows the new step"].waitForExistence(timeout: 10))
@@ -69,27 +70,30 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Requires changed"].waitForExistence(timeout: 10))
     XCTAssertTrue(saying("Link from Sail a triangle", in: app).waitForExistence(timeout: 10))
     app.buttons["roadmap-review-apply"].tap()
-    XCTAssertTrue(app.staticTexts["Applied · 3 changes"].waitForExistence(timeout: 30), "the band offers Undo of the act")
-    // 11.12: the Board behind the sheet brings the new step above it.
-    let added = app.roadmapStep("Sail with an instructor")
-    XCTAssertTrue(added.waitForExistence(timeout: 10))
-    let above = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in added.frame.maxY <= self.element("roadmap-coach-close", in: app).frame.minY }, object: nil)
-    XCTAssertEqual(XCTWaiter().wait(for: [above], timeout: 10), .completed, "the new step stands above the sheet")
-    let applied = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Applied"), object: element("roadmap-coach-proposal-outcome", in: app))
-    XCTAssertEqual(XCTWaiter().wait(for: [applied], timeout: 10), .completed, "the card reads Applied")
-    app.buttons["roadmap-undo"].tap()
-    let undone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@", "Undone"), object: element("roadmap-coach-proposal-outcome", in: app))
-    XCTAssertEqual(XCTWaiter().wait(for: [undone], timeout: 30), .completed, "the card reads Undone once the act is taken back")
+    XCTAssertTrue(applied(in: app).waitForHittable(timeout: 30), "the card reads Applied")
+
+    // F.33, F.34: the card opens its record, on Changes, which keeps the words it replaced and offers nothing.
+    applied(in: app).tap()
+    XCTAssertTrue(app.staticTexts["3 changes applied"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Before"].waitForExistence(timeout: 10) && app.staticTexts["Now"].exists)
+    XCTAssertTrue(app.buttons["roadmap-review-copy"].waitForHittable(timeout: 10))
+    XCTAssertFalse(app.buttons["roadmap-review-apply"].exists || app.buttons["roadmap-review-reject"].exists)
+    element("roadmap-review-close", in: app).tap()
+
+    // The chat closed, the Board brings the new step into view.
+    app.closeRoadmapCoach()
+    XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForHittable(timeout: 30))
   }
 
   func testANewerProposalReplacesThePendingOneAndRejectWritesNothing() {
     let app = launch()
+    app.openRoadmapCoach()
     ask("Plan a supervised sail", in: app)
     XCTAssertTrue(card(in: app).waitForExistence(timeout: 30))
     ask("Add a night sail too", in: app)
     XCTAssertTrue(app.staticTexts["Sail solo follows both"].waitForExistence(timeout: 30))
     XCTAssertTrue(app.staticTexts["and 1 more"].waitForExistence(timeout: 10))
-    settleThread(in: app)
+    app.putCoachKeyboardAway()
     app.scrollBack(to: app.staticTexts["A newer suggestion replaced this one. Nothing was applied."], in: app.roadmapCoachTranscript)
     app.reach(app.buttons["roadmap-coach-reject"].firstMatch).tap()
     XCTAssertTrue(app.staticTexts["Rejected"].waitForExistence(timeout: 30))
@@ -99,8 +103,7 @@ import XCTest
   func testAPhotoAttachedToAQuestionBecomesAProposal() {
     let app = launch(asking: ["-coach-photo"])
     let field = element("roadmap-coach-field", in: app)
-    XCTAssertTrue(field.waitForHittable(timeout: 10))
-    field.tap()
+    app.openRoadmapCoach()
     XCTAssertTrue(element("roadmap-coach-attach", in: app).waitForHittable(timeout: 10))
     element("roadmap-coach-attach", in: app).tap()
     XCTAssertTrue(app.buttons["Choose File"].waitForHittable(timeout: 10))
@@ -119,7 +122,8 @@ import XCTest
     history("Plan a supervised sail", in: app)
     review(in: app)
     app.buttons["roadmap-review-apply"].tap()
-    XCTAssertTrue(app.staticTexts["Applied · 3 changes"].waitForExistence(timeout: 30))
+    XCTAssertTrue(applied(in: app).waitForExistence(timeout: 30))
+    app.closeRoadmapCoach()
     XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForExistence(timeout: 30), "the new step stands on the Board")
   }
 
@@ -139,6 +143,7 @@ import XCTest
   // 11.14b: an Apply the domain refuses writes nothing, and the review says why with Apply still on.
   func testAnApplyRefusedSaysWhyAndKeepsApply() {
     let app = launch(asking: ["-coach-refuse", "arriving"])
+    app.openRoadmapCoach()
     ask("Plan a supervised sail", in: app)
     review(in: app)
     app.buttons["roadmap-review-apply"].tap()

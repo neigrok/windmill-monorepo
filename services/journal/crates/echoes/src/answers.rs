@@ -21,8 +21,10 @@ pub enum Refusal {
     PassExpired,
     PassRefused,
     Unexpected,
-    // The platform signs no pass: the person said no to Echoes, or nothing yet, or the account is gone.
+    // The platform signs no pass: the person said no to Echoes, or nothing yet.
     EchoesOff,
+    // The platform knows no such account now, which one in its grace is too. It may be revived, so its answer stands.
+    AccountGone,
 }
 
 // How a refusal is told to Sentry, where each name has its own history.
@@ -49,7 +51,8 @@ impl Refusal {
             | Refusal::PassExpired
             | Refusal::PassRefused
             | Refusal::Unexpected
-            | Refusal::EchoesOff => false,
+            | Refusal::EchoesOff
+            | Refusal::AccountGone => false,
         }
     }
 
@@ -68,7 +71,8 @@ impl Refusal {
             | Refusal::ResultGone
             | Refusal::SubjectExhausted
             | Refusal::AccountBusy
-            | Refusal::EchoesOff => false,
+            | Refusal::EchoesOff
+            | Refusal::AccountGone => false,
         }
     }
 
@@ -85,7 +89,8 @@ impl Refusal {
             | Refusal::AccountBusy
             | Refusal::ServiceUnavailable
             | Refusal::NoAnswer
-            | Refusal::EchoesOff => None,
+            | Refusal::EchoesOff
+            | Refusal::AccountGone => None,
         }
     }
 }
@@ -129,7 +134,7 @@ impl WorkerPause {
 mod tests {
     use super::*;
 
-    fn every_refusal() -> [Refusal; 13] {
+    fn every_refusal() -> [Refusal; 14] {
         [
             Refusal::Declined,
             Refusal::Unusable,
@@ -144,6 +149,7 @@ mod tests {
             Refusal::PassRefused,
             Refusal::Unexpected,
             Refusal::EchoesOff,
+            Refusal::AccountGone,
         ]
     }
 

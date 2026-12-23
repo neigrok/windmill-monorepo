@@ -22,12 +22,12 @@ impl CursorMode {
             (Some("boot"), None) => Err(CursorError::BootWithoutAsOf),
             (Some("boot"), Some(as_of)) => {
                 let Some(seq) = Seq::parse(as_of) else {
-                    let found = as_of.clone();
+                    let found = as_of.kind();
                     return Err(CursorError::NotASeq { member: "a", found });
                 };
                 Ok(Self::Boot { as_of: seq })
             }
-            (Some(_) | None, _) => Err(CursorError::NotAMode(mode.clone())),
+            (Some(_) | None, _) => Err(CursorError::NotAMode(mode.kind())),
         }
     }
 
@@ -56,14 +56,14 @@ impl CursorKey {
 
     pub fn decode(key: &Json) -> Result<Self, CursorError> {
         let Some([type_name, id]) = key.as_array() else {
-            return Err(CursorError::NotAKeyPair(key.clone()));
+            return Err(CursorError::NotAKeyPair(key.kind()));
         };
         let Some(type_name) = type_name.as_str() else {
-            return Err(CursorError::NotAKeyType(type_name.clone()));
+            return Err(CursorError::NotAKeyType(type_name.kind()));
         };
 
         let Ok(record_id) = RecordId::new(id) else {
-            return Err(CursorError::NotAKeyId(id.clone()));
+            return Err(CursorError::NotAKeyId(id.kind()));
         };
 
         Ok(Self::new(type_name, record_id))
@@ -139,12 +139,12 @@ impl Cursor {
 
         let epoch = member("e")?;
         let Some(epoch) = epoch.as_str() else {
-            return Err(CursorError::NotAnEpoch(epoch.clone()));
+            return Err(CursorError::NotAnEpoch(epoch.kind()));
         };
 
         let seq = member("s")?;
         let Some(seq) = Seq::parse(seq) else {
-            let found = seq.clone();
+            let found = seq.kind();
             return Err(CursorError::NotASeq { member: "s", found });
         };
 
@@ -305,9 +305,9 @@ mod tests {
                 "a live cursor carries no asOf",
                 "a boot cursor carries its asOf",
                 "the asOf 5 is below the seq 6",
-                "s: 1.5 is not a seq from 0 to 2^53 - 1",
+                "s: a number is not a seq from 0 to 2^53 - 1",
                 "the key is a string, not [type, id]",
-                "the key's type is 7, not a string",
+                "the key's type is a number, not a string",
                 "the key's id is an array, not a record id: a string or a nonempty array of record ids",
                 "not JSON: a lone surrogate at byte 22",
                 "not JSON: the key at byte 9 is one its object already has",

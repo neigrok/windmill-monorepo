@@ -89,11 +89,6 @@
     },
     {
       "kind": "local",
-      "name": "page.day",
-      "subject": "page"
-    },
-    {
-      "kind": "local",
       "name": "page.energy",
       "subject": "page",
       "spec": {

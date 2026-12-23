@@ -1,6 +1,6 @@
 // §6.11 the text merge: the base with both edits carried out, word by word.
 
-import { CONSTANTS } from '../core/constants.js';
+import { CONSTANTS } from './constants.js';
 
 const TOKEN = /\s+|\S+/g;
 

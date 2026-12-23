@@ -478,7 +478,7 @@ mod tests {
 
         assert_eq!(
             faults_after(r#""name":"John""#, &[(r#""John"}"#, "7}")]),
-            ["line 2: name: 7 is not a string"]
+            ["line 2: name: a number is not a string"]
         );
 
         assert_eq!(
@@ -502,12 +502,12 @@ mod tests {
 
         assert_eq!(
             faults_after("acct:John Doe/probe", &[(r#""rows":6"#, r#""rows":-1"#)]),
-            ["line 6: rows: -1 is not a count from 0 to 2^53 - 1"]
+            ["line 6: rows: a number is not a count from 0 to 2^53 - 1"]
         );
 
         assert_eq!(
             faults_after("acct:John Doe/probe", &[(r#""card":1"#, r#""card":-1"#)]),
-            ["line 6: counters: -1 is not a count from 0 to 2^53 - 1"]
+            ["line 6: counters: a number is not a count from 0 to 2^53 - 1"]
         );
 
         assert_eq!(
@@ -522,12 +522,12 @@ mod tests {
 
         assert_eq!(
             faults_after("acct:John Doe/probe", &[(r#""seq":9"#, r#""seq":0.5"#)]),
-            ["line 6: seq: 0.5 is not a seq from 0 to 2^53 - 1"]
+            ["line 6: seq: a number is not a seq from 0 to 2^53 - 1"]
         );
 
         assert_eq!(
             faults_after("acct:John Doe/probe", &[(r#""open":false"#, r#""open":0"#)]),
-            ["line 6: open: 0 is neither true nor false"]
+            ["line 6: open: a number is neither true nor false"]
         );
 
         assert_eq!(
@@ -573,7 +573,7 @@ mod tests {
         assert_eq!(
             faults_after(r#""lap00001","life""#, &[(r#""no":1"#, r#""no":0"#)]),
             [
-                r#"line 12, acct:John Doe/probe, lap "lap00001": v.no: 0 is not a serial from 1 to 2^53 - 1"#
+                r#"line 12, acct:John Doe/probe, lap "lap00001": v.no: a number is not a serial from 1 to 2^53 - 1"#
             ]
         );
 

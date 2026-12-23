@@ -224,7 +224,7 @@ export class Replica {
 
 // D-3 one device's database: any number of replicas, one of them active, and §2.5 DeviceMeta
 // ({forkGuard?, pendingSignIn?}). The active replica is held by reference: re-identify changes its id.
-// `compositionStop` is why a hello stopped the whole store (§2.4 One registry a product), or null, and `awaitsHello`
+// `registryStop` is why a hello stopped the whole store (§2.4 One registry a product), or null, and `awaitsHello`
 // whether an engine start still waits for a 200 hello that names the registry: both held in memory alone, as `upgradeRequired`
 // is, so `toJSON` leaves them out.
 export class Device {
@@ -232,13 +232,13 @@ export class Device {
     this.meta = structuredClone(json.meta ?? {});
     this.replicas = json.replicas.map((replica) => new Replica(replica));
     this.activeReplica = this.replica(json.active);
-    this.compositionStop = null;
+    this.registryStop = null;
     this.awaitsHello = false;
   }
 
   // §2.4 One registry a product: while a hello holds the store, its stop or the hello an engine start awaits, it sends no pull or push.
   holdsRequests() {
-    return this.compositionStop !== null || this.awaitsHello;
+    return this.registryStop !== null || this.awaitsHello;
   }
 
   toJSON() {

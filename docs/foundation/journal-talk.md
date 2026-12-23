@@ -250,12 +250,12 @@ The room keeps the screen awake while a take runs, so Auto-Lock does not end it.
   once it is active: the snapshot the system keeps of the app as it leaves holds no unsettled word.
   Settled words are in it, as typed words are, until the next snapshot replaces it.
 - **Saving.** At each `turn`, and at each session's end, `SaveSpoken` saves the page with every
-  settled turn in place, and writes the mark's lengths and digest in the same local write. It
-  replaces the page's text whole, as typing does, and never carries a page into another day.
+  settled turn in place, over the page as the take last saved it (INV-2), and writes the mark's
+  lengths and digest in the same local write. It never carries a page into another day.
   When the store says a save did not commit, the saves of that step that left the store as it now
   holds stand, and what the others changed is taken back: the take shows the words the store lacks
   as unsettled, or not at all once it has ended, and its next save writes the whole passage again
-  from the head it found, also when another hand changed the page meanwhile. A take that has saved
+  from the head it found; what another hand wrote meanwhile stays beside it. A take that has saved
   no page yet takes its head again from the page the store holds, as at its press.
 - A page Talk has written into has `source` `spoken`. Typing keeps it, and so does a page written
   signed out that joins it at sign-in (engine A.3); only emptying the page, or Undo removing a take's
@@ -288,12 +288,12 @@ fails.
    the connection is lost after `end` was sent, it saves the unsettled words as they arrived, and
    the mark stays for §5.6. The wait's end comes before an `ended` of the same instant.
 4. An ended take offers Undo once while the page differs from the page it found, which removes its
-   passage in one save: the page's text and `source` are again what they were before the take, and a
-   mark still standing is cleared. It is offered only while the phone's day is the take's. Undo
-   writes only while the page's text is as the take or its recovery last saved it, a recovery being
-   the take's only while every session it reads is one of the take's, and it ends a recovery under
-   way. An Undo the store did not take is offered again while the page is still that one. A press
-   that begins another take ends the offer, and so does a tap on the page while the iPhone's bottom bar holds it
+   passage in one save: the page's text and `source` are again what they were before the take, its
+   ratings stand, and a mark still standing is cleared. It is offered only while the phone's day is
+   the take's. Undo writes only while the page's text is as the take or its recovery last saved it, a
+   recovery being the take's only while every session it reads is one of the take's, and it ends a
+   recovery under way. An Undo the store did not take is offered again while the page is still that one.
+   A press that begins another take ends the offer, and so does a tap on the page while the iPhone's bottom bar holds it
    ([Talk on the iPhone](../design/ios/journal-talk.md#five-parts)).
 
 A session the service ends is read the same way: its `text` is placed and saved.
