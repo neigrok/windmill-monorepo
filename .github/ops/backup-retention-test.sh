@@ -34,6 +34,8 @@ verified subscriptions-20261003T170417Z-10
 verified ai-20261003T170417Z-10
 verified ai-20261004T170417Z-20
 backup ai-20261114T183306Z-30
+verified roadmap-20261003T170417Z-10
+verified roadmap-20261222T175743Z-20
 verified products-20261003T170417Z-before
 printf 'note' > "$folder/before-the-move.sql"
 
@@ -45,6 +47,8 @@ kept     subscriptions-20261003T170417Z-10.dump  4 bytes
 old      ai-20261003T170417Z-10.dump  4 bytes
 kept     ai-20261004T170417Z-20.dump  4 bytes
 kept     ai-20261114T183306Z-30.dump  4 bytes
+old      roadmap-20261003T170417Z-10.dump  4 bytes
+kept     roadmap-20261222T175743Z-20.dump  4 bytes
 left     before-the-move.sql  4 bytes
 left     products-20261003T170417Z-before.dump  4 bytes
 left     products-20261003T170417Z-before.dump.sha256  112 bytes'
@@ -55,7 +59,7 @@ expect delete "$(grep -v '^old' <<< "$listed")" 'a second delete finds nothing o
 
 left=$(cd "$folder" && printf '%s\n' *.sha256)
 diff <(printf '%s\n' ai-20261004T170417Z-20 products-20261003T170417Z-before products-20261122T000000Z-30 \
-  products-20261222T175743Z-40 subscriptions-20261003T170417Z-10 | sed 's/$/.dump.sha256/') <(printf '%s\n' "$left")
+  products-20261222T175743Z-40 roadmap-20261222T175743Z-20 subscriptions-20261003T170417Z-10 | sed 's/$/.dump.sha256/') <(printf '%s\n' "$left")
 
 folder=$folders/damaged
 mkdir "$folder"

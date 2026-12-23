@@ -13,6 +13,8 @@ function isObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+// §7.7 step 1: the refusals a client recovers from, sending the write again.
+const RECOVERED = ['clock-skew', 'base-unknown'];
 const PUSH_KEYS = ['account', 'ackThrough', 'intents', 'replica'];
 const REPLICA_ID = /^rp_[0-9a-f]{32}$/;
 
@@ -26,6 +28,11 @@ function isWellFormed(request) {
     && Number.isSafeInteger(request.ackThrough) && request.ackThrough >= 0
     && Array.isArray(request.intents)
     && request.intents.every((intent) => isObject(intent) && Number.isSafeInteger(intent.n) && intent.n >= 1);
+}
+
+// Each text an intent writes, by its scope, record and field.
+function textsOf({ scope, d }) {
+  return (Array.isArray(d) ? d : []).filter(isObject).flatMap(({ t, id, x }) => Object.keys(isObject(x) ? x : {}).map((name) => jcs([scope, t, id, name])));
 }
 
 // Answers {state, response, live, frames}: `live` is every admission's change frame and death events in
@@ -47,6 +54,7 @@ export function push({ state, registry, product, account = null, credential, req
   let work = state.clone();
   work.replicas[replica] ??= { account: request.account, lastN: 0 };
   const results = [];
+  const comingAgain = new Set();
   const live = [];
   const conflict = (error) => {
     if (!bound && work.replicas[replica].lastN === 0) delete work.replicas[replica];
@@ -57,15 +65,17 @@ export function push({ state, registry, product, account = null, credential, req
   let scopedResult = false;
   const intents = [...request.intents].sort((a, b) => a.n - b.n);
   const responseBound = Math.min(limits.PUSH_RESPONSE_MAX_BYTES, CONSTANTS.PUSH_RESPONSE_MAX_BYTES);
-  // §6.2 step 5: carries `n`'s result with every copy while they fit or `n` comes first, else stops before `n` (false).
-  const carry = (n, result) => {
-    const copies = intents.filter((intent) => intent.n === n).map(() => ({ n, ...result }));
+  // §6.2 step 5: carries an intent's result with every copy while they fit or it comes first, else stops before it (false).
+  const carry = (intent, result) => {
+    const { n } = intent;
+    const copies = intents.filter((each) => each.n === n).map(() => ({ n, ...result }));
     const follows = results.length === 0 || results.at(-1).n === n;
     if (!follows && pushResponseBytes([...results, ...copies], state.epoch, account) > responseBound) {
       retry = { n, retryAfterMs: 0 };
       return false;
     }
     results.push({ n, ...result });
+    if (RECOVERED.includes(result.code)) for (const text of textsOf(intent)) comingAgain.add(text);
     return true;
   };
   for (const intent of intents) {
@@ -86,7 +96,7 @@ export function push({ state, registry, product, account = null, credential, req
     if (n <= binding.lastN) {
       const stored = work.resultOf(replica, n);
       if (!stored || stored.result === null || stored.digest !== digest) return conflict('replica-forked');
-      if (!carry(n, stored.result)) break;
+      if (!carry(intent, stored.result)) break;
       continue;
     }
     if (n > binding.lastN + 1) return conflict('gap');
@@ -111,15 +121,18 @@ export function push({ state, registry, product, account = null, credential, req
       const poisoned = { s: 'refused', code: 'internal' };
       work.putResult(replica, { n, digest, result: poisoned, faults });
       binding.lastN = n;
-      if (!carry(n, poisoned)) break;
+      if (!carry(intent, poisoned)) break;
       continue;
     }
-    const outcome = admit({ state: work, registry, product, origin: { kind: 'replica', account, replica, n }, intent, serverNow, limits });
+    // §6.2 step 4: a write whose text's earlier write comes again comes again after it.
+    const overtakes = textsOf(intent).some((text) => comingAgain.has(text));
+    const outcome = overtakes ? { result: { s: 'refused', code: 'base-unknown' }, state: work, writes: [], killed: [] }
+      : admit({ state: work, registry, product, origin: { kind: 'replica', account, replica, n }, intent, serverNow, limits });
     work = outcome.state;
     work.putResult(replica, { n, digest, result: outcome.result, faults: 0 });
     work.replicas[replica].lastN = n;
     live.push(...liveEventsOf(work, outcome, limits));
-    if (!carry(n, outcome.result)) break;
+    if (!carry(intent, outcome.result)) break;
   }
   work.pruneResults(replica, Math.min(request.ackThrough, work.replicas[replica].lastN));
   const body = { ...head, lastN: work.replicas[replica].lastN, results };

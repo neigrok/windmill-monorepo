@@ -1,11 +1,11 @@
 #include "platform/adapters/http/AuthApi.h"
 #include "platform/adapters/http/InternalDoors.h"
+#include "platform/adapters/json/JsonText.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
 #include "platform/adapters/postgres/PgMcpKeyRepository.h"
 #include "platform/adapters/postgres/PgOAuthRepository.h"
 #include "platform/application/McpKeyService.h"
 #include "platform/application/OAuthService.h"
-#include "platform/domain/sync/Jcs.h"
 #include "platform/product_services/ServiceSettings.h"
 
 #include "test/DrogonLoopback.h"
@@ -30,10 +30,10 @@ namespace {
 
 // The doors the product services call, over whichever stores hold the platform's sessions, keys, grants and answers, with
 // the authorization server that issues OAuth tokens beside them; john.owner@example.com is one of Windmill's owners. Each
-// door's answer reads as it crossed the wire: its status and its body, a JSON one in its canonical text.
+// door's answer reads as it crossed the wire: its status and its body, a JSON one with its keys in order.
 struct Platform {
   Platform(AuthRepository& sessions, McpKeyRepository& keys, OAuthRepository& oauth)
-      : auth(std::make_shared<AuthService>(sessions, email, tokens, clock, footprint, revocations,
+      : auth(std::make_shared<AuthService>(sessions, email, tokens, clock, footprint,
                                            "https://windmill.works")),
         authorization(oauth, tokens, clock),
         mcpKeys(keys, tokens, clock),
@@ -42,14 +42,13 @@ struct Platform {
                   std::make_shared<Entitlements>(entitlementCopy, clock, EmailList{"john.owner@example.com"}),
                   std::map<ProductService, std::string>{
                       {ProductService::roadmap, "https://api.windmill.works/roadmap/mcp"},
-                      {ProductService::gym, "https://api.windmill.works/mcp"}}),
+                      {ProductService::gym, "https://api.windmill.works/gym/mcp"}}),
               auth, std::make_shared<SignServerPass>(sessions, consent, passes, clock)) {}
 
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
   FakeEntitlementCopy entitlementCopy;
   FakeAiConsent consent;
   AiPasses passes{"nWGxne_9WmC6hEr0kuwsxERJxWl7MmkZcDusAxyuf2A", "test-rfc8032", "development", R"({"gym.coach":1})"};
@@ -61,7 +60,7 @@ struct Platform {
   static std::string wire(const drogon::HttpResponsePtr& answer) {
     const std::string status = std::to_string(answer->statusCode());
     if (answer->body().empty()) return status;
-    return status + " " + sync::jcs(sync::parseJson(answer->body()));
+    return status + " " + dump(parse(std::string(answer->body())));
   }
 
   std::string resolveBody(const std::string& body, ProductService asker = ProductService::roadmap) {
@@ -78,7 +77,7 @@ struct Platform {
     Json::Value body(Json::objectValue);
     body["token"] = token;
     body["audience"] = audience;
-    return resolveBody(sync::jcs(body), asker);
+    return resolveBody(dump(body), asker);
   }
 
   std::string recordReplica(const std::string& sessionId, const std::string& body,
@@ -300,7 +299,7 @@ TEST(resolve_door_answers_what_each_credential_is_to_each_audience) {
                                                         "https://API.windmill.works/roadmap/mcp/",
                                                         "roadmap:read roadmap:write gym:read");
   const OAuthService::Tokens platformMcp =
-      platform.connect("cursor", john.id, "d-session", "https://api.windmill.works/mcp", "");
+      platform.connect("cursor", john.id, "d-session", "https://api.windmill.works/gym/mcp", "");
   const OAuthService::Tokens wholeOrigin = platform.connect("zed", john.id, "d-session", "https://api.windmill.works", "");
   const std::string unknown = R"(200 {"kind":"unknown"})";
 
@@ -309,19 +308,19 @@ TEST(resolve_door_answers_what_each_credential_is_to_each_audience) {
   CHECK_EQ(platform.resolve("s-session", "mcp"), session);
 
   CHECK_EQ(platform.resolve("s-key", "mcp"),
-           R"(200 {"account":"u1","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"key1","kind":"mcpKey"})");
+           R"(200 {"account":"u1","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"key1","kind":"mcpKey","name":"Laptop"})");
   CHECK_EQ(platform.resolve("s-narrow-key", "mcp"),
-           R"(200 {"account":"u1","expiresAt":1700000005000,"grants":["roadmap:read"],"id":"key2","kind":"mcpKey"})");
-  CHECK_EQ(platform.resolve("s-gym-key", "mcp"), R"(200 {"account":"u1","grants":[],"id":"key3","kind":"mcpKey"})");
+           R"(200 {"account":"u1","expiresAt":1700000005000,"grants":["roadmap:read"],"id":"key2","kind":"mcpKey","name":"Phone"})");
+  CHECK_EQ(platform.resolve("s-gym-key", "mcp"), R"(200 {"account":"u1","grants":[],"id":"key3","kind":"mcpKey","name":"Watch"})");
   CHECK_EQ(platform.resolve("s-key", "app"), unknown);
 
   CHECK_EQ(platform.resolve(roadmap.accessToken, "mcp"),
-           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write"],"id":"grant1","kind":"oauthToken"})");
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write"],"id":"grant1","kind":"oauthToken","name":"Claude"})");
   CHECK_EQ(platform.resolve(roadmap.accessToken, "app"), unknown);
   CHECK_EQ(platform.resolve(roadmap.refreshToken, "mcp"), unknown);
   CHECK_EQ(platform.resolve(platformMcp.accessToken, "mcp"), unknown);
   CHECK_EQ(platform.resolve(wholeOrigin.accessToken, "mcp"),
-           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"grant3","kind":"oauthToken"})");
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"grant3","kind":"oauthToken","name":"Zed"})");
 
   CHECK_EQ(platform.resolve("s-nobody", "mcp"), unknown);
   CHECK_EQ(platform.resolve("", "app"), unknown);
@@ -351,7 +350,7 @@ TEST(resolve_door_answers_each_service_what_it_may_know_of_a_credential) {
   const OAuthService::Tokens roadmap =
       platform.connect("claude", john.id, "d-session", "https://api.windmill.works/roadmap/mcp", "roadmap:read gym:read");
   const OAuthService::Tokens gym =
-      platform.connect("cursor", john.id, "d-session", "https://api.windmill.works/mcp", "roadmap:read gym:read");
+      platform.connect("cursor", john.id, "d-session", "https://api.windmill.works/gym/mcp", "roadmap:read gym:read");
   const std::string unknown = R"(200 {"kind":"unknown"})";
 
   CHECK_EQ(eachService("s-session", "app"),
@@ -367,16 +366,60 @@ TEST(resolve_door_answers_each_service_what_it_may_know_of_a_credential) {
 
   CHECK_EQ(eachService("s-key", "mcp"),
            (std::vector<std::string>{
-               R"(200 {"account":"u1","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"key1","kind":"mcpKey"})",
-               R"(200 {"account":"u1","grants":["gym:read","gym:write","gym:delete"],"id":"key1","kind":"mcpKey"})", unknown}));
+               R"(200 {"account":"u1","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"key1","kind":"mcpKey","name":"Laptop"})",
+               R"(200 {"account":"u1","grants":["gym:read","gym:write","gym:delete"],"id":"key1","kind":"mcpKey","name":"Laptop"})", unknown}));
   CHECK_EQ(eachService(roadmap.accessToken, "mcp"),
            (std::vector<std::string>{
-               R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read"],"id":"grant1","kind":"oauthToken"})",
+               R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read"],"id":"grant1","kind":"oauthToken","name":"Claude"})",
                unknown, unknown}));
   CHECK_EQ(eachService(gym.accessToken, "mcp"),
            (std::vector<std::string>{
-               unknown, R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:read"],"id":"grant2","kind":"oauthToken"})",
+               unknown, R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:read"],"id":"grant2","kind":"oauthToken","name":"Cursor"})",
                unknown}));
+}
+
+TEST(resolve_door_names_a_key_s_agent_by_the_key_s_name) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  const UnixMs now = platform.clock.now;
+
+  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
+  sessions.insertSession("d-session", john.id, now + 1'000'000, "", now);
+  const MintedKey named = *platform.mcpKeys.mint(john.id, "d-session", "Gym \"bot\"");
+  const MintedKey unnamed = *platform.mcpKeys.mint(john.id, "d-session", "");
+
+  CHECK_EQ(platform.resolve(named.token, "mcp", ProductService::gym),
+           R"(200 {"account":"u1","grants":["gym:read","gym:write","gym:delete"],"id":"key1","kind":"mcpKey","name":"Gym \"bot\""})");
+  CHECK_EQ(platform.resolve(unnamed.token, "mcp", ProductService::gym),
+           R"(200 {"account":"u1","grants":["gym:read","gym:write","gym:delete"],"id":"key2","kind":"mcpKey","name":"MCP key"})");
+}
+
+TEST(resolve_door_names_an_oauth_token_s_agent_by_its_client_s_name_empty_where_it_has_none) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  const UnixMs now = platform.clock.now;
+
+  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
+  sessions.insertSession("d-session", john.id, now + 1'000'000, "", now);
+  oauth.registerClient(OAuthClient{"claude", {"https://client.example/cb"}, "Claude"});
+  oauth.registerClient(OAuthClient{"unnamed", {"https://client.example/cb"}, ""});
+  const OAuthService::Tokens named =
+      platform.connect("claude", john.id, "d-session", "https://api.windmill.works/gym/mcp", "gym:write");
+  const OAuthService::Tokens unnamed =
+      platform.connect("unnamed", john.id, "d-session", "https://api.windmill.works/gym/mcp", "gym:write");
+
+  CHECK_EQ(platform.resolve(named.accessToken, "mcp", ProductService::gym),
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:write"],"id":"grant1","kind":"oauthToken","name":"Claude"})");
+  CHECK_EQ(platform.resolve(unnamed.accessToken, "mcp", ProductService::gym),
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:write"],"id":"grant2","kind":"oauthToken","name":""})");
+
+  oauth.clients.erase("claude");
+  CHECK_EQ(platform.resolve(named.accessToken, "mcp", ProductService::gym),
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:write"],"id":"grant1","kind":"oauthToken","name":""})");
 }
 
 TEST(resolve_door_answers_unknown_for_a_credential_expired_revoked_rotated_or_of_a_closed_account) {
@@ -410,7 +453,7 @@ TEST(resolve_door_answers_unknown_for_a_credential_expired_revoked_rotated_or_of
   REQUIRE(rotated.tokens);
   CHECK_EQ(platform.resolve(rotating.accessToken, "mcp"), unknown);
   CHECK_EQ(platform.resolve(rotated.tokens->accessToken, "mcp"),
-           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"grant1","kind":"oauthToken"})");
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"grant1","kind":"oauthToken","name":"Claude"})");
 
   platform.authorization.disconnect(john.id, "cursor");
   CHECK_EQ(platform.resolve(disconnected.accessToken, "mcp"), unknown);
@@ -526,9 +569,7 @@ TEST(internal_doors_answer_health_open_and_a_malformed_request_400_with_no_body)
   CHECK(sessions.sessions.at("d-session").roadmapReplica == std::nullopt);
 }
 
-// The replica door records the roadmap replica a live session pushed for beside the one its platform sync pushed for,
-// and GET /v1/me answers both to the session.
-TEST(replica_door_records_a_live_session_s_roadmap_replica_and_v1_me_answers_it_beside_the_sync_replica) {
+TEST(replica_door_records_each_service_s_replica_on_a_live_session_and_v1_me_answers_them_with_the_session_s_id) {
   FakeAuthRepository sessions;
   FakeMcpKeyRepository keys;
   FakeOAuthRepository oauth;
@@ -541,60 +582,31 @@ TEST(replica_door_records_a_live_session_s_roadmap_replica_and_v1_me_answers_it_
                [&answer](const drogon::HttpResponsePtr& sent) { answer = sent; });
     return Platform::wire(answer);
   };
-  const std::string johnsMe =
-      R"({"roadmapReplica":%R,"signInMethods":[{"email":"john.doe@example.com","kind":"email"}],"syncReplica":%S,)"
-      R"("user":{"email":"john.doe@example.com","id":"u1","name":"John Doe"}})";
-  const auto answered = [&johnsMe](const std::string& roadmapReplica, const std::string& syncReplica) {
-    std::string body = johnsMe;
-    body.replace(body.find("%R"), 2, roadmapReplica);
-    body.replace(body.find("%S"), 2, syncReplica);
-    return "200 " + body;
-  };
 
   const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
   sessions.insertSession("d-session", john.id, now + 1'000'000, "", now);
   sessions.insertSession("d-short-session", john.id, now + 1'000, "", now);
-  sessions.recordSyncReplica("d-session", john.id, "rp_0000000000000000000000000000000a");
 
-  CHECK_EQ(me(), answered("null", R"("rp_0000000000000000000000000000000a")"));
+  CHECK_EQ(me(), R"(200 {"gymReplica":null,"journalReplica":null,"roadmapReplica":null,"session":"sess1",)"
+                 R"("signInMethods":[{"email":"john.doe@example.com","kind":"email"}],)"
+                 R"("user":{"email":"john.doe@example.com","id":"u1","name":"John Doe"}})");
 
-  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000b"})"), "204");
-  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000b"})"), "204");
-  CHECK_EQ(me(), answered(R"("rp_0000000000000000000000000000000b")", R"("rp_0000000000000000000000000000000a")"));
+  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000a"})"), "204");
+  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000b","seenAt":1})"), "204");
+  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000c"})", ProductService::gym),
+           "204");
+  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000d"})", ProductService::journal),
+           "204");
+  CHECK_EQ(me(), R"(200 {"gymReplica":"rp_0000000000000000000000000000000c",)"
+                 R"("journalReplica":"rp_0000000000000000000000000000000d",)"
+                 R"("roadmapReplica":"rp_0000000000000000000000000000000b","session":"sess1",)"
+                 R"("signInMethods":[{"email":"john.doe@example.com","kind":"email"}],)"
+                 R"("user":{"email":"john.doe@example.com","id":"u1","name":"John Doe"}})");
 
-  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000c","seenAt":1})"), "204");
-  CHECK_EQ(me(), answered(R"("rp_0000000000000000000000000000000c")", R"("rp_0000000000000000000000000000000a")"));
-
-  CHECK_EQ(platform.recordReplica("sess-gone", R"({"replica":"rp_0000000000000000000000000000000d"})"), "404");
+  CHECK_EQ(platform.recordReplica("sess-gone", R"({"replica":"rp_0000000000000000000000000000000e"})"), "404");
   platform.clock.now = now + 1'000;
-  CHECK_EQ(platform.recordReplica("sess2", R"({"replica":"rp_0000000000000000000000000000000d"})"), "404");
+  CHECK_EQ(platform.recordReplica("sess2", R"({"replica":"rp_0000000000000000000000000000000e"})"), "404");
   CHECK(sessions.sessions.at("d-short-session").roadmapReplica == std::nullopt);
-}
-
-// Gym's door writes the replica the platform's own sync writes, journal's one of its own, which /v1/me names once a
-// session has one.
-TEST(replica_door_records_gym_s_replica_as_the_sync_replica_and_journal_s_in_its_own_place) {
-  FakeAuthRepository sessions;
-  FakeMcpKeyRepository keys;
-  FakeOAuthRepository oauth;
-  Platform platform{sessions, keys, oauth};
-  AuthApi account(platform.auth, nullptr, false, SessionCookieScopes{"", ""});
-  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
-  sessions.insertSession("d-session", john.id, platform.clock.now + 1'000'000, "", platform.clock.now);
-
-  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000a"})", ProductService::gym),
-           "204");
-  CHECK_EQ(platform.recordReplica("sess1", R"({"replica":"rp_0000000000000000000000000000000b"})", ProductService::journal),
-           "204");
-
-  drogon::HttpResponsePtr me;
-  account.me(test::DrogonLoopback::received("GET", "/v1/me", {"Host: server", "Cookie: wm_session=s-session"}),
-             [&me](const drogon::HttpResponsePtr& sent) { me = sent; });
-  CHECK_EQ(Platform::wire(me),
-           R"(200 {"journalReplica":"rp_0000000000000000000000000000000b","roadmapReplica":null,)"
-           R"("signInMethods":[{"email":"john.doe@example.com","kind":"email"}],)"
-           R"("syncReplica":"rp_0000000000000000000000000000000a",)"
-           R"("user":{"email":"john.doe@example.com","id":"u1","name":"John Doe"}})");
 }
 
 // A pass is signed only for a standing account whose own answer for Echoes is on; the two answers that are not are told
@@ -648,7 +660,7 @@ TEST(pass_door_signs_for_an_account_whose_echoes_are_on_and_says_why_it_does_not
 // Over the platform's own tables: each kind is named by its row's id, an OAuth token by its grant's across a rotation,
 // and each resolution stamps its use on its row. A raised OAuth generation answers the account's tokens unknown while its
 // session and keys still resolve; a closed account answers all three unknown; a token no consent row stands behind
-// still serves /mcp and is unknown to the roadmap service.
+// still resolves for this server's own callers and is unknown to the roadmap service.
 TEST(pg_resolve_door_names_each_credential_by_its_row_stamps_its_use_and_fences_a_raised_generation_or_a_closed_account) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset");
   const auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
@@ -686,10 +698,13 @@ TEST(pg_resolve_door_names_each_credential_by_its_row_stamps_its_use_and_fences_
                               stored->id + R"(","kind":"session"})";
   const std::string key = R"(200 {"account":")" + john.str() +
                           R"(","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":")" + *keyId +
-                          R"(","kind":"mcpKey"})";
+                          R"(","kind":"mcpKey","name":"Laptop"})";
   const std::string token = R"(200 {"account":")" + john.str() +
                             R"(","expiresAt":1700003600000,"grants":["roadmap:read"],"id":")" + grantId +
-                            R"(","kind":"oauthToken"})";
+                            R"(","kind":"oauthToken","name":"Claude"})";
+  const std::string nameless = R"(200 {"account":")" + john.str() +
+                               R"(","expiresAt":1700003600000,"grants":["roadmap:read"],"id":")" + grantId +
+                               R"(","kind":"oauthToken","name":""})";
   const auto used = [&exec, &john] {
     return exec("SELECT (SELECT expires_ms FROM sessions WHERE user_id=$1::uuid)::text || ' ' || "
                 "coalesce((SELECT last_used_ms FROM mcp_keys WHERE user_id=$1::uuid)::text, 'never') || ' ' || "
@@ -723,15 +738,17 @@ TEST(pg_resolve_door_names_each_credential_by_its_row_stamps_its_use_and_fences_
   CHECK_EQ(platform.resolve("s-internal-doors-session", "app"), unknown);
   CHECK_EQ(platform.resolve("s-internal-doors-key", "mcp"), unknown);
   CHECK_EQ(platform.resolve(reconnected.accessToken, "mcp"), unknown);
-  CHECK_FALSE(platform.authorization.resolveAccessToken(reconnected.accessToken, "https://api.windmill.works/roadmap/mcp"));
+  CHECK_FALSE(platform.authorization.useAccessToken(reconnected.accessToken, "https://api.windmill.works/roadmap/mcp"));
 
   exec("UPDATE users SET deleted_at = NULL, closes_at = NULL WHERE id=$1::uuid", john.str());
+  exec("DELETE FROM oauth_clients WHERE client_id=$1", "internal-doors-client");
+  CHECK_EQ(platform.resolve(reconnected.accessToken, "mcp"), nameless);
+
   exec("DELETE FROM oauth_grants WHERE user_id=$1::uuid", john.str());
   CHECK_EQ(platform.resolve(reconnected.accessToken, "mcp"), unknown);
-  CHECK(platform.authorization.resolveAccessToken(reconnected.accessToken, "https://api.windmill.works/roadmap/mcp"));
+  CHECK(platform.authorization.useAccessToken(reconnected.accessToken, "https://api.windmill.works/roadmap/mcp"));
 
   exec("DELETE FROM users WHERE id=$1::uuid", john.str());
-  exec("DELETE FROM oauth_clients WHERE client_id=$1", "internal-doors-client");
 }
 
 TEST(pg_replica_door_records_a_live_session_s_replica_in_its_service_s_own_column) {
@@ -749,8 +766,9 @@ TEST(pg_replica_door_records_a_live_session_s_replica_in_its_service_s_own_colum
     tx.commit();
   };
   const auto replicas = [&platform](const std::string& digest) {
-    const PushedReplicas pushed = platform.auth->replicasOf(digest);
-    return pushed.sync.value_or("none") + " " + pushed.roadmap.value_or("none") + " " + pushed.journal.value_or("none");
+    const StoredSession session = *platform.auth->storedSession(digest);
+    return session.roadmapReplica.value_or("none") + " " + session.gymReplica.value_or("none") + " " +
+           session.journalReplica.value_or("none");
   };
 
   exec("DELETE FROM users WHERE id=$1::uuid", john.str());
@@ -765,17 +783,13 @@ TEST(pg_replica_door_records_a_live_session_s_replica_in_its_service_s_own_colum
 
   CHECK_EQ(platform.recordReplica(live, R"({"replica":"rp_0000000000000000000000000000000a"})"), "204");
   CHECK_EQ(platform.recordReplica(live, R"({"replica":"rp_0000000000000000000000000000000a"})"), "204");
-  CHECK_EQ(replicas("d-internal-replica"), "none rp_0000000000000000000000000000000a none");
-  CHECK(sessions.recordSyncReplica("d-internal-replica", john, "rp_0000000000000000000000000000000b") ==
-        SessionReplicas::Recorded::changed);
-  CHECK_EQ(replicas("d-internal-replica"),
-           "rp_0000000000000000000000000000000b rp_0000000000000000000000000000000a none");
+  CHECK_EQ(replicas("d-internal-replica"), "rp_0000000000000000000000000000000a none none");
 
   CHECK_EQ(platform.recordReplica(live, R"({"replica":"rp_0000000000000000000000000000000d"})", ProductService::gym), "204");
   CHECK_EQ(platform.recordReplica(live, R"({"replica":"rp_0000000000000000000000000000000e"})", ProductService::journal),
            "204");
   CHECK_EQ(replicas("d-internal-replica"),
-           "rp_0000000000000000000000000000000d rp_0000000000000000000000000000000a rp_0000000000000000000000000000000e");
+           "rp_0000000000000000000000000000000a rp_0000000000000000000000000000000d rp_0000000000000000000000000000000e");
 
   CHECK_EQ(platform.recordReplica(ended, R"({"replica":"rp_0000000000000000000000000000000c"})"), "404");
   CHECK_EQ(platform.recordReplica(expired, R"({"replica":"rp_0000000000000000000000000000000c"})"), "404");

@@ -13,7 +13,7 @@ use sync_core::id::{
     AccountId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey, TreeId, TypeId,
 };
 use sync_core::jcs::Canonical;
-use sync_core::json::{Json, Object};
+use sync_core::json::Json;
 use sync_core::record::Register;
 use sync_core::row::Row;
 use sync_core::seq::{Seq, Serial};
@@ -238,7 +238,7 @@ async fn the_ports_admission_added_answer_as_the_memory_store_does_for_one_store
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64, text: &str| {
             let archived_at = EpochMs::new(1000 * rev).unwrap();
-            Revision::new(revision_key(field, rev), text, Object::default(), archived_at)
+            Revision::new(revision_key(field, rev), text, archived_at)
         };
 
         let seeded = || {
@@ -404,7 +404,7 @@ async fn a_commits_prunes_keep_each_fields_latest_revisions_as_the_memory_store_
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64| {
             let archived_at = EpochMs::new(1000 * rev).unwrap();
-            Revision::new(key(field, rev), &format!("Text {rev}"), Object::default(), archived_at)
+            Revision::new(key(field, rev), &format!("Text {rev}"), archived_at)
         };
         let every_key: Vec<RevisionKey> = (1..=5)
             .flat_map(|rev| [key(&title, rev), key(&body, rev), key(&other_title, rev)])
@@ -899,12 +899,7 @@ async fn prunes_and_finds_keep_apart_the_scopes_holding_one_card() {
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64| {
             let archived_at = EpochMs::new(1000 * rev).unwrap();
-            Revision::new(
-                key(field, rev),
-                &format!("Text {rev}"),
-                Object::default(),
-                archived_at,
-            )
+            Revision::new(key(field, rev), &format!("Text {rev}"), archived_at)
         };
         let every_key: Vec<RevisionKey> =
             (1..=6).flat_map(|rev| [key(&johns, rev), key(&janes, rev)]).collect();

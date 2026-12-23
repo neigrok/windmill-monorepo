@@ -2,7 +2,7 @@
 
 #include "platform/ai_installations/AiInstallations.h"
 #include "platform/application/AuthService.h"
-#include "platform/domain/sync/Credentials.h"
+#include "platform/domain/Credentials.h"
 #include "platform/ports/FailureReporter.h"
 
 #include <drogon/HttpRequest.h>
@@ -11,7 +11,7 @@
 namespace wm {
 
 enum class AiInstallationProxy { Direct, Cloudflare };
-std::optional<std::string> aiInstallationClientAddress(const sync::HeaderOccurrences& headers,
+std::optional<std::string> aiInstallationClientAddress(const HeaderOccurrences& headers,
                                                      const std::string& peer, AiInstallationProxy proxy);
 
 struct AiInstallationAccess {

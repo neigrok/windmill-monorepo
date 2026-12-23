@@ -55,6 +55,9 @@ pub enum RefusalCode {
 }
 
 impl RefusalCode {
+    // What a replica recovers from, sending its intent again.
+    pub const RECOVERED: [Self; 2] = [Self::ClockSkew, Self::BaseUnknown];
+
     pub fn name(&self) -> &str {
         match self {
             Self::NotFound => "not-found",

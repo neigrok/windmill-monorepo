@@ -2,9 +2,10 @@ name: Contract CI
 
 # The sync engine's JS reference (packages/api-contract/sync): the corpora it generates are current, its unit,
 # property and replay tests pass (the replay fuzz at engine.md §11.3's first coverage tier), and the replay fuzz
-# holds at the second tier's size for a fixed seed. Beside its own tree the reference reads gym's Coach message
-# shapes and roadmap's genesis kinds, and it reads each product's registry and writes its corpus
-# (packages/api-contract/<product>/sync), so a change to any of them runs it too.
+# holds at the second tier's size for a fixed seed. The Rust runners replay the same corpora in sync.yml and in each
+# service's own workflow. Beside its own tree the reference reads gym's Coach message shapes and roadmap's genesis kinds,
+# and it reads each product's registry and writes its corpus (packages/api-contract/<product>/sync), so a change to any of
+# them runs it too.
 
 on:
   push:

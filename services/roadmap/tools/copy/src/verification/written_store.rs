@@ -271,7 +271,6 @@ mod tests {
     use sync_core::clock::EpochMs;
     use sync_core::digest::Digest;
     use sync_core::id::{AccountId, RecordId, RecordKey, TreeId};
-    use sync_core::json::Object;
     use sync_core::row::Row;
     use sync_core::seq::Seq;
     use sync_postgres::scope_sums::ScopeSums;
@@ -346,12 +345,7 @@ mod tests {
             let field = TextField::new(row, type_decl.field(revision.field()).unwrap().id());
             let key = RevisionKey::new(field, revision.rev());
             let archived_at = EpochMs::new(5000).unwrap();
-            batch.keep_revision(Revision::new(
-                key,
-                revision.text(),
-                Object::default(),
-                archived_at,
-            ));
+            batch.keep_revision(Revision::new(key, revision.text(), archived_at));
         }
 
         let tree = TreeId::new("t_00000000000000a1").unwrap();

@@ -1188,9 +1188,8 @@ impl<'r> RowColumns<'r> {
                         Some(Self::prove(registry, row, "body", body, hash)?)
                     }
                     (None, None) => None,
-                    (body, hash) => unreachable!(
-                        "sync.rows keeps a body beside its hash, not {body:?} beside {hash:?}"
-                    ),
+                    (Some(_), None) => unreachable!("sync.rows keeps no body without its hash"),
+                    (None, Some(_)) => unreachable!("sync.rows keeps no body's hash alone"),
                 };
                 RowState::Dead {
                     body,

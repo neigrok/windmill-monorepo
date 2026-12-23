@@ -89,7 +89,7 @@ impl<P: ProductSection> ServerState<P> {
         "deadAt",
     ];
     pub const SPENT_MEMBERS: [&str; 5] = ["t", "id", "born", "lifeStamp", "seq"];
-    pub const REVISION_MEMBERS: [&str; 5] = ["t", "id", "field", "rev", "text"];
+    pub const REVISION_MEMBERS: [&str; 6] = ["t", "id", "field", "rev", "text", "archivedAt"];
     pub const RESULT_MEMBERS: [&str; 4] = ["n", "digest", "result", "faults"];
     pub const REQUEST_MEMBERS: [&str; 6] = [
         "requestId",
@@ -668,7 +668,7 @@ impl<P: ProductSection> ServerState<P> {
         Ok(Json::Object(Object::new(members)))
     }
 
-    // A superseded text head: `{t, id, field, rev, text}` and its archive metadata, whose `archivedAt` dates it.
+    // A superseded text head: `{t, id, field, rev, text, archivedAt}`.
     pub fn decode_revisions(
         section: &StateObject<'_>,
         registry: &Registry,
@@ -683,7 +683,8 @@ impl<P: ProductSection> ServerState<P> {
             };
 
             for (index, revision) in revisions.iter().enumerate() {
-                let revision = StateObject::new(&format!("{place}[{index}]"), revision)?;
+                let revision = StateObject::new(&format!("{place}[{index}]"), revision)?
+                    .only(&Self::REVISION_MEMBERS)?;
                 let type_name = revision.string("t")?;
                 let Some(type_decl) = registry.type_decl(type_name) else {
                     return Err(revision.fault(StateFault::UndeclaredType(type_name.into())));
@@ -695,20 +696,10 @@ impl<P: ProductSection> ServerState<P> {
                     return Err(revision.fault(StateFault::UndeclaredField(field_name.into())));
                 };
 
-                let archive = revision
-                    .entries()
-                    .iter()
-                    .filter(|(name, _)| !Self::REVISION_MEMBERS.contains(&&**name));
-                let archive = Object::new(archive.cloned().collect());
-                let archived_at = match revision.get("archivedAt") {
-                    Some(_) => revision.epoch_ms("archivedAt")?,
-                    None => EpochMs::ZERO,
-                };
-
                 let row = RowAddress::new(scope.clone(), RecordKey::new(type_decl.id(), id));
                 let key = RevisionKey::new(TextField::new(row, field.id()), revision.seq("rev")?);
                 let text = revision.string("text")?;
-                batch.keep_revision(Revision::new(key, text, archive, archived_at));
+                batch.keep_revision(Revision::new(key, text, revision.epoch_ms("archivedAt")?));
             }
         }
 
@@ -732,18 +723,19 @@ impl<P: ProductSection> ServerState<P> {
         let id = Json::parse(key.id().canonical().as_str().as_bytes())
             .map_err(|error| StateError::new(place, StateFault::NotJson(error)))?;
 
-        let mut members: BTreeMap<Box<str>, Json> =
-            revision.archive().members().iter().cloned().collect();
-        members.insert(Box::from("t"), Json::String(declared.name().into()));
-        members.insert(Box::from("id"), id);
-        members.insert(Box::from("field"), Json::String(field_decl.name().into()));
-        members.insert(
-            Box::from("rev"),
-            Json::Number(Number::count(revision.key().rev().get())),
-        );
-        members.insert(Box::from("text"), Json::String(revision.text().into()));
-
-        Ok(Json::Object(Object::new(members)))
+        let archived_at = Number::count(revision.archived_at().get());
+        let members = [
+            ("t".into(), Json::String(declared.name().into())),
+            ("id".into(), id),
+            ("field".into(), Json::String(field_decl.name().into())),
+            (
+                "rev".into(),
+                Json::Number(Number::count(revision.key().rev().get())),
+            ),
+            ("text".into(), Json::String(revision.text().into())),
+            ("archivedAt".into(), Json::Number(archived_at)),
+        ];
+        Ok(Json::Object(Object::new(members.into())))
     }
 
     pub fn decode_replicas(section: &StateObject<'_>, batch: &mut Batch) -> Result<(), StateError> {

@@ -1,833 +1,186 @@
-// Journal admission, retention, content-clock and client vectors.
-import { CONSTANTS } from "../core/constants.js";
-import { replaceRow } from "../core/digest.js";
-import { JournalProduct, nextDocumentStamp } from "../journal/product.js";
-import { admit } from "../server/admit.js";
-import { ServerState } from "../server/state.js";
-import { push } from "../server/push.js";
-import { Device, Replica } from "../client/replica.js";
-import { ACTOR, productRegistry, vector } from "./fixtures.js";
-import { runSteps } from "./steps.js";
-export const journalRegistry = productRegistry("journal");
+// Appendix A.3: a page's text, ratings and older versions, its first run, and the pages of a signed-out device.
+
+import { CONSTANTS } from '../core/constants.js';
+import { replaceRow } from '../core/digest.js';
+import { compactRow } from '../core/rows.js';
+import { Device, Replica } from '../client/replica.js';
+import { JournalProduct } from '../journal/product.js';
+import { admit } from '../server/admit.js';
+import { hello } from '../server/pull.js';
+import { keptRevisions } from '../server/revisions.js';
+import { ServerState } from '../server/state.js';
+import { OTHER, productRegistry, st, vector } from './fixtures.js';
+import { Session } from './steps.js';
+
+export const journalRegistry = productRegistry('journal');
 export const journalProduct = new JournalProduct();
-const NOW = 1760000000000,
-  DAY = "2026-10-01",
-  KEY = "acct:A/journal";
-const ORIGIN = {
-  kind: "replica",
-  account: "A",
-  replica: "rp_00000000000000000000000000000001",
-  n: 1,
-};
-const SERVER = { kind: "server", account: "A" };
-const content = (ms = NOW - 100, counter = 0, actor = "old:writer") => ({
-  ms,
-  counter,
-  actor,
+
+const SCOPE = 'self/journal';
+const KEY = 'acct:A/journal';
+const DAY = '2026-10-01';
+const NEXT_DAY = '2026-10-02';
+const A = { kind: 'replica', account: 'A', replica: 'rp_0000000000000000000000000000000a', n: 1 };
+const RETIRED = { placeholder: 'retired', privacyLine: 'retired', firstPage: 'retired' };
+
+const registers = (values, stamp) => Object.fromEntries(Object.entries(values).map(([name, value]) => [name, [value, stamp]]));
+const text = (words, rev, merged = false) => ({ body: { text: words, rev, merged } });
+const page = (seq, { id = DAY, words, rated, merged } = {}) => compactRow({
+  t: 'page', id, ...(rated ? { f: registers(rated, st(1000 * seq)) } : {}), ...(words === undefined ? {} : { x: text(words, seq, merged) }), seq, rc: 1000, ru: 1000 * seq,
 });
-const args = (edit = {}) => ({
-  day: DAY,
-  body: "New words.",
-  mood: null,
-  energy: null,
-  source: "typed",
-  stamp: content(),
-  ...edit,
-});
-const claimArgs = (edit = {}) => {
-  const { stamp, ...out } = args(edit);
-  return { ...out, claimId: edit.claimId ?? "claim_00000001" };
-};
-const command = (name, args, d) => ({
-  scope: "self/journal",
-  cmd: { name, args },
-  ...(d ? { d } : {}),
-});
-const save = (a, d) => command("journal.savePage", args(a), d);
-const claim = (a, d) => command("journal.claimPage", claimArgs(a), d);
-const regs = (f, stamp) =>
-  Object.fromEntries(Object.entries(f).map(([k, v]) => [k, [v, stamp]]));
-const page = (edit = {}) => ({
-  t: "page",
-  id: DAY,
-  f: regs(
-    { mood: 6, energy: 3, source: "typed", documentStamp: content(NOW - 200) },
-    `${NOW - 200}:0:srv`,
-  ),
-  x: { body: { text: "Account words.", rev: 1, merged: false } },
-  seq: 1,
-  rc: NOW - 200,
-  ru: NOW - 200,
-  ...edit,
-});
-const empty = () =>
-  ServerState.empty({
-    epoch: "ep-1",
-    accounts: { A: { name: "Ann" }, B: { name: "Bob" } },
-  }).toJSON();
-function state(rows = [], revisions = [], product = {}) {
-  const s = new ServerState(empty()),
-    scope = s.insertScope(KEY, { kind: "product", owner: "A" });
+const older = (rev, words, id = DAY) => ({ t: 'page', id, field: 'body', rev, text: words, archivedAt: 1000 * rev });
+
+export function journalState(rows = [], revisions = []) {
+  const state = ServerState.empty({ epoch: 'ep-1', accounts: { A: { name: 'Ann' } } });
+  const scope = state.insertScope(KEY, { kind: 'product', owner: 'A' });
   for (const row of rows) {
-    s.putRow(KEY, row);
-    scope.digest = replaceRow(
-      scope.digest,
-      undefined,
-      s.row(KEY, row.t, row.id),
-    );
+    state.putRow(KEY, row);
+    scope.digest = replaceRow(scope.digest, undefined, state.row(KEY, row.t, row.id));
   }
-  scope.seq = Math.max(
-    0,
-    ...rows.map((r) => r.seq),
-    ...revisions.map((r) => r.rev),
-  );
-  if (revisions.length) s.revisions[KEY] = structuredClone(revisions);
-  s.product = structuredClone(product);
-  return s.toJSON();
+  scope.seq = Math.max(0, ...rows.map((row) => row.seq));
+  if (revisions.length > 0) state.revisions[KEY] = revisions;
+  return state.toJSON();
 }
-function admission(
-  name,
-  intent,
-  before = state(),
-  origin = ORIGIN,
-  serverNow = NOW,
-) {
-  const outcome = admit({
-    state: new ServerState(before),
-    registry: journalRegistry,
-    product: journalProduct,
-    origin,
-    intent,
-    serverNow,
-    limits: CONSTANTS,
+
+function admitted(name, state, deltas, { origin = A, cmd } = {}) {
+  const input = { state, origin, intent: { scope: SCOPE, d: deltas, ...(cmd ? { cmd } : {}) }, serverNow: 9000 };
+  const outcome = admit({ ...input, state: new ServerState(input.state), registry: journalRegistry, product: journalProduct, limits: CONSTANTS });
+  return vector(name, input, { result: outcome.result, state: outcome.state.toJSON() });
+}
+
+function pageVectors() {
+  const write = ({ id = DAY, words, base, rated, at = 8000 }) => ({
+    t: 'page', id, ...(rated ? { f: registers(rated, st(at)) } : {}), ...(words === undefined ? {} : { x: { body: { text: words, base } } }),
   });
-  return vector(
-    name,
-    { state: before, origin, intent, serverNow },
-    { result: outcome.result, state: outcome.state.toJSON() },
-  );
-}
-export function admissionVectors() {
-  const old = state([page()]);
-  // An account page stored spoken; one whose body holds no text is only what Appendix D's adoption could leave.
-  const spokenPage = (text) =>
-    state([
-      page({
-        f: regs(
-          { mood: 6, energy: 3, source: "spoken", documentStamp: content(NOW - 200) },
-          `${NOW - 200}:0:srv`,
-        ),
-        x: { body: { text, rev: 1, merged: false } },
-      }),
-    ]);
-  const spoken = spokenPage("Account words.");
-  const emptied = admission("emptied spoken page", save({ body: "" }), spoken);
-  // A page rewritten twice, beside another day rewritten once.
-  const archived = (id, rev, text) => ({
-    t: "page",
-    id,
-    field: "body",
-    rev,
-    text,
-    archivedAt: NOW - 1000 + rev,
-    documentStamp: content(NOW - 2000 + rev),
-  });
-  const rewritten = (text) =>
-    state(
-      [page({ x: { body: { text, rev: 4, merged: false } }, seq: 4 })],
-      [
-        archived(DAY, 1, "First words."),
-        archived(DAY, 2, "Second words."),
-        archived("2026-10-02", 3, "Another day's words."),
-      ],
-    );
-  const cleared = admission(
-    "clearing erases every older version of its day and archives nothing",
-    save({ body: "" }),
-    rewritten("Account words."),
-  );
-  const out = [
-    admission("new whole page", save()),
-    admission("server-origin whole page", save(), old, SERVER),
-    admission(
-      "equal stamp retains stored bytes and scales",
-      save({ stamp: content(NOW - 200), body: "Tie loser.", mood: 10 }),
-      old,
-    ),
-    admission(
-      "older stamp retains row",
-      save({ stamp: content(NOW - 300) }),
-      old,
-    ),
-    admission(
-      "counter orders content",
-      save({ stamp: content(NOW - 200, 1) }),
-      old,
-    ),
-    admission(
-      "actor orders content including colon",
-      save({ stamp: content(NOW - 200, 0, "z:writer") }),
-      old,
-    ),
-    admission(
-      "future content does not advance envelope",
-      save({ stamp: content(NOW + 999999999) }),
-      old,
-    ),
-    admission(
-      "unset legacy stamp accepted",
-      save({ stamp: content(0, 0, "") }),
-    ),
-    admission(
-      "nonzero empty actor refused",
-      save({ stamp: content(1, 0, "") }),
-    ),
-    admission(
-      "blank persisted resource remains in feed but invisible",
-      save({ body: "" }),
-    ),
-    admission("ratings without writing stay invisible", save({ body: "", mood: 0, energy: 10 })),
-    admission("Unicode whitespace with ratings stays invisible", save({ body: " \t\n\u00a0\u1680\u2000\u2028\ufeff", mood: 4, energy: 8 })),
-    admission(
-      "scale-only save archives duplicate body",
-      save({ body: "Account words.", mood: 0, energy: 10 }),
-      old,
-    ),
-    cleared,
-    admission(
-      "clearing an empty page erases the older versions it still had",
-      save({ body: "" }),
-      rewritten(""),
-    ),
-    admission(
-      "a stale clearing erases nothing",
-      save({ body: "", stamp: content(NOW - 300) }),
-      rewritten("Account words."),
-    ),
-    admission(
-      "an edit older than the clearing cannot bring the page back",
-      save({ body: "Account words, edited offline.", stamp: content(NOW - 150) }),
-      cleared.expect.state,
-    ),
-    admission(
-      "an edit newer than the clearing stands whole and archives nothing",
-      save({ body: "Written after the clearing.", stamp: content(NOW - 50) }),
-      cleared.expect.state,
-    ),
-    admission("blank legacy claim keeps account writing and ratings", claim({ body: " \n\ufeff", mood: 0, energy: 10, source: "spoken" }), old),
-    admission(
-      "empty outgoing head is not archived",
-      save(),
-      state([page({ x: { body: { text: "", rev: 1, merged: false } } })]),
-    ),
-    admission(
-      "replacement clears merged without diff3",
-      save(),
-      state([
-        page({ x: { body: { text: "Account words.", rev: 1, merged: true } } }),
-      ]),
-    ),
-    admission(
-      "first durable page and state atomic",
-      save({}, [
-        {
-          t: "journalState",
-          id: "journalState",
-          f: regs(
-            {
-              placeholder: "retired",
-              privacyLine: "retired",
-              firstPage: "retired",
-              scales: "retired",
-            },
-            `${NOW}:0:${ACTOR}`,
-          ),
-        },
-      ]),
-    ),
-    admission(
-      "pending cannot resurrect retired state",
-      {
-        scope: "self/journal",
-        d: [
-          {
-            t: "journalState",
-            id: "journalState",
-            f: regs(
-              { firstPage: "pending", scales: "pending" },
-              `${NOW}:0:${ACTOR}`,
-            ),
-          },
-        ],
-      },
-      state([
-        {
-          t: "journalState",
-          id: "journalState",
-          f: regs(
-            { firstPage: "retired", scales: "retired" },
-            `${NOW - 100}:0:srv`,
-          ),
-          seq: 1,
-          rc: NOW - 100,
-          ru: NOW - 100,
-        },
-      ]),
-    ),
-    admission(
-      "replica bare delta forbidden",
-      {
-        scope: "self/journal",
-        d: [{ t: "page", id: DAY, f: regs({ mood: 0 }, `${NOW}:0:${ACTOR}`) }],
-      },
-      old,
-    ),
-    admission(
-      "server bare delta forbidden",
-      {
-        scope: "self/journal",
-        d: [{ t: "page", id: DAY, f: { mood: [0, null] } }],
-      },
-      old,
-      SERVER,
-    ),
-    admission(
-      "internal marker cannot be smuggled",
-      {
-        scope: "self/journal",
-        d: [
-          {
-            t: "page",
-            id: DAY,
-            x: { body: { text: "bad", base: { rev: 1 }, replace: true } },
-          },
-        ],
-      },
-      old,
-      SERVER,
-    ),
-    admission(
-      "bare delta beside command forbidden",
-      save({}, [{ t: "page", id: DAY, f: { mood: [0, null] } }]),
-      old,
-      SERVER,
-    ),
-    admission(
-      "claim account-first preserves null incoming scales",
-      claim(),
-      old,
-    ),
-    admission(
-      "claim incoming zero scales replace the account's answers",
-      claim({ mood: 0, energy: 10, source: "spoken" }),
-      old,
-    ),
-    admission("claim typed words over a spoken account page stay spoken", claim(), spoken),
-    admission("claim spoken words over a typed account page are spoken", claim({ source: "spoken" }), old),
-    admission("claim typed words over an emptied spoken page are typed", claim(), emptied.expect.state),
-    admission("claim typed words over an adopted blank page stored spoken are typed", claim(), spokenPage("")),
-    admission(
-      "claim typed words over an adopted whitespace-only page stored spoken are typed",
-      claim(),
-      spokenPage(" \n\t\u00a0"),
-    ),
-    admission(
-      "claim typed words holding the spoken account page's words stay spoken",
-      claim({ body: "Before\nAccount words.\nAfter" }),
-      spoken,
-    ),
-    admission("claim empty account creates page", claim()),
-    admission(
-      "claim whitespace account yields local exact bytes",
-      claim({ body: " local \n" }),
-      state([page({ x: { body: { text: " \n", rev: 1, merged: false } } })]),
-    ),
-    admission(
-      "claim whitespace local preserves account",
-      claim({ body: " \n" }),
-      old,
-    ),
-    admission(
-      "a claim that leaves the page blank erases the older versions it still had",
-      claim({ body: " \n" }),
-      rewritten(""),
-    ),
-    admission(
-      "claim recognizes included account paragraph",
-      claim({ body: "Before\nAccount words.\nAfter" }),
-      old,
-    ),
-    admission(
-      "claim observes future legacy clock and carries counter",
-      claim(),
-      state([
-        page({
-          f: regs(
-            {
-              mood: 6,
-              energy: 3,
-              source: "typed",
-              documentStamp: content(NOW + 10000000, 4294967295),
-            },
-            `${NOW - 200}:0:srv`,
-          ),
-        }),
-      ]),
-    ),
-  ];
-  for (const day of [
-    "0000-01-01",
-    "2026-02-29",
-    "1900-02-29",
-    "2026-13-01",
-    "2026-04-31",
-  ])
-    out.push(admission(`invalid calendar ${day}`, save({ day })));
-  for (const day of ["0001-01-01", "2000-02-29", "9999-12-31"])
-    out.push(admission(`valid calendar ${day}`, save({ day })));
-  for (const [name, edit] of [
-    ["fractional mood", { mood: 1.5 }],
-    ["bad energy", { energy: 11 }],
-    ["strict source", { source: "bad" }],
-    ["ms bound", { stamp: content(2 ** 53) }],
-    ["counter bound", { stamp: content(NOW, 2 ** 32) }],
-    ["actor controls", { stamp: content(NOW, 0, "\n") }],
-    ["actor length", { stamp: content(NOW, 0, "x".repeat(65)) }],
-  ])
-    out.push(admission(name, save(edit)));
-  const missing = save();
-  delete missing.cmd.args.body;
-  out.push(admission("missing body invalid", missing));
-  out.push(
-    admission(
-      "raw oversized body checked before stale",
-      save({ body: "😀".repeat(32769), stamp: content(0, 0, "") }),
-      old,
-    ),
-  );
-  out.push(
-    admission("raw body at byte cap", save({ body: "😀".repeat(32768) })),
-  );
-  const first = admission("claim receipt first", claim(), old);
-  out.push(
-    first,
-    admission("claim receipt replay no writes", claim(), first.expect.state),
-    admission(
-      "changed claim receipt conflicts",
-      claim({ body: "different" }),
-      first.expect.state,
-    ),
-  );
-  for (const claimId of ["constructor", "toString", "hasOwnProperty", "__proto__"]) {
-    const first = admission(`claim prototype id ${claimId} first`, claim({ claimId }), old);
-    out.push(first,
-      admission(`claim prototype id ${claimId} replay`, claim({ claimId }), first.expect.state),
-      admission(`claim prototype id ${claimId} changed conflicts`, claim({ claimId, body: "different" }), first.expect.state));
-  }
-  out.push(
-    admission(
-      "joined cap rolls back receipt",
-      claim({ body: "x".repeat(131061) }),
-      old,
-    ),
-  );
-  // Appendix D's adopted shape: a head over the cap and the retired first run, at the adoption's stamp.
-  const adopted = `${NOW}:0:srv`;
-  out.push(
-    admission(
-      "valid save replaces oversized adopted head",
-      save(),
-      state(
-        [
-          page({
-            f: regs(
-              {
-                mood: null,
-                energy: null,
-                source: "typed",
-                documentStamp: content(NOW + 10000000, 42, "legacy:actor"),
-              },
-              adopted,
-            ),
-            x: { body: { text: "x".repeat(131073), rev: 1, merged: false } },
-            rc: NOW - 900,
-            ru: NOW - 900,
-          }),
-          {
-            t: "journalState",
-            id: "journalState",
-            f: regs(
-              {
-                placeholder: "retired",
-                privacyLine: "retired",
-                firstPage: "retired",
-                scales: "retired",
-              },
-              adopted,
-            ),
-            seq: 2,
-            rc: NOW,
-            ru: NOW,
-          },
-        ],
-        [],
-        { journalPages: { [KEY]: { [DAY]: { updatedAt: NOW - 900 } } } },
-      ),
-    ),
-  );
-  return out;
-}
-export function pruneExpanded(input) {
-  return journalProduct.pruneRevisions({
-    scopeKey: KEY,
-    productState: {},
-    serverNow: input.serverNow,
-    archived: input.days.map((id) => ({ t: "page", id, field: "body" })),
-    written: input.emptied.map((id) => ({ t: "page", id, x: { body: { text: "" } } })),
-    revisions: input.revisions.map(({ day: id, bytes, ...rest }) => ({
-      t: "page",
-      id,
-      field: "body",
-      text: "x".repeat(bytes),
-      ...rest,
-    })),
-  });
-}
-export function revisionVectors() {
+  const kept = [older(1, 'Had tea.'), older(2, 'Slept late.', NEXT_DAY)];
+  const written = (words) => journalState([page(3, { words, rated: { mood: 6, energy: 3, source: 'spoken' } }), page(4, { id: NEXT_DAY, words: 'Slept well.' })], kept);
+  const deleted = { words: '', rated: { mood: null, energy: null, source: 'typed' } };
+  const invitations = (values, at) => ({ t: 'journalState', id: 'journalState', f: registers(values, st(at)) });
+  const long = 'x'.repeat(131_066);
   return [
-    [
-      "ten per day retains duplicate bodies",
-      Array.from({ length: 12 }, (_, i) => ({
-        day: DAY,
-        rev: i + 1,
-        bytes: 4,
-        archivedAt: NOW - i,
-      })),
-      [DAY],
-    ],
-    [
-      "five hundred per account",
-      Array.from({ length: 502 }, (_, i) => ({
-        day: `day${i}`,
-        rev: i + 1,
-        bytes: 1,
-        archivedAt: NOW - i,
-      })),
-      ["day0"],
-    ],
-    [
-      "8 MiB inclusive prefix",
-      Array.from({ length: 65 }, (_, i) => ({
-        day: `day${i}`,
-        rev: i + 1,
-        bytes: 131072,
-        archivedAt: NOW - i,
-      })),
-      ["day0"],
-    ],
-    [
-      "ninety day inclusive edge",
-      [
-        { day: DAY, rev: 1, bytes: 1, archivedAt: NOW - 90 * 86400000 },
-        { day: DAY, rev: 2, bytes: 1, archivedAt: NOW - 90 * 86400000 - 1 },
-      ],
-      [DAY],
-    ],
-    [
-      "same instant newest revision first",
-      [
-        { day: DAY, rev: 1, bytes: 1, archivedAt: NOW },
-        { day: DAY, rev: 2, bytes: 1, archivedAt: NOW },
-      ],
-      [DAY],
-    ],
-    [
-      "daily pruning only touches archived day",
-      Array.from({ length: 12 }, (_, i) => ({
-        day: "untouched",
-        rev: i + 1,
-        bytes: 1,
-        archivedAt: NOW,
-      })),
-      [DAY],
-    ],
-    [
-      "an emptied day keeps none and every other day keeps all it had",
-      [
-        { day: DAY, rev: 14, bytes: 4, archivedAt: NOW },
-        ...Array.from({ length: 11 }, (_, i) => ({
-          day: "untouched",
-          rev: 13 - i,
-          bytes: 4,
-          archivedAt: NOW - 1 - i,
-        })),
-        { day: "untouched", rev: 2, bytes: 4, archivedAt: NOW - 91 * 86400000 },
-        { day: DAY, rev: 1, bytes: 4, archivedAt: NOW - 92 * 86400000 },
-      ],
-      [],
-      [DAY],
-    ],
-  ].map(([name, revisions, days, emptied = []]) => {
-    const input = { revisions, days, emptied, serverNow: NOW };
-    return vector(name, input, {
-      kept: pruneExpanded(input).map((r) => r.rev),
-    });
-  });
-}
-export function clockVectors() {
-  return [
-    [
-      "future payload observed independently",
-      {
-        pair: { ms: 0, counter: 0 },
-        observed: content(NOW + 10000000, 3),
-        now: NOW,
-        actor: "ios:writer",
-      },
-    ],
-    [
-      "counter carry",
-      { pair: { ms: NOW, counter: 4294967295 }, now: NOW, actor: "ios:writer" },
-    ],
-    [
-      "physical advances",
-      { pair: { ms: 1, counter: 9 }, now: NOW, actor: "ios:writer" },
-    ],
-  ].map(([name, input]) =>
-    vector(name, input, { stamp: nextDocumentStamp(input) }),
-  );
-}
-export function clientVectors() {
-  const fresh = (bound = false) =>
-    new Device({
-      active: ORIGIN.replica,
-      replicas: [
-        Replica.fresh({
-          replica: ORIGIN.replica,
-          state: bound ? "bound" : "anon",
-          ...(bound ? { account: "A" } : {}),
-        }).toJSON(),
-      ],
-    }).toJSON();
-  const firstArgs = claimArgs({ body: "First words." }),
-    latestArgs = claimArgs({
-      body: "Latest words.",
-      mood: 0,
-      claimId: "claim_00000002",
-    });
-  const first = {
-    op: "commit",
-    scope: "self/journal",
-    deviceNow: NOW,
-    changes: [
-      {
-        op: "write",
-        t: "journalState",
-        id: "journalState",
-        f: {
-          placeholder: "retired",
-          privacyLine: "retired",
-          firstPage: "retired",
-          scales: "pending",
-        },
-      },
-    ],
-    opts: {
-      cmd: { name: "journal.claimPage", args: firstArgs },
-      predict: [
-        {
-          op: "put",
-          t: "page",
-          id: DAY,
-          f: { mood: null, energy: null, source: "typed" },
-          x: { body: firstArgs.body },
-        },
-      ],
-    },
-  };
-  const next = {
-    ...first,
-    deviceNow: NOW + 1,
-    changes: [
-      {
-        op: "write",
-        t: "journalState",
-        id: "journalState",
-        f: {
-          placeholder: "retired",
-          privacyLine: "retired",
-          firstPage: "retired",
-          scales: "retired",
-        },
-      },
-    ],
-    opts: {
-      ...first.opts,
-      supersede: ["g1"],
-      cmd: { name: "journal.claimPage", args: latestArgs },
-      predict: [
-        {
-          op: "put",
-          t: "page",
-          id: DAY,
-          f: { mood: 0, energy: null, source: "typed" },
-          x: { body: latestArgs.body },
-        },
-      ],
-    },
-  };
-  return [
-    ...["", " \t\n\u00a0\u1680\u2000\u2028\ufeff"].map((body) => [
-      `legacy unwritten anonymous page ${JSON.stringify(body)} has no visible written page`, false, true,
-      [{ ...first, opts: { cmd: { name: "journal.claimPage", args: claimArgs({ body, mood: 0, energy: 10 }) },
-        predict: [{ op: "put", t: "page", id: DAY, f: { mood: 0, energy: 10, source: "typed" }, x: { body } }] } },
-      { op: "signIn", account: "A", holdsRecords: { journal: true } },
-      { op: "view", scope: "self/journal", withHeld: true }],
+    admitted('a day\'s first page comes with its ratings and its invitations', journalState(), [
+      write({ words: 'Had tea.\n', base: { text: '' }, rated: { mood: 0, source: 'spoken' } }), invitations(RETIRED, 8000),
     ]),
-    [
-      "latest snapshot state preserved, binds empty account",
-      false,
-      false,
-      [
-        first,
-        next,
-        { op: "view", scope: "self/journal", withHeld: true },
-        { op: "signIn", account: "A", holdsRecords: { journal: false } },
-        { op: "push", deviceNow: NOW + 2 },
-      ],
-    ],
-    [
-      "latest snapshot claims occupied account",
-      false,
-      true,
-      [
-        first,
-        next,
-        {
-          op: "signIn",
-          account: "A",
-          holdsRecords: { journal: true },
-          decisions: { journal: "add" },
-        },
-        { op: "push", deviceNow: NOW + 2 },
-      ],
-    ],
-    [
-      "bound ready cannot supersede; throw leaves prior snapshot",
-      true,
-      false,
-      [first, next],
-    ],
-    [
-      "missing gesture supersede atomic throw",
-      false,
-      false,
-      [first, { ...next, opts: { ...next.opts, supersede: ["absent"] } }],
-    ],
-    [
-      "duplicate gesture supersede atomic throw",
-      false,
-      false,
-      [first, { ...next, opts: { ...next.opts, supersede: ["g1", "g1"] } }],
-    ],
-    [
-      "numbered bound entry cannot supersede",
-      false,
-      false,
-      [
-        first,
-        { op: "signIn", account: "A", holdsRecords: { journal: false } },
-        { op: "push", deviceNow: NOW + 2 },
-        next,
-      ],
-    ],
-    [
-      "malformed replacement leaves old snapshot",
-      false,
-      false,
-      [
-        first,
-        {
-          ...next,
-          changes: [
-            {
-              op: "write",
-              t: "journalState",
-              id: "journalState",
-              f: { unknown: "retired" },
-            },
-          ],
-        },
-      ],
-    ],
-    [
-      "bound save atomically persists separate device content clock",
-      true,
-      false,
-      [
-        {
-          op: "commit",
-          scope: "self/journal",
-          deviceNow: NOW,
-          changes: [],
-          opts: {
-            cmd: {
-              name: "journal.savePage",
-              args: args({ stamp: content(NOW + 10000000, 4, "ios:writer") }),
-            },
-            predict: [
-              { op: "write", t: "page", id: DAY, x: { body: "New words." } },
-            ],
-            local: { contentClock: { ms: NOW + 10000000, counter: 4 } },
-          },
-        },
-      ],
-    ],
-    [
-      "failed bound local commit keeps separate clock unchanged",
-      true,
-      false,
-      [
-        {
-          op: "commit",
-          scope: "self/journal",
-          deviceNow: NOW,
-          changes: [
-            { op: "write", t: "page", id: DAY, x: { body: "forbidden" } },
-          ],
-          opts: { local: { contentClock: { ms: NOW + 10000000, counter: 4 } } },
-        },
-      ],
-    ],
-  ].map(([name, bound, occupied, steps]) => {
-    const input = {
-      device: fresh(bound),
-      steps,
-      server: occupied ? state([page()]) : state(),
-      serverNow: NOW + 3,
-    };
-    const expect = runSteps(input, journalRegistry);
-    const last = expect.returns.at(-1);
-    if (last?.intents) {
-      const served = push({
-        state: new ServerState(input.server),
-        registry: journalRegistry,
-        product: journalProduct,
-        account: "A",
-        request: last,
-        serverNow: input.serverNow,
-      });
-      expect.server = served.state.toJSON();
-      expect.response = served.response;
-    }
-    return vector(name, input, expect);
+    admitted('a rating alone moves no text and keeps no older version', written('Had tea. Read.'), [write({ rated: { mood: 0 } })]),
+    admitted('null takes an answer back', written('Had tea. Read.'), [write({ rated: { mood: null } })]),
+    admitted('an earlier answer loses to the one that stands', written('Had tea. Read.'), [write({ rated: { mood: 9, energy: 9 }, at: 2000 })]),
+    admitted('ratings on a day without words make no page that shows', journalState(), [write({ rated: { mood: 7 } })]),
+    admitted('an edit over the page as it stands keeps the page it replaces', written('Had tea. Read.'), [write({ words: 'Had tea. Read a book.', base: { rev: 3 } })]),
+    admitted('two edits of one day made apart both stay', written('Had tea. Read.'), [write({ words: 'Walked home. Had tea.', base: { rev: 1 } })]),
+    admitted('a delete forgets the day\'s older versions and no other day\'s', written('Had tea. Read.'), [write({ ...deleted, base: { rev: 3 } })]),
+    admitted('a delete made without seeing the last edit leaves that edit\'s words alone', written('Had tea. Read.'), [write({ ...deleted, base: { rev: 1 } })]),
+    admitted('an edit made without seeing the delete names a version that is gone', journalState([page(3, { words: '', rated: deleted.rated })]), [
+      write({ words: 'Had tea. Read.', base: { rev: 1 } }),
+    ]),
+    admitted('sent again over its text, that edit leaves its own words alone', journalState([page(3, { words: '', rated: deleted.rated })]), [
+      write({ words: 'Had tea. Read.', base: { text: 'Had tea.' } }),
+    ]),
+    admitted('a page signed-out work joins has the account\'s words first, and its answers where that work gave none', written('Had tea. Read.'), [
+      write({ words: 'Walked home.', base: { text: '' }, rated: { energy: 8 } }),
+    ]),
+    admitted('signed-out words that hold the account\'s page say it once', written('Had tea.'), [write({ words: 'Walked home. Had tea.', base: { text: '' } })]),
+    admitted('a page of 131072 bytes', journalState([page(3, { words: 'Read.' })]), [write({ words: long.slice(1), base: { text: '' } })]),
+    admitted('two texts whose page is past 131072 bytes', journalState([page(3, { words: 'Read.' })]), [write({ words: long, base: { text: '' } })]),
+    admitted('an invitation that retired does not come back', journalState([{ ...invitations(RETIRED, 1000), seq: 1, rc: 1000, ru: 1000 }]), [
+      invitations({ firstPage: 'pending', scales: 'pending' }, 8000),
+    ]),
+    ...['0000-01-01', '1900-02-29', '2026-02-29', '2026-04-31', '2026-13-01', '2026-1-01'].map((id) => (
+      admitted(`${id} is no day`, journalState(), [write({ id, words: 'Had tea.', base: { text: '' } })]))),
+    ...['0001-01-01', '2000-02-29', '9999-12-31'].map((id) => (
+      admitted(`${id} is a day`, journalState(), [write({ id, words: 'Had tea.', base: { text: '' } })]))),
+    ...[{ mood: 1.5 }, { energy: 11 }, { source: 'sung' }].map((rated) => (
+      admitted(`${JSON.stringify(rated)} is off its domain`, written('Had tea.'), [write({ rated })]))),
+    admitted('no server writes a page', journalState(), [{ t: 'page', id: DAY, x: { body: { text: 'Had tea.', base: { text: '' } } } }], { origin: { kind: 'server', account: 'A' } }),
+    admitted('no command writes a page', journalState(), [], { cmd: { name: 'journal.savePage', args: { day: DAY, body: 'Had tea.' } } }),
+  ];
+}
+
+function revisionVectors() {
+  const NOW = 90 * 86_400_000 + 1000;
+  const days = (count, bytes) => Array.from({ length: count }, (_, k) => ({ day: `day${k}`, rev: k + 1, bytes, archivedAt: NOW - k }));
+  const ofOneDay = (day, count, archivedAt) => Array.from({ length: count }, (_, k) => ({ day, rev: k + 1, bytes: 4, archivedAt }));
+  return [
+    ['a day keeps its newest ten', ofOneDay(DAY, 12, NOW), [DAY]],
+    ['a day this save leaves alone is not cut to ten', ofOneDay(NEXT_DAY, 12, NOW), [DAY]],
+    ['an account keeps its newest 500', days(502, 1), ['day0']],
+    ['an account keeps 8388608 bytes', days(65, 131_072), ['day0']],
+    ['a page replaced 90 days ago stays, and one a moment older goes', [
+      { day: DAY, rev: 2, bytes: 4, archivedAt: 1000 },
+      { day: DAY, rev: 1, bytes: 4, archivedAt: 999 },
+    ], [DAY]],
+    ['a save that replaces nothing drops nothing', days(502, 1), []],
+  ].map(([name, revisions, replaced]) => {
+    const held = revisions.map(({ day, rev, bytes, archivedAt }) => ({ ...older(rev, 'x'.repeat(bytes), day), archivedAt }));
+    const kept = replaced.length === 0 ? held : keptRevisions(held, held.filter(({ id }) => replaced.includes(id)), journalProduct.revisionsKept, NOW);
+    return vector(name, { revisions, replaced, serverNow: NOW }, { kept: kept.map(({ rev }) => rev) });
   });
 }
+
+function helloVectors() {
+  const holding = (name, rows) => {
+    const input = { state: journalState(rows), account: 'A', serverTime: 9000 };
+    return vector(name, input, { response: hello({ ...input, state: new ServerState(input.state), registry: journalRegistry }) });
+  };
+  return [
+    holding('a page with words counts, with when it was last written', [page(3, { words: 'Had tea.' })]),
+    holding('a deleted page, a rating without words and an invitation hold no page', [
+      page(3, { words: '', rated: { mood: null } }), page(4, { id: NEXT_DAY, rated: { mood: 7 } }),
+      { t: 'journalState', id: 'journalState', f: registers(RETIRED, st(1000)), seq: 5, rc: 1000, ru: 5000 },
+    ]),
+  ];
+}
+
+function clientVectors() {
+  const save = (words, deviceNow, { from, rated, invitations, supersede } = {}) => ({
+    op: 'commit', scope: SCOPE, deviceNow, opts: supersede ? { supersede } : {},
+    changes: [
+      { op: 'write', t: 'page', id: DAY, ...(rated ? { f: rated } : {}), x: { body: from === undefined ? words : { text: words, from } } },
+      ...(invitations ? [{ op: 'write', t: 'journalState', id: 'journalState', f: invitations }] : []),
+    ],
+  });
+  const remove = (deviceNow) => save('', deviceNow, { rated: { mood: null, energy: null, source: 'typed' } });
+  const shown = { op: 'view', scope: SCOPE, withHeld: true };
+  const elsewhere = (words, base, rated) => ({
+    scope: SCOPE, d: [{ t: 'page', id: DAY, ...(rated ? { f: registers(rated, st(7000, 0, OTHER)) } : {}), x: { body: { text: words, base } } }],
+  });
+  const account = [page(1, { words: 'Had tea.', rated: { mood: 6, energy: 3, source: 'spoken' } })];
+  const session = (rows, bound) => {
+    const replica = Replica.fresh({ replica: 'rp_00000000000000000000000000000001', state: bound ? 'bound' : 'anon', ...(bound ? { account: 'A' } : {}) });
+    const device = new Device({ active: replica.id, replicas: [replica.toJSON()] }).toJSON();
+    const opened = new Session({ device, state: new ServerState(journalState(rows)) }, {}, journalRegistry, journalProduct);
+    if (bound) opened.pull([SCOPE]);
+    return opened;
+  };
+  const synced = (opened) => {
+    opened.flush();
+    opened.pull([SCOPE]);
+    return opened.local(shown);
+  };
+
+  const first = save('Walked home.', 1000, { rated: { energy: 8 }, invitations: RETIRED });
+  const again = save('Walked home. Read.', 2000, { rated: { energy: 8 }, invitations: { ...RETIRED, scales: 'retired' }, supersede: ['g1'] });
+  const signIn = (holds, decisions) => ({ op: 'signIn', account: 'A', holdsRecords: { journal: holds }, ...(decisions ? { decisions } : {}) });
+
+  const typedOver = session(account, true).elsewhere(elsewhere('Had tea. Walked home.', { rev: 1 }));
+  typedOver.pull([SCOPE]);
+  return [
+    synced(session([], false).local(first, again, signIn(false))).vector('a signed-out page saved twice reaches an empty account once, as last saved'),
+    synced(session(account, false).local(first, again, signIn(true), signIn(true, { journal: 'add' })))
+      .vector('a signed-out page joins the account\'s page of its day, whose answers stand where it gave none'),
+    synced(typedOver.local(save('Had tea. Read.', 7500, { from: 'Had tea.' }))).vector('words typed over a page another device then wrote on stand beside that device\'s'),
+    synced(session(account, true).local(save('Had tea. Read.', 7000), save('Had tea. Read a book.', 7100)).elsewhere(elsewhere('Walked home. Had tea.', { rev: 1 })))
+      .vector('two saves made offline are two writes, and each keeps the other device\'s words'),
+    synced(session(account, true).local(remove(8000)).elsewhere(elsewhere('Had tea. Walked home.', { rev: 1 }, { mood: 9 })))
+      .vector('a delete made offline leaves the words it never saw, alone, and takes the ratings given before it'),
+    synced(session(account, true).local(save('Had tea. Read.', 7000)).elsewhere(elsewhere('', { rev: 1 }, { mood: null, energy: null, source: 'typed' })))
+      .vector('an edit made offline over a page deleted meanwhile leaves its own words alone'),
+  ];
+}
+
 export function files() {
   return {
-    "admit.json": admissionVectors(),
-    "revisions.json": revisionVectors(),
-    "content-clock.json": clockVectors(),
-    "client.json": clientVectors(),
+    'admit.json': pageVectors(),
+    'client.json': clientVectors(),
+    'hello.json': helloVectors(),
+    'revisions.json': revisionVectors(),
   };
 }

@@ -1,6 +1,6 @@
 // §7.7 refusal, recovery and write maps. The restamp rule is one primitive, `moveRegister`; what moves
 // with a register (borns, carried lives, guards) reaches later sent entries too, which recover alike.
-// Clock-skew recovery also lowers the stamps no unacked entry is the source of (step 1.5).
+// Clock-skew recovery also lowers the stamps no unacked entry is the source of (step 1.4).
 
 import { Clock, maxPair } from '../core/clock.js';
 import { jcs, sameJson } from '../core/jcs.js';
@@ -87,17 +87,23 @@ function unsourced(replica) {
   return carried;
 }
 
+// §7.7 step 1: `refused` goes again at its commit position, and every later sent entry the response left
+// unanswered after it, numbered anew.
+function sendAgain(replica, ctx, refused, lastN) {
+  for (const entry of replica.entries()) {
+    if (entry !== refused && entry.state === 'sent' && entry.n > lastN) moveEntry(replica, ctx.ended, entry, 'return');
+  }
+  replica.meta.nextN = lastN + 1;
+  moveEntry(replica, ctx.ended, refused, 'recover');
+}
+
 // §7.7 step 1 for clock-skew. The caller has already taken the response's offset sample.
 function recoverSkew(replica, ctx, refused, lastN) {
   const { meta } = replica;
   const physNow = ctx.deviceNow + meta.serverOffsetMs;
   meta.hlc = maxPair({ ms: physNow, counter: 0 }, Stamp.pairOf(meta.admittedHigh));
   const floor = Stamp.encode({ ...meta.hlc, actor: ctx.actor });
-  for (const entry of replica.entries()) {
-    if (entry !== refused && entry.state === 'sent' && entry.n > lastN) moveEntry(replica, ctx.ended, entry, 'skew-return');
-  }
-  meta.nextN = lastN + 1;
-  moveEntry(replica, ctx.ended, refused, 'recover');
+  sendAgain(replica, ctx, refused, lastN);
   const clock = new Clock(meta.hlc, ctx.actor, () => physNow);
   let high = meta.admittedHigh;
   const plan = replica.entries().filter(isQueued).map((entry) => ({ entry, own: ownRegisters(entry) }));
@@ -108,7 +114,7 @@ function recoverSkew(replica, ctx, refused, lastN) {
     entry.stamp = n;
     high = Stamp.max(high, n);
   }
-  // Step 1.5: each takes the lesser of its stamp and the recovered clock's reading, which passes.
+  // Step 1.4: each takes the lesser of its stamp and the recovered clock's reading, which passes.
   for (const { delta, key } of lowered) {
     if (key === 'born') delta.born = Stamp.min(delta.born, floor);
     else delta.life = [delta.life[0], Stamp.min(delta.life[1], floor)];
@@ -117,13 +123,13 @@ function recoverSkew(replica, ctx, refused, lastN) {
   meta.hlcHigh = high;
 }
 
-function recoverBase(replica, ctx, refused) {
+function recoverBase(replica, ctx, refused, lastN) {
   for (const delta of refused.intent.d ?? []) {
     for (const [name, write] of Object.entries(delta.x ?? {})) {
       write.base = { text: refused.baseTexts[baseTextKey(delta.t, delta.id, name)] };
     }
   }
-  moveEntry(replica, ctx.ended, refused, 'recover');
+  sendAgain(replica, ctx, refused, lastN);
 }
 
 // §7.7 steps 3-4: the dependents of a refused `source` fold into the notice of `origin`, the refused entry
@@ -303,7 +309,7 @@ export function refuseOutgrown(replica, ctx, entry) {
 export function onRefused(replica, ctx, entry, result, response) {
   if (entry.orphanOf !== undefined) return refuseOrphan(replica, ctx, entry, 'refuse', result);
   if (result.code === 'clock-skew') return recoverSkew(replica, ctx, entry, response.lastN);
-  if (result.code === 'base-unknown') return recoverBase(replica, ctx, entry);
+  if (result.code === 'base-unknown') return recoverBase(replica, ctx, entry, response.lastN);
   refuse(replica, ctx, entry, 'refuse', result);
 }
 

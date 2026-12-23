@@ -34,8 +34,7 @@ TEST(email_safe_title_preserves_multibyte_utf8) {
   CHECK(emailSafeTitle("日本語<script>を学ぶ") == "日本語scriptを学ぶ");
 }
 
-TEST(email_safe_title_strips_control_characters_because_a_title_now_reaches_a_subject) {
-  // A tree title reaches a HEADER here, where a CR or an LF ends the header rather than being a stray character.
+TEST(email_safe_title_strips_control_characters_a_line_break_among_them) {
   CHECK(emailSafeTitle("Sail\r\nBcc: someone@evil.test") == "SailBcc: someone@evil.test");
   CHECK(emailSafeTitle(std::string("Sail\0plan", 9)) == "Sailplan");
   CHECK(emailSafeTitle("Tabs\tand\vwhitespace") == "Tabsandwhitespace");
@@ -48,7 +47,7 @@ TEST(resend_email_body_carries_the_template_and_recipient) {
   Json::Value vars(Json::objectValue);
   vars["magic_link"] = "https://windmill.works/link";
   const Json::Value body = resendEmailBody("Windmill <hi@windmill.works>", "you@example.com",
-                                           "magic-link", vars, Json::Value(Json::objectValue));
+                                           "magic-link", vars);
   CHECK_EQ(body["from"].asString(), std::string("Windmill <hi@windmill.works>"));
   CHECK_EQ(body["to"].asString(), std::string("you@example.com"));
   CHECK_EQ(body["template"]["id"].asString(), std::string("magic-link"));
@@ -57,43 +56,16 @@ TEST(resend_email_body_carries_the_template_and_recipient) {
 }
 
 TEST(resend_email_body_carries_the_sign_in_code_for_the_magic_code_template) {
-  // The app door's wire bytes: template id 'magic-code', the digits under sign_in_code, no subject (it lives on the stored template) and no headers.
+  // The app door's wire bytes: template id 'magic-code', the digits under sign_in_code, no subject (it lives on the stored template).
   Json::Value vars(Json::objectValue);
   vars["sign_in_code"] = "483201";
   const Json::Value body = resendEmailBody("Windmill <hi@windmill.works>", "you@example.com",
-                                           "magic-code", vars, Json::Value(Json::objectValue));
+                                           "magic-code", vars);
   CHECK_EQ(body["from"].asString(), std::string("Windmill <hi@windmill.works>"));
   CHECK_EQ(body["to"].asString(), std::string("you@example.com"));
   CHECK_EQ(body["template"]["id"].asString(), std::string("magic-code"));
   CHECK_EQ(body["template"]["variables"]["sign_in_code"].asString(), std::string("483201"));
   CHECK_FALSE(body.isMember("subject"));
-  CHECK_FALSE(body.isMember("headers"));
-}
-
-TEST(resend_email_body_omits_headers_when_there_are_none) {
-  // A sign-in link is transactional and carries no unsubscribe, so the field must be absent rather than an empty object.
-  const Json::Value body = resendEmailBody("from", "to", "magic-link",
-                                           Json::Value(Json::objectValue), Json::Value(Json::objectValue));
-  CHECK_FALSE(body.isMember("headers"));
-}
-
-TEST(reminder_unsubscribe_headers_are_the_rfc_8058_one_click_pair) {
-  // The URL in angle brackets (RFC 2369) and the one-click marker (RFC 8058) that tells the client to POST, not GET.
-  const Json::Value headers =
-      reminderUnsubscribeHeaders("https://windmill.works/v1/reminders/unsubscribe?t=s1");
-  CHECK_EQ(headers["List-Unsubscribe"].asString(),
-           std::string("<https://windmill.works/v1/reminders/unsubscribe?t=s1>"));
-  CHECK_EQ(headers["List-Unsubscribe-Post"].asString(), std::string("List-Unsubscribe=One-Click"));
-}
-
-TEST(resend_email_body_embeds_the_reminder_headers_it_is_given) {
-  const Json::Value body =
-      resendEmailBody("from", "to", "reminder", Json::Value(Json::objectValue),
-                      reminderUnsubscribeHeaders("https://windmill.works/v1/reminders/unsubscribe?t=s1"));
-  CHECK_EQ(body["headers"]["List-Unsubscribe"].asString(),
-           std::string("<https://windmill.works/v1/reminders/unsubscribe?t=s1>"));
-  CHECK_EQ(body["headers"]["List-Unsubscribe-Post"].asString(),
-           std::string("List-Unsubscribe=One-Click"));
 }
 
 TEST(resend_transport_uses_the_injected_origin_and_only_accepts_successful_delivery) {
@@ -142,8 +114,7 @@ TEST(resend_transport_uses_the_injected_origin_and_only_accepts_successful_deliv
                         "http://127.0.0.1:" + std::to_string(ntohs(address.sin_port))};
     Json::Value variables(Json::objectValue);
     variables["sign_in_code"] = "246810";
-    client.send(Email{"recipient@example.test"}, "magic-code", variables, Json::Value(Json::objectValue),
-                [answer](bool delivered) { answer->set_value(delivered); });
+    client.send(Email{"recipient@example.test"}, "magic-code", variables, [answer](bool delivered) { answer->set_value(delivered); });
     REQUIRE(result.wait_for(std::chrono::seconds(12)) == std::future_status::ready);
     CHECK_EQ(result.get(), status == 200);
     const std::string request = received.get();
@@ -160,6 +131,6 @@ TEST(resend_transport_without_a_key_refuses_without_opening_the_injected_origin)
   ResendClient client{"", "Windmill <sender@example.test>", "http://127.0.0.1:1"};
   int callbacks = 0;
   client.send(Email{"recipient@example.test"}, "magic-code", Json::Value(Json::objectValue),
-              Json::Value(Json::objectValue), [&](bool delivered) { CHECK_FALSE(delivered); ++callbacks; });
+              [&](bool delivered) { CHECK_FALSE(delivered); ++callbacks; });
   CHECK_EQ(callbacks, 1);
 }

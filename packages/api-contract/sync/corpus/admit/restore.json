@@ -2135,7 +2135,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "mine"
+              "text": "mine",
+              "archivedAt": 1000000
             }
           ]
         }
@@ -2586,7 +2587,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 2,
-              "text": "mine"
+              "text": "mine",
+              "archivedAt": 1000000
             }
           ]
         }

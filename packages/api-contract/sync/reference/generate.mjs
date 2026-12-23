@@ -19,7 +19,6 @@ import * as deriveVectors from './vectors/derive.js';
 import * as fracindexVectors from './vectors/fracindex.js';
 import * as gymVectors from './vectors/gym.js';
 import * as journalVectors from './vectors/journal.js';
-import * as journalClaimVectors from './vectors/journal-claim.js';
 import * as hlcVectors from './vectors/hlc.js';
 import * as holdVectors from './vectors/hold.js';
 import * as identityVectors from './vectors/identity.js';
@@ -53,7 +52,7 @@ const BUILDERS = [
 const CORPORA = [
   { dir: fileURLToPath(new URL('../corpus/', import.meta.url)), builders: [() => ({ 'constants.json': CONSTANTS }), ...BUILDERS.map((builder) => builder.files)] },
   { dir: fileURLToPath(new URL('../../gym/sync/corpus/', import.meta.url)), builders: [gymVectors.files] },
-  { dir: fileURLToPath(new URL('../../journal/sync/corpus/', import.meta.url)), builders: [journalVectors.files, journalClaimVectors.files] },
+  { dir: fileURLToPath(new URL('../../journal/sync/corpus/', import.meta.url)), builders: [journalVectors.files] },
   { dir: fileURLToPath(new URL('../../roadmap/sync/corpus/', import.meta.url)), builders: [roadmapVectors.files] },
 ];
 

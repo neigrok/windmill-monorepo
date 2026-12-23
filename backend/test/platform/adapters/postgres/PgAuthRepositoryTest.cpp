@@ -1,9 +1,8 @@
 #include "platform/adapters/crypto/OpenSslTokenGenerator.h"
 #include "platform/adapters/http/AuthApi.h"
+#include "platform/adapters/json/JsonText.h"
 #include "platform/adapters/postgres/PgAccountFootprint.h"
 #include "platform/adapters/postgres/PgAuthRepository.h"
-#include "platform/subscriptions/PgOwedUnbinds.h"
-#include "products/roadmap/adapters/postgres/PgRoadmapErasure.h"
 
 #include "test/DrogonLoopback.h"
 #include "test/PgTestPool.h"
@@ -14,6 +13,7 @@
 #include <pqxx/pqxx>
 
 #include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <iostream>
 #include <map>
@@ -23,8 +23,7 @@
 #include <vector>
 
 // Opt-in integration test: needs a live local Postgres with the schema applied and WM_PG_TEST set; otherwise every
-// case reports skip. It seeds its own rows: what the bulk revocations and an account's delete answer is every digest
-// they dropped, which the live sync sockets those sessions opened are closed by.
+// case reports skip. It seeds its own rows.
 using namespace wm;
 
 namespace {
@@ -44,32 +43,48 @@ void reset() {
          kFold + "', 'fold-pgtest@example.com') ON CONFLICT (id) DO NOTHING");
   w.commit();
 }
-
-std::vector<std::string> sorted(std::vector<std::string> digests) {
-  std::sort(digests.begin(), digests.end());
-  return digests;
-}
 }
 
-TEST(pg_auth_bulk_revocations_answer_every_digest_they_dropped_and_only_the_accounts_own) {
+TEST(pg_auth_a_session_is_ended_by_its_id_or_with_the_others_and_only_by_its_own_account) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   reset();
   PgAuthRepository repo{pgTestPool()};
   for (const std::string digest : {"pgtest-sam-1", "pgtest-sam-2", "pgtest-sam-3"}) repo.insertSession(digest, UserId{kSam}, 9'000'000'000'000, "", 1);
   repo.insertSession("pgtest-eve-1", UserId{kEve}, 9'000'000'000'000, "", 1);
 
-  CHECK_EQ(sorted(repo.revokeSessionsExcept(UserId{kSam}, "pgtest-sam-2")), (std::vector<std::string>{"pgtest-sam-1", "pgtest-sam-3"}));
-  CHECK(repo.findSession("pgtest-sam-2").has_value());
-  CHECK_EQ(repo.revokeAllSessions(UserId{kSam}), (std::vector<std::string>{"pgtest-sam-2"}));
-  CHECK(repo.revokeAllSessions(UserId{kSam}).empty());
-  CHECK(repo.findSession("pgtest-eve-1").has_value());
+  const auto standing = [&repo] {
+    std::vector<std::string> live;
+    for (const std::string digest : {"pgtest-sam-1", "pgtest-sam-2", "pgtest-sam-3", "pgtest-eve-1"})
+      if (repo.findSession(digest)) live.push_back(digest);
+    return live;
+  };
+
+  const std::string first = repo.findSession("pgtest-sam-1")->id;
+  const StoredSession byId = *repo.findSessionById(first);
+  CHECK_EQ(byId.id + " " + byId.digest + " " + byId.user.str(), first + " pgtest-sam-1 " + kSam);
+  std::string capitals = first;
+  std::transform(capitals.begin(), capitals.end(), capitals.begin(), [](unsigned char c) { return std::toupper(c); });
+  CHECK_EQ(repo.findSessionById(capitals)->id, first);
+
+  repo.revokeSession(UserId{kEve}, first);
+  CHECK_EQ(standing(), (std::vector<std::string>{"pgtest-sam-1", "pgtest-sam-2", "pgtest-sam-3", "pgtest-eve-1"}));
+  repo.revokeSession(UserId{kSam}, capitals);
+  repo.revokeSession(UserId{kSam}, first);
+  CHECK_EQ(standing(), (std::vector<std::string>{"pgtest-sam-2", "pgtest-sam-3", "pgtest-eve-1"}));
+  CHECK_FALSE(repo.findSessionById(first).has_value());
+
+  CHECK_FALSE(repo.findSessionById("not-a-uuid").has_value());
+  repo.revokeSession(UserId{kSam}, "not-a-uuid");
+
+  repo.revokeSessionsExcept(UserId{kSam}, "pgtest-sam-2");
+  CHECK_EQ(standing(), (std::vector<std::string>{"pgtest-sam-2", "pgtest-eve-1"}));
 }
 
 // Folded again, as a second link of the same caller from another tab reaches it, the account is gone: nothing changes.
-TEST(pg_auth_folding_an_account_moves_its_doors_and_answers_every_session_its_row_took_with_it) {
+TEST(pg_auth_folding_an_account_moves_its_doors_and_ends_its_sessions) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
   reset();
-  auto footprint = std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"trees", "owner_id"}});
+  auto footprint = std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"feedback", "user_id"}});
   PgAuthRepository repo{pgTestPool(), footprint};
   for (const std::string digest : {"pgtest-fold-1", "pgtest-fold-2"}) repo.insertSession(digest, UserId{kFold}, 9'000'000'000'000, "", 1);
   repo.insertSession("pgtest-eve-1", UserId{kEve}, 9'000'000'000'000, "", 1);
@@ -82,13 +97,12 @@ TEST(pg_auth_folding_an_account_moves_its_doors_and_answers_every_session_its_ro
   const AuthRepository::FoldOutcome again = repo.foldAccount(UserId{kFold}, UserId{kEve}, "pgtest-fold-link-2", 3);
 
   REQUIRE(std::holds_alternative<AuthRepository::Folded>(folded));
-  CHECK_EQ(sorted(std::get<AuthRepository::Folded>(folded).revokedSessions),
-           (std::vector<std::string>{"pgtest-fold-1", "pgtest-fold-2"}));
   CHECK(std::holds_alternative<AuthRepository::FoldLinkSpent>(spent));
   CHECK(std::holds_alternative<AuthRepository::FoldedAccountGone>(again));
   CHECK(!repo.findLink("pgtest-fold-link-2")->consumed);
   CHECK_FALSE(repo.findUserById(UserId{kFold}).has_value());
   CHECK_FALSE(repo.findSession("pgtest-fold-1").has_value());
+  CHECK_FALSE(repo.findSession("pgtest-fold-2").has_value());
   CHECK(repo.findSession("pgtest-eve-1").has_value());
   CHECK_EQ(repo.findIdentity(Provider::google, "pgtest-fold-door"), std::optional<UserId>{UserId{kEve}});
 }
@@ -112,15 +126,14 @@ TEST(pg_auth_a_session_keeps_the_user_agent_its_requests_send_and_never_the_addr
   OpenSslTokenGenerator tokens;
   fake::FakeClock clock;
   fake::FakeAccountFootprint footprint;
-  fake::FakeSessionRevocations revocations;
   const auto auth =
-      std::make_shared<AuthService>(repo, email, tokens, clock, footprint, revocations, "https://windmill.works");
+      std::make_shared<AuthService>(repo, email, tokens, clock, footprint, "https://windmill.works");
   AuthApi api{auth, nullptr, false, SessionCookieScopes{"", ""}};
   const auto storedRow = [](const std::string& digest) {
     PgLease c{*pgTestPool()};
     pqxx::work w{*c};
-    return w.exec_params("SELECT format('user_agent=%s ip=%s', user_agent, ip) FROM sessions WHERE token_hash = $1",
-                         digest)[0][0].as<std::string>();
+    return parse(w.exec_params("SELECT to_jsonb(sessions)::text FROM sessions WHERE token_hash = $1", digest)[0][0]
+                     .as<std::string>());
   };
 
   auth->requestLink("sam-pgtest@example.com", "", std::nullopt, "", [](AuthService::RequestResult) {});
@@ -133,43 +146,17 @@ TEST(pg_auth_a_session_keeps_the_user_agent_its_requests_send_and_never_the_addr
   api.verify(signIn, [&signedIn](const drogon::HttpResponsePtr& response) { signedIn = *response->getJsonObject(); });
   REQUIRE(signedIn["session"].isString());
   const std::string session = signedIn["session"].asString();
-  CHECK_EQ(storedRow(tokens.digestOf(session)), std::string("user_agent=Firefox/128 ip="));
+  const Json::Value minted = storedRow(tokens.digestOf(session));
+  CHECK_EQ(minted["user_agent"].asString(), std::string("Firefox/128"));
+  CHECK_EQ(dump(minted).find("203.0.113.7"), std::string::npos);
 
   clock.now += 60'000;
   const drogon::HttpRequestPtr revalidation = wm::test::DrogonLoopback::received("GET", "/v1/me",
       {"Host: auth", "Authorization: Bearer " + session, "User-Agent: Firefox/129", "X-Forwarded-For: 198.51.100.4"});
   api.me(revalidation, [](const drogon::HttpResponsePtr&) {});
-  CHECK_EQ(storedRow(tokens.digestOf(session)), std::string("user_agent=Firefox/129 ip="));
-}
-
-TEST(pg_auth_a_session_keeps_the_replica_it_last_pushed_for_until_it_goes_and_only_its_account_records_one) {
-  if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
-  reset();
-  PgAuthRepository repo{pgTestPool()};
-  repo.insertSession("pgtest-browser", UserId{kSam}, 9'000'000'000'000, "", 1);
-  repo.insertSession("pgtest-phone", UserId{kSam}, 9'000'000'000'000, "", 1);
-  const auto replicaOf = [&repo](const std::string& digest) -> std::optional<std::string> {
-    const std::optional<StoredSession> session = repo.findSession(digest);
-    if (!session) return "(no session)";
-    return session->syncReplica;
-  };
-  using Recorded = SessionReplicas::Recorded;
-
-  CHECK(replicaOf("pgtest-browser") == std::nullopt);
-  CHECK(repo.recordSyncReplica("pgtest-browser", UserId{kSam}, "rp_0000000000000000000000000000000a") == Recorded::changed);
-  CHECK(repo.recordSyncReplica("pgtest-browser", UserId{kSam}, "rp_0000000000000000000000000000000a") == Recorded::unchanged);
-  CHECK(replicaOf("pgtest-browser") == std::optional<std::string>("rp_0000000000000000000000000000000a"));
-  CHECK(replicaOf("pgtest-phone") == std::nullopt);
-  CHECK(repo.recordSyncReplica("pgtest-browser", UserId{kSam}, "rp_0000000000000000000000000000000b") == Recorded::changed);
-  CHECK(replicaOf("pgtest-browser") == std::optional<std::string>("rp_0000000000000000000000000000000b"));
-  CHECK(repo.recordSyncReplica("pgtest-no-session", UserId{kSam}, "rp_0000000000000000000000000000000a") == Recorded::absent);
-  CHECK(repo.recordSyncReplica("pgtest-phone", UserId{kEve}, "rp_0000000000000000000000000000000a") == Recorded::absent);
-  CHECK(replicaOf("pgtest-phone") == std::nullopt);
-
-  repo.deleteSession("pgtest-browser");
-  CHECK_FALSE(repo.findSession("pgtest-browser").has_value());
-  CHECK(repo.recordSyncReplica("pgtest-browser", UserId{kSam}, "rp_0000000000000000000000000000000c") == Recorded::absent);
-  CHECK_FALSE(repo.findSession("pgtest-browser").has_value());
+  const Json::Value revalidated = storedRow(tokens.digestOf(session));
+  CHECK_EQ(revalidated["user_agent"].asString(), std::string("Firefox/129"));
+  CHECK_EQ(dump(revalidated).find("198.51.100.4"), std::string::npos);
 }
 
 namespace {
@@ -184,15 +171,11 @@ std::string withAccounts(std::string sql) {
   return sql;
 }
 
-// What erasure leaves of a closed account until a fresh run plants it again: the accounting rows it keeps on purpose,
-// and whatever a failed run stranded under the fixture's tree ids once their trees were gone.
+// What erasure leaves of a closed account until a fresh run plants it again: the accounting rows it keeps on purpose.
 void eraseLeftovers(PgAuthRepository& repo) {
   {
     PgLease c{*pgTestPool()};
     pqxx::work w{*c};
-    for (const char* table : {"tree_nodes", "tree_edges", "tree_kinds", "tree_og_images", "tree_og_videos", "tree_ops",
-                              "node_progress"})
-      w.exec(std::string("DELETE FROM ") + table + " WHERE tree_id LIKE 't\\_erase\\_%'");
     w.exec("DELETE FROM ai_installation_accounts WHERE device_id = 'erase-pgtest-device'");
     w.exec(withAccounts("DELETE FROM account_closures WHERE account_id IN ('SAM', 'EVE')"));
     w.exec(withAccounts("UPDATE users SET deleted_at = to_timestamp(0), closes_at = to_timestamp(0) WHERE id IN ('SAM', 'EVE')"));
@@ -209,7 +192,7 @@ void eraseLeftovers(PgAuthRepository& repo) {
 }
 
 // Every column through which a row can belong to an account: its id under any of the names the schema gives it, any
-// column with a foreign key to users, its address, and the trees it owns.
+// column with a foreign key to users, and its address.
 struct AccountColumn {
   std::string table;
   std::string column;
@@ -219,8 +202,7 @@ std::vector<AccountColumn> accountColumns(pqxx::work& w) {
       "SELECT c.table_name, c.column_name FROM information_schema.columns c "
       "JOIN information_schema.tables t ON t.table_schema = c.table_schema AND t.table_name = c.table_name "
       "WHERE c.table_schema = 'public' AND t.table_type = 'BASE TABLE' AND ("
-      "  c.column_name IN ('user_id', 'owner_id', 'owner', 'account', 'account_id', 'created_by', 'actor', 'actor_id',"
-      "                    'subject_id', 'subject_key', 'email', 'email_at_link', 'tree_id')"
+      "  c.column_name IN ('user_id', 'account_id', 'actor', 'email', 'email_at_link')"
       "  OR (c.table_name, c.column_name) IN ("
       "    SELECT r.relname::text, a.attname::text FROM pg_constraint k "
       "    JOIN pg_class r ON r.oid = k.conrelid "
@@ -236,7 +218,6 @@ std::vector<AccountColumn> accountColumns(pqxx::work& w) {
 int rowsOfTheErasedAccount(pqxx::work& w, const AccountColumn& at, const std::set<std::string>& ownedByUserId) {
   const std::string rows = "SELECT count(*)::int FROM " + w.quote_name(at.table) + " WHERE ";
   const std::string column = w.quote_name(at.column);
-  if (at.column == "tree_id") return w.exec(rows + column + " IN ('t_erase_sam', 't_erase_sam_retired')")[0][0].as<int>();
   if (at.column == "email" || at.column == "email_at_link") {
     const std::string unowned = ownedByUserId.count(at.table) ? " AND user_id IS NULL" : "";
     return w.exec_params(rows + "lower(" + column + "::text) = lower($1)" + unowned, kErasedEmail)[0][0].as<int>();
@@ -258,13 +239,12 @@ int count(const std::string& sql) {
 }
 }
 
-TEST(pg_auth_erasing_a_closed_account_leaves_no_row_any_product_keys_to_it) {
+TEST(pg_auth_erasing_a_closed_account_leaves_no_row_the_platform_keys_to_it) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
-  int unbindsOwed = 0;
-  PgAuthRepository repo{pgTestPool(), nullptr,
-                        {roadmapAccountErasure(), subscriptions::unbindOnErasure([&] { ++unbindsOwed; })}};
+  int toldErased = 0;
+  PgAuthRepository repo{pgTestPool(), nullptr, [&toldErased] { ++toldErased; }};
   eraseLeftovers(repo);
-  unbindsOwed = 0;
+  toldErased = 0;
   // Kept on purpose: the AI relations keep an opaque account id with no address or content (AUTH.md); sign-in
   // credentials and closure receipts are collected at their own expiry; the unbind the erasure owes the subscription
   // service keeps the id until the service takes it (subscriptions.md §6.4). The revoke it owes Apple keeps the sealed
@@ -276,19 +256,6 @@ TEST(pg_auth_erasing_a_closed_account_leaves_no_row_any_product_keys_to_it) {
     pqxx::work w{*c};
     w.exec(withAccounts(R"SQL(
 INSERT INTO users (id, email, name) VALUES ('SAM', 'erase-sam-pgtest@example.com', 'Sam'), ('EVE', 'erase-eve-pgtest@example.com', 'Eve');
-INSERT INTO orgs (id, name, slug) VALUES ('0a900000-0000-4000-8000-00000000e7a5', 'Erase', 'erase-pgtest') ON CONFLICT DO NOTHING;
-INSERT INTO org_members (org_id, user_id, role) VALUES ('0a900000-0000-4000-8000-00000000e7a5', 'SAM', 'member');
-INSERT INTO trees (id, owner_id, title) VALUES ('t_erase_sam', 'SAM', 'Sam'), ('t_erase_eve', 'EVE', 'Eve');
-INSERT INTO trees (id, owner_id, title, deleted_at) VALUES ('t_erase_sam_retired', 'SAM', 'Retired', now());
-INSERT INTO tree_nodes (tree_id, node_id) VALUES ('t_erase_sam', 'n1'), ('t_erase_sam_retired', 'n1'), ('t_erase_eve', 'n1');
-INSERT INTO tree_edges (tree_id, from_id, to_id) VALUES ('t_erase_sam', 'n1', 'n2');
-INSERT INTO tree_kinds (tree_id, kind_id) VALUES ('t_erase_sam', 'k1');
-INSERT INTO tree_og_images (tree_id, png) VALUES ('t_erase_sam', '\x00'::bytea);
-INSERT INTO tree_og_videos (tree_id, video) VALUES ('t_erase_sam', '\x00'::bytea);
-INSERT INTO tree_ops (tree_id, seq, actor_id, op_id, kind, payload, hlc) VALUES ('t_erase_sam', 1, 'SAM', 'op1', 'node.create', '{}', '1:0:a');
-INSERT INTO node_progress (tree_id, user_id, node_id, status) VALUES ('t_erase_sam', 'EVE', 'n1', 'done'), ('t_erase_eve', 'SAM', 'n1', 'done'), ('t_erase_eve', 'EVE', 'n1', 'done');
-INSERT INTO reminder_subscription (user_id) VALUES ('SAM');
-INSERT INTO reminder_week (user_id, slot_date, decision, reason, tree_id) VALUES ('SAM', '2026-01-05', 'sent', 'ok', 't_erase_sam');
 INSERT INTO sessions (token_hash, user_id, expires_ms) VALUES ('erase-session', 'SAM', 9000000000000);
 INSERT INTO account_closures (operation_id, account_id, proof_hash, requested_ms, closes_ms, expires_ms) VALUES ('e7a50000-0000-4000-8000-000000000001', 'SAM', repeat('a',64), 1, 2, 3);
 INSERT INTO user_identities (provider, subject, user_id) VALUES ('google', 'erase-subject', 'SAM');
@@ -301,67 +268,8 @@ INSERT INTO events (user_id, name) VALUES ('SAM', 'erase_event');
 INSERT INTO feedback (user_id, message) VALUES ('SAM', 'erase note');
 INSERT INTO feedback (message, email) VALUES ('erase ghost note', 'Erase-Sam-PGTest@example.com');
 INSERT INTO server_errors (actor, path) VALUES ('SAM', '/erase');
-INSERT INTO sync_scopes (key, kind, owner) VALUES ('acct:SAM/gym', 'product', 'SAM');
-INSERT INTO sync_scopes (key, kind, owner) VALUES ('acct:SAM/roadmap', 'product', 'SAM');
-INSERT INTO sync_scopes (key, kind, owner, governed_by) VALUES ('tree:t_erase_sam_engine', 'tree', 'SAM', 'acct:SAM/roadmap#tree#t_erase_sam_engine');
-INSERT INTO roadmap_trees (scope_key, id, seq, rc, ru, born, life, life_stamp) VALUES ('acct:SAM/roadmap', 't_erase_sam_engine', 1, 1, 1, '1:0:a', 'alive', '1:0:a');
-INSERT INTO roadmap_nodes (scope_key, id, seq, rc, ru, born, life, life_stamp, label) VALUES ('tree:t_erase_sam_engine', 'n1', 1, 1, 1, '1:0:a', 'alive', '1:0:a', 'Sam');
-INSERT INTO roadmap_coach_threads (scope_key, id, seq, rc, ru, born, life_stamp, tree_id) VALUES ('acct:SAM/roadmap', 'erase-roadmap-thread', 1, 1, 1, '1:0:a', '1:0:a', 't_erase_sam');
-INSERT INTO roadmap_coach_proposals (scope_key, id, seq, rc, ru, born, life_stamp, tree_id) VALUES ('acct:SAM/roadmap', 'erase-roadmap-proposal', 1, 1, 1, '1:0:a', '1:0:a', 't_erase_sam');
-INSERT INTO tree_ops (tree_id, seq, actor_id, op_id, kind, payload, hlc) VALUES ('t_erase_sam_engine', 1, 'SAM', 'gesture:erase', 'DeleteNode', '{"id": "n1"}', '');
-INSERT INTO tree_og_images (tree_id, png) VALUES ('t_erase_sam_engine', '\x00'::bytea);
-INSERT INTO sync_scopes (key, kind, owner, governed_by) VALUES ('acct:EVE/overlay/t_erase_sam_engine', 'overlay', 'EVE', 'tree:t_erase_sam_engine');
-INSERT INTO roadmap_progress (scope_key, id, seq, rc, ru, mark, mark_stamp) VALUES ('acct:EVE/overlay/t_erase_sam_engine', 'n1', 1, 1, 1, '{"status": "complete", "outOfOrder": false}', '1:0:b');
-INSERT INTO sync_scopes (key, kind, owner) VALUES ('acct:EVE/roadmap', 'product', 'EVE');
-INSERT INTO sync_scopes (key, kind, owner, governed_by) VALUES ('tree:t_erase_eve_engine', 'tree', 'EVE', 'acct:EVE/roadmap#tree#t_erase_eve_engine');
-INSERT INTO roadmap_trees (scope_key, id, seq, rc, ru, born, life, life_stamp) VALUES ('acct:EVE/roadmap', 't_erase_eve_engine', 1, 1, 1, '1:0:b', 'alive', '1:0:b');
-INSERT INTO tree_ops (tree_id, seq, actor_id, op_id, kind, payload, hlc) VALUES ('t_erase_eve_engine', 1, 'EVE', 'gesture:keep', 'DeleteNode', '{"id": "n1"}', '');
-INSERT INTO sync_spent (scope_key, type, id, life_stamp, seq) VALUES ('acct:SAM/gym', 'set', 'erase-spent', 's', 1);
-INSERT INTO sync_replicas (replica, account, last_seen) VALUES ('erase-replica', 'SAM', 1);
-INSERT INTO sync_results (replica, n, digest) VALUES ('erase-replica', 1, decode(repeat('00', 32), 'hex'));
-INSERT INTO sync_requests (account, request_id, digest, state, started_at) VALUES ('SAM', 'erase-request', decode(repeat('00', 32), 'hex'), 'done', 1);
 INSERT INTO account_entitlements (account_id, entitlement, seq) VALUES ('SAM', '{}', 1);
 INSERT INTO period_grants (period_id, account_id, period_start_ms, period_end_ms, recorded_seq, statement_epoch, statement_seq, owed_since_ms) VALUES ('6e7a5e00-0000-4000-8000-0000000e7a5e', 'SAM', 0, 1, 1, 'erase-pgtest', 1, 0);
-INSERT INTO journal_page (user_id, day, body) VALUES ('SAM', '2026-01-01', 'Sam'), ('EVE', '2026-01-01', 'Eve');
-INSERT INTO journal_page_revision (user_id, day, body) VALUES ('SAM', '2026-01-01', 'old');
-INSERT INTO journal_sync_state (user_id) VALUES ('SAM');
-INSERT INTO journal_claim_receipts (user_id, claim_id, arguments_digest, day, document_stamp) VALUES ('SAM', 'erase-claim', 'd', '2026-01-01', '{}');
-INSERT INTO journal_content_clock (user_id, ms, counter) VALUES ('SAM', 1, 0);
-INSERT INTO journal_nudge (user_id) VALUES ('SAM');
-INSERT INTO journal_nudge_day (user_id, slot_day, decision, reason) VALUES ('SAM', '2026-01-01', 'sent', 'ok');
-INSERT INTO journal_span (user_id, span_id, day, ord, lo, hi, text, text_sha256, vector, embed_version) VALUES ('SAM', 1, '2026-01-01', 0, 0, 1, 't', '\x00', '\x00', 'v');
-INSERT INTO journal_echo (user_id, trigger_day, trigger_span_id, match_day, match_span_id) VALUES ('SAM', '2026-01-02', 2, '2026-01-01', 1);
-INSERT INTO journal_echo_dismissal (user_id, trigger_hash, match_hash) VALUES ('SAM', '\x01', '\x02');
-INSERT INTO journal_echo_signal (user_id, trigger_day, trigger_span_id, match_day, match_span_id, kind) VALUES ('SAM', '2026-01-02', 2, '2026-01-01', 1, 'opened');
-INSERT INTO journal_echo_offer_dismissal (user_id, day) VALUES ('SAM', '2026-01-01');
-INSERT INTO journal_page_curation (user_id, day) VALUES ('SAM', '2026-01-01');
-INSERT INTO gym_exercises (id, name, pattern, equipment, created_by) VALUES ('erase-lift', 'Erase Lift', 'squat', 'barbell', 'SAM');
-INSERT INTO gym_exercise_names (user_id, exercise_id, name) VALUES ('SAM', 'back-squat', 'My Squat');
-INSERT INTO gym_exercise_aliases (user_id, exercise_id, name) VALUES ('SAM', 'erase-lift', 'Old Lift');
-INSERT INTO gym_routines (id, user_id, name) VALUES ('erase-routine', 'SAM', 'Day A');
-INSERT INTO gym_routine_creations (routine_id, user_id, routine) VALUES ('erase-routine', 'SAM', '{}');
-INSERT INTO gym_routine_entries (routine_id, position, exercise_id) VALUES ('erase-routine', 1, 'erase-lift');
-INSERT INTO gym_routine_entry_sets (routine_id, position, set_index) VALUES ('erase-routine', 1, 1);
-INSERT INTO gym_threads (id, user_id, title) VALUES ('erase-conversation', 'SAM', 'T');
-INSERT INTO gym_messages (id, user_id, thread_id, role, body, at) VALUES ('erase-message', 'SAM', 'erase-conversation', 'lifter', 'q', 1);
-INSERT INTO gym_proposals (id, routine_id, user_id, intent, base_revision, base_name, proposed_name, state, door, created_at, thread_id) VALUES ('erase-proposal', 'erase-routine', 'SAM', 'revise', 1, 'Day A', 'Day A', 'pending', 'ask', now(), 'erase-thread');
-INSERT INTO gym_proposal_applies (id, user_id) VALUES ('erase-apply', 'SAM');
-INSERT INTO gym_proposal_changes (proposal_id, position, user_id, kind, exercise_id) VALUES ('erase-proposal', 1, 'SAM', 'kept', 'erase-lift');
-INSERT INTO gym_sessions (id, user_id, routine_id, started_at, finished_at) VALUES ('erase-session', 'SAM', 'erase-routine', now(), now()), ('erase-eve-session', 'EVE', NULL, now(), now());
-INSERT INTO gym_write_receipts (kind, id, user_id, session_id, request_hash) VALUES ('set', 'erase-set', 'SAM', 'erase-session', 'h');
-INSERT INTO gym_workout_proposals (id, user_id, session_id, state, door) VALUES ('erase-workout-proposal', 'SAM', 'erase-session', 'pending', 'ask');
-INSERT INTO gym_workout_proposal_applies (id, user_id) VALUES ('erase-workout-apply', 'SAM');
-INSERT INTO gym_sets (id, session_id, user_id, exercise_id, set_number, weight_kg, reps, completed_at) VALUES ('erase-set', 'erase-session', 'SAM', 'erase-lift', 1, 100, 5, now());
-INSERT INTO gym_set_revisions (set_id, session_id, user_id, exercise_id, set_number, weight_kg, reps, completed_at) VALUES ('erase-set-gone', 'erase-session', 'SAM', 'erase-lift', 2, 100, 5, now());
-INSERT INTO gym_session_shares (session_id, user_id, token, expires_at) VALUES ('erase-session', 'SAM', 'erase-share-token', now() + interval '1 day');
-INSERT INTO gym_correction_receipts (id, user_id, session_id, request_hash) VALUES ('erase-correction', 'SAM', 'erase-session', 'h');
-INSERT INTO gym_log_shares (id, user_id, token, mode, scope, from_ms, until_ms, created_ms, expires_ms) VALUES ('erase-log-share', 'SAM', 'erase-log-token', 'snapshot', 'all', 0, 1, 1, 1);
-INSERT INTO gym_log_share_sessions (share_id, id, started_ms, workout) VALUES ('erase-log-share', 'erase-session', 0, '{}');
-INSERT INTO gym_preferences (user_id) VALUES ('SAM');
-INSERT INTO gym_notes (id, user_id, position, title, body) VALUES ('erase-note', 'SAM', 0, 'T', 'B');
-INSERT INTO gym_note_saves (id, user_id, note) VALUES ('erase-note-save', 'SAM', '{}');
-INSERT INTO gym_exercise_updates (user_id, request_id, arguments, exercise) VALUES ('SAM', 'erase-update', '{}', '{}');
-INSERT INTO gym_bodyweight (user_id, date_local, weight_kg, recorded_at) VALUES ('SAM', '2026-01-01', 80, 1);
 INSERT INTO feedback (user_id, message, email) VALUES ('EVE', 'erase eve typed sam', 'erase-sam-pgtest@example.com');
 INSERT INTO ai_installation_accounts (device_id, account_id, bound_at_ms) VALUES ('erase-pgtest-device', 'SAM', 1);
 INSERT INTO ai_consent (user_id, feature, answer, answered_at_ms, stored_at_ms) VALUES ('SAM', 'echoes', 'on', 1, 1);
@@ -403,22 +311,6 @@ INSERT INTO ai_consent (user_id, feature, answer, answered_at_ms, stored_at_ms) 
   }
   for (const std::string& survivor : survivors) std::cerr << "  survived the erasure: " << survivor << "\n";
   CHECK(survivors.empty());
-  // The rows that hang only off another of the account's rows.
-  CHECK_EQ(count("gym_routine_entries WHERE routine_id = 'erase-routine'"), 0);
-  CHECK_EQ(count("gym_routine_entry_sets WHERE routine_id = 'erase-routine'"), 0);
-  CHECK_EQ(count("gym_log_share_sessions WHERE share_id = 'erase-log-share'"), 0);
-  CHECK_EQ(count("sync_spent WHERE scope_key = 'acct:SAM/gym'"), 0);
-  // Roadmap's engine rows go with the account's scopes (db/schema.sql, Roadmap on the engine).
-  CHECK_EQ(count("roadmap_trees WHERE scope_key = 'acct:SAM/roadmap'"), 0);
-  CHECK_EQ(count("roadmap_nodes WHERE scope_key = 'tree:t_erase_sam_engine'"), 0);
-  // Its roadmaps' activity, cards and the marks other accounts made on them go with them, as their old rows do.
-  CHECK_EQ(count("tree_ops WHERE tree_id = 't_erase_sam_engine'"), 0);
-  CHECK_EQ(count("tree_og_images WHERE tree_id = 't_erase_sam_engine'"), 0);
-  CHECK_EQ(count("sync_scopes WHERE key = 'acct:EVE/overlay/t_erase_sam_engine'"), 0);
-  CHECK_EQ(count("roadmap_progress WHERE scope_key = 'acct:EVE/overlay/t_erase_sam_engine'"), 0);
-  CHECK_EQ(count("roadmap_trees WHERE id = 't_erase_eve_engine'"), 1);
-  CHECK_EQ(count("tree_ops WHERE tree_id = 't_erase_eve_engine'"), 1);
-  CHECK_EQ(count("sync_results WHERE replica = 'erase-replica'"), 0);
   // What the erasure keeps, and everything of another account's.
   CHECK_EQ(count("ai_installation_accounts WHERE account_id = 'SAM' AND device_id = 'erase-pgtest-device'"), 1);
   CHECK_EQ(count("account_closures WHERE account_id = 'SAM'"), 1);
@@ -428,22 +320,16 @@ INSERT INTO ai_consent (user_id, feature, answer, answered_at_ms, stored_at_ms) 
   // The account's grant outlives it without its account, owed a close in the AI service (subscriptions.md §6.4).
   CHECK_EQ(count("period_grants WHERE period_id = '6e7a5e00-0000-4000-8000-0000000e7a5e' AND account_id IS NULL "
                  "AND erased_at_ms IS NOT NULL AND owed_since_ms IS NOT NULL"), 1);
-  CHECK_EQ(unbindsOwed, 1);
+  CHECK_EQ(toldErased, 1);
   CHECK_EQ(count("users WHERE id = 'EVE'"), 1);
-  CHECK_EQ(count("trees WHERE id = 't_erase_eve'"), 1);
-  CHECK_EQ(count("tree_nodes WHERE tree_id = 't_erase_eve'"), 1);
-  CHECK_EQ(count("node_progress WHERE tree_id = 't_erase_eve'"), 1);
-  CHECK_EQ(count("journal_page WHERE user_id = 'EVE'"), 1);
   CHECK_EQ(count("feedback WHERE user_id = 'EVE' AND message = 'erase eve typed sam'"), 1);
-  CHECK_EQ(count("gym_sessions WHERE user_id = 'EVE'"), 1);
-  CHECK_EQ(count("gym_exercises WHERE id = 'back-squat'"), 1);
 
   eraseLeftovers(repo);
 }
 
 TEST(pg_auth_a_revive_that_commits_first_keeps_the_account_from_erasure) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
-  PgAuthRepository repo{pgTestPool(), nullptr, {roadmapAccountErasure()}};
+  PgAuthRepository repo{pgTestPool()};
   eraseLeftovers(repo);
   {
     PgLease c{*pgTestPool()};
@@ -468,7 +354,7 @@ TEST(pg_auth_a_revive_that_commits_first_keeps_the_account_from_erasure) {
 
 TEST(pg_auth_a_close_from_before_closes_at_existed_is_never_final_until_a_deploy_dates_it) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
-  PgAuthRepository repo{pgTestPool(), nullptr, {roadmapAccountErasure()}};
+  PgAuthRepository repo{pgTestPool()};
   eraseLeftovers(repo);
   {
     PgLease c{*pgTestPool()};
@@ -484,7 +370,7 @@ TEST(pg_auth_a_close_from_before_closes_at_existed_is_never_final_until_a_deploy
 
 TEST(pg_auth_two_first_sign_ins_at_one_address_both_land_on_the_one_account) {
   if (!std::getenv("WM_PG_TEST")) SKIP(kNeedsPostgres);
-  PgAuthRepository repo{pgTestPool(), nullptr, {roadmapAccountErasure()}};
+  PgAuthRepository repo{pgTestPool()};
   eraseLeftovers(repo);
   const User first = repo.createUser(Email{kErasedEmail}, "first");
   const User second = repo.createUser(Email{kErasedEmail}, "second");

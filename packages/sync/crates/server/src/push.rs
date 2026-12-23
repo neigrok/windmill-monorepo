@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::iter;
 use std::ops::ControlFlow;
 use std::slice;
@@ -7,7 +8,7 @@ use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::ReplicaId;
 use sync_core::jcs::{Canonical, ObjectWriter};
-use sync_core::json::Json;
+use sync_core::json::{Json, Object};
 use sync_core::limits::{ByteCount, TRANSIENT_RETRY};
 use sync_core::seq::IntentNumber;
 
@@ -133,6 +134,21 @@ impl PushIntent {
         &self.intent
     }
 
+    // Each text it writes, by its scope, record and field.
+    pub fn texts(&self) -> BTreeSet<Canonical> {
+        let mut texts = BTreeSet::new();
+        for delta in self.intent.get("d").and_then(Json::as_array).unwrap_or_default() {
+            let fields = delta.get("x").and_then(Json::as_object).map_or(&[][..], Object::members);
+            for (field, _) in fields {
+                let named = [self.intent.get("scope"), delta.get("t"), delta.get("id")];
+                let named = named.map(|part| part.cloned().unwrap_or(Json::Null));
+                let named = named.into_iter().chain([Json::String(field.clone())]);
+                texts.insert(Canonical::new(&Json::Array(named.collect())));
+            }
+        }
+        texts
+    }
+
     // Whether it calls a command whose receipt names every scope it wrote, which may fill a response.
     pub fn is_scoped(&self, registry: &Registry) -> bool {
         let name = self.intent.get("cmd").and_then(|called| called.get("name"));
@@ -185,6 +201,10 @@ impl<'r> PushTurn<'r> {
 
     pub fn intent(&self) -> &'r Json {
         self.intent.intent()
+    }
+
+    pub fn texts(&self) -> BTreeSet<Canonical> {
+        self.intent.texts()
     }
 
     pub fn answers(&self) -> usize {

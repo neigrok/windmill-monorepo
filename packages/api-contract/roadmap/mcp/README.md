@@ -1,9 +1,8 @@
 # Roadmap's MCP transcript
 
 `transcript.jsonl` is roadmap's MCP contract as data ([roadmap-service.md](../../../../docs/foundation/roadmap-service.md)
-§7.4): one session of calls through the server, and the exact bytes the server answers each. The role that replays it
-is the server. The C++ backend replays it in `backend/test/products/roadmap/adapters/mcp/WireCorpusTest.cpp`, and the
-Rust roadmap service replays it through its own endpoint in `services/roadmap/tests/api/public/mcp_transcript/`.
+§7.4): one session of calls, and the exact bytes the C++ backend answered each while it served roadmap. The Rust roadmap
+service replays it through its own endpoint in `services/roadmap/tests/api/public/mcp_transcript/`.
 `service-answers.jsonl` holds the steps the Rust service answers differently on purpose.
 
 ## Lines
@@ -72,27 +71,12 @@ The session runs in this order:
 
 The Rust replay holds the session to the service's catalogue, the line of step 0 in `service-answers.jsonl`: it fails
 when a tool listed there, an argument its schema declares, or a value its schema lists (a boolean's two among them) is
-sent by no step that succeeds. Folders alone are let through, each path by its name, since the C++ server has none.
+sent by no step that succeeds. Folders alone are let through, each path by its name, since the server that was recorded has none.
 
 Three answers stay out of the session, and the service's own tests pin them:
 - `pageBytes`, on a page of descriptions past 4 MB: its line would be ten times the whole file;
 - the refusal of a `roadmap_get_nodes` answer past 262144 bytes: 40 KB of arguments for one sentence;
 - what a reader is answered on someone else's shared roadmap: no tool shares one, and the fixture holds none.
-
-## Regenerating
-
-```sh
-WM_REGEN_WIRE_CORPUS=1 ./build/windmill_mcp_tests
-```
-
-The run replays the file through the C++ server and writes the replay over it, then fails on purpose: a regeneration
-is never a green run. It writes the fixture, each step's number and each answer, and keeps every byte the author wrote
-of each step's `caller`, `method` and `params`. To add a step, write a line holding those three where the session's
-state gives it its input, and regenerate. Then read the difference and run again without the variable.
-
-A change to an answer is a reviewed change to this file. The review reads the difference, and the landing that
-changes an answer says why. While the C++ server serves the contract, the transcript holds its answers and does not
-change for the Rust service: that service's own answers are data beside it.
 
 ## The service's answers
 
@@ -114,7 +98,7 @@ edits and reads, and fails when:
 cd services/roadmap && WM_REGEN_SERVICE_ANSWERS=1 cargo test -p server --test api mcp_transcript
 ```
 
-The run writes the service's answers over the lines and fails on purpose, as the transcript's regeneration does. It
+The run writes the service's answers over the lines and fails on purpose: a regeneration is never a green run. It
 keeps each line's `changes`, drops a stale line, and prints two lists.
 
 - **The lines that moved**, each with the place where its old answer and the service's part. Read every one against its
@@ -127,9 +111,10 @@ keeps each line's `changes`, drops a stale line, and prints two lists.
 Once a change is decided, give it its bullet and id below, name the id in the step's line (a new line starts with an
 empty `answer`), and regenerate.
 
-When the C++ server is retired, each line's answer takes its step's place in `transcript.jsonl`, and
-`service-answers.jsonl` and the list below go. The session then gains the steps that send what the replay lets
-through until then: `roadmap_update_folders`, and the `folder` arguments.
+Nothing writes `transcript.jsonl` again: the server that answered it is gone. What is left to do is to fold the two into
+one: each line's answer takes its step's place in `transcript.jsonl`, `service-answers.jsonl` and the list below go, and
+the session gains the steps that send what the replay lets through until then: `roadmap_update_folders`, and the `folder`
+arguments.
 
 ## Intended changes
 
@@ -259,10 +244,6 @@ Kept as the C++ door has it, though it reads like a defect:
   writes each sent kind whole (its hue, label, description and order, a text left out written empty) and kills every
   other kind the subtree holds, one a phone added between the planting and the legend among them. The legend the
   caller sent is the legend the subtree is born with.
-
-What no call can express stays with the C++ tests (`ToolErrorContractTest.cpp`): rules over the catalogue's
-declarations, the quickstart resource, a string that is not UTF-8, which no JSON text carries, and what the tool host
-answers only to a caller in its own process.
 
 ## Dead sentences
 

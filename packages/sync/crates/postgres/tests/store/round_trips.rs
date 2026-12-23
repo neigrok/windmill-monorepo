@@ -8,7 +8,7 @@ use sync_conformance::relay::Relay;
 use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId, RequestId, TreeId};
-use sync_core::json::{Json, Object};
+use sync_core::json::Json;
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::{IntentNumber, NameOrder, Seq};
@@ -99,7 +99,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         batch.put_row(RowWrite::new(scope.clone(), &second_lap));
         batch.put_row(row_write(&registry, &overlay_key, oak));
         for (key, text) in [(&first_title, "Big task"), (&first_body, "Big body")] {
-            batch.keep_revision(Revision::new(key.clone(), text, Object::default(), started_at));
+            batch.keep_revision(Revision::new(key.clone(), text, started_at));
         }
         batch.put_replica(Replica::new(replica, john.clone(), started_at));
         batch.put_result(StoredResult::new(result_key, digest, Some(Json::Null), 0));
@@ -214,7 +214,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
 
             let ten = RevisionBudget::new(10, 10, budget, Duration::from_secs(1));
             let replaced = BTreeSet::from([title.clone()]);
-            let small_task = Revision::new(first_title.clone(), "Small task", Object::default(), started_at);
+            let small_task = Revision::new(first_title.clone(), "Small task", started_at);
 
             let mut batch = Batch::new();
             batch.keep_revision(small_task);

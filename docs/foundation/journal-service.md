@@ -1,7 +1,7 @@
 # The journal service
 
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, principles (`P-n`),
-invariants (`INV-n`), changes asked of others (`L-n`, `E-n`, `C-n`) and rulings (`R-n`) are numbered so
+invariants (`INV-n`), changes asked of others (`E-n`, `C-n`) and rulings (`R-n`) are numbered so
 reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
@@ -19,7 +19,7 @@ tree (`t_b367a955fc55bdce`) and those around it.
 **Not here:**
 - What a page means and how a device edits it: [engine.md A.3](engine.md#a3-journal). This document cites it and
   changes it only where §2 burns or adds something.
-- What an echo is and how one is chosen: [ECHOES.md](../../backend/products/journal/ECHOES.md). The algorithms,
+- What an echo is and how one is chosen: [ECHOES.md](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/journal/ECHOES.md). The algorithms,
   prompts and thresholds move as they are. Their planned rework comes after the move (R-4).
 - Talk, which runs between the device and the AI service, and touches no journal server
   ([journal-talk.md](journal-talk.md)).
@@ -63,7 +63,7 @@ Two things set it apart from roadmap:
 | `corpusStamp`, an md5 over the account's passages and body stamps | gone: a page is reopened by what changed (§7.2) |
 | `POST /v1/admin/journal/echo/sweep` | gone: with owed rows there is nothing to sweep. A rejudge is a version change |
 | `journal_page`'s stamp columns and `updated_at`, `journal_sync_state`, `journal_page_revision` | the library's own rows and revisions |
-| `PgJournalState::load`, which reads every claim receipt of the account at each command | one read by key |
+| `journal.savePage`, `journal.claimPage`, claim receipts, content stamps and the content clock | gone: a page is written as any record is (engine.md A.3) |
 
 ### §2.2 What is new
 
@@ -79,12 +79,12 @@ Each row is a place where the quick way was open. The owner may take it back (§
 |---|---|---|
 | Port the in-memory queue and the repair pass | A restart loses the queue; a second pass has to find what was lost; the daily limits reset | a row a page, written by the admission (§7) |
 | Give journal the platform's pass-signing key, or one of its own | A second service could sign for any account, whatever the person answered | the platform signs one pass a call (§7.4) |
-| Keep revisions in a journal table, pruned by its projection | Two stores of one fact, and the library's own table filling beside it | the library's retention learns a budget (L-1) |
+| Keep revisions in a journal table, pruned by its projection | Two stores of one fact, and the library's own table filling beside it | the library's retention has a budget (§6.3) |
 | One `domain` crate for pages and Echoes | Nothing stops the page rules from reaching into Echoes | two crates, and one direction between them (§4) |
 
 ## §3 Vocabulary
 
-A.3's words stand: page, day, document, content stamp, claim, receipt, content clock, revision. This document adds:
+A.3's words stand: page, day, rating, delete, older version. This document adds:
 - **Rails, projection, copy, credential resolution:** as roadmap-service.md §3.
 - **Echo page:** a page as Echoes knows it: whether it holds writing, its source, the hash of its body, and what is owed
   for it.
@@ -97,9 +97,9 @@ A.3's words stand: page, day, document, content stamp, claim, receipt, content c
 ```text
 services/journal/
   crates/
-    pages/      the page's rules: day, document, content stamp, clock, claim and its join, receipts
+    pages/      what a page is to the service: its day, its words, and whether they are writing
     echoes/     passages, reconcile, retrieval, selection, verdicts, the echo page and what it owes
-    binding/    the engine binding: registry, record codec, rules, commands, projection
+    binding/    the engine binding: registry, record codec, rules, projection
     storage/    the `journal` schema, implementing the ports of `pages` and `echoes`
     models/     the edges Echoes calls: the embedder, the AI service, the platform's pass door
     actions/    one file per operation the doors and the worker call
@@ -132,46 +132,17 @@ service shell taken out of `services/roadmap`, as telemetry comes from
 
 ### §5.1 Pages (`pages`)
 
-Every type is built by `::new` from values that meet A.3, and a refused one names the bound that refused it. What a
-page already holds is read as it is and not judged, since an old page may stand past a bound:
-`HeldDocument` is such a document, and `Page::held` such a page.
+The library writes a page: its text, its ratings and its older versions (§6). This crate holds what the service itself has
+to know of one.
 
 | Type | Holds |
 |---|---|
 | `Day` | a day that exists in the Gregorian calendar, years 0001–9999 |
-| `Body` | text of at most 131,072 UTF-8 bytes, kept byte for byte |
-| `Rating` | an integer 0–10. No rating means unanswered, and zero is an answer |
-| `Document` | body, mood, energy and source. A body with no writing makes the empty document: `""`, no ratings, typed |
-| `HeldDocument` | a document as a page holds it, not judged: an adopted one may be longer than a `Body`, or blank with ratings. Only a `Document` can be saved |
-| `ClockPair` | `{ms, counter}`: what a content clock keeps and a content stamp begins with |
-| `DocumentStamp` | a `ClockPair` and its actor, `{ms, counter, actor}`, ordered as D-1. Never an envelope stamp |
-| `ContentClock` | the server's own clock for stamps it mints: a `ClockPair`, actor `srv` |
-| `Page` | a day, its `HeldDocument` and its stamp |
-| `Claim` | what a signed-out device wrote on a day, and the claim's id. It names no day: the day is the page's it is laid on |
-| `ClaimReceipt` | the proof that a claim reached the account: its id, the day and the minted stamp. The binding stores the arguments' digest beside it |
+| `Month` | the month a day is in |
+| `Document` | a page's words and how they arrived, typed or spoken |
 
-The operations are the two commands' steps, each a pure function:
-
-```rust
-impl Page {
-    pub fn first(day: Day, document: Document, stamp: DocumentStamp) -> Page;
-    pub fn save(self, document: Document, stamp: DocumentStamp) -> SaveOutcome;
-    pub fn claim(self, claim: &Claim, clock: ContentClock, now: EpochMillis) -> Result<ClaimOutcome, ClaimRefusal>;
-}
-
-pub enum SaveOutcome {
-    Stands(Page),
-    Replaced(Page),
-}
-```
-
-- `save` answers `Stands` where the held stamp is equal or later, and nothing is written.
-- `claim` joins the two bodies by A.3's four cases in one function, `Document::joined`, and mints a stamp strictly
-  above the page's. The page's text is already part of the claim's only in whole words (E-2).
-- A day without a page takes any valid stamp, the unset one `{0, 0, ""}` among them, so the binding tells "no page" from an
-  empty page of that stamp: a day's first save is `Page::first`, and never `save`. A claim there meets `Page::empty`.
-- "No writing" is one function over engine.md §6.11's whitespace set, and every reader uses it.
-- `Debug` prints a body's length, and never a word or a rating (P-5).
+- "No writing" is one function, `Document::has_writing`, over engine.md §6.11's whitespace set, and every reader uses it.
+- `Debug` prints a body's length, and never a word (P-5).
 
 ### §5.2 Echoes (`echoes`)
 
@@ -200,56 +171,25 @@ The pipeline's parts move one to one, each a file under one name:
 
 ### §6.1 Registry
 
-`packages/api-contract/journal/sync` holds journal's registry and its vectors, which the service claims through
-`sync_conformance`. A page is a day with its text, mood, energy and source.
+`packages/api-contract/journal/sync` holds journal's registry and the corpus of its rules, which the binding's tests run
+whole.
 
 ### §6.2 Rules
 
-- **A page's text** is a text of the engine: a write names the text it was typed over, and two devices' edits merge
-  (engine.md §6.11). Mood and energy are registers.
-- **A write that leaves a page blank** is its delete. It clears the ratings and forgets the older versions, also where words the
-  delete never saw keep the page standing (R-16, R-17).
-- `journalState` is client-written and ranked, so the library's own checks cover it.
-- The binding has no commands and no inverses, and reads no other scope.
+A.3 is the law, and the registry states most of it: what a page holds, its bounds, that two edits of its text merge, and
+that a blank text forgets the older ones. The binding adds two things: a page's day exists in the Gregorian calendar, or
+the write is refused `invalid`; and the budget of older versions (§6.3). It has no commands and no inverses, and reads no
+other scope.
 
-### §6.3 Revisions: the one change the library needs
+### §6.3 Older versions
 
-A.3 keeps every replaced body within a budget: the newest 10 of a day, then across the account the newest 500, 8 MiB and
-90 days. `RevisionsKept` (`packages/sync/crates/server/src/ports/product.rs`) says only `All` or `Latest(n)` a field, and
-`sync.text_revisions` holds no date. So journal cannot state its rule, and `journal/revisions.json` cannot pass.
+The library keeps every text a write replaces, with the time of the admission that replaced it, and prunes in the statement
+that keeps one; nothing else prunes ([sync-server.md](sync-server.md) §6.4). Journal's policy is
+`RevisionsKept::Within`: the newest 10 of a day, then across the account the newest 500, 8 MiB and 90 days. A page left
+blank forgets its own at once, by `blankForgets`, and no other day's.
 
-- **L-1.** `RevisionsKept` gains a third policy. It names no product:
-
-  ```rust
-  pub enum RevisionsKept {
-      All,
-      Latest(usize),
-      Within(RevisionBudget),
-  }
-
-  pub struct RevisionBudget {
-      latest_per_field: usize,
-      latest_per_scope: usize,
-      bytes_per_scope: u64,
-      age: Duration,
-  }
-  ```
-
-  A migration adds `archived_at` to `sync.text_revisions`, the admission's server time. An insertion prunes in the
-  same statement that writes, in A.3's order; nothing else prunes.
-- **L-2.** The import's `revision` entry carries `archived_at`, so a copied revision keeps its age.
-
-Both are one pull request in `packages/sync`, where changes go one at a time.
-
-- **L-4.** A blank page forgets its older versions (the owner, 2026-12-23). A budget cannot say this, and no binding can
-  do it: `sync.*` is closed to a product's SQL. So journal's registry marks `body` `blankForgets` (engine.md §6.11
-  step 5), and the library does it in the same batch, for that day alone ([sync-server.md](sync-server.md) §6.4,
-  Forgotten texts).
-
-Without L-4 a deleted page's text would outlive the switch, so `revisions.json` and `admit.json` gate the binding.
-
-No door reads a revision: it is the operator's way to give someone back a page that was overwritten.
-R-9 offers a simpler rule.
+No door reads an older version: it is the operator's way to give someone back a page that was overwritten. R-9 offers a
+simpler rule.
 
 ### §6.4 Projection
 
@@ -265,8 +205,6 @@ with the account's other later days (§7.2). No echo is served with either side 
 
 | Table of schema `journal` | One row for each | Replaces |
 |---|---|---|
-| `claim_receipts` | account and claim | `journal_claim_receipts` |
-| `content_clocks` | account | `journal_content_clock` |
 | `echo_accounts` | account | the live queue's counters, `turnedOnSince` |
 | `echo_pages` | account and day | `journal_page_curation`, the live queue |
 | `spans` | passage | `journal_span` |
@@ -274,7 +212,7 @@ with the account's other later days (§7.2). No echo is served with either side 
 | `echo_dismissals` | pair of text hashes | `journal_echo_dismissal` |
 | `echo_signals` | answer to an echo | `journal_echo_signal` |
 
-Eight tables stand where thirteen did. Product SQL names only this schema (sync-server.md §5.3).
+Six tables stand where thirteen did. Product SQL names only this schema (sync-server.md §5.3).
 
 ## §7 Echoes at work
 
@@ -492,7 +430,7 @@ service has acknowledged (C-1).
 ### §8.3 REST
 
 The routes, their status codes and their error sentences are
-[the journal's ARCHITECTURE.md](../../backend/products/journal/ARCHITECTURE.md)'s.
+[the journal's ARCHITECTURE.md](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/journal/ARCHITECTURE.md)'s.
 
 | Route | Answers |
 |---|---|
@@ -577,8 +515,7 @@ once the first pages have been judged.
 
 ## §13 Testing
 
-- **`pages`:** unit tests of the join, the stamp order and the empty document, and the shared vectors
-  (`packages/api-contract/journal/domain`).
+- **`pages`:** unit tests of the calendar and of what counts as writing.
 - **`binding`:** journal's corpus over both stores, and the differential fuzz against the JS reference's journal.
 - **`echoes`:** the recorded answers its crate already replays against C++'s.
 - **Owed work:** each row of §7.2 and §7.4, a save during a derivation, a restart with work claimed, and turning Echoes on

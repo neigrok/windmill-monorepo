@@ -5,7 +5,6 @@
 #include "platform/ports/AuthRepository.h"
 #include "platform/ports/Clock.h"
 #include "platform/ports/EmailSender.h"
-#include "platform/ports/SessionRevocations.h"
 #include "platform/ports/SignupFork.h"  // ForkDescription
 #include "platform/ports/TokenGenerator.h"
 
@@ -38,25 +37,16 @@ struct LiveSession {
   UnixMs expiresAt = 0;
 };
 
-// The replicas a session last pushed for (SessionReplicas): the platform's sync, which gym's service takes over, and
-// roadmap's and journal's as their services report them. Each nullopt before its first.
-struct PushedReplicas {
-  std::optional<std::string> sync;
-  std::optional<std::string> roadmap;
-  std::optional<std::string> journal;
-};
-
 // Holds no policy of its own: lifetimes, limits, the name cap and the close grace live in
-// domain/Auth. Every session it revokes is told to `revocations` once its row is gone. A close is
-// revived by a sign-in within its grace, without the credentials the close revoked; past it, the
-// account is erased, by the sign-in that meets it first or by eraseFinalCloses.
+// domain/Auth. A close is revived by a sign-in within its grace, without the credentials the close
+// revoked; past it, the account is erased, by the sign-in that meets it first or by eraseFinalCloses.
 // Where that erasure is owed to a product service, the account holds its address until every service erased it: a
 // sign-in that meets it answers AccountErasing in place of its result, before it spends the credential it came with, so
 // its retry signs in.
 class AuthService {
 public:
   AuthService(AuthRepository& repo, EmailSender& email, TokenGenerator& tokens, Clock& clock,
-              AccountFootprint& footprint, SessionRevocations& revocations, std::string appBaseUrl);
+              AccountFootprint& footprint, std::string appBaseUrl);
 
   enum class RequestResult { sent, invalidEmail, rateLimited, unreachable };
 
@@ -165,9 +155,9 @@ public:
   // liveSession, touched: what a session is once the platform has been asked as it. nullopt as well when the session is
   // gone by the time it is touched, as one signed out between the read and the write.
   std::optional<LiveSession> revalidate(const std::string& digest, const SessionContext& ctx = {});
-  // The replicas the session whose token's digest is `sessionDigest` last pushed for (web-device-parity.md §7, Cleared;
-  // roadmap-service.md §8.2); none when there is no such session.
-  PushedReplicas replicasOf(const std::string& sessionDigest);
+  // The session `digest` keys as it is stored, its replicas with it (web-device-parity.md §7, Cleared); none when there is
+  // no such session.
+  std::optional<StoredSession> storedSession(const std::string& digest);
   // The session whose id is `sessionId` last pushed `service`'s product for `replica`, as the service reports it. False,
   // with nothing written, when no live session has that id.
   bool recordServiceReplica(ProductService service, const std::string& sessionId, const std::string& replica);
@@ -178,10 +168,13 @@ public:
 
   std::vector<SessionView> listSessions(const UserId& userId, const std::string& currentDigest);
 
-  // `revokedCurrent` tells the edge to also clear the cookie; `notFound` is a foreign or unknown id.
-  enum class RevokeOutcome { revoked, revokedCurrent, notFound };
-  RevokeOutcome revokeSession(const UserId& userId, const std::string& sessionId,
-                              const std::string& currentDigest);
+  // Ends the session `sessionId` names as `caller`, whose own is `currentDigest`. `ended`: no session of that id is live,
+  // so a repeat ends as the first did, a repeat sent as the session it ended included; `endedCurrent`: the caller's own
+  // went now, which tells the edge to clear the cookie too. `unproven`: it is live and no account is signed in to end it;
+  // `anothers`: it is another account's.
+  enum class RevokeOutcome { ended, endedCurrent, unproven, anothers };
+  RevokeOutcome revokeSession(const std::optional<UserId>& caller, const std::string& sessionId,
+                              const std::optional<std::string>& currentDigest);
 
   // Every session but the caller's own current one.
   void signOutEverywhere(const UserId& userId, const std::string& currentDigest);
@@ -195,7 +188,7 @@ public:
       const std::string& proof, UnixMs requestedAt);
 
   // Erases accounts whose close is final, the earliest first and at most `limit`, each with every
-  // database row any product keys to it, or owes the product services their erasure first. Answers how many went here;
+  // row the platform keys to it, or owes the product services their erasure first. Answers how many went here;
   // one that fails is reported and the rest still go.
   int eraseFinalCloses(int limit);
 
@@ -221,7 +214,6 @@ private:
   TokenGenerator& tokens_;
   Clock& clock_;
   AccountFootprint& footprint_;
-  SessionRevocations& revocations_;
   std::string appBaseUrl_;
 };
 

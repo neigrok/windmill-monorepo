@@ -355,7 +355,7 @@ export function evaluateRestore(registry, { stored, spent, epoch }, args) {
         if (written.f) delta.f = { ...delta.f, ...written.f };
         if (written.x) delta.x = { ...delta.x, ...written.x };
       } else if (op.slot.kind === 'field') delta.f = { ...delta.f, [op.slot.name]: [op.before, null] };
-      else delta.x = { ...delta.x, [op.slot.name]: { text: op.before, replace: true, archiveNonempty: false, archive: {} } };
+      else delta.x = { ...delta.x, [op.slot.name]: { text: op.before, replace: true } };
       outcomes.push({ index, s: 'applied' });
       return undefined;
     }

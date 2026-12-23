@@ -237,8 +237,8 @@ async fn a_text_kept_before_its_time_was_recorded_counts_as_replaced_at_the_migr
              delete from sync.migrations where version = 13;
              insert into sync.scopes (key, kind, owner, state, seq, counters, digest, open, clock_ms)
              values ('acct:John Doe/probe', 'product', 'John Doe', 'alive', 2, '{}', sha256(''), false, 0);
-             insert into sync.text_revisions (scope_id, type, id, field, rev, text, archive, text_hash, archive_hash)
-             select id, 'card', '\"card0001\"', 'title', 1, 'Big task', '{}', sha256('Big task'), sha256('{}')
+             insert into sync.text_revisions (scope_id, type, id, field, rev, text, text_hash)
+             select id, 'card', '\"card0001\"', 'title', 1, 'Big task', sha256('Big task')
              from sync.scopes",
         )
         .execute(&pool)
@@ -273,9 +273,9 @@ async fn a_pending_migration_waits_for_the_store_to_itself_and_two_processes_at_
         sqlx::raw_sql(
             "alter table sync.results drop column result_hash;
              alter table sync.requests drop column result_hash, drop column parts_hash;
-             alter table sync.text_revisions drop column text_hash, drop column archive_hash;
+             alter table sync.text_revisions drop column text_hash, add column archive text not null default '{}';
              alter table sync.meta drop column visibility;
-             delete from sync.migrations where version = 7",
+             delete from sync.migrations where version in (7, 14)",
         )
         .execute(&pool)
         .await

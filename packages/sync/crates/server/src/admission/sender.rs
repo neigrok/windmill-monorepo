@@ -1,6 +1,8 @@
 use sync_core::clock::EpochMs;
 use sync_core::digest::PayloadDigest;
 use sync_core::id::{AccountId, GestureId, ReplicaId};
+use sync_core::jcs::Canonical;
+use sync_core::json::Json;
 use sync_core::seq::IntentNumber;
 
 use crate::admission::requests::CallPart;
@@ -48,6 +50,22 @@ impl<'c> Admission<'c> {
             origin,
             server_now,
         }
+    }
+
+    // A replica's intent, known by its number and its digest.
+    pub fn numbered(
+        caller: &'c AccountId,
+        replica: &ReplicaId,
+        n: IntentNumber,
+        intent: &Json,
+        server_now: EpochMs,
+    ) -> Self {
+        let sender = Sender::Replica {
+            replica: *replica,
+            n,
+            digest: PayloadDigest::new(&Canonical::new(intent)),
+        };
+        Self::new(caller, sender, server_now)
     }
 
     pub fn caller(&self) -> &'c AccountId {

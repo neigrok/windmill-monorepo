@@ -115,11 +115,8 @@ impl<'r> RecordRules<'r> {
     fn find_field_faults(&self, record: &Record) -> Vec<ImportRule> {
         let mut rules = Vec::new();
 
-        for (part, field) in record.undeclared_fields() {
-            rules.push(ImportRule::UnknownField {
-                part: part.name(),
-                field: field.into(),
-            });
+        for (part, _) in record.undeclared_fields() {
+            rules.push(ImportRule::UnknownField { part: part.name() });
         }
         for (field, register) in record.lattices().registers() {
             if let Err(error) = self.registry.check_field_value(field, register.value()) {

@@ -12,21 +12,23 @@ using namespace wm::fake;
 
 namespace {
 struct ClosureHttp {
-  struct Revocations : FakeSessionRevocations {
-    bool fail = false;
-    void revoked(const std::vector<std::string>& values) override {
-      FakeSessionRevocations::revoked(values);
-      if (fail) throw std::runtime_error("private postcommit notification fault");
+  // A store whose commit went through and whose answer to it can be lost on the way back.
+  struct Store : FakeAuthRepository {
+    bool losesCommitAnswer = false;
+    AccountCloseResult closeWithReceipt(const UserId& userId, const AccountClosure& operation,
+                                        const std::string& sessionDigest, Clock& clock) override {
+      const AccountCloseResult closed = FakeAuthRepository::closeWithReceipt(userId, operation, sessionDigest, clock);
+      if (losesCommitAnswer) throw std::runtime_error("private postcommit fault");
+      return closed;
     }
   };
   FakeMcpKeyRepository keys;
-  FakeAuthRepository repo;
+  Store repo;
   FakeEmail email;
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  Revocations revoked;
-  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(repo, email, tokens, clock, footprint, revoked, "https://windmill.works");
+  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(repo, email, tokens, clock, footprint, "https://windmill.works");
   AuthApi api{auth, nullptr, false, SessionCookieScopes{"", ""}};
   UserId account{"e1000000-0000-4000-8000-000000000001"};
   Json::Value input{Json::objectValue};
@@ -104,7 +106,6 @@ TEST(account_deletion_lost_response_recovers_without_session_and_replays_never_r
   expected["closingOn"] = "2023-12-14T22:13:20Z";
   expected["receiptExpiresMs"] = Json::UInt64(h.clock.now + AuthPolicy::closeReceiptLifetimeMs);
   CHECK_EQ(*closed->getJsonObject(), expected);
-  CHECK_EQ(h.revoked.digests, (std::vector<std::string>{h.tokens.digestOf("s-closure")}));
   const auto retry = h.call(true, h.input, "s-closure");
   CHECK_EQ(retry->statusCode(), drogon::k401Unauthorized);
   CHECK_EQ(*retry->getJsonObject(), answer("pending", "unauthenticated"));
@@ -174,7 +175,6 @@ TEST(account_deletion_validation_and_clock_refusals_do_not_close_or_revoke) {
   CHECK_FALSE(h.repo.findUserById(h.account)->deletedAt.has_value());
   CHECK(h.auth->revalidate(h.auth->digestOf("s-closure")).has_value());
   CHECK(h.repo.closures.empty());
-  CHECK(h.revoked.digests.empty());
   CHECK_EQ(h.keys.keys.size(), std::size_t{1});
 }
 
@@ -198,7 +198,7 @@ TEST(account_deletion_storage_failure_stays_unknown_and_preserves_the_operation_
 TEST(account_deletion_postcommit_failure_recovers_and_observes_only_static_metadata) {
   ClosureHttp h;
   ClosureObservation observations;
-  h.revoked.fail = true;
+  h.repo.losesCommitAnswer = true;
   const auto failed = h.call(true, h.input, "s-closure");
   CHECK_EQ(failed->statusCode(), drogon::k503ServiceUnavailable);
   CHECK_EQ(*failed->getJsonObject(), answer("pending", "temporarily_unavailable"));
@@ -219,7 +219,7 @@ TEST(account_deletion_postcommit_failure_recovers_and_observes_only_static_metad
   CHECK_EQ(outcomes, (std::vector<std::pair<std::string, std::string>>{
       {"platform.DELETE.v1.me", "failed"}, {"auth.account.closure.read", "ok"}}));
   for (const auto& secret : {h.account.str(), h.input["operationId"].asString(), h.input["proof"].asString(),
-      std::string("closure@example.com"), std::string("s-closure"), std::string("private postcommit notification fault")})
+      std::string("closure@example.com"), std::string("s-closure"), std::string("private postcommit fault")})
     CHECK_EQ(serialized.find(secret), std::string::npos);
 }
 

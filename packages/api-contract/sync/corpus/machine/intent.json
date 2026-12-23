@@ -198,10 +198,10 @@
     }
   },
   {
-    "name": "sent --skew-return--> ready",
+    "name": "sent --return--> ready",
     "input": {
       "from": "sent",
-      "event": "skew-return",
+      "event": "return",
       "to": "ready"
     },
     "expect": {

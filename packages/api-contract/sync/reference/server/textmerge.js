@@ -27,41 +27,62 @@ export function splitWords(text) {
   return { words, gaps };
 }
 
-// The lexicographically least shortest script under keep < delete < insert.
-function leastScript(from, to) {
-  const n = from.length;
-  const m = to.length;
-  const rest = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
-  for (let i = n; i >= 0; i -= 1) {
-    for (let j = m; j >= 0; j -= 1) {
-      if (i === n) rest[i][j] = m - j;
-      else if (j === m) rest[i][j] = n - i;
-      else if (from[i] === to[j]) rest[i][j] = rest[i + 1][j + 1];
-      else rest[i][j] = 1 + Math.min(rest[i + 1][j], rest[i][j + 1]);
+// ends[changes][deletes]: the most words the ends of both texts keep by that many changes, that many of them deletes.
+function scriptEnds(from, to, limits) {
+  const ends = [];
+  let fewer = [0];
+  for (let changes = 0; changes <= limits.MERGE_CHANGES; changes += 1) {
+    const row = new Int32Array(changes + 1);
+    for (let deletes = 0; deletes <= changes; deletes += 1) {
+      let kept = Math.max(fewer[deletes - 1] ?? 0, fewer[deletes] ?? 0);
+      let fromAt = from.length - 1 - kept - deletes;
+      let toAt = to.length - 1 - kept - (changes - deletes);
+      while (fromAt >= 0 && toAt >= 0 && from[fromAt] === to[toAt]) {
+        kept += 1;
+        fromAt -= 1;
+        toAt -= 1;
+      }
+      row[deletes] = kept;
     }
-  }
+    ends.push(row);
+    fewer = row;
 
+    const deletes = row.findIndex((kept, among) => kept + among >= from.length && kept + changes - among >= to.length);
+    if (deletes !== -1) return { ends, deletes };
+  }
+  return null;
+}
+
+// The lexicographically least shortest script under keep < delete < insert.
+function leastScript(from, to, { ends, deletes }) {
   const script = [];
-  let i = 0;
-  let j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && from[i] === to[j]) {
-      script.push({ op: 'keep', word: from[i] });
-      i += 1;
-      j += 1;
-    } else if (i < n && rest[i + 1][j] + 1 === rest[i][j]) {
-      script.push({ op: 'delete', word: from[i] });
-      i += 1;
+  let changes = ends.length - 1;
+  let kept = ends[changes][deletes];
+  let fromAt = 0;
+  let toAt = 0;
+  while (fromAt < from.length || toAt < to.length) {
+    if (fromAt < from.length && from[fromAt] === to[toAt]) {
+      script.push({ op: 'keep', word: from[fromAt] });
+      kept -= 1;
+      fromAt += 1;
+      toAt += 1;
+      continue;
+    }
+
+    changes -= 1;
+    if (deletes > 0 && ends[changes][deletes - 1] >= kept) {
+      script.push({ op: 'delete', word: from[fromAt] });
+      deletes -= 1;
+      fromAt += 1;
     } else {
-      script.push({ op: 'insert', word: to[j] });
-      j += 1;
+      script.push({ op: 'insert', word: to[toAt] });
+      toAt += 1;
     }
   }
   return script;
 }
 
-// The common beginning is kept, then the common end; what is between them takes the least script, or past
-// MERGE_WORK_CELLS gives way whole.
+// The common beginning is kept, then the common end; between them runs the least script, or all gives way.
 export function editScript(from, to, limits = CONSTANTS) {
   let start = 0;
   while (start < from.length && start < to.length && from[start] === to[start]) start += 1;
@@ -76,13 +97,12 @@ export function editScript(from, to, limits = CONSTANTS) {
   const steps = (op, words) => words.map((word) => ({ op, word }));
   const taken = from.slice(start, fromEnd);
   const put = to.slice(start, toEnd);
-  const cells = (taken.length + 1) * (put.length + 1);
-  const between = cells > limits.MERGE_WORK_CELLS ? [...steps('delete', taken), ...steps('insert', put)] : leastScript(taken, put);
+  const ends = scriptEnds(taken, put, limits);
+  const between = ends ? leastScript(taken, put, ends) : [...steps('delete', taken), ...steps('insert', put)];
   return [...steps('keep', from.slice(0, start)), ...between, ...steps('keep', from.slice(fromEnd))];
 }
 
-// One side's edit of the base. `kept[k]` is the base word its word k stands for, or null where the side put
-// the word in; `told` holds the words it put in that the other side's text already has.
+// One side's edit of the base. `kept[k]` is the base word its word k stands for, or null where the side put it in.
 class Edit {
   constructor(side, base, text, limits) {
     const { words, gaps } = splitWords(text);
@@ -91,7 +111,6 @@ class Edit {
     this.words = words;
     this.gaps = gaps;
     this.kept = [];
-    this.told = new Set();
 
     let position = 0;
     for (const { op } of editScript(base.words, words, limits)) {
@@ -100,13 +119,14 @@ class Edit {
     }
   }
 
-  // Maximal runs of changes: the base words [start, end) gave way to this side's words [first, last).
+  // Maximal runs of changes: the base words [start, end) gave way to `run`, each word with its index in this text.
   hunks() {
     const hunks = [];
     let start = 0;
     let first = 0;
     const close = (end, last) => {
-      if (end > start || last > first) hunks.push({ side: this.side, start, end, first, last });
+      const run = this.words.slice(first, last).map((word, k) => ({ word, [this.side]: first + k }));
+      if (end > start || last > first) hunks.push({ side: this.side, start, end, run });
     };
 
     this.kept.forEach((position, index) => {
@@ -117,44 +137,6 @@ class Edit {
     });
     close(this.base.words.length, this.words.length);
     return hunks;
-  }
-
-  // Where this text has `run` whole at the hunk's place, from `first` on, a word of it put in there; or -1.
-  findRun(run, hunk, first) {
-    const left = this.kept.findLastIndex((position) => position !== null && position < hunk.start);
-    const right = this.kept.findIndex((position) => position !== null && position >= hunk.end);
-    const last = Math.min(right === -1 ? this.words.length : right, this.words.length - run.length);
-    for (let at = Math.max(first, left + 1 - run.length); at <= last; at += 1) {
-      const isWhole = run.every((word, k) => word === this.words[at + k] && !this.told.has(at + k));
-      if (isWhole && run.some((_, k) => this.kept[at + k] === null)) return at;
-    }
-    return -1;
-  }
-
-  // A run the other text already has is told there, by words that then all count as put in by the other.
-  tellOnce(other) {
-    let first = 0;
-    for (const hunk of this.hunks()) {
-      const run = this.words.slice(hunk.first, hunk.last);
-      const at = run.length === 0 ? -1 : other.findRun(run, hunk, first);
-      if (at === -1) continue;
-      for (let k = 0; k < run.length; k += 1) {
-        this.told.add(hunk.first + k);
-        other.kept[at + k] = null;
-      }
-      first = at + run.length;
-    }
-  }
-
-  // The words the hunks put in, each with its index in this text.
-  put(hunks) {
-    const words = [];
-    for (const { first, last } of hunks) {
-      for (let index = first; index < last; index += 1) {
-        if (!this.told.has(index)) words.push({ word: this.words[index], [this.side]: index });
-      }
-    }
-    return words;
   }
 }
 
@@ -172,6 +154,25 @@ function findPlaces(hunks) {
     }
   }
   return places;
+}
+
+// The longer of two runs where it begins with the shorter whole, or else ends with it; the shared words are in both texts.
+function sharedRun(heads, mines) {
+  const [longer, shorter] = heads.length < mines.length ? [mines, heads] : [heads, mines];
+  const starts = [0, longer.length - shorter.length];
+  const start = starts.find((at) => shorter.every(({ word }, k) => word === longer[at + k].word));
+  return start === undefined ? undefined : longer.map((word, k) => ({ ...word, ...shorter[k - start] }));
+}
+
+// The words put in at a place: one run for both sides, or head's, then mine's apart from them.
+function putIn({ start, end, hunks }) {
+  const [heads, mines] = ['head', 'mine'].map((side) => hunks.filter((hunk) => hunk.side === side).flatMap((hunk) => hunk.run));
+  const isOneRange = hunks.every((hunk) => hunk.start === start && hunk.end === end);
+  const shared = isOneRange ? sharedRun(heads, mines) : undefined;
+  if (shared) return shared;
+
+  if (heads.length > 0 && mines.length > 0) mines[0].apart = true;
+  return [...heads, ...mines];
 }
 
 // The whitespace between two neighbours of the result.
@@ -192,8 +193,6 @@ export function diff3(baseText, headText, mineText, limits = CONSTANTS) {
   const base = splitWords(baseText);
   const head = new Edit('head', base, headText, limits);
   const mine = new Edit('mine', base, mineText, limits);
-  mine.tellOnce(head);
-  head.tellOnce(mine);
 
   const standing = base.words.map((word, position) => ({ word, base: position }));
   for (const { side, kept } of [head, mine]) {
@@ -204,16 +203,9 @@ export function diff3(baseText, headText, mineText, limits = CONSTANTS) {
 
   let result = [];
   let position = 0;
-  let conflict = false;
-  for (const { start, end, hunks } of findPlaces([...head.hunks(), ...mine.hunks()])) {
-    const heads = head.put(hunks.filter((hunk) => hunk.side === 'head'));
-    const mines = mine.put(hunks.filter((hunk) => hunk.side === 'mine'));
-    if (heads.length > 0 && mines.length > 0) {
-      mines[0].apart = true;
-      conflict = true;
-    }
-    result = result.concat(standing.slice(position, start), heads, mines);
-    position = end;
+  for (const place of findPlaces([...head.hunks(), ...mine.hunks()])) {
+    result = result.concat(standing.slice(position, place.start), putIn(place));
+    position = place.end;
   }
   result = result.concat(standing.slice(position));
 
@@ -225,7 +217,7 @@ export function diff3(baseText, headText, mineText, limits = CONSTANTS) {
     parts.push(word.word);
   });
   if (result.length > 0) parts.push(chosen(base.gaps.at(-1), head.gaps.at(-1), mine.gaps.at(-1)));
-  return { text: parts.join(''), conflict };
+  return { text: parts.join(''), conflict: result.some((word) => word.apart === true) };
 }
 
 // `stored`: {text, rev, merged} of the field ('' at rev 0 when never written). `base`: {rev} or {text}.

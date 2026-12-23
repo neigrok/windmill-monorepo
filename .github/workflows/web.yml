@@ -3,16 +3,14 @@ name: Web Deploy
 # Static Vite build → rsync to the VPS, where the same Caddy that fronts the backend serves
 # ~/windmill/web at $DOMAIN_APP. `check` type-checks the domain and `test` runs the suite, so the web half of the
 # ladder drift gate fires here; `build-and-deploy` bundles what both passed and is the only job that reaches the VPS.
-# Promotion requires compatible live sync metadata; a PR never touches the VPS.
+# A PR never touches the VPS.
 on:
   push:
     branches: [main]
     paths:
       - 'web/**'
       - 'packages/**'
-      - 'backend/deploy/sync_compatibility.py'
       - 'backend/test/deploy/deploy_production_test.py'
-      - 'backend/db/schema.sql'
       - '.claude/skills/verify/SKILL.md'
       - '.github/workflows/web.yml'
       - '.github/actions/browser-system-libraries/**'
@@ -22,9 +20,7 @@ on:
     paths:
       - 'web/**'
       - 'packages/**'
-      - 'backend/deploy/sync_compatibility.py'
       - 'backend/test/deploy/deploy_production_test.py'
-      - 'backend/db/schema.sql'
       - '.claude/skills/verify/SKILL.md'
       - '.github/workflows/web.yml'
       - '.github/actions/browser-system-libraries/**'
@@ -38,8 +34,8 @@ permissions:
 # Runs that can reach the VPS go one at a time in the order they began to wait, which for pushes that are not
 # simultaneous is the order they were pushed; a waiting run is replaced by the next to wait, and a later push carries its
 # commits. Nothing holds a re-run of an older run behind a newer release. A pull request's runs only replace each other.
-# The group's name keeps this workflow among those the ops guards read as deploys: ops-subtree-inventory.yml looks for
-# `deploy-vps` in a top-level concurrency block.
+# The group's name keeps this workflow among those Ops · roadmap copy reads as deploys: it looks for `deploy-vps` in a
+# top-level concurrency block.
 concurrency:
   group: ${{ github.event_name == 'pull_request' && format('web-pr-{0}', github.ref) || 'deploy-vps-web' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -57,8 +53,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      - name: Verify web sync deployment guard
-        run: python3 ../backend/test/deploy/deploy_production_test.py WebCompatibilityTest -v
+      - name: Verify the web deployment
+        run: python3 ../backend/test/deploy/deploy_production_test.py WebDeployTest -v
 
       - uses: actions/setup-node@v5
         with:
@@ -114,9 +110,9 @@ jobs:
     needs: [check, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # The deploy lock, held from reading the host's switch to the rsync so the release is built and promoted against one
-    # state of the server. It is named under the condition the job runs under: a job entering a lock to wait cancels the
-    # one waiting there, so a pull request's job and one a red gate skips name a group of their own.
+    # The deploy lock, so a release never lands while a deploy replaces the services that read it. It is named under the
+    # condition the job runs under: a job entering a lock to wait cancels the one waiting there, so a pull request's job
+    # and one a red gate skips name a group of their own.
     concurrency:
       group: ${{ github.event_name != 'pull_request' && needs.check.result == 'success' && needs.test.result == 'success' && 'deploy-vps' || format('web-no-deploy-{0}', github.run_id) }}
       cancel-in-progress: false
@@ -137,43 +133,6 @@ jobs:
           path: web/public/models
           key: models-${{ hashFiles('web/scripts/fetch-model.mjs') }}
 
-      # The roadmap room reads the device's copy, which only a server that serves roadmap's scopes answers, so a build that
-      # can reach the host reads the running server's switch (backend/deploy/README.md, "Roadmap's switch onto the sync
-      # engine"), and the release is held, here and by the preflight below, where it is not on.
-      - name: Read roadmap's switch on the host
-        id: roadmap
-        if: github.event_name != 'pull_request'
-        env:
-          SSH_KEY: ${{ secrets.SSH_KEY }}
-          SSH_HOST: ${{ secrets.SSH_HOST }}
-          SSH_USER: ${{ secrets.SSH_USER }}
-          SSH_PORT: ${{ vars.SSH_PORT }}
-        run: |
-          set -euo pipefail
-          key=$(mktemp)
-          trap 'rm -f "$key"' EXIT
-          printf '%s\n' "$SSH_KEY" > "$key"
-          chmod 600 "$key"
-          room=$(ssh -i "$key" -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new "$SSH_USER@$SSH_HOST" \
-            'cd ~/windmill && docker compose exec -T server sh -c "if grep -Fzxq ROADMAP_ENGINE_ENABLED=1 /proc/1/environ; then echo on; else echo off; fi"' \
-            < /dev/null 2> /dev/null || true)
-          if [ "$room" != on ] && [ "$room" != off ]; then
-            echo "FAIL the running server's roadmap switch could not be read" >&2
-            exit 1
-          fi
-          echo "Roadmap's room: $room"
-          echo "room=$room" >> "$GITHUB_OUTPUT"
-
-      - name: Hold a release while the running server does not serve roadmap from the engine
-        if: github.event_name != 'pull_request'
-        env:
-          ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}
-        run: |
-          if [ "$ROADMAP_ROOM" != on ]; then
-            echo "HOLD web deployment: roadmap's room reads the device's copy and the running server's switch is $ROADMAP_ROOM" >&2
-            exit 1
-          fi
-
       # Single origin: no API host is baked in — apiBase.js resolves the backend as same-origin.
       # Set VITE_API_BASE_URL only for a preview build that must reach a remote backend.
       - name: Build
@@ -188,7 +147,6 @@ jobs:
 
       - name: Prepare pinned web release
         run: |
-          python3 ../backend/deploy/sync_compatibility.py metadata ../packages/api-contract/sync web-sync-compatibility.json
           python3 - <<'PY'
           import hashlib
           import json
@@ -214,7 +172,6 @@ jobs:
               raise SystemExit("FAIL web release has no files")
           Path("web-release.json").write_text(json.dumps({
               "source": os.environ["GITHUB_SHA"],
-              "compatibility": json.loads(Path("web-sync-compatibility.json").read_text()),
               "files": files}, indent=2) + "\n")
           PY
 
@@ -225,7 +182,6 @@ jobs:
           path: |
             web/dist/
             web/web-release.json
-            web/web-sync-compatibility.json
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
@@ -252,7 +208,6 @@ jobs:
           SSH_HOST: ${{ secrets.SSH_HOST }}
           SSH_USER: ${{ secrets.SSH_USER }}
           SSH_PORT: ${{ vars.SSH_PORT }}
-          ROADMAP_ROOM: ${{ steps.roadmap.outputs.room }}
         run: |
           set -euo pipefail
           # A site without the association file opens a roadmap's link in the browser, never the iPhone app, and reports nothing.
@@ -263,8 +218,6 @@ jobs:
           printf '%s\n' "$SSH_KEY" > deploy_key
           chmod 600 deploy_key
           SSH="ssh -i deploy_key -p ${SSH_PORT:-22} -o StrictHostKeyChecking=accept-new"
-          client=$(python3 -c 'import json, sys; sys.path.insert(0, "../backend/deploy"); from sync_compatibility import compatibility; value = compatibility(json.load(open("web-sync-compatibility.json"))); print(value["schema"], value["minSchema"])')
-          $SSH "$SSH_USER@$SSH_HOST" "cd ~/windmill && python3 - web-preflight $client $ROADMAP_ROOM" < ../backend/deploy/sync_compatibility.py
           $SSH "$SSH_USER@$SSH_HOST" 'mkdir -p ~/windmill/web'
           release=(dist/)
           if [[ -n "${RUNNER_TEMP:-}" && -d "$RUNNER_TEMP/indexnow-proof" ]]; then

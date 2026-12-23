@@ -19,9 +19,8 @@ struct AppleLinkingFixture {
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
   std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(
-      repo, email, tokens, clock, footprint, revocations, "https://windmill.works");
+      repo, email, tokens, clock, footprint, "https://windmill.works");
   std::shared_ptr<FakeAppleIdentityVerifier> verifier = std::make_shared<FakeAppleIdentityVerifier>();
 
   ProviderIdentity identity() const { return *verifier->identity; }

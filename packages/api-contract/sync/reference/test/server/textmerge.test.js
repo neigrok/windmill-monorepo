@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { CONSTANTS } from '../../core/constants.js';
 import { diff3, editScript, mergeText, splitWords } from '../../server/textmerge.js';
 import { Rng } from '../../vectors/fixtures.js';
 
@@ -23,6 +24,12 @@ function editOf(rng, base, fresh = () => rng.pick(WORDS)) {
     if (rng.chance(0.1)) out.push(rng.pick(SPACES), fresh());
   });
   return rng.chance(0.1) ? '' : out.slice(rng.int(2)).join('');
+}
+
+// Every list of up to `length` words over three letters.
+function wordLists(length) {
+  const longest = length === 0 ? [[]] : wordLists(length - 1);
+  return [...longest, ...longest.filter((words) => words.length === length - 1).flatMap((words) => ['a', 'b', 'c'].map((word) => [...words, word]))];
 }
 
 function lcs(a, b) {
@@ -54,26 +61,29 @@ function allShortest(a, b) {
 }
 
 test('§6.11: between the common ends the script is the lexicographically least shortest one (keep < delete < insert)', () => {
-  const rng = new Rng(611);
+  const texts = wordLists(4);
   let compared = 0;
-  for (let i = 0; i < 900; i += 1) {
-    const a = splitWords(textOf(rng, rng.int(6))).words;
-    const b = splitWords(textOf(rng, rng.int(6))).words;
-    if (a[0] === b[0] || a.at(-1) === b.at(-1)) continue;
+  for (const a of texts) {
+    for (const b of texts.filter((text) => a.length > 0 && text.length > 0 && a[0] !== text[0] && a.at(-1) !== text.at(-1))) {
+      const [least] = allShortest(a, b);
+      const changes = [...least].filter((symbol) => symbol !== SYMBOL.keep).length;
+      const spelled = (limit) => editScript(a, b, { MERGE_CHANGES: limit }).map((step) => SYMBOL[step.op]).join('');
 
-    const script = editScript(a, b).map((step) => SYMBOL[step.op]).join('');
-    assert.equal(script, allShortest(a, b)[0], JSON.stringify([a, b]));
-    compared += 1;
+      assert.equal(spelled(CONSTANTS.MERGE_CHANGES), least, JSON.stringify([a, b]));
+      assert.equal(spelled(changes), least, JSON.stringify([a, b]));
+      assert.equal(spelled(changes - 1), SYMBOL.delete.repeat(a.length) + SYMBOL.insert.repeat(b.length), JSON.stringify([a, b]));
+      compared += 1;
+    }
   }
-  assert.ok(compared > 400);
+  assert.equal(compared, 6_402);
 });
 
-test('an edit script rebuilds both sides, within MERGE_WORK_CELLS and past it', () => {
+test('an edit script rebuilds both sides, within MERGE_CHANGES and past it', () => {
   const rng = new Rng(612);
   for (let i = 0; i < 400; i += 1) {
     const base = splitWords(textOf(rng, 1 + rng.int(8))).words;
     const side = splitWords(editOf(rng, base.join(' '))).words;
-    for (const limits of [undefined, { MERGE_WORK_CELLS: 6 }]) {
+    for (const limits of [undefined, { MERGE_CHANGES: 2 }]) {
       const script = editScript(base, side, limits);
       assert.deepEqual(script.filter((step) => step.op !== 'insert').map((step) => step.word), base);
       assert.deepEqual(script.filter((step) => step.op !== 'delete').map((step) => step.word), side);
@@ -81,25 +91,65 @@ test('an edit script rebuilds both sides, within MERGE_WORK_CELLS and past it', 
   }
 });
 
-// The runs of words a side's script puts in.
-function runsOf(base, side) {
-  const runs = [[]];
-  for (const { op, word } of editScript(splitWords(base).words, splitWords(side).words)) {
-    if (op === 'insert') runs.at(-1).push(word);
-    if (op === 'keep') runs.push([]);
+// What a side's script says: the base positions it keeps, and the run it puts in for each range that gave way.
+function readScript(base, side) {
+  const kept = new Set();
+  const runs = new Map();
+  let start = 0;
+  let end = 0;
+  let run = [];
+  for (const { op, word } of [...editScript(base, side), { op: 'keep' }]) {
+    if (op === 'insert') run.push(word);
+    if (op === 'delete') end += 1;
+    if (op !== 'keep') continue;
+
+    if (end > start || run.length > 0) runs.set(`${start}-${end}`, run);
+    if (end < base.length) kept.add(end);
+    end += 1;
+    start = end;
+    run = [];
   }
-  return runs.filter((run) => run.length > 0);
+  return { kept, runs };
 }
 
-test('INV-12: every run of words a side put in stands whole in the merge', () => {
-  const rng = new Rng(12);
-  for (let i = 0; i < 3000; i += 1) {
-    const base = textOf(rng, rng.int(9));
-    const sides = [editOf(rng, base), editOf(rng, base)];
-    const merged = ` ${splitWords(diff3(base, sides[0], sides[1]).text).words.join(' ')} `;
-    for (const run of sides.flatMap((side) => runsOf(base, side))) {
-      assert.ok(merged.includes(` ${run.join(' ')} `), JSON.stringify({ base, sides, run, merged }));
+// The runs INV-12 says a merge holds: every one put in, but of two for one range the longer where it begins or ends with the other.
+function runsDue(head, mine) {
+  return [...new Set([...head.runs.keys(), ...mine.runs.keys()])].flatMap((range) => {
+    const runs = [head, mine].flatMap((side) => (side.runs.has(range) ? [side.runs.get(range)] : []));
+    const [shorter, longer] = runs.sort((x, y) => x.length - y.length);
+    const spelled = (words) => JSON.stringify(words);
+    const isShared = longer && [longer.slice(0, shorter.length), longer.slice(longer.length - shorter.length)].map(spelled).includes(spelled(shorter));
+    return isShared ? [longer] : runs;
+  });
+}
+
+function assertMergeKeepsText(baseText, headText, mineText) {
+  const [base, headWords, mineWords] = [baseText, headText, mineText].map((text) => splitWords(text).words);
+  const head = readScript(base, headWords);
+  const mine = readScript(base, mineWords);
+  const runs = runsDue(head, mine);
+  const standing = base.filter((_, position) => head.kept.has(position) && mine.kept.has(position));
+
+  const merged = splitWords(diff3(baseText, headText, mineText).text).words;
+  const said = () => JSON.stringify({ baseText, headText, mineText, merged });
+  assert.deepEqual(merged.toSorted(), [...standing, ...runs.flat()].sort(), said());
+  for (const run of runs.filter((words) => words.length > 0)) assert.ok(` ${merged.join(' ')} `.includes(` ${run.join(' ')} `), said());
+}
+
+test('INV-12: a merge holds each word of every small text as often as both scripts say, and every run whole', () => {
+  const texts = wordLists(3).map((words) => words.join(' '));
+  for (const base of texts) {
+    for (const head of texts) {
+      for (const mine of texts) assertMergeKeepsText(base, head, mine);
     }
+  }
+});
+
+test('INV-12: a merge holds each word of a longer text as often as both scripts say, and every run whole', () => {
+  const rng = new Rng(12);
+  for (let i = 0; i < 6000; i += 1) {
+    const base = textOf(rng, rng.int(24));
+    assertMergeKeepsText(base, editOf(rng, base), editOf(rng, base));
   }
 });
 

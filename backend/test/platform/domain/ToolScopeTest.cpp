@@ -50,8 +50,7 @@ TEST(tool_scope_fails_closed_on_anything_it_cannot_read) {
 TEST(tool_scope_grants_nothing_when_every_token_is_unreadable) {
   const ToolScope scope = parseToolScope("nonsense also-nonsense");
   CHECK_FALSE(scope.allows("roadmap", Access::read));
-  CHECK_EQ(scope.toString(), std::string(""));
-  CHECK_FALSE(scope == ToolScope::everything());  // "" here is an empty SET, not the legacy grant
+  CHECK_FALSE(scope == ToolScope::everything());
 }
 
 // Every code and token at rest carries scope ''. Narrowing this disconnects every tool anyone has connected, on deploy.
@@ -71,13 +70,12 @@ TEST(tool_scope_default_constructs_to_nothing_not_to_everything) {
   CHECK_FALSE(scope == ToolScope::everything());
 }
 
-// Canonical order is by product, then by level in ladder order (read, write, delete) — the enum's own order.
-TEST(tool_scope_round_trips_through_its_canonical_spelling) {
+TEST(tool_scope_names_a_products_grants_in_the_order_read_write_delete) {
   const ToolScope scope = parseToolScope("gym:delete roadmap:read gym:read");
-  CHECK_EQ(scope.toString(), std::string("gym:read gym:delete roadmap:read"));
-  CHECK(parseToolScope(scope.toString()) == scope);
-  CHECK_EQ(ToolScope::everything().toString(), std::string(""));
-  CHECK(parseToolScope(ToolScope::everything().toString()) == ToolScope::everything());
+  CHECK_EQ(scope.grantsFor("gym"), (std::vector<std::string>{"gym:read", "gym:delete"}));
+  CHECK_EQ(scope.grantsFor("journal"), std::vector<std::string>{});
+  CHECK_EQ(ToolScope::everything().grantsFor("gym"),
+           (std::vector<std::string>{"gym:read", "gym:write", "gym:delete"}));
 }
 
 TEST(tool_scope_levels_spell_delete_in_full_on_the_wire) {

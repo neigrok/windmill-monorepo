@@ -27,7 +27,6 @@ CURSOR = re.compile(r'^(0|[1-9][0-9]{0,8})\.[1-9][0-9]{0,8}\.[0-9a-f]{16}$')
 LONG = {'description', 'links', 'prerequisites', 'subtasks', 'guide', 'frontier'}
 # A cap's unit in limits.json, and the unit the registry and the web state it in.
 UNITS = {'characters': 'chars', 'bytes': 'bytes', 'items': None}
-CONSTANT = re.compile(r'constexpr\s+std::size_t\s+(k\w+)\s*=\s*([^;]+);')
 WEB_SPECS = re.compile(r'export const RoadmapSpecs = Object\.freeze\(\{(.*?)\n\}\);', re.S)
 WEB_SPEC = re.compile(r"(\w+):\s*(chars|new CountSpec)\(\s*'([^']*)',\s*(?:(\d+)|\{([^}]*)\})")
 # A normalized tree as the domain's pure reads take it, every field spelled (abilities/README.md).
@@ -95,7 +94,7 @@ class Spec:
         self.fields = [ticked(row[0])[0] for row in fields]
         self.states = next(ticked(row[1]) for row in fields if ticked(row[0]) == ['state'])
         self.actions = {ticked(row[0])[0]: ({name for name in ticked(row[1]) if name[0].isupper()}, set(re.findall(r'\w+', row[2]))) for row in self.table(text, '## §6 Writing')}
-        self.caps = {ticked(row[0])[0]: {'max': int(row[1]), 'unit': row[2], 'backend': (ticked(row[3]) or [None])[0], 'registry': ticked(row[4]), 'web': (ticked(row[5]) or [None])[0]}
+        self.caps = {ticked(row[0])[0]: {'max': int(row[1]), 'unit': row[2], 'registry': ticked(row[3]), 'web': (ticked(row[4]) or [None])[0]}
                      for row in self.table(text, '## §6 Writing', 1)}
         self.codes = {ticked(row[0])[0] for row in self.table(text, '### §6.1 Refusals')}
         self.ops = {ticked(row[0])[0]: (ticked(row[1]), ticked(row[2])) for row in self.table(text, '## §7 Proposals')}
@@ -263,14 +262,14 @@ class Actions:
                 self.shapes[case['input']['action']] = (required & keys, allowed | keys)
 
 class Contract:
-    def __init__(self, catalog, spec, limits, header, registry, rules, files, context, actions, seen):
-        self.catalog, self.spec, self.limits, self.header, self.registry, self.rules, self.files, self.context, self.actions = catalog, spec, limits, header, registry, rules, files, context, actions
+    def __init__(self, catalog, spec, limits, registry, rules, files, context, actions, seen):
+        self.catalog, self.spec, self.limits, self.registry, self.rules, self.files, self.context, self.actions = catalog, spec, limits, registry, rules, files, context, actions
         self.seen = seen
 
     @staticmethod
     def read():
         limits = json.loads((ROOT / 'limits.json').read_text())
-        return Contract(json.loads((ROOT / 'catalog.json').read_text()), Spec((REPO / SPEC).read_text()), limits, (REPO / limits['backend']).read_text(),
+        return Contract(json.loads((ROOT / 'catalog.json').read_text()), Spec((REPO / SPEC).read_text()), limits,
                         json.loads((REPO / limits['registry']).read_text()), (REPO / limits['web']).read_text(),
                         {path.stem: json.loads(path.read_text()) for path in (ROOT / 'abilities').glob('*.json') if path.name not in (Path(CONTEXT).name, Path(SEEN).name)},
                         json.loads((ROOT / CONTEXT).read_text()), Actions(ROOT / 'domain'), json.loads((ROOT / SEEN).read_text()))
@@ -368,13 +367,9 @@ class Contract:
     # --- the caps
     def check_limits(self):
         limits, spec = self.limits, self.spec
-        members(limits, {'backend', 'registry', 'web', 'limits', 'context'}, 'limits.json')
+        members(limits, {'registry', 'web', 'limits', 'context'}, 'limits.json')
         if limits['context'] != spec.bounds: refuse('limits.json', f'context bounds {limits["context"]}, where §5 has {spec.bounds}')
         if sorted(limits['limits']) != sorted(spec.caps): refuse('limits.json', f'caps {sorted(set(limits["limits"]) ^ set(spec.caps))} in one of limits.json and §6 alone')
-        constants = {}
-        for name, value in CONSTANT.findall(self.header):
-            if name in constants: refuse(limits['backend'], f'`{name}` defined twice')
-            constants[name] = value.strip()
         block = WEB_SPECS.search(self.rules)
         if block is None: refuse(limits['web'], 'no `RoadmapSpecs`')
         specs = {}
@@ -383,15 +378,11 @@ class Contract:
             count = re.search(r'max:\s*(\d+)', braces or '')
             specs[name] = (path, 'chars' if kind == 'chars' else None, int(chars) if chars else int(count[1]) if count else None)
         for name, limit in limits['limits'].items():
-            members(limit, {'max', 'unit', 'registry'}, name, {'backend', 'web'})
-            stated = {'max': limit['max'], 'unit': limit['unit'], 'backend': limit.get('backend'), 'registry': limit['registry'], 'web': limit.get('web')}
+            members(limit, {'max', 'unit', 'registry'}, name, {'web'})
+            stated = {'max': limit['max'], 'unit': limit['unit'], 'registry': limit['registry'], 'web': limit.get('web')}
             if stated != spec.caps[name]: refuse(name, f'{stated} here, where §6 has {spec.caps[name]}')
             if type(limit['max']) is not int or limit['max'] < 1: refuse(name, '`max` that is not a positive integer')
             if limit['unit'] not in UNITS: refuse(name, f'`unit: {limit["unit"]}` is not one of {sorted(UNITS)}')
-            if 'backend' in limit:
-                if limit['backend'] not in constants: refuse(name, f'`{limit["backend"]}` is no constant of {limits["backend"]}')
-                if not constants[limit['backend']].isdigit(): refuse(name, f'`{limit["backend"]}` is `{constants[limit["backend"]]}`, not a number')
-                if int(constants[limit['backend']]) != limit['max']: refuse(name, f'{limit["max"]} here, {constants[limit["backend"]]} in the backend\'s {limit["backend"]}')
             for reference in limit['registry']:
                 declared = self.registry_cap(reference, limit['unit'])
                 if declared is None: refuse(name, f'`{reference}` declares no cap in {limits["registry"]}')
@@ -873,4 +864,4 @@ if __name__ == '__main__':
         cases = contract.check()
     except ValueError as error: sys.exit(str(error))
     print(f'{len(contract.catalog["abilities"])} abilities of {VERSION} as §4 lists them, in the shared vocabulary; {len(contract.limits["limits"])} caps as §6, '
-          f'the backend, the registry and the web hold them; {cases} vectors in {len(contract.files) + 2} files well formed, the context\'s and what a read saw among them')
+          f'the registry and the web hold them; {cases} vectors in {len(contract.files) + 2} files well formed, the context\'s and what a read saw among them')

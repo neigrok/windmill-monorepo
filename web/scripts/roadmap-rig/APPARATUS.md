@@ -6,28 +6,28 @@ environment variables; never store them here.
 
 ## Start and seed
 
-The rig expects Postgres, `backend/build/windmill_server`, `backend/.env`, Chrome at
+The rig expects Postgres, `backend/build/windmill_server`, `backend/.env`, the roadmap service built in
+`services/roadmap` (`cargo build -p server`) with its database (`createdb -h /tmp windmill_roadmap`), Chrome at
 `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`, and a local `web/node_modules`.
 Create a test session using the [local backend runbook](../../../backend/RUNNING.md).
 
 From this directory:
 
 ```sh
-WM_RIG_USER=<uuid> ./start-backend.sh
+./start-backend.sh
 ./start-vite.sh "$(git rev-parse --show-toplevel)" 5175
-node seed.mjs --backend http://localhost:8088 --cookie "$WM_RIG_COOKIE"
+node seed.mjs --backend http://localhost:8088 --roadmap http://localhost:8086 --cookie "$WM_RIG_COOKIE"
 ```
 
-`start-backend.sh` sources `backend/.env`, sets `WINDMILL_MCP_USER` to the test user and allows
-origins on ports 5173–5178. It refuses to start while port 8088 is occupied. Logs go to
-`$WM_RIG_LOGS`, defaulting to `${TMPDIR:-/tmp}/windmill-rig`.
+`start-backend.sh` starts `windmill_server` on 8088 from `backend/.env`, allowing origins on ports 5173–5178, and the
+roadmap service on 8086, each knowing the other's internal listener. It refuses to start while one of its ports is
+occupied. Logs go to `$WM_RIG_LOGS`, defaulting to `${TMPDIR:-/tmp}/windmill-rig`.
 
-The cookie must belong to that same user. `seed.mjs` defaults to the committed fixture in
-`web/test/products/roadmap/fixtures/dogfood-tree.json`; `--snapshot <file>` accepts a raw MCP
-`get_tree` reply. The default MCP bearer is `devtoken`; `--mcpToken` overrides it.
+`seed.mjs` defaults to the committed fixture in `web/test/products/roadmap/fixtures/dogfood-tree.json`; `--snapshot
+<file>` accepts a raw MCP `get_tree` reply. It plants with an agent's key it makes for the cookie's user.
 
-Seeding plants the roadmap through MCP (`planter.mjs`, which `web/scripts/benchmark-board.mjs` plants with too): MCP is
-the door every server write for a person takes. `create_tree` makes it with the fixture's legend, `import_subgraph`
+Seeding plants the roadmap through the service's MCP (`planter.mjs`, which `web/scripts/benchmark-board.mjs` plants with
+too). `create_tree` makes it with the fixture's legend, `import_subgraph`
 plants its steps under their own ids, so `--select` names a fixture step, and `update_nodes` writes the private progress.
 The server mints the roadmap's id, which the seed prints; capture takes it as `--tree`. The seed then reads the copy back,
 its steps, links and legend through MCP `get_tree` and its marks through `GET /v1/trees/{id}/progress`, and checks the
@@ -124,7 +124,7 @@ and local fixture ports 5317/8317; reserve those ports for this test process.
 ## Stop and interpret
 
 ```sh
-./stop-port.sh 8088 5175
+./stop-port.sh 8086 8088 5175
 ```
 
 Stop only listening processes: `lsof -ti tcp:<port> -sTCP:LISTEN`. Omitting the LISTEN filter can

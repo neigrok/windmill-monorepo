@@ -973,23 +973,23 @@ function text() {
   const memo = (text, rev, merged = false, seq = rev) => row({ t: 'mark', id: 'oak', x: { memo: { text, rev, merged } }, seq });
   const mark = (written) => ({ t: 'mark', id: 'oak', x: { memo: written } });
   const write = (text, base) => intent(`self/overlay/${BOARD}`, [mark({ text, base })]);
-  const replace = (text, options = {}) => mark({ text, replace: true, ...options });
-  const keeping = (head) => ov([head], { revisions: { [OVERLAY_A]: [{ t: 'mark', id: 'oak', field: 'memo', rev: 2, text: 'red' }] } });
+  const replace = (text) => mark({ text, replace: true });
+  const older = (rev, text, field = 'memo', id = 'oak') => ({ t: 'mark', id, field, rev, text, archivedAt: 1000 * rev });
+  const keeping = (head) => ov([head], { revisions: { [OVERLAY_A]: [older(2, 'red')] } });
   const commanded = (name, state, ...deltas) => admitted(name, {
     state, origin: SERVER_A, intent: { scope: 'self/probe', cmd: { name: 'probe.tick', args: {} } }, effectPlan: { declared: [OVERLAY_A], command: { [OVERLAY_A]: deltas } },
   });
   const checked = (name, state, written, delta) => admitted(name, { state, intent: written, effectPlan: { check: { [OVERLAY_A]: [delta] } } });
-  const archive = { archivedAt: 5000, documentStamp: { ms: 4000, counter: 0, actor: 'r_a' } };
   const diary = (text) => row({ t: 'mark', id: 'oak', x: { memo: { text: 'red', rev: 1, merged: false }, diary: { text, rev: 3, merged: false } }, seq: 3 });
   const page = (text, kept) => ov([diary(text)], {
     revisions: { [OVERLAY_A]: [
-      { t: 'mark', id: 'elm', field: 'diary', rev: 2, text: 'Had tea.' },
-      ...(kept === undefined ? [] : [{ t: 'mark', id: 'oak', field: 'diary', rev: 2, text: kept }]),
+      older(2, 'Had tea.', 'diary', 'elm'),
+      ...(kept === undefined ? [] : [older(2, kept, 'diary')]),
     ] },
   });
   const day = (written) => ({ t: 'mark', id: 'oak', x: { diary: written } });
   const writeDay = (text, base) => intent(`self/overlay/${BOARD}`, [day({ text, base })]);
-  const withRevision = ov([memo('red green blue', 4)], { revisions: { [OVERLAY_A]: [{ t: 'mark', id: 'oak', field: 'memo', rev: 2, text: 'red blue' }] } });
+  const withRevision = ov([memo('red green blue', 4)], { revisions: { [OVERLAY_A]: [older(2, 'red blue')] } });
   return [
     admitted('a first write with an empty base stores mine at this seq', { state: ov([]), intent: write('red blue', { text: '' }) }),
     admitted('a base naming the head rev takes mine and keeps the old head as a revision', { state: ov([memo('red blue', 1)]), intent: write('red blue green', { rev: 1 }) }),
@@ -1001,7 +1001,7 @@ function text() {
     admitted('changes on both sides of one region conflict and set merged', { state: ov([memo('red green blue', 3)]), intent: write('red gold blue', { text: 'red blue' }) }),
     admitted('a write based on the head clears merged', { state: ov([memo('red green\n\ngold blue', 3, true)]), intent: write('red gold blue', { rev: 3 }) }),
     admitted('a clean merge over a merged head keeps merged', {
-      state: ov([memo('red green\n\ngold blue', 3, true)], { revisions: { [OVERLAY_A]: [{ t: 'mark', id: 'oak', field: 'memo', rev: 2, text: 'red green blue' }] } }),
+      state: ov([memo('red green\n\ngold blue', 3, true)], { revisions: { [OVERLAY_A]: [older(2, 'red green blue')] } }),
       intent: write('red green blue pink', { rev: 2 }),
     }),
     admitted('mine equal to the head changes nothing and takes no seq', { state: ov([memo('red blue', 1)]), intent: write('red blue', { text: 'red' }) }),
@@ -1025,15 +1025,13 @@ function text() {
     commanded('the rev of the head this command has replaced names no text: a write based on it is base-unknown', ov([memo('red blue', 3)]), replace('gold'), mark({ text: 'gold blue', base: { rev: 3 } })),
     commanded('a replacement of 40 bytes stays within its field bound', ov([memo('red blue', 3)]), replace('x'.repeat(40))),
     commanded('a replacement over 40 bytes is too-large', ov([memo('red blue', 3)]), replace('x'.repeat(41))),
-    commanded('a replacement archives the head it replaces with the metadata its binding gives', keeping(memo('red blue', 3)), replace('gold', { archive })),
-    commanded('a replacement archives an empty head unless it passes empty heads over', keeping(memo('', 3)), replace('gold')),
-    commanded('a replacement that passes empty heads over keeps no revision of one', keeping(memo('', 3)), replace('gold', { archiveNonempty: true, archive })),
-    commanded('a replacement that passes empty heads over archives a nonempty one', keeping(memo('red blue', 3)), replace('gold', { archiveNonempty: true, archive })),
-    commanded('a text one command replaces twice archives its committed head alone, as the first replacement gives it', keeping(memo('red blue', 3)), replace('gold', { archive }), replace('green')),
+    commanded('a replacement archives the head it replaces', keeping(memo('red blue', 3)), replace('gold')),
+    commanded('a replacement archives an empty head', keeping(memo('', 3)), replace('gold')),
+    commanded('a text one command replaces twice archives its committed head alone', keeping(memo('red blue', 3)), replace('gold'), replace('green')),
     checked('a text an intent and its check both write archives its committed head alone', keeping(memo('red blue', 3)), write('red blue green', { rev: 3 }), mark({ text: 'gold', base: { text: 'red blue green' } })),
     checked('a text first written twice in one admission keeps no revision', ov([]), write('red', { text: '' }), mark({ text: 'red blue', base: { text: 'red' } })),
-    commanded('a replacement equal to the head changes nothing alone', keeping(memo('red blue', 3)), replace('red blue', { archive })),
-    commanded('a replacement equal to the head archives it beside a changed register', keeping(memo('red blue', 3)), { ...replace('red blue', { archive }), f: { done: [true, null] } }),
+    commanded('a replacement equal to the head changes nothing alone', keeping(memo('red blue', 3)), replace('red blue')),
+    commanded('a replacement equal to the head archives it beside a changed register', keeping(memo('red blue', 3)), { ...replace('red blue'), f: { done: [true, null] } }),
     admitted('a blank text forgets its field\'s older versions, the head it replaces among them', { state: page('Had tea. Read.', 'Had tea.'), intent: writeDay('', { rev: 3 }) }),
     admitted('whitespace alone is blank', { state: page('Had tea. Read.', 'Had tea.'), intent: writeDay(' \n', { rev: 3 }) }),
     admitted('an older edit after the delete leaves only what the delete never saw', { state: page(''), intent: writeDay('Had tea. Walked.', { text: 'Had tea.' }) }),
@@ -1318,8 +1316,6 @@ function crossScope() {
   twoTrees.scopes['tree:b_00000002'] = { ...treeScope('A', 'b_00000002'), state: 'alive', seq: 0, counters: {}, digest: '0'.repeat(64) };
   const tag = create('tag', 'cedar', null, { label: 'Cedar' });
   const replacement = { t: 'mark', id: 'oak', x: { memo: { text: 'one two', replace: true } } };
-  const normalized = structuredClone(replacement);
-  Object.assign(normalized.x.memo, { archiveNonempty: false, archive: {} });
   // A real account id keeps the byte boundary identical in Postgres, whose fixtures expand short aliases.
   const budgetOwner = '11111111-1111-4111-8111-111111111111';
   const budgetScope = `acct:${budgetOwner}/overlay/${BOARD}`;
@@ -1328,20 +1324,19 @@ function crossScope() {
     scopes: { [`acct:${budgetOwner}/probe`]: productScope(budgetOwner), [TREE]: treeScope(budgetOwner, BOARD), [budgetScope]: overlayScope(budgetOwner, BOARD) },
     rows: { [`acct:${budgetOwner}/probe`]: base.rows[PROBE_A], [TREE]: base.rows[TREE], [budgetScope]: base.rows[OVERLAY_A] },
   });
-  const replacementBytes = Buffer.byteLength(jcs({ scope: budgetScope, delta: normalized }));
-  assert.equal(replacementBytes, 188);
+  const replacementBytes = Buffer.byteLength(jcs({ scope: budgetScope, delta: replacement }));
   const consequence = title('Consequence');
   const consequenceBytes = Buffer.byteLength(jcs({ scope: TREE, delta: consequence }));
   const sharedBytes = replacementBytes + consequenceBytes;
   assert.ok(Math.max(replacementBytes, consequenceBytes) < sharedBytes - 1);
   const generated = [
-    ...[replacement, normalized].flatMap((delta, index) => [151, replacementBytes - 1, replacementBytes].map((bytes) => {
-      const name = `a ${index === 0 ? 'raw' : 'normalized'} replacement counts canonical generated bytes at budget ${bytes}`;
+    ...[replacementBytes - 1, replacementBytes].map((bytes) => {
+      const name = `a replacement counts its canonical bytes at budget ${bytes}`;
       const sample = admitted(name, { state: budgetState, origin: { kind: 'server', account: budgetOwner }, intent: tick,
-        effectPlan: { declared: [budgetScope], command: { [budgetScope]: [delta] } }, limits: { EFFECT_MAX_BYTES: bytes } });
+        effectPlan: { declared: [budgetScope], command: { [budgetScope]: [replacement] } }, limits: { EFFECT_MAX_BYTES: bytes } });
       assert.equal(sample.expect.result.code ?? sample.expect.result.s, bytes < replacementBytes ? 'too-large' : 'ok', name);
       return sample;
-    })),
+    }),
     ...[sharedBytes, sharedBytes - 1].map((bytes) => {
       const name = `a command and its check, each within it alone, ${bytes === sharedBytes ? 'fill' : 'pass'} their shared budget of ${bytes} bytes`;
       const sample = admitted(name, { state: budgetState, origin: { kind: 'server', account: budgetOwner }, intent: tick,

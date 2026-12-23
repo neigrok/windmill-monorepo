@@ -7,17 +7,17 @@
 
 namespace wm {
 
-sync::SentCredentials sentCredentialsOf(const drogon::HttpRequestPtr& req, AuthService& auth) {
-  return sync::SentCredentials::fromOccurrences(req->headerOccurrences(), [&auth](const std::string& token) { return auth.digestOf(token); });
+SentCredentials sentCredentialsOf(const drogon::HttpRequestPtr& req, AuthService& auth) {
+  return SentCredentials::fromOccurrences(req->headerOccurrences(), [&auth](const std::string& token) { return auth.digestOf(token); });
 }
 
 SessionContext sessionContext(const drogon::HttpRequestPtr& req) {
   return SessionContext{req->getHeader("user-agent")};
 }
 
-SentCaller SentCaller::read(const sync::SentCredentials& sent, AuthService& auth) {
+SentCaller SentCaller::read(const SentCredentials& sent, AuthService& auth) {
   std::optional<User> held;
-  const sync::Credential credential = sent.resolve([&auth, &held](const std::string& digest) -> std::optional<UserId> {
+  const Credential credential = sent.resolve([&auth, &held](const std::string& digest) -> std::optional<UserId> {
     held = auth.holderOf(digest);
     return held ? std::optional(held->id) : std::nullopt;
   });
@@ -26,7 +26,7 @@ SentCaller SentCaller::read(const sync::SentCredentials& sent, AuthService& auth
   return SentCaller{credential, std::nullopt, lapsed};
 }
 
-SentCaller SentCaller::of(const sync::SentCredentials& sent, AuthService& auth, const SessionContext& ctx) {
+SentCaller SentCaller::of(const SentCredentials& sent, AuthService& auth, const SessionContext& ctx) {
   SentCaller caller = read(sent, auth);
   if (caller.user) auth.touch(*caller.credential.session(), ctx);
   return caller;

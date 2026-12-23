@@ -29,11 +29,6 @@ const DELTA_KEYS = new Set(['t', 'id', 'life', 'born', 'f', 'x', 'v']);
 const INTENT_KEYS = new Set(['n', 'scope', 'd', 'guard', 'cmd', 'gestureId']);
 const TEXT_WRITE_KEYS = new Set(['text', 'base']);
 
-// A command's internal replacement; the public delta shape never accepts these markers.
-export function replacementText(text, { archiveNonempty = false, archive = {} } = {}) {
-  return { text, replace: true, archiveNonempty, archive };
-}
-
 export function localEffects(product, ctx, changes) {
   const matches = (type) => !product.localCheckTypes || product.localCheckTypes.includes(type);
   const scopes = new Set(changes.filter((change) => matches(change.type.type)).map((change) => change.scopeKey));
@@ -371,11 +366,6 @@ class Admission {
       for (const effect of byScope[key]) {
         if (holdsNul(effect)) throw new Refusal('invalid');
         const delta = structuredClone(effect);
-        for (const [name, write] of Object.entries(delta.x ?? {})) {
-          if (write.replace !== true || source !== 'command') continue;
-          if (write.archive !== undefined && !isObject(write.archive)) throw new Refusal('invalid');
-          delta.x[name] = replacementText(write.text, { archiveNonempty: write.archiveNonempty === true, archive: write.archive });
-        }
         const wire = structuredClone(delta);
         delete wire.v;
         for (const [name, write] of Object.entries(wire.x ?? {})) {
@@ -584,9 +574,7 @@ class Admission {
       const merged = mergedFlag(stored, merge);
       if (!replaces && merge.text === stored.text && merged === stored.merged) continue;
       texts[name] = { text: merge.text, rev: null, merged };
-      if (stored.rev > 0 && (!write.archiveNonempty || stored.text !== '')) {
-        revisions.push({ ...write.archive, t, id, field: name, rev: stored.rev, text: stored.text });
-      }
+      if (stored.rev > 0) revisions.push({ t, id, field: name, rev: stored.rev, text: stored.text, archivedAt: this.serverNow });
     }
     return { texts, revisions, forgotten };
   }
@@ -665,7 +653,6 @@ class Admission {
     for (const record of changed) {
       const { type, typedBefore, after } = record;
       for (const name of Object.keys(after.x ?? {})) if (after.x[name].rev === null) after.x[name].rev = seq;
-      for (const revision of record.revisions) this.work.keepRevision(scopeKey, revision, this.product.revisionsKept);
       const stamped = { ...after, seq, rc: typedBefore ? typedBefore.rc : this.serverNow, ru: this.serverNow };
       const dead = !isAlive(after);
       let typedAfter;
@@ -684,12 +671,7 @@ class Admission {
       scope.digest = replaceRow(scope.digest, typedBefore, typedAfter);
     }
     this.writes.push({ key: scopeKey, rows });
-    if (this.product.pruneRevisions) {
-      this.work.revisions[scopeKey] = this.product.pruneRevisions({
-        ...this.context(scopeKey), revisions: this.work.revisions[scopeKey] ?? [],
-        archived: changed.flatMap((record) => record.revisions), written: rows,
-      });
-    }
+    this.work.keepRevisions(scopeKey, changed.flatMap((record) => record.revisions), this.product.revisionsKept, this.serverNow);
   }
 
   // Step 14: every remaining scope, each at that scope's own seq and digest.

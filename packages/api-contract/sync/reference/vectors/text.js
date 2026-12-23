@@ -1,5 +1,6 @@
 // text/{tokens,script,diff3,merge}.json: the §6.11 text merge, from tokenization to base resolution.
 
+import { CONSTANTS } from '../core/constants.js';
 import { diff3, editScript, mergeText, mergedFlag, splitWords, tokenize } from '../server/textmerge.js';
 import { vector } from './fixtures.js';
 
@@ -61,16 +62,31 @@ const DIFF3 = [
   ['each side takes out another word: nothing is left', 'a b', 'a', 'b'],
   ['the same change on both sides is made once', 'a b c', 'a x c', 'a x c'],
   ['both put the same words in at one point: once', 'a b', 'a x b', 'a x b'],
-  ['words the other side put in with more around them are put in once', 'a', 'a b c', 'a b c d'],
-  ['words head put in that mine has whole among its own are put in once', 'a d', 'a x y d', 'a w x y z d'],
-  ['a run is put in once where the other side has it whole, not where it has a part of it', 'a', 'a b c d', 'a c d e'],
+  ['one run begins with the other: the longer stands for both', 'a', 'a b c', 'a b c d'],
+  ['mine\'s run ends with head\'s: mine\'s stands for both', 'a d', 'a x y d', 'a w x y d'],
+  ['head\'s run ends with mine\'s: head\'s stands for both', 'a d', 'a w x y d', 'a x y d'],
+  ['a run the other only holds inside its own is put in beside it: a conflict', 'a d', 'a x y d', 'a w x y z d'],
+  ['runs that share a part of each other are both put in: a conflict', 'a', 'a b c d', 'a c d e'],
+  ['a set logged on each device: both stand, though they share a word', 'Squats: 8', 'Squats: 8 5 10', 'Squats: 8 8 5'],
+  ['a set logged on each device, the other way round', 'Squats: 8', 'Squats: 8 8 5', 'Squats: 8 5 10'],
+  ['a word put in before and after the one the other side wrote stands at both', 'no', 'yes', 'yes no yes'],
+  ['a word put in before and after the one the other side wrote, the other way round', 'no', 'yes no yes', 'yes'],
+  ['a word put in stands though the other side\'s new sentence has an equal one', 'I will call Ann.', 'Rain all day and I did not sleep.', 'I will not call Ann.'],
+  ['a new sentence over a word put in that it has too', 'I will call Ann.', 'I will not call Ann.', 'Rain all day and I did not sleep.'],
+  ['a paragraph head moved stands though mine deleted it: a known limit', 'Had tea. Read.', 'Read. Had tea.', ''],
+  ['a paragraph mine moved stands though head deleted it: a known limit', 'Had tea. Read.', '', 'Read. Had tea.'],
   ['words the other side has at another place are put in at both', 'a b c d', 'x a b c d', 'a b c d x'],
   ['a repeated word both sides put in at different places stays at both', 'a b c', 'a b b c', 'a b c b'],
   ['a write merged again over its own result changes nothing', 'Tea. Dinner.', 'Read. Tea. Dinner. Walk.', 'Tea. Dinner. Walk.'],
+  ['head\'s side of a conflict merged again changes nothing', 'a b c', 'a x\n\ny c', 'a x c'],
+  ['mine\'s side of a conflict merged again changes nothing', 'a b c', 'a x\n\ny c', 'a y c'],
+  ['a write merged again inside what the other side rewrote stands twice: a known limit', 'a b c d', 'a x\n\ny d', 'a b y c d'],
   ['head\'s whitespace stands where both changed it', 'a b', 'a  b', 'a\tb'],
   ['mine\'s whitespace stands where head left it', 'a b c', 'a x c', 'a b c\n'],
   ['whitespace mine changed stands beside words head changed elsewhere', 'a b c', 'x b c', 'a b\n\nc'],
   ['whitespace beside a word one side put in is that side\'s', 'a b c', 'a x c', 'a b  c'],
+  ['a word of a shared run is a neighbour in both texts: head\'s whitespace stands beside it', 'a b', 'a\tx\nb', 'a x y b'],
+  ['a run that begins and ends with the other shares its beginning', 'a b', 'a\tx\nb', 'a x y x b'],
   ['a conflict\'s halves lose the whitespace at the seam', 'p q r', 'p X  r', 'p  Y r'],
   ['a conflict at the end of the text keeps the whitespace after it', 'p q', 'p x ', 'p y '],
   ['neighbours only the merge brought together take the whitespace before the second', 'a b\nc d', 'a c d', 'a b\nd'],
@@ -82,11 +98,14 @@ const DIFF3 = [
 const STORED = { text: 'hello world', rev: 7, merged: false };
 const REVISIONS = [{ rev: 3, text: 'hello' }];
 
-// MERGE_WORK_CELLS is 2048²: between two texts of 2047 words that share neither end a script takes exactly the
-// bound, and one more word takes it over.
-const LONG = (first, count, last) => [first, ...Array(count).fill('w'), last].join(' ');
-const LONG_BASE = LONG('b', 2045, 'b');
-const LONG_HEAD = { text: `${LONG('b', 1000, 'x')} ${LONG('w', 1043, 'b')}`, rev: 9, merged: false };
+// A head of LONG('i', LONG_COUNT) deletes the 1023 words `d` of LONG_BASE and puts in the rest of MERGE_CHANGES.
+const LONG = (word, count) => `${`${word} `.repeat(count)}k ${word}`;
+const LONG_BASE = LONG('d', 1022);
+const LONG_COUNT = CONSTANTS.MERGE_CHANGES - 1023 - 1;
+
+// A page of more words than MERGE_CHANGES, and the page with its first and last word written anew.
+const PAGE = `Dawn. ${'w '.repeat(2_100)}Dusk.`;
+const REWRITTEN = PAGE.replace('Dawn.', 'Morning.').replace('Dusk.', 'Night.');
 
 function merge(name, stored, base, mine, revisions = []) {
   const outcome = mergeText({ stored, base, mine, revisionText: (rev) => revisions.find((revision) => revision.rev === rev)?.text });
@@ -116,9 +135,10 @@ export function files() {
       merge('merged resets when the writer saw the head', { text: 'x\n\ny', rev: 9, merged: true }, { rev: 9 }, 'x and y'),
       merge('merged stays while the base is older than the head', { text: 'x\n\ny tail', rev: 9, merged: true }, { text: 'x\n\ny' }, 'START x\n\ny'),
       merge('a conflict sets merged', { text: 'a x c', rev: 9, merged: false }, { text: 'a b c' }, 'a y c'),
-      merge('a script of exactly MERGE_WORK_CELLS cells is written word by word', LONG_HEAD, { text: LONG_BASE }, LONG('m', 2045, 'm')),
-      merge('past MERGE_WORK_CELLS cells what is between the common ends gives way whole', LONG_HEAD, { text: LONG_BASE }, LONG('m', 2046, 'm')),
-      merge('the common beginning and end of a text take no cells', { ...LONG_HEAD, text: LONG('h', 2100, 'b') }, { text: LONG('b', 2100, 'b') }, LONG('b', 2100, 'm')),
+      merge('a script of exactly MERGE_CHANGES changes keeps the word between them, so mine takes it out', { text: LONG('i', LONG_COUNT), rev: 9, merged: false }, { text: LONG_BASE }, LONG_BASE.replace('k ', '')),
+      merge('past MERGE_CHANGES changes all the words between the common ends give way: a known limit', { text: LONG('i', LONG_COUNT + 1), rev: 9, merged: false }, { text: LONG_BASE }, LONG_BASE.replace('k ', '')),
+      merge('a page head deleted stays deleted, however long: mine\'s new words alone stand', { text: '', rev: 9, merged: false }, { text: PAGE }, REWRITTEN),
+      merge('a page mine deleted stays deleted, however long: head\'s new words alone stand', { text: REWRITTEN, rev: 9, merged: false }, { text: PAGE }, ''),
     ],
   };
 }

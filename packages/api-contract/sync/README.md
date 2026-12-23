@@ -79,15 +79,11 @@ single-threaded run can observe, nor the HTTP envelope:
   stored credentials (§7.10);
 - web tab leadership (§7.8);
 - of gym (A.2): its server-origin doors, which build intents from MCP, Coach and import requests and
-  present their replies (`backend/products/gym/ARCHITECTURE.md`); the re-check of a replica's proposal
+  present their replies ([gym-service.md](../../../docs/foundation/gym-service.md) §7); the re-check of a replica's proposal
   by the shared diff rule; REST formatting of the client-derived note `position`; the follow-up write
   that supersedes a pending proposal whose apply found its routine moved; and the request hashes of
   gym's receipt tables.
-- of journal (A.3): its REST reads' request parsing and exact response envelopes; UI animation,
-  ink-note installation preferences and server-only echoes, nudges and transcription. The reference
-  models page content, its display-time projection, revision audit metadata, the ranked first-run
-  state, claims and the independent device content clock. `journal.claimPage` builds account-first
-  content from the stored account page; receipt replay does not append the words twice.
+- of journal (A.3): its reads and their answers, passages, echoes, reminders and transcription.
 
 ## Reference layout
 
@@ -113,14 +109,13 @@ bundle.
 | `server/state.js`, `server/access.js` | §2.1 tables, D-4 access |
 | `server/credentials.js` | §9.1 credentials: raw headers to the principal a request is served as |
 | `server/identity.js` | §4 |
-| `server/textmerge.js` | §6.11 |
+| `server/textmerge.js`, `server/revisions.js` | §6.11, and a budget of older versions |
 | `server/admit.js` | §6.1 (with caps, §6.5) |
 | `server/push.js`, `server/pull.js`, `server/requests.js` | §6.2 and §6.6, §6.7 and §6.8 and §9.2, §6.3 |
 | `probe/product.js` | the probe's product rules (its Appendix A) |
 | `gym/product.js` | gym's product rules and R118 metadata (A.2) |
 | `gym/rails.js` | those rules as gym's own service judges them, from version 17: a create carries every register gym reads its record by |
-| `journal/product.js` | journal's whole-page save and claim rules, content clock and audit pruning (A.3) |
-| `journal/client.js` | durable pending-claim edits and result/covering-pull reconciliation before a newer-stamped save (A.3) |
+| `journal/product.js` | a page's day, and how many older versions stay (A.3) |
 | `roadmap/product.js` | roadmap's server rules (A.1): its commands and their inverses, a change's revival, a root's visibility and its branch's reach, a roadmap's death with its subtrees, its pointer steps and Coach's records about it, the owner's workspace and Coach's records |
 | `client/replica.js` | §2.5 the local store, D-3 the device |
 | `client/views.js` | §7.6 |
@@ -131,4 +126,4 @@ bundle.
 | `client/subscriptions.js` | §7.9, scopes in doubt included |
 | `client/lifecycle.js` | §7.10, §7.11, engine start (§7.3 releases, the per-store fork guard, a fresh actor), §7.12's `activeReplicaChanged` |
 | `vectors/` | corpus builders, one per corpus directory; `steps.js` is the client-step language |
-| `test/fuzz/` | §11.3 the replay simulator, journal's whole-page histories, and gym's judged at version 16 and 17 |
+| `test/fuzz/` | §11.3 the replay simulator, one journal page typed on by three devices |

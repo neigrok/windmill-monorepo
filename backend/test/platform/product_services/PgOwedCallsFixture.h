@@ -84,14 +84,13 @@ inline void fresh() {
   PgLease lease{*pgTestPool()};
   pqxx::work txn{*lease};
   txn.exec("DELETE FROM owed_service_calls");
-  txn.exec("DELETE FROM owed_roadmap_calls");
   txn.exec("SELECT setval('roadmap_name_orders', 1, false)");
   txn.exec("SELECT setval('roadmap_fence_orders', 1, false)");
   txn.exec("DELETE FROM user_identities WHERE subject LIKE 'pg-owed-calls-%'");
   txn.exec("DELETE FROM users WHERE email LIKE 'pg-owed-calls-%'");
   txn.exec("DELETE FROM magic_links WHERE token_hash LIKE 'pg-owed-calls-%' OR email LIKE 'pg-owed-calls-%'");
   txn.exec("DELETE FROM apple_tickets WHERE token_hash LIKE 'pg-owed-calls-%'");
-  txn.exec("DELETE FROM trees WHERE id LIKE 'pg-owed-calls-%'");
+  txn.exec("DELETE FROM feedback WHERE message LIKE 'pg-owed-calls-%'");
   txn.commit();
 }
 

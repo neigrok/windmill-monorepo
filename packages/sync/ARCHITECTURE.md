@@ -129,10 +129,10 @@ service links it (`services/roadmap`, `services/gym`).
     `Canonical::write` and `Json`'s derived clone, equality and drop recurse on depth, which
     `JSON_MAX_DEPTH` bounds: a join of values that deep runs on a 2 MiB thread, as a test pins.
   - `text`: §6.11. `tokens` (ECMAScript `\s` runs, and a text's words with the whitespace around them),
-    `script` (`EditScript` keeps the common ends, and `LeastScript` compares what is between them, none past
-    `MERGE_WORK_CELLS`), `edit` (one side's edit: which words it kept, which it put in and which the other side's
-    text already has), `diff3` (the places both edits' hunks contend for, and the result's words and whitespace)
-    and `merge` (`MergedText`: the base, the merge and the merged flag; the cap, the store and the forgetting are
+    `script` (`EditScript` keeps the common ends, and `LeastScript` traces what is between them back from both,
+    none past `MERGE_CHANGES`), `edit` (one side's edit: which words it kept, and its hunks), `diff3` (the places
+    both edits' hunks contend for, the run that stands for both, and the result's words and whitespace) and
+    `merge` (`MergedText`: the base, the merge and the merged flag; the cap, the store and the forgetting are
     admission's).
   - `digest`: §6.12. `RowHash` is the SHA-256 of a text a row stores, an alive row's page form among
     them, and `RowHash::sha256` that of any stored text; `Digest` is four `u64` limbs that
@@ -146,9 +146,11 @@ service links it (`services/roadmap`, `services/gym`).
     `JoinError`; `MergeError`; `DigestError` and `CursorError`. They are plain data: the module imports no
     declaration or stamp, and a bound a refusal names travels in the refusal. An error's text reaches the log,
     so a value an error found prints through `FoundValue`: by its kind where it may hold a person's words, whole
-    where it is a number, a truth or null. A name, an id or a stamp prints through `FoundName`: whole up to 40
-    bytes of JCS, past that by its kind. A key an object repeats, and all a cursor holds, print by their place
-    alone. Only a stored scope key that does not read back prints whole.
+    where it is a number, a truth or null. A name prints through `FoundName` and a stored record's id through
+    `FoundId`: whole up to 40 bytes of JCS, past that by its kind. A stamp that does not read, and a member, a
+    field, a property or an argument no declaration names, may hold a person's words, so only their place and
+    what is wrong is told. A key an object repeats, and all a cursor holds, print by their place alone. Only a
+    stored scope key that does not read back prints whole.
 - **`sync_server`** holds the ports and the product binding (sync-server.md §6), admission, the live hub,
   and the actions built so far; the other doors' actions come with their nodes.
   - `ports::store`: `Store` names the registry its rows are read under, and opens a `WriteTransaction`, an
@@ -216,7 +218,7 @@ service links it (`services/roadmap`, `services/gym`).
     from its dump reads it; or a spent id's thin form holding none, not visible and naming no
     parent, so a
     row read back cannot be written back without its record; only the corpus dump decodes a row read
-    back into one), `Revision` (a superseded text with its archive metadata and `archived_at`, the server time
+    back into one), `Revision` (a superseded text with `archived_at`, the server time
     of the admission that replaced it), `Replica`, `StoredResult`,
     `Request`, and `FeedPage`, the stored wire bytes of one page in feed order up to a byte budget,
     with the mark of its last row and the seq the scan stopped at. A store fills a `FeedPageBuilder`
@@ -272,7 +274,7 @@ service links it (`services/roadmap`, `services/gym`).
     `ServerDelta`s or a command's `CommandDelta`s, `CommandOutcome` with its D-20 `WriteEntry` list,
     `Change`, `Committed` (a projection's input) and `IdState`. Every
     stamp a `ServerDelta` or a `WriteEntry` names is a `WriteStamp`, `Minted` at step 9 or `Carried` as
-    stored, and a command replaces a text head with a `TextReplacement`, whose `HistoryWrite` archives the
+    stored, and a command replaces a text head with a `TextReplacement`, which archives the
     head it replaces. A rule's `check` runs after a
     restore or an inverse that skipped as after any command, so it follows the `Change`s it is given and
     nothing the intent asked for.
@@ -542,7 +544,7 @@ service links it (`services/roadmap`, `services/gym`).
   comparison and a limit the planner sees, fetched row by row to the first past the budget; the
   store decodes only the last row's key). Each text a row stores has its sha256 beside it, `hash` of the
   wire and `body_hash` of the body, and `RowColumns` proves each text it reads by it: another text is a
-  `RowUnproven` fault naming the row and both hashes, to a page as to a lock. A revision's text and archive,
+  `RowUnproven` fault naming the row and both hashes, to a page as to a lock. A revision's text,
   a result, and a request's result and parts are proven the same way (`Column::proven`), by the hashes their
   own statements write and read: another text is an `Unproven` fault naming the column and both hashes. A page reads the wire
   alone (`RowColumns::decode_wire`), so it costs no body. Digests are taken as stored, and a record id,
@@ -578,7 +580,8 @@ service links it (`services/roadmap`, `services/gym`).
   fence, `sync.refuse_closed`, raising `SYE01` for an erased account and `SYE04` for a fenced one by it in
   place of `sync.refuse_erased`, and `sync.accounts.name_order`. `0013_revision_budget.sql` gives a kept text
   `archived_at`, when it was replaced (one stored before it at the migration's own time), and `text_bytes`, its
-  length, which PostgreSQL keeps itself, and has the table's key carry both in its index. An import refuses
+  length, which PostgreSQL keeps itself, and has the table's key carry both in its index. `0014_replaced_texts.sql`
+  drops what a kept text held besides. An import refuses
   the line of an account `sync.account_state` closes, erased or fenced (`PgRead::find_closed_accounts`).
   `PgStore::write(account, epoch)` and
   `maintain()` write the one BEGIN query, so its
