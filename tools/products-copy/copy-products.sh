@@ -8,7 +8,7 @@
 # A rehearsal is the same run to its end; its new databases stand in the run's own Postgres, which goes with it, and
 # not in production's. It reads production's database, writes nothing to it and stops nothing. The copy that counts stops
 # the C++ server and any service of the three first. All stay down until the release starts them on what was copied, or
-# start again, on what they had, when a copy stops.
+# start again, on what they had, when a copy stops: those too that a run killed outright had left down.
 #
 # The rows never leave the host, nor reach its disk but in the new databases themselves: the run's Postgres and files
 # are in memory, and what the C++ server answers goes down a pipe. Once the run has ended, stdout carries one tar of its
@@ -49,10 +49,13 @@ halted=()
 # Whether the three databases took their services' names: true, false, or unknown when their Postgres does not say.
 kept=false
 stopped=()
+sentences=()
 
+# A sentence goes to the sealed log with its time, and at the end to the public one. It is kept here until then: a full
+# /dev/shm may lose the first, never the second, and stops nothing.
 say() {
-  printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"
-  printf '%s\n' "$*" >> "$work/public"
+  sentences+=("$*")
+  printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" || true
 }
 
 refuse() {
@@ -101,17 +104,23 @@ finish() {
     fi
   fi
 
-  exec 1> /dev/null 2>&4
-  cat "$work/public" >&4
-  tar -C "$work" -cf "$work/bundle.tar" products-copy
-  local size padding
-  size=$(wc -c < "$work/bundle.tar")
-  padding=$((mib - size % mib))
+  exec 1> /dev/null 2>&1
+  local sentence size
+  for sentence in "${sentences[@]}"; do
+    echo "$sentence" >&4
+  done
+
+  # Measured, then sent as it is made: kept in /dev/shm, a bundle would be cut short when that is full.
+  size=$(tar -C "$work" -cf - products-copy | wc -c)
+  size=$(((size / mib + 1) * mib))
   if [ "$size" -lt "$bundle_floor" ]; then
-    padding=$((bundle_floor - size))
+    size=$bundle_floor
   fi
-  head -c "$padding" /dev/zero >> "$work/bundle.tar"
-  cat "$work/bundle.tar" >&3
+  { tar -C "$work" -cf - products-copy; cat /dev/zero; } | head -c "$size" >&3
+  if [ "${PIPESTATUS[1]}" -ne 0 ]; then
+    echo "The bundle left the host cut short: its reports may be incomplete, and its size may tell how much was copied." >&4
+    status=1
+  fi
   rm -rf "$work"
 
   exit "$status"
@@ -208,12 +217,13 @@ refuse_without_room() {
   fi
 }
 
-# What the C++ server took after the restore would be lost, and a database in use takes no other name.
+# What the C++ server took after the restore would be lost, and a database in use takes no other name. One that is down
+# already was left so by a run killed outright, and counts too: should this one stop, it starts them all again.
 halt_production() {
-  local running
-  running=$(docker compose ps -q |
+  local held
+  held=$(docker compose ps -a -q |
     xargs docker inspect --format '{{index .Config.Labels "com.docker.compose.service"}} {{slice .Name 1}}')
-  mapfile -t halted < <(awk '$1 ~ /^(server|roadmap|gym|journal)$/ { print $2 }' <<< "$running")
+  mapfile -t halted < <(awk '$1 ~ /^(server|roadmap|gym|journal)$/ { print $2 }' <<< "$held")
   if ((${#halted[@]} > 0)); then
     say "Stopping what writes to these products: ${halted[*]}."
     docker stop "${halted[@]}"
@@ -243,7 +253,7 @@ start_postgres() {
     -e PGDATA=/scratch/data -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD -e POSTGRES_DB=source \
     --entrypoint timeout "$postgres_image" "$lifetime" docker-entrypoint.sh "${postgres_command[@]}" \
     -c shared_buffers=32MB -c wal_level=minimal -c max_wal_senders=0 -c max_wal_size=32MB -c min_wal_size=32MB \
-    -c fsync=off -c log_error_verbosity=terse -c log_min_error_statement=panic 9>&- &
+    -c fsync=off -c log_error_verbosity=terse -c log_min_error_statement=panic 3>&- 4>&- 9>&- &
 
   await "The run's Postgres" docker exec "$scratch" pg_isready -q -h 127.0.0.1 -U postgres -d source
 }
@@ -287,7 +297,7 @@ start_old_server() {
     docker run "${confined[@]}" --name "$old_server" --network "$network" \
     --memory "$server_memory" --memory-swap "$server_memory" -e DATABASE_URL -e PORT=8080 \
     -e WINDMILL_APP_URL=http://127.0.0.1:8080 -e WINDMILL_API_URL=http://127.0.0.1:8080 -e WINDMILL_WITHHELD_PRODUCTS= \
-    "$server_image" timeout "$lifetime" windmill_server 9>&- &
+    "$server_image" timeout "$lifetime" windmill_server 3>&- 4>&- 9>&- &
 
   await "The C++ server" docker exec "$old_server" curl -s -o /dev/null http://127.0.0.1:8080/
 }
@@ -375,7 +385,6 @@ main() {
   work=$(mktemp -d "$folders.XXXXXX")
   mkdir "$work/products-copy"
   exec 3>&1 4>&2 1>> "$work/products-copy/run.log" 2>&1
-  : > "$work/public"
   trap finish EXIT
 
   read_arguments "$@"

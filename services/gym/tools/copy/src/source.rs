@@ -4,13 +4,14 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, PgConnection, PgPool};
 use sync_core::digest::Digest;
 use sync_core::id::{AccountId, AccountName, ScopeKey};
+use sync_core::json::Json;
 use sync_core::seq::{NameOrder, Seq};
 use sync_server::ports::store::Account;
 
 use crate::counts::RecordCounts;
-use crate::errors::CopyError;
+use crate::errors::{CopyError, Finding};
 use crate::links::SourceLinks;
-use crate::pulls::PulledScopes;
+use crate::pulls::{PulledRow, PulledScopes, RecordName};
 
 // One gym scope as the C++ server's own tables tell it: whose it is, and its head.
 pub struct SourceScope {
@@ -62,6 +63,7 @@ impl SourceDatabase {
         Ok(SourceGym {
             scopes: SourceDatabase::read_scopes(&mut read).await?,
             counts: SourceDatabase::read_counts(&mut read).await?,
+            spent: SourceDatabase::read_spent(&mut read).await?,
             unstamped: SourceDatabase::count_unstamped(&mut read).await?,
             links: SourceLinks::read(&mut read).await?,
         })
@@ -130,6 +132,32 @@ impl SourceDatabase {
         Ok(counts)
     }
 
+    // Every spent id as a pull sends it, whole, since the digest a pull is held to covers living rows alone.
+    pub async fn read_spent(
+        connection: &mut PgConnection,
+    ) -> Result<BTreeMap<(ScopeKey, RecordName), PulledRow>, CopyError> {
+        let found: Vec<(String, String)> = sqlx::query_as(
+            "select scope_key, json_strip_nulls(json_build_object('t', type, 'id', id, 'born', born,
+               'life', json_build_array('dead', life_stamp), 'seq', seq))::text
+             from sync_spent where scope_key like 'acct:%/gym'",
+        )
+        .fetch_all(connection)
+        .await?;
+
+        let mut spent = BTreeMap::new();
+        for (key, row) in found {
+            let unread = |column| CopyError::UnreadHead {
+                key: key.as_str().into(),
+                column,
+            };
+            let scope = ScopeKey::parse(&key).map_err(|_| unread("key"))?;
+            let row = Json::parse(row.as_bytes()).map_err(|_| unread("spent id"))?;
+            let (name, row) = PulledRow::decode(&row).map_err(|_| unread("spent id"))?;
+            spent.insert((scope, name), row);
+        }
+        Ok(spent)
+    }
+
     // Each column's values beside no stamp, which no pull shows; `text_stamp` has no `text`, so every row counts there.
     pub async fn count_unstamped(
         connection: &mut PgConnection,
@@ -178,6 +206,7 @@ impl UnstampedColumn {
 pub struct SourceGym {
     scopes: BTreeMap<ScopeKey, SourceScope>,
     counts: RecordCounts,
+    spent: BTreeMap<(ScopeKey, RecordName), PulledRow>,
     unstamped: Vec<UnstampedColumn>,
     links: SourceLinks,
 }
@@ -195,7 +224,7 @@ impl SourceGym {
         &self.links
     }
 
-    // Every scope pulled and no other, each pull summing to the digest the server keeps, no row or spent id left out.
+    // Every scope pulled and no other, each summing to the digest the server keeps, no row left out, each spent id as held.
     pub fn prove(&self, pulled: &PulledScopes) -> Result<(), CopyError> {
         for (key, source) in &self.scopes {
             let Some(scope) = pulled.scopes().get(key) else {
@@ -236,6 +265,26 @@ impl SourceGym {
             });
         }
 
+        let mut unmatched = self.spent.clone();
+        let mut findings = Vec::new();
+        for (key, scope) in pulled.scopes() {
+            for (name, row) in scope.rows().iter().filter(|(_, row)| !row.is_alive()) {
+                let rule = match unmatched.remove(&(key.clone(), name.clone())) {
+                    Some(held) if held == *row => continue,
+                    Some(_) => "sync_spent holds it otherwise than it was pulled",
+                    None => "was pulled as a spent id, and sync_spent does not hold it",
+                };
+                findings.push(Finding::record(key, name.type_name(), name.id(), rule));
+            }
+        }
+        for (key, name) in unmatched.keys() {
+            let rule = "sync_spent holds it, and it was not pulled";
+            findings.push(Finding::record(key, name.type_name(), name.id(), rule));
+        }
+
+        if !findings.is_empty() {
+            return Err(CopyError::PulledOtherwise(findings));
+        }
         Ok(())
     }
 }

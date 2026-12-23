@@ -65,12 +65,24 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Refuse while a deploy runs or waits to run
+      # A build of main, 20 minutes long, starts Deploy to VPS when it ends, which would start the C++ server beside the
+      # copies kept. GitHub starts no run of a disabled workflow, so the copy that counts asks that this one be disabled,
+      # and asks it first: no run of it can start once the runs have been looked for. A rehearsal stops nothing.
+      - name: Refuse while a deploy runs, waits to run or could still start
         id: deploys
         env:
           GH_TOKEN: ${{ github.token }}
+          REHEARSE: ${{ inputs.rehearse }}
         run: |
           set -euo pipefail
+          if [ "$REHEARSE" != true ]; then
+            state=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml" --jq .state)
+            if [ "$state" != disabled_manually ]; then
+              echo "Refusing: Deploy to VPS is $state, so a build of main that ends after the copy would start the C++ server again. First run: gh workflow disable deploy.yml" >&2
+              exit 1
+            fi
+          fi
+
           checked_at=$(date -u +%FT%TZ)
           # A deploy is a run of a workflow whose concurrency can take the deploy-vps lock, read from the
           # workflows themselves; a pull request's run takes no lock and reaches no server, so it is not one.
@@ -82,7 +94,7 @@ jobs:
           fi
           for workflow in $deploys; do
             for status in queued in_progress waiting requested pending; do
-              runs=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --status "$status" \
+              runs=$(gh run list --repo "$GITHUB_REPOSITORY" --all --workflow "$workflow" --status "$status" \
                 --json event --jq '[.[] | select(.event != "pull_request")] | length')
               if [ "$runs" -ne 0 ]; then
                 echo "Not during a deploy: $workflow has a run $status. Dispatch again once it has finished." >&2
@@ -95,8 +107,8 @@ jobs:
             echo "checked-at=$checked_at"
           } >> "$GITHUB_OUTPUT"
 
-  # Holds the deploy lock from before the images build until the host's run has ended, so no deploy starts beside it:
-  # a deploy dispatched or merged meanwhile waits for it, then runs.
+  # Holds the deploy lock from before the images build until the host's run has ended, so no deploy starts beside it. A
+  # deploy that starts beside a rehearsal waits for it, then runs; beside the copy that counts none starts, by the check.
   host:
     needs: check
     runs-on: ubuntu-latest
@@ -114,7 +126,7 @@ jobs:
         run: |
           set -euo pipefail
           for workflow in $DEPLOYS; do
-            cancelled=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --status cancelled \
+            cancelled=$(gh run list --repo "$GITHUB_REPOSITORY" --all --workflow "$workflow" --status cancelled \
               --json event,updatedAt --jq "[.[] | select(.event != \"pull_request\" and .updatedAt >= \"$CHECKED_AT\")] | length")
             if [ "$cancelled" -ne 0 ]; then
               echo "Refusing: a run of $workflow was cancelled after the check, as taking the deploy lock cancels a run waiting for it. Run it again, then dispatch again." >&2
@@ -158,7 +170,8 @@ jobs:
           key=$(mktemp)
           shipped=$(mktemp -d)
           parcel=$(mktemp)
-          trap 'rm -rf "$key" "$shipped" "$parcel"' EXIT
+          sentences=$(mktemp)
+          trap 'rm -rf "$key" "$shipped" "$parcel" "$sentences"' EXIT
           sealed="$RUNNER_TEMP/products-copy"
           mkdir "$sealed"
           printf '%s\n' "$SSH_KEY" > "$key"
@@ -189,18 +202,20 @@ jobs:
 
           # The bundle goes from ssh straight into the seal, so no plaintext reaches a file or the log. A run that
           # stopped is kept sealed too: its reports name the step and the reason. The host's sentences come once its
-          # run has ended, so the log's times show no step's length.
+          # run has ended, so the log's times show no step's length; ssh adds none of its own but an error.
           set +e
-          ssh -i "$key" -p "${SSH_PORT:-22}" -o StrictHostKeyChecking=accept-new -o ServerAliveInterval=30 \
-            -o ServerAliveCountMax=6 "$SSH_USER@$SSH_HOST" "$remote" < "$parcel" |
+          ssh -i "$key" -p "${SSH_PORT:-22}" -o LogLevel=ERROR -o StrictHostKeyChecking=accept-new \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=6 "$SSH_USER@$SSH_HOST" "$remote" \
+            < "$parcel" 2> "$sentences" |
             openssl smime -encrypt -aes256 -binary -outform PEM -out "$sealed/bundle.pem" .github/ops/inventory-recipient.pem
           statuses=("${PIPESTATUS[@]}")
           set -e
           connection=${statuses[0]}
           seal=${statuses[1]}
+          cat "$sentences" >&2
           if [ "$seal" -ne 0 ]; then
             rm -f "$sealed/bundle.pem"
-            echo "The bundle could not be sealed, so nothing is kept." >&2
+            echo "The bundle could not be sealed, so the run has no artifact." >&2
             exit 1
           fi
           (cd "$sealed" && sha256sum bundle.pem)
@@ -208,6 +223,14 @@ jobs:
             echo "ssh ended with 255 of its own: the connection to the host failed or was lost, and the bundle holds what came before." >&2
             echo "A run whose connection was lost goes on to its end on the host and removes what it made; a copy that counts may still count." >&2
             echo "Next: dispatch the same again. It refuses while that run still holds the host's lock; once it has ended, a copy that counts refuses if production holds the services' databases already, which says that all three copies are kept." >&2
+            exit 1
+          fi
+          if [ "$connection" -eq 137 ] || [ ! -s "$sentences" ]; then
+            echo "The run on the host ended with exit $connection and never came to its own end, as one killed outright: the next run removes what it left." >&2
+            if [ "$REHEARSE" != true ]; then
+              echo "The site may be down. Next: dispatch the same again. It refuses if production holds the services' databases already, which says that all three copies are kept; if not, it copies anew, and starts the site again should a copy stop." >&2
+              echo "To have the site back without another copy, unless production holds windmill_gym: docker start windmill-server-1 windmill-roadmap-1 on the host." >&2
+            fi
             exit 1
           fi
           if [ "$connection" -ne 0 ]; then

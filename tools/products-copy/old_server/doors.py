@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-# The C++ server's doors as a client meets them: REST with a bearer, and MCP over a personal key. The fixture generator
-# (fixture/generate.py) writes and reads through them; the capture (capture.py) reads through them.
+# The C++ server's doors as a client meets them: REST with a bearer, and MCP over a personal key. The programs' fixture
+# generators, services/<product>/tools/copy/fixture/generate.py, write and read through them.
 
 import json
 import urllib.error

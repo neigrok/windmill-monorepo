@@ -352,10 +352,10 @@ transaction of it:
    pull gives every row as the engine holds it, with its `seq`, `rc`, `ru` and stamps, and every spent id, so no typed
    table is mapped a second time. The answers are the training log in the clear, so they go down a pipe, untouched, and are
    in no file. By SQL the program reads what a pull does not say: the accounts' names, and the share links.
-2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. The digest
-   covers no spent id, and a pull hides a row the engine never took, so the rows and the spent ids are also counted,
-   type by type, in the C++ tables. A value the engine never stamped is in no pull and stays behind: the report counts
-   those by table and column.
+2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. A pull hides a
+   row the engine never took, so the rows and the spent ids are also counted, type by type, in the C++ tables. The digest
+   covers no spent id, so each is held to its own row there: its type, id, `born`, life stamp and `seq`. A value the
+   engine never stamped is in no pull and stays behind: the report counts those by table and column.
 3. **Map** to this service's registry. Version 17 keeps every field of version 16 under the same rule, so gym drops
    nothing and its digests stay as they were. A field it does not declare, or a value off its field's rule, stops the
    copy, named by record and field and never by the value. So does a link, or a set a snapshot froze, that breaks a rule

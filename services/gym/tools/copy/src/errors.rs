@@ -87,6 +87,7 @@ pub enum CopyError {
         held: TypeCounts,
         pulled: TypeCounts,
     },
+    PulledOtherwise(Vec<Finding>),
     Unmapped(Vec<Finding>),
     ImportUnwritten(io::Error),
     Import(ImportError),
@@ -174,6 +175,14 @@ impl fmt::Display for CopyError {
                 pulled.alive(),
                 pulled.spent()
             ),
+            Self::PulledOtherwise(findings) => {
+                write!(
+                    formatter,
+                    "the pulls differ from the C++ server's tables in {} records",
+                    findings.len()
+                )?;
+                Self::list(findings, formatter)
+            }
             Self::Unmapped(findings) => {
                 write!(
                     formatter,
@@ -219,6 +228,7 @@ impl CopyError {
             Self::Unproven { .. } => "unproven",
             Self::Moved { .. } => "moved",
             Self::CountOther { .. } => "count-other",
+            Self::PulledOtherwise(_) => "pulled-otherwise",
             Self::Unmapped(_) => "unmapped",
             Self::ImportUnwritten(_) => "import-unwritten",
             Self::Import(_) => "import-refused",

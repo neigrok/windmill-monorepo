@@ -503,7 +503,8 @@ scratch C++ server over the restore, and the Rust program `journal-copy` does th
    not say: the accounts' names, and each person's answer about Echoes, one who has written nothing included.
 2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. A pull hides a page
    the engine never took and a value without a stamp, so every page and invitation is also held to its C++ row: the words
-   by their hash, the ratings and the source as they are. Journal has no spent ids.
+   by their hash, the ratings and the source as they are. No type of journal's has a life, so a spent id in that server's
+   tables stops the copy.
 3. **Map** to this service's registry. Version 17 lacks one field of version 16, a page's `documentStamp`. It is taken out
    by that name, and the digest is worked out again. Any other field it does not declare, or a value off its field's rule,
    stops the copy, named by day and field and never by the value. The text needs no mapping: both keep it as the engine's.

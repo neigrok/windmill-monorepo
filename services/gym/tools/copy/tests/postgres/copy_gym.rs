@@ -252,6 +252,42 @@ async fn whatever_the_pull_and_the_source_do_not_agree_on_stops_the_copy() {
     .await;
 }
 
+// The id, `born`, life stamp or `seq` of a deleted record changed on the way: no digest covers any of them.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs GYM_TEST_DATABASE_URL")]
+async fn a_deleted_record_pulled_otherwise_than_it_is_held_stops_the_copy() {
+    with_databases("deleted", async |databases| {
+        let changes = [
+            (r#""id":"benchOne00000002","life""#, r#""id":"benchOne00000009","life""#),
+            (
+                r#""1798060264069:0:r_johndoephone","id":"restDay000000001""#,
+                r#""1798060264068:0:r_johndoephone","id":"restDay000000001""#,
+            ),
+            (r#""life":["dead","1798060267273:0:"#, r#""life":["dead","1798060267272:0:"#),
+            (r#""seq":32,"t":"note"}"#, r#""seq":31,"t":"note"}"#),
+        ];
+        let mut pulls = databases.pulls().to_owned();
+        for (held, changed) in changes {
+            assert_eq!(pulls.matches(held).count(), 1);
+            pulls = pulls.replace(held, changed);
+        }
+
+        let john = "acct:00000000-0000-4000-8000-00000000000a/gym";
+        assert_eq!(
+            databases.refusal(&pulls).await.lines().collect::<Vec<_>>(),
+            [
+                "the pulls differ from the C++ server's tables in 5 records",
+                &format!(r#"{john} note "noteOld000000001": sync_spent holds it otherwise than it was pulled"#),
+                &format!(r#"{john} routine "restDay000000001": sync_spent holds it otherwise than it was pulled"#),
+                &format!(r#"{john} set "benchOne00000009": was pulled as a spent id, and sync_spent does not hold it"#),
+                &format!(r#"{john} weighin "2026-01-05": sync_spent holds it otherwise than it was pulled"#),
+                &format!(r#"{john} set "benchOne00000002": sync_spent holds it, and it was not pulled"#),
+            ]
+        );
+    })
+    .await;
+}
+
 // What the copy wrote is changed under it before it is read back, so each check is seen to find what it is for.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs GYM_TEST_DATABASE_URL")]

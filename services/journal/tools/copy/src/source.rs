@@ -71,6 +71,7 @@ impl SourceDatabase {
         Ok(SourceJournal {
             scopes: SourceDatabase::read_scopes(&mut read).await?,
             records: SourceDatabase::read_records(&mut read).await?,
+            spent: SourceDatabase::read_spent(&mut read).await?,
             answers: SourceDatabase::read_answers(&mut read).await?,
         })
     }
@@ -143,6 +144,31 @@ impl SourceDatabase {
         Ok(records)
     }
 
+    // The spent ids the server holds of the journal. No type of journal's has a life, so it should hold none.
+    pub async fn read_spent(
+        connection: &mut PgConnection,
+    ) -> Result<Vec<(ScopeKey, RecordName)>, CopyError> {
+        let found: Vec<(String, String, String)> = sqlx::query_as(
+            "select scope_key, type, id from sync_spent
+             where scope_key like 'acct:%/journal' order by scope_key, type, id",
+        )
+        .fetch_all(connection)
+        .await?;
+
+        let mut spent = Vec::new();
+        for (key, type_name, id) in found {
+            let unread = |column| CopyError::UnreadSource {
+                place: format!("{key} {type_name} {id}").into(),
+                column,
+            };
+            let scope = ScopeKey::parse(&key).map_err(|_| unread("scope_key"))?;
+            let id = Json::String(id.as_str().into());
+            let id = RecordId::new(&id).map_err(|_| unread("id"))?;
+            spent.push((scope, RecordName::new(&type_name, &id)));
+        }
+        Ok(spent)
+    }
+
     // What each person asked about Echoes said, one who has written nothing yet too.
     pub async fn read_answers(
         connection: &mut PgConnection,
@@ -170,6 +196,7 @@ impl SourceDatabase {
 pub struct SourceJournal {
     scopes: BTreeMap<ScopeKey, SourceScope>,
     records: BTreeMap<(ScopeKey, RecordName), HeldValues>,
+    spent: Vec<(ScopeKey, RecordName)>,
     answers: BTreeMap<AccountId, EchoesAnswer>,
 }
 
@@ -230,6 +257,10 @@ impl SourceJournal {
                 name,
                 "its C++ table holds it, and it was not pulled",
             ));
+        }
+        for (key, name) in &self.spent {
+            let rule = "sync_spent holds it, and no type of journal's has a life";
+            findings.push(Finding::record(key, name, rule));
         }
 
         if !findings.is_empty() {

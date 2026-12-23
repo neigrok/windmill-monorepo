@@ -115,7 +115,7 @@ async fn a_target_a_copy_filled_is_refused() {
     .await;
 }
 
-// Each source is spoiled one way and refused with the target still empty. A pull shows none of the three hidden values.
+// Each source is spoiled one way and refused with the target still empty. A pull shows none of the four hidden values.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs JOURNAL_TEST_DATABASE_URL")]
 async fn whatever_the_pull_and_the_source_do_not_agree_on_stops_the_copy() {
@@ -155,16 +155,19 @@ async fn whatever_the_pull_and_the_source_do_not_agree_on_stops_the_copy() {
                  update journal_page set body = 'Lunch with Jack.'
                  where user_id = '00000000-0000-4000-8000-00000000000b';
                  update journal_page set mood = 5
-                 where user_id = '00000000-0000-4000-8000-00000000000c'",
+                 where user_id = '00000000-0000-4000-8000-00000000000c';
+                 insert into sync_spent (scope_key, type, id, born, life_stamp, seq)
+                 values ('acct:00000000-0000-4000-8000-00000000000a/journal', 'page', '2025-01-02', null, '1000:0:srv', 3)",
             )
             .await;
         assert_eq!(
             databases.refusal(pulls).await.lines().collect::<Vec<_>>(),
             [
-                "the pulls differ from the C++ server's tables in 3 records",
+                "the pulls differ from the C++ server's tables in 4 records",
                 &format!(r#"{jane} page "2026-01-05": its C++ table holds other values than were pulled"#),
                 &format!(r#"{nameless} page "2026-01-05": its C++ table holds other values than were pulled"#),
                 &format!(r#"{john} page "2025-01-01": its C++ table holds it, and it was not pulled"#),
+                &format!(r#"{john} page "2025-01-02": sync_spent holds it, and no type of journal's has a life"#),
             ]
         );
 

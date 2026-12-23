@@ -45,6 +45,17 @@ impl PulledRow {
         PulledRow { json }
     }
 
+    // A row under the name its own members give it; the first of them that cannot be read is named.
+    pub fn decode(json: &Json) -> Result<(RecordName, PulledRow), &'static str> {
+        let type_name = json.get("t").and_then(Json::as_str).ok_or("a row's t")?;
+        let id = json.get("id").ok_or("a row's id")?;
+        let id = RecordId::new(id).map_err(|_| "a row's id")?;
+        Ok((
+            RecordName::new(type_name, &id),
+            PulledRow::new(json.clone()),
+        ))
+    }
+
     pub fn json(&self) -> &Json {
         &self.json
     }
@@ -82,10 +93,7 @@ impl PulledPage {
 
         let mut rows = Vec::new();
         for row in page.get("rows").and_then(Json::as_array).ok_or("rows")? {
-            let type_name = row.get("t").and_then(Json::as_str).ok_or("a row's t")?;
-            let id = row.get("id").ok_or("a row's id")?;
-            let id = RecordId::new(id).map_err(|_| "a row's id")?;
-            rows.push((RecordName::new(type_name, &id), PulledRow::new(row.clone())));
+            rows.push(PulledRow::decode(row)?);
         }
 
         Ok(PulledPage {
