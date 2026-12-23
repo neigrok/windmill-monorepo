@@ -44,9 +44,7 @@ import XCTest
     XCTAssertEqual(after.prefix(before.count).map(\.identifier), before.map(\.identifier))
     XCTAssertEqual(Set(after.map(\.identifier)).count, 3)
 
-    app.buttons["workout-assembly"].tap()
-    let hide = app.buttons["Hide workout"]
-    XCTAssertTrue(hide.waitForExistence(timeout: 5)); hide.tap()
+    app.chooseFromWorkoutTitle("Hide Workout")
     XCTAssertTrue(app.descendants(matching: .any)["gym-routines"].waitForExistence(timeout: 10))
     XCUIDevice.shared.press(.home)
     XCTAssertTrue(controlCenterControl().wait(for: \.label, toEqual: "Open workout", timeout: 10))
@@ -124,8 +122,7 @@ import XCTest
     }
     app.launchArguments = ["-model-server", "-board", "workout-planned", "-keep-for-relaunch"]
     app.launch()
-    XCTAssertTrue(app.buttons["workout-assembly"].waitForExistence(timeout: 10)); app.buttons["workout-assembly"].tap()
-    XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
+    app.chooseFromWorkoutTitle("Hide Workout")
     XCTAssertTrue(app.buttons["workout-log"].waitForNonExistence(timeout: 5))
 
     for cold in [false, true] {

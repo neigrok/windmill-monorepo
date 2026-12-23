@@ -121,13 +121,12 @@ the platform there needs a secret of its own first. Neither side sets a minimum 
 holding whitespace or a control character, so one generated as `SUBSCRIPTIONS_INTERNAL_TOKEN` is
 (`openssl rand -hex 32`) passes both.
 
-Production does not set the secret yet, so its listener is off. Node `deploy` of the roadmap service's rewrite wires
-it, as the subscription service's is wired: the deploy generates `ROADMAP_PLATFORM_SECRET` and checks it is 64
-lowercase hex characters; compose gives the `server` service the alias `server-internal` on `internal-doors`
-(`networks: internal-doors: aliases: [server-internal]`) and sets `WINDMILL_INTERNAL_ADDRESS: server-internal:8081` and
-`ROADMAP_PLATFORM_SECRET`; and the roadmap service, on `internal-doors` too, takes
-`ROADMAP_PLATFORM_URL: http://server-internal:8081` and the same secret. The alias resolves on that network only, so
-neither Caddy nor any service off it reaches the doors. A secret set without the address binds `127.0.0.1:8081` inside
+In production the GitHub secret `ROADMAP_PLATFORM_SECRET`, 64 lowercase hex characters, opens it
+([deploy/README.md](deploy/README.md#the-roadmap-service)). Compose gives the `server` service the alias
+`server-internal` on `internal-doors` and, only while the secret is set, `WINDMILL_INTERNAL_ADDRESS:
+server-internal:8081`; the roadmap service, on `internal-doors` too, takes `ROADMAP_PLATFORM_URL:
+http://server-internal:8081` and the same secret. The alias resolves on that network only, so neither Caddy nor any
+service off it reaches the doors. An empty secret leaves the listener off. A secret set without the address binds `127.0.0.1:8081` inside
 the container, which no other container reaches.
 
 It serves three paths, and the public listener serves none of them (`404`):
@@ -265,9 +264,10 @@ psql "$DATABASE_URL" -c "select setval('roadmap_name_orders', greatest(<names> +
 psql "$DATABASE_URL" -c "select setval('roadmap_fence_orders', greatest(<fences> + 1, (select last_value from roadmap_fence_orders)))"
 ```
 
-Production sets neither yet. Node `deploy` of the roadmap service's rewrite sets them as it sets the listener above: the
-`server` service takes `ROADMAP_INTERNAL_URL: http://<the roadmap service's alias on internal-doors>:8087`, its
-`ROADMAP_INTERNAL_ADDRESS`, and the `ROADMAP_INTERNAL_SECRET` the roadmap service takes.
+Production sets neither while the roadmap service stands dark: with them the backend would describe and plant every
+fork at sign-up in the service's empty store, and owe it calls. The cut-over sets them: the `server` service takes
+`ROADMAP_INTERNAL_URL: http://roadmap-internal:8087`, the service's alias on `internal-doors`, and the
+`ROADMAP_INTERNAL_SECRET` the service already holds.
 
 The switch turned on mid-life, at the cut-over, covers what is changed from that start alone: a credential ended before
 it was deleted then and owes nothing; an account made or renamed before it owes no `PUT`, so the copy

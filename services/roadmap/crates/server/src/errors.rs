@@ -1,7 +1,6 @@
 use std::error::Error;
 use std::fmt;
 use std::io;
-use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use actions::errors::{CallFailure, ForkFailure, GalleryFailure, ReadFailure};
@@ -13,6 +12,7 @@ use domain::errors::{AskError, ForkError, IdError as DomainIdError, TextError};
 use domain::ids::TreeId;
 use domain::records::Parent;
 use sync_core::errors::{AccountNameError, IdError, StampError};
+use sync_core::limits::ByteCount;
 use sync_core::seq::FenceOrder;
 use sync_postgres::errors::{MigrateError, ServeError};
 use sync_server::errors::{
@@ -21,6 +21,7 @@ use sync_server::errors::{
 };
 use url::Url;
 
+use crate::config::ListenAddress;
 use crate::credentials::admission::AppInadmissible;
 use crate::credentials::credential::McpKind;
 use crate::credentials::platform::PlatformCredentials;
@@ -32,9 +33,13 @@ use crate::service::Listener;
 pub enum ConfigError {
     Missing(&'static str),
     NotUnicode(&'static str),
-    NotASocketAddress(&'static str),
+    NotAListenAddress(&'static str),
     NotADatabaseUrl(&'static str),
     NotACount(&'static str),
+    HoldsNoWholeAnswer {
+        variable: &'static str,
+        longest: ByteCount,
+    },
     NotAnOrigin(&'static str),
     NotAPlatformUrl(&'static str),
     NotADsn(&'static str),
@@ -47,10 +52,10 @@ impl fmt::Display for ConfigError {
             Self::NotUnicode(variable) => {
                 write!(formatter, "{variable} holds bytes that are not UTF-8")
             }
-            Self::NotASocketAddress(variable) => {
+            Self::NotAListenAddress(variable) => {
                 write!(
                     formatter,
-                    "{variable} is not an address and a port, such as 0.0.0.0:8086"
+                    "{variable} is not a host and a port, such as 0.0.0.0:8086"
                 )
             }
             Self::NotADatabaseUrl(variable) => write!(
@@ -60,6 +65,11 @@ impl fmt::Display for ConfigError {
             Self::NotACount(variable) => {
                 write!(formatter, "{variable} is not a whole number above 0")
             }
+            Self::HoldsNoWholeAnswer { variable, longest } => write!(
+                formatter,
+                "{variable} is below {}, the MiB the longest answer a door gives takes",
+                longest.get().div_ceil(1_048_576)
+            ),
             Self::NotAnOrigin(variable) => write!(
                 formatter,
                 "{variable} names something other than an origin as a browser sends it: a scheme, a lowercase \
@@ -99,7 +109,7 @@ pub enum StartError {
     WebRootUnmarked(UnmarkedShell),
     Bind {
         listener: Listener,
-        address: SocketAddr,
+        address: ListenAddress,
         error: io::Error,
     },
 }
@@ -167,8 +177,9 @@ impl fmt::Display for StartError {
                 error,
             } => write!(
                 formatter,
-                "the {} listener did not bind {address}: {error}",
-                listener.name()
+                "the {} listener did not bind {}: {error}",
+                listener.name(),
+                address.as_str()
             ),
         }
     }
