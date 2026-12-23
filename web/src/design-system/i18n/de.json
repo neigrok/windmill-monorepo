@@ -1,6 +1,6 @@
 {
   "ds.chart.focusedLabel": "{chart}. {point}",
-  "ds.chart.hint": "Fahre mit der Maus darüber oder nutze ← →, um eine Einheit zu lesen",
+  "ds.chart.hint": "Mit der Maus oder ← → siehst du die einzelnen Trainings",
   "ds.chart.label": "Diagramm",
   "ds.crash.message": "Auf diesem Bildschirm ist etwas schiefgelaufen.",
   "ds.crash.reload": "Neu laden",

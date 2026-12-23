@@ -1,0 +1,68 @@
+name: Journal CI
+
+# The journal service (services/journal), journal's backend rewritten in Rust: the crates' dependency rule,
+# formatting, Clippy with warnings denied and the tests, which claim the share of the vectors in
+# packages/api-contract that a page's rules decide. So far the service is its `pages` crate alone, which needs no
+# database.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'services/journal/**'
+      - 'packages/sync/check-comments.awk'
+      - 'packages/api-contract/journal/domain/values.json'
+      - 'packages/api-contract/sync/corpus/journal/admit.json'
+      - '.github/workflows/journal.yml'
+      - '!services/journal/**/*.md'
+  pull_request:
+    paths:
+      - 'services/journal/**'
+      - 'packages/sync/check-comments.awk'
+      - 'packages/api-contract/journal/domain/values.json'
+      - 'packages/api-contract/sync/corpus/journal/admit.json'
+      - '.github/workflows/journal.yml'
+      - '!services/journal/**/*.md'
+  workflow_dispatch:
+  workflow_call:
+
+# A called workflow reads the caller's github context, so the group names the workflow that runs it: a caller's
+# call and a run of its own on the same push never share a group, and neither cancels the other.
+concurrency:
+  group: ${{ github.workflow }}-journal-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: services/journal
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+
+      # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: services/journal
+
+      # Reads cargo metadata only, so a broken rule fails here before anything compiles.
+      - name: The dependency rule
+        run: ./check-dependencies.sh
+
+      - name: Formatting
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo test --locked

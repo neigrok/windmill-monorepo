@@ -463,7 +463,7 @@ Json::Value liveDeathOverFakes(const Json::Value& input) {
       {"admit/", admitOverFakes},
       {"gym/admit.json", [](const Json::Value& input) { test::FakeWorld world(test::WorldProduct::gym); return test::gymAdmitVector(world, input); }},
       {"journal/admit.json", [](const Json::Value& input) { test::FakeWorld world(test::WorldProduct::journal); return test::journalAdmitVector(world, input); }},
-      {"roadmap/admit.json", [](const Json::Value& input) { test::FakeWorld world(test::WorldProduct::roadmap); return test::admitVector(world, input); }},
+      {"roadmap/admit.json", test::createsRevive([](const Json::Value& input) { test::FakeWorld world(test::WorldProduct::roadmap); return test::admitVector(world, input); })},
       {"roadmap/client.json", corpus::ClientRole{"A.1 roadmap replica"}},
       {"journal/revisions.json", wm::journal::engine::retainedRevisions},
       {"journal/client.json", corpus::ClientRole{"A.3 journal replica"}},

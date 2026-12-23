@@ -5,7 +5,7 @@ use crate::changes::Changes;
 use crate::coach::Coach;
 use crate::errors::Refusal;
 use crate::ids::{AccountId, MessageId, TreeId};
-use crate::intent::{MessageRegister, Origin, OverlayRecord, Writes};
+use crate::intent::{MessageRegister, Origin, OverlayRecord, Revived, Writes};
 use crate::records::Tree;
 use crate::roadmap::Roadmap;
 use crate::rules::coach::CoachEnding;
@@ -80,6 +80,7 @@ pub enum Joined {
 pub struct Written {
     writes: Writes,
     joined: Vec<Joined>,
+    revived: Vec<Revived>,
     messages: BTreeMap<MessageId, Vec<MessageRegister>>,
 }
 
@@ -87,11 +88,13 @@ impl Written {
     pub fn new(
         writes: Writes,
         joined: Vec<Joined>,
+        revived: Vec<Revived>,
         messages: BTreeMap<MessageId, Vec<MessageRegister>>,
     ) -> Written {
         Written {
             writes,
             joined,
+            revived,
             messages,
         }
     }
@@ -102,6 +105,10 @@ impl Written {
 
     pub fn joined(&self) -> &[Joined] {
         &self.joined
+    }
+
+    pub fn revived(&self) -> &[Revived] {
+        &self.revived
     }
 
     pub fn messages(&self) -> &BTreeMap<MessageId, Vec<MessageRegister>> {
@@ -223,14 +230,11 @@ impl<'a> Consequences<'a> {
         let Seat::Roadmap(tree) = self.seat else {
             return Changes::default();
         };
-        let Some(written) = self.written.writes().roadmap(*tree) else {
-            return Changes::default();
-        };
         let Some(after) = self.joined.roadmap(*tree) else {
             return Changes::default();
         };
 
-        revive(after, written)
+        revive(after, self.written.revived())
     }
 
     pub fn deaths(&self, branches: &Branches) -> Changes {
@@ -260,9 +264,7 @@ mod tests {
     use crate::changes::Change;
     use crate::coach::{CoachMessage, CoachThread, MessageState};
     use crate::ids::{FracKey, StepId, ThreadId};
-    use crate::intent::{
-        AccountWrites, OverlayWrites, RoadmapWrites, StepRegister, TreeRegister, Write,
-    };
+    use crate::intent::{AccountWrites, TreeRegister, Write};
     use crate::records::{Meta, Parent, Step, Visibility};
     use crate::time::RecordStamp;
 
@@ -293,6 +295,7 @@ mod tests {
         let written = Written::new(
             Writes::default().with_account(account),
             vec![Joined::Tree(subtree)],
+            vec![],
             BTreeMap::new(),
         );
 
@@ -351,6 +354,7 @@ mod tests {
             Written::new(
                 Writes::default().with_account(account.clone()),
                 joined,
+                vec![],
                 messages.clone(),
             )
         };
@@ -381,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    fn a_step_revived_by_a_write_brings_the_reach_of_its_subtree_back() {
+    fn a_revived_step_brings_the_reach_of_its_subtree_back() {
         let root = TreeId::new("t_0000000000000001").unwrap();
         let subtree = TreeId::new("t_0000000000000002").unwrap();
         let owner = AccountId::new("John Doe");
@@ -430,13 +434,8 @@ mod tests {
         let stored = held(false);
         let joined = held(false);
 
-        let mut written_roadmap = RoadmapWrites::default();
-        written_roadmap.add_step(Write::new(
-            step(true),
-            &[StepRegister::Life, StepRegister::Label],
-        ));
-        let writes = Writes::new(root, written_roadmap, OverlayWrites::default());
-        let written = Written::new(writes, vec![], BTreeMap::new());
+        let revived = vec![Revived::Step(holder.clone())];
+        let written = Written::new(Writes::default(), vec![], revived, BTreeMap::new());
 
         let seat = Seat::Roadmap(root);
         let changes =

@@ -7,7 +7,6 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { composeRegistry } from '../core/composition.js';
 import { CONSTANTS } from '../core/constants.js';
 import { ZERO_DIGEST, replaceRow } from '../core/digest.js';
 import { Registry } from '../core/registry.js';
@@ -19,17 +18,12 @@ import { admit } from '../server/admit.js';
 import { pull } from '../server/pull.js';
 import { push } from '../server/push.js';
 import { ServerState } from '../server/state.js';
-import { OTHER, st, vector } from './fixtures.js';
+import { OTHER, composedRegistry, st, vector } from './fixtures.js';
 import { Session, runSteps, settle } from './steps.js';
 
 export const roadmapRegistry = new Registry(JSON.parse(readFileSync(new URL('../../roadmap.registry.json', import.meta.url), 'utf8')));
+export const railsRegistry = composedRegistry(new URL('../../../roadmap/sync/', import.meta.url));
 export const roadmapProduct = new RoadmapProduct();
-
-const RAILS = new URL('../../../roadmap/sync/', import.meta.url);
-const railsDocument = (name) => JSON.parse(readFileSync(new URL(name, RAILS), 'utf8'));
-const railsComposition = railsDocument('composition.json');
-export const railsRegistry = new Registry(composeRegistry(railsComposition,
-  Object.fromEntries(railsComposition.registries.map((name) => [name, railsDocument(name)]))));
 
 const R = 't_0000000000000001';
 const S = 't_0000000000000002';
@@ -378,6 +372,10 @@ function revivals({ stateOf, stateWith, admitted }) {
     admitted('a change to a kind deleted elsewhere is revived by the server', deleted(a(5000)), change('kind', 'learn', a(4000), { label: ['Study', a(4000)] })),
     admitted('a change to a step that owns a subtree, deleted elsewhere, revives the step and the subtree stands again', stateOf(world()),
       inTree(R, [{ t: 'node', id: 'macros', born: a(1000), life: ['alive', a(2500)], f: { label: ['Macros', a(2500)] } }])),
+    admitted('a create of a step deleted elsewhere, sent again, changes nothing', deleted(a(5000)), change('node', 'basics', a(1000), { label: ['basics', a(1000)], ord: ['a0', a(1000)] })),
+    admitted('a create of a kind deleted elsewhere, sent again, changes nothing', deleted(a(5000)), change('kind', 'learn', a(1000), { hue: ['olive', a(1000)], label: ['learn', a(1000)], ord: ['a1', a(1000)] })),
+    admitted('a create of a step that owns a subtree, deleted elsewhere, sent again, changes nothing, and the subtree stays private', stateOf(world()),
+      change('node', 'macros', a(1000), { label: ['macros', a(1000)], ord: ['a2', a(1000)] })),
     admitted('a delete older than the step\'s life changes nothing', stateOf(world()), inTree(R, [{ t: 'node', id: 'basics', born: a(1000), life: ['dead', a(900)] }])),
   ];
 }
@@ -541,6 +539,7 @@ function foundings({ stateOf, stateWith, admitted }) {
   const base = stateOf(world());
   const filed = stateWith((scopes) => scopes[ACCOUNT].rows.push(rec('folder', WORK, 7, { ...alive(a(1800)), f: { name: ['Work', a(1800)] } })));
   const gone = stateWith((scopes) => scopes[ACCOUNT].rows.push(rec('folder', WORK, 7, { born: a(1800), life: ['dead', a(2000)] })));
+  const deleted = stateWith((scopes) => scopes[ACCOUNT].rows.push(rec('tree', NEW, 7, { born: a(1800), life: ['dead', a(2000)] })));
   const legend = [
     { id: 'sailing', hue: 'sky', label: 'Sailing', description: 'Time on the water', ord: 'a0' },
     { id: 'theory', hue: 'plum', label: 'Theory', description: 'Knots and charts', ord: 'a1' },
@@ -551,6 +550,7 @@ function foundings({ stateOf, stateWith, admitted }) {
     admitted('createRoadmap files the root in the folder it names', filed, found({ folder: WORK }), DOOR),
     admitted('createRoadmap in a folder deleted elsewhere is admitted, and the root reads as in no folder', gone, found({ folder: WORK }), DOOR),
     admitted('createRoadmap under a taken id is refused id-taken', base, found({ tree: Y }), DOOR),
+    admitted('createRoadmap under the id of a deleted record is refused id-taken', deleted, found({}), DOOR),
     admitted('createRoadmap from a replica is refused forbidden', base, found({})),
     admitted('createRoadmap with a kind whose label is past 24 characters is refused invalid', base,
       found({ kinds: [{ ...legend[0], label: 'Sailing on open water at night' }] }), DOOR),

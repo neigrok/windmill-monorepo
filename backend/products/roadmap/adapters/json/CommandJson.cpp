@@ -1,16 +1,12 @@
 #include "products/roadmap/adapters/json/CommandJson.h"
 
+#include "platform/domain/Overloaded.h"
 #include "products/roadmap/adapters/json/TreeJson.h"
 #include "products/roadmap/domain/Tree.h"
 
 namespace wm {
 
 namespace {
-template <class... Ts>
-struct overloaded : Ts... { using Ts::operator()...; };
-template <class... Ts>
-overloaded(Ts...) -> overloaded<Ts...>;
-
 NodeId id(const Json::Value& payload, const char* key) { return NodeId{payload[key].asString()}; }
 KindId kindId(const Json::Value& payload, const char* key) { return KindId{payload[key].asString()}; }
 }

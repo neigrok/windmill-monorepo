@@ -6,9 +6,12 @@
 
 #include <curl/curl.h>
 #include <json/json.h>
+#include <trantor/utils/Logger.h>
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <cstdio>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
@@ -81,6 +84,8 @@ DoorAnswer RoadmapDoorsClient::call(const OwedRoadmapCall& owed) {
       return send("POST", "/internal/credentials/" + segment(owed.target) + "/revoke", "", owed.deadlineMs());
     case CallKind::plantSignupFork:
       return send("POST", "/internal/signup-forks", owed.body, owed.deadlineMs());
+    case CallKind::releaseFence:
+      return send("DELETE", "/internal/accounts/" + segment(owed.target) + "/fence", owed.body, owed.deadlineMs());
   }
   return DoorAnswer::unanswered("network");
 }
@@ -95,18 +100,54 @@ DoorAnswer RoadmapDoorsClient::describe(const std::string& source) {
 bool RoadmapDoorsClient::anyData(const UserId& account) {
   const DoorAnswer footprint =
       send("GET", "/internal/accounts/" + segment(account.str()) + "/footprint", "", kFootprintDeadlineMs);
-  if (footprint.status != 200)
-    throw std::runtime_error("the roadmap service's footprint door answered " + footprint.word() + ", not 200");
+  return holdsIn(footprint, "footprint");
+}
 
-  Json::Value answer;
-  try {
-    answer = sync::parseJson(footprint.body);
-  } catch (const sync::JsonError&) {
-    throw std::runtime_error("the roadmap service's footprint door answered 200 with no JSON object");
+LockedFootprint RoadmapDoorsClient::fenceUnlessHolding(const UserId& account, FenceOrder order) {
+  const auto began = std::chrono::steady_clock::now();
+  const DoorAnswer fence = send("POST", "/internal/accounts/" + segment(account.str()) + "/fence",
+                                OwedRoadmapCall::fenceBody(order), kFenceDeadlineMs);
+  char took[32];
+  std::snprintf(took, sizeof took, "%.1f",
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
+  const std::string line =
+      "roadmap call=fence-account order=" + std::to_string(order.value) + " answer=" + fence.word() + " outcome=";
+
+  if (fence.status == 409 && fence.code() == "fence-superseded") {
+    LOG_WARN << line << "superseded " << took << "ms";
+    return LockedFootprint::superseded;
   }
-  if (!answer.isObject() || !answer["holds"].isBool())
-    throw std::runtime_error("the roadmap service's footprint door answered 200 with no boolean holds");
-  return answer["holds"].asBool();
+
+  try {
+    const bool holds = holdsIn(fence, "fence");
+    LOG_INFO << line << (holds ? "holds" : "fenced") << " " << took << "ms";
+    return holds ? LockedFootprint::holds : LockedFootprint::empty;
+  } catch (const FootprintUnanswered&) {
+    LOG_WARN << line << "unanswered " << took << "ms";
+    throw;
+  } catch (const std::runtime_error&) {
+    LOG_ERROR << line << "failed " << took << "ms";
+    throw;
+  }
+}
+
+bool RoadmapDoorsClient::holdsIn(const DoorAnswer& answer, const std::string& door) {
+  if (!answer.status)
+    throw FootprintUnanswered("the roadmap service did not answer the " + door + ": " + answer.fault);
+  if (answer.status == 503)
+    throw FootprintUnanswered("the roadmap service is busy or stopping and did not answer the " + door);
+  if (answer.status != 200)
+    throw std::runtime_error("the roadmap service's " + door + " door answered " + answer.word() + ", not 200");
+
+  Json::Value read;
+  try {
+    read = sync::parseJson(answer.body);
+  } catch (const sync::JsonError&) {
+    throw std::runtime_error("the roadmap service's " + door + " door answered 200 with no JSON object");
+  }
+  if (!read.isObject() || !read["holds"].isBool())
+    throw std::runtime_error("the roadmap service's " + door + " door answered 200 with no boolean holds");
+  return read["holds"].asBool();
 }
 
 DoorAnswer RoadmapDoorsClient::send(const char* method, const std::string& path, const std::string& body,

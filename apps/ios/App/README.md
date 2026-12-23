@@ -1866,7 +1866,7 @@ SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw i
 ## TestFlight releases
 
 TestFlight releases run through [`.github/workflows/ios-release.yml`](../../../.github/workflows/ios-release.yml).
-The workflow uses the repository's signing credentials, builds with Xcode 27.1 (the iOS 27 SDK) and uploads to
+The workflow uses the repository's signing credentials, builds with Xcode 27.3 (the iOS 27 SDK) and uploads to
 App Store Connect. Normal uploads do not require an interactive App Store Connect login. Separate
 Apple processing or distribution troubleshooting may require App Store Connect access.
 
@@ -1877,6 +1877,31 @@ before dispatching. The workflow is manual and does not run on push:
 gh run list --workflow ios-release.yml --limit 5
 gh api repos/neigrok/windmill-monorepo/git/ref/heads/main --jq '.object.sha'
 gh workflow run ios-release.yml --ref main
+```
+
+GitHub sometimes has no `xcode-27` Mac to give, and the job ends after 15 minutes with *The job was not acquired by
+Runner of type hosted*. No step ran, so dispatching again is safe. A Mac of ours registered as a
+[self-hosted runner](https://docs.github.com/en/actions/reference/runners/self-hosted-runners) can take the job instead.
+It needs Xcode 27.3 with its iOS platform and first launch done; the job brings its own XcodeGen:
+
+```sh
+gh api repos/neigrok/windmill-monorepo/actions/runners --jq '.runners[] | "\(.name) \(.status) busy=\(.busy)"'
+gh workflow run ios-release.yml --ref main -f runner=self-hosted -f xcode=/Applications/Xcode.app
+```
+
+The job holds the repository's signing secrets, so a runner stays registered only while the repository is private. For
+one job on any other Mac, or on a public repository, use an ephemeral runner, which GitHub removes after its job: give it
+one random label and none of the default ones, dispatch first, and start it once the job waits.
+
+```sh
+LABEL="windmill-mac-$(openssl rand -hex 8)"
+gh workflow run ios-release.yml --ref main -f runner="$LABEL" -f xcode=/Applications/Xcode.app
+# In an empty folder holding GitHub's runner, its checksum verified:
+./config.sh --unattended --ephemeral --disableupdate --no-default-labels --labels "$LABEL" --name "$LABEL" \
+  --url https://github.com/neigrok/windmill-monorepo \
+  --token "$(gh api -X POST repos/neigrok/windmill-monorepo/actions/runners/registration-token --jq .token)"
+env -i HOME="$HOME" USER="$USER" PATH="$PATH" LANG=en_US.UTF-8 ./run.sh
+gh api repos/neigrok/windmill-monorepo/actions/runners --jq '.runners[].name' # without it once the job is over
 ```
 
 Find the newly created run explicitly:

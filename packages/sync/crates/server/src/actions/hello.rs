@@ -3,13 +3,13 @@ use std::collections::BTreeMap;
 use sync_core::clock::EpochMs;
 use sync_core::id::{ScopeKey, ScopePlace};
 
-use crate::envelope::{Answer, Received};
+use crate::envelope::{Answer, ErrorCode, Received};
 use crate::errors::ActionFault;
 use crate::hello::{HelloAnswer, Holding};
 use crate::ports::principal::Credentials;
-use crate::ports::store::{ReadTransaction, Store};
+use crate::ports::store::{AccountState, ReadTransaction, Store};
 
-// `GET /v1/sync/hello`: the versions served and an account's product scopes, in one snapshot after its credential.
+// `GET /v1/sync/hello`: the versions served and an open account's product scopes, in one snapshot after its credential.
 pub struct Hello<'a, S, C> {
     store: &'a S,
     credentials: &'a C,
@@ -38,6 +38,21 @@ impl<'a, S: Store, C: Credentials> Hello<'a, S, C> {
             let anonymous = HelloAnswer::anonymous(registry, &epoch, server_now);
             return Ok(Answer::ok(anonymous.into_canonical()));
         };
+        let state = snapshot.find_account_state(account).await?;
+        match state {
+            AccountState::Open => {}
+            AccountState::Fenced | AccountState::Erased => {
+                tracing::info!(
+                    state = state.name(),
+                    "a hello is refused: its account is closed"
+                );
+                return Ok(Answer::refused(
+                    ErrorCode::Unauthenticated,
+                    &epoch,
+                    server_now,
+                ));
+            }
+        }
 
         let mut holdings = BTreeMap::new();
         for product in registry.products() {

@@ -313,6 +313,7 @@ async fn called(
         Ok(_) => "ok",
         Err(CallError::Transient(_)) => "transient",
         Err(CallError::Unrecorded { .. }) => "unrecorded",
+        Err(CallError::Fenced) => "fenced",
     };
 
     let left = engine.state(ServerClock::new(0, 0).unwrap()).await.unwrap();

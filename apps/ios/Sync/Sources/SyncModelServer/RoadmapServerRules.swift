@@ -326,9 +326,9 @@ public struct RoadmapServerRules: ServerRules {
   }
 
   // §5: a change to a step or a kind carries its life as alive; one that is still dead once it has joined, the delete being
-  // newer, the server revives.
+  // newer, the server revives. A create is no change and revives nothing.
   func revive(in context: RuleContext, outcome: inout RoadmapOutcome) {
-    for delta in context.deltas where Self.revivedByAChange.contains(delta.key.type) && delta.life?.state == .alive {
+    for delta in context.deltas where Self.revivedByAChange.contains(delta.key.type) && delta.op == .revive {
       let row = outcome.row(delta.key, in: context.originScope)
       if Self.isPresent(row) { continue }
       var revived: JSON.Object = ["t": .string(delta.key.type), "id": delta.key.id.json, "life": ["alive", .null]]

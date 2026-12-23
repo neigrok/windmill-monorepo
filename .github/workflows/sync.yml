@@ -2,15 +2,17 @@ name: Sync CI
 
 # The Rust sync server library (packages/sync): the crates' dependency rule, formatting, Clippy with
 # warnings denied and the tests, which run every vector of the golden corpus
-# (packages/api-contract/sync/corpus) the library claims and give every other corpus file a standing
-# that fits its role in the corpus README. The PostgreSQL store's tests each create and drop a database
-# of their own beside the one SYNC_TEST_DATABASE_URL names. The differential run drives the JS reference
-# server (packages/api-contract/sync/reference/server/oracle.js) under Node, step by step beside the Rust
-# server, over a fixed list of seeds on both stores. The latency load test then compares each scenario of
+# (packages/api-contract/sync/corpus) the library claims and give every other corpus file a standing that
+# fits its role in the corpus README. They also load every composition the repository serves, a product's
+# rails among them (packages/api-contract/<product>/sync), so a change to one runs them too. The PostgreSQL
+# store's tests each create and drop a database of their own beside the one SYNC_TEST_DATABASE_URL names.
+# The differential run drives the JS reference server
+# (packages/api-contract/sync/reference/server/oracle.js) under Node, step by step beside the Rust server,
+# over a fixed list of seeds on both stores. The latency load test then compares each scenario of
 # docs/foundation/sync-server.md §12.5 with the tree this one merges into and with the anchor commit
 # crates/conformance/latency-anchor names, an ancestor of this one, each built and run beside it on the same
-# runner; runners differ too much for an absolute time to hold here, so the budgets themselves are held on the
-# reference machine.
+# runner; runners differ too much for an absolute time to hold here, so the budgets themselves are held on
+# the reference machine.
 
 on:
   push:
@@ -18,6 +20,7 @@ on:
     paths:
       - 'packages/sync/**'
       - 'packages/api-contract/sync/**'
+      - 'packages/api-contract/*/sync/*.json'
       - '.github/workflows/sync.yml'
       - '!packages/sync/**/*.md'
       - '!packages/api-contract/sync/**/*.md'
@@ -27,6 +30,7 @@ on:
     paths:
       - 'packages/sync/**'
       - 'packages/api-contract/sync/**'
+      - 'packages/api-contract/*/sync/*.json'
       - '.github/workflows/sync.yml'
       - '!packages/sync/**/*.md'
       - '!packages/api-contract/sync/**/*.md'

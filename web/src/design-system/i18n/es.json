@@ -1,6 +1,6 @@
 {
   "ds.chart.focusedLabel": "{chart}. {point}",
-  "ds.chart.hint": "Pasa el cursor o usa ← → para leer una sesión",
+  "ds.chart.hint": "Pasa el cursor o usa ← → para ver cada sesión",
   "ds.chart.label": "gráfico",
   "ds.crash.message": "Algo salió mal en esta pantalla.",
   "ds.crash.reload": "Recargar",

@@ -1942,6 +1942,9 @@ impl<'a> Arguments<'a> {
 
 #[cfg(test)]
 mod tests {
+    use domain::errors::UnconfirmedBranch;
+    use domain::records::{Kind, Parent};
+    use domain::time::RecordStamp;
     use serde_json::json;
 
     use super::*;
@@ -2110,6 +2113,8 @@ mod tests {
             "state": 12,
             "owns": null,
             "query": "é".repeat(129),
+            "prerequisites": "Big task",
+            "links": 12,
         });
         let arguments = Arguments::new(&sent).unwrap();
         let hues = [("gold", 0), ("sky", 1)];
@@ -2123,6 +2128,8 @@ mod tests {
             arguments.optional_one_of("color", &hues).err(),
             arguments.optional_one_of("state", &hues).err(),
             arguments.optional_string("query", Some(Arguments::ID_CHARS)).err(),
+            arguments.ids("prerequisites", 200).err(),
+            arguments.links("links").err(),
         ];
         let accepted = (
             arguments.optional_bool("owns"),
@@ -2164,6 +2171,16 @@ mod tests {
                     path: "query".to_owned(),
                     chars: 129,
                     cap: 128
+                }),
+                Some(Refusal::WrongType {
+                    argument: "prerequisites".to_owned(),
+                    wanted: "an array of strings",
+                    given: "string"
+                }),
+                Some(Refusal::WrongType {
+                    argument: "links".to_owned(),
+                    wanted: "an array of links",
+                    given: "number"
                 }),
             ]
         );
@@ -2451,6 +2468,387 @@ mod tests {
                 "refused",
                 "refused",
                 "refused"
+            ]
+        );
+    }
+
+    // The plan refusals no step of the MCP transcript meets, each as the tool that plans it answers.
+    #[test]
+    fn a_plan_refusal_is_worded_by_the_lists_and_ids_of_the_tool_that_planned_it() {
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let subtree = TreeId::new("t_0000000000000002").unwrap();
+        let folder = FolderId::new("f_0000000000000001").unwrap();
+        let big_task = StepId::new("big-task").unwrap();
+        let small_task = StepId::new("small-task").unwrap();
+        let build = KindId::new("build").unwrap();
+        let learn = KindId::new("learn").unwrap();
+
+        let legend = vec![
+            Kind::new(build.clone(), RecordStamp::Unstamped).with_label("Build".to_owned()),
+            Kind::new(learn.clone(), RecordStamp::Unstamped),
+        ];
+        let place = Parent::new(tree, big_task.clone());
+        let many_unnamed = (0..12).map(|row| Unnamed::new(Some(row), Some(big_task.clone())));
+
+        let refusals = [
+            (
+                Tool::DeleteNode,
+                PlanError::Refused(PlanRefusal::BranchUnconfirmed {
+                    tree,
+                    unconfirmed: vec![
+                        UnconfirmedBranch::new(big_task.clone(), subtree),
+                        UnconfirmedBranch::new(small_task.clone(), tree),
+                    ],
+                }),
+            ),
+            (
+                Tool::DeleteTree,
+                PlanError::Refused(PlanRefusal::Rule(RuleRefusal::NotARoot {
+                    tree: subtree,
+                    place: place.clone(),
+                    root: tree,
+                    write: RootWrite::Deletion,
+                })),
+            ),
+            (
+                Tool::UpdateTree,
+                PlanError::Refused(PlanRefusal::Rule(RuleRefusal::NotARoot {
+                    tree: subtree,
+                    place,
+                    root: tree,
+                    write: RootWrite::Folder,
+                })),
+            ),
+            (Tool::CreateTree, PlanError::EmptyLegend),
+            (
+                Tool::ChangeEdges,
+                PlanError::RowCount {
+                    list: RowList::EdgeChanges,
+                    rows: 600,
+                    max_rows: 500,
+                },
+            ),
+            (
+                Tool::UpdateFolders,
+                PlanError::RowCount {
+                    list: RowList::FolderRows,
+                    rows: 60,
+                    max_rows: 50,
+                },
+            ),
+            (
+                Tool::UpdateNodes,
+                PlanError::RepeatedStep {
+                    list: RowList::Updates,
+                    row: 1,
+                    step: big_task.clone(),
+                    first_row: 0,
+                },
+            ),
+            (
+                Tool::ImportSubgraph,
+                PlanError::RepeatedStep {
+                    list: RowList::Nodes,
+                    row: 1,
+                    step: big_task.clone(),
+                    first_row: 0,
+                },
+            ),
+            (
+                Tool::ImportSubgraph,
+                PlanError::RepeatedKind {
+                    row: 1,
+                    kind: build.clone(),
+                    first_row: 0,
+                },
+            ),
+            (
+                Tool::ChangeEdges,
+                PlanError::RepeatedEdge {
+                    from: big_task.clone(),
+                    to: small_task.clone(),
+                    first: EdgeList::Remove,
+                    again: EdgeList::Remove,
+                },
+            ),
+            (Tool::UpdateNodes, PlanError::NoLinksAdded { row: 0 }),
+            (
+                Tool::UpdateNodes,
+                PlanError::OutOfOrderUnmarked {
+                    step: big_task.clone(),
+                },
+            ),
+            (
+                Tool::ImportSubgraph,
+                PlanError::TombstoneAlsoSent {
+                    steps: vec![big_task.clone(), small_task.clone()],
+                },
+            ),
+            (
+                Tool::ImportSubgraph,
+                PlanError::TombstonePrerequisite {
+                    row: 0,
+                    step: big_task.clone(),
+                },
+            ),
+            (
+                Tool::ImportSubgraph,
+                PlanError::UnknownSteps {
+                    tree,
+                    steps: vec![big_task.clone()],
+                },
+            ),
+            (
+                Tool::CreateNode,
+                PlanError::UnknownKind {
+                    row: None,
+                    kind: learn.clone(),
+                    legend: vec![],
+                },
+            ),
+            (
+                Tool::UpdateNodes,
+                PlanError::UnknownKind {
+                    row: Some(0),
+                    kind: learn.clone(),
+                    legend: vec![build.clone()],
+                },
+            ),
+            (
+                Tool::UpdateNodes,
+                PlanError::HueMismatch {
+                    row: Some(0),
+                    kind: build.clone(),
+                    hue: Hue::Terracotta,
+                    color: Hue::Sky,
+                },
+            ),
+            (
+                Tool::ImportSubgraph,
+                PlanError::UnnamedHue {
+                    steps: many_unnamed.collect(),
+                    legend,
+                    legend_of_the_batch: true,
+                },
+            ),
+            (
+                Tool::UpdateNodes,
+                PlanError::Links {
+                    row: Some(0),
+                    mode: LinksMode::Add,
+                    error: LinksError::TooMany {
+                        links: 40,
+                        max_links: 32,
+                    },
+                },
+            ),
+            (
+                Tool::UpdateNodes,
+                PlanError::Links {
+                    row: Some(0),
+                    mode: LinksMode::Add,
+                    error: LinksError::NotShown { index: 0 },
+                },
+            ),
+            (
+                Tool::CreateNode,
+                PlanError::Links {
+                    row: None,
+                    mode: LinksMode::Replace,
+                    error: LinksError::Repeated { index: 1, first: 0 },
+                },
+            ),
+            (
+                Tool::CreateNode,
+                PlanError::Links {
+                    row: None,
+                    mode: LinksMode::Replace,
+                    error: LinksError::Url {
+                        index: 0,
+                        error: TextError::Nul,
+                    },
+                },
+            ),
+            (
+                Tool::CreateNode,
+                PlanError::OverCapacity {
+                    tree,
+                    capacity: Capacity::Steps,
+                    after: 2001,
+                    max: 2000,
+                },
+            ),
+            (
+                Tool::ImportSubgraph,
+                PlanError::OverCapacity {
+                    tree,
+                    capacity: Capacity::Steps,
+                    after: 2010,
+                    max: 2000,
+                },
+            ),
+            (
+                Tool::ChangeEdges,
+                PlanError::OverCapacity {
+                    tree,
+                    capacity: Capacity::Edges,
+                    after: 8010,
+                    max: 8000,
+                },
+            ),
+            (
+                Tool::ImportSubgraph,
+                PlanError::OverCapacity {
+                    tree,
+                    capacity: Capacity::Kinds,
+                    after: 8,
+                    max: 6,
+                },
+            ),
+            (
+                Tool::UpdateKind,
+                PlanError::NothingToSet {
+                    kind: build.clone(),
+                },
+            ),
+            (Tool::CreateTree, PlanError::TreeIdTaken { tree }),
+            (Tool::UpdateTree, PlanError::TreeEditEmpty),
+            (Tool::UpdateTree, PlanError::BlankTitle),
+            (Tool::UpdateFolders, PlanError::FolderIdTaken { folder }),
+            (
+                Tool::UpdateFolders,
+                PlanError::FolderNameTaken {
+                    name: "Work".to_owned(),
+                    holder: folder,
+                    holder_name: "work".to_owned(),
+                },
+            ),
+            (
+                Tool::UpdateFolders,
+                PlanError::FolderCapacity {
+                    after: 110,
+                    max: 100,
+                },
+            ),
+            (
+                Tool::UpdateFolders,
+                PlanError::FolderRowSetsNothing { row: 0, folder },
+            ),
+            (Tool::UpdateFolders, PlanError::NotInFolder { tree, folder }),
+        ];
+
+        let mut sentences: Vec<String> = refusals
+            .into_iter()
+            .map(|(tool, error)| Refusal::Plan { tool, error }.sentence(tool))
+            .collect();
+        let sent_before_a_plan = [
+            (
+                Tool::UpdateNodes,
+                Refusal::DescriptionsBoth {
+                    row: "updates[0]".to_owned(),
+                },
+            ),
+            (
+                Tool::UpdateNodes,
+                Refusal::LinksBoth {
+                    row: "updates[0]".to_owned(),
+                },
+            ),
+            (
+                Tool::UpdateFolders,
+                Refusal::TextsTooLong {
+                    texts: vec![SentText::new("rows[0].name".to_owned(), TextError::Blank)],
+                },
+            ),
+            (
+                Tool::DeleteTree,
+                Refusal::Busy {
+                    tool: Tool::DeleteTree,
+                    resend: Resend::Finish(vec![EditPart::Account, EditPart::Own]),
+                },
+            ),
+        ];
+        sentences.extend(sent_before_a_plan.iter().map(|(tool, refusal)| refusal.sentence(*tool)));
+
+        assert_eq!(
+            sentences,
+            [
+                "roadmap_delete_node: step \"big-task\" owns the subtree \"t_0000000000000002\"; step \"small-task\" \
+                 owns the subtree \"t_0000000000000001\". Deleting a step that owns a subtree hides that subtree and \
+                 everything under it until the step is revived; pass branches: [\"t_0000000000000002\", \
+                 \"t_0000000000000001\"] to take them with their steps. Nothing was deleted.",
+                "roadmap_delete_tree: this tree is a subtree: it hangs from step \"big-task\" of \
+                 \"t_0000000000000001\" under the roadmap \"t_0000000000000001\", and goes and comes back with that \
+                 step. Delete the step with delete_node, naming this tree in its branches, and revive the step to \
+                 bring it back.",
+                "roadmap_update_tree: \"t_0000000000000002\" is a subtree: it hangs from step \"big-task\" of \
+                 \"t_0000000000000001\" and sits in the folder of its roadmap \"t_0000000000000001\" — file that \
+                 roadmap instead",
+                "roadmap_create_tree: kinds, when sent, names at least one kind — leave it out for the default \
+                 legend",
+                "roadmap_change_edges: add and remove must contain 1 to 500 edges in total",
+                "roadmap_update_folders: rows has 60 items, max 50",
+                "roadmap_update_nodes: updates repeats nodeId \"big-task\"",
+                "roadmap_import_subgraph: nodes[1].id \"big-task\" is already used by nodes[0] — an id names one \
+                 node per batch",
+                "roadmap_import_subgraph: kinds[1].id \"build\" is already used by kinds[0] — an id names one kind \
+                 per batch",
+                "roadmap_change_edges: remove repeats edge \"big-task\" -> \"small-task\"",
+                "roadmap_update_nodes: updates[0].addLinks, when sent, names at least one link — leave it out to \
+                 keep the node's links as they are",
+                "roadmap_update_nodes: \"big-task\": outOfOrder acknowledges completing a node before its \
+                 prerequisites, so it rides status \"complete\" only",
+                "roadmap_import_subgraph: tombstone names \"big-task\", \"small-task\", which nodes[] also carries — \
+                 an id is upserted or tombstoned, never both",
+                "roadmap_import_subgraph: nodes[0].prerequisites names \"big-task\", which tombstone deletes in this \
+                 same call — drop it from one of them",
+                "roadmap_import_subgraph: tombstone names \"big-task\", which this tree does not hold. Call get_tree \
+                 with fields [\"id\",\"label\"] to list the ids this tree has.",
+                "roadmap_create_node: kind \"learn\" is not a kind of this tree, whose legend holds none — add one \
+                 with roadmap_add_kind first",
+                "roadmap_update_nodes: updates[0].kind \"learn\" is not a kind of this tree; its legend holds \
+                 \"build\"",
+                "roadmap_update_nodes: updates[0].kind \"build\" wears terracotta, but updates[0].color is \"sky\" — \
+                 send one of the two, or both when they agree",
+                "roadmap_import_subgraph: nodes[0] \"big-task\", nodes[1] \"big-task\", nodes[2] \"big-task\", \
+                 nodes[3] \"big-task\", nodes[4] \"big-task\", nodes[5] \"big-task\", nodes[6] \"big-task\", \
+                 nodes[7] \"big-task\", nodes[8] \"big-task\", nodes[9] \"big-task\" and 2 more name neither \
+                 \"kind\" nor \"color\", and no kind of the legend this batch would leave wears terracotta, the hue \
+                 a new node takes without them — name one of that legend's kinds for each: \"build\" (Build), \
+                 \"learn\"",
+                "roadmap_update_nodes: links would hold 40 links, 8 over the 32 cap",
+                "roadmap_update_nodes: updates[0].addLinks[0].url must start with http:, https: or mailto:, the \
+                 links a person can open",
+                "roadmap_create_node: links[1].url repeats links[0].url — send each link once",
+                "roadmap_create_node: links[0].url cannot contain a NUL character",
+                "roadmap_create_node: tree is at node capacity (2000 nodes) — delete a node before adding another",
+                "roadmap_import_subgraph: this tree would hold 2010 nodes, max 2000 — split it across roadmaps, or \
+                 delete what it has outgrown",
+                "roadmap_change_edges: this tree would hold 8010 edges, max 8000 — remove edges with change_edges \
+                 before adding more",
+                "roadmap_import_subgraph: this import would leave 8 kinds in the legend, max 6",
+                "roadmap_update_kind: nothing to set — pass at least one of \"label\", \"description\", \"hue\".",
+                "roadmap_create_tree: the roadmap id \"t_0000000000000001\" is taken already. Send the call again \
+                 with another requestId.",
+                "roadmap_update_tree: nothing to set — pass at least one of \"title\", \"guide\", \"folder\".",
+                "roadmap_update_tree: title must not be blank",
+                "roadmap_update_folders: the folder id \"f_0000000000000001\" is taken already. Send the call again \
+                 with another requestId.",
+                "roadmap_update_folders: a folder name is one per account, and \"Work\" is taken by your folder \
+                 \"f_0000000000000001\" (\"work\")",
+                "roadmap_update_folders: you would hold 110 folders, max 100 — delete or ungroup a folder first",
+                "roadmap_update_folders: rows[0] sets nothing — pass at least one of name, guide.",
+                "roadmap_update_folders: roadmap \"t_0000000000000001\" is not in the folder \"f_0000000000000001\" \
+                 — roadmaps names the roadmaps a deleted folder takes with it, as list_trees with \"folder\" lists \
+                 them",
+                "roadmap_update_nodes: updates[0]: \"description\" and \"appendDescription\" are both given — pass \
+                 one: description replaces the body, appendDescription joins onto it.",
+                "roadmap_update_nodes: updates[0]: \"links\" and \"addLinks\" are both given — pass one: links \
+                 replaces the set, addLinks joins onto it.",
+                "roadmap_update_folders: rows[0].name holds nothing but white space",
+                "roadmap_delete_tree: the roadmap is busy just now, and this call may have written your list of \
+                 roadmaps, and perhaps your own marks or pointers. Send the same call again with the same requestId \
+                 in a moment and it finishes what began.",
             ]
         );
     }

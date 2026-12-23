@@ -2,6 +2,7 @@
 #include "platform/application/WriteObservation.h"
 
 #include "platform/adapters/postgres/PgPool.h"
+#include "platform/adapters/postgres/PgSyncStore.h"
 #include "products/journal/domain/Passage.h"
 
 #include <pqxx/pqxx>
@@ -320,14 +321,22 @@ std::vector<Vectored> PgEchoRepository::replaceSpans(const UserId& user, const L
   // when its own page is next derived.
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
-  txn.exec_params("DELETE FROM journal_span WHERE user_id = $1::uuid AND day = $2::date",
-                  user.str(), day.iso());
 
   // Every passage of the day carries the same body digest, written in THIS transaction beside the
   // rows it describes, so a crash can never leave a cut claiming bytes that are not stored.
   const std::string bodyHash = sha256HexOf(body);
 
-  // RETURNING in ord order, the order corpusOf serves, so a warm corpus splices it in unchanged.
+  // The page's row is held to the commit: a save waits for these passages, or came first and they are refused.
+  const pqxx::result page = txn.exec_params(
+      "SELECT 1 FROM journal_page WHERE user_id = $1::uuid AND day = $2::date "
+      "AND sha256(convert_to(body, 'UTF8')) = decode($3, 'hex') FOR SHARE",
+      user.str(), day.iso(), bodyHash);
+  if (page.empty()) return {};
+
+  txn.exec_params("DELETE FROM journal_span WHERE user_id = $1::uuid AND day = $2::date",
+                  user.str(), day.iso());
+
+  // Handed back in ord order, the order corpusOf serves.
   std::vector<Vectored> stored;
   stored.reserve(spans.size());
   for (const SpanWrite& span : spans) {
@@ -483,6 +492,18 @@ void PgEchoRepository::replaceEchoes(const UserId& user, const LocalDate& trigge
   // row this pass never raised is kept, and created_at survives either way.
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
+
+  // The pages at both ends come first, in the order of their days. A save that empties one takes its page before its
+  // echoes too, so the two wait for each other and never deadlock.
+  std::string days = "{" + triggerDay.iso();
+  for (const EchoRow& echo : curated.rows) days += "," + echo.matchDay.iso();
+  days += "}";
+  txn.exec_params(
+      "SELECT 1 FROM journal_page WHERE user_id = $1::uuid AND (day = ANY($2::date[]) "
+      "OR day IN (SELECT match_day FROM journal_echo WHERE user_id = $1::uuid AND trigger_day = $3::date)) "
+      "ORDER BY day FOR SHARE",
+      user.str(), days, triggerDay.iso());
+
   txn.exec_params(
       "DELETE FROM journal_echo e WHERE e.user_id = $1::uuid AND e.trigger_day = $2::date AND ("
       "NOT EXISTS (SELECT 1 FROM journal_span s "
@@ -499,11 +520,14 @@ void PgEchoRepository::replaceEchoes(const UserId& user, const LocalDate& trigge
         user.str(), static_cast<long long>(pair.triggerSpanId),
         static_cast<long long>(pair.matchSpanId));
 
+  // A passage cleared since the curator was asked takes its echo with it.
   for (const EchoRow& echo : curated.rows)
     txn.exec_params(
         "INSERT INTO journal_echo (user_id, trigger_day, trigger_span_id, match_day, match_span_id, "
         "cosine, relation, match_is_self, curator_version) "
-        "VALUES ($1::uuid, $2::date, $3, $4::date, $5, $6, $7, $8, $9) "
+        "SELECT $1::uuid, $2::date, $3::bigint, $4::date, $5::bigint, $6::real, $7::real, $8::boolean, $9::text "
+        "WHERE EXISTS (SELECT 1 FROM journal_span WHERE user_id = $1::uuid AND span_id = $3::bigint) "
+        "AND EXISTS (SELECT 1 FROM journal_span WHERE user_id = $1::uuid AND span_id = $5::bigint) "
         "ON CONFLICT (user_id, trigger_span_id, match_span_id) DO UPDATE "
         "SET trigger_day = EXCLUDED.trigger_day, match_day = EXCLUDED.match_day, "
         "cosine = EXCLUDED.cosine, relation = EXCLUDED.relation, "
@@ -592,8 +616,8 @@ std::vector<LocalDate> PgEchoRepository::inboundPages(const UserId& user,
 
 std::vector<EchoView> PgEchoRepository::echoesFor(const UserId& user, const LocalDate& from,
                                                   const LocalDate& to) {
-  // Both spans join INNER, so an echo whose passage is gone is not here. The dismissal check runs on
-  // content hashes rather than ids. Ordered trigger day, then position on the page, then match day.
+  // Both spans join INNER, so an echo whose passage is gone is not here, and both pages must hold writing. The dismissal
+  // check runs on content hashes rather than ids. Ordered trigger day, then position on the page, then match day.
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
 
@@ -621,13 +645,15 @@ std::vector<EchoView> PgEchoRepository::echoesFor(const UserId& user, const Loca
       "FROM journal_echo e "
       "JOIN journal_span st ON st.user_id = e.user_id AND st.span_id = e.trigger_span_id "
       "JOIN journal_span sm ON sm.user_id = e.user_id AND sm.span_id = e.match_span_id "
+      "JOIN journal_page tp ON tp.user_id = e.user_id AND tp.day = e.trigger_day "
       "JOIN journal_page mp ON mp.user_id = e.user_id AND mp.day = e.match_day "
       "WHERE e.user_id = $1::uuid AND e.trigger_day BETWEEN $2::date AND $3::date "
+      "AND btrim(tp.body, $4) <> '' AND btrim(mp.body, $4) <> '' "
       "AND NOT EXISTS (SELECT 1 FROM journal_echo_dismissal d "
       "WHERE d.user_id = e.user_id AND d.trigger_hash = st.text_sha256 "
       "AND d.match_hash = sm.text_sha256) "
       "ORDER BY e.trigger_day, st.ord, e.match_day",
-      user.str(), from.iso(), to.iso());
+      user.str(), from.iso(), to.iso(), std::string(Page::whitespace));
 
   std::vector<EchoView> echoes;
   echoes.reserve(rows.size());
@@ -662,6 +688,14 @@ int PgEchoRepository::pagesWritten(const UserId& user) {
       "WHERE user_id = $1::uuid AND btrim(body, $2) <> ''",
       user.str(), std::string(Page::whitespace));
   return rows.empty() ? 0 : rows[0]["pages"].as<int>();
+}
+
+void PgPageEchoes::erase(sync::SyncTxn& txn, const UserId& user, const LocalDate& day) {
+  auto& sql = sync::sqlOf(txn);
+  sql.exec("DELETE FROM journal_echo WHERE user_id = $1::uuid AND (trigger_day = $2::date OR match_day = $2::date)",
+           pqxx::params{user.str(), day.iso()});
+  sql.exec("DELETE FROM journal_span WHERE user_id = $1::uuid AND day = $2::date",
+           pqxx::params{user.str(), day.iso()});
 }
 
 }

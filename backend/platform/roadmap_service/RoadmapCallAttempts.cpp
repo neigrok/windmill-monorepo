@@ -103,6 +103,7 @@ void RoadmapCallAttempts::followUp(const OwedRoadmapCall& call) {
       acknowledgements_.credentialRevoked(call.target);
       return;
     case CallKind::plantSignupFork:
+    case CallKind::releaseFence:
       return;
   }
 }

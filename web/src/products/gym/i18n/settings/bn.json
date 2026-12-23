@@ -1,15 +1,15 @@
 {
-  "gym.settings.typedInKg": "আগের ওয়ার্কআউট যোগ, সংশোধন, রুটিনের লক্ষ্য — সব kg-তে লেখা হয়।",
+  "gym.settings.typedInKg": "আগের ওয়ার্কআউট, সংশোধন আর রুটিনের লক্ষ্য সবসময় kg-তেই লিখতে হয়।",
   "gym.settings.units": "একক",
   "gym.settings.unitsLabel": "ওজনের একক",
   "gym.settings.restOff": "বন্ধ",
   "gym.settings.notSaved": "সেটিংটি সেভ হয়নি — {reason}।",
   "gym.settings.restDefault": "ডিফল্ট বিশ্রাম",
-  "gym.settings.restDefaultMeta": "যেসব ব্যায়াম ডিফল্টে আছে, সেগুলোর জন্য",
-  "gym.settings.restDefaultFollowed": "যেসব ব্যায়াম ডিফল্টে আছে, সেগুলোর জন্য · {workout} এটি মেনে চলে",
+  "gym.settings.restDefaultMeta": "যেসব ব্যায়ামে ‘ডিফল্ট’ দেওয়া আছে",
+  "gym.settings.restDefaultFollowed": "যেসব ব্যায়ামে ‘ডিফল্ট’ দেওয়া আছে · {workout} এভাবেই চলে",
   "gym.settings.restSound": "বিশ্রামের শব্দ",
-  "gym.settings.restSoundMeta": "বিশ্রাম শেষ হলে একটি টোন আর একটি কম্পন",
+  "gym.settings.restSoundMeta": "বিশ্রাম শেষ হলে একটি শব্দ আর একটু কম্পন",
   "gym.settings.saved": "সেভ হয়েছে",
-  "gym.settings.purpose": "আপনার ট্রেনিং লগের একক আর বিশ্রাম।",
+  "gym.settings.purpose": "ট্রেনিং লগে ওজনের একক আর বিশ্রামের সময়।",
   "gym.settings.open": "খুলুন"
 }

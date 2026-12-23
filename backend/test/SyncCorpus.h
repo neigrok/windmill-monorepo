@@ -29,6 +29,14 @@ struct Pending {
   std::string reason;
 };
 
+// A file this binary runs but for the vectors named here, which the server answers otherwise, and why. Each still runs:
+// its case is skipped while the answer differs and fails once it is the expected one, so a closed gap leaves the list.
+struct PartlyPending {
+  Runner run;
+  std::string reason;
+  std::set<std::string> vectors;
+};
+
 // A file of the client role (corpus/README.md's role table), which no server runner reads.
 struct ClientRole {
   std::string reason;
@@ -46,7 +54,7 @@ struct Transcript {
 
 // Keyed by a file's path under the corpus ("jcs/values.json"), or by a directory ("admit/") for every
 // file in it; a file's own key wins over its directory's.
-using Claims = std::map<std::string, std::variant<Runner, Pending, ClientRole, FileCheck, Transcript>>;
+using Claims = std::map<std::string, std::variant<Runner, PartlyPending, Pending, ClientRole, FileCheck, Transcript>>;
 
 // `{"error": true}` when `answer` throws `Refusal`, the corpus's shape for a function that must fail.
 template <typename Refusal, typename Answer>
@@ -94,7 +102,7 @@ inline void registerTranscript(const std::string& file, const std::filesystem::p
                       }};
 }
 
-inline void registerVectors(const std::string& file, const std::filesystem::path& path, const Runner& run,
+inline void registerVectors(const std::string& file, const std::filesystem::path& path, const PartlyPending& claim,
                             const std::function<const char*()>& skipReason = {}) {
   Json::Value vectors;
   try {
@@ -107,19 +115,25 @@ inline void registerVectors(const std::string& file, const std::filesystem::path
     registerFailure("sync_corpus/" + file, "is not a non-empty array of vectors");
     return;
   }
+  std::set<std::string> unmet = claim.vectors;
   for (const Json::Value& vector : vectors) {
-    ::testing::Register{"sync_corpus/" + file + ": " + vector["name"].asString(), [run, vector, skipReason] {
+    const bool pending = unmet.erase(vector["name"].asString()) > 0;
+    ::testing::Register{"sync_corpus/" + file + ": " + vector["name"].asString(), [claim, vector, pending, skipReason] {
                           if (skipReason && skipReason()) SKIP(skipReason());
-                          checkSame(run(vector["input"]), vector["expect"], __FILE__, __LINE__);
+                          const Json::Value answer = claim.run(vector["input"]);
+                          if (!pending) return checkSame(answer, vector["expect"], __FILE__, __LINE__);
+                          if (jcs(answer) != jcs(vector["expect"])) SKIP("pending: " + claim.reason);
+                          ::testing::fail("is named pending, but the server answers it as expected", __FILE__, __LINE__);
                         }};
   }
+  for (const std::string& name : unmet) registerFailure("sync_corpus/" + file + ": " + name, "is named pending, but the file has no such vector");
 }
 
 // A second binary's reading of part of the corpus over another backend: the vectors of the named files (a
 // key ending in '/' names every file of that directory without a key of its own), each skipped while
 // `skipReason` answers one, and one skipped case for a file named pending. Coverage stays the domain binary's
 // registerCorpus; a named file the corpus lacks still fails.
-inline void registerFiles(const std::filesystem::path& directory, const std::map<std::string, std::variant<Runner, Transcript, Pending>>& files,
+inline void registerFiles(const std::filesystem::path& directory, const std::map<std::string, std::variant<Runner, PartlyPending, Transcript, Pending>>& files,
                           const std::function<const char*()>& skipReason) {
   if (!std::filesystem::is_directory(directory)) {
     registerFailure("sync_corpus", "corpus missing at " + directory.string());
@@ -142,8 +156,10 @@ inline void registerFiles(const std::filesystem::path& directory, const std::map
         ::testing::Register{"sync_corpus/" + file, [reason] { SKIP(reason); }};
       } else if (const Transcript* transcript = std::get_if<Transcript>(&run)) {
         registerTranscript(file, directory / file, *transcript, skipReason);
+      } else if (const PartlyPending* partly = std::get_if<PartlyPending>(&run)) {
+        registerVectors(file, directory / file, *partly, skipReason);
       } else {
-        registerVectors(file, directory / file, std::get<Runner>(run), skipReason);
+        registerVectors(file, directory / file, PartlyPending{std::get<Runner>(run), "", {}}, skipReason);
       }
     }
   }
@@ -188,7 +204,11 @@ inline void registerCorpus(const std::filesystem::path& directory, const Claims&
       registerTranscript(file, directory / file, *transcript);
       continue;
     }
-    registerVectors(file, directory / file, std::get<Runner>(claim->second));
+    if (const PartlyPending* partly = std::get_if<PartlyPending>(&claim->second)) {
+      registerVectors(file, directory / file, *partly);
+      continue;
+    }
+    registerVectors(file, directory / file, PartlyPending{std::get<Runner>(claim->second), "", {}});
   }
 
   for (const auto& claim : claims) {

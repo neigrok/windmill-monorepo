@@ -72,6 +72,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Promote the candidate files, prove Caddy loaded them, verify the ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
 | Count the roadmaps by owner and visibility and the pointers alive with no `opens` (by hand, never during a deploy; reads only) | `/.github/workflows/ops-subtree-inventory.yml` |
+| Count what gym and journal hold, for their move to services of their own (by hand, from `main`, never during a deploy; reads only, sealed) | `/.github/workflows/ops-gym-journal-census.yml`, `/.github/ops/gym-journal-census.sql` |
 | Read the AI service's operator door: a principal, the calls that carry a callId, one call, the calls since an instant, or the shared budgets (by hand; reads only, sealed) | `/.github/workflows/ops-ai-ledger.yml` |
 | Copy roadmap's data from the C++ database into the roadmap service's, or rehearse it, or start the roadmap service a copy left stopped (by hand, from `main`, never beside a deploy; sealed) | `/.github/workflows/ops-roadmap-copy.yml`, `/services/roadmap/tools/copy/host/` |
 | Pause the site or lift the pause (by hand) | `/.github/workflows/ops-maintenance.yml` |
@@ -262,7 +263,10 @@ must be public.
   `~/windmill/backups/` on the VPS, checks that `pg_restore --list` names each one's database, and
   records each sha256.
   Dumps made before the cutover-copy purge retain those copies. The repository defines no scheduled
-  database backup or backup rotation; this workflow keeps each dump until it is removed manually.
+  database backup. Actions → Ops · backup retention → `list` names the dumps older than 30 days, and
+  `delete` removes them; the newest dump of each database that still has its recorded sha256 always
+  stays. `delete` passes over a file no backup job names, such as an old cutover's dump, and prints it as
+  `left`: a person judges it, and `delete-left` with a dump's name removes that dump.
   The cutover evidence purge does not touch this directory. Host-managed cron jobs and provider
   backup policies must be checked on the host and with the provider.
 - **DB shell**: `docker compose exec db psql -U windmill windmill`.
@@ -1151,6 +1155,38 @@ docker compose exec -T server windmill_subtree_inventory
 
 Exit 0 means the counts were printed, 2 means `DATABASE_URL` is unset, and 1 means the read failed or
 stdout did not take the counts.
+
+## Count what gym and journal hold
+
+The census counts what gym and journal hold in production, for their move to services of their own
+(`docs/foundation/gym-service.md`, `docs/foundation/journal-service.md`): whom the switch meets, when it is quiet, what the
+copy carries and which rules of the import it breaks, and which app builds still sync. What it prints explains itself: every
+heading asks a question and names the decision its numbers make.
+
+Dispatch **Ops · gym and journal census** (`ops-gym-journal-census.yml`) from `main`. It refuses any other branch, since it
+sends its queries to production, and it refuses while a deploy runs or waits to, as the subtree inventory does. It runs
+`.github/ops/gym-journal-census.sql` through `psql` in the live `db` container, after asking Docker for each container's
+memory. The queries read one snapshot as a role that can only read. A query that runs for 30 seconds, or that waits 2
+seconds for a table, ends the census. Ops CI (`ops-ci.yml`) runs its test, `.github/ops/gym_journal_census_test.py`, on a
+synthetic database.
+
+Where few accounts exist a count is one person's private fact, so the counts are sealed to
+`.github/ops/inventory-recipient.pem` on the runner and padded to one size. The job log shows the sealed file's sha256 and
+nothing else. A query that fails shows its SQLSTATE alone, since PostgreSQL's message can quote a value, and then nothing
+is sealed.
+
+The artifact `gym-journal-census-<run id>-<attempt>` keeps `counts.pem` for a day, and this repository's artifacts are
+public: download it, delete it at once, check its sha256 against the log's, and open it with the private key that belongs
+to the certificate:
+
+```sh
+cd "$(mktemp -d)"
+gh run download <run id> -R <owner>/<repo> -n gym-journal-census-<run id>-<attempt>
+gh api repos/<owner>/<repo>/actions/runs/<run id>/artifacts --jq '.artifacts[].id'
+gh api -X DELETE repos/<owner>/<repo>/actions/artifacts/<artifact id>
+shasum -a 256 counts.pem
+openssl smime -decrypt -binary -inform PEM -inkey <key> -in counts.pem
+```
 
 ## Open the roadmap copy's bundle
 

@@ -9,7 +9,7 @@ import works.windmill.sync.schema.Gym
 
 data class Exercise(override val id: Id<Exercise>, val name: String, val pattern: String, val equipment: String,
     val stepKg: Double, val aliases: List<String> = emptyList(),
-    val loadCount: Int = ExerciseRules.defaultLoadCount(equipment, id.record.string)) : Writable<Exercise> {
+    val loadCount: Int = if (equipment == "dumbbell") 2 else 1) : Writable<Exercise> {
     override fun fields(): Map<String, Json> = mapOf("name" to Json.of(name), "pattern" to Json.of(pattern), "equipment" to Json.of(equipment), "stepKg" to Json.of(stepKg))
     val loadFloor: Double? get() = ExerciseRules.loadFloor(equipment, loadCount)
     fun floored(weightKg: Double, rule: String, at: Path): Double {
@@ -63,8 +63,11 @@ object ExerciseRules {
     val loadCount = NumberSpec("exerciseName.loadCount", 1.0, 2.0, integer = true)
     val stepKg = NumberSpec("exercise.stepKg", 0.01, 99.99, quantum = 0.01)
     val rules = listOf(name, seedName, pattern, equipment, equipmentOverride, loadCount, stepKg).map(Rule::local)
-    fun defaultLoadCount(equipment: String, id: String?): Int =
-        if (equipment == "dumbbell" && id !in listOf("goblet-squat", "dumbbell-row", "suitcase-carry", "overhead-triceps-extension")) 2 else 1
+    // A dumbbell movement is lifted with a pair, unless it is a seed that states otherwise.
+    fun defaultLoadCount(equipment: String, id: String?): Int {
+        if (equipment != "dumbbell") return 1
+        return SeedExercises.all.firstOrNull { it.id.record.string == id && it.equipment == equipment }?.loadCount ?: 2
+    }
     fun loadingChoice(equipment: String, loadCount: Int): String = when {
         equipment == "barbell" -> "barbell"
         equipment == "dumbbell" && loadCount == 2 -> "dumbbell"

@@ -86,13 +86,14 @@ pub fn lock_fault(error: sqlx::Error) -> StoreFault {
     }
 }
 
-// A write's BEGIN that failed: refused by an epoch other than `held` or none, by the account's mark, or faulted.
+// A write's BEGIN that failed: refused by an epoch other than `held` or none, by the account's mark or fence, or faulted.
 pub fn open_error(error: sqlx::Error, held: &Epoch) -> OpenError {
     let sqlx::Error::Database(database) = &error else {
         return OpenError::Store(store_fault(error));
     };
     match database.code().as_deref() {
         Some("SYE01") => return OpenError::Erased,
+        Some("SYE04") => return OpenError::Fenced,
         Some("SYE02") => {
             let detail =
                 database.try_downcast_ref::<PgDatabaseError>().and_then(PgDatabaseError::detail);
