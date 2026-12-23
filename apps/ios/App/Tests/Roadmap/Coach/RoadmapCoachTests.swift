@@ -863,10 +863,10 @@ import WindmillPlatform
     #expect(conversation.form == .newStep && CoachHistoryView.newStep("Learn to sail") == "Learn to sail · New Step")
     #expect(thread.rows(in: conversation) == [
       .question(id: filled.person.description, text: "Draft this step"),
-      .answer(id: "answer-\(filled.coach)", text: "", growing: false, links: thread.links(treeId: tree)),
+      .answer(id: "answer-\(filled.coach)", text: "", growing: false),
       .piece(.receipt(id: "\(filled.coach)-0", words: "Draft updated · Name, Kind", undone: false, opens: nil)),
       .question(id: left.person.description, text: "Make it open Leave the dock"),
-      .answer(id: "answer-\(left.coach)", text: "", growing: false, links: thread.links(treeId: tree)),
+      .answer(id: "answer-\(left.coach)", text: "", growing: false),
       .piece(.ended(left.coach, .completed)),
     ])
     #expect(CoachThreadView.ending(.completed) == "Coach couldn’t finish. Ask again.")
