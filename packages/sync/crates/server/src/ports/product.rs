@@ -1006,7 +1006,6 @@ impl ServerDelta {
                 let Some(field) = type_decl.field(name) else {
                     let fault = RecordFault::UndeclaredField {
                         type_name: type_name.into(),
-                        field: name.clone(),
                     };
                     return Err(RecordError::new(part.name(), fault));
                 };

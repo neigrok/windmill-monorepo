@@ -416,7 +416,7 @@ async fn a_proven_text_that_is_no_record_of_its_row_is_a_fault_where_it_is_decod
             [
                 another_card,
                 another_card,
-                r#"fault: the stored card row "card0001" in acct:John Doe/probe names another record: t card, id "card0002""#,
+                r#"fault: the stored card row "card0001" in acct:John Doe/probe names another record: t "card", id "card0002""#,
             ]
         );
 
@@ -426,7 +426,7 @@ async fn a_proven_text_that_is_no_record_of_its_row_is_a_fault_where_it_is_decod
             [
                 a_run,
                 a_run,
-                r#"fault: the stored card row "card0001" in acct:John Doe/probe names another record: t run, id "card0001""#,
+                r#"fault: the stored card row "card0001" in acct:John Doe/probe names another record: t "run", id "card0001""#,
             ]
         );
 

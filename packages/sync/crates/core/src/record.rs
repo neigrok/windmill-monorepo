@@ -24,12 +24,8 @@ impl<'j> ObjectMembers<'j> {
             return Err(RecordError::new("", RecordFault::NotAnObject(value.kind())));
         };
 
-        let unknown = object.members().iter().find(|(name, _)| !names.contains(&&**name));
-        if let Some((name, _)) = unknown {
-            return Err(RecordError::new(
-                "",
-                RecordFault::UnknownMember(name.clone()),
-            ));
+        if object.members().iter().any(|(name, _)| !names.contains(&&**name)) {
+            return Err(RecordError::new("", RecordFault::UnknownMember));
         }
 
         Ok(Self { object })
@@ -1135,17 +1131,17 @@ mod tests {
         assert_eq!(
             refusals,
             [
-                r#""z" is no member it may hold"#,
+                "holds an unknown member",
                 "the part f holds no field, where a record leaves an empty part out",
                 "life: a string is not a life [state, stamp]",
                 "life: the state is a string, neither alive nor dead",
                 "born: 5 is not a stamp string",
-                r#"born: the stamp "5:0" lacks the two colons of ms:counter:actor"#,
+                "born: a stamp lacks the two colons of ms:counter:actor",
                 "f.title: a string is not a register [value, stamp]",
                 "f.stage: a string is not a ranked value",
                 "x.title: a lww field is not carried in x",
                 "x.notes: missing member merged",
-                r#"x.notes: "foo" is no member it may hold"#,
+                "x.notes: holds an unknown member",
                 "x.notes.rev: -1 is not a seq from 0 to 2^53 - 1",
                 "x.notes.text: 7 is not a string",
                 "v.number: 0 is not a serial from 1 to 2^53 - 1",

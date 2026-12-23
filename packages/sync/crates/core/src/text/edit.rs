@@ -46,8 +46,6 @@ pub struct Edit<'a> {
     words: Words<'a>,
     // The base word each word stands for, none where the side put it in.
     kept: Vec<Option<usize>>,
-    // Whether the other side's text already has the word this side put in.
-    told: Vec<bool>,
 }
 
 impl<'a> Edit<'a> {
@@ -69,7 +67,6 @@ impl<'a> Edit<'a> {
         Self {
             side,
             base_count: base.words().len(),
-            told: vec![false; kept.len()],
             words,
             kept,
         }
@@ -102,62 +99,5 @@ impl<'a> Edit<'a> {
         let base_rest = base_start..self.base_count;
         hunks.extend(Hunk::new(self.side, base_rest, word_start..self.kept.len()));
         hunks
-    }
-
-    // Where this text has the run whole at the hunk's place, from `first` on, a word of it put in there.
-    pub fn find_run(&self, run: &[&str], hunk: &Hunk, first: usize) -> Option<usize> {
-        let stands_before = |kept: &Option<usize>| kept.is_some_and(|at| at < hunk.base.start);
-        let stands_after = |kept: &Option<usize>| kept.is_some_and(|at| at >= hunk.base.end);
-        let left = self.kept.iter().rposition(stands_before);
-        let right = self.kept.iter().position(stands_after).unwrap_or(self.kept.len());
-        let reaches_left = left.map_or(0, |left| (left + 1).saturating_sub(run.len()));
-
-        (first.max(reaches_left)..=right).find(|start| {
-            let stretch = *start..start + run.len();
-            let is_whole = self.words.words().get(stretch.clone()) == Some(run);
-            is_whole
-                && !self.told[stretch.clone()].contains(&true)
-                && self.kept[stretch].contains(&None)
-        })
-    }
-
-    // A run the other text already has is told there, by words that then all count as put in by the other.
-    pub fn tell_once(&mut self, other: &mut Edit<'a>) {
-        let mut first = 0;
-        for hunk in self.hunks() {
-            let run = &self.words.words()[hunk.words()];
-            if run.is_empty() {
-                continue;
-            }
-
-            let Some(start) = other.find_run(run, &hunk, first) else {
-                continue;
-            };
-            first = start + run.len();
-            other.kept[start..first].fill(None);
-            self.told[hunk.words()].fill(true);
-        }
-    }
-
-    // The words a hunk puts into the result.
-    pub fn put(&self, hunk: &Hunk) -> impl Iterator<Item = usize> + '_ {
-        hunk.words().filter(|index| !self.told[*index])
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_run_the_other_text_has_whole_is_told_there_and_takes_the_kept_words_within_it() {
-        let base = Words::new("tea cake");
-        let mut head = Edit::new(Side::Head, &base, "had tea late cake");
-        let mut mine = Edit::new(Side::Mine, &base, "tea had tea late cake");
-
-        mine.tell_once(&mut head);
-
-        assert_eq!(mine.told, [false, true, true, true, false]);
-        assert_eq!(head.hunks(), [Hunk::new(Side::Head, 0..1, 0..3).unwrap()]);
     }
 }

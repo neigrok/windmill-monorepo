@@ -385,13 +385,14 @@ U+202F, U+205F, U+3000, U+FEFF. U+0085, U+180E and U+200B are not whitespace.
 script from `a`'s words to `b`'s, its non-whitespace tokens. The common beginning is kept, then the common end.
 Between them, of all shortest scripts (fewest deletes plus inserts), it is the lexicographically least under
 `keep < delete < insert`: walking from the start, keep while the words are equal, else delete if a shortest script
-continues with that deletion, else insert. Any algorithm giving the same script passes; the reference computes it
-with a quadratic table of remaining distances.
+continues with that deletion, else insert. Any algorithm giving the same script passes; the reference traces it
+back from both ends, one change at a time.
 
 ### `text/diff3.json` — server
 
 `input: {base, head, mine}` · `expect: {text, conflict}`: §6.11 `diff3`, the base with both edits carried out.
-`conflict` is true where both sides put words in at one place, and the result holds them apart.
+`conflict` is true where both sides put words in at one place and no run stands for both, and the result holds
+them apart.
 
 ### `text/merge.json` — server
 
@@ -401,8 +402,9 @@ merged flag of step 4.
 - `{rev}` equal to `stored.rev` resolves to `stored.text`; another rev resolves from `revisions`,
   or refuses `base-unknown`. `{text}` is the base as it stands.
 - `merged = conflict ∨ (stored.merged ∧ baseText ≠ stored.text)`.
-- The long texts sit at `MERGE_WORK_CELLS` cells, `(base words + 1) × (side words + 1)` between the common ends,
-  and one word past it, where all the base's words between them give way to all the side's.
+- Two long texts sit at `MERGE_CHANGES`, the words a script deletes and inserts between the common ends, and one
+  past it, where all the base's words between them give way to all the side's. The other two are one long page
+  that a side deleted, which stays deleted.
 
 ## Server files
 
