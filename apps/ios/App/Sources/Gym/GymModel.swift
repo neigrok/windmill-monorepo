@@ -67,6 +67,8 @@ final class GymModel {
   var authPaused = false
   var accountChanging = false { didSet { accountTransitionChanged() } }
   var replicaChanging = false { didSet { accountTransitionChanged() } }
+  // Whether the app's scene is active.
+  var sceneActive = true
   var refusal: GymRefusal?
   var error: String?
   var errorCause: MessageCause? { MessageCause(error) }

@@ -561,6 +561,11 @@ final class RoadmapModel {
     return String(localized: "\(progress) · Offline", comment: "The bar's subtitle while the phone has no connection: the roadmap's progress")
   }
 
+  // The app started: the room reads and follows its records, once however often it is asked.
+  func start() {
+    if watch == 0 { observe() }
+  }
+
   // The room came to the front.
   func roomOpened() {
     telemetry.event("roadmap_room_opened")
