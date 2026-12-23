@@ -159,8 +159,10 @@ says, and writes the records of its step 2. Then:
 
 - **Nothing of the log.** Coach starts with the conversation and the question, and reads the log
   itself. `prompt.md` says what to read before what: `list_notes` before any advice, plan or change
-  about the person's training, `list_exercises` only for an id no other read gave, `list_sessions`
-  for as few workouts as answer the question, several reads in one round. Every read is an ability
+  about the person's training, `list_exercises` only for an id no other read gave or an id that does
+  not say the movement's name, `list_sessions` for as few workouts as answer the question, several
+  reads in one round. A movement of the catalog has its name for an id (`bench-press`), one the
+  lifter made has a minted id, and every other read answers the id alone. Every read is an ability
   the seat is offered, recorded as a call. What an earlier turn read is not in its history, so a
   turn reads again what matters to it.
 - **The setting.** While a workout is open, one line says so and gives its id, since the model would
