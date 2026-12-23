@@ -18,18 +18,12 @@ namespace wm {
 // (pinned in emails/magic-link-fork.html).
 std::string emailSafeTitle(const std::string& title);
 
-// The exact JSON Resend's /emails receives. `headers` is Resend's flat message-header object; an
-// empty one leaves the field off entirely, because a transactional mail carries no unsubscribe.
+// The exact JSON Resend's /emails receives.
 Json::Value resendEmailBody(const std::string& from, const std::string& to,
-                            const std::string& templateId, const Json::Value& variables,
-                            const Json::Value& headers);
+                            const std::string& templateId, const Json::Value& variables);
 
-// The reminder's List-Unsubscribe pair as Resend headers — RFC 8058 one-click: the URL in angle
-// brackets (RFC 2369) and the marker that makes a mail client POST rather than GET.
-Json::Value reminderUnsubscribeHeaders(const std::string& unsubscribeUrl);
-
-// The neutral Resend transport: POST a rendered template (a template id, its variables, and its
-// message headers) to Resend's HTTP API on a private event-loop thread. `done` fires from that
+// The neutral Resend transport: POST a rendered template (a template id and its variables) to
+// Resend's HTTP API on a private event-loop thread. `done` fires from that
 // loop — true on a 2xx, false on any failure or timeout.
 class ResendClient {
 public:
@@ -46,7 +40,7 @@ public:
   ResendClient(std::string apiKey, std::string from, std::string baseUrl = "https://api.resend.com");
 
   void send(const Email& to, const std::string& templateId, const Json::Value& variables,
-            const Json::Value& headers, std::function<void(bool)> done);
+            std::function<void(bool)> done);
 
 private:
   std::string apiKey_;

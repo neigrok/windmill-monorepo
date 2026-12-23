@@ -1,6 +1,5 @@
-// Roadmap fixtures planted in a local backend through MCP, the door every server write for a person takes on both sides of
-// roadmap's move onto the engine (roadmap-on-the-engine.md §7): a roadmap with the fixture's legend, its steps under their
-// own ids with their order, prerequisites and links, and the caller's marks. A fixture has a get_tree reply's shape:
+// Roadmap fixtures planted in a local roadmap service through MCP: a roadmap with the fixture's legend, its steps under
+// their own ids with their order, prerequisites and links, and the caller's marks. A fixture has a get_tree reply's shape:
 // `{ title, kinds?, nodes: [{ id, label, color?, icon?, order?, prerequisites?, description?, links?, status?, outOfOrder? }] }`.
 const MARKS_PER_CALL = 200;
 const CALL_MS = 300_000;
@@ -22,7 +21,7 @@ export class RoadmapPlanter {
   }
 
   async send(message) {
-    return fetch(`${this.api}/mcp`, {
+    return fetch(`${this.api}/roadmap/mcp`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', Authorization: `Bearer ${this.token}`, ...(this.session && { 'Mcp-Session-Id': this.session }) },
       body: JSON.stringify(message),

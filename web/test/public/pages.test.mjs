@@ -26,7 +26,7 @@ test('no page names a payment company or promises a refund, and none says the AI
 // it from its footer row, and the 404 lists it.
 test('every family page links Support from its footer row, and the 404 lists it', () => {
   const family = pages.filter((name) => name !== 'pricing-preview.html' && !/<html\b[^>]*\sdata-look=/.test(read(name)));
-  assert.deepEqual(family, ['404.html', 'changelog.html', 'connect.html', 'gallery.html', 'pause.html', 'privacy.html', 'refunds.html', 'support.html', 'terms.html']);
+  assert.deepEqual(family, ['404.html', 'changelog.html', 'connect.html', 'gallery.html', 'privacy.html', 'refunds.html', 'support.html', 'terms.html']);
   for (const name of family) {
     const unlabelled = read(name).replace(/ data-(?:to|product)="[^"]*"/g, '');
     assert.ok(unlabelled.includes('<a href="/refunds.html">Refunds</a><a href="/changelog.html">Changelog</a><a href="/support.html">Support</a></span>'), name);

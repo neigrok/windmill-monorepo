@@ -248,23 +248,6 @@ When Roadmap events or failure boundaries change, run the existing cheap observa
 browser tests and include it in the final verification gates:
 `node --test --test-concurrency=1 --test-timeout=120000 test/products/roadmap/observability.test.mjs`.
 
-`npm run test:roadmap:server -- /absolute/backend/build` drives the roadmap room's writes end to end on a local stack
-(`scripts/e2e-roadmap-replica.mjs`), the server's roadmap engine on: Undo and Redo, edits made offline syncing on
-reconnect, a change against another device's delete, a roadmap's deletion, a change to a roadmap another device deleted,
-kept in the account menu's Kept on this browser, to copy and discard, flow 50's sign-in and sign-out questions, the carry-over of a
-browser holding the old bundle's stores, Settings' export from the device's copy with no connection, readers and births: a
-stranger, signed out and signed in, reading a public roadmap and the subtree its step owns, each followed as it opens and
-dropped on leaving; a private roadmap the room cannot load, of which the browser keeps nothing; a browser that keeps
-nothing shown the load error, its bare roadmap door staying where it is; and a roadmap born at the birth door signed out,
-held in the anon replica and joining at sign-in an account that holds none. The public demo, signed out and signed in,
-opens, plays its coach and reads its Board and step alike, from the engine's copy, which `windmill_roadmap_seed_demo`
-seeds before the server starts. The server answers what the move retires `410 client-update-required` (§8.3), and the
-run counts the server's own refusal lines and holds that no page asked for one. Build `windmill_server` and
-`windmill_roadmap_seed_demo` first (`backend/RUNNING.md`). It builds the app into a temporary folder, serves it on 5183 against the server on 8095
-(`WM_E2E_WEB_PORT`, `WM_E2E_PORT`), uses its own databases (`WM_E2E_DB_PREFIX`), prints no id or roadmap text, and stops
-and drops what it started. `WM_E2E_SHOTS` names a folder for screenshots of the kept list and flow 50's questions at 1440
-and 390. The journal's twin, `test:journal:server`, is described in `src/products/journal/README.md`.
-
 The test runner caps ordinary file concurrency at four, using one fewer than the available CPUs
 with a minimum of one. This bounds concurrent browser and Vite hosts. Runtime fuzz and performance
 files run separately, one at a time.
@@ -294,7 +277,7 @@ Verify an existing build against a running local backend from the repository roo
 node web/scripts/serve-built.mjs --root web/dist --port 5300 --backend http://127.0.0.1:8088 --duration 1800
 ```
 
-The server binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`, `/mcp`,
+The server binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`,
 `/oauth` and `/og/` on the same origin. The backend argument is an HTTP(S) origin without credentials,
 path, query or fragment. WebSocket upgrades use fresh upstream connections because Drogon can
 reject an upgrade on a connection reused after an HTTP request. Missing assets return 404; `/app`
@@ -357,12 +340,12 @@ most 2.5 seconds, until the page draws in that language (Localization). `test/bo
 
 ## Production
 
-Production uses one origin: Caddy routes `/v1`, `/mcp` and `/oauth` to the backend. API requests are
+Production uses one origin: Caddy routes `/v1` and `/oauth` to the backend. API requests are
 relative and collaboration sockets use the page's `ws(s)` origin. `VITE_API_BASE_URL` overrides
-this only for preview builds. From the cut-over (roadmap-service.md §11) Caddy routes the roadmap service's own paths to it
-(`/roadmap/v1`, `/v1/trees`, `/v1/gallery`, `/og`), and a build whose `VITE_ROADMAP_RAILS` is `own` syncs roadmap there,
-under `/roadmap`; unset, it is `shared`, and vite refuses any other value. `VITE_ROADMAP_API_BASE_URL` points roadmap's sync
-and REST at a service elsewhere, as one on this machine (`http://localhost:18086`).
+this only for preview builds. Caddy routes the roadmap service's own paths to it (`/roadmap/v1`, `/roadmap/mcp`,
+`/v1/trees`, `/v1/gallery`, `/t`, `/gallery` and `/og`), and a build whose `VITE_ROADMAP_RAILS` is `own` syncs roadmap
+there, under `/roadmap`; unset, it is `shared`, and vite refuses any other value. `VITE_ROADMAP_API_BASE_URL` points
+roadmap's sync and REST at a service elsewhere, as one on this machine (`http://localhost:18086`).
 
 `.github/workflows/web.yml` builds and rsyncs `dist/` on trusted runs. On a fresh host, web must
 land before backend deployment because the embedder mounts weights from the web directory. Its paths
@@ -384,8 +367,7 @@ error, a console error, a failed same-origin request other than the anonymous `/
 session the server never answered, any Sentry attempt, a `client_error` beacon, a landing the app never mounted over, or a
 service worker that never took the page and primed its shell or answers a returning visit badly. On a site that serves its
 own API, as production does, it also fails unless `/.well-known/apple-app-site-association` answers `200` as
-`application/json` with no redirect and holds what the build writes for the team it names. It calls no route roadmap's
-move onto the engine retires, and walks a server with roadmap's switch on, as production's is: the step link takes its
+`application/json` with no redirect and holds what the build writes for the team it names. The step link takes its
 step from the reader's Board and the roadmap's visibility from its share page, and a session is answered once the engine
 has pulled the roadmap and follows it live. Against a local stack (`serve-built.mjs` renders no
 share page), pass the backend as `--api`. `scripts/benchmark-board.mjs` measures the Board under CPU throttling, on roadmaps

@@ -13,13 +13,10 @@ cmake-build-*/
 .idea/
 .claude/
 uploads/
-# Deployment tests and image metadata generation need these files.
+# The deployment checks ctest runs in the image read these files.
 deploy/*
 !deploy/Caddyfile
 !deploy/deploy-production.sh
 !deploy/docker-compose.yml
-!deploy/roadmap_settings.py
-!deploy/sync_compatibility.py
+!deploy/product_settings.py
 *.md
-!products/gym/ARCHITECTURE.md
-!products/journal/ARCHITECTURE.md

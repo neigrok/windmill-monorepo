@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-# The Roadmap room driven end to end (roadmap-ios.md §10) on Roadmap Coach's local stack (tools/coach-e2e/room_stack.py):
-# the backend serving roadmap through the sync engine and signing passes, the AI service with the provider the room stack
-# plays, *Learn to sail* and its two conversations seeded for the Coach suite, and the phone's one origin, which here can
-# also go away and come back as a phone's connection does and fail a route it is told to. Beside them: the web app on vite,
-# a mail sink noting which address the backend mailed a sign-in code, and a control listener through which a suite begins
-# each case with accounts of its own, signs one in by the fixture code, has a browser of an account read or change it
-# (browser.mjs), seeds Coach's conversations for it (room_seed.mjs), opens a page of the web app in a real browser
-# (page.mjs), and ends the case, which writes what the stack saw of it beside the run: the phone's events, the server's
-# write lines, the origin's requests and the Sentry reports, each searched for the words, ids, emails and addresses no
-# event or report may carry.
+# The Roadmap room driven end to end (roadmap-ios.md §10) on Roadmap Coach's local stack
+# (tools/coach-e2e/room_stack.py): the backend signing passes and no roadmap service, so nothing syncs until one starts
+# here, the AI service with the provider the room stack plays, *Learn to sail* and its two conversations seeded for the
+# Coach suite, and the phone's one origin, which here can also go away and come back as a phone's connection does and
+# fail a route it is told to. Beside them: the web app on vite, a mail sink noting which address the backend mailed a
+# sign-in code, and a control listener through which a suite begins each case with accounts of its own, signs one in by
+# the fixture code, has a browser of an account read or change it (browser.mjs), seeds Coach's conversations for it
+# (room_seed.mjs), opens a page of the web app in a real browser (page.mjs), and ends the case, which writes what the
+# stack saw of it beside the run: the phone's events, the server's write lines, the origin's requests and the Sentry
+# reports, each searched for the words, ids, emails and addresses no event or report may carry.
 import argparse
 from collections import Counter
 import hashlib

@@ -319,7 +319,7 @@ TEST(pg_apple_revoke_an_erasure_completes_while_apple_is_down_and_its_revoke_lan
   clock.now = static_cast<std::uint64_t>(wallMs());
   AppleRevokeSweep sweep{store, *client, clock};
   int committed = 0;
-  PgAuthRepository repo{pgTestPool(), nullptr, {AccountErasure{{}, [&](const std::vector<std::string>&) { ++committed; }}}};
+  PgAuthRepository repo{pgTestPool(), nullptr, [&committed] { ++committed; }};
   {
     PgLease lease{*pgTestPool()};
     pqxx::work txn{*lease};

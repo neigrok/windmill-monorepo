@@ -346,8 +346,8 @@ Kotlin does not check global mutable state (an `object` holding a `var`); a doma
    assigns to each module (its `path`, `sources` and `exclude`), pins `DomainKitNFC`, and runs its
    fixtures; a module §2.3 names that the scan did not read fails. The `layering` task applies §2.3's
    class rules to what a kit or domain module ships (`runtimeElements`), not only to what it compiles.
-6. **CI.** The layering tests are part of `swift test` and `./gradlew check`, which `ios.yml` and
-   `android.yml` run on every push and pull request touching `apps/` or `packages/api-contract/`.
+6. **CI.** The layering tests are part of `swift test` and `./gradlew check`. `ios.yml` runs the first on every
+   push and pull request touching `apps/ios/` or `packages/api-contract/`; `android.yml` is off and runs the second by hand.
 
 ---
 

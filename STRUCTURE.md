@@ -1,24 +1,17 @@
 # Repository structure
 
-Windmill has three products—roadmap, journal and gym—with one backend and one account. The
-repository groups code by surface, then product.
+Windmill has three products—roadmap, journal and gym—with one account. Each product's backend is a service of its own;
+the accounts they share are the server's. The repository groups code by surface, then product.
 
 ```text
-backend/                    C++20 modular monolith
-  platform/                 product-neutral auth, OAuth, subscriptions, MCP, email, telemetry, AI usage and
-                            the sync engine server
+backend/                    the C++20 server of the accounts every product shares
+  platform/                 auth, OAuth, agents' keys, subscriptions, email, telemetry and AI access
     product_services/       what the platform owes the product services (roadmap, gym, journal) and calls on them
-    infra/                  the server's composition root and its maintenance binaries
+    infra/                  the server's composition root
     ai_passes/              optional Ed25519 pass issuer for the AI service
-  products/
-    roadmap/                tree domain, its sync engine binding and roadmap adapters
-    journal/                pages, nudges and echoes
-    gym/                    training log, routines, Coach and gym adapters
-    probe/                  the sync engine's test-only product; linked into tests and
-                            windmill_server_probe, never into windmill_server
-  db/                       idempotent schema, the probe's test schema and analyst funnel views
+  db/                       idempotent schema; the old products' tables and the file that drops them
   deploy/                   Docker Compose, Caddy and production configuration
-  test/                     platform/, products/, e2e/ and deploy/
+  test/                     platform/ and deploy/
 web/                        Vite/React superapp for all three products
   src/
     main.jsx                entry point
@@ -52,21 +45,19 @@ services/
                             app_store, storage and server, and the test-only App Store payload signer
   analytics/                Rust workspace of the analytics service: the crates domain, sources, telegram,
                             storage and service, which builds the binary analytics
-  roadmap/                  Rust workspace of roadmap's backend, rewritten from backend/products/roadmap:
+  roadmap/                  Rust workspace of roadmap's backend:
                             the crate domain, which claims the server's roadmap read vectors, and server,
                             the binary windmill-roadmap: config, both listeners, health, CORS, rate limit,
                             the credentials port, the store's claim and the share and gallery pages;
                             functional tests in tests/api
-  journal/                  Rust workspace of journal's backend, rewritten from backend/products/journal:
-                            the crates pages, a page's day and words, and echoes, what is owed of a page and
-                            the choice of its echoes
-  gym/                      Rust workspace of gym's backend, rewritten from backend/products/gym: the
+  journal/                  Rust workspace of journal's backend: the crates pages, a page's day and words, and
+                            echoes, what is owed of a page and the choice of its echoes
+  gym/                      Rust workspace of gym's backend: the
                             crates domain, the records, rules, commands and reads of training, binding,
                             gym on the sync library's ports, and storage, its PostgreSQL tables; its
                             tests claim the server's share of the training reads and gym's sync corpus
 tools/                     standalone operational tools
   lift-import/              imports Lift training history over the gym API
-  resend-webhook-probe/     sends a signed synthetic bounce to verify webhook configuration
   coach-e2e/                drives the device engines through local pass and AI services
   mac-build-slots/          lets two builds at a time run on the Mac that every session shares
 docs/                       product strategy, current contracts, design canon and unresolved work
@@ -80,9 +71,8 @@ Composition roots may import each product to assemble the application. Product-s
 stay in their product even when their names sound generic; roadmap owns its tree domain and
 room machinery.
 
-- **Backend:** each product declares a dependency struct and `registerRoutes` in `routes.h`.
-  `platform/infra/main.cpp` builds dependencies and mounts routes. Roadmap and gym also implement
-  `ToolHost`; `CompositeToolHost` filters their MCP tools by the caller's grant.
+- **Backend:** the server holds no product. A product's service asks it who a credential is over the internal
+  listener, and the server calls the service only with what it owes it: a name, a revocation, an erasure.
 - **Web:** `shell/products.js` composes product route tables and settings sections. Shared settings
   and marketing surfaces consume that registry, and `shell/replicas.js` builds the browser's sync stores
   from the rails each product declares there. Showcase reaches a product only through its
@@ -98,11 +88,11 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 
 | Workflow | Responsibility |
 |---|---|
-| `backend.yml` | build and run C++ tests in Docker, Postgres cases, pattern fuzz and sync deployment conformance; require each Rust service's checks before publishing server, embedder, subscriptions, AI, analytics and roadmap images |
+| `backend.yml` | build and run C++ tests in Docker and their Postgres cases; require each Rust service's checks before publishing server, embedder, subscriptions, AI, analytics and roadmap images |
 | `web.yml` | install, test and build web; rsync trusted builds to the VPS |
 | `ios.yml` | parallel packages/builds and the App's test lanes (`ios-app-tests.yml`: unit tests and UI smoke on a pull request and on main; every UI class in `ios-nightly.yml`); Sync, Domain, Agent, WindmillKit, SyncTestingSurface and SyncProbe tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.3 |
 | `ios-release.yml` | archive the app and upload it to App Store Connect, dispatched by hand |
-| `android.yml` | build and test; tags and versioned dispatches produce unpublished signing inputs |
+| `android.yml` | off, while the app speaks a sync protocol nothing serves: a versioned dispatch by hand builds, tests and produces unpublished signing inputs |
 | `embedder.yml` | check pinned vectors and the sidecar HTTP process |
 | `ai.yml` | dependency boundaries, formatting, Clippy, fixture and Postgres tests; hardened image smoke and AI database isolation |
 | `sync.yml` | check the sync server library's crate dependency rule, formatting, Clippy with warnings denied and tests, which run the golden corpus files it claims and give every other one a standing |
@@ -115,13 +105,13 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `tools.yml` | run the Lift importer suite and the Mac build slots' tests |
 | `contract.yml` | check the sync corpus and each product's are what the JS reference generates; run the reference's tests and a fixed-seed replay fuzz |
 | `coach.yml` | check the shared Coach turn stories match their declarations and the AI wire shapes, and Journal Talk's stories match theirs, the pause rule, the AI wire's live messages and the mark's registry row |
-| `deploy.yml` | deploy a successful backend main-push SHA or a main-reachable commit SHA; sync minimum changes require an exact manual cutoff acknowledgement |
+| `deploy.yml` | deploy a successful backend main-push SHA or a main-reachable commit SHA |
 
 Build workflows skip Markdown-only changes within their surface. Shared API contracts still trigger
 their consumers; web also checks its email README and the verify skill because tests read them.
 
-Backend Postgres integration cases require `WM_PG_TEST` and two isolated databases (`DATABASE_URL`
-and `WM_SYNC_DATABASE_URL`, initialized as [RUNNING.md §7](backend/RUNNING.md#7-tests) describes).
+Backend Postgres integration cases require `WM_PG_TEST` and an isolated database (`DATABASE_URL`,
+initialized as [RUNNING.md §7](backend/RUNNING.md#7-tests) describes).
 The Docker build skips them; backend CI runs them in that image against a Postgres service. Tests never call a real
 model: they use deterministic fakes and fixtures ([RUNNING.md](backend/RUNNING.md#model-calls-in-tests)).
 
@@ -136,13 +126,11 @@ contents. Native acceptance and a same-key update check precede publication. See
 
 ## Documentation map
 
-- [Backend rules](backend/CLAUDE.md), [local setup](backend/RUNNING.md), [roadmap spec](backend/SPEC.md),
+- [Backend rules](backend/CLAUDE.md), [local setup](backend/RUNNING.md),
   [authentication](backend/AUTH.md) and [authorization](backend/AUTHZ.md).
-- [Journal architecture](backend/products/journal/ARCHITECTURE.md) and
-  [gym architecture](backend/products/gym/ARCHITECTURE.md).
 - `docs/foundation/` holds specifications that apply to more than one product or platform:
-  [the sync engine](docs/foundation/engine.md) for every product and surface, built in the C++ server
-  (`backend/platform/**/sync*`) and the JS (`packages/api-contract/sync/reference/core` and `client`,
+  [the sync engine](docs/foundation/engine.md) for every product and surface, built in the server library
+  (`packages/sync`) each product's service stands on and the JS (`packages/api-contract/sync/reference/core` and `client`,
   with the browser runtime in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and Kotlin
   (`apps/android/sync-*`) clients;
   [the domain kit](docs/foundation/domain-kit.md), the pure-logic layer every Swift and Kotlin feature
@@ -157,12 +145,12 @@ contents. Native acceptance and a same-key update check precede publication. See
   [The analytics service](docs/foundation/analytics-service.md), which reads the other services and sends
   the owner business alerts and reports through Telegram, is being built; what exists is in its
   [ARCHITECTURE.md](services/analytics/ARCHITECTURE.md).
-  [The roadmap service](docs/foundation/roadmap-service.md), roadmap's backend rewritten in Rust, is
-  deployed dark, with no route to it until the cut-over; its [ARCHITECTURE.md](services/roadmap/ARCHITECTURE.md) says
+  [The roadmap service](docs/foundation/roadmap-service.md), roadmap's backend, serves roadmap's sync, REST, pages and
+  MCP; its [ARCHITECTURE.md](services/roadmap/ARCHITECTURE.md) says
   how it is built.
-  [The journal service](docs/foundation/journal-service.md), the journal's backend moved to a Rust service of its own,
+  [The journal service](docs/foundation/journal-service.md), the journal's backend,
   is being built; what exists is in its [ARCHITECTURE.md](services/journal/ARCHITECTURE.md).
-  [The gym service](docs/foundation/gym-service.md), gym's backend rewritten in Rust,
+  [The gym service](docs/foundation/gym-service.md), gym's backend,
   is being built; what exists is in its [ARCHITECTURE.md](services/gym/ARCHITECTURE.md).
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
   is designed and not built.

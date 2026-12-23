@@ -425,7 +425,7 @@ struct LinkOverTwo {
   std::shared_ptr<PlayedFootprint> roadmap = std::make_shared<PlayedFootprint>();
   std::shared_ptr<PlayedFootprint> gym = std::make_shared<PlayedFootprint>();
   PgAuthRepository repo{pgTestPool(),
-                        std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"trees", "owner_id"}},
+                        std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"feedback", "user_id"}},
                                                              std::vector<std::shared_ptr<ServiceFootprint>>{roadmap, gym}),
                         {},
                         nullptr,
@@ -653,39 +653,4 @@ TEST(pg_owed_calls_an_answer_given_as_its_account_ends_is_never_owed_beside_the_
   }
 
   CHECK_EQ(rounds, std::vector<std::string>(20, "recorded, owed, journal erase-account ada attempts=0"));
-}
-
-// The calls the image before left in its own table are roadmap's from the first start with roadmap configured: each moves
-// with its attempts and its wait, once, and a name owed since under a later order stands over the older one.
-TEST(pg_owed_calls_the_calls_an_earlier_backend_owed_roadmap_move_once_and_no_older_name_outranks_a_later) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
-  fresh();
-  owe([](PgOwedCalls&, pqxx::work& txn) {
-    txn.exec(R"(INSERT INTO owed_service_calls (service, kind, target, body, next_at_ms) VALUES
-                ('roadmap', 'put-account', 'ada', '{"name":"Ada Lovelace","order":7}', 0),
-                ('roadmap', 'put-account', 'bo', '{"name":"Bo","order":4}', 0),
-                ('gym', 'erase-account', 'cy', '', 0))");
-    txn.exec(R"(INSERT INTO owed_roadmap_calls (kind, target, body, attempts, next_at_ms, last_outcome, version) VALUES
-                ('put-account', 'ada', '{"name":"Ada","order":3}', 2, 500, '503', 4),
-                ('put-account', 'bo', '{"name":"Bo Peep","order":5}', 1, 600, '503', 2),
-                ('erase-account', 'cy', '', 3, 700, 'timeout', 6),
-                ('revoke-credential', 'session', '', 1, null, '409', 2))");
-  });
-  PgOwedCalls calls{pgTestPool(), {ProductService::roadmap, ProductService::gym}};
-
-  const int adopted = calls.adoptRoadmapCalls();
-  const int adoptedAgain = calls.adoptRoadmapCalls();
-
-  CHECK_EQ(adopted, 3);
-  CHECK_EQ(adoptedAgain, 0);
-  CHECK_EQ(scalar("SELECT string_agg(concat_ws(' ', service, kind, target, nullif(body, ''), attempts, "
-                  "coalesce(next_at_ms::text, 'parked'), nullif(last_outcome, '')), E'\\n' ORDER BY service, kind, target) "
-                  "FROM owed_service_calls"),
-           std::string("gym erase-account cy 0 0\n"
-                       "roadmap erase-account cy 3 700 timeout\n"
-                       "roadmap put-account ada {\"name\":\"Ada Lovelace\",\"order\":7} 0 0\n"
-                       "roadmap put-account bo {\"name\":\"Bo Peep\",\"order\":5} 1 600 503\n"
-                       "roadmap revoke-credential session 1 parked 409"));
-  CHECK_EQ(scalar("SELECT count(*) FROM owed_roadmap_calls"), std::string("0"));
-  fresh();
 }

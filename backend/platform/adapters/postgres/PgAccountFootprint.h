@@ -10,17 +10,15 @@
 
 namespace wm {
 
-// One product's answer to "does this account hold anything": the table its rows live in and the
-// column that owns them.
+// One answer to "does this account hold anything": the table the rows live in and the column that owns them.
 struct OwnedTable {
   std::string table;
   std::string ownerColumn;
-  bool textOwner = false;
 };
 
 // Every probe in one statement: a UNION ALL of bounded existence checks, so the whole question
-// costs a single round trip and stops at the first row anything returns. A product whose rows live elsewhere, in a
-// product service that is configured, answers after the probes find the account empty; one that gives no answer throws,
+// costs a single round trip and stops at the first row anything returns. A product service that is configured answers for
+// its product after the probes find the account empty; one that gives no answer throws,
 // failing the check, and never reads as holding nothing.
 class PgAccountFootprint : public AccountFootprint {
 public:

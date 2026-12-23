@@ -79,9 +79,8 @@ public:
   }
 
 private:
-  // The work under `observation`, on a thread allowed to block: a line when it wrote or failed, none when it did not.
+  // The work under `observation`: a line when it wrote or failed, none when it did not.
   static void observe(WriteObservation& observation, const std::function<void()>& work) {
-    BlockingThread::Mark blocking;
     WriteContext context{observation};
     const auto writes = observation.writeCount();
     try {

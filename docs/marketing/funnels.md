@@ -65,7 +65,7 @@ At the first weekly review, pick one issue from the stage with the strongest obs
 | Ship v1 · batch 1 | Fill at recruitment | Pending | Pending / 20 target | Pending | Pending | Record actuals | Founder · 14 days after final eligible signup |
 | Repeat routine · batch 1 | Fill at recruitment | Pending | Pending / 10 target | Second qualifying workout is the activation | Pending | Record actuals | Founder · seven days after the recorded first-set cutoff |
 
-For comparison, engineering can run the aggregate weekly queries in the [database funnel guide](../../backend/db/FUNNEL.md). `trees.forked_from` records a real fork. A share click, copy or fork attempt is intent. Sitewide weekly counts include other traffic. No source-to-payer join is assumed.
+The roadmap service records a real fork. A share click, copy or fork attempt is intent. No source-to-payer join is assumed.
 
 ## Later funnels
 
