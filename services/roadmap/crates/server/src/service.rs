@@ -27,7 +27,6 @@ use storage::batch::PgBatchWriter;
 use storage::forks::PgForks;
 use storage::listings::PgListings;
 use storage::schema::MIGRATOR;
-use sync_core::limits::ByteCount;
 use sync_http::actions::EngineActions;
 use sync_http::connections::Connections;
 use sync_http::doors::Doors;
@@ -117,9 +116,6 @@ pub struct Service {
 impl Service {
     // Where the sync doors are mounted: `/roadmap/v1/sync/hello`, `push`, `pull` and `live`.
     pub const SYNC_BASE: &str = "/roadmap";
-
-    // What the doors' exchanges may hold in memory at once, their bodies and answers not yet sent.
-    pub const DOORS_HELD: ByteCount = ByteCount::new(268_435_456);
 
     // Where the edge writes the client's address over whatever the client sent.
     pub const CLIENT_ADDRESS: &str = "cf-connecting-ip";
@@ -260,7 +256,7 @@ impl Service {
         let doors = Doors::new(
             actions,
             Arc::clone(&engine),
-            Self::DOORS_HELD,
+            config.doors_held(),
             addresses.clone(),
             origins,
             epoch,
@@ -388,16 +384,19 @@ impl Service {
             ))
             .merge(pages::routes::router(Arc::new(pages)));
 
+        let public_address = config.public_address();
         let public =
-            TcpListener::bind(config.public_address()).await.map_err(|error| StartError::Bind {
+            TcpListener::bind(public_address.as_str()).await.map_err(|error| StartError::Bind {
                 listener: Listener::Public,
-                address: config.public_address(),
+                address: public_address.clone(),
                 error,
             })?;
-        let internal = TcpListener::bind(config.internal_address()).await.map_err(|error| {
+
+        let internal_address = config.internal_address();
+        let internal = TcpListener::bind(internal_address.as_str()).await.map_err(|error| {
             StartError::Bind {
                 listener: Listener::Internal,
-                address: config.internal_address(),
+                address: internal_address.clone(),
                 error,
             }
         })?;

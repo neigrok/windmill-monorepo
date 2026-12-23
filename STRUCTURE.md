@@ -94,7 +94,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 
 | Workflow | Responsibility |
 |---|---|
-| `backend.yml` | build and run C++ tests in Docker, Postgres cases, pattern fuzz and sync deployment conformance; require each Rust service's checks before publishing server, embedder, subscriptions, AI and analytics images |
+| `backend.yml` | build and run C++ tests in Docker, Postgres cases, pattern fuzz and sync deployment conformance; require each Rust service's checks before publishing server, embedder, subscriptions, AI, analytics and roadmap images |
 | `web.yml` | install, test and build web; rsync trusted builds to the VPS |
 | `ios.yml` | parallel packages/builds and the App's test lanes (`ios-app-tests.yml`: unit tests and UI smoke on a pull request and on main; every UI class in `ios-nightly.yml`); Sync, Domain, Agent, WindmillKit, SyncTestingSurface and SyncProbe tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.3 |
 | `ios-release.yml` | archive the app and upload it to App Store Connect, dispatched by hand |
@@ -104,7 +104,7 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `sync.yml` | check the sync server library's crate dependency rule, formatting, Clippy with warnings denied and tests, which run the golden corpus files it claims and give every other one a standing |
 | `subscriptions.yml` | check the subscription service's crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it; check its wire fixtures are what `generate.py` writes and pass `check.py` |
 | `analytics.yml` | on a change to the analytics service, its database's provisioning or what it reads (`packages/api-contract/ai`, `backend/db/schema.sql`): check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which read the AI door's shared example with the service's own adapter and check the AI's shared pools keep one name for each kind; analytics database isolation; the backend reader, which on a database built from `schema.sql` gets every function's count and no table, and fails on a dropped or renamed column a function reads; build its image and run it hardened until it holds its lock, turns healthy and stops on SIGTERM |
-| `roadmap.yml` | on a change to the roadmap service or the sync-server library it builds against: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM |
+| `roadmap.yml` | on a change to the roadmap service, the sync-server library it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; roadmap database isolation; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
 | `journal.yml` | on a change to the journal service or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which claim a page's rules in `packages/api-contract/journal/domain` and in the sync corpus's journal vectors |
 | `gym.yml` | on a change to the gym service or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which claim the server's share of `packages/api-contract/gym/domain/training-reads.json` |
 | `ops-ci.yml` | on a change to a script the ops workflows run on the production host: test it on synthetic data, reaching no server |
@@ -153,8 +153,9 @@ contents. Native acceptance and a same-key update check precede publication. See
   [The analytics service](docs/foundation/analytics-service.md), which reads the other services and sends
   the owner business alerts and reports through Telegram, is being built; what exists is in its
   [ARCHITECTURE.md](services/analytics/ARCHITECTURE.md).
-  [The roadmap service](docs/foundation/roadmap-service.md), roadmap's backend rewritten in Rust, is being
-  built; what exists is in its [ARCHITECTURE.md](services/roadmap/ARCHITECTURE.md).
+  [The roadmap service](docs/foundation/roadmap-service.md), roadmap's backend rewritten in Rust, is
+  deployed dark, with no route to it until the cut-over; its [ARCHITECTURE.md](services/roadmap/ARCHITECTURE.md) says
+  how it is built.
   [The journal service](docs/foundation/journal-service.md), the journal's backend moved to a Rust service of its own,
   is being built; what exists is in its [ARCHITECTURE.md](services/journal/ARCHITECTURE.md).
   [The gym service](docs/foundation/gym-service.md), gym's backend rewritten in Rust,
