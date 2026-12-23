@@ -663,6 +663,9 @@ const typedOverPages = () => {
       const phone = signedOut().elsewhere("Written elsewhere").switched().carry().signIn("own").begin().write("");
       return arrives(arrives(phone).write("", { day: OTHER_DAY }));
     }],
+    ["signed out, a draft of a day without a page names none", () => signedOut().switched().carry().begin().draft("Tea").read()],
+    ["signed out, a draft typed over an earlier page joins the claim that stands, and none of it is kept apart", () => (
+      signedOut().switched().carry().begin().write("Morning walk").draft("Tea", { typedOver: "" }).write("Tea").read())],
     ["signed out, words typed over an earlier page join the claim that stands, and the day stays one claim", () => {
       const phone = signedOut().switched().carry().begin().write("Morning walk").write("Tea", { typedOver: "" }).read();
       return arrives(phone.signIn("own", ADD));

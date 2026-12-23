@@ -101829,6 +101829,463 @@
     }
   },
   {
+    "name": "signed out, a draft of a day without a page names none",
+    "input": {
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "replicaIds": 2,
+      "gestures": 0,
+      "steps": [
+        {
+          "op": "draft",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Tea",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "at": 1760000002000
+        },
+        {
+          "op": "read",
+          "at": 1760000003000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "localIds": [],
+          "retired": [],
+          "stamp": "1760000002000:0:r_aaaaaaaaaaaa"
+        },
+        [
+          {
+            "day": "2026-10-01",
+            "from": "draft",
+            "body": "Tea",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          }
+        ]
+      ],
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "device": {
+              "journal": {
+                "pendingClaim:__editorDraft__": {
+                  "day": "2026-10-01",
+                  "document": {
+                    "body": "Tea",
+                    "mood": null,
+                    "energy": null,
+                    "source": "typed"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "signed out, a draft typed over an earlier page joins the claim that stands, and none of it is kept apart",
+    "input": {
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "replicaIds": 2,
+      "gestures": 0,
+      "steps": [
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Morning walk",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000001",
+          "at": 1760000002000
+        },
+        {
+          "op": "draft",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Tea",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "typedOver": {
+            "body": "",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "at": 1760000003000
+        },
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Tea",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000002",
+          "at": 1760000004000
+        },
+        {
+          "op": "read",
+          "at": 1760000005000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "1760000002000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "localIds": [],
+          "retired": [],
+          "stamp": "1760000003000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "localIds": [
+            "g3/0"
+          ],
+          "retired": [],
+          "stamp": "1760000004000:0:r_aaaaaaaaaaaa",
+          "superseded": [
+            "g1"
+          ]
+        },
+        [
+          {
+            "day": "2026-10-01",
+            "from": "pendingClaim",
+            "body": "Morning walk\n\nTea",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          }
+        ]
+      ],
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000004000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000004000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g3/0",
+                "gestureId": "g3",
+                "lineage": "anon",
+                "scope": "self/journal",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "1760000004000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/journal",
+                  "cmd": {
+                    "name": "journal.claimPage",
+                    "args": {
+                      "day": "2026-10-01",
+                      "body": "Morning walk\n\nTea",
+                      "mood": null,
+                      "energy": null,
+                      "source": "typed",
+                      "claimId": "claim_00000002"
+                    }
+                  },
+                  "gestureId": "g3"
+                },
+                "predict": [
+                  {
+                    "t": "page",
+                    "id": "2026-10-01",
+                    "f": {
+                      "energy": [
+                        null,
+                        "1760000004000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "mood": [
+                        null,
+                        "1760000004000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "source": [
+                        "typed",
+                        "1760000004000:0:r_aaaaaaaaaaaa"
+                      ]
+                    },
+                    "x": {
+                      "body": {
+                        "text": "Morning walk\n\nTea",
+                        "base": {
+                          "text": ""
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "device": {
+              "journal": {
+                "pendingClaim:claim_00000002": {
+                  "day": "2026-10-01",
+                  "claimId": "claim_00000002",
+                  "base": {
+                    "body": "Morning walk\n\nTea",
+                    "mood": null,
+                    "energy": null,
+                    "source": "typed"
+                  },
+                  "latest": {
+                    "body": "Morning walk\n\nTea",
+                    "mood": null,
+                    "energy": null,
+                    "source": "typed"
+                  },
+                  "touched": [],
+                  "retirements": {},
+                  "claimResult": null,
+                  "refusal": null
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "undone",
+          "event": "silent-fold"
+        }
+      ]
+    }
+  },
+  {
     "name": "signed out, words typed over an earlier page join the claim that stands, and the day stays one claim",
     "input": {
       "shared": {

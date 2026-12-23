@@ -4807,8 +4807,8 @@ writes after it. Up to version 16 a delete made offline removes everything that 
 device had received (**What a clearing had seen**, above). Its `over` is then the page the device holds, or its own save that
 the page was last written by. A day deleted there in an editor or a draft that shows an earlier page keeps what that page
 did not hold (**Words typed over a page**, above). Saves of the day that have not been sent never go before a delete: it
-takes their place, with the `over` of the first of them, since that is the last page the service gave this device to write on. What else their
-entries hold is still sent. Signed out, a page is withdrawn with its claim, and
+takes their place, with the `over` of the first of them, since that is the last page the service gave this device to write
+on. What else their entries hold is still sent. Signed out, a page is withdrawn with its claim, and
 nothing is sent. Signed in, a page whose claim the account has not answered keeps its pending record, emptied, even where the
 claim has yet to be sent: the next push still carries the deleted words, and reconciliation then removes this device's words
 from the account and no others. A refused claim whose page holds no text, deleted or typed away before the refusal or after
