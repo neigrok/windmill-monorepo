@@ -12,7 +12,8 @@ the runner calls, remembering the last failure it answered so the product can re
 `telemetry.js` holds what an adapter may say of a turn: `CODES`, `kindOf`, the kind of an error a report may name, and
 `frames`, the frames of an error's stack and no word of its message; `pictures.js` holds
 `preparePicture(file, { original, model, refused })`, which draws a chosen file again as two JPEG copies within the bounds
-the product gives and throws the product's `refused()` for a file it cannot read or fit, and `pictureSource`. `web/test/platform/agent/playedAi.js` plays the AI client and the runtime for a
+the product gives and throws the product's `refused()` for a file it cannot read or fit, and `pictureSource`. `followEnd.js` keeps
+a conversation at its newest words while the reader is at its end, and leaves a reader who scrolled back where they are. `web/test/platform/agent/playedAi.js` plays the AI client and the runtime for a
 product's Coach tests.
 
 The constructor takes `host`, `ai`, `telemetry` and `runtime`. `run(input, profile)` returns the end;
