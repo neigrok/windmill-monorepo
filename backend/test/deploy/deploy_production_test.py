@@ -2537,13 +2537,15 @@ class DeployWorkflowTest(unittest.TestCase):
         minimum = max(registry["minVersion"] for registry in registries)
         self.assertTrue(all(version >= minimum for version in versions), (versions, minimum))
 
-    def test_backend_image_context_contains_the_sync_metadata_helper(self):
+    def test_backend_image_context_contains_the_helpers_its_build_and_these_tests_run(self):
         backend = SCRIPT.parents[1]
         rules = (backend / ".dockerignore").read_text().splitlines()
         exclusion = rules.index("deploy/*")
-        inclusion = rules.index("!deploy/sync_compatibility.py")
-        self.assertGreater(inclusion, exclusion)
-        self.assertTrue(SCRIPT.with_name("sync_compatibility.py").is_file())
+        helpers = set(re.findall(r'python3 "\$\(dirname "\$0"\)/(\w+\.py)"', SCRIPT.read_text()))
+        self.assertEqual(helpers, {"roadmap_settings.py", "sync_compatibility.py"})
+        for helper in helpers:
+            self.assertGreater(rules.index("!deploy/" + helper), exclusion)
+            self.assertTrue(SCRIPT.with_name(helper).is_file())
         self.assertIn("RUN python3 deploy/sync_compatibility.py metadata /contract/sync build/sync-compatibility.json",
                       (backend / "Dockerfile").read_text())
 
