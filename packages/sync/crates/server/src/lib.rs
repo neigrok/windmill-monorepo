@@ -14,5 +14,6 @@ pub mod ports;
 pub mod push;
 pub mod refusal;
 pub mod retention;
+pub mod revisions;
 pub mod runtimes;
 pub mod threads;

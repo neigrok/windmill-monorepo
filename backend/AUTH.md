@@ -768,7 +768,9 @@ account linking use the rules above.
 `/oauth/authorize` validates the request and redirects to the web `/#/oauth/authorize` route.
 [OAuthConsent.jsx](../web/src/shell/auth/OAuthConsent.jsx) requires a session, reads the registered
 client from `/v1/oauth/client`, checks the redirect against its registered URIs, and displays the
-requested product scopes. It posts the unchanged `client_id`, `redirect_uri`, `code_challenge`,
+requested product scopes. The title names the tool by where the answer goes: Claude or ChatGPT only for
+their own callbacks, "a tool on this computer" for loopback, otherwise the redirect's host. The name a
+client registered is never shown there: anyone can register any name. It posts the unchanged `client_id`, `redirect_uri`, `code_challenge`,
 `resource`, `scope` and `state`, plus `approve`, to `/v1/oauth/decision` and follows its returned
 `redirect`. A lapsed session returns to sign-in; an invalid request requires restarting from the
 MCP client.

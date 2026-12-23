@@ -146,9 +146,9 @@ import Synchronization
   @Test func onlyTheEmailDoorSaysItAlsoCreatesAnAccount() throws {
     let model = try fixture(JournalModelTransport())
     model.sheet = .address
-    #expect(AccountSheet(model: model).addressNote == "New here? This also creates your account.")
+    #expect(SignInSheet(model: model).addressNote == "New here? This also creates your account.")
     model.sheet = .appleAddress
-    #expect(AccountSheet(model: model).addressNote == nil)
+    #expect(SignInSheet(model: model).addressNote == nil)
   }
 
   @Test func expiredTicketIsCheckedBeforeCodeAndIsNotReportable() async throws {
@@ -220,6 +220,36 @@ import Synchronization
     #expect(subjectMatch.account == existing.account && server.state.withLock { $0.tickets.isEmpty })
   }
 
+  // Sign in again closed while a verified sign-in still attaches Apple: You says the sign-in waits, and its Try again
+  // attaches Apple and leaves You standing.
+  @Test func signInAgainClosedBeforeAppleIsAttachedLeavesItToTryAgain() async throws {
+    let server = JournalModelTransport(), model = try fixture(server)
+    let identity = server.identity(email: "sam@example.com")
+    try await model.signIn(identity)
+    let runtime = try #require(model.runtime)
+    try await runtime.auth.logout(token: identity.token); await runtime.replicas.start()
+    for _ in 0..<100 where !model.authPaused { try await Task.sleep(for: .milliseconds(20)) }
+    model.sheet = .you; model.signInAgain()
+
+    var attaches = 0
+    await model.authenticateApple { token in
+      if token != nil { attaches += 1 }
+      if attaches == 1 { try await Task.sleep(for: .seconds(20)) }
+      return try runtime.auth.authorizeFakeApple(token: token)
+    }
+    #expect(model.sheet == .appleAddress && model.signingInAgain)
+    await model.sendCode(); model.code = "482913"
+    model.performAuthentication { await model.verifyCode() }
+    for _ in 0..<200 where attaches == 0 { try await Task.sleep(for: .milliseconds(20)) }
+
+    model.closeSignInAgain()
+    #expect(attaches == 1 && model.sheet == .you && model.signInPending && !model.signingInAgain)
+    await model.retryAuthenticatedSignIn()
+    #expect(attaches == 2 && model.sheet == .you && !model.signInPending && model.account == identity.account)
+    await model.loadSignInMethods()
+    #expect(model.signInMethods.map(\.kind) == ["email", "apple"])
+  }
+
   @Test func pausedAccountSkipsQuestionWithItsAddressAndKeepsReplica() async throws {
     let server = JournalModelTransport(), model = try fixture(server)
     let identity = server.identity(email: "sam@example.com")
@@ -237,8 +267,8 @@ import Synchronization
     #expect(try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica } == replica)
   }
 
-  // You is one screen: reading its sign-in methods, linking Apple and removing it record no screen of their own.
-  @Test func youRecordsNoScreenOfItsOwnForItsSignInMethods() async throws {
+  // Account is one screen: reading its sign-in methods, linking Apple and removing it record no screen of their own.
+  @Test func signInMethodsRecordNoScreenOfTheirOwn() async throws {
     let server = JournalModelTransport(), recorder = TelemetryRecorder()
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     try await model.signIn(server.identity(email: "sam@example.com"))
@@ -249,18 +279,18 @@ import Synchronization
     #expect(model.signInMethods == [SignInMethod(kind: "email", email: "sam@example.com")])
   }
 
-  // Apple's promise in the footer of How you sign in stands only where this build offers Apple.
-  @Test func theSignInFooterPromisesAppleOnlyWhereAppleIsOffered() {
+  // Apple's promise in the footer of How you sign in stands only for an email alone, where this build offers Apple.
+  @Test func theSignInFooterPromisesAppleOnlyWhereAppleIsOfferedAndMissing() {
     let email = SignInMethod(kind: "email", email: "sam@example.com"), apple = SignInMethod(kind: "apple", email: "apple@example.com")
     let off = AppSettings(arguments: ["app"], bundle: .tests), on = AppSettings(arguments: ["app", "-model-server"], bundle: .tests)
     #expect(!off.appleEnabled && on.appleEnabled)
     #expect(off.signInFooter([email]) == nil)
     #expect(on.signInFooter([email]) == "Apple will open this same account.")
-    #expect(on.signInFooter([email, apple]) == "Either one opens this account.")
+    #expect(on.signInFooter([email, apple]) == nil)
   }
 
   @Test func telemetryAllowsBoardsAndLinkedButRejectsSecrets() throws {
-    for screen in ["23a", "23b", "23c", "24c", "24d"] {
+    for screen in ["account", "23a", "23b", "23c", "24c", "24d"] {
       #expect(TelemetryPrivacy.properties(["screen": screen, "ticket": "secret", "email": "private", "subject": "secret", "token": "secret"]) == ["screen": .label(screen)])
     }
     #expect(TelemetryPrivacy.properties(["method": "apple", "outcome": "linked"]) == ["method": .label("apple"), "outcome": .label("linked")])

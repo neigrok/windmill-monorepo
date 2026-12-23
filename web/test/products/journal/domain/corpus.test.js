@@ -6,7 +6,7 @@ import { Fields } from '../../../../src/platform/domain-kit/entities.js';
 import { LocalDay } from '../../../../src/platform/domain-kit/time.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { JournalRefusals, JournalRules, refusalForm } from '../../../../src/products/journal/domain/journalRules.js';
-import { ClaimPage, ReconcileClaim, RetireJournalInvitation, SavePage, SaveWords } from '../../../../src/products/journal/domain/writing.js';
+import { ClaimPage, DeletePage, ReconcileClaim, RetireJournalInvitation, SavePage, SaveWords } from '../../../../src/products/journal/domain/writing.js';
 import { SaveSpoken, TalkMark } from '../../../../src/products/journal/domain/talkWriting.js';
 import { RegistryCheck, RuleBookCheck, RuleBookParity } from '../../../platform/domain-kit/checks.js';
 import { Contract, ContractError, withRecordsReversed } from '../../../platform/domain-kit/vectors.js';
@@ -36,6 +36,7 @@ const handlers = {
     switch (input.action) {
       case 'SavePage': action = new SavePage(input.input); break;
       case 'SaveWords': action = new SaveWords(input.input); break;
+      case 'DeletePage': action = new DeletePage(input.input); break;
       case 'ClaimPage': action = new ClaimPage(input.input); break;
       case 'ReconcileClaim': action = new ReconcileClaim(input.input); break;
       case 'RetireJournalInvitation': action = new RetireJournalInvitation(input.input); break;

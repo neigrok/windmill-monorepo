@@ -42,6 +42,8 @@ struct EchoLiveReport {
   int deferred = 0;
   // The AI service deferred the page — its background budgets, its own state, or no answer — and the page stays owed.
   int aiDeferred = 0;
+  // A save changed the page's text during its pass: the page stays owed, and the cut it bought is charged to the caps.
+  int moved = 0;
   // The page's account has not turned Echoes on: no work was done for it, and nothing is charged to the caps.
   int withheld = 0;
   int alreadyDerived = 0;

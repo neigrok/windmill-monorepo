@@ -1,6 +1,8 @@
 #pragma once
 
+#include "products/journal/adapters/postgres/PgEchoRepository.h"
 #include "products/journal/sync/JournalProduct.h"
+#include "products/journal/sync/JournalRules.h"
 
 #include <pqxx/pqxx>
 
@@ -15,7 +17,7 @@ public:
 
 class PgJournalType final : public sync::TypeStore {
 public:
-  explicit PgJournalType(const sync::TypeDef& type);
+  PgJournalType(const sync::TypeDef& type, PgPageEchoes& echoes);
   const sync::TypeDef& def() const override { return type_; }
   std::map<std::string, sync::Row> rows(sync::SyncTxn&, const sync::ScopeKey&, const std::vector<sync::RecordId>&, sync::RowLock lock) override;
   std::set<std::string> elsewhere(sync::SyncTxn&, const sync::ScopeKey&, const std::vector<sync::RecordId>&) override { return {}; }
@@ -26,13 +28,14 @@ public:
   std::optional<std::int64_t> maxSerial(sync::SyncTxn&, const sync::ScopeKey&, const std::string&, const std::map<std::string, Json::Value>&) override { return std::nullopt; }
   std::optional<std::string> revisionText(sync::SyncTxn&, const sync::ScopeKey&, const sync::RecordId&, const std::string&, Seq) override;
   void purge(sync::SyncTxn&, const sync::ScopeKey&) override;
-  void pruneRevisions(sync::SyncTxn&, const sync::ScopeKey&, const std::set<std::string>& days, sync::Ms now);
+  void pruneRevisions(sync::SyncTxn&, const sync::ScopeKey&, const RevisedDays& days, sync::Ms now);
 
 private:
   // §2.3's keyset over this type's rows of one scope, with visibility pushed down when the query asks for it.
   std::string keysetWhere(pqxx::params& params, const sync::ScopeKey& scope, const sync::FeedQuery& query) const;
 
   const sync::TypeDef& type_;
+  PgPageEchoes& echoes_;
   std::string table_;
   std::string idOrder_;
   std::string visibleWhere_;
@@ -45,6 +48,7 @@ public:
 
 private:
   PgJournalState state_;
+  PgPageEchoes echoes_;
   std::vector<std::unique_ptr<PgJournalType>> stores_;
   JournalProduct product_;
 };

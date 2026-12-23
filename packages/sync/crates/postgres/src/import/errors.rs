@@ -250,6 +250,10 @@ pub enum ImportRule {
         rev: u64,
         below: u64,
     },
+    RevisionAhead {
+        archived_at: EpochMs,
+        now: EpochMs,
+    },
 
     // A tree, its record and its overlays.
     TreeUngoverned {
@@ -451,6 +455,12 @@ impl fmt::Display for ImportRule {
             Self::RevisionOutside { field, rev, below } => write!(
                 formatter,
                 "a revision of {field} at rev {rev}, outside 1 to below {below}, where it was superseded"
+            ),
+            Self::RevisionAhead { archived_at, now } => write!(
+                formatter,
+                "a revision replaced at {}, after the import's own clock, {}",
+                archived_at.get(),
+                now.get()
             ),
             Self::TreeUngoverned { governing_scope } => {
                 write!(formatter, "{governing_scope} holds no record of this tree")

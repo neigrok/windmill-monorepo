@@ -2,7 +2,7 @@
   "roadmap.export.action": "Ekspor pohon",
   "roadmap.export.detail": "File .zip berisi Markdown, satu file per pohon, termasuk panduan.",
   "roadmap.export.done": "{count, plural, other {# roadmap diekspor.}}",
-  "roadmap.export.failed": "Ekspor tidak bisa dibuat barusan — coba lagi.",
+  "roadmap.export.failed": "Ekspor belum bisa dibuat. Coba lagi.",
   "roadmap.export.label": "Ekspor",
   "roadmap.export.nothing": "Belum ada roadmap untuk diekspor.",
   "roadmap.export.partial": "{count} dari {total, plural, other {# roadmap}} diekspor.",

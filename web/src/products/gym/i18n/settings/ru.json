@@ -1,5 +1,5 @@
 {
-  "gym.settings.typedInKg": "Прошлая тренировка, исправление, цель в комплексе — вводятся в кг.",
+  "gym.settings.typedInKg": "Прошлые тренировки, исправления и цели в комплексах вводятся в кг.",
   "gym.settings.units": "Единицы",
   "gym.settings.unitsLabel": "Единицы веса",
   "gym.settings.restOff": "Выкл.",
@@ -8,7 +8,7 @@
   "gym.settings.restDefaultMeta": "Для упражнений с отдыхом «По умолчанию»",
   "gym.settings.restDefaultFollowed": "Для упражнений с отдыхом «По умолчанию» · действует в тренировке «{workout}»",
   "gym.settings.restSound": "Звук отдыха",
-  "gym.settings.restSoundMeta": "Сигнал и вибрация, когда отдых закончился",
+  "gym.settings.restSoundMeta": "Сигнал и вибрация, когда отдых закончится",
   "gym.settings.saved": "Сохранено",
   "gym.settings.purpose": "Единицы и отдых в твоём журнале тренировок.",
   "gym.settings.open": "Открыть"

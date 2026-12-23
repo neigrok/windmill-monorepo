@@ -223,8 +223,9 @@ jobs:
             -clonedSourcePackagesDirPath "$WM_SOURCE_PACKAGES/SyncProbe" ARCHS=arm64
 
       # Sources/GymDomain/Coach/Catalog.generated.swift and Sources/RoadmapDomain/Coach/Catalog.generated.swift are generated
-      # from the gym and roadmap ability catalogs and checked in; a stale file fails here.
-      - name: Check the generated ability catalogs
+      # from the gym and roadmap ability catalogs, and Sources/GymDomain/SeedExercises.generated.swift from gym's movements,
+      # and checked in; a stale file fails here.
+      - name: Check the generated ability catalogs and seed movements
         working-directory: apps/ios/Domain
         run: swift run --explicit-target-dependency-import-check error CatalogGen --check
 
