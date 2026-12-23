@@ -14,49 +14,65 @@ struct CoachProposalCard: View {
   let proposal: RoadmapCoach.Proposal
   static let shown = 3
   @Environment(\.dynamicTypeSize) private var typeSize
+  // The column the changes' symbols stand in, so their words start on one line (F.13).
+  @ScaledMetric(relativeTo: .subheadline) private var symbols = 18.0
 
   var body: some View {
-    GroupBox {
-      VStack(alignment: .leading, spacing: 8) {
-        ForEach(Array(proposal.rows.prefix(Self.shown).enumerated()), id: \.offset) { _, row in
-          Label(ProposalWords.headline(row).0, systemImage: Self.symbol(row)).foregroundStyle(RoadmapPalette.ink)
-        }
-        if proposal.rows.count > Self.shown {
-          Text(ProposalWords.more(proposal.rows.count - Self.shown)).foregroundStyle(RoadmapPalette.inkDim).padding(.leading, 28)
-        }
-        if let outcome = proposal.outcome { decided(outcome).padding(.top, 4) } else { decisions.padding(.top, 4) }
-      }.frame(maxWidth: .infinity, alignment: .leading)
-    } label: {
+    VStack(alignment: .leading, spacing: 12) {
       Text(ProposalWords.count(proposal.rows.count)).font(.headline).foregroundStyle(RoadmapPalette.ink)
+      changes
+      if let outcome = proposal.outcome { decided(outcome) } else { decisions }
     }
-    .backgroundStyle(RoadmapPalette.card)
+    .padding(RoomSpace.inset).frame(maxWidth: .infinity, alignment: .leading)
+    .background(RoadmapPalette.card, in: .card).overlay { RoundedRectangle.card.strokeBorder(RoadmapPalette.line) }
     .accessibilityElement(children: .contain).accessibilityIdentifier("roadmap-coach-proposal")
   }
 
-  // Reject and Review, neither filled, Review trailing; stacked at the accessibility sizes, Review first (12.4).
-  @ViewBuilder var decisions: some View {
-    if typeSize.isAccessibilitySize {
-      VStack(spacing: RoomSpace.related) { review; reject }
-    } else {
-      HStack(spacing: RoomSpace.related) { reject; review }
-    }
+  var changes: some View {
+    VStack(alignment: .leading, spacing: RoomSpace.related) {
+      ForEach(Array(proposal.rows.prefix(Self.shown).enumerated()), id: \.offset) { _, row in
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+          Image(systemName: Self.symbol(row)).foregroundStyle(RoadmapPalette.inkDim).frame(width: symbols).accessibilityHidden(true)
+          Text(ProposalWords.headline(row).0).foregroundStyle(RoadmapPalette.ink)
+        }
+      }
+      if proposal.rows.count > Self.shown {
+        Text(ProposalWords.more(proposal.rows.count - Self.shown)).foregroundStyle(RoadmapPalette.inkDim).padding(.leading, symbols + 10)
+      }
+    }.font(.subheadline)
+  }
+
+  // Reject and Review in one quiet fill, the card's well, and only Review's words in the accent (F.13), Review trailing;
+  // stacked at the accessibility sizes, Review first (12.4). The fill is the style's tint, which `.bordered` would thin.
+  var decisions: some View {
+    Group {
+      if typeSize.isAccessibilitySize {
+        VStack(spacing: RoomSpace.related) { review; reject }
+      } else {
+        HStack(spacing: RoomSpace.related) { reject; review }
+      }
+    }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule).tint(RoadmapPalette.sunken)
   }
 
   var reject: some View {
     Button { coach.reject(proposal.record.id, from: .card) } label: { Text("Reject").frame(maxWidth: .infinity) }
-      .buttonStyle(.bordered).tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-coach-reject")
+      .foregroundStyle(RoadmapPalette.ink).accessibilityIdentifier("roadmap-coach-reject")
   }
 
   var review: some View {
     Button { coach.review(proposal.record) } label: { Text("Review").frame(maxWidth: .infinity) }
-      .buttonStyle(.bordered).tint(RoadmapPalette.accent).accessibilityIdentifier("roadmap-coach-review")
+      .foregroundStyle(RoadmapPalette.accent).accessibilityIdentifier("roadmap-coach-review")
   }
 
   @ViewBuilder func decided(_ outcome: ProposalWords.Outcome) -> some View {
     switch outcome {
     case .applied:
-      Label(ProposalWords.outcome(outcome), systemImage: "checkmark.circle.fill").font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim)
-        .symbolRenderingMode(.palette).accessibilityIdentifier("roadmap-coach-proposal-outcome")
+      Label {
+        Text(ProposalWords.outcome(outcome)).foregroundStyle(RoadmapPalette.inkDim)
+      } icon: {
+        Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(RoadmapPalette.card, RoadmapPalette.accent)
+          .accessibilityHidden(true)
+      }.font(.footnote.weight(.semibold)).accessibilityIdentifier("roadmap-coach-proposal-outcome")
     case .undone:
       Label(ProposalWords.outcome(outcome), systemImage: "arrow.uturn.backward").font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim)
         .accessibilityIdentifier("roadmap-coach-proposal-outcome")

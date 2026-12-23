@@ -850,11 +850,9 @@ words centred beneath in balanced lines.
   the plan's order reversed.
 - **Roadmap · iOS · what the lighter room leaves for the boards.** The Board, the Graph, the title menu, Roadmap
   Details, Find, selecting several, a roadmap gone into and a reader's cover are built from F.1 to F.10, F.18, F.20 to
-  F.25, F.27 to F.29, F.31, F.32, F.35, F.37 and F.38, and nothing in the room has an *Undo*. To draw or rule: until
-  Coach is full screen (F.11 to F.17, F.30, F.33, F.34), *Ask Coach* opens Coach's sheet with the keyboard up, and a
-  direct write raises that sheet, so its receipt is seen in the conversation; while a turn runs the foot's capsule says
-  what Coach is doing, and *Stop* stands in the sheet; the button for the other view is dimmed on a roadmap with no
-  step, where 04.7 drew an empty Graph; a step made or landed that stands beyond the five nearest Locked steps is
+  F.25, F.27 to F.29, F.31, F.32, F.35, F.37 and F.38, and nothing in the room has an *Undo*. To draw or rule: the
+  button for the other view is dimmed on a roadmap with no step, where 04.7 drew an empty Graph; a step made or landed
+  that stands beyond the five nearest Locked steps is
   listed after them, so it is always seen; while several steps are selected every group is listed whole; a Done row
   offers *Reset* alone, by a swipe or a long press, and its page the rest; Roadmap Details over a roadmap gone into has
   no Name and no *Delete Roadmap*, and its title menu has *Share* only where that roadmap is one of the person's own
@@ -866,6 +864,10 @@ words centred beneath in balanced lines.
   the system's subtitle takes no transition; a slid row slides as a square slab, where F.7 draws a rounded card, which
   SwiftUI shapes only where the system paints the row itself; and the long-press menu's *Complete* wears `checkmark`,
   which the accessibility tree reports as selected.
+- **Roadmap · iOS · what Coach over the whole screen leaves for the boards.** The chat is built from F.11 to F.17 and F.30. To
+  draw or rule: History keeps its title menu, which lists the conversations of one roadmap or of every one, so its title
+  has a chevron F.30 does not draw; F.17 draws the answer that is ready, and a turn that failed while its chat was closed
+  says *Coach couldn’t finish* in the same place; and the card's *Applied* opens nothing until F.33 is built.
 - **Roadmap · iOS · what the step page leaves for the boards.** A step's page is built from 03.1 and
   03.4 to 03.9, with the row's chevron of 01.1. To draw or rule: 03.4 draws a just-completed step's status row as
   *Sky* alone, where the section's NOTE keeps what Reset would do on a Done step's second line always and 03.6

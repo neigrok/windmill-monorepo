@@ -177,8 +177,8 @@ struct CoachThreadView: View {
     case .photo(let picture): photo(picture)
     case .receipt(_, let words, let undone, let step):
       Group {
-        if let step { Button { roadmap.go(to: .step(step, by: .link)) } label: { note(words, symbol: undone ? "arrow.counterclockwise" : "checkmark") } }
-        else { note(words, symbol: undone ? "arrow.counterclockwise" : "checkmark") }
+        if let step { Button { roadmap.go(to: .step(step, by: .link)) } label: { receipt(words, undone: undone, opens: true) }.buttonStyle(.plain) }
+        else { receipt(words, undone: undone, opens: false) }
       }.accessibilityIdentifier("roadmap-coach-receipt")
     case .elsewhere: Text("Answering on another device…").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
     case .ended(_, let state): Text(Self.ending(state)).font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-ended")
@@ -189,8 +189,14 @@ struct CoachThreadView: View {
     }
   }
 
-  func note(_ words: String, symbol: String) -> some View {
-    Label(words, systemImage: symbol).font(.footnote).foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, alignment: .leading)
+  // What a direct write did (F.15), with a chevron where a tap opens its step.
+  func receipt(_ words: String, undone: Bool, opens: Bool) -> some View {
+    HStack(spacing: 10) {
+      Image(systemName: undone ? "arrow.counterclockwise" : "checkmark.circle").foregroundStyle(undone ? RoadmapPalette.inkDim : RoadmapPalette.accent)
+        .accessibilityHidden(true)
+      Text(words).font(.subheadline.weight(.medium)).foregroundStyle(undone ? RoadmapPalette.inkDim : RoadmapPalette.ink)
+      if opens { DoorChevron(room: .roadmap) }
+    }.frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading).contentShape(Rectangle())
   }
 
   // The photo this phone keeps, or a square saying it is not on this phone.
@@ -277,14 +283,14 @@ struct CoachHistoryView: View {
   // A row opens its conversation in its chat, a chevron at its trailing end as a row that opens one shows.
   func line(_ row: CoachHistory.Row, now: Instant?) -> some View {
     Button { coach.show(row.thread, in: roadmap) } label: {
-      HStack {
+      HStack(spacing: 12) {
         LabeledContent {
-          Text(row.at.map { Self.day($0, now: now) } ?? "")
+          Text(row.at.map { Self.day($0, now: now) } ?? "").foregroundStyle(RoadmapPalette.inkDim)
         } label: {
           Text(row.thread.title).foregroundStyle(RoadmapPalette.ink).lineLimit(1)
           Text(tag(row)).font(.caption).foregroundStyle(RoadmapPalette.inkDim).lineLimit(1)
         }
-        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkFaint)
+        DoorChevron(room: .roadmap)
       }
     }.listRowBackground(RoadmapPalette.card).accessibilityIdentifier("roadmap-coach-history-row")
       .swipeActions(edge: .trailing) {

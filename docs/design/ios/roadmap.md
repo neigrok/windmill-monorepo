@@ -106,7 +106,8 @@ Coach is not a tab. *Ask Coach* is the foot of the Board, the Graph and a step's
 It opens a chat over the whole screen (F.11), a page pushed on the room's stack with `.navigationTransition(.zoom)`: it
 grows out of the button and goes back into it by the back button, the edge swipe or a swipe down, and with Reduce Motion
 the two fade into each other. The bar holds *Coach* over what the chat is about, *History* and *New Chat*; the field
-names the step it is about, *Ask about Read the wind…*.
+names the step it is about, *Ask about Read the wind…*. While the person types, the words stand over the field's controls,
+as in every room's chat (10q in [consistency](../consistency.md)), where F.11 draws one row.
 
 - **There is one chat for each thing asked about**: the open roadmap, one step, a roadmap gone into, or every roadmap. Its
   conversation, its words and its photo wait for the next time it opens. *Ask Coach* opens it with the keyboard up.
