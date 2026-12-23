@@ -15,6 +15,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 using namespace wm;
@@ -121,9 +122,13 @@ Json::Value fixtureOf(DoorHarness& harness) {
   for (const std::string& key : state["scopes"].getMemberNames()) {
     const Json::Value& scope = state["scopes"][key];
     if (scope["kind"].asString() != "tree") continue;
+    const std::string id = key.substr(key.find(':') + 1);
+    const std::string owner = scope["owner"].asString();
     Json::Value roadmap(Json::objectValue);
-    roadmap["id"] = key.substr(key.find(':') + 1);
-    roadmap["owner"] = harness.world.account(scope["owner"].asString()).str();
+    roadmap["id"] = id;
+    roadmap["owner"] = harness.world.account(owner).str();
+    for (const Json::Value& row : state["rows"]["acct:" + owner + "/roadmap"])
+      if (row["t"].asString() == "tree" && row["id"].asString() == id) roadmap["createdAt"] = row["rc"];
     roadmap["seq"] = scope["seq"];
     roadmap["removedKinds"] = Json::Value(Json::arrayValue);
     for (const Json::Value& row : state["rows"][key]) {
@@ -180,6 +185,10 @@ std::string replay(const Transcript& transcript) {
   CompositeToolHost tools({{harness.tools, roadmapInstructions()}});
   McpServer server(tools, windmillServerInfo(tools), roadmapResources());
 
+  // The clock stands while a step runs and moves between two, so an instant an answer carries is its step's, however
+  // many times a server reads its clock.
+  const std::uint64_t stepMs = std::exchange(harness.clock.tickMs, 0);
+
   std::vector<std::string> answers;
   for (const Step& step : transcript.steps()) {
     Json::Value request(Json::objectValue);
@@ -205,6 +214,7 @@ std::string replay(const Transcript& transcript) {
       checkStructuredContent(tools, step.tool(), answered, __FILE__, __LINE__);
     }
     answers.push_back(dump(result));
+    harness.clock.ms += stepMs;
   }
   return transcript.text(fixture, answers);
 }

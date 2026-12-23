@@ -493,9 +493,10 @@ Today's MCP contract is data: `packages/api-contract/roadmap/mcp/transcript.json
 starts from and one line per call, with its arguments and the whole result the server answers. The C++ server
 replays it (`WireCorpusTest`), and the Rust service replays it whole, byte for byte, through its own endpoint, edits
 and reads (`tests/api/public/mcp_transcript`). C++ still serves the contract, so the transcript does not change until
-the cut-over. Where this design changes an answer (output schemas, the burned `active` status, the protocol fixes),
-the service's answer is a line of `service-answers.jsonl` beside it, naming the change by the id the contract's README
-gives it, and the review reads that line. A difference that no line names fails the replay. At the cut-over the lines
+the cut-over. Where this design changes an answer (output schemas, a refusal's public name, a dry run under a
+`requestId`), the service's answer is a line of `service-answers.jsonl` beside it, naming the change by the id the
+contract's README gives it, and the review reads that line. A difference that no line names fails the replay, and so
+does a tool, an argument or a listed value of the catalogue that no successful step sends. At the cut-over the lines
 take their steps' places in the transcript.
 
 The replay runs on the memory store. Every tool's action is written against the engine's `Store`, no tool reads the

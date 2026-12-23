@@ -6,6 +6,7 @@ use actions::calls::PlannedCalls;
 use actions::change_edges::ChangeEdges;
 use actions::create_node::CreateNode;
 use actions::delete_node::DeleteNode;
+use actions::delete_tree::DeleteTree;
 use actions::edit_tree::EditTree;
 use actions::edits::{Landed, Replies, Sending};
 use actions::errors::{CallFailure, EditFailure};
@@ -629,6 +630,55 @@ async fn a_resend_under_its_request_writes_once_and_answers_the_reply_the_first_
         assert_eq!(
             stood,
             Stood::new(3, &["a", "b", "c", "n"], &["e"], &["a -> b"])
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_resend_answers_its_stored_reply_once_its_tree_is_deleted_and_a_new_call_answers_as_gone()
+{
+    with_postgres("edits_resend_gone", async |stores, _tables, _options| {
+        let engine = engine(stores, &anns_roadmap("public", &["build"])).await;
+        let edits = edit_tree(stores, EngineCalls::new(&engine));
+        let request = |id: &str| Some(RequestId::new(id).unwrap());
+        let creating = sent("create n").with_request(request("req-create"));
+        let deleting = sent("delete").with_request(request("req-delete"));
+        let step = create("n", "New task", &[]);
+        let deletion = DeleteTree::new(tree("t_0000000000000001"));
+
+        let created = edits.run(&ann(), &creating, &step, &LandedAt).await;
+        let deleted = edits.run(&ann(), &deleting, &deletion, &LandedAt).await;
+
+        let created_again = edits.run(&ann(), &creating, &step, &LandedAt).await;
+        let deleted_again = edits.run(&ann(), &deleting, &deletion, &LandedAt).await;
+        let under_the_deletes_request =
+            sent("create n").with_request(request("req-delete"));
+        let conflicting = edits.run(&ann(), &under_the_deletes_request, &step, &LandedAt).await;
+
+        let sent_anew = sent("delete").with_request(request("req-new"));
+        let new = edits.run(&ann(), &sent_anew, &deletion, &LandedAt).await;
+        let new_again = edits.run(&ann(), &sent_anew, &deletion, &LandedAt).await;
+
+        assert_eq!(
+            [created, deleted].map(answered),
+            ["written at 2", "written at 2"]
+        );
+        assert_eq!(
+            [created_again, deleted_again, conflicting].map(answered),
+            [
+                "written at 2",
+                "written at 2",
+                "failed: the request id was sent before with other arguments: send this call under a new one"
+            ]
+        );
+        assert_eq!(
+            [new, new_again].map(answered),
+            [
+                "failed: no tree t_0000000000000001 the caller may read",
+                "failed: no tree t_0000000000000001 the caller may read"
+            ]
         );
     })
     .await;

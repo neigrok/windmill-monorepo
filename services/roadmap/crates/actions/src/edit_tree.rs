@@ -14,7 +14,7 @@ use sync_server::ports::store::Store;
 
 use crate::calls::PlannedCalls;
 use crate::edits::{EditRead, Landed, Replies, Sending, TreeEdit};
-use crate::errors::{CallFailure, EditFailure, EditPart, Resend};
+use crate::errors::{CallFailure, EditFailure, EditPart};
 
 // Edits one tree: read once, planned, called pinned to the heads it read, `ATTEMPTS` plans at most.
 pub struct EditTree<S, C> {
@@ -34,7 +34,7 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
         }
     }
 
-    // A reader plans on his own marks; a refused plan under a request still calls, so a stored reply answers.
+    // A reader plans on his own marks, and a tree gone since its request landed refuses as a plan does.
     pub async fn run<E: TreeEdit, P: Replies<E::Receipt>>(
         &self,
         caller: &Caller,
@@ -48,12 +48,14 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
         let mut attempt = 1;
         loop {
             let mut read = self.store.read().await?;
-            let Some(stored) = StoredTree::find(&self.codec, &mut read, tree).await? else {
-                return Err(EditFailure::NoSuchTree(tree));
+            let stored = StoredTree::find(&self.codec, &mut read, tree).await?;
+            let readable = stored.filter(|stored| stored.head().is_readable_by(&caller.reader()));
+            let Some(stored) = readable else {
+                drop(read);
+                return self
+                    .answer_refused(caller, sending, edit, EditFailure::NoSuchTree(tree))
+                    .await;
             };
-            if !stored.head().is_readable_by(&caller.reader()) {
-                return Err(EditFailure::NoSuchTree(tree));
-            }
 
             let owned = stored.head().owner() == caller.account();
             let edited = EditedTree::new(tree, owned, opening.clone());
@@ -93,79 +95,81 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
                 Some(_) | None => edit.plan(account, caller).map_err(EditFailure::Plan),
             };
 
-            // The plan's writes name the trees whose heads the call pins, read in the snapshot the plan read.
-            let heads = match &planned {
-                Ok(planned) if !sending.dry_run() => {
-                    let pinned = edited.read_scopes(&self.codec, caller.account(), planned);
-                    ReadHeads::find(&mut read, &pinned).await?
+            let planned = match planned {
+                Ok(planned) => planned,
+                Err(refused) => {
+                    drop(read);
+                    return self.answer_refused(caller, sending, edit, refused).await;
                 }
-                Ok(_) | Err(_) => ReadHeads::default(),
             };
+            if sending.dry_run() {
+                return Ok(replies.reply(planned.receipt(), Landed::DryRun(read_at)));
+            }
+
+            // The plan's writes name the trees whose heads the call pins, read in the snapshot the plan read.
+            let pinned = edited.read_scopes(&self.codec, caller.account(), &planned);
+            let heads = ReadHeads::find(&mut read, &pinned).await?;
             drop(read);
 
-            let (call, refused) = match planned {
-                Ok(planned) if sending.dry_run() => {
-                    return Ok(replies.reply(planned.receipt(), Landed::DryRun(read_at)));
-                }
-                Ok(planned) => {
-                    let landing = CallPlan::landing_seq(tree, read_at, planned.writes());
-                    let reply = replies.reply(planned.receipt(), Landed::Written(landing));
-                    let writes = planned.writes();
-                    let call = EditCall::new(
-                        &self.codec,
-                        E::CALL,
-                        sending.args(),
-                        &edited,
-                        heads,
-                        writes,
-                        reply,
-                    );
-                    (call, None)
-                }
-                Err(refused) if sending.dry_run() || sending.request().is_none() => {
-                    return Err(refused);
-                }
-                Err(refused) => {
-                    let call = EditCall::declined(&self.codec, E::CALL, sending.args(), &edited);
-                    (call, Some(refused))
-                }
-            };
-            let call = Arc::new(call);
+            let landing = CallPlan::landing_seq(tree, read_at, planned.writes());
+            let reply = replies.reply(planned.receipt(), Landed::Written(landing));
+            let call = Arc::new(EditCall::new(
+                &self.codec,
+                E::CALL,
+                sending.args(),
+                &edited,
+                heads,
+                planned.writes(),
+                reply,
+            ));
 
             let called = self.calls.call(caller.account(), sending.request(), Arc::clone(&call));
-            let failure = match called.await {
+            match called.await {
                 Ok(CallAnswer::Done(reply)) => return Ok(reply),
                 Ok(CallAnswer::Refused(refusal)) => {
                     return Err(EditFailure::engine(Some(tree), refusal));
                 }
                 Ok(CallAnswer::Undecoded { code }) => return Err(EditFailure::Unanswered { code }),
-                Err(failure) => failure,
-            };
-
-            match failure {
-                CallFailure::Declined => {}
-                CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
-                    return Err(EditFailure::Busy(Resend::unwritten(sending.request())));
-                }
-                CallFailure::Caller(_) => return Err(EditFailure::Call(failure)),
-                CallFailure::Call(_) => {
+                Err(CallFailure::Declined) if attempt < Self::ATTEMPTS => attempt += 1,
+                Err(failure) => {
                     let parts = call.plan().writing_parts(&self.codec);
                     let writing =
                         parts.iter().map(|part| EditPart::new(Some(tree), part)).collect();
-                    return Err(EditFailure::Busy(Resend::after_failure(
+                    return Err(EditFailure::failed_call(
+                        failure,
                         writing,
                         sending.request(),
-                    )));
+                    ));
                 }
             }
+        }
+    }
 
-            if let Some(refused) = refused {
-                return Err(refused);
+    // A refused edit under a request still calls, so the reply an earlier send stored answers, else the refusal does.
+    pub async fn answer_refused<E: TreeEdit>(
+        &self,
+        caller: &Caller,
+        sending: &Sending,
+        edit: &E,
+        refused: EditFailure,
+    ) -> Result<String, EditFailure> {
+        if sending.dry_run() || sending.request().is_none() {
+            return Err(refused);
+        }
+
+        let call = Arc::new(EditCall::declined(E::CALL, sending.args()));
+        match self.calls.call(caller.account(), sending.request(), call).await {
+            Ok(CallAnswer::Done(reply)) => Ok(reply),
+            Ok(CallAnswer::Refused(refusal)) => {
+                Err(EditFailure::engine(Some(edit.tree()), refusal))
             }
-            if attempt == Self::ATTEMPTS {
-                return Err(EditFailure::Busy(Resend::Same));
-            }
-            attempt += 1;
+            Ok(CallAnswer::Undecoded { code }) => Err(EditFailure::Unanswered { code }),
+            Err(CallFailure::Declined) => Err(refused),
+            Err(failure) => Err(EditFailure::failed_call(
+                failure,
+                Vec::new(),
+                sending.request(),
+            )),
         }
     }
 }

@@ -12,14 +12,17 @@
 
 #include <cstdio>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace wm::test {
 
-// A strictly-increasing clock so every stamp is fresh and later edits win.
+// A clock each reading moves on by `tickMs`, so every stamp is fresh and later edits win. At 0 it stands until it is
+// moved.
 struct StepClock : Clock {
   std::uint64_t ms = 1000;
-  std::uint64_t nowMs() override { return ms++; }
+  std::uint64_t tickMs = 1;
+  std::uint64_t nowMs() override { return std::exchange(ms, ms + tickMs); }
 };
 
 // Tokens whose digests are 16 hexadecimal digits, as a roadmap id is minted from: the first is ...0001.

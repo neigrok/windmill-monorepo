@@ -1243,6 +1243,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_status_burned_with_the_old_door_is_refused_wherever_one_is_sent() {
+        let endpoint = Endpoint::new(
+            BigRoadmap,
+            BigRoadmap,
+            AppOrigin::new("https://app.example"),
+        );
+        let caller = Caller::new(AccountId::new("A"), &[Grant::Read, Grant::Write]);
+        let tree = "t_0000000000000001";
+
+        let sent = [
+            (
+                "roadmap_update_nodes",
+                json!({"treeId": tree, "updates": [{"nodeId": "big-task", "status": "active"}]}),
+            ),
+            (
+                "roadmap_import_subgraph",
+                json!({"treeId": tree, "nodes": [{"id": "big-task", "seedStatus": "inProgress"}]}),
+            ),
+            (
+                "roadmap_import_subgraph",
+                json!({"treeId": tree, "nodes": [], "progress": [{"nodeId": "big-task", "status": "active"}]}),
+            ),
+        ];
+        let mut refused = Vec::new();
+        for (tool, arguments) in sent {
+            let answered = endpoint.call(tool, &arguments, &caller).await;
+            refused.push(answered.envelope(&json!(1))["result"]["content"][0]["text"].clone());
+        }
+
+        assert_eq!(
+            refused,
+            [
+                "roadmap_update_nodes: updates[0].status \"active\" is not one of {complete, none}",
+                "roadmap_import_subgraph: nodes[0].seedStatus \"inProgress\" is not one of {complete, none}",
+                "roadmap_import_subgraph: progress[0].status \"active\" is not one of {complete, none}",
+            ]
+        );
+    }
+
+    #[tokio::test]
     async fn a_batch_is_answered_in_one_array_on_a_session_that_speaks_2025_03_26_alone() {
         let endpoint = Endpoint::new(
             BigRoadmap,
