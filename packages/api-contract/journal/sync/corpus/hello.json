@@ -43,23 +43,26 @@
         }
       },
       "account": "A",
-      "serverNow": 9000
+      "serverTime": 9000
     },
     "expect": {
-      "status": 200,
-      "body": {
-        "epoch": "ep-1",
-        "as": "A",
-        "schema": 17,
-        "minSchema": 17,
-        "composition": "journal",
-        "holdsRecords": {
-          "journal": true
-        },
-        "holdings": {
-          "journal": {
-            "count": 1,
-            "lastWrittenAt": 3000
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 9000,
+          "epoch": "ep-1",
+          "as": "A",
+          "schema": 17,
+          "minSchema": 17,
+          "composition": "journal",
+          "holdsRecords": {
+            "journal": true
+          },
+          "holdings": {
+            "journal": {
+              "count": 1,
+              "lastWrittenAt": 3000
+            }
           }
         }
       }
@@ -149,23 +152,26 @@
         }
       },
       "account": "A",
-      "serverNow": 9000
+      "serverTime": 9000
     },
     "expect": {
-      "status": 200,
-      "body": {
-        "epoch": "ep-1",
-        "as": "A",
-        "schema": 17,
-        "minSchema": 17,
-        "composition": "journal",
-        "holdsRecords": {
-          "journal": false
-        },
-        "holdings": {
-          "journal": {
-            "count": 0,
-            "lastWrittenAt": null
+      "response": {
+        "status": 200,
+        "body": {
+          "serverTime": 9000,
+          "epoch": "ep-1",
+          "as": "A",
+          "schema": 17,
+          "minSchema": 17,
+          "composition": "journal",
+          "holdsRecords": {
+            "journal": false
+          },
+          "holdings": {
+            "journal": {
+              "count": 0,
+              "lastWrittenAt": null
+            }
           }
         }
       }

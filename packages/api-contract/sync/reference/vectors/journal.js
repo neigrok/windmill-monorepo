@@ -117,8 +117,8 @@ function revisionVectors() {
 
 function helloVectors() {
   const holding = (name, rows) => {
-    const state = journalState(rows);
-    return vector(name, { state, account: 'A', serverNow: 9000 }, hello({ state: new ServerState(state), registry: journalRegistry, account: 'A', serverNow: 9000 }));
+    const input = { state: journalState(rows), account: 'A', serverTime: 9000 };
+    return vector(name, input, { response: hello({ ...input, state: new ServerState(input.state), registry: journalRegistry }) });
   };
   return [
     holding('a page with words counts, with when it was last written', [page(3, { words: 'Had tea.' })]),
