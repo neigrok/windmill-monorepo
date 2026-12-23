@@ -100,8 +100,10 @@ public struct PendingClaim: Sendable {
   }
 
   // The page the account's day holds with a claim's edits worked in: the words joined account first, each other field as it was
-  // touched here or as the account has it. A confirmed spoken page stays spoken, and a page left without words is the emptied one.
-  static func reconcile(_ account: PageDocument, base: PageDocument, latest: PageDocument, touched: [String]) -> PageDocument {
+  // touched here, `latest`'s differences from `base` unless told, or as the account has it. A confirmed spoken page stays spoken,
+  // and a page left without words is the emptied one.
+  static func reconcile(_ account: PageDocument, base: PageDocument, latest: PageDocument, touched: [String]? = nil) -> PageDocument {
+    let touched = touched ?? latest.changed(from: base)
     let body = touched.contains("body") ? JournalWriting.reconcileBody(account.body, base: base.body, latest: latest.body) : account.body
     let reconciled = PageDocument(body: body, mood: touched.contains("mood") ? latest.mood : account.mood,
       energy: touched.contains("energy") ? latest.energy : account.energy,
@@ -188,8 +190,7 @@ public struct SavePage: Action {
   // The words over the page they were typed over, joined to the account's own where that stands in its place.
   private func joined(_ loaded: JournalWriteState) -> PageDocument? {
     guard loaded.claimed == nil, let held = loaded.held, let typedOver else { return nil }
-    let typed = document.hasText ? document : PageDocument()
-    return PendingClaim.reconcile(held, base: typedOver, latest: typed, touched: typed.changed(from: typedOver))
+    return PendingClaim.reconcile(held, base: typedOver, latest: document.hasText ? document : PageDocument())
   }
 
   public func decide(_ loaded: JournalWriteState, ids: IDSource) throws(Violation) -> Decision<String?, JournalRefusal> {

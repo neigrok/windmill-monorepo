@@ -6,6 +6,7 @@ import { Fields } from '../../../../src/platform/domain-kit/entities.js';
 import { LocalDay } from '../../../../src/platform/domain-kit/time.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { JournalRefusals, JournalRules, refusalForm } from '../../../../src/products/journal/domain/journalRules.js';
+import { PageDocument } from '../../../../src/products/journal/domain/page.js';
 import { ClaimPage, DeletePage, ReconcileClaim, RetireJournalInvitation, SavePage, SaveWords } from '../../../../src/products/journal/domain/writing.js';
 import { SaveSpoken, TalkMark } from '../../../../src/products/journal/domain/talkWriting.js';
 import { RegistryCheck, RuleBookCheck, RuleBookParity } from '../../../platform/domain-kit/checks.js';
@@ -47,10 +48,11 @@ const handlers = {
   [spokenFile]: (vector) => {
     const { action, input } = vector.input;
     if (action !== 'SaveSpoken') throw new ContractError(`unclaimed Talk action ${action}`);
-    assert.deepEqual(Object.keys(input).sort(), ['body', 'day', 'mark', 'source', 'whilePage']);
+    assert.deepEqual(Object.keys(input).filter((key) => key !== 'typedOver').sort(), ['body', 'day', 'mark', 'source', 'whilePage']);
     const day = LocalDay.parse(input.day);
     if (day === null) throw new ContractError(`${vector.name}: no day`);
-    const save = new SaveSpoken({ day, body: input.body, source: input.source, mark: input.mark === null ? null : TalkMark.fromJSON(input.mark), whilePage: input.whilePage });
+    const save = new SaveSpoken({ day, body: input.body, source: input.source, mark: input.mark === null ? null : TalkMark.fromJSON(input.mark), whilePage: input.whilePage,
+      typedOver: input.typedOver === undefined ? null : new PageDocument(input.typedOver) });
     return corpus.decision(save, vector, (result) => result, refusalForm);
   },
 };

@@ -3,7 +3,9 @@ import DomainKitTesting
 import JournalDomain
 import SyncAPI
 import SyncCore
+import SyncModelServer
 import SyncSchema
+import SyncTesting
 import Testing
 
 struct TalkWritingTests {
@@ -11,11 +13,12 @@ struct TalkWritingTests {
   func save(_ vector: Vector) throws {
     let input = try vector.input.member("input")
     guard try vector.input.member("action").asString() == "SaveSpoken" else { throw ContractError("\(vector): no Talk action of that name") }
-    try input.asObject().expectKeys(required: ["day", "body", "source", "mark", "whilePage"])
+    try input.asObject().expectKeys(required: ["day", "body", "source", "mark", "whilePage"], optional: ["typedOver"])
     let save = SaveSpoken(day: try JournalRulesTests.day(input), body: try input.member("body").isNull ? nil : input.member("body").asString(),
                           source: try input.member("source").asString(),
                           mark: try input.member("mark").isNull ? nil : TalkMark(json: input.member("mark")),
-                          whilePage: try input.member("whilePage").isNull ? nil : input.member("whilePage").asString())
+                          whilePage: try input.member("whilePage").isNull ? nil : input.member("whilePage").asString(),
+                          typedOver: try input["typedOver"].map(PageDocument.init(json:)))
     let same = try JournalRulesTests.decision(save, vector, result: { .of($0) }) == vector.expect
     #expect(same, "\(vector)")
   }
@@ -70,6 +73,55 @@ struct TalkWritingTests {
     #expect(drawnKeepsTheClaim)
     #expect(endClearsTheMark)
     #expect(undoReturnsThePage)
+  }
+
+  // A page read only after the press, before the take's first settled turn or after it, is the account's own: the take's words join
+  // it once. Told that a step's save was lost after its page was written, the take still knows the page it joined for its own save.
+  @Test(arguments: [true, false]) func wordsSpokenOnADayNotReadYetJoinThePageTheAccountHoldsOnce(_ readBeforeTheFirstTurn: Bool) throws {
+    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: JournalDomainTests.now, account: "A",
+      rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+      deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let account = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    elsewhere.sync()
+    _ = try account.run(SavePage(day: JournalDomainTests.day, document: PageDocument(body: "Account words.", mood: 7)))
+    elsewhere.sync()
+
+    let device = elsewhere.device()
+    let here = ActionRunner(replica: device.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    var talk = Talk()
+    func step(_ input: TakeInput) throws -> PageDocument? {
+      elsewhere.advance(ms: 100)
+      let (at, held) = try here.read(Journal.scope) { (at: $0.moment.now.ms, held: try HeldPage($0)) }
+      for save in talk.step(input, at: at, offsetSeconds: 0, held: held, minting: { "AAAAAAAAAAAAAAAAAAAAAA" }).saves {
+        guard case .committed = try here.run(save) else { throw ContractError("a save of the take did not commit") }
+      }
+      return try here.read(Journal.scope, HeldPage.init).page
+    }
+    func read() throws {
+      elsewhere.sync()
+      for claim in try here.read(Journal.scope, { try $0.devices(prefix: "pendingClaim:").members.map { try PendingClaim(json: $0.value) } }) {
+        _ = try here.run(ReconcileClaim(day: claim.day, claimId: claim.claimId, unsaved: false))
+      }
+    }
+
+    let pressed = try step(.press)
+    _ = try step(.heard(callId: "AAAAAAAAAAAAAAAAAAAAAA", .started))
+    if readBeforeTheFirstTurn { try read() }
+    _ = try step(.heard(callId: "AAAAAAAAAAAAAAAAAAAAAA", .turn(1, text: "Walked.")))
+    _ = try step(.unsaved)
+    if !readBeforeTheFirstTurn { try read() }
+    let first = try here.read(Journal.scope, HeldPage.init).page
+    let next = try step(.heard(callId: "AAAAAAAAAAAAAAAAAAAAAA", .turn(2, text: "Then soup.")))
+    _ = try step(.end)
+    let ended = try step(.heard(callId: "AAAAAAAAAAAAAAAAAAAAAA", .ended(code: nil, text: "Walked. Then soup.")))
+    try read()
+
+    let page = { (words: String) in PageDocument(body: "Account words.\n\n" + words, mood: 7, source: "spoken") }
+    let joinedOnce = [first, next, ended] == [page("Walked."), page("Walked. Then soup."), page("Walked. Then soup.")]
+    let accountHoldsBoth = try account.read(Journal.scope, HeldPage.init).page == page("Walked. Then soup.")
+    #expect(pressed == nil)
+    #expect(joinedOnce)
+    #expect(accountHoldsBoth)
   }
 
   // D12: a recovery's last answer is a guarded write of the page and a clear of the mark; a page another hand changed before they run keeps its words.

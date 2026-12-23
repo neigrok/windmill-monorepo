@@ -4519,7 +4519,7 @@ With page edits, backed up requires the reconciled save's result and covering pu
 confirmation alone is insufficient. `journal/claim-edit.json` includes the T+4/T+100 loss as a
 negative control and the required delayed-admission, restart and reordered-response outcomes.
 
-**A day not yet read.** On a bound replica whose first pull of the scope is not complete (`CursorRec.booted`, §7.9), a day it holds nothing for, no save of its own on the way included, is written as signed out: words are a claim the account joins, and none send nothing. Words typed before the pull and saved after it join the page it brought by `claimPage` step 2, as edits of the page they were typed over.
+**A day not yet read.** On a bound replica whose first pull of the scope is not complete (`CursorRec.booted`, §7.9), a day it holds nothing for, no save of its own on the way included, is written as signed out: words are a claim the account joins, and none send nothing. Words typed before the pull and saved after it join the page it brought by `claimPage` step 2, as edits of the page they were typed over; so do a take's, over its own page as it last saved it.
 
 **First run.** The UI follows Journal's first-run principle in
 [brand foundations](../design/brand-foundations.md) and the first-run boards on

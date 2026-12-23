@@ -202,9 +202,10 @@ export class PendingClaim {
   }
 
   // The page the account's day holds with a claim's edits worked in: the words joined account first, each other field as it was
-  // touched here or as the account has it. A page left without words is the emptied one.
-  /** @param {PageDocument} account @param {{ base: PageDocument, latest: PageDocument, touched: string[] }} edits */
-  static reconcile(account, { base, latest, touched }) {
+  // touched here, `latest`'s differences from `base` unless told, or as the account has it. A page left without words is the
+  // emptied one.
+  /** @param {PageDocument} account @param {{ base: PageDocument, latest: PageDocument, touched?: string[] }} edits */
+  static reconcile(account, { base, latest, touched = latest.changedFrom(base) }) {
     const reconciled = new PageDocument({
       body: touched.includes('body') ? PendingClaim.reconcileBody(account.body, base.body, latest.body) : account.body,
       mood: touched.includes('mood') ? latest.mood : account.mood,
@@ -297,7 +298,7 @@ export class SavePage {
     const typed = this.document.hasText ? this.document : new PageDocument();
     const base = this.leftClaim(loaded);
     const normalized = base !== null && loaded.held !== null
-      ? PendingClaim.reconcile(loaded.held, { base, latest: typed, touched: typed.changedFrom(base) })
+      ? PendingClaim.reconcile(loaded.held, { base, latest: typed })
       : typed;
     JournalRules.check(normalized, loaded.contributes ? ClaimPageSpecs : SavePageSpecs);
     const retiring = Object.fromEntries(Object.entries(loaded.state.fields()).filter(([, value]) => value === 'retired'));
