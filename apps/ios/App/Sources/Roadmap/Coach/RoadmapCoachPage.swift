@@ -39,7 +39,7 @@ struct RoadmapCoachPage: View {
   }
 
   // The keyboard for a person who came to ask, and the answer for one who came to read. Back from a screen pushed over it, the
-  // page is as it was left.
+  // page is as it was left. The focus is set as the page appears: on iOS 18 `defaultFocus` brings no keyboard through the zoom.
   func open() {
     guard let purpose = chat.opened else { return }
     chat.opened = nil
