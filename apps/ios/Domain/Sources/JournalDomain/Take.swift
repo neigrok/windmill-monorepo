@@ -163,6 +163,8 @@ public struct Take: Sendable, LengthsOnly {
   // The page as the press found it, or as stored while no save of its own has written it: what Undo, and a passage emptied after a save, return to.
   var found: PageDocument?
   var before = ""
+  // Whether the page it found was not the account's own, so that its words join the account's page wherever that has come since.
+  var claimed = false
   var sessions: [Session] = []
   var reading = TakeRecovery.Reading()
   var bridge: Bridge?
@@ -214,6 +216,7 @@ public struct Take: Sendable, LengthsOnly {
   mutating func reads(_ held: HeldPage) {
     found = held.page
     before = held.text
+    claimed = held.claimed
     written = before
     shownAfter = before
   }
@@ -260,6 +263,9 @@ public struct Take: Sendable, LengthsOnly {
     if let text = passage.page { return Writing(page: (text, "spoken"), parts: passage.savedParts, holdsText: true) }
     return Writing(page: wrote ? (before, found?.source ?? "typed") : nil, parts: passage.savedParts, holdsText: false)
   }
+
+  // What its next save is spoken over, where that is not the account's page: its own page as it last saved it, or found it.
+  var typedOver: PageDocument? { claimed ? PageDocument(body: written, source: wrote ? "spoken" : found?.source ?? "typed") : nil }
 
   var mark: TalkMark {
     TalkMark(day: day.text, bytesBefore: Passage(after: before).head.utf8.count, pageDigest: TalkMark.digest(of: written),
@@ -341,6 +347,7 @@ public struct Take: Sendable, LengthsOnly {
   // One save: the page and each part as `writing` gives them, and the mark or its clear; the caller has asked whether it fits.
   mutating func save(_ writing: Writing, clearing clear: Bool = false, _ effects: inout Effects) {
     let stash = Stash(pressedAt: pressedAt, sessions: sessions.map { ($0.saved, $0.stored, $0.lastStored) }, written: written, wrote: wrote, pageSaved: pageSaved)
+    let typedOver = self.typedOver
     for (index, part) in writing.parts.enumerated() {
       sessions[index].saved = part
       sessions[index].stored = Set(sessions[index].turns.filter { $0.value.settled }.keys)
@@ -352,7 +359,8 @@ public struct Take: Sendable, LengthsOnly {
       pageSaved = true
       shownAfter = Passage.holdsText(page.body) ? page.body : ""
     }
-    effects.save(SaveSpoken(day: day, body: writing.page?.body, source: writing.page?.source ?? "spoken", mark: clear ? nil : mark), changing: .take(stash))
+    effects.save(SaveSpoken(day: day, body: writing.page?.body, source: writing.page?.source ?? "spoken", mark: clear ? nil : mark, typedOver: typedOver),
+                 changing: .take(stash))
   }
 
   mutating func capture(_ energy: Int, _ effects: inout Effects) {

@@ -808,6 +808,18 @@ import SyncTesting
     #expect(workout.receipt == nil && workout.handoff == nil && !workout.isPresented)
   }
 
+  // Log set on the Lock Screen, pressed once its workout was discarded, logs nothing and brings nothing back.
+  @Test func aDiscardedWorkoutTakesItsOfferWithIt() async throws {
+    let (_, gym) = try fixtures.fixture(), workout = try fixtures.begin(gym)
+    let offer = try #require(workout.activityOffer()), id = try #require(workout.sessionId)
+
+    workout.discard(id)
+    await WorkoutActivityController(gym: gym).reconcile()
+
+    #expect(!workout.logActivityOffer(offer))
+    #expect(workout.receipt == nil && !workout.isPresented && gym.openSession == nil && gym.sets.isEmpty)
+  }
+
   @Test func hiddenWorkoutHasNoOfferedActionUntilRestore() throws {
     let (_, gym) = try fixtures.fixture(), workout = try fixtures.begin(gym)
     let offer = try #require(workout.activityOffer())

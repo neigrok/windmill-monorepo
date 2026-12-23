@@ -56,6 +56,7 @@ export class JournalCorpus extends ProductCorpus {
           const adopted = EditorDraft.adopt(incoming, current);
           return { current: adopted.current?.json ?? null, recovered: adopted.recovered?.json ?? null };
         }
+        case 'EditorDraft.typedOver': return { typedOver: EditorDraft.fromJSON(input.draft).typedOver?.fields() ?? null };
         case 'deviceRow': {
           const row = this.book.registry.products.journal.device[input.row];
           if (!row?.value) throw new ContractError(`the journal registry declares no value of a device row ${input.row}`);

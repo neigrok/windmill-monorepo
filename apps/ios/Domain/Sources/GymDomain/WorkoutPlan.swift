@@ -216,25 +216,42 @@ public struct ReviseWorkoutPlan: Action {
   }
 }
 
-// The receipt's card for a workout whose own plan changed, which only the server's planRevision proves: the plan's diff
-// against its routine as drawn, counted as R118 counts a proposal without its name, and whether the change can be saved
-// to the routine — only while the routine stands at the revision the workout started from. No card for an unstamped
-// plan, for a plan that matches, or for one with no routine.
+extension Session {
+  // The plan this workout started with, as a phone about to change it finds it: the one it kept at an earlier change, or
+  // the plan as it stands while the log has stamped no change on it.
+  public func startedPlan(kept: SessionPlan?) -> SessionPlan? {
+    kept ?? (planRevision == nil ? plan : nil)
+  }
+}
+
+// What the receipt says a workout changed in its plan: the plan's diff against the one the workout started with, the
+// places of the changes that moved, their count as R118 counts a proposal without its name, and whether the change can be
+// saved to the routine, only while the routine stands as the workout started from it: at the same revision and, on the
+// phone that made the first change and so kept the plan it started with, still reading as that plan, since an edit the log
+// has not stamped moves no revision. Any other phone reads the routine as drawn, and only once the server's planRevision
+// proves a change, so a routine that moved under an unedited plan says nothing.
 public struct PlanChanges: Equatable, Sendable {
   public enum Offer: String, Sendable { case save, routineChanged, none }
 
   public let changes: [RoutineChange]
+  public let moved: Set<Int>
   public let changeCount: Int
   public let offer: Offer
 
-  public init(session: Session?, routine: Routine?) {
-    guard let session, session.planRevision != nil, let plan = session.plan, let routine, plan.entries != routine.entries else {
-      changes = []; changeCount = 0; offer = .none; return
+  public init(session: Session?, routine: Routine?, started: SessionPlan? = nil) {
+    // A start the log joined to another open workout brings the plan of the start it answered: it is not this plan's.
+    let kept = started?.routine == session?.plan?.routine ? started?.entries : nil
+    let proven = session?.planRevision == nil ? nil : routine?.entries
+    guard let session, let plan = session.plan, let base = kept ?? proven, plan.entries != base else {
+      changes = []; moved = []; changeCount = 0; offer = .none; return
     }
-    changes = RoutineChange.lines(from: routine.entries, to: plan.entries)
-    changeCount = RoutineChange.count(changes, against: routine.entries)
+    changes = RoutineChange.lines(from: base, to: plan.entries)
+    moved = Set(ProposalDiff.moves(changes, base: base).keys)
+    changeCount = RoutineChange.count(changes, against: base)
+    guard let routine, routine.entries != plan.entries else { offer = .none; return }
+    let readsAsStarted = kept.map { $0 == routine.entries } ?? true
     offer = switch (routine.revision, session.routineRevision) {
-    case let (now?, started?): now == started ? .save : .routineChanged
+    case let (now?, started?): now == started && readsAsStarted ? .save : .routineChanged
     default: .none
     }
   }

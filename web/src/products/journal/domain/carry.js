@@ -275,7 +275,7 @@ class HeldDay {
     this.claimed = state.pending.some((claim) => claim.claimId === page.claimId)
       || state.commands.some(({ command }) => command.args.claimId === page.claimId);
     this.recovered = read.device(page.draft.recoveryKey) !== null;
-    this.dayHeld = state.hasEditorDraft || state.pending.some((claim) => claim.day.text === day)
+    this.dayHeld = state.editorDraft !== null || state.pending.some((claim) => claim.day.text === day)
       || state.commands.some(({ command }) => command.args.day === day);
     this.accountPage = state.page !== null;
     this.editorDraft = read.device(EditorDraft.key) !== null;

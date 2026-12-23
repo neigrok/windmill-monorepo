@@ -21,12 +21,14 @@ import UIKit
 }
 
 struct JournalBodyText: UIViewRepresentable {
-  @Binding var text: String
+  let text: String
   @Binding var focused: Bool
   let fontSize: CGFloat
   var editable = true
   var appendRequest = 0
   var inkVisible = false
+  // A change the person made: the text it left, and the text it was made over, which is not `text` where the view has yet to draw that.
+  var didType: (_ text: String, _ shown: String) -> Void = { _, _ in }
   var didEditAtEnd: (String?) -> Void = { _ in }
   var didCompose: (Bool) -> Void = { _ in }
   var highlightedRange: NSRange? = nil
@@ -154,9 +156,11 @@ struct JournalBodyText: UIViewRepresentable {
     // The last measure, so a layout pass that changes neither the words, the width nor the size measures nothing.
     var measured: (text: String, width: CGFloat, fontSize: CGFloat, height: CGFloat)?
     var initialized = false
+    // The text the view holds, as it was last set here or left by the change last told.
+    var shown = ""
     var publishingText = false
     // Whether an input method still holds words marked, which the next key may change. Only a text change ends it, once the
-    // text is published: UIKit tells a selection change first, and a page the room took in then would be written over.
+    // text is published, so the page the room takes in then holds these words: UIKit tells a selection change first.
     var composing = false { didSet { if composing != oldValue { parent.didCompose(composing) } } }
     var appendRequest = 0
     var highlightedRange: NSRange?
@@ -167,12 +171,13 @@ struct JournalBodyText: UIViewRepresentable {
     // words that are no longer on the page.
     func updateText(_ view: UITextView, text: String, styling: Styling, fades: Bool) {
       if !fades { view.layer.removeAnimation(forKey: kCATransition) }
-      // Binding publication can reenter with the snapshot from before this keystroke.
+      // Telling of a change can reenter with the snapshot from before this keystroke.
       guard !publishingText, view.markedTextRange == nil else { return }
       let textChanged = !(view.text ?? "").utf8.elementsEqual(text.utf8)
       guard textChanged || styling != self.styling else { return }
       let settling = fades && (self.styling?.unsettled ?? []).contains { run in !styling.unsettled.contains { $0.location == run.location } }
       self.styling = styling
+      shown = text
       let selection = !initialized ? NSRange(location: text.utf16.count, length: 0)
         : textChanged ? Self.keptSelection(view.selectedRange, from: view.text ?? "", to: text) : view.selectedRange
       let set = {
@@ -236,9 +241,10 @@ struct JournalBodyText: UIViewRepresentable {
       defer { publishingText = false }
       // Native selection distinguishes end edits from insertions into repeated text.
       let selection = textView.selectedRange
-      let text = textView.text ?? ""
+      let text = textView.text ?? "", before = shown
+      shown = text
       parent.didEditAtEnd(textView.isFirstResponder && selection.length == 0 && selection.location == textView.textStorage.length ? text : nil)
-      parent.text = text
+      parent.didType(text, before)
       composing = textView.markedTextRange != nil
     }
     func textViewDidChangeSelection(_ textView: UITextView) {

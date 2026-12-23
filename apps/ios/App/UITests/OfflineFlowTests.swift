@@ -105,11 +105,8 @@ import XCTest
       ready(app.buttons["routine-start"]); app.buttons["routine-start"].tap()
     }
     ready(app.buttons["workout-log"])
-    ready(app.buttons["workout-assembly"])
-    XCTAssertTrue(app.tap({ app.buttons["workout-assembly"].tap() }, until: { app.buttons["workout-hide"].waitForExistence(timeout: 3) }),
-                  "Local controls must be usable without waiting for any network request.")
-    ready(app.buttons["workout-hide"])
-    app.buttons["workout-hide"].tap()
+    // Local controls must be usable without waiting for any network request.
+    app.chooseFromWorkoutTitle("Hide Workout", within: 3)
     ready(app.tabBars.buttons["Coach"])
     app.tabBars.buttons["Coach"].tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-coach"].waitForExistence(timeout: 3))
