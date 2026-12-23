@@ -17,6 +17,8 @@ struct WorkoutClocks: Equatable {
     workoutMs = max(0, until.ms - session.startedAt.ms)
     sinceSetMs = latest.map { max(0, until.ms - $0.ms) }
   }
+  // None before the first set.
+  func rest(target: RestTarget?) -> WorkoutRest? { sinceSetMs.map { WorkoutRest(sinceMs: $0, target: target) } }
   // A clock as the app's locale writes one: *2:14*, *1:02:05*.
   static func reading(_ ms: Int64) -> String {
     let duration = Duration.seconds(max(0, ms / 1_000))
@@ -25,6 +27,20 @@ struct WorkoutClocks: Equatable {
   // A clock in words, its empty parts left out: *2 minutes, 14 seconds*.
   static func spoken(_ ms: Int64) -> String {
     Duration.seconds(max(0, ms / 1_000)).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide).locale(.app))
+  }
+}
+
+// The rest under way before a movement's next set: the time since the last set, and the movement's rest target where it has one.
+struct WorkoutRest: Equatable {
+  let sinceMs: Int64
+  let target: RestTarget?
+  var reached: Bool { target?.isReached(sinceMs: sinceMs) ?? false }
+  var reading: String { WorkoutClocks.reading(sinceMs) }
+  var targetReading: String? { target.map { "/ " + WorkoutClocks.reading(Int64($0.seconds) * 1_000) } }
+  var spoken: String {
+    let since = WorkoutClocks.spoken(sinceMs)
+    guard let target else { return since }
+    return String(localized: "\(since), target \(WorkoutClocks.spoken(Int64(target.seconds) * 1_000))", comment: "Time since the last set, then the rest target")
   }
 }
 
@@ -62,6 +78,8 @@ nonisolated struct MovementLedger: Equatable {
     return logged + [open(at: performed, expected: expected, place: .current)]
       + targets.indices.dropFirst(performed + 1).map { open(at: $0, expected: expected, place: .planned) }
   }
+  // The set that waits.
+  var current: Row { rows[performed] }
   // The row at a slot still to lift: the plan's target for it and, from the loads the plan expects of the open slots, its
   // load, nil while it waits on last time.
   func open(at slot: Int, expected: [Double?], place: Place) -> Row {
@@ -439,6 +457,7 @@ struct LogWorkoutSet: Action {
   func restTarget(_ id: ID<Exercise>) -> RestTarget? {
     RestTarget.of(session?.plan?.entries.first { $0.exerciseId == id }, rest: gym.restSettings)
   }
+  func rest(_ id: ID<Exercise>) -> WorkoutRest? { clocks?.rest(target: restTarget(id)) }
   func reachRest() {
     guard let latest = sets.max(by: { $0.completedAt.ms < $1.completedAt.ms })?.id, latest != restReachedAfter else { return }
     restReachedAfter = latest

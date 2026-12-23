@@ -1,12 +1,13 @@
 import XCTest
 
-// Gym Coach against a local stack (tools/coach-e2e/gym_stack.py): the backend signing passes and serving the gym through
-// the sync engine and its Share door, the AI service, a provider the stack plays and one origin in front. Signed in to the
-// stack's account, each turn runs on the phone on the Coach engine, every model round a call to the AI service: a question
-// answered, a routine its call writes on the phone, a change proposed to it and applied, a workout of that routine shared
-// through the Share door, a picture, Stop, a round whose stream the origin cuts and the phone reads again, an app ended in
-// its last round that reads the answer back when it opens again, and a month's allowance used up that gives the question
-// back. The tests run in order of their names, the allowance last, on one account, each in a conversation of its own.
+// Gym Coach against a local stack (tools/coach-e2e/gym_stack.py): the backend signing passes and serving the gym
+// through the sync engine and its Share door, the AI service, a provider the stack plays and one origin in front.
+// Signed in to the stack's account, each turn runs on the phone on the Coach engine, every model round a call to the AI
+// service: a question answered, a routine its call writes on the phone, a change proposed to it and applied, a question
+// asked during a workout of that routine, the workout shared through the Share door, a picture, Stop, a round whose
+// stream the origin cuts and the phone reads again, an app ended in its last round that reads the answer back when it
+// opens again, and a month's allowance used up that gives the question back. The tests run in order of their names, the
+// allowance last, on one account, each in a conversation of its own.
 @MainActor final class GymCoachIntegrationFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -75,7 +76,17 @@ import XCTest
     XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 10)); app.buttons["routine-start"].tap()
     XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 10)); app.buttons["workout-log"].tap()
     XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch.waitForExistence(timeout: 10))
-    app.buttons["workout-finish"].tap()
+
+    // Coach over the workout answers as the tab does, its title the set that waits, and Back finds the rack.
+    let coach = app.buttons["workout-coach"]
+    XCTAssertTrue(coach.waitForHittable(timeout: 10)); coach.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["coach-waiting-set"].waitForExistence(timeout: 10))
+    ask("How heavy should I squat?", app)
+    XCTAssertTrue(said("Start with the empty bar", app).waitForExistence(timeout: 60), "a turn asked during the workout is answered")
+    answered(app)
+    app.leaveWorkoutCoach()
+
+    XCTAssertTrue(app.buttons["workout-finish"].waitForHittable(timeout: 10)); app.buttons["workout-finish"].tap()
     XCTAssertTrue(app.buttons["workout-done"].waitForExistence(timeout: 15)); app.buttons["workout-done"].tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-session-detail"].waitForExistence(timeout: 10))
     app.navigationBars.buttons["The log"].tap()

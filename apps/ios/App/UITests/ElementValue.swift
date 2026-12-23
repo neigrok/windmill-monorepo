@@ -66,6 +66,12 @@ extension XCUIApplication {
     XCTAssertTrue(element.exists && element.isHittable, "\(element) is out of reach", file: file, line: line)
   }
 
+  // Coach over the open workout goes back to its rack.
+  func leaveWorkoutCoach(file: StaticString = #filePath, line: UInt = #line) {
+    navigationBars["Coach"].buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(descendants(matching: .any)["coach-question"].waitForNonExistence(timeout: 5), file: file, line: line)
+  }
+
   // A tap on the conversation, in the margin beside its words, puts the keyboard away.
   func putCoachKeyboardAway(file: StaticString = #filePath, line: UInt = #line) {
     coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 6, dy: navigationBars["Coach"].frame.maxY + 30)).tap()
