@@ -77,11 +77,19 @@ extension XCUIApplication {
   func reach(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
     _ = element.waitForExistence(timeout: 5)
     for _ in 0..<12 {
-      if element.exists && element.isHittable { break }
+      if isInReach(element) { break }
       swipeUp(velocity: .slow)
     }
-    XCTAssertTrue(element.exists && element.isHittable, "\(element) is out of reach", file: file, line: line)
+    XCTAssertTrue(isInReach(element), "\(element) is out of reach", file: file, line: line)
     return element
+  }
+
+  // XCTest calls a row hittable that shows at the edge of Roadmap's foot, where Ask Coach takes its tap: the row is in reach
+  // once its middle stands above that button. A sheet over the foot leaves it out of the question.
+  func isInReach(_ element: XCUIElement) -> Bool {
+    guard element.exists, element.isHittable else { return false }
+    let foot = buttons["roadmap-ask-coach"]
+    return !foot.exists || !foot.isHittable || element.frame.midY < foot.frame.minY
   }
 
   // A room in the open room menu, found by its `room-…` identifier or by its room's title; the menu's own button, which
