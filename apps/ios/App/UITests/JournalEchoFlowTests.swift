@@ -17,7 +17,7 @@ import XCTest
     disclosure.tap()
     let sheet = app.descendants(matching: .any)["echo-sheet"]
     XCTAssertTrue(sheet.waitForExistence(timeout: 5))
-    XCTAssertTrue(app.navigationBars["From your journal"].exists)
+    XCTAssertFalse(app.staticTexts["From your journal"].exists, "The sheet draws no title")
     XCTAssertGreaterThan(sheet.frame.minY, app.frame.height * 0.3, "The sheet opens at .medium, the page readable above it")
     let open = app.buttons["echo-open-\(EchoCanvas.firstSource)"]
     XCTAssertTrue(open.waitForExistence(timeout: 5))
@@ -81,11 +81,9 @@ import XCTest
     let sheet = app.descendants(matching: .any)["echo-sheet"]
     XCTAssertTrue(sheet.waitForExistence(timeout: 5))
     app.openYou()
-    let you = app.navigationBars["You"]
-    XCTAssertTrue(you.waitForExistence(timeout: 10), "You opens over the journal")
+    XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 10), "You opens over the journal")
     XCTAssertFalse(sheet.exists)
-    you.buttons["Done"].tap()
-    XCTAssertTrue(you.waitForNonExistence(timeout: 5))
+    app.closeYou()
     let write = app.buttons["write-today"]
     XCTAssertTrue(write.wait(for: \.isHittable, toEqual: true, timeout: 10)); write.tap()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))

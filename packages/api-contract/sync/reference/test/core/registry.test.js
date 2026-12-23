@@ -15,9 +15,8 @@ const PRODUCTS = readdirSync(CONTRACT).filter((name) => name.endsWith('.registry
 // The registries a deployment composes (§2.4): composition.json names them.
 const COMPOSITION = read('composition.json');
 const COMPOSED = COMPOSITION.registries.map(read);
-// Roadmap's rails (roadmap-service.md §6.1): their composition and its registry, beside the roadmap contract.
-const RAILS = fileURLToPath(new URL('../../../../roadmap/sync/', import.meta.url));
-const readRails = (name) => JSON.parse(readFileSync(`${RAILS}${name}`, 'utf8'));
+// A product's rails (roadmap-service.md and gym-service.md §6.1): their composition and its registry, beside its contract.
+const readRails = (product, name) => JSON.parse(readFileSync(`${CONTRACT}../${product}/sync/${name}`, 'utf8'));
 
 // The JSON Schema 2020-12 keywords registry.schema.json uses, and no others: a failed keyword throws.
 function errorsOf(schema, value, path = '$', root = schema) {
@@ -253,9 +252,9 @@ test('the composed registries declare one version, and no product registry decla
 // every behaviour a client gates by version holds, and it is the shared roadmap registry with folders added (the `folder`
 // type, `tree.folder` and the restore of a folder) and the server's `roadmap.createRoadmap`, which no replica sends.
 test('roadmap\'s rails compose their registry alone at version 18, minimum 17: the shared roadmap registry with folders and the server\'s createRoadmap', () => {
-  const composition = readRails('composition.json');
+  const composition = readRails('roadmap', 'composition.json');
   assert.deepEqual(composition, { composition: 'roadmap', registries: ['roadmap.registry.json'] });
-  const rails = readRails('roadmap.registry.json');
+  const rails = readRails('roadmap', 'roadmap.registry.json');
   assert.deepEqual(errorsOf(SCHEMA, rails), []);
   assert.doesNotThrow(() => new Registry(composeRegistry(composition, { 'roadmap.registry.json': rails })));
 
@@ -281,6 +280,25 @@ test('roadmap\'s rails compose their registry alone at version 18, minimum 17: t
   const created = rails.commands.find((command) => command.name === 'roadmap.createRoadmap');
   assert.deepEqual([created.origins, Object.keys(created.args), created.predicts],
     [['server'], ['tree', 'title', 'folder', 'kinds'], ['tree', 'meta', 'kind']]);
+});
+
+// Gym's rails compose gym's registry alone, at version 17 and minimum 17: the shared gym registry with the conversation a
+// proposal names declared a ref. It is no parent, so a proposal may name a conversation that no longer exists.
+test('gym\'s rails compose their registry alone at version 17, minimum 17: the shared gym registry with a proposal\'s threadId a ref and no parent', () => {
+  const composition = readRails('gym', 'composition.json');
+  assert.deepEqual(composition, { composition: 'gym', registries: ['gym.registry.json'] });
+  const rails = readRails('gym', 'gym.registry.json');
+  assert.deepEqual(errorsOf(SCHEMA, rails), []);
+  assert.doesNotThrow(() => new Registry(composeRegistry(composition, { 'gym.registry.json': rails })));
+
+  const unlinked = structuredClone(rails);
+  for (const name of ['proposal', 'workoutProposal']) {
+    const { threadId } = unlinked.types.find((type) => type.type === name).fields;
+    assert.deepEqual(threadId, { kind: 'lww', writer: 'server', ref: 'thread', domain: { type: 'string', pattern: '^[A-Za-z0-9_-]{8,64}$', nullable: true } });
+    delete threadId.ref;
+  }
+  const shared = PRODUCTS.find((registry) => registry.registry === 'gym');
+  assert.deepEqual(unlinked, { ...shared, $schema: '../../sync/registry.schema.json', version: 17, minVersion: 17 });
 });
 
 test('gym authoritative metadata preserves server writers, frozen values and unknown creation counts', () => {

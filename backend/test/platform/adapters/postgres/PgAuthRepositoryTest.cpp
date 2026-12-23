@@ -38,7 +38,7 @@ void reset() {
   PgLease c{*pgTestPool()};
   pqxx::work w{*c};
   w.exec("DELETE FROM sessions WHERE user_id IN ('" + kSam + "', '" + kEve + "', '" + kFold + "')");
-  w.exec("DELETE FROM magic_links WHERE email = 'sam-pgtest@example.com'");
+  w.exec("DELETE FROM magic_links WHERE email = 'sam-pgtest@example.com' OR token_hash LIKE 'pgtest-%'");
   w.exec("DELETE FROM user_identities WHERE subject LIKE 'pgtest-%'");
   w.exec("INSERT INTO users (id, email) VALUES ('" + kSam + "', 'sam-pgtest@example.com'), ('" + kEve + "', 'eve-pgtest@example.com'), ('" +
          kFold + "', 'fold-pgtest@example.com') ON CONFLICT (id) DO NOTHING");
@@ -74,14 +74,19 @@ TEST(pg_auth_folding_an_account_moves_its_doors_and_answers_every_session_its_ro
   for (const std::string digest : {"pgtest-fold-1", "pgtest-fold-2"}) repo.insertSession(digest, UserId{kFold}, 9'000'000'000'000, "", 1);
   repo.insertSession("pgtest-eve-1", UserId{kEve}, 9'000'000'000'000, "", 1);
   repo.bindIdentity(Provider::google, "pgtest-fold-door", UserId{kFold}, "fold-pgtest@example.com");
+  for (const std::string digest : {"pgtest-fold-link-1", "pgtest-fold-link-2"})
+    repo.insertLink(digest, digest + "-code", Email{"eve-pgtest@example.com"}, 1, 9'000'000'000'000, "");
 
-  const AuthRepository::FoldOutcome folded = repo.foldAccount(UserId{kFold}, UserId{kEve});
-  const AuthRepository::FoldOutcome again = repo.foldAccount(UserId{kFold}, UserId{kEve});
+  const AuthRepository::FoldOutcome folded = repo.foldAccount(UserId{kFold}, UserId{kEve}, "pgtest-fold-link-1", 2);
+  const AuthRepository::FoldOutcome spent = repo.foldAccount(UserId{kFold}, UserId{kEve}, "pgtest-fold-link-1", 3);
+  const AuthRepository::FoldOutcome again = repo.foldAccount(UserId{kFold}, UserId{kEve}, "pgtest-fold-link-2", 3);
 
   REQUIRE(std::holds_alternative<AuthRepository::Folded>(folded));
   CHECK_EQ(sorted(std::get<AuthRepository::Folded>(folded).revokedSessions),
            (std::vector<std::string>{"pgtest-fold-1", "pgtest-fold-2"}));
+  CHECK(std::holds_alternative<AuthRepository::FoldLinkSpent>(spent));
   CHECK(std::holds_alternative<AuthRepository::FoldedAccountGone>(again));
+  CHECK(!repo.findLink("pgtest-fold-link-2")->consumed);
   CHECK_FALSE(repo.findUserById(UserId{kFold}).has_value());
   CHECK_FALSE(repo.findSession("pgtest-fold-1").has_value());
   CHECK(repo.findSession("pgtest-eve-1").has_value());

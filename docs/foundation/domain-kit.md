@@ -2439,7 +2439,7 @@ A save of an older or equal document stamp may resolve without changing the acco
 ### C.2 Durable saving and the first run
 
 The view model saves at pauses in typing and immediately when a scale changes, on the main actor.
-Native first run writes today's page only; past days remain read-only, as on web. It settles
+The editor writes today's page only; an earlier page is read-only and can be deleted (`DeletePage`, engine A.3). It settles
 today's dirty value before showing another day or rolling over at midnight. A refusal or store
 failure keeps the unsaved input available and the editor shown. It never erases the input or
 reports backup merely because an action returned `committed`.
@@ -2471,7 +2471,8 @@ pages has all four fields retired and sees no re-onboarding.
   command. Its state delta, the bound save's content-clock device write and page command commit in one transaction;
   the command and companion delta are one atomic intent, so a refusal cannot admit only the
   retirement. The UI marks the first kept page only after that local transaction succeeds.
-  The privacy fact is "Only you. No prompts, no fields, nothing to fill in — write a line or a page."
+  The privacy fact is "Only you. No prompts, no fields, nothing to fill in — write a line or a page.", which the web
+  alone draws.
 - The mood and energy invitation is due after the first page is kept, while `scales` is pending.
   An answer or **Not now** retires `scales`; neither scale is required to keep a page.
 

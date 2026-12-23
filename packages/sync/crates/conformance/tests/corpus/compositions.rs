@@ -57,14 +57,25 @@ fn the_widest_hello_of_every_registry_the_repository_serves_is_a_few_hundred_byt
     ));
     let windmill = Composition::load(&root.join("sync")).unwrap();
     let roadmap = Composition::load(&root.join("roadmap/sync")).unwrap();
+    let gym = Composition::load(&root.join("gym/sync")).unwrap();
     let probe = Registry::load(&Json::parse(ProbeBinding::REGISTRY).unwrap()).unwrap();
 
-    let widest: Vec<(&str, ByteCount)> = [windmill.registry(), roadmap.registry(), &probe]
-        .map(|registry| (registry.name(), HelloAnswer::widest(registry).bytes()))
-        .into();
+    let registries = [
+        windmill.registry(),
+        roadmap.registry(),
+        gym.registry(),
+        &probe,
+    ];
+    let widest: Vec<(&str, ByteCount)> =
+        registries.map(|registry| (registry.name(), HelloAnswer::widest(registry).bytes())).into();
 
-    let measured = [("windmill", 415), ("roadmap", 276), ("probe", 315)]
-        .map(|(name, bytes)| (name, ByteCount::new(bytes)));
+    let measured = [
+        ("windmill", 415),
+        ("roadmap", 276),
+        ("gym", 333),
+        ("probe", 315),
+    ]
+    .map(|(name, bytes)| (name, ByteCount::new(bytes)));
     assert_eq!(widest, measured);
     assert!(widest.iter().all(|(_, bytes)| *bytes <= HELLO_RESPONSE_MAX_BYTES));
 }

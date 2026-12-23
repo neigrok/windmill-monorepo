@@ -30,9 +30,9 @@ FADE_RULES = {FADE, MIX, LEVEL}
 
 # Each entry is a source path, a line fragment and why that line may keep a colour, or a fade, where it stands.
 ALLOWED = [
-    ("Sources/AccountSheet.swift", "foregroundStyle(colorScheme == .dark ? .black : .white).background(colorScheme == .dark ? .white : .black",
+    ("Sources/You/SignInDoors.swift", "foregroundStyle(colorScheme == .dark ? .black : .white).background(colorScheme == .dark ? .white : .black",
      "Apple's own Continue with Apple control keeps its black and white"),
-    ("Sources/AccountSheet.swift", "signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)",
+    ("Sources/You/SignInDoors.swift", "signInWithAppleButtonStyle(colorScheme == .dark ? .white : .black)",
      "Apple's own Continue with Apple control keeps its black and white"),
     ("Sources/Onboarding.swift", 'Color("onboarding/rim")',
      "the first run's lead rim stays private to the pictures it frames, an asset colour beside them"),
@@ -54,7 +54,7 @@ ALLOWED = [
      "the iOS 18 bar's subtitle keeps the system's label hierarchy, where the system owns the ground"),
     ("Sources/Coach/CoachCapsule.swift", ".opacity(isDimmed ? 0.4 : 1)",
      "the composer's send circle at 40 % is the one control the room dims while it cannot send; WCAG 1.4.3 exempts an inactive control"),
-    ("Sources/AccountSheet.swift", ".disabled(offline).opacity(offline ? 0.4 : 1)",
+    ("Sources/You/SignInDoors.swift", ".disabled(model.offline).opacity(model.offline ? 0.4 : 1)",
      "Apple's own Continue with Apple control draws no disabled state, so it dims while offline disables it; WCAG 1.4.3 exempts an inactive control"),
 ]
 

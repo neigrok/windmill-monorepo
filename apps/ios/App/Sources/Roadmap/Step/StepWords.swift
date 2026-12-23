@@ -7,11 +7,19 @@ import RoadmapDomain
 // The fields of a step's words, one of which has the keyboard.
 enum StepField: Hashable {
   case name, description, note, line
+
+  // The keyboard goes at once, before an act reads the words: it may correct the last one as it goes, which the draft must
+  // hold by then, or the correction would come back over what the act saved or let go.
+  @MainActor static func resign() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+  }
 }
 
-// A field over a text that its owner holds to a limit: what was typed goes to the owner, and the field takes back what the
-// owner kept of it. Given `returned`, the text is one line however it wraps, and Return goes on. The caret is the system's:
-// a field told its selection opens with the caret before the words.
+// A field over a text that its owner holds to a limit. The owner has each key as it is typed, but for the Return and the
+// pasted lines of a text of one line, which `takeLines` reads; the field then shows what the owner holds. The words the
+// system hands back unchanged, as it does when the field takes the keyboard, are no news to the owner. Given `returned`, the
+// text is one line however it wraps, and Return goes on. The caret is the system's: a field told its selection opens with
+// the caret before the words.
 struct HeldField: View {
   let prompt: LocalizedStringResource
   @Binding var text: String
@@ -26,34 +34,35 @@ struct HeldField: View {
   }
 
   var body: some View {
-    TextField(text: $typed, prompt: Text(prompt).foregroundStyle(RoadmapPalette.inkDim), axis: .vertical) { Text(prompt) }
+    TextField(text: Binding(get: { typed }, set: { now in
+      typed = now
+      if now != text, returned == nil || !now.contains(where: \.isNewline) { text = now }
+    }), prompt: Text(prompt).foregroundStyle(RoadmapPalette.inkDim), axis: .vertical) { Text(prompt) }
       .submitLabel(returned == nil ? .return : .next).tint(RoadmapPalette.accent)
       // An empty field that wraps gives its top edge for its first line, which would drop its prompt a line under the symbol
       // or the label beside it. Those stand beside body text alone.
       .alignmentGuide(.firstTextBaseline) { [isEmpty = typed.isEmpty] in isEmpty ? UIFont.preferredFont(forTextStyle: .body).ascender : $0[.firstTextBaseline] }
-      .onChange(of: typed) { before, now in
-        let held = Self.hold(now, after: before, in: $text, returned: returned)
-        if typed != held { typed = held }
+      // A key and the Return after it may come in one frame, so what the field takes back is read as the owner holds it now:
+      // the text either change was told of may be the one before the Return.
+      .onChange(of: typed) { _, now in
+        if let returned, now.contains(where: \.isNewline) { Self.takeLines(now, in: $text, returned: returned) }
+        if typed != text { typed = text }
       }
-      .onChange(of: text) { _, held in
-        if typed != held { typed = held }
-      }
+      .onChange(of: text) { if typed != text { typed = text } }
   }
 
-  // What was typed goes to the owner, and what the owner holds of it comes back. On one line a new line is Return, which
-  // leaves the words as they stand, though the keyboard may have corrected the last one in the same stroke; any other text
-  // with new lines in it was pasted, and its lines are joined.
-  static func hold(_ now: String, after before: String, in text: Binding<String>, returned: (() -> Void)?) -> String {
-    guard let returned, now.contains(where: \.isNewline) else {
-      if text.wrappedValue != now { text.wrappedValue = now }
-      return text.wrappedValue
+  // On one line a new line is Return, which leaves the words as they stand, though the keyboard may have corrected the last
+  // one in the same stroke, and two that come in one frame go on twice; any other text with new lines in it was pasted, and
+  // its lines are joined.
+  static func takeLines(_ typed: String, in text: Binding<String>, returned: () -> Void) {
+    let lines = typed.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    let isReturned = lines.dropFirst().allSatisfy(\.isEmpty) || lines.joined() == text.wrappedValue
+    guard isReturned else {
+      text.wrappedValue = lines.filter { !$0.isEmpty }.joined(separator: " ")
+      return
     }
-
-    let lines = now.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-    let isReturned = lines.count == 2 && (lines[1].isEmpty || lines.joined() == before)
-    text.wrappedValue = isReturned ? lines.joined() : lines.filter { !$0.isEmpty }.joined(separator: " ")
-    if isReturned { returned() }
-    return text.wrappedValue
+    text.wrappedValue = lines.joined()
+    for _ in lines.dropFirst() { returned() }
   }
 }
 
@@ -73,7 +82,7 @@ struct LineField: View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
       Image(systemName: Self.symbol(editor.draft.line?.kind ?? kind, isWriting: isWriting)).imageScale(.large).foregroundStyle(RoadmapPalette.inkDim)
         .contentTransition(RoomMotion.symbol(reduceMotion: reduceMotion)).modifier(SymbolColumn()).accessibilityHidden(true)
-      HeldField(prompt: prompt, text: Bindable(editor).line, returned: add)
+      HeldField(prompt: prompt, text: words, returned: add)
         .foregroundStyle(RoadmapPalette.ink).focused(focused, equals: .line)
         .keyboardType(kind == .shared ? .URL : .default).textInputAutocapitalization(kind == .shared ? .never : .sentences)
         .autocorrectionDisabled(kind == .shared)
@@ -83,12 +92,20 @@ struct LineField: View {
       .onChange(of: focused.wrappedValue) { _, now in if now == .line { editor.startLine(kind) } }
   }
 
+  // The first key may come before the field's focus is told, so the words begin a line of this list's kind too.
+  var words: Binding<String> {
+    Binding(get: { editor.line }, set: { now in
+      editor.startLine(kind)
+      editor.line = now
+    })
+  }
+
   func add() {
     guard editor.writesLine else {
       focused.wrappedValue = nil
       return
     }
-    editor.enter()
+    editor.take(.line)
     focused.wrappedValue = editor.draft.line == nil ? nil : .line
   }
 
@@ -120,7 +137,7 @@ struct NoteField: View {
 // instead, and the check, all in the thumb's reach. Words that could not be saved say so over it. The text fades out over
 // the bar's top edge, so nothing of it stands under a button.
 struct EditBar<Between: View>: View {
-  let unsaved: StepEditor.Unsaved?
+  let editor: StepEditor
   let saves: Bool
   let cancel: () -> Void
   let save: () -> Void
@@ -128,7 +145,7 @@ struct EditBar<Between: View>: View {
 
   var body: some View {
     VStack(spacing: RoomSpace.related) {
-      if let unsaved { RoomTransient(message: unsaved.words, room: .roadmap, type: .subheadline).accessibilityIdentifier("roadmap-edit-unsaved") }
+      UnsavedLine(editor: editor)
       HStack {
         Button("Cancel", systemImage: "xmark", action: cancel).foregroundStyle(RoadmapPalette.ink).buttonStyle(RoomSeatStyle())
           .accessibilityIdentifier("roadmap-edit-cancel")
@@ -150,8 +167,17 @@ struct EditBar<Between: View>: View {
 }
 
 extension EditBar where Between == EmptyView {
-  init(unsaved: StepEditor.Unsaved?, saves: Bool, cancel: @escaping () -> Void, save: @escaping () -> Void) {
-    self.init(unsaved: unsaved, saves: saves, cancel: cancel, save: save) {}
+  init(editor: StepEditor, saves: Bool, cancel: @escaping () -> Void, save: @escaping () -> Void) {
+    self.init(editor: editor, saves: saves, cancel: cancel, save: save) {}
+  }
+}
+
+// Why the last act wrote nothing, at the foot of the screen it was made on, until one does.
+struct UnsavedLine: View {
+  let editor: StepEditor
+
+  var body: some View {
+    if let unsaved = editor.unsaved { RoomTransient(message: unsaved.words, room: .roadmap, type: .subheadline).accessibilityIdentifier("roadmap-edit-unsaved") }
   }
 }
 
@@ -159,7 +185,8 @@ extension StepEditor.Unsaved {
   var words: String {
     switch self {
     case .full: RoadmapModel.Limit.full.words
-    case .failed: String(localized: "Couldn’t save. Your words are still here.", comment: "Over the keyboard, where a step's words could not be saved")
+    case .words: String(localized: "Couldn’t save. Your words are still here.", comment: "Over the keyboard, where a step's words could not be saved")
+    case .choice: String(localized: "Your choice couldn’t be saved. Try again.")
     }
   }
 }
@@ -191,10 +218,11 @@ struct LineKinds: View {
 struct DiscardQuestion: ViewModifier {
   let editor: StepEditor
   var goesBack = false
+  var isShown = true
   var left: () -> Void = {}
 
   func body(content: Content) -> some View {
-    let asks = editor.question == .discard(goesBack: goesBack)
+    let asks = isShown && editor.question == .discard(goesBack: goesBack)
     content.confirmationDialog(editor.isNew ? Text("Discard Step?") : Text("Discard Changes?"),
                                isPresented: Binding(get: { asks }, set: { if !$0, asks { editor.question = nil } }), titleVisibility: .visible) {
       Button(role: .destructive) {

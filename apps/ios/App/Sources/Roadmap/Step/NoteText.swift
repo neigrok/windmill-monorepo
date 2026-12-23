@@ -217,15 +217,15 @@ struct FormattedNote: View {
   }
 
   var body: some View {
-    TextEditor(text: $words).attributedTextFormattingDefinition(Marks.self)
+    TextEditor(text: Binding(get: { words }, set: { typed in
+      words = typed
+      let written = NoteText.text(of: typed, in: fonts)
+      if typed != NoteText.edited(text), RoadmapSpecs.note.holding(written) == written { text = written }
+    })).attributedTextFormattingDefinition(Marks.self)
+      // A key that makes the note longer than the domain takes is taken back.
       .onChange(of: words) { before, typed in
-        guard typed != NoteText.edited(text) else { return }
         let written = NoteText.text(of: typed, in: fonts)
-        guard RoadmapSpecs.note.holding(written) == written else {
-          words = before
-          return
-        }
-        text = written
+        if RoadmapSpecs.note.holding(written) != written { words = before }
       }
       // The note read anew, as another device wrote it, or put back by the cross.
       .onChange(of: text) { _, held in

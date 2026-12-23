@@ -5,6 +5,7 @@ use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::id::{AccountId, AccountName};
 use sync_core::json::Json;
+use sync_core::seq::NameOrder;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::credentials::MemoryCredentials;
 use sync_memory::publisher::MemoryPublisher;
@@ -61,7 +62,11 @@ impl PostgresPush {
         let registry = Arc::clone(binding.registry());
         let john = AccountId::new("John Doe")?;
         let mut accounts = AccountTable::default();
-        accounts.insert(Account::new(john.clone(), AccountName::new("John Doe")?));
+        accounts.insert(Account::new(
+            john.clone(),
+            AccountName::new("John Doe")?,
+            NameOrder::ZERO,
+        ));
         let epoch = Epoch::new("Epoch one")?;
         let tables = Tables::new(epoch.clone(), accounts, MemoryProbeTables::default());
 

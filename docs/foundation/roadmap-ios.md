@@ -95,13 +95,19 @@ Activity and the web demo. The public gallery of other people's roadmaps, which 
   Step, is a draft of the domain's (`StepDraft`) that the phone keeps in a device row of the roadmap (`stepDrafts:<roadmap>`),
   which the engine never sends: one draft of each step at most, and one of a new step. The phone keeps it a second after
   the last key, as the app leaves the front, before an account change and as the page or the sheet goes, and opens the
-  step on it again. The check or *Create* writes it whole as one gesture and lets it go; so do the cross, *Discard*, and
-  the delete of its step or its roadmap on this phone. A sign-in that takes the roadmap along takes its drafts; at a
-  sign-out they count as unsaved work, and go with *Discard* and with the account's deletion.
+  step on it again. The check or *Create* writes it and lets it go: a note first, by the kit's own save, which merges it
+  with what another device wrote, then everything else as one gesture. The cross, *Discard*, and the delete of its step or
+  its roadmap on this phone let it go too, and that delete's question names the words. A sign-in that takes the roadmap
+  along takes its drafts; at a sign-out they count as unsaved work, and go with *Discard* and with the account's deletion.
+  - The domain says what each act of the person's writes and what is left of the draft (`StepDraft.taking`). Return on a
+    line and a pick in Details write their own part alone; everything else waits for the check, a link typed in Details and
+    left unfinished among it.
   - The step changed elsewhere: what the person left alone follows it, a name or a description they typed is written over
     it, and a note merges.
-  - The step was deleted elsewhere: its open page stays with the words and says so; the check brings the step back with
-    them, the cross lets both go. With no page open, or with the roadmap gone, the words are listed in Set Aside.
+  - The step was deleted elsewhere: its open page stays with the words and says so; the check alone writes, and brings the
+    step back with them, its note last, and the cross lets both go. With no page open, or with the roadmap gone, alone or
+    with the step that owned it, the words are listed in Set Aside, once the account's list has come whole. A roadmap the
+    list holds and the phone has yet to read is not gone.
 - **A limit** is checked where the gesture is made: a loop, a seventh kind, a hue already worn, a
   roadmap that is full. The gesture is refused there, and the design says how that shows.
 - **A change that met one made elsewhere** is told once, at the foot and in the footer the design

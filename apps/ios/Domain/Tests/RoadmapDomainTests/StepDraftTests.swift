@@ -18,17 +18,51 @@ struct StepDraftTests {
     try phone.runner.read(RoadmapEntry.scope) { (account: Reader) throws -> [StepDraft] in try StepDrafts(of: tree, in: account).drafts }
   }
 
+  // Every draft the device lists as lost, by its reason and its words, to an account read before or as it reads now.
+  static func lost(on phone: Harness, to read: RoadmapAccount? = nil) throws -> [String] {
+    let account = try read ?? account(on: phone)
+    return try phone.runner.read(RoadmapEntry.scope) { (list: Reader) throws -> [String] in
+      try StepDrafts.lost(of: account, in: list).map { "\($0.reason.rawValue): \($0.draft.words.joined(separator: ", "))" }
+    }
+  }
+
   static func account(on phone: Harness) throws -> RoadmapAccount { try StandingRoadmaps(reading: phone.runner).account }
 
   static func keep(_ draft: StepDraft, in tree: ID<RoadmapEntry>, on phone: Harness) throws {
     guard case .committed = try phone.runner.runAct(KeepStepDraft(draft, of: draft.step, in: tree)) else { throw ContractError("the draft was not kept") }
   }
 
-  static func confirm(_ draft: StepDraft, in tree: ID<RoadmapEntry>, on phone: Harness) throws {
-    if var note = draft.note(in: tree) {
-      guard case .saved = phone.runner.save(&note, in: tree.overlay, SaveStepNote.self) else { throw ContractError("the note was not saved") }
+  static func drawn(_ tree: ID<RoadmapEntry>, on phone: Harness) throws -> [String] {
+    try phone.drawn(RoadmapStep.self, in: tree.tree).map { "\($0.label) | \($0.description) | \($0.links.map { "\($0.label) \($0.url)" }.joined(separator: ", "))" }.sorted()
+  }
+
+  // What an act writes, carried out as the room does, and the draft it leaves.
+  @discardableResult
+  static func take(_ act: StepDraft.Act, of draft: StepDraft, stands: Bool = true, in tree: ID<RoadmapEntry>, on phone: Harness) throws -> StepDraft? {
+    guard let taken = draft.taking(act, stands: stands, in: tree) else { throw ContractError("the draft did not take the act") }
+    for each in taken {
+      switch each.write {
+      case nil: break
+      case .note(var note):
+        guard case .saved = phone.runner.save(&note, in: tree.overlay, SaveStepNote.self) else { throw ContractError("the note was not saved") }
+      case .acts(let acts, of: _):
+        guard case .committed = try phone.runner.runComposed(acts) else { throw ContractError("the draft was not written") }
+      }
     }
-    guard case .committed = try phone.runner.runComposed(draft.acts(in: tree)) else { throw ContractError("the draft was not written") }
+    return taken.last?.left
+  }
+
+  // *Small task* made on the phone and deleted on the tablet, as the phone reads it after a sync.
+  static func smallTaskGone(from tree: ID<RoadmapEntry>, on phone: Harness) throws -> ID<RoadmapStep> {
+    guard case .committed(let small, _) = try phone.runner.runAct(CreateStep(tree: tree, step: RoadmapStep.Changes(label: "Small task"))) else {
+      throw ContractError("the step was not created")
+    }
+    let tablet = phone.device()
+    phone.sync()
+    _ = try tablet.runner.runAct(DeleteStep(tree: tree, step: small))
+    tablet.leave()
+    phone.sync()
+    return small
   }
 
   @Test func aKeptDraftComesBackWholeAndNoPushOrPullCarriesIt() throws {
@@ -73,6 +107,10 @@ struct StepDraftTests {
     #expect(Self.words(draft.held) == ["Bigger task", "Typed", "plum", "", "Original note, typed on"])
     #expect(Self.words(draft.base) == ["Bigger task", "Changed elsewhere", "plum", "", "Original note"])
     #expect(draft.isChanged)
+
+    // The note reached the step as it was typed, and none of it waits any more.
+    draft.follow(StepDraft.Held(fields: changed.fields, note: "Original note, typed on"), items: ["subtask1"])
+    #expect(draft.words == ["Typed", "Small task, typed on"])
   }
 
   @Test func aPartWrittenAloneLeavesTheOtherWordsStandingOverIt() {
@@ -102,7 +140,7 @@ struct StepDraftTests {
     draft.line?.text = "example.com/guide"
     try Self.keep(draft, in: tree, on: phone)
 
-    try Self.confirm(draft, in: tree, on: phone)
+    try Self.take(.confirm, of: draft, in: tree, on: phone)
 
     #expect(try phone.drawn(RoadmapStep.self, in: tree.tree).map(\.label) == ["The basics"])
     #expect(try phone.drawn(StepNote.self, in: tree.overlay).map(\.text) == ["Start small"])
@@ -132,12 +170,41 @@ struct StepDraftTests {
     #expect(try draft.lost(in: tree, of: Self.account(on: phone)) == .stepDeleted)
 
     draft.followDeletion()
-    try Self.confirm(draft, in: tree, on: phone)
+    let left = try Self.take(.confirm, of: draft, stands: false, in: tree, on: phone)
 
+    #expect(left?.isChanged == false)
     #expect(Set(try phone.drawn(RoadmapStep.self, in: tree.tree).map(\.label)) == ["Basics", "Small task"])
     #expect(try phone.drawn(StepNote.self, in: tree.overlay).map(\.text) == ["Typed on the phone"])
-    #expect(try Self.drafts(of: tree, on: phone).isEmpty)
     #expect(try draft.lost(in: ID("t_0123456789abcdef"), of: Self.account(on: phone)) == .roadmapDeleted)
+  }
+
+  // A step comes back before its note is written. While it is gone a failed write leaves no note under it, and one that
+  // fails once it is back leaves the note typed on the step, to be confirmed there.
+  @Test func aStepDeletedElsewhereComesBackBeforeItsNote() throws {
+    let phone = RoadmapsTests.phone()
+    let (tree, _) = try RoadmapsTests.rooted(on: phone)
+    let small = try Self.smallTaskGone(from: tree, on: phone)
+    var draft = StepDraft(of: small, holding: StepDraft.Held(fields: StepDraftFields(label: "Small task", color: "terracotta")))
+    draft.held.note = "Typed note"
+    draft.followDeletion()
+    try Self.keep(draft, in: tree, on: phone)
+
+    phone.failNextCommit()
+    #expect(throws: (any Error).self) { try Self.take(.confirm, of: draft, stands: false, in: tree, on: phone) }
+    #expect(try phone.drawn(StepNote.self, in: tree.overlay).isEmpty)
+    #expect(try Self.lost(on: phone) == ["stepDeleted: Small task, Typed note"])
+
+    guard case .acts(let acts, of: _)? = draft.taking(.confirm, stands: false, in: tree)?.first?.write else {
+      throw ContractError("the step does not come back first")
+    }
+    _ = try phone.runner.runComposed(acts)
+    let kept = try Self.drafts(of: tree, on: phone)
+    #expect(try Self.drawn(tree, on: phone) == ["Basics |  | ", "Small task |  | "])
+    #expect(kept.map(\.words) == [["Typed note"]])
+
+    try Self.take(.confirm, of: kept[0], in: tree, on: phone)
+    #expect(try phone.drawn(StepNote.self, in: tree.overlay).map(\.text) == ["Typed note"])
+    #expect(try Self.drafts(of: tree, on: phone).isEmpty)
   }
 
   @Test func aStepAndARoadmapDeletedHereTakeTheirDraftsWithThem() throws {
@@ -162,21 +229,183 @@ struct StepDraftTests {
     #expect(try Self.drafts(of: tree, on: phone).isEmpty)
   }
 
-  // Return writes the line alone, and the rest of the draft stays on the device.
-  @Test func aLineWrittenAloneLeavesTheRestOfTheDraftKept() throws {
+  // Return writes the line alone, and a choice its own part. The rest of the draft stays unconfirmed, on the device too.
+  @Test func aLineAndAChoiceAreWrittenAloneAndTheRestOfTheDraftIsKept() throws {
     let phone = RoadmapsTests.phone()
     let (tree, basics) = try RoadmapsTests.rooted(on: phone)
     var draft = StepDraft(of: basics, holding: StepDraft.Held(fields: StepDraftFields(label: "Basics", color: "terracotta")))
     draft.held.fields.description = "Typed"
-    var line = StepDraft(of: basics, holding: draft.base)
-    line.line = StepDraft.Line(.subtask)
-    line.line?.text = " Small task "
+    draft.line = StepDraft.Line(.subtask)
+    draft.line?.text = " Small task "
 
-    guard case .committed = try phone.runner.runComposed(line.acts(in: tree, leaving: draft)) else { throw ContractError("the line was not written") }
+    let next = try #require(try Self.take(.line, of: draft, in: tree, on: phone))
+    #expect(next.line == StepDraft.Line(.subtask) && next.words == ["Typed"])
+    let left = try #require(try Self.take(.kind("plum"), of: next, in: tree, on: phone))
 
+    #expect(left.words == ["Typed"])
     #expect(try phone.drawn(Subtask.self, in: tree.overlay).map(\.label) == ["Small task"])
-    #expect(try phone.drawn(RoadmapStep.self, in: tree.tree).map(\.description) == [""])
-    #expect(try Self.drafts(of: tree, on: phone) == [draft])
+    #expect(try phone.drawn(RoadmapStep.self, in: tree.tree).map { [$0.color, $0.description] } == [["plum", ""]])
+    #expect(try Self.drafts(of: tree, on: phone) == [left])
+  }
+
+  // Once the step went elsewhere nothing but the check writes, which brings it back: a subtask, a link and a choice are
+  // not taken, and the words on the line stay.
+  @Test func whileTheStepIsGoneOnlyTheCheckWrites() throws {
+    let phone = RoadmapsTests.phone()
+    let (tree, _) = try RoadmapsTests.rooted(on: phone)
+    let small = try Self.smallTaskGone(from: tree, on: phone)
+    var draft = StepDraft(of: small, holding: StepDraft.Held(fields: StepDraftFields(label: "Small task", color: "terracotta")))
+    draft.line = StepDraft.Line(.shared)
+    draft.line?.text = "example.com"
+    draft.followDeletion()
+
+    for act in [StepDraft.Act.line, .note, .name, .kind("plum"), .steps([], .requires), .steps([], .opens)] {
+      #expect(draft.taking(act, stands: false, in: tree) == nil)
+    }
+    draft.leaveLine()
+    #expect(draft.line?.text == "example.com")
+    draft.line = StepDraft.Line(.subtask)
+    draft.line?.text = "Buy a rope"
+    #expect(draft.taking(.line, stands: false, in: tree) == nil)
+    #expect(try Self.drawn(tree, on: phone) == ["Basics |  | "])
+
+    #expect(try Self.take(.confirm, of: draft, stands: false, in: tree, on: phone)?.isChanged == false)
+    #expect(try Self.drawn(tree, on: phone) == ["Basics |  | ", "Small task |  | "])
+    #expect(try phone.drawn(Subtask.self, in: tree.overlay).map(\.label) == ["Buy a rope"])
+  }
+
+  // The links a step shares have no ids: each is told by its address and its title, so a second link of one address is
+  // renamed in its own place, and one that went elsewhere takes nothing else with it.
+  @Test func aSharedLinkIsRenamedAndDroppedAsItself() throws {
+    let phone = RoadmapsTests.phone()
+    let (tree, basics) = try RoadmapsTests.rooted(on: phone)
+    let first = Step.Link(url: "https://example.com", label: "First")
+    let second = Step.Link(url: "https://example.com", label: "Second")
+    let guide = Step.Link(url: "https://example.com/guide", label: "Guide")
+    guard case .committed = try phone.runner.runAct(ChangeStep(tree: tree, step: basics, changes: RoadmapStep.Changes(links: [first, second, guide]))) else {
+      throw ContractError("the links were not written")
+    }
+    var draft = StepDraft(of: basics, holding: StepDraft.Held(fields: StepDraftFields(label: "Basics", color: "terracotta", links: [first, second, guide])))
+    draft.line = StepDraft.Line(renaming: second.url, .shared, called: second.label)
+    draft.line?.text = "Second, renamed"
+    #expect(draft.line?.place(in: draft.base.fields.links) == 1)
+
+    var left = try #require(try Self.take(.line, of: draft, in: tree, on: phone))
+    #expect(try Self.drawn(tree, on: phone) == ["Basics |  | First https://example.com, Second, renamed https://example.com, Guide https://example.com/guide"])
+
+    // *Guide* goes elsewhere while its menu stands open here: its Delete finds nothing to let go.
+    left.follow(StepDraft.Held(fields: StepDraftFields(label: "Basics", color: "terracotta", links: [first])), items: [])
+    let dropped = try #require(left.taking(.dropLink(guide), stands: true, in: tree))
+    #expect(dropped.map { $0.write == nil } == [true])
+    #expect(dropped.map { $0.left?.held.fields.links } == [[first]])
+  }
+
+  // A link being renamed that went elsewhere lets its line go, though another of its address stands; one titled anew
+  // elsewhere, the only one of its address, takes the title typed here.
+  @Test func aLinkBeingRenamedIsFollowedAsItself() {
+    let first = Step.Link(url: "https://example.com", label: "First")
+    let second = Step.Link(url: "https://example.com", label: "Second")
+    let step = { (links: [Step.Link]) in StepDraft.Held(fields: StepDraftFields(label: "Big task", color: "sky", links: links)) }
+    var gone = StepDraft(of: ID("step0001"), holding: step([first, second]))
+    gone.line = StepDraft.Line(renaming: second.url, .shared, called: second.label)
+    gone.line?.text = "Typed title"
+    var titled = StepDraft(of: ID("step0001"), holding: step([first]))
+    titled.line = StepDraft.Line(renaming: first.url, .shared, called: first.label)
+    titled.line?.text = "Typed title"
+
+    gone.follow(step([first]), items: [])
+    titled.follow(step([Step.Link(url: "https://example.com", label: "Changed elsewhere")]), items: [])
+
+    #expect(gone.line == nil)
+    #expect(titled.line == StepDraft.Line(.shared, text: "Typed title", renames: "https://example.com", was: "Changed elsewhere"))
+  }
+
+  // The check in Details writes the name without the blanks around it, and the draft then holds nothing more to confirm.
+  @Test func aNameConfirmedAloneLeavesNoBlankToConfirm() throws {
+    let phone = RoadmapsTests.phone()
+    let (tree, basics) = try RoadmapsTests.rooted(on: phone)
+    var draft = StepDraft(of: basics, holding: StepDraft.Held(fields: StepDraftFields(label: "Basics", color: "terracotta")))
+    draft.held.fields.label = "The basics "
+
+    let left = try #require(try Self.take(.name, of: draft, in: tree, on: phone))
+
+    #expect([left.held.fields.label, left.base.fields.label] == ["The basics", "The basics"])
+    #expect(try Self.drawn(tree, on: phone) == ["The basics |  | "])
+    draft.held.fields.label = "  "
+    #expect(draft.taking(.name, stands: true, in: tree) == nil)
+  }
+
+  // Words typed in a subtree are lost with it, once the step that owns it is deleted on the tablet.
+  @Test func wordsInASubtreeAreLostWithTheStepThatOwnedIt() throws {
+    let phone = RoadmapsTests.phone()
+    let (tree, _) = try RoadmapsTests.rooted(on: phone)
+    guard case .committed(let small, _) = try phone.runner.runAct(CreateStep(tree: tree, step: RoadmapStep.Changes(label: "Small task"))),
+          case .committed(let made, _) = try phone.runner.runAct(CreateSubtree(tree: tree, step: small)),
+          case .committed(let knots, _) = try phone.runner.runAct(CreateStep(tree: made.subtree, step: RoadmapStep.Changes(label: "Knots"))) else {
+      throw ContractError("the step, its subtree or the step in it was not created")
+    }
+    let tablet = phone.device()
+    phone.sync()
+    var draft = StepDraft(of: knots, holding: StepDraft.Held(fields: StepDraftFields(label: "Knots", color: "terracotta")))
+    draft.held.fields.description = "Typed in the subtree"
+    try Self.keep(draft, in: made.subtree, on: phone)
+    let account = try Self.account(on: phone)
+    let going = try phone.runner.read(RoadmapEntry.scope) { (list: Reader) in try StepDrafts.going(with: small, of: tree, in: account, from: list) }
+    let goingWithAll = try phone.runner.read(RoadmapEntry.scope) { (list: Reader) in try StepDrafts.going(of: tree, in: account, from: list) }
+    #expect(going == [draft] && goingWithAll == [draft])
+    #expect(try Self.lost(on: phone).isEmpty)
+
+    _ = try tablet.runner.runAct(DeleteStep(tree: tree, step: small))
+    tablet.leave()
+    phone.sync()
+
+    #expect(try Self.lost(on: phone) == ["roadmapDeleted: Typed in the subtree"])
+  }
+
+  // A phone that has yet to bring the person's list knows nothing of what went from it, though a roadmap made here stands;
+  // and once the list has come, neither does what the phone read of the roadmaps before it.
+  @Test func nothingIsLostUntilThePersonsListHasCome() throws {
+    let phone = RoadmapsTests.phone()
+    let (tree, basics) = try RoadmapsTests.rooted(on: phone)
+    let back = phone.device()
+    _ = try back.runner.runAct(CreateRoadmap(title: "Made here"))
+    var draft = StepDraft(of: basics, holding: StepDraft.Held(fields: StepDraftFields(label: "Basics", color: "terracotta")))
+    draft.held.fields.description = "Typed before the sign-out"
+    try Self.keep(draft, in: tree, on: back)
+    let early = try Self.account(on: back)
+    #expect(try Self.lost(on: back).isEmpty)
+    phone.sync()
+    back.sync()
+    #expect(try Self.lost(on: back, to: early).isEmpty)
+    #expect(try Self.lost(on: back).isEmpty)
+
+    _ = try phone.runner.runAct(DeleteRoadmap(tree: tree))
+    phone.leave()
+    back.sync()
+
+    #expect(try Self.lost(on: back) == ["roadmapDeleted: Typed before the sign-out"])
+  }
+
+  // Words listed as lost stay listed while the phone has yet to read a roadmap the tablet has just made.
+  @Test func aRoadmapOnItsWayHidesNothingThatIsLost() throws {
+    let phone = RoadmapsTests.phone()
+    let (tree, basics) = try RoadmapsTests.rooted(on: phone)
+    let tablet = phone.device()
+    phone.sync()
+    var draft = StepDraft(of: basics, holding: StepDraft.Held(fields: StepDraftFields(label: "Basics", color: "terracotta")))
+    draft.held.fields.description = "Typed before it went"
+    try Self.keep(draft, in: tree, on: phone)
+    _ = try tablet.runner.runAct(DeleteRoadmap(tree: tree))
+    tablet.leave()
+    phone.sync()
+    let early = try Self.account(on: phone)
+    #expect(try Self.lost(on: phone, to: early) == ["roadmapDeleted: Typed before it went"])
+
+    _ = try tablet.runner.runAct(CreateRoadmap(title: "Made elsewhere"))
+    tablet.leave()
+    phone.sync()
+
+    #expect(try Self.lost(on: phone, to: early) == ["roadmapDeleted: Typed before it went"])
   }
 
   @Test func aNewStepsDraftTakesALinkAsItsOwnAndCreateWritesItAll() throws {
@@ -186,10 +415,14 @@ struct StepDraftTests {
     draft.held.fields.label = "Small task"
     draft.line = StepDraft.Line(.shared)
     draft.line?.text = "example.com"
-    draft.takeLine()
+    draft.leaveLine()
+    #expect(draft.line == nil)
+    draft.line = StepDraft.Line(.shared)
+    draft.line?.text = "no address"
+    draft.leaveLine()
     #expect(draft.line == nil)
 
-    try Self.confirm(draft, in: tree, on: phone)
+    try Self.take(.confirm, of: draft, in: tree, on: phone)
 
     let made = try #require(try phone.drawn(RoadmapStep.self, in: tree.tree).first { $0.id == draft.step })
     #expect([made.label, made.color, made.links.map(\.url).joined()] == ["Small task", "sky", "https://example.com"])

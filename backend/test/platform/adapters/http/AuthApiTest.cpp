@@ -438,6 +438,48 @@ TEST(auth_a_link_whose_caller_another_tab_folded_first_asks_it_to_sign_in_again)
   CHECK_EQ((*late->getJsonObject())["error"].asString(), std::string("sign in to link this account"));
 }
 
+// A fold whose fence release moved before it committed answers a retryable 503 worded from how it moved, naming no
+// order, and spends nothing, so the same link links after; so does a footprint kept elsewhere that gave no answer.
+TEST(auth_a_link_whose_fence_release_moved_or_whose_footprint_gave_no_answer_answers_503_and_links_after) {
+  Harness h;
+  h.signIn("s-live", "ada@example.com");
+  const std::string token = h.linkFor("sam@example.com");
+  const auto link = [&] {
+    return call(h, &AuthApi::link, request(drogon::Post, "/v1/auth/link", kVerified + token + "\"}", "s-live"));
+  };
+
+  h.authRepo.releaseMoved = AuthRepository::HoldOutlasted{30'000};
+  const drogon::HttpResponsePtr outlasted = link();
+  h.authRepo.releaseMoved = AuthRepository::OvertakenByLink{FenceOrder{7}};
+  const drogon::HttpResponsePtr overtaken = link();
+  h.authRepo.releaseMoved = AuthRepository::ReleaseAnswered{};
+  const drogon::HttpResponsePtr answered = link();
+  h.authRepo.releaseMoved = AuthRepository::ErasureOwed{};
+  const drogon::HttpResponsePtr erasing = link();
+  h.authRepo.releaseMoved = std::nullopt;
+  h.footprint.unanswered = "the roadmap service did not answer the footprint: timeout";
+  const drogon::HttpResponsePtr unanswered = link();
+  h.footprint.unanswered = std::nullopt;
+  const drogon::HttpResponsePtr linked = link();
+
+  const auto answer = [](const drogon::HttpResponsePtr& response) {
+    return std::to_string(response->getStatusCode()) + " retry=" + response->getHeader("Retry-After") + " " +
+           (*response->getJsonObject())["code"].asString() + ": " + (*response->getJsonObject())["error"].asString();
+  };
+  CHECK_EQ(answer(outlasted), std::string("503 retry=1 unavailable: this request held this account for longer than "
+                                          "30 s and was rolled back; try again"));
+  CHECK_EQ(answer(overtaken), std::string("503 retry=1 unavailable: a later request for this account overtook this "
+                                          "one, so this one was rolled back; try again in a moment"));
+  CHECK_EQ(answer(answered), std::string("503 retry=1 unavailable: the roadmap service let this account go before this "
+                                         "request finished, so it was rolled back; try again"));
+  CHECK_EQ(answer(erasing), std::string("503 retry=1 unavailable: this account is being erased, so this request "
+                                        "was rolled back; try again in a moment"));
+  CHECK_EQ(answer(unanswered),
+           std::string("503 retry=1 unavailable: the roadmap service did not answer the footprint: timeout"));
+  CHECK_EQ(linked->getStatusCode(), drogon::k200OK);
+  CHECK((*linked->getJsonObject())["linked"].asBool());
+}
+
 TEST(auth_closing_an_account_clears_this_device_s_cookie_and_names_the_day_it_ends) {
   Harness h;
   const UserId mine = h.signIn("s-live");
@@ -954,6 +996,34 @@ TEST(auth_native_apple_attaches_to_the_bearer_caller_and_preserves_an_account_wi
   CHECK_EQ(refused->getStatusCode(), drogon::k409Conflict);
   CHECK_EQ((*refused->getJsonObject())["code"].asString(), std::string("identity-taken"));
   CHECK_EQ(h.authRepo.findIdentity(Provider::apple, "apple-subject")->str(), caller.str());
+}
+
+// An Apple door whose takeover met its fence release moving answers a retryable 503 and moves nothing.
+TEST(auth_native_apple_a_takeover_whose_fence_release_moved_answers_503_and_moves_nothing) {
+  Harness h;
+  const UserId first = h.signIn("s-first", "web@example.com");
+  auto verifier = std::make_shared<FakeAppleVerifier>();
+  h.api = std::make_shared<AuthApi>(h.auth, h.fork, true, SessionCookieScopes{kDomain, ""}, nullptr,
+                                  kApp, nullptr, verifier);
+  auto bind = request(drogon::Post, "/v1/auth/apple/native", R"({"identityToken":"t","nonce":"n"})");
+  bind->addHeader("Authorization", "Bearer s-first");
+  REQUIRE_EQ(call(h, &AuthApi::appleNative, bind)->getStatusCode(), drogon::k200OK);
+  h.signIn("s-second", "other@example.com");
+  h.authRepo.releaseMoved = AuthRepository::OvertakenByLink{FenceOrder{9}};
+
+  auto takeover = request(drogon::Post, "/v1/auth/apple/native", R"({"identityToken":"t","nonce":"n"})");
+  takeover->addHeader("Authorization", "Bearer s-second");
+  const auto busy = call(h, &AuthApi::appleNative, takeover);
+
+  Json::Value expected(Json::objectValue);
+  expected["error"] = "a later request for the account that Apple ID opens overtook this one, so this one was rolled "
+                      "back; try again in a moment";
+  expected["code"] = "unavailable";
+  CHECK_EQ(busy->getStatusCode(), drogon::k503ServiceUnavailable);
+  CHECK_EQ(busy->getHeader("Retry-After"), std::string("1"));
+  CHECK_EQ(*busy->getJsonObject(), expected);
+  CHECK_EQ(h.authRepo.findIdentity(Provider::apple, "apple-subject")->str(), first.str());
+  CHECK(h.authRepo.findUserById(first).has_value());
 }
 
 TEST(auth_native_apple_keeps_the_sealed_token_a_code_brings_for_the_signed_subject_and_the_newest_one_after) {

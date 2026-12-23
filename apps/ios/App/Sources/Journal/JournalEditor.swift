@@ -1,14 +1,36 @@
 import SwiftUI
 import UIKit
 
+// Words selected on a page the person only reads, which the canvas's next tap lets go of before it writes (J.11).
+@MainActor final class PageSelection {
+  private weak var page: UITextView?
+  private var day: String?
+
+  func hold(_ page: UITextView, day: String?) {
+    if page !== self.page { clear() }
+    (self.page, self.day) = (page, day)
+  }
+
+  // Lets go of the words selected, unless they stand on the page of `day`; whether there were any to let go of.
+  @discardableResult func clear(besides day: String? = nil) -> Bool {
+    guard let page, page.selectedRange.length > 0, day == nil || day != self.day else { return false }
+    page.selectedRange = NSRange(location: page.selectedRange.location, length: 0)
+    page.resignFirstResponder()
+    return true
+  }
+}
+
 struct JournalBodyText: UIViewRepresentable {
-  @Binding var text: String
+  let text: String
   @Binding var focused: Bool
   let fontSize: CGFloat
   var editable = true
   var appendRequest = 0
   var inkVisible = false
+  // A change the person made: the text it left, and the text it was made over, which is not `text` where the view has yet to draw that.
+  var didType: (_ text: String, _ shown: String) -> Void = { _, _ in }
   var didEditAtEnd: (String?) -> Void = { _ in }
+  var didCompose: (Bool) -> Void = { _ in }
   var highlightedRange: NSRange? = nil
   var day: String? = nil
   // Today's page keeps room for this many lines, measured as if a next line had begun; an earlier page keeps none.
@@ -24,6 +46,7 @@ struct JournalBodyText: UIViewRepresentable {
   var settlesWithFade = true
   var litPassage: NSRange? = nil
   var talkHolds = false
+  var selection: PageSelection? = nil
   static let placeholder = String(localized: "Start anywhere.")
 
   static func attributes(fontSize: CGFloat) -> [NSAttributedString.Key: Any] {
@@ -133,7 +156,12 @@ struct JournalBodyText: UIViewRepresentable {
     // The last measure, so a layout pass that changes neither the words, the width nor the size measures nothing.
     var measured: (text: String, width: CGFloat, fontSize: CGFloat, height: CGFloat)?
     var initialized = false
+    // The text the view holds, as it was last set here or left by the change last told.
+    var shown = ""
     var publishingText = false
+    // Whether an input method still holds words marked, which the next key may change. Only a text change ends it, once the
+    // text is published, so the page the room takes in then holds these words: UIKit tells a selection change first.
+    var composing = false { didSet { if composing != oldValue { parent.didCompose(composing) } } }
     var appendRequest = 0
     var highlightedRange: NSRange?
     init(_ parent: JournalBodyText) { self.parent = parent }
@@ -143,12 +171,13 @@ struct JournalBodyText: UIViewRepresentable {
     // words that are no longer on the page.
     func updateText(_ view: UITextView, text: String, styling: Styling, fades: Bool) {
       if !fades { view.layer.removeAnimation(forKey: kCATransition) }
-      // Binding publication can reenter with the snapshot from before this keystroke.
+      // Telling of a change can reenter with the snapshot from before this keystroke.
       guard !publishingText, view.markedTextRange == nil else { return }
       let textChanged = !(view.text ?? "").utf8.elementsEqual(text.utf8)
       guard textChanged || styling != self.styling else { return }
       let settling = fades && (self.styling?.unsettled ?? []).contains { run in !styling.unsettled.contains { $0.location == run.location } }
       self.styling = styling
+      shown = text
       let selection = !initialized ? NSRange(location: text.utf16.count, length: 0)
         : textChanged ? Self.keptSelection(view.selectedRange, from: view.text ?? "", to: text) : view.selectedRange
       let set = {
@@ -212,12 +241,24 @@ struct JournalBodyText: UIViewRepresentable {
       defer { publishingText = false }
       // Native selection distinguishes end edits from insertions into repeated text.
       let selection = textView.selectedRange
-      let text = textView.text ?? ""
+      let text = textView.text ?? "", before = shown
+      shown = text
       parent.didEditAtEnd(textView.isFirstResponder && selection.length == 0 && selection.location == textView.textStorage.length ? text : nil)
-      parent.text = text
+      parent.didType(text, before)
+      composing = textView.markedTextRange != nil
     }
-    func textViewDidBeginEditing(_ textView: UITextView) { if !parent.focused { textView.resignFirstResponder() } }
-    func textViewDidEndEditing(_ textView: UITextView) { if parent.focused { parent.focused = false } }
+    func textViewDidChangeSelection(_ textView: UITextView) {
+      if !parent.editable && textView.selectedRange.length > 0 { parent.selection?.hold(textView, day: parent.day) }
+    }
+    // A session begins with nothing marked, whatever a text view that left in the middle of a composition last told.
+    func textViewDidBeginEditing(_ textView: UITextView) {
+      parent.didCompose(false)
+      if !parent.focused { textView.resignFirstResponder() }
+    }
+    func textViewDidEndEditing(_ textView: UITextView) {
+      composing = false
+      if parent.focused { parent.focused = false }
+    }
   }
 }
 
@@ -225,8 +266,8 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
   let textView: JournalTextView
   let appendArea = UIView()
   let appendTap = UITapGestureRecognizer()
-  // A take's passage lit while its Undo stands (03T.17): one block of journal/lamp-soft behind its lines, the page's width
-  // and a little more.
+  // A take's passage lit while its Undo stands (J.4): one block of journal/lamp-soft behind its lines, the page's width and
+  // a little more, which fades with Undo.
   let passageBlock = UIView()
   var litPassage: NSRange? { didSet { setNeedsLayout() } }
 
@@ -236,7 +277,7 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
     passageBlock.backgroundColor = JournalPalette.uiLampSoft
     passageBlock.layer.cornerRadius = 8
     passageBlock.isUserInteractionEnabled = false
-    passageBlock.isHidden = true
+    passageBlock.alpha = 0
     addSubview(passageBlock)
     addSubview(textView)
     addSubview(appendArea)
@@ -252,16 +293,21 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
     super.layoutSubviews()
     textView.frame = bounds
     appendArea.frame = bounds
-    guard let passage = litPassage, passage.length > 0, NSMaxRange(passage) <= textView.textStorage.length,
-          let start = textView.position(from: textView.beginningOfDocument, offset: passage.location),
-          let end = textView.position(from: start, offset: passage.length), let range = textView.textRange(from: start, to: end) else {
-      passageBlock.isHidden = true
+    guard let lines = litLines else {
+      if passageBlock.alpha > 0 { UIView.animate(withDuration: 0.2) { self.passageBlock.alpha = 0 } }
       return
     }
-    let lines = textView.selectionRects(for: range).map(\.rect).filter { !$0.isEmpty }.reduce(CGRect.null) { $0.union($1) }
-    passageBlock.isHidden = lines.isNull
-    guard !lines.isNull else { return }
+    passageBlock.layer.removeAllAnimations()
+    passageBlock.alpha = 1
     passageBlock.frame = CGRect(x: -6, y: lines.minY - 2, width: bounds.width + 12, height: lines.height + 4)
+  }
+
+  var litLines: CGRect? {
+    guard let passage = litPassage, passage.length > 0, NSMaxRange(passage) <= textView.textStorage.length,
+          let start = textView.position(from: textView.beginningOfDocument, offset: passage.location),
+          let end = textView.position(from: start, offset: passage.length), let range = textView.textRange(from: start, to: end) else { return nil }
+    let lines = textView.selectionRects(for: range).map(\.rect).filter { !$0.isEmpty }.reduce(CGRect.null) { $0.union($1) }
+    return lines.isNull ? nil : lines
   }
 
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {

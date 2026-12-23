@@ -141,7 +141,7 @@ import SyncTesting
     model.newStep(from: .foot)
     let editor = try #require(model.creating)
     editor.name = "Reefing basics"
-    editor.set { $0.fields.color = "olive" }
+    editor.take(.kind("olive"))
     editor.toggle(try row("Read the wind", in: model), in: .requires)
     editor.toggle(try row("Leave the dock", in: model), in: .opens)
     editor.confirm()

@@ -1,0 +1,54 @@
+name: Ops CI
+
+# Tests what the ops workflows run on the production host, on synthetic data and reaching no server. A script in
+# .github/ops with a test of its own has a job here, and the workflow that test reads is among the paths.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/ops/**'
+      - '.github/workflows/ops-ci.yml'
+      - '.github/workflows/ops-gym-journal-census.yml'
+      - 'backend/db/schema.sql'
+  pull_request:
+    paths:
+      - '.github/ops/**'
+      - '.github/workflows/ops-ci.yml'
+      - '.github/workflows/ops-gym-journal-census.yml'
+      - 'backend/db/schema.sql'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ops-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backup-retention:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Only a backup with a newer verified one, made before the cutoff, is ever deleted
+        run: bash .github/ops/backup-retention-test.sh
+      - name: Only a dump no backup job made, named exactly, is deleted by its name
+        run: bash .github/ops/left-dump-delete-test.sh
+
+  gym-journal-census:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: [5432:5432]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v5
+      - name: The census counts what is there, and can neither write, wait nor leak
+        run: python3 .github/ops/gym_journal_census_test.py --maintenance-db postgresql://postgres:ci@127.0.0.1:5432/postgres

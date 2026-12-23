@@ -70,13 +70,14 @@ pub struct InPostgres {
 }
 
 impl InPostgres {
-    // Tables but migrations, with columns no state names: database-made values, `last_seen`, and the clock floor.
+    // Tables but migrations, with columns no state names: database-made values, both dates below and the clock floor.
     const TABLES: &str = "select c.oid::regclass::text,
             array(select a.attname::text from pg_attribute a
                   left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
                   where a.attrelid = c.oid and a.attnum > 0
                     and (a.attidentity <> '' or pg_get_expr(d.adbin, d.adrelid) = 'now()'
                          or (c.relname = 'replicas' and a.attname = 'last_seen')
+                         or (c.relname = 'text_revisions' and a.attname = 'archived_at')
                          or (c.relname = 'scopes' and a.attname = 'clock_ms')))
          from pg_class c
          where c.relkind = 'r' and c.relname <> 'migrations'

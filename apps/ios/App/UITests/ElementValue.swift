@@ -12,6 +12,12 @@ extension XCUIElement {
     return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
   }
 
+  // The words an element shows: what a field holds, or what a text says.
+  var words: String {
+    guard let held = value as? String, !held.isEmpty else { return label }
+    return held
+  }
+
   // A tap past the last word of a text whose last line leaves room there, which puts the caret after it.
   func tapPastItsWords() { coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.8)).tap() }
 
@@ -98,6 +104,22 @@ extension XCUIApplication {
     XCTAssertTrue(youItem.waitForHittable(timeout: 10), "You is out of reach in the room menu", file: file, line: line)
     youItem.tap()
     XCTAssertTrue(youItem.waitForNonExistence(timeout: 10), "the room menu stays open", file: file, line: line)
+  }
+
+  // Account, behind the name You shows first: how the account signs in, Sign out and Delete account.
+  func openAccount(file: StaticString = #filePath, line: UInt = #line) {
+    let name = buttons["you-account"]
+    XCTAssertTrue(name.waitForHittable(timeout: 30), "the account's name is out of reach in You", file: file, line: line)
+    name.tap()
+    XCTAssertTrue(navigationBars["Account"].waitForExistence(timeout: 10), file: file, line: line)
+  }
+
+  // You closed from its bar, by the system's close button or, before iOS 26, the word.
+  func closeYou(file: StaticString = #filePath, line: UInt = #line) {
+    let you = navigationBars["You"]
+    XCTAssertTrue(you.buttons["Close"].waitForHittable(timeout: 10), "You has no way to close", file: file, line: line)
+    you.buttons["Close"].tap()
+    XCTAssertTrue(you.waitForNonExistence(timeout: 10), "You stays open", file: file, line: line)
   }
 
   // A step's row in the Roadmap room, on the Board or on a step's page, by the step's name: its label is the name or leads
@@ -271,6 +293,16 @@ extension XCUIApplication {
     let typed = field.value as? String ?? ""
     field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: max(1, typed.count)) + load)
     XCTAssertTrue(field.waitForValue(load))
+  }
+
+  // The open workout's name opens its menu, and one of its items is taken by its name: a title's menu carries no identifier
+  // of its items.
+  func chooseFromWorkoutTitle(_ item: String, within seconds: TimeInterval = 15, file: StaticString = #filePath, line: UInt = #line) {
+    let bar = navigationBars.containing(.button, identifier: "workout-assembly").firstMatch
+    XCTAssertTrue(bar.waitForExistence(timeout: seconds), "the workout's bar", file: file, line: line)
+    let name = bar.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", bar.identifier)).firstMatch
+    XCTAssertTrue(tap({ name.tap() }, until: { buttons[item].waitForExistence(timeout: 3) }), "the workout's menu", file: file, line: line)
+    buttons[item].tap()
   }
 
   // A tap can go unanswered and leave the screen as it was: a control redrawn under it is rebuilt and drops it

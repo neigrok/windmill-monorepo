@@ -17,7 +17,7 @@ public struct StepDraft: Equatable, Sendable {
     public var kind: Kind
     public var text: String
     // What the line renames, the subtask's or the link's id or the address of a link the step shares, and the name it
-    // had; none of a new line.
+    // had, which with its address is all that tells one shared link from another; none of a new line.
     public let renames: String?
     public let was: String
 
@@ -56,6 +56,40 @@ public struct StepDraft: Equatable, Sendable {
       case (.subtask, _): !TextSpec.isBlank(text)
       case (.link, nil), (.shared, nil): RoadmapRules.typedAddress(text) != nil
       case (.link, _), (.shared, _): true
+      }
+    }
+
+    // Where the shared link the line renames stands among the step's; none where it is gone, or the line renames none.
+    public func place(in links: [Step.Link]) -> Int? {
+      guard kind == .shared, let renames else { return nil }
+      return links.firstIndex(of: Step.Link(url: renames, label: was))
+    }
+
+    // The step's shared links with the line of one written among them: a new one last, or the one it renames in its place.
+    func placed(in links: [Step.Link]) -> [Step.Link] {
+      var placed = links
+      if let renames {
+        if let place = place(in: links) { placed[place] = Step.Link(url: renames, label: TextSpec.trimmed(text)) }
+      } else if let address = RoadmapRules.typedAddress(text) {
+        placed.append(Step.Link(url: address, label: ""))
+      }
+      return placed
+    }
+
+    // The line once the step is read anew, its subtasks and private links by their ids. What the line renames may have gone:
+    // a subtask typed on is a new one, and a link takes its title with it. A shared link another device titled anew, the
+    // only one of its address, is renamed from that title.
+    func following(_ now: Held, from before: Held, items: Set<String>) -> Line? {
+      guard let renames else { return self }
+      switch kind {
+      case .subtask where !items.contains(renames): return isUntouched ? nil : Line(.subtask, text: text, renames: nil, was: "")
+      case .link where !items.contains(renames): return nil
+      case .subtask, .link: return self
+      case .shared:
+        guard place(in: now.fields.links) == nil else { return self }
+        let titled = now.fields.links.filter { $0.url == renames }
+        guard titled.count == 1, before.fields.links.count(where: { $0.url == renames }) == 1 else { return nil }
+        return Line(.shared, text: isUntouched ? titled[0].label : text, renames: renames, was: titled[0].label)
       }
     }
 
@@ -128,19 +162,18 @@ public struct StepDraft: Equatable, Sendable {
   public var deletesNote: Bool { TextSpec.isBlank(held.note) && !TextSpec.isBlank(base.note) }
 
   // The step read anew, changed here or by another device. What the person left alone follows it; a name or a description
-  // they typed stays theirs, to be written over it, and a note keeps the text they typed over, which its save merges by. A
-  // line that renames one of the `items` the step no longer holds writes a subtask's words as a new one, and lets a link's
-  // title go.
+  // they typed stays theirs, to be written over it, and a note keeps the text they typed over, which its save merges by,
+  // unless the step already holds what they typed.
+  // `items` are the ids of the person's own subtasks and links of the step.
   public mutating func follow(_ now: Held, items: Set<String>) {
     var followed = standing(over: now)
-    if held.note != base.note { followed.base.note = base.note }
+    if held.note != base.note, held.note != now.note { followed.base.note = base.note }
+    followed.line = line?.following(now, from: base, items: items)
     self = followed
-    guard let line, let renamed = line.renames, !items.contains(renamed) else { return }
-    self.line = line.kind == .subtask ? Line(.subtask, text: line.text, renames: nil, was: "") : nil
   }
 
   // The draft once `now` of it is written: the step holds that, and the words the person has yet to confirm stand over it.
-  public func standing(over now: Held) -> StepDraft {
+  func standing(over now: Held) -> StepDraft {
     var rest = StepDraft(of: step, holding: now)
     if held.fields.label != base.fields.label { rest.held.fields.label = held.fields.label }
     if held.fields.description != base.fields.description { rest.held.fields.description = held.fields.description }
@@ -160,12 +193,19 @@ public struct StepDraft: Equatable, Sendable {
     held.fields.opens.removeAll { tree.step($0)?.present != true }
   }
 
-  // Why the draft can be written no more where it was typed: its roadmap or its step went on another device. None while
-  // both stand, and none while the device has yet to read what became of them.
-  public func lost(in tree: ID<RoadmapEntry>, of account: RoadmapAccount) -> CannotLand.Reason? {
+  // The list the line stands in was left. New Step takes an address as its link and lets go of what is none. On a step that
+  // stands the words stay under its check, and only a line with nothing written on it goes.
+  public mutating func leaveLine() {
+    if isNew { takeLine() }
+    if isNew || line?.isUntouched == true { line = nil }
+  }
+
+  // Why the draft can be written no more where it was typed: its roadmap went on another device, alone or with the step
+  // that owned it, or its step did. None while both stand, and none while the device has yet to read the roadmap's steps.
+  // Only an account that reads the whole of the person's list says what went (`StepDrafts.lost`).
+  func lost(in tree: ID<RoadmapEntry>, of account: RoadmapAccount) -> CannotLand.Reason? {
     switch account.location(of: tree.description).standing {
-    case .unknown: return .roadmapDeleted
-    case .hidden: return nil
+    case .unknown, .hidden: return .roadmapDeleted
     case .standing:
       guard !isNew, let read = account.standingTree(tree.description) else { return nil }
       return read.step(step.description)?.present == true ? nil : .stepDeleted
@@ -182,16 +222,6 @@ public struct StepDraft: Equatable, Sendable {
     return (typed + links).map(TextSpec.trimmed).filter { !$0.isEmpty }
   }
 
-  // The note as the kit's draft of it, opened on the text the person typed over and saved by its own one save; none where
-  // the draft leaves the note as it stands.
-  public func note(in tree: ID<RoadmapEntry>) -> Draft<StepNote>? {
-    guard held.note != base.note else { return nil }
-    let standing = StepNote(id: ID(step.record), text: base.note)
-    var note = base.note.isEmpty ? Draft(new: standing, in: tree.overlay) : Draft(opening: standing, in: tree.overlay)
-    note.current.text = held.note
-    return note
-  }
-
   // Where the step lands once the draft is written, as the domain reads it over the draft's two sides: its group, and the
   // steps it requires that are not done, in the order chosen. The roadmap it opens is the draft's where the draft changes
   // it, which the person's account reads as it would the pointer.
@@ -200,21 +230,141 @@ public struct StepDraft: Equatable, Sendable {
     let links = EffectsRead.Links(requires: held.fields.requires, opens: held.fields.opens, roadmap: opened)
     return EffectsRead(graph, ids: [step.description], links: links, account: account).lands
   }
+}
 
-  // The draft's one write of all but its note, as the acts of the domain it is, each reading what the ones before it wrote.
-  // A new step is created after the first step it requires, linked from each, then leads to each step it opens, and last
-  // opens the roadmap chosen. A standing step is changed in the fields that differ, its shared links written whole; the
-  // steps it opens no more let go of it; it takes and drops what it requires; it leads to the steps it newly opens, so the
-  // domain reads every loop over the links as they will stand; and it opens another roadmap, or none. A subtask or a link
-  // of the person's own comes last. With them the device keeps `rest` in place of the draft, none where nothing is left.
-  public func acts(in tree: ID<RoadmapEntry>, leaving rest: StepDraft? = nil) -> [AnyActAction<RoadmapRefusal>] {
+// MARK: - What the person does with a draft, and what it writes
+
+extension StepDraft {
+  // What a person does with a draft that writes some of it: the check over the keyboard, or Create, which take it whole;
+  // the note alone, once its delete is answered; the line being written, by Return; the name, by the check of Details; and
+  // a choice made there.
+  public enum Act {
+    case confirm, note, line, name
+    case kind(String)
+    case steps([String], StepDraftFields.Side)
+    case dropLink(Step.Link)
+  }
+
+  // One write of an act, and the draft left once it lands, none once Create has made its step. The note goes by the kit's
+  // own save; any other part of the step is one gesture of the domain's acts, `of` telling what is written over what.
+  public struct Taken {
+    public enum Write {
+      case note(Draft<StepNote>)
+      case acts([AnyActAction<RoadmapRefusal>], of: StepDraft)
+    }
+
+    // None where New Step's draft takes a choice, or the step holds the part already.
+    public let write: Write?
+    public let left: StepDraft?
+  }
+
+  // What an act comes to, its writes in their order: one that is refused or fails leaves the draft as the write before it
+  // did. Everything typed stays the person's until the check, so any other act writes its own part over what the step holds
+  // and leaves the rest unconfirmed. None where the draft cannot take the act: its words are not ones the roadmap takes, or
+  // its step no longer `stands`, which the check alone brings back.
+  public func taking(_ act: Act, stands: Bool, in tree: ID<RoadmapEntry>) -> [Taken]? {
+    switch act {
+    case .confirm:
+      guard isReady else { return nil }
+      guard stands else {
+        // The step comes back before its note is written, which alone would lie under a step nobody sees.
+        let rest = restTaken(in: tree)
+        return [rest, rest.left?.noteTaken(in: tree)].compactMap { $0 }
+      }
+      let note = noteTaken(in: tree)
+      let rest = (note?.left ?? self).restTaken(in: tree)
+      return [note, rest].compactMap { $0 }
+    case .note:
+      guard stands else { return nil }
+      return noteTaken(in: tree).map { [$0] } ?? []
+    case .line:
+      guard let line, !line.isUntouched, line.isReady else { return nil }
+      var next = self
+      next.line = line.renames == nil ? Line(line.kind == .shared ? .shared : .subtask) : nil
+      guard line.kind == .shared else { return next.part(line, stands: stands, in: tree) { _ in } }
+      return next.part(stands: stands, in: tree) { $0.fields.links = line.placed(in: $0.fields.links) }
+    case .name:
+      var named = self
+      named.held = held.named
+      let name = named.held.fields.label
+      guard !name.isEmpty else { return nil }
+      return named.part(stands: stands, in: tree) { $0.fields.label = name }
+    case .kind(let hue):
+      return part(stands: stands, in: tree) { $0.fields.color = hue }
+    case .steps(let chosen, .requires):
+      return part(stands: stands, in: tree) { $0.fields.requires = chosen }
+    case .steps(let chosen, .opens):
+      return part(stands: stands, in: tree) { $0.fields.opens = chosen }
+    case .dropLink(let link):
+      return part(stands: stands, in: tree) { held in
+        if let place = held.fields.links.firstIndex(of: link) { held.fields.links.remove(at: place) }
+      }
+    }
+  }
+
+  // The note alone, as the kit's draft of it opened on the text the person typed over, which its save merges by; none where
+  // the draft leaves the note as it stands.
+  func noteTaken(in tree: ID<RoadmapEntry>) -> Taken? {
+    guard held.note != base.note else { return nil }
+    let read = StepNote(id: ID(step.record), text: base.note)
+    var note = base.note.isEmpty ? Draft(new: read, in: tree.overlay) : Draft(opening: read, in: tree.overlay)
+    note.current.text = held.note
+
+    var now = base
+    now.note = held.note
+    return Taken(write: .note(note), left: standing(over: now))
+  }
+
+  // Everything but the note, which the draft left holds as the person typed it; a new step's draft ends with it.
+  func restTaken(in tree: ID<RoadmapEntry>) -> Taken {
+    var whole = self
+    whole.takeLine()
+    guard !isNew else { return Taken(write: .acts(whole.acts(in: tree), of: whole), left: nil) }
+
+    var now = whole.held
+    now.note = base.note
+    var left = StepDraft(of: step, holding: now)
+    left.held.note = held.note
+    return Taken(write: .acts(whole.acts(in: tree, leaving: left), of: whole), left: left)
+  }
+
+  // One part of the step alone, a line of the person's own or a change of what the step holds. New Step's draft takes it.
+  func part(_ line: Line? = nil, stands: Bool, in tree: ID<RoadmapEntry>, _ change: (inout Held) -> Void) -> [Taken]? {
+    guard !isNew else {
+      var left = self
+      change(&left.held)
+      return [Taken(write: nil, left: left)]
+    }
+    guard stands else { return nil }
+
+    var alone = StepDraft(of: step, holding: base)
+    change(&alone.held)
+    alone.line = line
+    let left = standing(over: alone.held)
+    return [Taken(write: alone.isChanged ? .acts(alone.acts(in: tree, leaving: left), of: alone) : nil, left: left)]
+  }
+
+  // A line among the step's shared links is one of them, which the step's fields hold.
+  mutating func takeLine() {
+    guard let line, line.kind == .shared, line.isReady else { return }
+    held.fields.links = line.placed(in: held.fields.links)
+    self.line = nil
+  }
+
+  // Everything a draft holds but its note, as the acts of the domain it is, each reading what the ones before it wrote. A
+  // new step is created after the first step it requires, linked from each, then leads to each step it opens, and last opens
+  // the roadmap chosen. A standing step is changed in the fields that differ, its shared links written whole; the steps it
+  // opens no more let go of it; it takes and drops what it requires; and it leads to the steps it newly opens, so the domain
+  // reads every loop over the links as they will stand. A subtask or a link of the person's own comes last. With them the
+  // device keeps `left` in place of the draft.
+  func acts(in tree: ID<RoadmapEntry>, leaving left: StepDraft? = nil) -> [AnyActAction<RoadmapRefusal>] {
     let step = step
-    let now = written
+    let now = held.named
     let steps = { (held: [String]) -> [ID<RoadmapStep>] in held.map { ID(RecordID($0)) } }
     let leads = { (follower: ID<RoadmapStep>) -> AnyActAction<RoadmapRefusal> in
       AnyActAction(ChangePrerequisites(tree: tree, step: follower, add: [step]))
     }
-    let kept: [AnyActAction<RoadmapRefusal>] = [AnyActAction(KeepStepDraft(rest, of: step, in: tree))]
+    let kept: [AnyActAction<RoadmapRefusal>] = [AnyActAction(KeepStepDraft(left, of: step, in: tree))]
     guard !isNew else {
       let made = RoadmapStep.Changes(label: now.fields.label, color: now.fields.color, description: now.fields.description,
                                      links: now.fields.links.isEmpty ? nil : now.fields.links)
@@ -238,9 +388,6 @@ public struct StepDraft: Equatable, Sendable {
     let dropped = steps(base.fields.requires.filter { !now.fields.requires.contains($0) })
     if !taken.isEmpty || !dropped.isEmpty { acts.append(AnyActAction(ChangePrerequisites(tree: tree, step: step, add: taken, remove: dropped))) }
     acts += steps(now.fields.opens.filter { !base.fields.opens.contains($0) }).map(leads)
-    if now.roadmap != base.roadmap {
-      acts.append(AnyActAction(now.roadmap.map { PointStep.set(tree: tree, step: step, opens: ID(RecordID($0))) } ?? PointStep.clear(tree: tree, step: step)))
-    }
     if let line, !line.isUntouched, line.isReady {
       let named = TextSpec.trimmed(line.text)
       switch (line.kind, line.renames) {
@@ -252,26 +399,6 @@ public struct StepDraft: Equatable, Sendable {
       }
     }
     return acts + kept
-  }
-
-  // What the draft writes of the step: its name without the blanks around it, and its shared links with the line of one
-  // among them, the new link last.
-  var written: Held {
-    var written = held.named
-    guard let line, line.kind == .shared, line.isReady else { return written }
-    guard let renamed = line.renames else {
-      if let address = RoadmapRules.typedAddress(line.text) { written.fields.links.append(Step.Link(url: address, label: "")) }
-      return written
-    }
-    guard let place = written.fields.links.firstIndex(where: { $0.url.utf8.elementsEqual(renamed.utf8) }) else { return written }
-    written.fields.links[place] = Step.Link(url: renamed, label: TextSpec.trimmed(line.text))
-    return written
-  }
-
-  // The line written into the draft itself, where the draft is what holds it: a new step's shared link joins its links.
-  public mutating func takeLine() {
-    held = written
-    line = nil
   }
 }
 
@@ -304,9 +431,35 @@ public struct StepDrafts: Sendable {
     self.init(row: try account.device(Self.key(of: tree)))
   }
 
-  // Every roadmap's drafts the device holds, by the roadmap.
-  public static func all(in account: Reader) throws -> [(tree: ID<RoadmapEntry>, drafts: [StepDraft])] {
-    try account.devices(prefix: keyPrefix).members.map { (ID(RecordID(String($0.key.dropFirst(keyPrefix.count)))), StepDrafts(row: $0.value).drafts) }
+  // Every draft the device holds, with the roadmap of its step.
+  static func all(in list: Reader) throws -> [(tree: ID<RoadmapEntry>, draft: StepDraft)] {
+    try list.devices(prefix: keyPrefix).members.flatMap { (key: String, row: JSON) -> [(tree: ID<RoadmapEntry>, draft: StepDraft)] in
+      StepDrafts(row: row).drafts.map { (ID(RecordID(String(key.dropFirst(keyPrefix.count)))), $0) }
+    }
+  }
+
+  // The drafts that can be written no more where they were typed, each with why. A roadmap the device has yet to bring or
+  // to read looks like one that went, so none is lost until the person's list has come whole, and then none of a roadmap
+  // the list holds and the account does not know yet.
+  public static func lost(of account: RoadmapAccount, in list: Reader) throws -> [(tree: ID<RoadmapEntry>, draft: StepDraft, reason: CannotLand.Reason)] {
+    guard try list.isAnonymous || list.firstPullComplete() else { return [] }
+    let roadmaps = list.repository(RoadmapEntry.self)
+    return try all(in: list).compactMap { tree, draft in
+      if account.location(of: tree.description).standing == .unknown, try roadmaps.find(tree, in: .drawn) != nil { return nil }
+      return draft.lost(in: tree, of: account).map { (tree, draft, $0) }
+    }
+  }
+
+  // The drafts a delete takes with it: a step's own, or where it names none those of every step of the roadmap, and those of
+  // the steps of every roadmap under it.
+  public static func going(with step: ID<RoadmapStep>? = nil, of tree: ID<RoadmapEntry>, in account: RoadmapAccount, from list: Reader) throws -> [StepDraft] {
+    try all(in: list).filter { (each: (tree: ID<RoadmapEntry>, draft: StepDraft)) -> Bool in
+      guard each.tree != tree else { return step == nil || each.draft.step == step }
+      let way = account.location(of: each.tree.description).place?.path ?? []
+      return way.contains { down in
+        down.tree.utf8.elementsEqual(tree.description.utf8) && (step.map { down.step.utf8.elementsEqual($0.description.utf8) } ?? true)
+      }
+    }.map(\.draft)
   }
 
   public func draft(of step: ID<RoadmapStep>) -> StepDraft? { drafts.first { $0.step == step } }
@@ -335,15 +488,16 @@ public struct StepDrafts: Sendable {
   }
 }
 
-// The device keeps a step's draft in its row of the roadmap, in place of the one it held, or lets it go. The row is the
-// device's, not the roadmap's, so the act writes it through the account's scope, which a roadmap's end leaves writable.
+// The device keeps a step's draft in its row of the roadmap, in place of the one it held, while the draft holds something to
+// write, or lets it go. The row is the device's, not the roadmap's, so the act writes it through the account's scope, which a
+// roadmap's end leaves writable.
 public struct KeepStepDraft: ActAction {
   public let draft: StepDraft?
   public let step: ID<RoadmapStep>
   public let tree: ID<RoadmapEntry>
 
   public init(_ draft: StepDraft?, of step: ID<RoadmapStep>, in tree: ID<RoadmapEntry>) {
-    self.draft = draft
+    self.draft = draft?.isChanged == true ? draft : nil
     self.step = step
     self.tree = tree
   }

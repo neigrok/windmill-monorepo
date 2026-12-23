@@ -84,7 +84,7 @@ class AiInfrastructureTest(unittest.TestCase):
         self.assertIn("      AI_INTERNAL_URL: ${AI_FUNDING_SECRET:+http://ai:8085}\n", blocks["server"])
         self.assertIn("      AI_INTERNAL_ADDRESS: 0.0.0.0:8085\n", blocks["ai"])
         self.assertNotIn("\n    networks:", blocks["ai"])
-        self.assertIn("\n    networks:\n      - default\n", blocks["server"])
+        self.assertIn("\n    networks:\n      default: {}\n", blocks["server"])
         for value, rendered in (("", ""), ("f" * 32, "http://ai:8085")):
             result = subprocess.run(["bash", "-c", 'printf %s "${AI_FUNDING_SECRET:+http://ai:8085}"'],
                 env={"AI_FUNDING_SECRET": value}, capture_output=True, text=True, timeout=5)

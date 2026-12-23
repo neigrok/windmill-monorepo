@@ -286,6 +286,8 @@ arrives here or never; it seeds a NEW account and never renames an existing one.
 | No subject binding or account at the verified address | `200` | `{ "appleTicket": "<secret>", "expiresAt": <epoch ms> }`; no session or cookie |
 | Already signed in — the door was bound to the caller | `200` | `{ "user": {…}, "attached": true }` |
 | Signed in, that Apple ID opens another account with data | `409` | `{ "error": …, "code": "identity-taken" }` |
+| Signed in, the takeover's fence release moved: it outlasted its 30 s hold, a later link of the account that Apple ID opens took it over, a release of it was answered, or that account's erasure is owed | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; nothing moves |
+| Signed in, the roadmap service gave no answer to its footprint or fence, or was busy or stopping | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }`, or `"the roadmap service is busy or stopping and did not answer the <footprint\|fence>"` for its own `503`, + `Retry-After: 1`; nothing moves |
 | Apple refused or did not answer within 3 s, or the identity is unusable | `401` | `{ "error": "apple sign-in could not be completed" }` |
 | Not configured (any of the four env vars missing) | `404` | `{ "error": "apple sign-in is not configured" }` |
 
@@ -419,12 +421,15 @@ Request `{ "token": "<the secret from an emailed URL>" }`, sent **while holding 
 | Expired / used / unknown link | `410` | `{ "error": "That link has expired", "code": "expired" }` |
 | No caller | `401` | `{ "error": "sign in to link this account" }` |
 | The link's account still being erased | `503` | `{ "error": …, "code": "account-erasing" }` + `Retry-After: 1`; the link stays unspent |
+| The fold's fence release moved: it outlasted its 30 s hold, a later link of the caller's account took it over, a release of it was answered, or that account's erasure is owed | `503` | `{ "error": …, "code": "unavailable" }` + `Retry-After: 1`, the error naming which; the link stays unspent |
+| The roadmap service gave no answer to the caller's footprint or fence, or was busy or stopping | `503` | `{ "error": "the roadmap service did not answer the <footprint\|fence>: <fault>", "code": "unavailable" }`, or `"the roadmap service is busy or stopping and did not answer the <footprint\|fence>"` for its own `503`, + `Retry-After: 1`; the link stays unspent |
 
-Whether the caller's account holds data is asked twice: before the link is spent, so a plain refusal keeps it, and
-again in the one transaction that folds the account, holding both accounts' rows, so data written in between refuses
-the fold `409` too, its link then spent. The caller's row is deleted on success, and its session with it — which is why a fresh one comes
-back in the reply. Its AI services answers go with the row; the device that held them gives them to the account it
-joined at sign-in, where that account is unasked ([AI services](#ai-services-get-v1meai-services-put-v1meai-servicesfeature)).
+Whether the caller's account holds data is asked twice: before anything is written, and again in the one transaction
+that spends the link and folds the account, holding both accounts' rows, so data written in between refuses the fold
+`409` too. Only a fold that commits spends the link: a refusal, a failure and a busy answer leave it unspent. The
+caller's row is deleted on success, and its session with it — which is why a fresh one comes back in the reply. Its AI
+services answers go with the row; the device that held them gives them to the account it joined at sign-in, where that
+account is unasked ([AI services](#ai-services-get-v1meai-services-put-v1meai-servicesfeature)).
 
 Also on this surface: `PATCH /v1/me`,
 `GET /v1/sessions`, `DELETE /v1/sessions/{id}`, `DELETE /v1/sessions`, and Google's two redirects
@@ -569,11 +574,63 @@ MCP/OAuth credentials and sync state. Child-only tables are covered by their own
 `apple_tickets` are pending credentials without user ownership. `events` and `server_errors` are telemetry,
 excluded from emptiness.
 
-With a roadmap service configured, an account the probes find empty is asked of the service's footprint door too
-(roadmap-service.md §8.5): the Apple takeover asks it with both accounts' rows locked, so two links of one account never
-interleave across it, and a footprint that gives no `200` with an answer fails the link, never reads as empty. A link
-that deletes the account owes the service its erasure and the revocation of every credential it held, in the deleting
-transaction.
+With a roadmap service configured, an account the probes find empty is asked of the service too
+(roadmap-service.md §8.5), and an answer that is no `200` with a boolean `holds` fails the link, never reads as empty.
+Each door that drops an account, the email link and the Apple takeover, asks it twice:
+- before it writes anything, unlocked, at `GET …/footprint`, which changes nothing, so a plain refusal fences nothing;
+- only where the platform's own probes find it empty, in the transaction that drops the account, with both accounts'
+  rows locked, at `POST …/fence` with `{"order":N}` (`ServiceFootprint::fenceUnlessHolding`), which answers as the
+  footprint does and, where the account holds nothing there, fences it: the service refuses every push, hello and
+  socket of the account until a release of that order or a later one, or the account's erasure.
+
+Ordering is the guarantee. Each link draws one fence order `N` from the platform sequence `roadmap_fence_orders`
+(positive, at most 2^53 − 1), and its fence and every attempt at its release carry that `N`; the service keeps the
+greatest order it has seen for the account and lets no fence or release below it undo a later one. So a link never
+waits for another link's release: a release still on its way lands below the later link's fence and changes nothing.
+A fence the service answers `409 fence-superseded` came with an order at or below one it keeps, so it never stood: a
+later fence or release of the account reached the service first. The link rolls back, worded from how its release moved
+(below); where nobody moved it, the service keeps an order `roadmap_fence_orders` has not reached, which went back
+(RUNNING.md, restoring a database): the link fails and the failure is reported.
+
+The fence's release (`DELETE …/fence` with the same `{"order":N}`, the owed kind `release-fence`) is owed before the
+fence is asked, in a transaction of its own (`RoadmapOwing::fenceAsked`), due 30 s later (`OwedRoadmapCall::kFenceHoldMs`),
+long enough that a healthy link commits first. It takes over whatever release of the account is owed, held by another
+link, waiting on a backoff or claimed by a sweep. Its order is drawn once every owing of the account's release before
+it has committed, so it is above all of theirs and no two links share one. Where the account's erasure is owed already
+nothing is owed: the link asks no fence and ends by the rows it locks. Then one of two endings:
+- **The drop commits.** Its transaction owes the account's erasure, which replaces its owed name, its plants and its
+  release, and deletes the release at the version it was owed at (`RoadmapOwing::accountDropped`). Where that release
+  moved before the link held the account's row (`RoadmapOwing::releaseMoved`, read before the fence is asked, so a
+  link overtaken while it waited on the row asks the service nothing), before the fence stood (it came back superseded,
+  `RoadmapOwing::fenceSuperseded`) or before the drop committed, the drop rolls back and the door answers `503` with
+  nothing changed and its link unspent, worded from how the release moved, read from the account's rows:
+  - **the erasure owed** (`ErasureOwed`): the account's final close owed its erasure in place of the release, so its
+    rows go once the service erased it;
+  - **overtaken by a later link** (`OvertakenByLink`): the row owes a greater order, a later link of the account's,
+    which took it over;
+  - **the hold outlasted** (`HoldOutlasted`): the row still owes this link's order at a later version, so a sweep
+    claimed it after the 30 s hold and its call may have lifted the fence already;
+  - **a release answered** (`ReleaseAnswered`): the row is gone, or made again since by an earlier link's ending, with
+    no erasure owed, the service having answered a release at this link's order or a later link's.
+- **Anything else** — a refusal (the probes or the service holding data), a fence that gave no answer, any failure, a
+  rollback above — owes this link's release again, due at once, in a transaction of its own (`RoadmapOwing::accountKept`),
+  as an upsert that makes the row again where a sweep finished it meanwhile and that leaves a row owing a greater order,
+  a later link's, as it is; `owed=now` is logged only where it wrote.
+
+Every owing of an account's release or erasure, and the removal of its release, takes the account's release lock before
+it touches the account's owed rows. So it reads what the one before it committed: no release is ever owed beside an owed
+erasure, which a release landing first would undo by reopening the fence. And none holds a row that another holds the
+lock to reach, so a fold and a later link of its account never deadlock. A link that finds the erasure owed when it owes its release answers by the rows it locks: `401` "sign in to link
+this account" where an earlier link folded its account, `409` `identity-taken` where an earlier takeover moved the
+Apple ID, and `503` "… is being erased" while a final close's erasure is owed. An erasure the service answers before
+the link holds those rows leaves none, so the link answers `401` and the takeover `409` then too.
+
+A footprint or fence that gave no answer at all (a timeout, no connection) answers `503 unavailable` worded from the
+door and the fault, with Retry-After 1 s, and is no unexpected failure; any other answer that is no footprint fails the
+link as an internal error and is reported.
+
+A link that deletes the account owes the service its erasure and the revocation of every credential it held, in the
+deleting transaction. With no roadmap service, nothing is asked of it and nothing is owed.
 
 Apple POST doors and verify-code with an Apple ticket require the `application/json` media-type essence. Requests
 carrying cookies must supply an Origin from the same allowlist used for credentialed CORS;
@@ -669,8 +726,8 @@ its session secret; an insert failure rolls back the binding and revival.
 | `WINDMILL_COOKIE_RETIRED_DOMAINS` | Every `Domain` the deployment set the session cookie in before the current one, comma-separated. Add the old one here whenever `WINDMILL_COOKIE_DOMAIN` changes | compose: `${WINDMILL_COOKIE_RETIRED_DOMAINS:-}`, from the GitHub variable of the same name; empty |
 | `WINDMILL_ALLOWED_ORIGINS` | Extra credentialed-CORS origins beside the app's own, comma-separated | — |
 | `ROADMAP_PLATFORM_SECRET` | The bearer the roadmap service presents to the internal listener's doors ([RUNNING.md](RUNNING.md) §4); set, it opens that listener, and it opens every path under `/internal/`. No whitespace or control characters; no minimum length, so generate it as `openssl rand -hex 32` | — (listener off) |
-| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, a sign-up's fork is described by it, and a link asks it for the account's footprint. Node `deploy` sets them to the service on `internal-doors`; production sets neither yet. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
-| `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; node `deploy` sets `server-internal:8081`, the server's alias on `internal-doors`; production sets no secret yet, so the listener is off there. Set without the secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
+| `ROADMAP_INTERNAL_URL` · `ROADMAP_INTERNAL_SECRET` | The roadmap service's internal listener, an http(s) origin, and the bearer its doors take ([RUNNING.md](RUNNING.md) §4, the calls owed to it). Both set, every session, key and grant that ends is marked and its revocation owed to the service, an account's name, rename and final erasure are owed to it, so is the plant of a fork a sign-in followed, a sign-up's fork is described by it, and a link asks it for the account's footprint. Production sets neither until the cut-over, which sets them to the service on `internal-doors`. One without the other, a URL that is no origin, or a secret with whitespace or a control character refuses to start | — (nothing owed; credentials go at once) |
+| `WINDMILL_INTERNAL_ADDRESS` | Where the internal listener listens: a host and a port, an IPv6 host in brackets, never `PORT`'s. The host is resolved once at start, the first IPv4 address taken; production sets `server-internal:8081`, the server's alias on `internal-doors`, while its secret is set. Set without the secret, malformed or unresolvable, it refuses to start | `127.0.0.1:8081` |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | Google sign-in; unset → the routes bounce to the app | — |
 | `APPLE_CLIENT_ID` | The bundle identifier Sign in with Apple is issued for | — |
 | `APPLE_NATIVE_ENABLED` | Mount the native Apple identity-token door when exactly `1` and `APPLE_CLIENT_ID` is configured | off |
@@ -711,7 +768,9 @@ account linking use the rules above.
 `/oauth/authorize` validates the request and redirects to the web `/#/oauth/authorize` route.
 [OAuthConsent.jsx](../web/src/shell/auth/OAuthConsent.jsx) requires a session, reads the registered
 client from `/v1/oauth/client`, checks the redirect against its registered URIs, and displays the
-requested product scopes. It posts the unchanged `client_id`, `redirect_uri`, `code_challenge`,
+requested product scopes. The title names the tool by where the answer goes: Claude or ChatGPT only for
+their own callbacks, "a tool on this computer" for loopback, otherwise the redirect's host. The name a
+client registered is never shown there: anyone can register any name. It posts the unchanged `client_id`, `redirect_uri`, `code_challenge`,
 `resource`, `scope` and `state`, plus `approve`, to `/v1/oauth/decision` and follows its returned
 `redirect`. A lapsed session returns to sign-in; an invalid request requires restarting from the
 MCP client.

@@ -24,7 +24,8 @@ use sync_core::stamp::{ServerStamp, Stamp};
 use sync_core::versions::Slot;
 
 use crate::errors::{BindingError, RuleError, StoreFault};
-use crate::ports::store::{Epoch, RowAddress, ScopeHead, Stored};
+use crate::ports::store::{Epoch, RowAddress, ScopeHead, Stored, TextField};
+use crate::revisions::{BudgetPrune, RevisionBudget, RevisionPrune};
 
 // A product plugged into the engine, each part generic over the store's product storage it keeps its tables in.
 pub struct Binding<R, C, I, E, P> {
@@ -157,11 +158,32 @@ pub trait ResolvedPart {
     fn registry_fingerprint(&self) -> Option<RegistryFingerprint>;
 }
 
-// How many superseded heads of one text field the revision table keeps: every one, or the latest.
+// Which superseded text heads the revision table keeps: every one, each field's latest, or those within a budget.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RevisionsKept {
     All,
     Latest(usize),
+    Within(RevisionBudget),
+}
+
+impl RevisionsKept {
+    // The cut an admission at `now` owes the histories it added to; none where it replaced no text.
+    pub fn prune(self, replaced: BTreeSet<TextField>, now: EpochMs) -> Option<RevisionPrune> {
+        if replaced.is_empty() {
+            return None;
+        }
+
+        match self {
+            Self::All => None,
+            Self::Latest(latest) => {
+                let latest_by_field = replaced.into_iter().map(|field| (field, latest));
+                Some(RevisionPrune::Latest(latest_by_field.collect()))
+            }
+            Self::Within(budget) => Some(RevisionPrune::Within(BudgetPrune::new(
+                budget, replaced, now,
+            ))),
+        }
+    }
 }
 
 // Only the engine makes one, tied to its view, so a read no access rule answered, or kept for later, does not compile.

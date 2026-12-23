@@ -10,13 +10,14 @@ struct StepDetails: View {
   let roadmap: RoadmapModel
   let editor: StepEditor
   @State private var height = StepSheetHeight(rows: 264)
+  @State private var path: [StepPlace] = []
   @FocusState private var focused: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     let name = editor.draft.base.fields.label
     let isRenamed = editor.name != name
-    NavigationStack {
+    NavigationStack(path: $path) {
       List {
         Group {
           LabeledContent {
@@ -33,29 +34,28 @@ struct StepDetails: View {
         .toolbar {
           ToolbarItem(placement: .confirmationAction) {
             SheetCheck {
-              if isRenamed, !TextSpec.isBlank(editor.name), !rename() { return }
+              StepField.resign()
               if TextSpec.isBlank(editor.name) { editor.name = name }
+              guard !isRenamed || editor.take(.name) else { return }
               roadmap.closeStepDetails()
             }
           }
         }.roomBar(.roadmap)
         .reachBand {
           if focused || isRenamed {
-            EditBar(unsaved: editor.unsaved, saves: !TextSpec.isBlank(editor.name)) {
+            EditBar(editor: editor, saves: !TextSpec.isBlank(editor.name)) {
+              StepField.resign()
               editor.name = name
-              focused = false
             } save: {
-              if rename() { focused = false }
+              StepField.resign()
+              editor.take(.name)
             }
+          } else {
+            UnsavedLine(editor: editor)
           }
         }
         .navigationDestination(for: StepPlace.self) { place in StepPlaceList(roadmap: roadmap, editor: editor, place: place) }
-    }.modifier(StepSheet(roadmap: roadmap, height: height, isTyping: focused))
-  }
-
-  func rename() -> Bool {
-    let name = editor.name
-    return editor.set { $0.fields.label = name }
+    }.modifier(StepSheet(roadmap: roadmap, height: height, isTyping: focused, showsList: !path.isEmpty))
   }
 }
 
@@ -96,7 +96,7 @@ struct StepPlaces: View {
   var kind: some View {
     LabeledContent {
       Menu {
-        Picker("Kind", selection: Binding(get: { editor.fields.color }, set: { hue in editor.set { $0.fields.color = hue } })) {
+        Picker("Kind", selection: Binding(get: { editor.fields.color }, set: { editor.take(.kind($0)) })) {
           ForEach(editor.kinds) { kind in
             // A menu draws a template symbol in its own ink, so the kind's colour is the image's own.
             Label { Text(kind.name) } icon: {
@@ -202,7 +202,7 @@ struct StepChoices: View {
       .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.visibleRect.height } action: { _, passes in if passes { isLong = true } }
     Group {
       if isLong { list.searchable(text: $query, prompt: "Find a step") } else { list }
-    }.navigationTitle(side == .requires ? Text("Requires") : Text("Opens")).navigationBarTitleDisplayMode(.inline).roomBar(.roadmap)
+    }.reachBand { UnsavedLine(editor: editor) }.navigationTitle(side == .requires ? Text("Requires") : Text("Opens")).navigationBarTitleDisplayMode(.inline).roomBar(.roadmap)
   }
 
   // Why the last steps cannot be chosen.
@@ -230,7 +230,8 @@ struct ChoiceName: View {
 }
 
 // Links, the ones the step shares, each opening its address, renamed where it stands or deleted, and a place for a new one
-// at the end; under them the ones that are the person's alone.
+// at the end; under them the ones that are the person's alone. A line being written on the step's card stays there, and this
+// list takes none beside it.
 struct StepLinks: View {
   let roadmap: RoadmapModel
   let editor: StepEditor
@@ -238,16 +239,17 @@ struct StepLinks: View {
   @FocusState private var focused: StepField?
 
   var body: some View {
+    let takesLine = editor.draft.line.map { $0.kind == .shared } ?? true
     List {
       Group {
         ForEach(Array(editor.fields.links.enumerated()), id: \.offset) { link in
-          if editor.renames(link.element.url) {
+          if editor.renames(linkAt: link.offset) {
             LineField(editor: editor, kind: .shared, focused: $focused, starts: $starts)
           } else {
-            shared(link.element, at: link.offset)
+            shared(link.element)
           }
         }
-        if editor.draft.line?.renames == nil, editor.takesLink { LineField(editor: editor, kind: .shared, focused: $focused, starts: $starts) }
+        if takesLine, editor.draft.line?.renames == nil, editor.takesLink { LineField(editor: editor, kind: .shared, focused: $focused, starts: $starts) }
         if !editor.workspace.links.isEmpty {
           StepSectionHeader(title: "Only you").frame(maxHeight: .infinity, alignment: .bottom)
           ForEach(editor.workspace.links) { link in
@@ -258,14 +260,16 @@ struct StepLinks: View {
     }.listStyle(.plain).environment(\.defaultMinListRowHeight, RoomSpace.minimumTarget).scrollContentBackground(.hidden)
       .navigationTitle("Links").navigationBarTitleDisplayMode(.inline).roomBar(.roadmap)
       .reachBand {
-        if focused == .line || editor.writesLine {
-          EditBar(unsaved: editor.unsaved, saves: editor.draft.line?.isReady == true) {
-            focused = nil
+        if takesLine, focused == .line || editor.writesLine {
+          EditBar(editor: editor, saves: !editor.writesLine || editor.draft.line?.isReady == true) {
+            StepField.resign()
             editor.dropLine()
           } save: {
-            editor.enter()
-            focused = nil
+            StepField.resign()
+            editor.take(.line)
           }
+        } else {
+          UnsavedLine(editor: editor)
         }
       }
       .onChange(of: focused) { left, now in
@@ -275,7 +279,7 @@ struct StepLinks: View {
       .onDisappear { editor.leaveLine() }
   }
 
-  func shared(_ link: RoadmapDomain.Step.Link, at place: Int) -> some View {
+  func shared(_ link: RoadmapDomain.Step.Link) -> some View {
     let address = LinkAddress(link.url)
     let title = link.label.nilIfEmpty ?? address?.host ?? link.url
     return Group {
@@ -285,7 +289,7 @@ struct StepLinks: View {
       guard !editor.writesLine else { return }
       starts = .line
       editor.rename(link.url, .shared, called: link.label)
-    }) { editor.removeLink(at: place) }).accessibilityIdentifier("roadmap-place-link")
+    }) { editor.take(.dropLink(link)) }).accessibilityIdentifier("roadmap-place-link")
   }
 }
 
@@ -328,15 +332,23 @@ struct StepSheetList: ViewModifier {
 
 // The sheet itself: as tall as its rows, or the whole screen, over which Kinds rises from the Kind row's menu. While one of
 // its own fields has the keyboard it stands only as tall as its rows, since the system takes the tallest size it is given.
+// A list pushed over Details' rows takes the whole screen, since its last rows are places a person would not look for under
+// the sheet's edge, and Back gives the rows their own height again.
 struct StepSheet: ViewModifier {
   let roadmap: RoadmapModel
   let height: StepSheetHeight
   let isTyping: Bool
+  var showsList = false
+  @State private var isWhole = false
   @Environment(\.dynamicTypeSize) private var typeSize
 
   func body(content: Content) -> some View {
+    let rows = PresentationDetent.height(height.whole)
+    let isLarge = typeSize.isAccessibilitySize || isWhole && !isTyping
     content.tint(RoadmapPalette.accent)
-      .presentationDetents(typeSize.isAccessibilitySize ? [.large] : isTyping ? [.height(height.whole)] : [.height(height.whole), .large]).presentationDragIndicator(.visible)
+      .presentationDetents(typeSize.isAccessibilitySize ? [.large] : isTyping ? [rows] : [rows, .large],
+                           selection: Binding(get: { isLarge ? .large : rows }, set: { isWhole = $0 == .large }))
+      .presentationDragIndicator(.visible).onChange(of: showsList) { isWhole = showsList }
       .presentationBackground(RoadmapPalette.canvas)
       .sheet(item: Binding(get: { roadmap.kinds }, set: { if $0 == nil { roadmap.closeKinds() } })) { RoadmapKinds(sheet: $0) }
   }

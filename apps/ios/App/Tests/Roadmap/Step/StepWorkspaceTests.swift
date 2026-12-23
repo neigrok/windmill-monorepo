@@ -9,7 +9,30 @@ import SyncEngine
 import SyncModelServer
 import SyncSchema
 import SyncTesting
+import UIKit
 @testable import Windmill
+
+// The owner of one line, which notes each change of it and after twenty takes no more: a field that changed it for ever
+// would hold the test for ever.
+@MainActor @Observable private final class LineOwner {
+  private(set) var told: [String] = []
+  private(set) var returns = 0
+  private var held = ""
+
+  var text: String {
+    get { held }
+    set {
+      guard newValue != held, told.count < 20 else { return }
+      told.append(newValue)
+      held = newValue
+    }
+  }
+
+  func goOn() {
+    returns += 1
+    text = ""
+  }
+}
 
 @Suite(.serialized) @MainActor struct StepWorkspaceTests {
   // A phone's engine in step mode on the model server, the runner roadmap's actions take, and what the phone remembers.
@@ -50,7 +73,7 @@ import SyncTesting
     for line in lines {
       editor.startLine(.subtask)
       editor.line = line
-      editor.enter()
+      editor.take(.line)
     }
   }
 
@@ -99,13 +122,13 @@ import SyncTesting
     let editor = try editor(of: "Read the wind", in: model)
     editor.startLine(.subtask)
     editor.line = "   "
-    editor.enter()
+    editor.take(.line)
     #expect(!editor.writesLine)
     editor.line = "  Watch the telltales for ten minutes "
-    editor.enter()
+    editor.take(.line)
     #expect(editor.draft.line == StepDraft.Line(.subtask))
     editor.line = "Check the harbour flag"
-    editor.enter()
+    editor.take(.line)
     await shows(model, "Read the wind", ["subtasks: [ ] Watch the telltales for ten minutes, [ ] Check the harbour flag", "note: none", "links: "], on: engine)
 
     let telltales = try #require(try workspace(of: "Read the wind", in: model).subtasks.first)
@@ -121,7 +144,7 @@ import SyncTesting
     editor.rename(telltales.id.description, .subtask, called: telltales.label)
     #expect(editor.line == "Watch the telltales for ten minutes" && !editor.draft.isChanged)
     editor.line = "Watch the telltales"
-    editor.enter()
+    editor.take(.line)
     #expect(editor.draft.line == nil)
     model.remove(try #require(try workspace(of: "Read the wind", in: model).subtasks.last))
     await shows(model, "Read the wind", ["subtasks: [x] Watch the telltales", "note: none", "links: "], on: engine)
@@ -149,24 +172,103 @@ import SyncTesting
     await shows(model, "Read the wind", ["subtasks: ", "note: none", "links: "], on: engine)
     let editor = try editor(of: "Read the wind", in: model)
     editor.startLine(.subtask)
-    let type = { (now: String, before: String) -> String in
-      HeldField.hold(now, after: before, in: Bindable(editor).line) { editor.enter() }
-    }
+    let line = Bindable(editor).line
+    let add: () -> Void = { editor.take(.line) }
 
-    #expect(type("Buy onins", "Buy onin") == "Buy onins")
-    #expect(type("Buy onions\n", "Buy onins") == "")
-    #expect(type("Sharpen \nthe knife", "Sharpen the knife") == "")
+    editor.line = "Buy onins"
+    HeldField.takeLines("Buy onions\n", in: line, returned: add)
+    editor.line = "Sharpen the knife"
+    HeldField.takeLines("Sharpen \nthe knife", in: line, returned: add)
+    #expect(!editor.writesLine)
     await shows(model, "Read the wind", ["subtasks: [ ] Buy onions, [ ] Sharpen the knife", "note: none", "links: "], on: engine)
 
-    #expect(type("https://example.com/knives", "") == "https://example.com/knives" && editor.draft.line?.kind == .link)
-    #expect(type("https://example.com/knives\n", "https://example.com/knives") == "")
+    editor.line = "https://example.com/knives"
+    HeldField.takeLines("https://example.com/knives\n", in: line, returned: add)
+    #expect(!editor.writesLine)
     await shows(model, "Read the wind", ["subtasks: [ ] Buy onions, [ ] Sharpen the knife", "note: none",
                                          "links: example.com | example.com | https://example.com/knives"], on: engine)
 
-    #expect(type("Dice them\n\nFry them\n", "") == "Dice them Fry them" && editor.writesLine)
-    #expect(type("Dice them Fry them\n", "Dice them Fry them") == "")
+    HeldField.takeLines("Dice them\n\nFry them\n", in: line, returned: add)
+    #expect(editor.line == "Dice them Fry them")
+    HeldField.takeLines("Dice them Fry them\n", in: line, returned: add)
     await shows(model, "Read the wind", ["subtasks: [ ] Buy onions, [ ] Sharpen the knife, [ ] Dice them Fry them", "note: none",
                                          "links: example.com | example.com | https://example.com/knives"], on: engine)
+  }
+
+  // Roadmap · iOS S.9: the last words and their Return may come in one frame, as they do when the keyboard corrects the word
+  // that Return ends. The words come and go once, and the field is empty for the next line. A second Return in that frame
+  // is not lost: it goes on once more, which on an empty line lowers the keyboard. Pasted lines are joined and go on not once.
+  @Test func wordsAndTheirReturnInOneFrameAreOneLine() async throws {
+    let owner = LineOwner()
+    let window = try window(showing: HeldField(prompt: "New Subtask", text: Bindable(owner).text) { owner.goOn() })
+    defer { window.isHidden = true; window.rootViewController = nil }
+
+    let field = try await textView(in: window)
+    field.insertText("Buy onions")
+    field.insertText("\n")
+    for _ in 0..<50 where owner.told.count < 2 || !field.text.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+
+    #expect(owner.told == ["Buy onions", ""] && owner.returns == 1)
+    #expect(field.text == "")
+
+    field.insertText("Sharpen the knife")
+    field.insertText("\n")
+    field.insertText("\n")
+    for _ in 0..<50 where owner.told.count < 4 || !field.text.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(owner.told == ["Buy onions", "", "Sharpen the knife", ""] && owner.returns == 3)
+    #expect(field.text == "")
+
+    field.insertText("Dice them\nFry them")
+    for _ in 0..<50 where field.text != "Dice them Fry them" { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(field.text == "Dice them Fry them" && owner.text == field.text && owner.returns == 3)
+  }
+
+  // Roadmap · iOS S.12: New Link keeps the keyboard from the first tap, and its first key begins a link's line, though the
+  // keys may come before the field's focus is told.
+  @Test func newLinkKeepsTheKeyboardAndBeginsALinksLine() async throws {
+    let (engine, runner, memory, suite) = phone(account: nil)
+    defer { memory.removePersistentDomain(forName: suite) }
+    _ = try RoadmapFixture.plantLearnToSail(runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, "Read the wind", ["subtasks: ", "note: none", "links: "], on: engine)
+    let editor = try editor(of: "Read the wind", in: model)
+    let window = try window(showing: NavigationStack { StepLinks(roadmap: model, editor: editor) })
+    defer { window.isHidden = true; window.rootViewController = nil }
+
+    let field = try await textView(in: window)
+    field.becomeFirstResponder()
+    for _ in 0..<10 { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(field.isFirstResponder)
+    #expect(editor.draft.line?.kind.rawValue == "shared")
+
+    editor.dropLine()
+    field.insertText("rya.org.uk/telltales")
+    #expect(editor.draft.line?.kind.rawValue == "shared" && editor.line == "rya.org.uk/telltales")
+
+    // The bar's Cancel, with a word the keyboard still holds: it comes as the keyboard goes, and the line stays dropped.
+    field.becomeFirstResponder()
+    field.setMarkedText("/flags", selectedRange: NSRange(location: 6, length: 0))
+    StepField.resign()
+    #expect(editor.line == "rya.org.uk/telltales/flags")
+    editor.dropLine()
+    for _ in 0..<10 { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(editor.draft.line?.text == nil && field.text == "" && !field.isFirstResponder)
+  }
+
+  // A window of the phone's own size over the app, showing the view.
+  func window(showing view: some View) throws -> UIWindow {
+    let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+    window.rootViewController = UIHostingController(rootView: view)
+    window.makeKeyAndVisible()
+    return window
+  }
+
+  // The system's view the shown field types into, once it is drawn.
+  func textView(in window: UIWindow) async throws -> UITextView {
+    func find(_ view: UIView) -> UITextView? { (view as? UITextView) ?? view.subviews.lazy.compactMap(find).first }
+    for _ in 0..<50 where find(window) == nil { try await Task.sleep(for: .milliseconds(100)) }
+    return try #require(find(window))
   }
 
   // Roadmap · iOS S.9: an address pasted whole on a new line makes it a link, and so does the symbol over the keyboard, with
@@ -191,13 +293,13 @@ import SyncTesting
     editor.startLine(.subtask)
     editor.line = "https://www.metoffice.gov.uk/weather"
     #expect(editor.draft.line?.kind == .link)
-    editor.enter()
+    editor.take(.line)
     editor.line = "Telltale guide"
     editor.turnLine()
-    editor.enter()
+    editor.take(.line)
     #expect(editor.writesLine && editor.draft.line?.isReady == false)
     editor.line = "rya.org.uk/telltales"
-    editor.enter()
+    editor.take(.line)
     // A link another surface wrote with an address no page opens stays in the overlay and off the page.
     guard case .committed = try runner.runAct(AddStepLink(tree: planted.tree, step: editor.step, item: WorkspaceLink.Changes(url: "javascript:alert(1)", title: "Run"))) else {
       Issue.record("the unopenable link was not written")
@@ -211,7 +313,7 @@ import SyncTesting
     let guide = try #require(try workspace(of: "Read the wind", in: model).links.last)
     editor.rename(guide.id.description, .link, called: guide.link.title)
     editor.line = "Telltale guide"
-    editor.enter()
+    editor.take(.line)
     model.remove(try #require(try workspace(of: "Read the wind", in: model).links.first))
     editor.startLine(.subtask)
     editor.line = "Gusts show as dark patches."

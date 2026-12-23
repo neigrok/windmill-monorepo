@@ -841,7 +841,8 @@ final class RoadmapCaptures: DesignCapture {
       let app = launch("roadmap-unconfirmed", look)
       XCTAssertTrue(app.staticTexts["8 of 8 done"].waitForExistence(timeout: 60))
       app.openYou()
-      app.reach(app.buttons["sign-out"]).tap()
+      app.openAccount()
+      app.buttons["sign-out"].tap()
       XCTAssertTrue(app.alerts["Sign out?"].waitForExistence(timeout: 30))
       return app
     }

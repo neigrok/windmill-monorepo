@@ -726,7 +726,7 @@ enum RoadmapFixture {
                   let leave = open.step(try step("leave").description) else { throw AppFailure(message: "New Step did not open over Learn to sail.") }
             editor.name = "Reefing basics"
             editor.description = "How to reduce sail area safely in stronger wind."
-            editor.set { $0.fields.color = "olive" }
+            editor.take(.kind("olive"))
             editor.toggle(wind, in: .requires)
             editor.toggle(leave, in: .opens)
             editor.confirm()

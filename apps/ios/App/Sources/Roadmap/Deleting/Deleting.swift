@@ -19,7 +19,8 @@ extension RoadmapModel {
     let subtrees: Bool
   }
 
-  // What goes with a step: the subtree it owns, and what the person keeps beside the step.
+  // What goes with a step: the subtree it owns, what the person keeps beside the step, and what they typed of it, or of a
+  // step under it, and have not saved.
   struct Belongings: Equatable {
     enum Subtree: Equatable {
       case none, unread, steps(Int)
@@ -29,6 +30,7 @@ extension RoadmapModel {
     let note: Bool
     let subtasks: Int
     let links: Int
+    var words = false
   }
 
   // The question a delete asks before anything is written, standing where it was asked. What goes is read as the question is
@@ -44,13 +46,17 @@ extension RoadmapModel {
     case roadmap(ListedRoadmap, from: Place)
   }
 
+  // A row asked about as it stands now, since the roadmap may change under its question.
+  func asItStands(_ row: Row) -> Row { shown?.step(row.id) ?? row }
+
   func belongings(of row: Row) -> Belongings {
     let workspace = shown?.workspaces[ID(RecordID(row.id))] ?? StepWorkspace()
-    let subtree: Belongings.Subtree = switch row.opening {
+    let subtree: Belongings.Subtree = switch asItStands(row).opening {
     case let opening? where opening.owned: opening.face == .unread ? .unread : .steps(opening.total)
     default: .none
     }
-    return Belongings(subtree: subtree, note: workspace.note != nil, subtasks: workspace.subtasks.count, links: workspace.links.count)
+    return Belongings(subtree: subtree, note: workspace.note != nil, subtasks: workspace.subtasks.count, links: workspace.links.count,
+                      words: shown.map { keepsWords(of: row.id, in: $0.id.description) } ?? false)
   }
 
   // The steps elsewhere that open the roadmap `roadmap` or one under it. None until the phone has read every roadmap of the
@@ -77,6 +83,7 @@ extension RoadmapModel {
   func askDelete(_ row: Row, by door: Door) {
     guard shown != nil else { return }
     if door == .page { telemetry.event("roadmap_board_step_action", properties: ["surface": "document", "action": "delete"]) }
+    editor(of: row.id)?.keep()
     question = .step(row, by: door)
   }
 

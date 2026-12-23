@@ -25,7 +25,7 @@ both the live workout and receipt flows, so its status follows both.
 | Chronological log and row kinds | 4, 7, 8 | Bodyweight is part of the chronological log, including a weigh-in recorded between two same-day workouts. Workouts, weigh-ins and new bests have distinct treatments and actions. Weigh in floats on the canvas without a full-width backing panel. | [timeline dark](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1153-2765), [daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1153-2892), [swipe](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1185-4905). |
 | Weigh-in presentation | 5, 6 | The calendar permits another date to be selected. Keyboard and sheet layout avoid excess bottom space and an over-tall sheet. | [typing](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1191-5884), [calendar](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1370-10395), [invalid value](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1370-10756), [correction](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1370-10939). |
 | Live workout | 9, 10 | The phone ledger is compact; the unapproved sets/unit/dots strip is removed. Add movement opens a usable picker, adds the selected movement and returns to the logger. | [rack](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1150-2352), [picker](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1365-9267), [selection result](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1365-9340). |
-| Workout receipt | 11 | Crown + Share with Coach and Done use two spaced full-width actions. Discard is in a native top-corner ellipsis menu. Behavior and reachable touch targets are preserved. | [receipt](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1182-4744), [top-corner menu](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1370-38831), [discard confirmation](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1370-38879). |
+| Workout receipt | 11 | One list: the workout in one line, its record, a line per movement and the routine's switch. Coach, with its crown, stands beside Done. Discard is in the menu under the open workout's name. | [receipt](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2369-17201), [title menu](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=2382-17503). |
 | Routine movement editor | 12 | Targets are editable on the same screen as exercise name and equipment; the separate Targets screen is removed. | [editor dark](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1181-4473), [editor daylight](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1367-10387), [creation with keyboard](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1367-9840). |
 
 All frames below are in the same Figma file as the links above. Paired IDs are dark/daylight. A flow's
@@ -112,17 +112,14 @@ for large text. Movement paging dots and elapsed/rest clocks remain; the duplica
 Assembly dismisses into one populated picker; selection returns to the live logger with the new
 movement current and existing set/draft data intact. Cancel leaves the workout unchanged.
 
-Receipt actions are two full-width controls: **👑 Share with Coach** as secondary glass, then prominent
-**Done**. Each is 52 points high at default text size, with 12-point separation, 16-point side insets,
-16 points of top breathing room and the actual bottom safe inset. Heights grow with text. Content
-scrolls above the action region. The approved gold crown uses the original-color `gym/coach-crown`
-asset in `Sources/Theme/Theme.xcassets`; it changes no entitlement behavior.
+The receipt's foot holds **Coach**, secondary glass with the original-color `gym/coach-crown` asset from
+`Sources/Theme/Theme.xcassets`, beside the prominent **Done**, which fills the rest of the line. Each is 52 points high at default
+text size, 12 points apart, with 16-point side insets, 16 points of top breathing room and the actual bottom safe inset.
+Heights grow with text, and at accessibility sizes Coach stands over Done. Content scrolls above them. The crown changes no
+entitlement behavior.
 
-A native 44-point ellipsis `UIButton` / `UIMenu` occupies the top-trailing toolbar with accessibility label
-**Workout options**. Its destructive **Discard workout** item opens the existing confirmation with
-the workout's actual set count. Menu dismissal and confirmation Cancel preserve the originating
-normal, early or first receipt; confirmed discard opens the Log; refusal keeps the receipt and its
-transient. Account transitions disable the toolbar menu as well as the bottom actions. Share retains
+The receipt discards nothing. The open workout is discarded from the menu under its name, a finished one from its page or
+the Log, each after the question with the workout's actual set count. Account transitions disable the foot. Coach retains
 `coachUnavailable` gating and the existing sign-in/unavailable hints. Its contextual request keeps
 `send: true`, including sign-in continuation. Done opens workout detail. The first-receipt Keep
 invitation and failed-review retry stay reachable.
@@ -240,7 +237,7 @@ Native suites live in `Tests/Gym`, `GymWorkoutFlowTests`, `GymCoachFlowTests`,
 The unit scheme is `WindmillUnitTests`. Nightly and design suites require
 `TEST_RUNNER_WM_NIGHTLY_UI=1` and `TEST_RUNNER_WM_DESIGN_CAPTURE=1`, respectively. Follow
 `apps/ios/App/README.md` for generation, fixture and owned-simulator setup. Local commands use
-`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`, Xcode 27.1, as CI does.
+`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`, Xcode 27.3, as CI does.
 
 Local-stack acceptance follows `.claude/skills/verify/SKILL.md`: isolated Postgres/backend/Vite,
 fixture accounts, real native writes, and inspection of structured write logs, first-party event

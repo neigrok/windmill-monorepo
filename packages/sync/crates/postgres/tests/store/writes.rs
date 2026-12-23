@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::slice;
 use std::sync::Arc;
 
@@ -8,7 +9,7 @@ use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId, Requ
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, Object};
 use sync_core::row::Row;
-use sync_core::seq::{IntentNumber, Seq};
+use sync_core::seq::{IntentNumber, NameOrder, Seq};
 use sync_core::stamp::{Actor, ServerStamp, Stamp};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
@@ -16,6 +17,7 @@ use sync_server::ports::store::{
     ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
     RowWrite, ScopeHead, Store, StoredResult, TextField, WriteTransaction,
 };
+use sync_server::revisions::RevisionPrune;
 
 use crate::database::{
     probe_registry, probe_scope, probe_tree, row_write, with_registry_store, with_store,
@@ -77,7 +79,8 @@ async fn a_revision_reads_by_its_key_and_a_prune_keeps_the_latest_of_its_field_a
         let key =
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64, text: &str| {
-            Revision::new(key(field, rev), text, Object::default())
+            let archived_at = EpochMs::new(1000 * rev).unwrap();
+            Revision::new(key(field, rev), text, Object::default(), archived_at)
         };
 
         let mut batch = Batch::new();
@@ -92,7 +95,7 @@ async fn a_revision_reads_by_its_key_and_a_prune_keeps_the_latest_of_its_field_a
 
         let mut batch = Batch::new();
         batch.keep_revision(revision(&title, 3, "Biggest task"));
-        batch.prune_revisions(title.clone(), 2);
+        batch.prune_revisions(RevisionPrune::Latest(BTreeMap::from([(title.clone(), 2)])));
         write.commit(batch).await.unwrap();
 
         let mut write = store.maintain().await.unwrap();
@@ -250,7 +253,8 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
         let revision = |rev: u64, text: &str, archive: &str| {
             let key = RevisionKey::new(title.clone(), Seq::new(rev).unwrap());
             let archive = Json::parse(archive.as_bytes()).unwrap();
-            Revision::new(key, text, archive.as_object().unwrap().clone())
+            let archived_at = EpochMs::new(1000 * rev).unwrap();
+            Revision::new(key, text, archive.as_object().unwrap().clone(), archived_at)
         };
         let result_key = ResultKey::new(replica, IntentNumber::new(1).unwrap());
         let request_key = RequestKey::new(john.clone(), RequestId::new("Big request").unwrap());
@@ -268,6 +272,7 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
             .put(&[Account::new(
                 john.clone(),
                 AccountName::new("John Doe").unwrap(),
+                NameOrder::ZERO,
             )])
             .await
             .unwrap();
@@ -284,7 +289,7 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
             second.put_result(StoredResult::new(result_key, second_digest, Some(done), 2));
             second.put_request(request);
             second.keep_revision(revision(2, "Big text", r#"{"title": "Big task"}"#));
-            second.prune_revisions(title.clone(), 2);
+            second.prune_revisions(RevisionPrune::Latest(BTreeMap::from([(title.clone(), 2)])));
             second
         };
         let mut write = store.maintain().await.unwrap();
@@ -293,6 +298,7 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
             .put(&[Account::new(
                 john.clone(),
                 AccountName::new("Johnny Doe").unwrap(),
+                NameOrder::ZERO,
             )])
             .await
             .unwrap();
@@ -304,7 +310,11 @@ async fn a_bookkeeping_record_written_again_stands_whole_and_a_prune_counts_its_
 
         assert_eq!(
             accounts,
-            [Account::new(john, AccountName::new("Johnny Doe").unwrap())]
+            [Account::new(
+                john,
+                AccountName::new("Johnny Doe").unwrap(),
+                NameOrder::ZERO
+            )]
         );
         assert_eq!(stored.replicas(), second().replicas());
         assert_eq!(stored.results(), second().results());

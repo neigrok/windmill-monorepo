@@ -105,6 +105,14 @@ jobs:
           ANALYTICS_TELEGRAM_TOKEN: ${{ secrets.ANALYTICS_TELEGRAM_TOKEN }}
           ANALYTICS_TELEGRAM_CHAT_ID: ${{ secrets.ANALYTICS_TELEGRAM_CHAT_ID }}
           ANALYTICS_TELEGRAM_OWNER_ID: ${{ secrets.ANALYTICS_TELEGRAM_OWNER_ID }}
+          # The roadmap service's three, set together or not at all: the password of windmill_roadmap, its database role;
+          # the bearer of the server's internal doors, which the service presents; and the bearer of the service's own,
+          # which the server will present. None ⇒ the deploy leaves the service out (backend/deploy/README.md).
+          ROADMAP_DB_PASSWORD: ${{ secrets.ROADMAP_DB_PASSWORD }}
+          ROADMAP_PLATFORM_SECRET: ${{ secrets.ROADMAP_PLATFORM_SECRET }}
+          ROADMAP_INTERNAL_SECRET: ${{ secrets.ROADMAP_INTERNAL_SECRET }}
+          # Whether Caddy sends the service roadmap's paths, on or off. Off until the cut-over: the service stands dark.
+          ROADMAP_ROUTES: ${{ vars.ROADMAP_ROUTES || 'off' }}
           DOMAIN_APP: ${{ vars.DOMAIN_APP }}
           DOMAIN_API: ${{ vars.DOMAIN_API }}
           ACME_EMAIL: ${{ secrets.ACME_EMAIL }}
@@ -341,7 +349,9 @@ jobs:
             python3 backend/deploy/image_inputs.py "$IMAGE_TAG"
             for key in POSTGRES_PASSWORD SUBSCRIPTIONS_DB_PASSWORD SUBSCRIPTIONS_INTERNAL_TOKEN AI_DB_PASSWORD ANALYTICS_DB_PASSWORD \
                        ANALYTICS_READER_DB_PASSWORD ANALYTICS_TIME_ZONE ANALYTICS_TELEGRAM_TOKEN \
-                       ANALYTICS_TELEGRAM_CHAT_ID ANALYTICS_TELEGRAM_OWNER_ID AI_PASS_KEYS AI_CARRY_KEY \
+                       ANALYTICS_TELEGRAM_CHAT_ID ANALYTICS_TELEGRAM_OWNER_ID \
+                       ROADMAP_DB_PASSWORD ROADMAP_PLATFORM_SECRET ROADMAP_INTERNAL_SECRET ROADMAP_ROUTES \
+                       AI_PASS_KEYS AI_CARRY_KEY \
                        AI_PASS_PRIVATE_SEED AI_PASS_KID AI_PASS_MIN_VERSIONS AI_PASS_ENVIRONMENT \
                        AI_FUNDING_SECRET AI_OPERATOR_SECRET AI_READER_SECRET AI_ANTHROPIC_KEY AI_OPENAI_KEY \
                        DOMAIN_APP DOMAIN_API ACME_EMAIL CF_IPS \
@@ -368,6 +378,10 @@ jobs:
             printf 'APPLE_PRIVATE_KEY=%s\n' "$(printf '%s' "${APPLE_PRIVATE_KEY:-}" | tr -d '\r\n')"
           } >> rendered.env
 
+          # Some of the roadmap service's secrets without the others, or a malformed one, is refused by name here.
+          roadmap_service=$(python3 backend/deploy/roadmap_settings.py rendered.env)
+          echo "Roadmap service: $roadmap_service"
+
           printf '%s\n' "$SSH_KEY" > deploy_key && chmod 600 deploy_key
           PORT="${SSH_PORT:-22}"
           # A connection that stops answering ends after six unanswered keepalives, about three minutes, instead of
@@ -385,9 +399,10 @@ jobs:
           fi
 
           # A folder left by a refused candidate would take the next copy inside it, so it goes first.
-          $SSH "$SSH_USER@$SSH_HOST" 'mkdir -p ~/windmill && rm -rf ~/windmill/subscriptions-db.next ~/windmill/ai-db.next ~/windmill/analytics-db.next'
+          $SSH "$SSH_USER@$SSH_HOST" 'mkdir -p ~/windmill && rm -rf ~/windmill/subscriptions-db.next ~/windmill/ai-db.next ~/windmill/analytics-db.next ~/windmill/roadmap-db.next'
           scp -i deploy_key -P "${PORT}" ${OPTIONS} \
-            backend/deploy/deploy-production.sh backend/deploy/sync_compatibility.py sync-cutover.json rendered.env \
+            backend/deploy/deploy-production.sh backend/deploy/sync_compatibility.py backend/deploy/roadmap_settings.py \
+            sync-cutover.json rendered.env \
             "$SSH_USER@$SSH_HOST:windmill/"
           scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/subscriptions-db "$SSH_USER@$SSH_HOST:windmill/subscriptions-db.next"
@@ -395,6 +410,8 @@ jobs:
             backend/deploy/ai-db "$SSH_USER@$SSH_HOST:windmill/ai-db.next"
           scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/analytics-db "$SSH_USER@$SSH_HOST:windmill/analytics-db.next"
+          scp -r -i deploy_key -P "${PORT}" ${OPTIONS} \
+            backend/deploy/roadmap-db "$SSH_USER@$SSH_HOST:windmill/roadmap-db.next"
           scp -i deploy_key -P "${PORT}" ${OPTIONS} \
             backend/deploy/docker-compose.yml "$SSH_USER@$SSH_HOST:windmill/docker-compose.next.yml"
           scp -i deploy_key -P "${PORT}" ${OPTIONS} \

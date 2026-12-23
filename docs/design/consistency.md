@@ -258,10 +258,11 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
     any longer, a workout made and deleted, it counts its changes (*2 changes*), as iOS does for a room holding only
     unnamed kinds. Its confirmation reads *Discard 2 movements and your settings?* (`gymRuntime.js` `signInWork`).
     Designer to draw the extra rows, or rule that the phones name them too.
-- **7g · Notes account-only.** Signed out, Notes is a sign-in door, and the signed-out Coach greeting
-  (boards 01.1–01.2) offers saving notes only after sign-in. `../foundation/mobile/gym_coach.md`
-  Appendix C gives `save_note` `seats: bound` to match, so a signed-out Coach turn is not offered it.
-  Rule whether Notes opens signed out, which would make `save_note` `seats: any`.
+- **7g · Notes opens signed out (owner ruling, 2026-12-22).** Notes is for everyone, with no sign-in door on any surface;
+  signed out the notes stay on the phone and join the account at sign-in. iOS builds it (Shell iOS S.10 `896:15385`). Still
+  to follow: Android's and the web's Notes, and Coach's `save_note`, which `../foundation/mobile/gym_coach.md` Appendix C
+  gives `seats: bound`, so a signed-out Coach turn is not offered it and the greeting (01.1–01.2) offers saving notes only
+  after sign-in.
 - **7i · A weight at the bound.** Web and Android refuse 19.996 kg against the 20 kg minimum. Under
   the engine a commit rounds to the quantum (0.01) and admission checks the rounded value (A.2
   `weighin` `kg` 20–400; engine §7.1 step 4), so 19.996 is saved as 20.00. Rule whether the sheet
@@ -296,11 +297,10 @@ Canon: `backend/AUTH.md` "Identities" and the Figma section
 Apple sign-in is off in every build, so no surface draws it yet.
 
 - **8b · The fork-guard footnote.** Boards 14, 02b and 16a carry no footnote;
-  `AccountSheet.swift` `authDoors` still draws *Signed up with email before? Use email, so it stays
-  one account.* Remove it in the change that ships 23a, never before: until then it is the only
-  guard.
+  iOS draws none (`You/SignInDoors.swift`).
 - **8f · How you sign in, everywhere.** Boards 24a–24d (section 4b): every surface lists the
-  account's doors, which `GET /v1/me` returns as `signInMethods`: iOS You under **How you sign in**, web Settings'
+  account's doors, which `GET /v1/me` returns as `signInMethods`: iOS Account, behind the name in You, under **How you
+  sign in** (S.7 `895:16283`), web Settings'
   Account under **Sign in with** (S.01), by each door's name alone; Android `YouSheet.kt` lists no doors.
 - **8g · Web Google forks the same way.** On the web, a Google address that differs from the
   account's creates a second account with no question. Decide whether Continue with Google asks
@@ -427,10 +427,10 @@ and Android disagree.
   lists *Earlier records* (Android 05.1, 05.6). What counts as a new best is ruled for every surface by the shared
   vectors (`packages/api-contract/gym/domain/training-reads.json`, `ProgressRecords`): a movement's first estimate is its baseline, and a new best beats
   the best before it as the log states both, to 0.1 kg. Android Record uses the shared superseded-record
-  identities for Earlier records, excluding the standing best. Two iOS reads still compare exact estimates: the Record's **Earlier
-  records** and *Best e1RM* walk `MovementProgress.records`, so a step the log does not call a new
-  best can stand there at the same stated value as the best before it; and the receipt's *Personal
-  record* is the server's (`Review.cpp` `recordFor`), which needs a prior estimate but compares
+  identities for Earlier records, excluding the standing best. Two iOS reads still compare exact estimates: the Record's
+  *Estimated best* and its *Records* walk `MovementProgress.records`, so a step the log does not call a new
+  best can stand there at the same stated value as the best before it; and the receipt's
+  record is the server's (`Review.cpp` `recordFor`), which needs a prior estimate but compares
   exactly. Rule whether both follow the stated rule.
 - **9q · Where Weigh in sits (owner rulings, 2026-10-22; build).** Both phones float *Weigh in*
   bottom-end over The log: iOS as the labelled glass capsule (target 05.1), Android as the M3
@@ -438,9 +438,9 @@ and Android disagree.
   Android builds it as `GymExtendedFab` over The log (`ui/LogScreen.kt:183`), the list's bottom
   padding keeping its last row clear.
 - **9r · No Gym settings anywhere (owner ruling, 2026-10-22; Android build).** Neither phone has a
-  Gym settings page. On iOS, Notes and Connected log are reached from You's Settings
-  (`AccountSheet.swift:419-431`) and a hidden workout from the tab bar's accessory on iOS 26 and the
-  **Hidden** row at the head of The log on iOS 18 (board 03.5). Android draws the same: You holds
+  Gym settings page. On iOS, Notes opens from Coach's bar, beside History (Shell iOS S.9 `896:15316`), the page Android
+  calls Connected log is You's *Connected tools* (S.1), and a hidden workout is reached from the tab bar's accessory on iOS
+  26 and the **Hidden** row at the head of The log on iOS 18 (board 03.5). On Android You holds
   *Notes*, *Connected log*, *About Windmill* (Shell · Android 16a/16b), the workout bar's trailing
   action is *Hide*, and Units go. Android builds this: the room gives You its *Notes* and
   *Connected log* rows (`GymRoom.kt:375-376`) beside *About Windmill* (`app/MainActivity.kt:282`),
@@ -612,13 +612,13 @@ and Android disagree.
 
   Deletes outside swipes keep their native form: context-menu *Delete routine*, *Delete set*,
   *Delete conversation*, *Discard workout*; the editor's *Delete routine*; the sheets' *Delete set*,
-  *Delete weigh-in*, *Delete note*; Inspect's *Discard workout*; and the receipt's top-corner
-  options menu with *Discard workout* and its confirmation.
+  *Delete weigh-in*, *Delete note*; Inspect's *Discard workout*; and *Discard Workout* in the menu
+  under the open workout's name, with its confirmation.
 - **10x · Log and editing differences between the build and canon.** These differences remain
   alongside the six flow contracts in 10y:
   - Workout detail's tiles share one card parted by hairlines (05.3), and the one session
-    constructor draws them so on Inspect too, where 07.2 draws one card without hairlines; the
-    receipt sets each tile on its own card, as 03.7 draws them. Settle one form for 05.3 and 07.2.
+    constructor draws them so on Inspect too, where 07.2 draws one card without hairlines.
+    Settle one form for 05.3 and 07.2.
   - The Equipment menu (05.10) draws Bodyweight third; the build lists it last, as Create movement
     does (Barbell, Dumbbells, Machine, Cable, Kettlebell, Bodyweight), from the one
     `MovementEquipment.choices`. Its basis help is the one `MovementEquipment.help`, so Edit
@@ -628,11 +628,14 @@ and Android disagree.
     the rest as the body, and a longer first line keeps the whole text in the body under a title cut
     at a word boundary with *…*, which is how it reaches the other surfaces. Coach's `save_note` and
     the rules are unchanged.
+  - Buttons are written both ways on iOS: *Add Movement*, *New Routine*, *Hide Workout* and *Discard Workout* on the
+    boards W.11 and R.19, *Add movement* in the workout, its menus and the movement picker, and *New routine*, *Edit
+    routine* and *Discard workout* elsewhere. Settle one case for every button.
 - **10y · Approved iOS Gym flow corrections.** The [six-flow handoff](../engineering/ios-gym-ui-flows.md)
   covers fresh Coach entry with retained history, stable tabs and composer; chronological and
   distinct Log entries with date headings and weigh-in separators; the compact weigh-in and native
-  graphical calendar; the compact workout ledger and movement picker; two full-width receipt actions
-  with the Coach crown and a top-corner Discard menu; and one movement form with inline targets. The affected
+  graphical calendar; the compact workout ledger and movement picker; the receipt's Coach, with its crown,
+  beside Done; and one movement form with inline targets. The affected
   Dark and Daylight boards have human approval. Designer runtime review accepts the captured states
   of all six flows; Coach and receipt large-text pixels are outside that review. Current delivery status
   lives on the Figma flows; scoped native and local-stack evidence is in the engineering handoff and PR. Dogfood
@@ -650,11 +653,8 @@ and Android disagree.
   routine change applies for next time), the in-flight plan edits (03.26–03.32), and the rest target
   outside the app on the expanded Island (04.6) and the compact Lock Screen card (04.7, task 69),
   neither of which says what is unsent. 04.3's expanded presentation draws a moving rest bar the build
-  does not carry; 04.6 is what it draws. Where 03.32 and the build differ, for the designer to settle:
-  the receipt's PLAN CHANGES card speaks the proposal card's diff language, so a changed set reads
-  *Set 1 · 8 × 10 kg → 8 × 12.5 kg* and every set line of a changed movement stands (03.32 draws
-  *10 × 8 → 12.5 × 8* and the changed set alone); and a reorder an applied Coach change made counts in
-  *‹n› changes* but draws no Moved block, since the plan's diff carries no order lines.
+  does not carry; 04.6 is what it draws. The receipt says each change under its movement
+  (W.13), a reorder as *Moved* under each movement that moved.
   Coach answers during an open workout on the web, iOS and Android alike.
 - **The rack's load is its field (owner ruling 2026-11-06; 03.23A 🚀 In production 2026-11-07).** Board
   03.23 in the Gym · iOS file (`vdmdiKWrmZoS1FtcvJRf6O`) drew the numeral turning into a field while the
@@ -726,8 +726,8 @@ and Android disagree.
   draw it: Gym [`1811:64816`](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=1811-64816) and Journal
   [`231:431`](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=231-431), on the Figma variable
   `ios/radius/card`. The sections of the system's inset-grouped lists and forms keep the system's corners, about
-  26 pt on iOS 26 and 27 and 10 pt on iOS 18: Edit movement, workout detail, the Record's *Earlier records*, the
-  receipt's *Personal record* and *Performed*, Fix workout and the weigh-in. SwiftUI has no public API for a list
+  26 pt on iOS 26 and 27 and 10 pt on iOS 18: Edit movement, workout detail, the receipt's record and movements,
+  Fix workout and the weigh-in. SwiftUI has no public API for a list
   section's radius. For the designer: whether the boards draw those sections at the system's radius.
 
 ## Onboarding
@@ -1677,7 +1677,7 @@ words centred beneath in balanced lines.
   room's own line once three reads in a row of the page a take left have failed, *Your words are saved. To write,
   close Windmill and open it again.* (owner 2026-12-13, [journal-talk.md](../foundation/journal-talk.md) R-23), and
   the usual failed read's line before it. No board of Talk you can see or of 03 draws either over Talk's held page.
-  Draw both under today's page, with Write and Talk disabled and no band, beside 03T.17.
+  Draw both under today's page, with Write and Talk disabled and no Undo, beside J.4.
 - **Talk · the timed Stop's element.** The NOTE names a `Label` with `.titleAndIcon`; the system's bottom bar draws a
   Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
   Bring the NOTE to the build.
@@ -1699,15 +1699,12 @@ words centred beneath in balanced lines.
   separately. Owner ruling (2026-11-29): the label stays at the page's level and is reworded so it is true of a
   page that holds a voice note, on the iPhone and the web. The words are a designer's to draft and the owner's to
   approve; the work is tracked on the dogfood node `echoes-voice-note-label-is-per-page`.
-- **iOS journal first run · R117.** AX3 keeps the longer privacy fact in a scrollable page.
 - **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
   invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws
   all three.
-- **iOS echo count while its sheet stands.** Journal · iOS 02.3P–02.6P draw the open count as
-  `.borderedProminent`, a filled lamp capsule; the calm-and-private ruling admits no `.borderedProminent`
-  and no filled accent button in the room, so the count is the same lamp-soft capsule in both states, in a
-  44 pt target a stock mini capsule cannot hold, and its VoiceOver value says Open. Redraw the open count,
-  or rule the exception.
+- **iOS echo answers' ground.** J.5 and J.6 draw *Useful* and *Not useful* straight on the sheet. The build seats them
+  on the band every sheet shares (`reachBand(onSurface: true)`), whose hard scroll edge draws a line and a lighter strip
+  behind them, so a long list never reads through the answers. Redraw them on the band, or rule a soft edge here.
 
 - **Mood and energy entry.** [Input alternatives](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=204-1159)
   compare quiet rails, a folded picker and a number ribbon. The folded picker is the recommendation,
@@ -2146,7 +2143,7 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
   (`app/MainActivity.kt` `EngineAccountDecision`). `store/WriteOutcomes.kt` `SaveState.line` words
   each state, but no screen draws it. iOS's workout draws no band either, and its Finish ends the
   workout on the phone all the same (PARITY rows 51, 57); the app-wide *Update required* alert
-  (`UpdateRequiredAlert`) and You's *Syncing paused · update Windmill* say why. A 4xx refusal
+  (`UpdateRequiredAlert`) and You's *Syncing paused* over *Get the update* say why. A 4xx refusal
   other than 401 and 426 likewise names no blocker. Under the owner's 2026-11-03 ruling (11z, D1)
   the update state belongs to the You row and the screen it opens, never to the workout.
 - **11z · Review wave D1–D7 (owner rulings 2026-11-03).** The 2026-11-02 external review of the
@@ -2248,8 +2245,8 @@ question; the rest are below. iOS paths are under `apps/ios/App/Sources/Gym/`, A
   has a readable receipt and two main actions: crowned *Share with Coach* and *Done*, each 56 dp
   with 12 dp between. *Discard* is in the native top-end overflow and asks once. Task 14 implements
   normal, ended-early and first signed-out variants; the first-workout Keep line follows 12f.
-- **12e · Delete account (owner ruling; build on every layer).** Both phones, signed in, from You's
-  last row: an explanation, *Type your email to confirm*, *Deleting…*, *Your account is deleted* /
+- **12e · Delete account (owner ruling; build on every layer).** Both phones, signed in, from the last row of You (on
+  iOS of Account, behind the name in You): an explanation, *Type your email to confirm*, *Deleting…*, *Your account is deleted* /
   *Sign in before Nov 21 to bring it back.*, and *Couldn’t delete your account. Check your connection
   and try again.* (Shell iOS section 4c `47:3852`, boards 27a–27e; Shell Android `33:1568`, 27a
   `54:1269`–27e `54:1606`). iOS builds it (`AccountDeletion.swift`); Android does not. Two iOS states

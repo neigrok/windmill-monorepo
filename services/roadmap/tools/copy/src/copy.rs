@@ -76,7 +76,7 @@ impl CopyRoadmap {
         }
         report.pass(Step::Prove);
 
-        let rails = RailsMap::new(Arc::clone(self.binding.registry()));
+        let rails = RailsMap::new(Arc::clone(self.binding.registry()), self.server_now);
         let import = rails.import(&snapshot).map_err(|error| report.stop(Step::Map, error))?;
         report.pass(Step::Map);
 

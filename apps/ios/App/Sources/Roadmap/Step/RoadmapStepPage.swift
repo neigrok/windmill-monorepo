@@ -38,6 +38,9 @@ struct RoadmapStepPage: View {
   @State private var waitsUnfolded = false
   @State private var fold = TextFold()
   @State private var starts: StepField?
+  // The stack shows this page. Another of the same step may stand under it, whose editor is this one's, and only the page
+  // shown asks what the editor asks.
+  @State private var isShown = false
   @FocusState private var focused: StepField?
   @Environment(\.dismiss) private var dismiss
 
@@ -68,7 +71,7 @@ struct RoadmapStepPage: View {
       }.listRowBackground(Color.clear).listRowSeparator(.hidden)
         .listRowInsets(EdgeInsets(top: 0, leading: RoomSpace.small, bottom: 0, trailing: RoomSpace.small))
       if let editor {
-        StepCard(roadmap: roadmap, editor: editor, workspace: isGone ? StepWorkspace() : page.workspace, focused: $focused, starts: $starts)
+        StepCard(roadmap: roadmap, editor: editor, workspace: isGone ? StepWorkspace() : page.workspace, isShown: isShown, focused: $focused, starts: $starts)
       }
     }.listStyle(.insetGrouped).listSectionSpacing(RoomSpace.related).scrollContentBackground(.hidden).contentMargins(.top, 0, for: .scrollContent)
       // The rows bring their own 44 pt, which a heading over the steps under the line does without.
@@ -88,9 +91,9 @@ struct RoadmapStepPage: View {
         if let editor, asks {
           ToolbarItem(placement: .topBarLeading) {
             Button("Back", systemImage: "chevron.backward") {
-              focused = nil
+              StepField.resign()
               editor.cancel(goesBack: true)
-            }.modifier(DiscardQuestion(editor: editor, goesBack: true) { dismiss() }).accessibilityIdentifier("roadmap-step-back")
+            }.modifier(DiscardQuestion(editor: editor, goesBack: true, isShown: isShown) { dismiss() }).accessibilityIdentifier("roadmap-step-back")
           }
         }
         if roadmap.owns && !isGone {
@@ -99,18 +102,21 @@ struct RoadmapStepPage: View {
       }.roomBar(.roadmap)
       .roadmapFoot(roadmap, typing: focused != nil) {
         if let editor, focused != nil || editor.draft.isChanged {
-          EditBar(unsaved: editor.unsaved, saves: editor.draft.isReady) {
+          EditBar(editor: editor, saves: editor.draft.isReady) {
             cancel(editor)
           } save: {
-            focused = nil
+            StepField.resign()
             editor.confirm()
           } between: {
-            if focused == .line, editor.draft.line?.renames == nil { LineKinds(editor: editor) { starts = .note } }
-          }.modifier(DiscardQuestion(editor: editor))
+            if focused == .line, let line = editor.draft.line, line.kind != .shared, line.renames == nil {
+              LineKinds(editor: editor) { starts = .note }
+            }
+          }.modifier(DiscardQuestion(editor: editor, isShown: isShown)).modifier(DeleteNoteQuestion(editor: editor, saves: true, isShown: isShown))
         } else if roadmap.owns {
           StepFoot(roadmap: roadmap, row: row)
         }
       }
+      .onAppear { isShown = true }.onDisappear { isShown = false }
       .onChange(of: focused) { left, now in
         if left == nil, now != nil { editor?.began() }
         if now != nil { starts = nil }
@@ -121,7 +127,7 @@ struct RoadmapStepPage: View {
   // The cross drops the line being written alone, and else lets the whole draft go.
   func cancel(_ editor: StepEditor) {
     let isLine = focused == .line
-    focused = nil
+    StepField.resign()
     if isLine { editor.dropLine() } else { editor.cancel() }
   }
 
@@ -204,15 +210,19 @@ struct RoadmapStepPage: View {
       .accessibilityIdentifier("roadmap-step-description")
   }
 
-  // The links the step shares whose address the page opens, and one still being written, which an app closed under Details
-  // left here.
+  // The links the step shares whose address the page opens, and the line of one that Details left unconfirmed: a new one
+  // last, or one renamed in its place.
   @ViewBuilder func links(of row: RoadmapModel.Row, by editor: StepEditor?) -> some View {
     ForEach(Array(row.step.links.enumerated()), id: \.offset) { link in
-      if let address = LinkAddress(link.element.url) {
+      if let editor, editor.renames(linkAt: link.offset) {
+        LineField(editor: editor, kind: .shared, focused: $focused, starts: $starts)
+      } else if let address = LinkAddress(link.element.url) {
         StepLinkRow(title: link.element.label.nilIfEmpty ?? address.host ?? link.element.url, opens: address.url).accessibilityIdentifier("roadmap-step-link")
       }
     }
-    if let editor, editor.draft.line?.kind == .shared { LineField(editor: editor, kind: .shared, focused: $focused, starts: $starts) }
+    if let editor, let line = editor.draft.line, line.kind == .shared, line.renames == nil {
+      LineField(editor: editor, kind: .shared, focused: $focused, starts: $starts)
+    }
   }
 
   // The line's words: the kind's name, or the hue's where no kind names it, then what the step waits for, what finishing it

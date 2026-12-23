@@ -3,8 +3,8 @@ import DomainKit
 import GymDomain
 import SyncCore
 
-// This workout (03.4): each movement's sets against its plan, a gym/done check once every planned set is logged, Add
-// movement as the list's last row, and Hide workout.
+// This workout (03.4): each movement's sets against its plan, a gym/done check once every planned set is logged, and Add
+// movement as the list's last row.
 struct WorkoutAssembly: View {
   @Bindable var workout: WorkoutState
   let add: () -> Void
@@ -14,23 +14,17 @@ struct WorkoutAssembly: View {
     NavigationStack {
       List {
         Group {
-          Section {
-            ForEach(Array(workout.walk.order.enumerated()), id: \.element) { index, id in
-              let ledger = workout.ledger(id), exercise = workout.gym.catalogue.find(id)
-              OrderedMovementRow(exercise: exercise, index: index, count: workout.walk.order.count,
-                                 removable: workout.canRemove(id), identifier: "workout-movement-\(id)",
-                                 open: { workout.select(id); if workout.selected == id { dismiss() } },
-                                 move: { move(index, by: $0) }, remove: { workout.remove(id) }, edit: { exerciseToEdit = $0 }) {
-                GymRow(title: exercise?.name ?? String(localized: "Movement"), meta: ledger.tally, trailing: ledger.complete ? .check : nil)
-                  .tint(GymPalette.done)
-              }.accessibilityAddTraits(workout.selected == id ? .isSelected : [])
-            }.onMove { workout.move(from: $0, to: $1) }
-            Button("Add movement", systemImage: "plus.circle.fill", action: add).accessibilityIdentifier("workout-assembly-add")
-          }
-          Section {
-            Button("Hide workout") { if workout.gym.hideWorkout() { dismiss() } }
-              .disabled(workout.gym.accountTransition).accessibilityIdentifier("workout-hide")
-          }
+          ForEach(Array(workout.walk.order.enumerated()), id: \.element) { index, id in
+            let ledger = workout.ledger(id), exercise = workout.gym.catalogue.find(id)
+            OrderedMovementRow(exercise: exercise, index: index, count: workout.walk.order.count,
+                               removable: workout.canRemove(id), identifier: "workout-movement-\(id)",
+                               open: { workout.select(id); if workout.selected == id { dismiss() } },
+                               move: { move(index, by: $0) }, remove: { workout.remove(id) }, edit: { exerciseToEdit = $0 }) {
+              GymRow(title: exercise?.name ?? String(localized: "Movement"), meta: ledger.tally, trailing: ledger.complete ? .check : nil)
+                .tint(GymPalette.done)
+            }.accessibilityAddTraits(workout.selected == id ? .isSelected : [])
+          }.onMove { workout.move(from: $0, to: $1) }
+          Button("Add movement", systemImage: "plus.circle.fill", action: add).accessibilityIdentifier("workout-assembly-add")
         }.listRowBackground(GymPalette.card)
       }.modifier(GymPage()).navigationTitle("This workout").navigationBarTitleDisplayMode(.inline)
         .toolbar {

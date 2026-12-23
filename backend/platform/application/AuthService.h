@@ -127,16 +127,26 @@ public:
   std::vector<SignInMethod> signInMethods(const UserId& userId);
   bool removeApple(const UserId& userId);
 
-  // Apple can leave another account only when its footprint is empty.
-  enum class AttachOutcome { attached, alreadyMine, takenByAnother, refused };
-  AttachOutcome attachIdentity(const UserId& userId, const ProviderIdentity& identity);
+  // Apple can leave another account only when its footprint is empty. `busy`: the release of that account's fence the
+  // takeover owed moved before the takeover held the account's row, its fence stood or it committed, `releaseMoved`
+  // naming how; the takeover rolled back, so the same sign-in may go through in a moment.
+  enum class AttachOutcome { attached, alreadyMine, takenByAnother, refused, busy };
+  struct AttachResult {
+    AttachOutcome outcome;
+    std::optional<AuthRepository::ReleaseMoved> releaseMoved;
+  };
+  AttachResult attachIdentity(const UserId& userId, const ProviderIdentity& identity);
 
   // Refused unless the caller's account holds nothing. `linked` carries a session for the surviving
-  // account. `callerGone`: a concurrent link folded the caller's account first, and its session went with it.
-  enum class LinkOutcome { linked, sameAccount, notEmpty, badLink, erasing, callerGone };
+  // account. `callerGone`: a concurrent link folded the caller's account first, and its session went with it. `busy`:
+  // the release of the caller's fence the fold owed moved before the fold held the caller's row, its fence stood or it
+  // committed, `releaseMoved` naming how; the fold rolled back and left the link unspent, though the account the link
+  // names was made or revived before it, as by a refusal of the fold.
+  enum class LinkOutcome { linked, sameAccount, notEmpty, badLink, erasing, callerGone, busy };
   struct LinkResult {
     LinkOutcome outcome;
     std::optional<SignedIn> signedIn;
+    std::optional<AuthRepository::ReleaseMoved> releaseMoved;
   };
   LinkResult linkAccount(const UserId& caller, const std::string& linkSecret,
                          const SessionContext& ctx = {});

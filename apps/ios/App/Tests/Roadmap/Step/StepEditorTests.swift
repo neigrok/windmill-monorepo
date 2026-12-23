@@ -20,10 +20,12 @@ import SyncTesting
             UserDefaults(suiteName: suite)!, suite)
   }
 
-  // The room's model over the engine's views and its runner; a band's time never ends.
-  func room(_ engine: SteppedEngine, _ runner: ActionRunner, _ memory: UserDefaults, telemetry: any Telemetry = NoopTelemetry()) -> RoadmapModel {
+  // The room's model over the engine's views and its runner; a band's time never ends, and neither does a word's rest,
+  // unless `wait` ends them.
+  func room(_ engine: SteppedEngine, _ runner: ActionRunner, _ memory: UserDefaults, telemetry: any Telemetry = NoopTelemetry(),
+            wait: @escaping RoadmapModel.Wait = { _ in try await Task.sleep(for: .seconds(3_600)) }) -> RoadmapModel {
     RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) }, runner: runner, phone: memory,
-                 telemetry: telemetry, wait: { _ in try await Task.sleep(for: .seconds(3_600)) })
+                 telemetry: telemetry, wait: wait)
   }
 
   // *Learn to sail* with its first three steps completed a minute apart, each received before the next, so Done has an order.
@@ -145,7 +147,7 @@ import SyncTesting
 
     editor.name = "  Reefing basics "
     editor.description = "How to reduce sail area safely in stronger wind."
-    editor.set { $0.fields.color = "olive" }
+    editor.take(.kind("olive"))
     editor.toggle(try row("Read the wind", in: model), in: .requires)
     editor.toggle(try row("Leave the dock", in: model), in: .opens)
     #expect(editor.draft.isReady && NewStep.landing(editor) == "Lands in Locked · Needs Read the wind")
@@ -223,7 +225,7 @@ import SyncTesting
 
     model.edit(try #require(model.shown?.page(of: tie.id)), from: .page)
     #expect(model.stepDetails === editor)
-    editor.set { $0.fields.color = "plum" }
+    editor.take(.kind("plum"))
     editor.toggle(try row("Name the boat parts", in: model), in: .requires)
     editor.toggle(try row("Read the wind", in: model), in: .requires)
     model.closeStepDetails()
@@ -458,12 +460,12 @@ import SyncTesting
       return
     }
     editor.confirm()
-    #expect(model.creating === editor && editor.unsaved == .failed && words(editor) == ["Reefing basics", "", "", ""])
+    #expect(model.creating === editor && editor.unsaved == .words && words(editor) == ["Reefing basics", "", "", ""])
 
     editor.toggle(tie, in: .requires)
     engine.failNextCommit()
     editor.confirm()
-    #expect(model.creating === editor && editor.unsaved == .failed)
+    #expect(model.creating === editor && editor.unsaved == .words && model.said?.words == "Couldn’t save. Your words are still here.")
     editor.confirm()
     #expect(model.creating == nil && editor.unsaved == nil)
     await shows(model, board: ["3 of 9", "upNext: Reefing basics", "locked: Read the wind, Leave the dock, Tie a bowline, Sail a triangle, Sail solo",
@@ -503,6 +505,14 @@ import SyncTesting
     await shows(model, board: without, on: engine)
     #expect(model.path == [.step(tie.id, by: .card)] && model.editor(of: tie.id) === editor && editor.isGone)
     #expect(words(editor) == ["Tie a bowline", "Tied with my eyes closed.", "", ""] && model.landed.setAside.changes.isEmpty)
+    #expect(model.said?.words == "The step was deleted elsewhere.")
+
+    // Return on a new line writes nothing under a step that is gone, and the line stays for the check.
+    editor.startLine(.subtask)
+    editor.line = "Buy a short rope"
+    editor.take(.line)
+    #expect(words(editor) == ["Tie a bowline", "Tied with my eyes closed.", "", "Buy a short rope"])
+    #expect(try runner.read(sail.tree.overlay) { try $0.repository(Subtask.self).all(in: .drawn) }.isEmpty)
 
     editor.confirm()
     #expect(!editor.draft.isChanged)
@@ -517,6 +527,7 @@ import SyncTesting
       return
     }
     #expect([line.heading, line.detail] == ["Tie a bowline is back", "You edited it while it was removed elsewhere"])
+    #expect(try runner.read(sail.tree.overlay) { try $0.repository(Subtask.self).all(in: .drawn) }.map(\.label) == ["Buy a short rope"])
 
     guard case .committed = try other.runner.runAct(DeleteStep(tree: sail.tree, step: ID(RecordID(tie.id)))) else {
       Issue.record("the other phone did not delete Tie a bowline again")
@@ -635,7 +646,7 @@ import SyncTesting
     new.name = "Reefing basics"
     new.startLine(.shared)
     new.line = "rya.org.uk/reefing"
-    new.enter()
+    new.take(.line)
     #expect(links(new) == [" | https://rya.org.uk/reefing"] && !new.writesLine)
     new.rename("https://rya.org.uk/reefing", .shared, called: "")
     new.line = " Reefing guide "
@@ -652,11 +663,11 @@ import SyncTesting
     #expect(links(editor) == ["Beaufort wind scale | https://metoffice.gov.uk/weather/guides/coast-and-sea/beaufort-scale"])
     editor.startLine(.shared)
     editor.line = "not an address"
-    editor.enter()
+    editor.take(.line)
     #expect(editor.writesLine && editor.draft.line?.isReady == false && editor.fields.links.count == 1)
     editor.line = "https://rya.org.uk/telltales"
-    editor.enter()
-    editor.removeLink(at: 0)
+    editor.take(.line)
+    editor.take(.dropLink(editor.fields.links[0]))
     #expect(links(editor) == [" | https://rya.org.uk/telltales"] && editor.takesLink)
     for _ in 0..<100 where model.shown?.tree.step(wind.id)?.links.count != 1 || model.shown?.tree.step(wind.id)?.links.first?.label != "" {
       await engine.settleViews()
@@ -664,7 +675,218 @@ import SyncTesting
     }
     #expect(model.shown?.tree.step(wind.id)?.links == [RoadmapDomain.Step.Link(url: "https://rya.org.uk/telltales", label: "")])
 
-    editor.set { $0.fields.links = (0..<RoadmapSpecs.links.max).map { RoadmapDomain.Step.Link(url: "https://rya.org.uk/\($0)", label: "") } }
-    #expect(!editor.takesLink)
+    for number in 1..<RoadmapSpecs.links.max {
+      editor.startLine(.shared)
+      editor.line = "https://rya.org.uk/\(number)"
+      editor.take(.line)
+      editor.dropLine()
+    }
+    #expect(editor.fields.links.count == RoadmapSpecs.links.max && !editor.takesLink)
+  }
+
+  // A link typed on a step that stands waits for its page's check once its list is left, whether it is an address yet or
+  // not: leaving writes nothing, and brings back no step deleted elsewhere meanwhile.
+  @Test func aLinkHalfTypedInDetailsWaitsForTheCheck() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(on: engine, runner)
+    let other = otherPhone(of: engine)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                  "done: Rig the boat, Name the boat parts, Choose a sailing course"]
+    await shows(model, board: atRest, on: engine)
+
+    let tie = try row("Tie a bowline", in: model)
+    model.path = [.step(tie.id, by: .card)]
+    let editor = try #require(model.editor(of: tie.id))
+    model.edit(try #require(model.shown?.page(of: tie.id)), from: .page)
+    editor.startLine(.shared)
+    editor.line = "rya.org.uk/kno"
+    editor.leaveLine()
+    model.closeStepDetails()
+    #expect(editor.line == "rya.org.uk/kno" && editor.draft.isChanged && editor.fields.links.isEmpty)
+    #expect(try runner.read(sail.tree.tree) { try $0.repository(RoadmapStep.self).find(ID(RecordID(tie.id)), in: .drawn) }?.links.isEmpty == true)
+    editor.line = "rya org uk"
+    editor.leaveLine()
+    #expect(editor.line == "rya org uk" && !editor.draft.isReady)
+
+    editor.line = "rya.org.uk/knots"
+    guard case .committed = try other.runner.runAct(DeleteStep(tree: sail.tree, step: ID(RecordID(tie.id)))) else {
+      Issue.record("the other phone did not delete Tie a bowline")
+      return
+    }
+    engine.sync()
+    let without = ["3 of 7", "upNext: Read the wind", "locked: Leave the dock, Sail a triangle, Sail solo",
+                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
+    await shows(model, board: without, on: engine)
+    editor.leaveLine()
+    await shows(model, board: without, on: engine)
+    #expect(editor.isGone && editor.line == "rya.org.uk/knots")
+
+    editor.confirm()
+    await shows(model, board: atRest, on: engine)
+    #expect(model.shown?.tree.step(tie.id)?.links == [RoadmapDomain.Step.Link(url: "https://rya.org.uk/knots", label: "")])
+  }
+
+  // The account's other phone takes the first link while the menu of the second stands open here: its Delete takes the
+  // second alone, and once more, with the link gone, nothing.
+  @Test func aLinkDeletedDuringASyncIsTheOneItsMenuStoodOver() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(on: engine, runner)
+    let other = otherPhone(of: engine)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+    let links = ["first", "second", "third"].map { RoadmapDomain.Step.Link(url: "https://rya.org.uk/\($0)", label: $0) }
+    let tie = try row("Tie a bowline", in: model)
+    let step = DomainKit.ID<RoadmapStep>(RecordID(tie.id))
+    guard case .committed = try runner.runAct(ChangeStep(tree: sail.tree, step: step, changes: RoadmapStep.Changes(links: links))) else {
+      Issue.record("the links were not written")
+      return
+    }
+    model.path = [.step(tie.id, by: .card)]
+    let editor = try #require(model.editor(of: tie.id))
+    let holds = { (expected: [String]) async -> Void in
+      for _ in 0..<100 where editor.fields.links.map(\.label) != expected {
+        await engine.settleViews()
+        model.observe()
+      }
+      #expect(editor.fields.links.map(\.label) == expected)
+    }
+    await holds(["first", "second", "third"])
+    engine.sync()
+
+    let menu = editor.fields.links[1]
+    guard case .committed = try other.runner.runAct(ChangeStep(tree: sail.tree, step: step, changes: RoadmapStep.Changes(links: Array(links.dropFirst())))) else {
+      Issue.record("the other phone did not take the first link")
+      return
+    }
+    engine.sync()
+    await holds(["second", "third"])
+    editor.take(.dropLink(menu))
+    await holds(["third"])
+    editor.take(.dropLink(menu))
+    await holds(["third"])
+  }
+
+  // Create ends a new step's draft. The field may give its last word corrected as New Step leaves the screen, which starts
+  // no draft again: the next New Step opens with nothing in it.
+  @Test func aWordCorrectedAsNewStepLeavesStartsNoDraftOfAStepAlreadyMade() async throws {
+    let (engine, runner, memory, suite) = phone(account: nil)
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(on: engine, runner)
+    let model = room(engine, runner, memory, wait: { _ in })
+    model.roomOpened()
+    await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+
+    model.newStep(from: .foot)
+    let made = try #require(model.creating)
+    made.name = "Reefing basisc"
+    made.confirm()
+    #expect(model.creating == nil)
+    made.name = "Reefing basics"
+    for _ in 0..<100 { await Task.yield() }
+
+    #expect(model.keptDrafts(of: sail.tree)?.drafts.isEmpty == true)
+    model.newStep(from: .foot)
+    #expect(words(model.creating) == ["", "", "", ""])
+  }
+
+  // A choice in Details that could not be written is not made, says so there, and is forgotten with Details.
+  @Test func aChoiceThatFailsSaysSoWhereItWasMade() async throws {
+    let (engine, runner, memory, suite) = phone(account: nil)
+    defer { memory.removePersistentDomain(forName: suite) }
+    _ = try learnToSail(on: engine, runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+    let tie = try row("Tie a bowline", in: model)
+    model.edit(try #require(model.shown?.page(of: tie.id)), from: .menu)
+    let editor = try #require(model.stepDetails)
+
+    engine.failNextCommit()
+    editor.take(.kind("plum"))
+    #expect(editor.unsaved == .choice && editor.fields.color == tie.step.color && model.said?.words == "Your choice couldn’t be saved. Try again.")
+    editor.take(.kind("plum"))
+    #expect(editor.unsaved == nil && editor.fields.color == "plum")
+
+    engine.failNextCommit()
+    editor.take(.kind("sky"))
+    model.closeStepDetails()
+    #expect(editor.unsaved == nil)
+  }
+
+  // Delete Step takes what was typed of the step and not saved, so its question says so, whether the step was asked of on
+  // its page or on the Board, where the words are the device's. So does Delete Roadmap's.
+  @Test func aDeleteNamesTheWordsNotSaved() async throws {
+    let (engine, runner, memory, suite) = phone(account: nil)
+    defer { memory.removePersistentDomain(forName: suite) }
+    let sail = try learnToSail(on: engine, runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+    let tie = try row("Tie a bowline", in: model)
+    let wind = try row("Read the wind", in: model)
+    let asked = { DeleteQuestion.message(model.belongings(of: tie), openers: nil) }
+
+    model.path = [.step(tie.id, by: .card)]
+    #expect(asked() == "You can’t undo this.")
+    try #require(model.editor(of: tie.id)).description = "Tied with my eyes closed."
+    model.askDelete(tie, by: .page)
+    #expect(asked() == "Your unsaved words go too. You can’t undo this.")
+    model.answer(delete: false)
+
+    model.path = []
+    #expect(asked() == "Your unsaved words go too. You can’t undo this.")
+    #expect(DeleteStepsQuestion.message([tie, wind], in: model) == "Your unsaved words go too. You can’t undo this.")
+    #expect(DeleteStepsQuestion.message([wind], in: model) == "You can’t undo this.")
+    model.askDelete(try #require(model.shown?.listed), from: .details)
+    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked?.message == "Your unsaved words go too. You can’t undo this.")
+    model.answer(delete: true)
+    #expect(model.keptDrafts(of: sail.tree)?.drafts.isEmpty == true)
+  }
+
+  // Words typed before a sign-out are their account's: they count among the work it has not taken, another account that signs
+  // in finds none of them, and once their own is back they stand on the step, never listed as lost while its roadmaps come.
+  @Test func wordsKeptThroughASignOutComeBackWithTheirAccountAlone() async throws {
+    let server = JournalModelTransport()
+    let app = try LineageFlowTests().fixture(server)
+    defer { app.gym.stop() }
+    let model = try #require(app.roadmap)
+    try await app.signIn(server.identity(email: "roadmap-first@example.com"))
+    let sail = try RoadmapFixture.plantLearnToSail(try #require(app.runtime).roadmapRunner)
+    await app.runtime?.roadmapEngine.start()
+    model.roomOpened()
+    try await settle(model) { $0.shown?.listed.counts?.done == 3 }
+    let tie = try row("Tie a bowline", in: model)
+    model.path = [.step(tie.id, by: .card)]
+    try #require(model.editor(of: tie.id)).description = "Tied with my eyes closed."
+
+    await app.beginSignOut()
+    #expect((app.signOutSession?.pending ?? 0) > 0)
+    await app.finishSignOut(.keep)
+    #expect(app.account == nil)
+    try await app.signIn(server.identity(email: "roadmap-second@example.com"))
+    for _ in 0..<20 {
+      try await Task.sleep(for: .milliseconds(10))
+      model.observe()
+    }
+    #expect(model.editors.isEmpty && model.keptDrafts(of: sail.tree)?.drafts.isEmpty == true && model.landed.setAside.changes.isEmpty)
+
+    await app.beginSignOut()
+    if app.signOutSession != nil { await app.finishSignOut(.keep) }
+    try await app.signIn(server.identity(email: "roadmap-first@example.com"))
+    try await settle(model) {
+      #expect($0.landed.setAside.changes.isEmpty)
+      return $0.shown?.listed.counts?.done == 3
+    }
+    model.path = [.step(tie.id, by: .card)]
+    #expect(words(model.editor(of: tie.id)) == ["Tie a bowline", "Tied with my eyes closed.", "", ""])
   }
 }

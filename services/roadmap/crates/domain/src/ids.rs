@@ -131,6 +131,11 @@ impl Entropy {
     pub fn hex(&self) -> String {
         self.0.iter().map(|byte| format!("{byte:02x}")).collect()
     }
+
+    // The draw's last eight bytes, which are as random as the whole of it.
+    pub fn digits(&self) -> u64 {
+        self.0[8..].iter().fold(0, |digits, &byte| digits << 8 | u64::from(byte))
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -154,8 +159,12 @@ impl IdSeed {
         }
     }
 
+    // A request names its tree by hash, so a resend finds it; a draw is random already and is the tree's id as drawn.
     pub fn tree(&self) -> TreeId {
-        TreeId::derived(self.digits(None))
+        match self {
+            IdSeed::Request { .. } => TreeId::derived(self.digits(None)),
+            IdSeed::Entropy(entropy) => TreeId::derived(entropy.digits()),
+        }
     }
 
     pub fn copy(&self, source: TreeId) -> TreeId {
@@ -583,7 +592,7 @@ mod tests {
     }
 
     #[test]
-    fn a_request_names_the_ids_it_mints_and_entropy_mints_them_from_its_bytes() {
+    fn a_request_names_the_ids_it_mints_and_a_draw_is_its_trees_id_and_seeds_the_rest() {
         let caller = AccountId::new("John Doe");
         let request = RequestId::new("req-1").unwrap();
         let entropy = Entropy::new([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
@@ -604,7 +613,7 @@ mod tests {
             [
                 "t_70d118f439e6708f",
                 "t_94ab180749bd289a",
-                "t_d65df89f702eec58",
+                "t_08090a0b0c0d0e0f",
                 "t_09d5b92bfcb3a117"
             ]
         );

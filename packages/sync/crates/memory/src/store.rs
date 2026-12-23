@@ -15,13 +15,14 @@ use sync_core::seq::Seq;
 use sync_server::errors::{AdapterReport, FaultCause, OpenError, StoreFault, TransientCause};
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, OwnedRows, OwnerWideRef,
-    ReadTransaction, Removals, RowAddress, ScopeHead, Store, Tally, WriteTransaction,
+    Account, AccountState, Batch, BootPosition, Epoch, Feed, FeedMark, FeedPage, Footprint,
+    OwnedRows, OwnerWideRef, ReadTransaction, Removals, RowAddress, ScopeHead, Store, Tally,
+    WriteTransaction,
 };
 
 use crate::tables::{
-    AccountTable, EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes, RequestTable, ResultTable,
-    RevisionTable, Tables,
+    AccountFenceTable, AccountTable, EarlyWrites, MemoryReplicas, MemoryRows, MemoryScopes,
+    RequestTable, ResultTable, RevisionTable, Tables,
 };
 
 // Every future over the memory store and its credentials is ready when first polled.
@@ -69,7 +70,7 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
         &self.registry
     }
 
-    // Refused on a snapshot holding another epoch or the account's mark; one begun before the mark loses at commit.
+    // Refused on a snapshot holding another epoch, the account's mark or its fence; one begun before either loses at commit.
     fn write(
         &self,
         account: &AccountId,
@@ -85,8 +86,11 @@ impl<P: Clone + Send + Sync + 'static> Store for MemoryStore<P> {
                 };
                 Err(OpenError::Store(StoreFault::Transient(changed)))
             }
-            Ok(tables) if tables.erased_accounts().is_erased(account) => Err(OpenError::Erased),
-            Ok(tables) => Ok(MemoryWrite::new(registry, committed, tables)),
+            Ok(tables) => match tables.account_state(account) {
+                AccountState::Open => Ok(MemoryWrite::new(registry, committed, tables)),
+                AccountState::Fenced => Err(OpenError::Fenced),
+                AccountState::Erased => Err(OpenError::Erased),
+            },
             Err(fault) => Err(OpenError::Store(fault)),
         };
         ready(began)
@@ -228,6 +232,10 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
         = &'t RequestTable
     where
         Self: 't;
+    type Fences<'t>
+        = &'t AccountFenceTable
+    where
+        Self: 't;
 
     fn accounts(&mut self) -> Self::Accounts<'_> {
         self.tables.accounts()
@@ -256,6 +264,36 @@ impl<P: Clone + Send + Sync + 'static> WriteTransaction for MemoryWrite<P> {
 
     fn requests(&mut self) -> Self::Requests<'_> {
         self.tables.requests()
+    }
+
+    fn fences(&mut self) -> Self::Fences<'_> {
+        self.tables.account_fences()
+    }
+
+    // The snapshot's: any commit after it makes this transaction lose once it wrote.
+    fn find_account_state(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<AccountState, StoreFault>> + Send {
+        ready(Ok(self.tables.account_state(account)))
+    }
+
+    // The snapshot's, with the scopes and replicas this transaction wrote early.
+    fn find_footprint(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Footprint, StoreFault>> + Send {
+        let holds_scopes =
+            self.tables.scopes().holds_owned(account) || self.early.scopes().holds_owned(account);
+        let bound = self.early.replicas().values().any(|replica| replica.account() == account);
+        let holds_replicas = bound || self.tables.replicas().holds_owned(account);
+        let holds_requests = self.tables.requests().holds_owned(account);
+
+        ready(Ok(Footprint::new(
+            holds_scopes,
+            holds_replicas,
+            holds_requests,
+        )))
     }
 
     fn product_storage(&mut self) -> &mut MemoryProductStorage<P> {
@@ -375,11 +413,11 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         ready(Ok(self.tables.accounts().find(ids)))
     }
 
-    fn is_erased(
+    fn find_account_state(
         &mut self,
         account: &AccountId,
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
-        ready(Ok(self.tables.erased_accounts().is_erased(account)))
+    ) -> impl Future<Output = Result<AccountState, StoreFault>> + Send {
+        ready(Ok(self.tables.account_state(account)))
     }
 
     fn find_scopes(
@@ -389,15 +427,11 @@ impl<P: Clone + Send + Sync + 'static> ReadTransaction for MemoryRead<P> {
         ready(Ok(self.tables.scopes().find(keys)))
     }
 
-    fn holds_account_data(
+    fn find_footprint(
         &mut self,
         account: &AccountId,
-    ) -> impl Future<Output = Result<bool, StoreFault>> + Send {
-        let holds = self.tables.scopes().holds_owned(account)
-            || self.tables.replicas().holds_owned(account)
-            || self.tables.requests().holds_owned(account);
-
-        ready(Ok(holds))
+    ) -> impl Future<Output = Result<Footprint, StoreFault>> + Send {
+        ready(Ok(self.tables.footprint(account)))
     }
 
     fn find_clock_floor(&mut self) -> impl Future<Output = Result<ClockFloor, StoreFault>> + Send {
@@ -600,6 +634,7 @@ mod tests {
         RevisionRepository, RowRepository, RowWrite, ScopeLocks, ScopeRepository, StoredResult,
         TextField,
     };
+    use sync_server::revisions::RevisionPrune;
 
     use super::*;
     use crate::state::{KeptSection, ServerState};
@@ -1208,7 +1243,8 @@ mod tests {
         let key =
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64, text: &str| {
-            Revision::new(key(field, rev), text, Object::default())
+            let archived_at = EpochMs::new(1000 * rev).unwrap();
+            Revision::new(key(field, rev), text, Object::default(), archived_at)
         };
 
         let mut batch = Batch::new();
@@ -1223,7 +1259,7 @@ mod tests {
 
         let mut batch = Batch::new();
         batch.keep_revision(revision(&title, 3, "Biggest task"));
-        batch.prune_revisions(title.clone(), 2);
+        batch.prune_revisions(RevisionPrune::Latest(BTreeMap::from([(title.clone(), 2)])));
         finished(write.commit(batch)).unwrap();
         let mut write = finished(store.maintain()).unwrap();
         let every_key = [

@@ -185,13 +185,13 @@ test('Coach offers nothing to buy, and reads no entitlement to decide whether to
   }
 });
 
-test('the landing sells no panel and no plan behind Coach, and names Windmill One only as not on sale', () => {
+test('the landing sells no panel and no plan behind Coach, and names Windmill One only as sold in the iPhone app', () => {
   const said = `${speech('marketing/landingPage.js')}\n${speech('marketing/LandingPictures.jsx')}`;
   for (const gone of ['coach panel', 'ten questions', 'coach link', 'two taps', 'training log', 'tracker', 'works for you', 'does it for you']) {
     assert.equal(said.includes(gone), false, gone);
   }
   assert.equal(said.match(/Windmill One/g).length, 1);
-  assert.equal(said.includes('Windmill One, which is not on sale yet, raises it.'), true);
+  assert.equal(said.includes('Windmill One, sold in the Windmill iPhone app, raises it.'), true);
   assert.equal(said.includes('It never logs, fixes or deletes a set, never finishes a workout and never writes a weigh-in.'), true);
   assert.equal(said.includes('No check-ins, no unread badge and no notifications.'), true);
   assert.equal(said.includes('end a share link'), true);

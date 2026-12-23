@@ -5,8 +5,9 @@ import { Reader, Views } from '../../../../src/platform/domain-kit/reading.js';
 import { Plan } from '../../../../src/platform/domain-kit/plans.js';
 import { Fault, Violation } from '../../../../src/platform/domain-kit/values.js';
 import { checkDomain } from '../../../../../packages/api-contract/sync/reference/core/values.js';
+import { PageDocument } from '../../../../src/products/journal/domain/page.js';
 import { JournalRules } from '../../../../src/products/journal/domain/journalRules.js';
-import { ClaimPageCommand, ContentClock, EditorDraft, PendingClaim, SavePageCommand } from '../../../../src/products/journal/domain/writing.js';
+import { ClaimPageCommand, ContentClock, EditorDraft, JournalWriting, PendingClaim, SavePageCommand } from '../../../../src/products/journal/domain/writing.js';
 import { ProductCorpus } from '../../../platform/domain-kit/productCorpus.js';
 import { ContractError, momentOf, viewRecords } from '../../../platform/domain-kit/vectors.js';
 
@@ -55,11 +56,14 @@ export class JournalCorpus extends ProductCorpus {
           const adopted = EditorDraft.adopt(incoming, current);
           return { current: adopted.current?.json ?? null, recovered: adopted.recovered?.json ?? null };
         }
+        case 'EditorDraft.typedOver': return { typedOver: EditorDraft.fromJSON(input.draft).typedOver?.fields() ?? null };
         case 'deviceRow': {
           const row = this.book.registry.products.journal.device[input.row];
           if (!row?.value) throw new ContractError(`the journal registry declares no value of a device row ${input.row}`);
           return { admitted: checkDomain(row.value, input.value) === null };
         }
+        case 'JournalWriting.editorTakesPage':
+          return { takes: JournalWriting.editorTakesPage(PageDocument.fromJSON(input.document), input.unsaved) };
         case 'PendingClaim.reconcileBody': return { body: PendingClaim.reconcileBody(input.joined, input.base, input.latest) };
         case 'PendingClaim.edit': {
           const pending = PendingClaim.fromJSON(input.pending);

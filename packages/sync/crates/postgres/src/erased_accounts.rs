@@ -1,15 +1,11 @@
-use std::collections::BTreeSet;
-
 use sqlx::PgConnection;
 use sync_core::digest::AccountMark;
-use sync_core::id::AccountId;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::Batch;
 
-use crate::columns::Column;
 use crate::errors::store_fault;
 
-// `sync.erased_accounts`: each erased account's mark, kept for good, read by a write's BEGIN via `sync.refuse_erased`.
+// `sync.erased_accounts`: each erased account's mark, kept for good, read by a write's BEGIN via `sync.refuse_closed`.
 pub struct PgErasedAccounts<'t> {
     connection: &'t mut PgConnection,
 }
@@ -17,28 +13,6 @@ pub struct PgErasedAccounts<'t> {
 impl<'t> PgErasedAccounts<'t> {
     pub(crate) fn new(connection: &'t mut PgConnection) -> Self {
         Self { connection }
-    }
-
-    pub async fn is_erased(&mut self, account: &AccountId) -> Result<bool, StoreFault> {
-        let mark = AccountMark::new(account);
-
-        sqlx::query_scalar("select exists (select from sync.erased_accounts where mark = $1)")
-            .bind(mark.bytes().as_slice())
-            .fetch_one(&mut *self.connection)
-            .await
-            .map_err(store_fault)
-    }
-
-    // Every mark the store keeps, as an import holds each account it reads to them.
-    pub async fn find_all(&mut self) -> Result<BTreeSet<AccountMark>, StoreFault> {
-        let marks: Vec<Vec<u8>> = sqlx::query_scalar("select mark from sync.erased_accounts")
-            .fetch_all(&mut *self.connection)
-            .await
-            .map_err(store_fault)?;
-
-        let column = Column::new("sync.erased_accounts.mark");
-        let marks = marks.iter().map(|mark| column.account_mark(mark).map_err(StoreFault::from));
-        marks.collect()
     }
 
     // The mark of each account the batch erases, kept once however often it is erased.

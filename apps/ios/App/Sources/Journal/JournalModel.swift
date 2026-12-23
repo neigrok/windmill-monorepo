@@ -30,8 +30,24 @@ final class JournalModel {
   var keepInvitationShown = false
   var room: JournalRoom?
   var document = PageDocument()
-  var editing = false { didSet { if editing { bandLeft = true } } }
+  var editing = false {
+    didSet {
+      guard editing else { return }
+      answerLeft = true
+      deleteFailed = false
+    }
+  }
   var dirty = false
+  // An input method still holds the editor's last words marked. Once they are finished as a save took them, the editor takes
+  // the page it was kept from meanwhile.
+  var composing = false {
+    didSet { if oldValue && !composing && !dirty { refresh(throughEditing: true) } }
+  }
+  // Typing no save has taken for good: words waiting for one, or still being composed, which a save takes only as they stand.
+  var typingUnsaved: Bool { dirty || editing && composing }
+  // The page what is typed stands over, where it is not the account's own: a claim's, or one the account has yet to join, as on
+  // a day the first pull has not brought. A save hands it on, so its words join the account's page where that has come since.
+  @ObservationIgnored private var typedOver: PageDocument?
   var readFailed = false
   var error: String?
   var inkVisible = false
@@ -47,9 +63,13 @@ final class JournalModel {
   var sceneActive = true
   // Who keeps today's page from the editor (§5.3), none while it is the editor's.
   private(set) var pageHold: PageHold?
-  // The band was sent away, by its control, a swipe, Write, leaving the room or a new day, which keeps only the band of the
-  // take the day's end itself ended; a press brings its own answer.
-  private(set) var bandLeft = false
+  // Talk's answer was sent away: the bar's Undo by a tap on the page, the band by its control or a swipe, and either by
+  // writing, leaving the room or a new day, which keeps only the band of the take the day's end itself ended; a press
+  // brings its own answer.
+  private(set) var answerLeft = false
+  // The last page a person asked to delete is still on this phone. The band that says so stands in the place of Talk's, so
+  // it leaves by its control, by writing, at a press of Talk and with the room.
+  private(set) var deleteFailed = false
   // A press opened the sign-in door; a sign-in from it presses again (R-4).
   @ObservationIgnored var signingInForTalk = false
   // How many of the room's presses of Talk have had their answer.
@@ -80,6 +100,7 @@ final class JournalModel {
       editorDay = draft.day
       document = draft.document
       dirty = true
+      typedOver = draft.typedOver
     }
     refresh()
   }
@@ -101,7 +122,6 @@ final class JournalModel {
   var keepDismissed: Bool { app?.keepDismissed ?? preferences.bool(forKey: "keepDismissed") }
   var welcome: Bool { app?.welcome ?? !preferences.bool(forKey: "journalOpened") }
   var today: LocalDay { (try? runner.moment().today) ?? editorDay }
-  var showPrivacy: Bool { room?.firstRunKnown == true && room?.state.privacyLine == "pending" }
   var showPlaceholder: Bool { room?.firstRunKnown == true && room?.state.placeholder == "pending" && document.body.isEmpty }
   var keepDue: Bool { !editing && account == nil && room?.keepDue == true && !keepDismissed }
 
@@ -126,7 +146,7 @@ final class JournalModel {
   // The ask over the journal (ai-consent.md): Talk's once a press has lifted, else the journal's own about Echoes.
   var aiAsk: AiAsk? { talkAsk ?? echoesAsk }
 
-  // The journal stands in front, nothing over it, while Echoes is unasked: its ask is owed, and first open's ink notes wait for it.
+  // The journal stands in front, nothing over it, while Echoes is unasked: its ask is owed, and first open's ink note waits for it.
   var echoesAskOwed: Bool { app != nil && inRoom && sheet == nil && aiServices.ask(at: .openJournal) != nil }
 
   // The ask about Echoes owed and held back by a read of the account's answers in flight: the page takes no input meanwhile.
@@ -139,7 +159,7 @@ final class JournalModel {
     echoesAsk = aiServices.ask(at: .openJournal)
   }
 
-  // The ask over the journal answered: Talk's goes, and the next press takes; the ink notes of a first open draw in after Echoes'.
+  // The ask over the journal answered: Talk's goes, and the next press takes; the ink note of a first open draws in after Echoes'.
   func aiAskAnswered(_ ask: AiAsk) {
     switch ask.feature {
     case .talk:
@@ -152,7 +172,7 @@ final class JournalModel {
     }
   }
 
-  // A board drawn past the first run: the ink notes count as shown, so they open over nothing.
+  // A board drawn past the first run: the ink note counts as shown, so it opens over nothing.
   func markInkShown() { preferences.set(true, forKey: "inkShown") }
 
   func liftInk() {
@@ -161,24 +181,31 @@ final class JournalModel {
     inkVisible = false
   }
 
-  // The room's read of the store. Where the editor holds no typing unsaved and Talk holds the page or the editor is not
-  // editing, it takes today's page; `throughEditing` takes it while the editor is editing too, the caret keeping its place
-  // in the text, as after a recovery's write (R-16).
+  // The room's read of the store. An editor with typing unsaved keeps its page, and the claims stay. Otherwise it takes
+  // today's page: where Talk holds the page or the editor is not editing; while editing, where it holds no writing or its
+  // day's claim has just left, its words in the page that stands; and `throughEditing`, the caret keeping its place in the
+  // text, as after a recovery's write (R-16) or a save that joined the account's page.
   func refresh(throughEditing: Bool = false) {
     do {
       if try transitionDay() { _ = save(); return }
-      if !dirty {
-        let pending = try runner.read(Journal.scope) { try $0.devices(prefix: "pendingClaim:").members.filter { $0.key != EditorDraft.key }.map { try PendingClaim(json: $0.value) } }
-        for item in pending { _ = try runner.run(ReconcileClaim(day: item.day, claimId: item.claimId)) }
+      var claimLeft = false
+      let claims = try runner.read(Journal.scope) { try $0.devices(prefix: "pendingClaim:").members.filter { $0.key != EditorDraft.key }.map { try PendingClaim(json: $0.value) } }
+      for claim in claims {
+        let outcome = try runner.run(ReconcileClaim(day: claim.day, claimId: claim.claimId, unsaved: typingUnsaved))
+        if case .committed(true, _) = outcome, claim.day == editorDay { claimLeft = true }
       }
-      let value = try runner.read(Journal.scope, JournalRoom.init)
+
+      let day = editorDay
+      let (value, claimed) = try runner.read(Journal.scope) { (try JournalRoom($0), try JournalWriteState($0, day: day).claimed) }
       room = value
+      if !typingUnsaved { typedOver = claimed }
       let hasHistory = value.stance == .holding || !value.days.isEmpty || value.state.firstPage == "retired" || document.isWritten
       if hasHistory { firstOpenEligible = false }
       let journalIsOpen = !welcome && (app == nil || app?.selectedRoom == .journal)
       if hasHistory || journalIsOpen, !preferences.bool(forKey: "journalOpened") { preferences.set(true, forKey: "journalOpened") }
       if readFailed { error = nil; readFailed = false }
-      if !dirty && (talkHolds || !editing || throughEditing) { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
+      let takesPage = JournalWriting.editorTakesPage(document, unsaved: typingUnsaved) || !typingUnsaved && (talkHolds || !editing || claimLeft || throughEditing)
+      if takesPage { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
       if talkHolds && !talkRuns { pageHold = nil }
       if value.days.contains(where: { if case .refused = $0.backup { return true }; return false }) {
         error = String(localized: "Your writing is still on this phone. This page hasn't been backed up.")
@@ -202,8 +229,11 @@ final class JournalModel {
     recordInvitations()
   }
 
-  func type(_ text: String) {
+  // The editor's text after a change to it. `shown` is the text the change was made over, where an editor tells: one that is not
+  // the page's, as before the editor has drawn a page that came, is what these words are an edit of, and they join the page.
+  func type(_ text: String, over shown: String? = nil) {
     guard editorEditable else { return }
+    if let shown, shown != document.body { typedOver = PageDocument(body: shown) }
     if PageDocument(body: text).hasText { liftFirstRunNotes() } else { liftInk() }
     document.body = text; dirty = true; error = nil
     preserveDraft()
@@ -216,7 +246,7 @@ final class JournalModel {
     }
   }
 
-  // The first keystroke, and the first press of Talk that begins a take, lift the first run's notes: the ink notes go for
+  // The first keystroke, and the first press of Talk that begins a take, lift what the first run shows: the ink note goes for
   // this install and the placeholder retires in the journal's state, which syncs; each later one moves neither again. A
   // retirement that fails is reported and shows no line, as nothing the person wrote failed; the next one tries again.
   func liftFirstRunNotes() {
@@ -239,12 +269,14 @@ final class JournalModel {
       let previousBody = room?.days.first(where: { $0.day == editorDay })?.document.body ?? ""
       let wasFirst = room?.state.firstPage == "pending"
       // The phone types words alone; the domain keeps the page's ratings, and its source when Talk has written into it.
-      switch try runner.run(SaveWords(day: editorDay, body: document.body, retiring: retiring)) {
-      case .committed, .unchanged:
+      switch try runner.run(SaveWords(day: editorDay, body: document.body, retiring: retiring, typedOver: typedOver)) {
+      case .committed(let saved, _), .unchanged(let saved):
         if document.isWritten && editorDay == today && document.body != previousBody { telemetry.event("journal_line_saved", properties: ["day_kind": "today"]) }
         dirty = false; error = nil
         if wasFirst && document.isWritten { firstKept = true }
-        refresh(); return true
+        typedOver = saved.typedOver
+        // The page may hold more than these words where they joined it.
+        refresh(throughEditing: typedOver != nil); return true
       case .refused(let refusal):
         if reporting { telemetry.event("journal_save_refused", properties: ["reason": Self.reason(refusal)]) }
         error = String(localized: "This page couldn't be saved. Your writing stays in the editor."); dirty = true; return false
@@ -255,9 +287,36 @@ final class JournalModel {
     }
   }
 
+  // An earlier page removed whole, with no way back (J.9): it leaves the canvas with its echoes. One the store did not
+  // remove stands as it was, and the room says so.
+  func deletePage(_ day: LocalDay) {
+    guard !editorReadOnly else { return }
+    let outcome: String
+    do {
+      switch try runner.run(DeletePage(day: day)) {
+      case .committed, .unchanged: outcome = "ok"
+      case .refused: outcome = "refused"
+      }
+    } catch {
+      reportBoundary("journal_delete", error: error)
+      outcome = "failed"
+    }
+
+    telemetry.event("journal_page_menu", properties: ["step": "confirm", "outcome": outcome])
+    deleteFailed = outcome != "ok"
+    // The room's line may speak of the page that has gone; the read that follows says it again for any other it is true of.
+    if !deleteFailed && !dirty { error = nil }
+    refresh()
+  }
+
+  func dismissDeleteFailure() { deleteFailed = false }
+
+  // A step of an earlier page's menu that changes nothing on the page: its words copied, its delete asked for or called off.
+  func pageMenuStep(_ step: String) { telemetry.event("journal_page_menu", properties: ["step": step]) }
+
   @discardableResult func preserveDraft() -> Bool {
     do {
-      switch try runner.run(PreserveEditorDraft(day: editorDay, document: document)) {
+      switch try runner.run(PreserveEditorDraft(day: editorDay, document: document, typedOver: typedOver)) {
       case .committed, .unchanged: return true
       case .refused: break
       }
@@ -269,11 +328,19 @@ final class JournalModel {
   func transitionDay() throws -> Bool {
     let current = try runner.moment().today
     guard editorDay != current else { return false }
-    if !talkEndedByTheDay { bandLeft = true }
-    let destination = try runner.read(Journal.scope, JournalRoom.init).days.first(where: { $0.day == current })?.document ?? PageDocument()
+    if !talkEndedByTheDay { answerLeft = true }
+    let (room, claimed) = try runner.read(Journal.scope) { (try JournalRoom($0), try JournalWriteState($0, day: current).claimed) }
+    let destination = room.days.first(where: { $0.day == current })?.document ?? PageDocument()
+    typedOver = claimed
     if dirty || (editing && document.isWritten) {
-      document.body = JournalWriting.claimBody(destination.body, document.body)
-      document.mood = document.mood ?? destination.mood; document.energy = document.energy ?? destination.energy
+      if composing {
+        // The input method still holds these words, so they stay as they are, typed over none of today's page, and their save
+        // joins them to it.
+        typedOver = PageDocument()
+      } else {
+        document = PageDocument(body: JournalWriting.claimBody(destination.body, document.body), mood: document.mood ?? destination.mood,
+          energy: document.energy ?? destination.energy, source: document.source)
+      }
       editorDay = current; dirty = true; preserveDraft()
       return true
     }
@@ -410,7 +477,7 @@ final class JournalModel {
   // away too.
   func stopTalk() {
     guard let talk else { return }
-    if talk.checking && !talk.running { bandLeft = true }
+    if talk.checking && !talk.running { answerLeft = true }
     talk.end()
   }
 
@@ -424,19 +491,27 @@ final class JournalModel {
     talk.recover()
   }
 
-  // Undo of the take the band offers it for, and the page read again. One that wrote takes its band with it; one a change
-  // made elsewhere refused leaves the band saying so (03.34P), and one the store did not take leaves Undo offered.
+  // Undo of the take the bar or the band offers it for, and the page read again. One that wrote takes the answer with it;
+  // one a change made elsewhere refused leaves the band saying so (03.34P), and one the store did not take leaves Undo
+  // offered.
   func undoTalk() {
     talk?.undo()
     refresh()
   }
 
-  func dismissTalkBand() { bandLeft = true }
+  func dismissTalkBand() { answerLeft = true }
+
+  // A tap on the canvas lifts the first run's note and ends the bar's Undo with the passage's light, which a scroll leaves;
+  // a band that speaks keeps its own ways of leaving.
+  func canvasTapped() {
+    liftInk()
+    if undoInBar { answerLeft = true }
+  }
 
   // The band's Update or Open Settings, which leads out of Windmill to the App Store's page or to Windmill's in Settings:
   // the step is told and the band sent away. A band dismissed changes nothing and is no step of a flow, so it tells nothing.
   func followTalkBand(_ step: String) {
-    bandLeft = true
+    answerLeft = true
     telemetry.event("journal_talk_band", properties: ["step": step, "door": "band"])
   }
 
@@ -449,7 +524,7 @@ final class JournalModel {
 
     editing = false
     guard !dirty || save() else { return false }
-    (pageHold, bandLeft) = (.talk, false)
+    (pageHold, answerLeft, deleteFailed) = (.talk, false, false)
     return true
   }
 
@@ -539,19 +614,29 @@ final class JournalModel {
 
   // Today's page as the room draws it: while Talk holds it, what Talk shows with its words not yet settled (03T.12, 03T.13),
   // and the page as saved while the scene is not active (§5.3); otherwise the room's document, with the take's passage
-  // lit while the band offers Undo over the page the take left (03T.17).
+  // lit while Undo stands over the page the take left (J.4).
   var drawnToday: DrawnPage {
     if talkHolds, let shown = talk?.page {
       return sceneActive ? DrawnPage(shown) : DrawnPage(text: shown.saved)
     }
-    let left = talkBand?.control == .undo ? talk?.page : nil
+    let left = talkAnswer?.offersUndo == true ? talk?.page : nil
     return DrawnPage(text: document.body, lit: left?.text == document.body ? left?.passage.map(NSRange.init) : nil)
   }
 
+  var talkAnswer: TalkAnswer? {
+    guard let talk, !answerLeft, !talkHolds else { return nil }
+    return TalkAnswer(refusal: talk.refusal, lift: talk.lift, ending: talk.ended.map(TalkAnswer.Ending.init), endedWhy: talk.endedWhy,
+                      stop: talk.stop, offersUndo: talk.offersUndo, undone: talk.undone)
+  }
+
+  // The bar offers Undo beside Talk for the words the person's own Stop added (J.4).
+  var undoInBar: Bool { talkAnswer == .added }
+
   var talkBand: TalkBand? {
-    guard let talk, !bandLeft, !talkHolds else { return nil }
-    return TalkBand(refusal: talk.refusal, lift: talk.lift, ending: talk.ended.map(TalkBand.Ending.init), endedWhy: talk.endedWhy,
-                    stop: talk.stop, offersUndo: talk.offersUndo, undone: talk.undone)
+    switch talkAnswer {
+    case .says(let band)?: band
+    case .added?, nil: nil
+    }
   }
 
   // Whether the band tells of the take the day's end itself ended: its sentence stays true on the new day's page.
@@ -591,7 +676,7 @@ final class JournalModel {
     }
   }
 
-  // Each change of what stands in the room's place or over it, followed (R-15): leaving the room takes the band and its
+  // Each change of what stands in the room's place or over it, followed (R-15): leaving the room takes Talk's answer and its
   // Undo with it, while a sheet that closes finds them standing; and a take out of sight ends.
   func followScreen() {
     guard app != nil else { return }
@@ -602,7 +687,8 @@ final class JournalModel {
         guard let self else { return }
         followScreen()
         if !inRoom {
-          bandLeft = true
+          answerLeft = true
+          deleteFailed = false
           talkAsk = nil
           echoesAsk = nil
         }

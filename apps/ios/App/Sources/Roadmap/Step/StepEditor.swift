@@ -7,9 +7,9 @@ import SyncCore
 
 // What a person writes of one step (Roadmap · iOS S.9 to S.16): the words edited where they stand on its page, what its
 // Details set, and everything New Step holds before Create. It stands over the domain's one draft (`StepDraft`), which knows
-// its step, what the step held as last read and what the person has made of it. The editor keeps the draft on this device as
-// it is typed, reads the phone's copy anew under it, asks before words go that stand nowhere else, and writes what the person
-// confirms as one gesture.
+// its step, what the step held as last read, what the person has made of it, and what each act of theirs writes of it and
+// leaves. The editor keeps the draft on this device as it is typed, reads the phone's copy anew under it, asks before words
+// go that stand nowhere else, and carries each act out.
 @Observable @MainActor
 final class StepEditor: Identifiable {
   // The gesture that raised New Step or Details, or opened the page, as the events name it: the foot's +, New Step on a
@@ -25,10 +25,10 @@ final class StepEditor: Identifiable {
     case deleteNote(saves: Bool)
   }
 
-  // Why the last confirmation wrote nothing, so the words stand only here: the roadmap is at its limit, or the write came to
-  // nothing.
+  // Why the last act wrote nothing: the roadmap is at its limit, or the write came to nothing, so the words stand only here,
+  // or the choice is not made.
   enum Unsaved {
-    case full, failed
+    case full, words, choice
   }
 
   // A list's steps as it groups them (S.15): the ones it may take, the chosen first, and the ones that would close a loop.
@@ -54,9 +54,9 @@ final class StepEditor: Identifiable {
   }
   // The step went on another device while the draft holds words of it.
   private(set) var isGone = false
-  private(set) var unsaved: Unsaved?
+  var unsaved: Unsaved?
   var question: Question?
-  // The step's subtasks and links as last read, which a line renames.
+  // The person's subtasks and links of the step as last read, which a line renames.
   @ObservationIgnored private var items: Set<String>
   @ObservationIgnored private var keeping: Task<Void, Never>?
 
@@ -83,7 +83,7 @@ final class StepEditor: Identifiable {
     var draft = kept ?? StepDraft(new: room.runner.mint(RoadmapStep.self, in: open.id.tree), after: followed)
     if draft.held.fields.label.isEmpty { draft.held.fields.label = RoadmapSpecs.label.holding(typed) }
     if let followed, !draft.held.fields.requires.contains(followed) { draft.held.fields.requires.append(followed) }
-    if draft.line?.isReady == true { draft.takeLine() } else { draft.line = nil }
+    draft.leaveLine()
     draft.follow(open.tree)
     self.room = room
     self.open = open
@@ -126,11 +126,12 @@ final class StepEditor: Identifiable {
     set { draft.held.note = RoadmapSpecs.note.holding(newValue) }
   }
 
-  // The line being written. An address that arrives whole, as a pasted one does, makes a subtask's line a link's.
+  // The line being written, which the field of its list has begun (`startLine`). An address that arrives whole, as a pasted
+  // one does, makes a subtask's line a link's.
   var line: String {
     get { draft.line?.text ?? "" }
     set {
-      var line = draft.line ?? StepDraft.Line(.subtask)
+      guard var line = draft.line else { return }
       let pastes = newValue.count > line.text.count + 1 && StepDraft.Line.isAddress(newValue)
       if pastes, line.kind == .subtask, line.renames == nil { line.kind = .link }
       line.text = line.spec.holding(newValue)
@@ -145,14 +146,16 @@ final class StepEditor: Identifiable {
   func keep() {
     keeping?.cancel()
     guard room.root.seat == seat else { return }
-    _ = room.write(KeepStepDraft(draft.isChanged ? draft : nil, of: step, in: tree), as: "draft")
+    _ = room.write(KeepStepDraft(draft, of: step, in: tree), as: "draft")
   }
 
+  // The words are kept once they have rested, while the room still holds the editor: a field that leaves the screen may give
+  // its last word corrected after Create made the step, whose draft is over.
   private func keepSoon() {
     keeping?.cancel()
     keeping = Task { [weak self, wait = room.wait] in
-      guard (try? await wait(Self.keepsAfter)) != nil, !Task.isCancelled else { return }
-      self?.keep()
+      guard (try? await wait(Self.keepsAfter)) != nil, !Task.isCancelled, let self, room.openEditors.contains(where: { $0 === self }) else { return }
+      keep()
     }
   }
 
@@ -170,6 +173,7 @@ final class StepEditor: Identifiable {
       guard !isGone, draft.isChanged else { return }
       isGone = true
       draft.followDeletion()
+      if case .step(let shown, _)? = room.path.last, shown == step.description { room.say(CannotLand.Reason.stepDeleted.words) }
       return
     }
     (open, items, isGone) = (now, page.items, false)
@@ -178,32 +182,26 @@ final class StepEditor: Identifiable {
 
   // MARK: - Confirming and letting go
 
-  // The check over the keyboard, or Create: the note by the kit's own save, which merges it with what another device wrote,
-  // then everything else, with the device's copy of the draft let go in the same write. What is refused or fails leaves the
-  // words standing. A note left with no word of it asks first.
+  // The check over the keyboard, or Create. A note left with no word of it asks first.
   func confirm() {
     guard draft.isReady else { return }
     guard !draft.deletesNote else {
       question = .deleteNote(saves: true)
       return
     }
-    guard saveNote() else { return }
-
-    var written = draft
-    if written.line?.kind == .shared { written.takeLine() }
-    guard write(written, leaving: isNew ? nil : StepDraft(of: step, holding: written.held)), isNew else { return }
+    guard take(.confirm), isNew else { return }
 
     room.creating = nil
     room.reading.bring([step.description], intoView: true)
     room.feel(.success)
   }
 
-  // Delete Note, the question's one answer: the note goes, and where the check asked, the rest is saved.
+  // Delete Note, the question's one answer: the note goes, and where the check asked, the rest is saved with it.
   func deleteNote() {
     guard case .deleteNote(let saves) = question else { return }
     question = nil
     draft.held.note = ""
-    if saveNote(), saves { confirm() }
+    take(saves ? .confirm : .note)
   }
 
   // The question sent away: the note stays as it was.
@@ -211,23 +209,6 @@ final class StepEditor: Identifiable {
     guard case .deleteNote = question else { return }
     question = nil
     if draft.deletesNote { draft.held.note = draft.base.note }
-  }
-
-  // The note alone, over what the draft last read of the step. The rest of the draft stays unconfirmed.
-  private func saveNote() -> Bool {
-    guard var note = draft.note(in: tree) else { return true }
-    let deletes = draft.deletesNote
-    switch room.write(&note, as: "note") {
-    case .committed: room.telemetry.event("roadmap_board_workspace", properties: ["action": deletes ? "noteDelete" : "noteSave"])
-    case .unchanged: break
-    case .refused, .failed, .overtaken:
-      unsaved = .failed
-      return false
-    }
-    var now = draft.base
-    now.note = draft.held.note
-    draft = draft.standing(over: now)
-    return true
   }
 
   // The cross, or Back. Words that stand nowhere else ask once; the rest goes at once.
@@ -255,63 +236,47 @@ final class StepEditor: Identifiable {
     _ = room.write(KeepStepDraft(nil, of: step, in: tree), as: "draft")
   }
 
-  // Return on the line: it is written alone, and the next one starts where it was a new one. The rest of the draft stays
-  // unconfirmed. A link the step shares is one of its links, which are written whole.
-  func enter() {
-    guard let line = draft.line, !line.isUntouched, line.isReady else { return }
-    let next = line.renames == nil ? StepDraft.Line(line.kind == .shared ? .shared : .subtask) : nil
-    guard line.kind != .shared else {
-      var taken = isNew ? draft : StepDraft(of: step, holding: draft.base)
-      taken.line = line
-      taken.takeLine()
-      draft.line = next
-      if !set({ $0.fields.links = taken.held.fields.links }) { draft.line = line }
-      return
-    }
-
-    var alone = StepDraft(of: step, holding: draft.base)
-    alone.line = line
-    var rest = draft
-    rest.line = next
-    write(alone, leaving: rest)
-  }
-
-  // One part of the step chosen, or its name confirmed in Details: written at once over what the step holds, whatever else
-  // the draft holds left unconfirmed. New Step's draft takes it.
+  // An act of the person's, as the domain says it: each write it makes, and what it leaves of the draft. A write refused or
+  // failed leaves the words standing, and says so.
   @discardableResult
-  func set(_ change: (inout StepDraft.Held) -> Void) -> Bool {
-    guard !isNew else {
-      change(&draft.held)
-      return true
+  func take(_ act: StepDraft.Act) -> Bool {
+    guard let taken = draft.taking(act, stands: !isGone, in: tree) else { return false }
+    let failed: Unsaved = switch act {
+    case .confirm, .note, .line, .name: .words
+    case .kind, .steps, .dropLink: .choice
     }
-    var now = draft.base
-    change(&now)
-    guard now != draft.base else { return true }
-
-    var chosen = StepDraft(of: step, holding: draft.base)
-    chosen.held = now
-    return write(chosen, leaving: draft.standing(over: now))
-  }
-
-  // One gesture of the domain's acts. Written, `rest` is what the person has yet to confirm.
-  @discardableResult
-  private func write(_ written: StepDraft, leaving rest: StepDraft?) -> Bool {
-    let kept = rest.flatMap { $0.isChanged ? $0 : nil }
-    let landing = isNew ? lands?.column : nil
-    switch room.write(written.acts(in: tree, leaving: kept), as: isNew ? "CreateNode" : "EditNode") {
-    case .committed: tell(written, landing: landing)
-    case .unchanged: break
-    case .refused(.full):
-      unsaved = .full
-      return false
-    case .refused, .failed, .overtaken:
-      unsaved = .failed
-      return false
+    for each in taken {
+      if let write = each.write, let unsaved = carry(write, else: failed) {
+        self.unsaved = unsaved
+        room.say(unsaved.words)
+        return false
+      }
+      if let left = each.left { draft = left }
     }
     unsaved = nil
-    if let rest { draft = rest }
-    keeping?.cancel()
     return true
+  }
+
+  // One write through the room's door, told once it lands; else why it did not.
+  private func carry(_ write: StepDraft.Taken.Write, else failed: Unsaved) -> Unsaved? {
+    switch write {
+    case .note(var note):
+      let deletes = TextSpec.isBlank(note.current.text)
+      switch room.write(&note, as: "note") {
+      case .committed: room.telemetry.event("roadmap_board_workspace", properties: ["action": deletes ? "noteDelete" : "noteSave"])
+      case .unchanged: break
+      case .refused, .failed, .overtaken: return failed
+      }
+    case .acts(let acts, let part):
+      let landing = isNew ? lands?.column : nil
+      switch room.write(acts, as: isNew ? "CreateNode" : "EditNode") {
+      case .committed: tell(part, landing: landing)
+      case .unchanged: break
+      case .refused(.full): return .full
+      case .refused, .failed, .overtaken: return failed
+      }
+    }
+    return nil
   }
 
   // What was written, told by its parts and never by a word of them.
@@ -343,7 +308,7 @@ final class StepEditor: Identifiable {
 
 // The line at the end of a list, and a standing one renamed in its place (S.9, S.16).
 extension StepEditor {
-  // The list's field took the keyboard: a line of its kind starts where none is being written.
+  // The list's field took the keyboard or its first key: a line of its kind starts where none is being written.
   func startLine(_ kind: StepDraft.Line.Kind) {
     if draft.line == nil { draft.line = StepDraft.Line(kind) }
   }
@@ -368,15 +333,14 @@ extension StepEditor {
 
   func renames(_ item: String) -> Bool { draft.line?.renames == item }
 
+  // The links the step shares have no ids, so the one renamed is told by where it stands among them.
+  func renames(linkAt place: Int) -> Bool { draft.line?.place(in: fields.links) == place }
+
   // A line with nothing written on it goes with the keyboard, and a line's cross drops it.
   func dropLine() { draft.line = nil }
 
-  // The list the line stands in was left: an address is a link, which stays on the step's page where it could not be saved,
-  // and what is no address yet goes.
-  func leaveLine() {
-    enter()
-    if draft.line?.isUntouched == true || draft.line?.isReady == false { dropLine() }
-  }
+  // The list the line stands in was left.
+  func leaveLine() { draft.leaveLine() }
 
   // The words typed on a line that its list has yet to take.
   var writesLine: Bool { draft.line?.isUntouched == false }
@@ -394,9 +358,8 @@ extension StepEditor {
   // Whether the step shares fewer links than the domain takes.
   var takesLink: Bool { fields.links.count < RoadmapSpecs.links.max }
 
-  func removeLink(at place: Int) {
-    set { $0.fields.links.remove(at: place) }
-  }
+  // The roadmap New Step's draft opens, or none; a standing step's is attached by the room.
+  func attach(_ roadmap: String?) { draft.held.roadmap = roadmap }
 
   // Whether the roadmap holds another step to require or to open.
   var offersSteps: Bool { open.tree.index.ids.contains { !$0.utf8.elementsEqual(step.description.utf8) } }
@@ -423,12 +386,7 @@ extension StepEditor {
   func toggle(_ row: RoadmapModel.Row, in side: StepDraftFields.Side) {
     var chosen = fields.chosen(side)
     if let place = chosen.firstIndex(of: row.id) { chosen.remove(at: place) } else { chosen.append(row.id) }
-    set { held in
-      switch side {
-      case .requires: held.fields.requires = chosen
-      case .opens: held.fields.opens = chosen
-      }
-    }
+    take(.steps(chosen, side))
   }
 
   // Where a new step lands once it is created, as the domain reads it.
@@ -443,75 +401,6 @@ extension RoadmapModel.OpenStep {
     return StepDraft.Held(fields: fields, roadmap: row.opening.flatMap { $0.owned ? nil : $0.tree }, note: workspace.note?.text ?? "")
   }
 
-  // The lines a draft may rename: the subtasks and the private links by their ids, and the shared links by their addresses.
-  var items: Set<String> {
-    Set(workspace.subtasks.map(\.id.description) + workspace.links.map(\.id.description) + row.step.links.map(\.url))
-  }
-}
-
-// The room's editors: one of each step whose page stands on the stack, New Step's, and Details'.
-extension RoadmapModel {
-  var openEditors: [StepEditor] { editors + [creating, stepDetails].compactMap { $0 } }
-
-  func editor(of step: String) -> StepEditor? { editors.first { $0.step.description.utf8.elementsEqual(step.utf8) } }
-
-  // The drafts the device keeps of a roadmap's steps; none where the read fails, which reports.
-  func keptDrafts(of tree: ID<RoadmapEntry>) -> StepDrafts? {
-    do {
-      return try runner.read(RoadmapEntry.scope) { (account: Reader) throws -> StepDrafts in try StepDrafts(of: tree, in: account) }
-    } catch {
-      report(read: error)
-      return nil
-    }
-  }
-
-  // New Step, at the Board's foot, on a roadmap with no step and on a Find that matched nothing, and Add Next Step in a
-  // step's menus. A roadmap already at the steps the rule book's registry lets it hold refuses where the gesture is made,
-  // and nothing opens (F.28).
-  func newStep(from door: StepEditor.Door, named typed: String = "", after step: String? = nil) {
-    guard let open = shown, takesSteps(at: door == .find ? .foundStep : .newStep) else { return }
-    creating = StepEditor(newIn: open, named: typed, after: step, by: door, room: self)
-    telemetry.event("roadmap_board_create", properties: ["step": "open", "door": door.rawValue, "view": view(of: open).rawValue])
-  }
-
-  // Edit Details, in the … menu of a step's page, over the page's own editor, and Edit in a Board row's long-press menu.
-  func edit(_ step: OpenStep, from door: StepEditor.Door) {
-    guard let open = shown else { return }
-    stepDetails = editor(of: step.row.id) ?? StepEditor(of: step, in: open, by: door, room: self)
-    telemetry.event("roadmap_step_edit", properties: ["step": "open", "door": door.rawValue])
-  }
-
-  // A step's Details closed, by their check or sent away. The choices are written already; a name typed and not confirmed is
-  // kept, as the page's words are.
-  func closeStepDetails() {
-    guard let editor = stepDetails else { return }
-    editor.keep()
-    stepDetails = nil
-    telemetry.event("roadmap_step_edit", properties: ["step": "close"])
-  }
-
-  // New Step and Details go with their words kept: a link was followed, their step or their roadmap went elsewhere, or
-  // another account took the phone.
-  func putStepAway() {
-    for editor in [creating, stepDetails].compactMap({ $0 }) { editor.keep() }
-    (creating, stepDetails) = (nil, nil)
-    root.readSetAside()
-  }
-
-  // Each step whose page stands on the stack has one editor while it does. One that leaves keeps its words on the device.
-  func seatEditors() {
-    guard owns else { return }
-    var seated: [StepEditor] = []
-    for visit in path {
-      guard case .step(let step, _) = visit, !seated.contains(where: { $0.step.description == step }) else { continue }
-      let made = shown.flatMap { (open: OpenRoadmap) -> StepEditor? in
-        open.page(of: step).map { StepEditor(of: $0, in: open, by: .page, room: self) }
-      }
-      if let editor = editor(of: step) ?? made { seated.append(editor) }
-    }
-    let left = editors.filter { editor in !seated.contains { $0 === editor } }
-    editors = seated
-    for editor in left { editor.keep() }
-    if left.contains(where: \.isGone) { root.readSetAside() }
-  }
+  // The person's own subtasks and links of the step by their ids, which a draft's line may rename.
+  var items: Set<String> { Set(workspace.subtasks.map(\.id.description) + workspace.links.map(\.id.description)) }
 }

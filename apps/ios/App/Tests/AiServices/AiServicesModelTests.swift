@@ -215,6 +215,11 @@ extension AiServicesModel {
     #expect(door.requests == ["GET account-A"])
   }
 
+  @Test func youNamesTheFeaturesThatMayUseAnAiService() {
+    let summaries = [[.coach, .talk, .echoes], [.echoes, .coach], []].map { AiServicesModel.answered(on: $0).answers.summary }
+    #expect(summaries == ["Coach, Talk, Echoes", "Coach, Echoes", "Off"])
+  }
+
   @Test func eachAskAndSwitchTellsItsAnswerByLabelAlone() throws {
     let telemetry = TelemetryLog()
     let services = AiServicesModel(door: UnreachableAiServicesDoor(), preferences: try #require(UserDefaults(suiteName: UUID().uuidString)),

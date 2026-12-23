@@ -96,6 +96,30 @@ import XCTest
     }
   }
 
+  // Shell · iOS S.4, S.5: a paused account signs in again on a step over You, which stays: its status turns and the act goes.
+  func testAPausedAccountSignsInAgainOverYou() {
+    let app = launch("auth-paused")
+    app.openYou()
+    let again = app.buttons["sign-in-again"]
+    XCTAssertTrue(app.staticTexts["Syncing paused"].waitForExistence(timeout: 30))
+    XCTAssertFalse(app.buttons["account-plan"].exists, "Windmill One waits until the account is back")
+    XCTAssertTrue(again.waitForHittable(timeout: 10)); again.tap()
+
+    XCTAssertTrue(app.buttons["email-sign-in"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.staticTexts["sam@example.com"].exists, "the step names the account it is for")
+    app.buttons["email-sign-in"].tap()
+    let email = app.textFields["email-address"], code = app.textFields["email-code"]
+    XCTAssertTrue(email.waitForExistence(timeout: 5)); email.tap(); email.typeText("sam@example.com")
+    XCTAssertTrue(email.waitForValue("sam@example.com"))
+    app.buttons["Send code"].tap()
+    XCTAssertTrue(code.waitForExistence(timeout: 10)); code.tap(); code.typeText("482913")
+
+    XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
+    XCTAssertTrue(app.navigationBars["You"].exists && !again.exists && !code.exists)
+    XCTAssertTrue(app.buttons["account-plan"].waitForExistence(timeout: 10))
+    app.closeYou()
+  }
+
   // Where to start? draws a window a room on one line, Roadmap, Journal and Gym from the left, each one element named by its room, and each opens its room.
   func testEachWindowOnWhereToStartOpensItsRoom() {
     for room in ["Roadmap", "Journal", "Gym"] {
@@ -302,7 +326,7 @@ import XCTest
     app.roadmapStep("Read the wind").tap()
     XCTAssertTrue(app.roadmapStepPage("Read the wind"))
     XCTAssertEqual(status.label, "Up next, Sky · Unlocks Leave the dock")
-    XCTAssertEqual(app.stepField("roadmap-step-description").label, "Learn to spot shifts in wind direction from the water, the telltales and the flag.")
+    XCTAssertEqual(app.stepField("roadmap-step-description").words, "Learn to spot shifts in wind direction from the water, the telltales and the flag.")
     XCTAssertEqual(app.stepField("roadmap-step-link").label, "Beaufort wind scale")
     XCTAssertEqual(stepRows(app), [])
     XCTAssertTrue(app.buttons["roadmap-complete"].isEnabled && app.buttons["roadmap-ask-coach"].exists && app.buttons["roadmap-step-more"].exists)
@@ -355,7 +379,7 @@ import XCTest
     XCTAssertTrue(app.roadmapStep("Name the boat parts").waitForHittable(timeout: 5))
     app.roadmapStep("Name the boat parts").tap()
     XCTAssertTrue(app.roadmapStepPage("Name the boat parts"))
-    XCTAssertEqual(status.label, "Done, Sky · Opened 2 steps")
+    XCTAssertEqual(status.label, "Done, Sky · Opened 3 steps")
     status.tap()
     XCTAssertTrue(app.stepField("roadmap-step-opens").waitForExistence(timeout: 5))
     XCTAssertEqual(stepRows(app), ["Build, Choose a sailing course, Done", "Build, Rig the boat, Done", "Sky, Read the wind, Up next", "Learn, Tie a bowline, Up next"])
@@ -404,11 +428,11 @@ import XCTest
     XCTAssertTrue(app.buttons["roadmap-reset"].exists)
   }
 
-  // Roadmap · iOS S.1, at AX3, where the page is longer than the screen: the bar takes the step's name
-  // once the name has scrolled away, and gives it back.
+  // Roadmap · iOS S.1, at AX3, where a page with a note, links and subtasks is longer than the screen: the bar takes the
+  // step's name once the name has scrolled away, and gives it back.
   func testAStepsNameTakesTheBarOnceItHasScrolledAway() {
     let app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", "roadmap-learn-to-sail", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+    app.launchArguments = ["-model-server", "-board", "roadmap-workspace", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
     app.launch()
     XCTAssertTrue(app.roadmapGroup("upNext").waitForExistence(timeout: 30))
     app.roadmapStep("Read the wind").tap()
@@ -516,7 +540,7 @@ import XCTest
   func testNewStepUnfoldsFromItsLineKeepsItsWordsAndAsksBeforeTheyGo() {
     let app = launch("roadmap-learn-to-sail")
     XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
-    let create = app.buttons["roadmap-new-step-create"], close = app.buttons["roadmap-new-step-close"], discard = app.buttons["roadmap-discard"]
+    let create = app.buttons["roadmap-new-step-create"], close = app.buttons["roadmap-new-step-close"], discard = app.buttons["roadmap-discard"].firstMatch
     let line = app.stepField("roadmap-new-step-line"), description = app.stepField("roadmap-new-step-description")
     var name = app.openNewStep()
     XCTAssertFalse(create.isEnabled || app.stepPlace("kind").exists || app.buttons["Delete Step"].exists)
@@ -585,16 +609,16 @@ import XCTest
                    ["Requires, Name the boat parts", "Opens, Sail solo", "Roadmap, None", "Links, None"])
     XCTAssertTrue(app.stepPlace("links").isHittable, "The sheet stands as tall as its rows")
     app.chooseStepKind("Plum")
-    app.chooseStep("Rig the boat", in: "Requires")
-    XCTAssertEqual(app.stepPlace("requires").label, "Requires, Name the boat parts, Rig the boat")
-    name.tap()
+    app.chooseStep("Read the wind", in: "Requires")
+    XCTAssertEqual(app.stepPlace("requires").label, "Requires, Name the boat parts, Read the wind")
+    name.tapPastItsWords()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     name.typeText(" fast")
     app.closeStepDetails()
-    XCTAssertTrue(app.roadmapStepPage("Tie a bowline fast") && status.waitForLabel("Up next, Plum", timeout: 10))
+    XCTAssertTrue(app.roadmapStepPage("Tie a bowline fast") && status.waitForLabel("Locked, Plum · Needs Read the wind", timeout: 10))
     status.tap()
-    XCTAssertTrue(app.roadmapStep("Rig the boat").waitForExistence(timeout: 5))
-    XCTAssertEqual(stepRows(app), ["Sky, Name the boat parts, Done", "Build, Rig the boat, Done", "Milestone, Sail solo, 3 to go"])
+    XCTAssertTrue(app.roadmapStep("Name the boat parts").waitForExistence(timeout: 5))
+    XCTAssertEqual(stepRows(app), ["Sky, Read the wind, Up next", "Sky, Name the boat parts, Done", "Milestone, Sail solo, 4 to go"])
   }
 
   // The labels of the roadmaps' rows on screen in All Roadmaps, in order.
@@ -818,8 +842,8 @@ import XCTest
   // 27a–27d: the typed email confirms, the account closes, and Done returns to You signed out over Where to start?.
   func testDeleteAccountLeavesThePhoneSignedOut() {
     let app = launch("24a")
-    XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 30))
-    app.reach(app.buttons["delete-account"]).tap()
+    app.openAccount()
+    app.buttons["delete-account"].tap()
     let field = app.textFields["delete-account-email"], confirm = app.buttons["delete-account-confirm"]
     XCTAssertTrue(field.waitForExistence(timeout: 10))
     XCTAssertFalse(confirm.isEnabled)
@@ -829,9 +853,8 @@ import XCTest
     app.buttons["delete-account-done"].tap()
     XCTAssertTrue(app.buttons["email-sign-in"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Not signed in"].exists)
-    app.reach(app.buttons["about-windmill"])
-    XCTAssertFalse(app.buttons["sign-out"].exists || app.buttons["delete-account"].exists, "You signed out ends at About Windmill")
-    app.buttons["Done"].tap()
+    XCTAssertFalse(app.buttons["you-account"].exists, "Signed out there is no account to open")
+    app.closeYou()
     XCTAssertTrue(app.buttons["open-journal"].waitForExistence(timeout: 10))
   }
 }

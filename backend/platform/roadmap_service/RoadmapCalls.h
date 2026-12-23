@@ -2,6 +2,7 @@
 
 #include "platform/domain/Auth.h"  // UnixMs
 #include "platform/domain/Ids.h"
+#include "platform/ports/AccountFootprint.h"  // FenceOrder
 
 #include <cstdint>
 #include <optional>
@@ -12,7 +13,7 @@
 namespace wm::roadmap_service {
 
 // The doors on the roadmap service the backend owes a call to (roadmap-service.md §8.5).
-enum class CallKind { putAccount, eraseAccount, revokeCredential, plantSignupFork };
+enum class CallKind { putAccount, eraseAccount, revokeCredential, plantSignupFork, releaseFence };
 
 std::string_view kindName(CallKind kind);
 std::optional<CallKind> kindFrom(std::string_view name);
@@ -54,6 +55,8 @@ struct OwedRoadmapCall {
   static constexpr std::int64_t kLeaseSlackMs = 10'000;
   // A plant's whole exchange, which a sign-in waits on at most.
   static constexpr std::int64_t kPlantDeadlineMs = 5'000;
+  // How long after a link owes its fence's release the release comes due: past the commit of every healthy link.
+  static constexpr std::int64_t kFenceHoldMs = 30'000;
 
   std::int64_t id = 0;
   CallKind kind = CallKind::putAccount;
@@ -68,6 +71,11 @@ struct OwedRoadmapCall {
   static std::string plantTarget(const UserId& account, const std::string& source);
   // What every plant target into `account` starts with, `<account>/`.
   static std::string plantTargetPrefix(const UserId& account);
+  // The body of a link's fence and of its release at `order`, `{"order":N}`; every attempt of the release sends it as owed.
+  static std::string fenceBody(FenceOrder order);
+
+  // The order a fence's release carries in its body.
+  FenceOrder fenceOrder() const;
 
   // The whole exchange's deadline: 30 s for an erasure's three acts a tree, 5 s for a plant, 2 s for every other.
   std::int64_t deadlineMs() const;

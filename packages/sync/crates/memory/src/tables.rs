@@ -16,13 +16,14 @@ use sync_server::access::Writable;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::ClockFloor;
 use sync_server::ports::store::{
-    Account, AccountRepository, Batch, Bound, Dated, Epoch, Feed, FeedMark, FeedPage,
-    FeedPageBuilder, FoundRows, HeldScope, Removals, Replica, ReplicaRepository, Request,
-    RequestKey, RequestRepository, ResultKey, ResultRepository, Revision, RevisionKey,
-    RevisionRepository, RowAddress, RowRepository, RowState, RowWrite, ScopeHead, ScopeLocks,
-    ScopeRepository, ScopeState, SerialGroup, StoredResult, StoredRow, TableWrite, Tally,
-    TextField,
+    Account, AccountFence, AccountRepository, AccountState, Batch, Bound, Dated, Epoch, Feed,
+    FeedMark, FeedPage, FeedPageBuilder, FenceRepository, Footprint, FoundRows, HeldScope,
+    Removals, Replica, ReplicaRepository, Request, RequestKey, RequestRepository, ResultKey,
+    ResultRepository, Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository,
+    RowState, RowWrite, ScopeHead, ScopeLocks, ScopeRepository, ScopeState, SerialGroup,
+    StoredResult, StoredRow, TableWrite, Tally, TextField,
 };
+use sync_server::revisions::{RevisionPrune, WeighedRevision};
 
 // Every table at one commit, each behind its own `Arc`; the product's is opaque to the store.
 #[derive(Clone)]
@@ -31,6 +32,7 @@ pub struct Tables<P> {
     meta: Arc<MetaTable>,
     accounts: Arc<AccountTable>,
     erased_accounts: Arc<ErasedAccountTable>,
+    account_fences: Arc<AccountFenceTable>,
     scopes: Arc<ScopeTable>,
     rows: Arc<RowTable>,
     revisions: Arc<RevisionTable>,
@@ -47,6 +49,7 @@ impl<P: Clone> Tables<P> {
             meta: Arc::new(MetaTable::new(epoch)),
             accounts: Arc::new(accounts),
             erased_accounts: Arc::new(ErasedAccountTable::default()),
+            account_fences: Arc::new(AccountFenceTable::default()),
             scopes: Arc::new(ScopeTable::default()),
             rows: Arc::new(RowTable::default()),
             revisions: Arc::new(RevisionTable::default()),
@@ -82,14 +85,17 @@ impl<P: Clone> Tables<P> {
         if !batch.erasures().is_empty() {
             Arc::make_mut(&mut self.erased_accounts).apply(batch);
         }
+        if !batch.fences().is_empty() {
+            Arc::make_mut(&mut self.account_fences).apply(batch);
+        }
         if !batch.scopes().is_empty() || !batch.purges().is_empty() {
             Arc::make_mut(&mut self.scopes).apply(batch);
         }
         if !batch.purges().is_empty() || !batch.rows().is_empty() {
             Arc::make_mut(&mut self.rows).apply(batch);
         }
-        let puts_revisions = !batch.revisions().is_empty() || !batch.revision_prunes().is_empty();
-        if !batch.purges().is_empty() || puts_revisions {
+        let writes_revisions = !batch.revisions().is_empty() || batch.revision_prune().is_some();
+        if !batch.purges().is_empty() || writes_revisions {
             Arc::make_mut(&mut self.revisions).apply(batch);
         }
         if !batch.replicas().is_empty() {
@@ -139,6 +145,30 @@ impl<P: Clone> Tables<P> {
 
     pub fn erased_accounts(&self) -> &ErasedAccountTable {
         &self.erased_accounts
+    }
+
+    pub fn account_fences(&self) -> &AccountFenceTable {
+        &self.account_fences
+    }
+
+    // Whether the account's writes open: none once its erasure is marked, none while its fence stands.
+    pub fn account_state(&self, account: &AccountId) -> AccountState {
+        if self.erased_accounts.is_erased(account) {
+            return AccountState::Erased;
+        }
+        if self.account_fences.is_standing(account) {
+            return AccountState::Fenced;
+        }
+
+        AccountState::Open
+    }
+
+    // What the tables hold of the account: a scope it owns, alive or dead, a replica or a request.
+    pub fn footprint(&self, account: &AccountId) -> Footprint {
+        let holds_scopes = self.scopes.holds_owned(account);
+        let holds_replicas = self.replicas.holds_owned(account);
+        let holds_requests = self.requests.holds_owned(account);
+        Footprint::new(holds_scopes, holds_replicas, holds_requests)
     }
 
     pub fn scopes(&self) -> &ScopeTable {
@@ -263,6 +293,43 @@ impl ErasedAccountTable {
     pub fn apply(&mut self, batch: &Batch) {
         let marks = batch.erasures().iter().map(AccountMark::new);
         self.marks.extend(marks);
+    }
+}
+
+// Each account's fence by its mark at the order last asked, standing or kept released, until the account is erased.
+#[derive(Clone, Default)]
+pub struct AccountFenceTable {
+    fences: BTreeMap<AccountMark, AccountFence>,
+}
+
+impl AccountFenceTable {
+    pub fn is_standing(&self, account: &AccountId) -> bool {
+        let fence = self.fences.get(&AccountMark::new(account));
+        fence.is_some_and(AccountFence::is_standing)
+    }
+
+    pub fn apply(&mut self, batch: &Batch) {
+        for (account, write) in batch.fences() {
+            let mark = AccountMark::new(account);
+            match write {
+                TableWrite::Put(fence) => {
+                    self.fences.insert(mark, fence.clone());
+                }
+                TableWrite::Delete => {
+                    self.fences.remove(&mark);
+                }
+            }
+        }
+    }
+}
+
+impl FenceRepository for &AccountFenceTable {
+    fn find(
+        &mut self,
+        account: &AccountId,
+    ) -> impl Future<Output = Result<Option<AccountFence>, StoreFault>> + Send {
+        let fence = self.fences.get(&AccountMark::new(account));
+        ready(Ok(fence.cloned()))
     }
 }
 
@@ -1045,14 +1112,19 @@ impl RevisionTable {
             .take_while(move |revision| revision.key().field() == field)
     }
 
+    // Every revision kept of the scope's texts.
+    pub fn find_by_scope<'t>(&'t self, scope: &'t ScopeKey) -> impl Iterator<Item = &'t Revision> {
+        self.revisions
+            .values()
+            .filter(move |revision| revision.key().field().row().scope() == scope)
+    }
+
     pub fn all(&self) -> impl Iterator<Item = &Revision> {
         self.revisions.values()
     }
 
-    // Every revision kept of the scope's texts.
     pub fn count(&self, scope: &ScopeKey) -> u64 {
-        let kept = self.revisions.keys().filter(|key| key.field().row().scope() == scope);
-        kept.fold(0, |count, _| count + 1)
+        self.find_by_scope(scope).fold(0, |count, _| count + 1)
     }
 
     pub fn apply(&mut self, batch: &Batch) {
@@ -1067,14 +1139,35 @@ impl RevisionTable {
             }
         }
 
-        for (field, latest) in batch.revision_prunes() {
-            let kept: Vec<RevisionKey> =
-                self.find_by_field(field).map(|revision| revision.key().clone()).collect();
-            let past_latest = kept.len().saturating_sub(*latest);
-            for key in kept.into_iter().take(past_latest) {
-                self.revisions.remove(&key);
+        let past = match batch.revision_prune() {
+            Some(prune) => self.find_past(prune),
+            None => Vec::new(),
+        };
+        for key in past {
+            self.revisions.remove(&key);
+        }
+    }
+
+    // What a prune removes of the revisions as they stand, its batch's own among them.
+    pub fn find_past(&self, prune: &RevisionPrune) -> Vec<RevisionKey> {
+        let mut past = Vec::new();
+        match prune {
+            RevisionPrune::Latest(latest_by_field) => {
+                for (field, latest) in latest_by_field {
+                    let kept: Vec<&Revision> = self.find_by_field(field).collect();
+                    let past_latest = kept.len().saturating_sub(*latest);
+                    let oldest = kept.into_iter().take(past_latest);
+                    past.extend(oldest.map(|revision| revision.key().clone()));
+                }
+            }
+            RevisionPrune::Within(prune) => {
+                for scope in prune.scopes() {
+                    let kept = self.find_by_scope(scope).map(WeighedRevision::new).collect();
+                    past.extend(prune.find_past(&kept));
+                }
             }
         }
+        past
     }
 }
 
@@ -1378,6 +1471,13 @@ impl RequestRepository for &RequestTable {
 impl AccountRepository for &AccountTable {
     fn lock(&mut self, _: &AccountId) -> impl Future<Output = Result<(), StoreFault>> + Send {
         ready(Ok(()))
+    }
+
+    fn find(
+        &mut self,
+        ids: &[AccountId],
+    ) -> impl Future<Output = Result<Vec<Account>, StoreFault>> + Send {
+        ready(Ok(AccountTable::find(self, ids)))
     }
 }
 

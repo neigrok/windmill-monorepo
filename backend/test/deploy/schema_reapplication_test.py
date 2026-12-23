@@ -111,32 +111,51 @@ insert into sessions(token_hash,user_id,expires_ms,user_agent,ip,last_seen_ms) v
                 self.assertEqual("session-with-address ip=\nsession-without-address ip=\n", command([*query, addresses]))
                 self.assertEqual(before, command([*query, kept_rows]))
 
-    def test_an_owed_calls_table_of_the_image_before_plants_takes_the_plant_kind_once_and_keeps_its_rows(self):
+    def test_an_owed_calls_table_of_the_image_before_the_fence_takes_its_kind_once_and_keeps_its_rows(self):
         self.apply_schema()
         query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
         check = "select pg_get_constraintdef(oid) from pg_constraint where conname='owed_roadmap_calls_kind_check';"
         fresh = command([*query, check])
         command([*query, """
 alter table owed_roadmap_calls drop constraint owed_roadmap_calls_kind_check,
-  add constraint owed_roadmap_calls_kind_check check (kind in ('put-account', 'erase-account', 'revoke-credential'));
-insert into owed_roadmap_calls(kind,target,body,next_at_ms)
-  values('put-account','00000000-0000-4000-8000-000000000046','{"name":"Ada"}',0);
-"""])
-
-        self.apply_schema()
-        command([*query, """
+  add constraint owed_roadmap_calls_kind_check
+  check (kind in ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork'));
 insert into owed_roadmap_calls(kind,target,body,next_at_ms) values('plant-signup-fork',
   '00000000-0000-4000-8000-000000000046/t_0000000000000001',
   '{"account":"00000000-0000-4000-8000-000000000046","source":"t_0000000000000001"}',15000);
 """])
 
+        self.apply_schema()
+        command([*query, "insert into owed_roadmap_calls(kind,target,next_at_ms) "
+                         "values('release-fence','00000000-0000-4000-8000-000000000046',0);"])
+
         self.assertEqual(fresh, command([*query, check]))
         self.assertEqual(command([*query, "select kind||' '||target from owed_roadmap_calls order by id;"]),
-                         "put-account 00000000-0000-4000-8000-000000000046\n"
-                         "plant-signup-fork 00000000-0000-4000-8000-000000000046/t_0000000000000001\n")
+                         "plant-signup-fork 00000000-0000-4000-8000-000000000046/t_0000000000000001\n"
+                         "release-fence 00000000-0000-4000-8000-000000000046\n")
 
         upgraded = self.snapshot()
         self.apply_schema()
+        self.assertEqual(upgraded, self.snapshot())
+
+    def test_a_name_an_image_before_the_order_owed_is_given_one_order_once(self):
+        self.apply_schema()
+        query = ["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c"]
+        command([*query, """
+insert into owed_roadmap_calls(kind,target,body,next_at_ms,version) values
+  ('put-account','00000000-0000-4000-8000-000000000047','{"name":"John Doe"}',0,3),
+  ('put-account','00000000-0000-4000-8000-000000000048','{"name":"Jane Doe","order":7}',0,5);
+select setval('roadmap_name_orders', 100);
+"""])
+        owed = "select body||' version='||version from owed_roadmap_calls where kind='put-account' order by target;"
+
+        self.apply_schema()
+        given = command([*query, owed])
+        upgraded = self.snapshot()
+        self.apply_schema()
+
+        self.assertEqual(given, '{"name": "John Doe", "order": 101} version=4\n{"name":"Jane Doe","order":7} version=5\n')
+        self.assertEqual(given, command([*query, owed]))
         self.assertEqual(upgraded, self.snapshot())
 
     def test_load_upgrade_preserves_signed_zero_and_absence_and_has_stable_finite_cent_checks(self):

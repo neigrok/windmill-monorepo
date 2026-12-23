@@ -170,11 +170,6 @@ import XCTest
     app.buttons["workout-fix-save"].tap()
     XCTAssertTrue(app.buttons["workout-finish"].waitForExistence(timeout: 5)); app.buttons["workout-finish"].tap()
     XCTAssertTrue(app.staticTexts[count + logged < 4 ? "Ended early." : "Well done."].waitForExistence(timeout: 20))
-    let options = app.buttons["workout-receipt-options"]
-    XCTAssertTrue(options.waitForExistence(timeout: 5)); options.tap()
-    let discard = app.buttons["Discard workout"], around = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
-    XCTAssertTrue(discard.waitForExistence(timeout: 5))
-    XCTAssertTrue(app.tap({ around.tap() }, until: { discard.waitForNonExistence(timeout: 5) }), "The open options must close")
     XCTAssertTrue(app.buttons["workout-share-coach"].exists)
     XCTAssertTrue(app.buttons["workout-done"].exists)
     if keep { XCTAssertEqual(app.buttons["workout-keep"].label, "Only on this phone · Keep it") }
@@ -255,14 +250,11 @@ import XCTest
     }
     XCTAssertTrue(app.buttons["edit-routine"].waitForExistence(timeout: 5)); app.buttons["edit-routine"].tap(); replace(app.textFields["routine-name"], "Integration B"); app.buttons["save-routine"].tap(); app.buttons["routine-close"].tap()
     app.tabBars.buttons["Coach"].tap()
-    app.openYou()
-    XCTAssertTrue(app.buttons["settings-notes"].waitForExistence(timeout: 5)); app.buttons["settings-notes"].tap()
+    XCTAssertTrue(app.buttons["coach-notes"].waitForHittable()); app.buttons["coach-notes"].tap()
     app.buttons["coach-add-note"].tap(); replace(app.textFields["coach-note-text"], "Training focus\nKeep the bench controlled.")
     app.buttons["coach-note-save"].tap()
     XCTAssertTrue(app.staticTexts["Training focus"].waitForExistence(timeout: 5)); XCTAssertTrue(app.staticTexts["Keep the bench controlled."].exists)
     back(app)
-    XCTAssertTrue(app.navigationBars["You"].buttons["Done"].waitForExistence(timeout: 5))
-    app.navigationBars["You"].buttons["Done"].tap()
     if server != nil {
       let question = app.descendants(matching: .any)["coach-question"]
       XCTAssertTrue(question.waitForExistence(timeout: 10)); question.tap(); question.typeText("How is my training?")
@@ -294,8 +286,7 @@ import XCTest
   // iOS 26 keeps a hidden workout in the tab bar's accessory, which goes where the tab bar goes: a routine's summary over
   // the room draws neither, and back at the root one tap brings the logger back.
   func hideAndReturn(_ app: XCUIApplication) {
-    XCTAssertTrue(app.buttons["workout-assembly"].waitForExistence(timeout: 10)); app.buttons["workout-assembly"].tap()
-    XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
+    app.chooseFromWorkoutTitle("Hide Workout")
     let accessory = app.buttons["gym-hidden-workout"]
     XCTAssertTrue(accessory.waitForExistence(timeout: 5))
     XCTAssertEqual(accessory.label, "Integration A, in progress")
@@ -362,8 +353,7 @@ import XCTest
     app.buttons["workout-log"].tap()
     XCTAssertTrue(currentSet.waitForLabel("Set 3, current, open target"))
     XCTAssertEqual(loggedSets.count, 2)
-    app.buttons["workout-assembly"].tap()
-    XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
+    app.chooseFromWorkoutTitle("Hide Workout")
     app.openYou()
     if server != nil {
       let link = try XCTUnwrap(identity["link"])
@@ -418,10 +408,7 @@ import XCTest
     let log = app.tabBars.buttons["The log"], rack = app.buttons["workout-log"]
     let either = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in rack.exists || log.isHittable }, object: nil)
     XCTAssertEqual(XCTWaiter.wait(for: [either], timeout: 30), .completed)
-    if rack.exists {
-      app.buttons["workout-assembly"].tap()
-      XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
-    }
+    if rack.exists { app.chooseFromWorkoutTitle("Hide Workout") }
     XCTAssertTrue(log.wait(for: \.isHittable, toEqual: true, timeout: 30)); log.tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-log"].waitForExistence(timeout: 20))
   }
@@ -445,8 +432,7 @@ import XCTest
   func verifyConflictServer(_ app: XCUIApplication, identity: [String: String], stage: String, recoveryID: String? = nil) -> Set<String> {
     if server == nil {
       if app.buttons["workout-log"].exists {
-        app.buttons["workout-assembly"].tap()
-        XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5)); app.buttons["workout-hide"].tap()
+        app.chooseFromWorkoutTitle("Hide Workout")
         XCTAssertTrue(app.buttons["room-menu"].waitForExistence(timeout: 5))
       }
       do {
@@ -553,7 +539,7 @@ import XCTest
     XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch.exists, "The hidden workout keeps its set")
   }
 
-  // Signed out, Share with Coach opens Keep your log; the sign-in it opens hands the receipt to Coach, which answers once.
+  // Signed out, the receipt's Coach opens Keep your log; the sign-in it opens hands the receipt to Coach, which answers once.
   func testReceiptKeepsCoachAndAccountHandoffsThroughDismissal() {
     let anonymous = XCUIApplication()
     anonymous.launchArguments = ["-model-server", "-server", "http://127.0.0.1:1", "-scenario", "gym-e2e-anonymous", "-coach-fixture"]
