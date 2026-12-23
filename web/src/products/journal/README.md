@@ -62,6 +62,8 @@ holds typing no save has taken, a staged body included (`holdClaims`): that typi
 tab cannot see it, so a save says which page it was typed over where that was not the account's own (`SavePage`'s `typedOver`),
 and where another page stands since its words join that one, which comes first, and never replace it. Each save hands the page
 the next words are typed over to the save after it (`savePage`), so words typed while a joining save is under way join once.
+A key that comes before a page that came is drawn is an edit of the words the field still shows (`usePages`' `change`), and
+joins that page too.
 The editor draft keeps that page too, so what a reload finds joins the same way; a draft that names none, as an older build's,
 joins whatever page stands.
 Not now retires only the invitation.

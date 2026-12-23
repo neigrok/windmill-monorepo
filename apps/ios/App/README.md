@@ -1190,9 +1190,10 @@ under the page with its cloud symbol, and a borderless *Try again* while the wri
 holds for it at that moment, another surface's included, and its source when it is `spoken`; a page emptied of words
 is removed whole. While the person writes, the editor takes the page the store holds only where it holds no writing itself or
 its words have just joined the account's page (`JournalModel.refresh`), by their claim or by a save, so the next words are
-never saved over a page that is not on the screen; a key that comes before the editor has drawn the joined page edits the
-words it still shows, which join once. A save says which page its words were typed over where that is not the
-account's own (`typedOver`): on a phone signed in that has not read today yet they join the account's page and never replace
+never saved over a page that is not on the screen. The text view tells each change with the text it held before it
+(`JournalBodyText.didType`): where that is not the page's, as before it has drawn a page that came or while an input method
+holds words marked, the change is an edit of the words it shows, which join the page once. A save says which page its
+words were typed over where that is not the account's own (`typedOver`): on a phone signed in that has not read today yet they join the account's page and never replace
 it, and emptied again they leave it alone. The draft keeps that page, so what a relaunch finds is saved the same way; a draft
 that names none, as an older build's, joins. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
 though a save has taken them as they stood: claims and the page wait until they are finished.

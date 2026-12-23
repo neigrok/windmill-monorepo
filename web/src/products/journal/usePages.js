@@ -153,14 +153,17 @@ export function usePages() {
     const priorDraft = carried && retained?.day === current.day ? retained
       : retained?.day === today ? null : previous?.priorDraft ?? null;
     const doc = { day: today, body: current.body, mood: current.mood, energy: current.energy, source: 'typed', [field]: value };
-    // Words of another day stood over none of today's page, so their save, after the one they follow, joins them to it.
+    // Words of another day stood over none of today's page, and words typed before a page that came is drawn stand over those
+    // still shown, so their save, after the one they follow, joins them to today's page.
     const before = previous?.saving ?? previous?.typedOver;
-    const typedOver = carried ? Promise.resolve(before).then(() => new PageDocument())
+    const undrawn = field === 'body' && current.body !== shown.body;
+    const stoodOver = new PageDocument({ body: carried ? '' : shown.body });
+    const typedOver = carried || undrawn ? Promise.resolve(before).then(() => stoodOver)
       : before ?? Promise.resolve(pageTypedOver(engine, today));
     const writing = { binding, account, doc, saved: false, carriedFrom, priorDraft, typedOver };
     if (field === 'body') stage(writing, sentBefore(previous));
     else persist(writing, sentBefore(previous));
-  }, [engine, binding, account, today, held.body, held.mood, held.energy, editor, moving, unsaved, stage, persist, sentBefore]);
+  }, [engine, binding, account, today, held.body, held.mood, held.energy, shown.body, editor, moving, unsaved, stage, persist, sentBefore]);
   useEffect(() => {
     if (!engine || moving) return;
     let writing = drafts.current.get(binding);

@@ -284,7 +284,7 @@ struct JournalScreen: View {
     let range = destination.flatMap { destination in
       destination.text.flatMap { JournalEchoMatch(day: day, text: $0, occurrenceHint: destination.occurrenceHint).range(in: body) }
     }
-    return JournalBodyText(text: .constant(body), focused: .constant(false), fontSize: bodySize, editable: false,
+    return JournalBodyText(text: body, focused: .constant(false), fontSize: bodySize, editable: false,
       highlightedRange: echoesVisible && !model.echoes.hops.isEmpty ? range : nil, day: day, selection: selection)
       .accessibilityFocused($echoFocus, equals: day)
       .overlay(alignment: .topLeading) {
@@ -330,10 +330,10 @@ struct JournalScreen: View {
         JournalDateStamp(day: model.editorDay).accessibilityIdentifier("journal-date").frame(maxWidth: .infinity, alignment: .leading)
       }.padding(.bottom, 12)
       ZStack(alignment: .topLeading) {
-        JournalBodyText(text: Binding(get: { page.text }, set: { model.type($0, drawn: page.text) }), focused: $focused, fontSize: bodySize,
+        JournalBodyText(text: page.text, focused: $focused, fontSize: bodySize,
                         editable: model.editorEditable, appendRequest: appendRequest,
-                        inkVisible: inkMounted && model.inkVisible && !focused && model.sheet == nil, didEditAtEnd: { editedBodyAtEnd = $0 },
-                        didCompose: { model.composing = $0 },
+                        inkVisible: inkMounted && model.inkVisible && !focused && model.sheet == nil,
+                        didType: { model.type($0, over: $1) }, didEditAtEnd: { editedBodyAtEnd = $0 }, didCompose: { model.composing = $0 },
                         minimumLines: model.talkHolds ? 0 : 3, writingBar: true, unsettled: page.unsettled, savedText: page.saved,
                         underlinesUnsettled: differentiatesWithoutColor, settlesWithFade: !reduceMotion && model.sceneActive, litPassage: page.lit,
                         talkHolds: model.talkHolds, selection: selection)

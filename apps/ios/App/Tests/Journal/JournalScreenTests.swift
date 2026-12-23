@@ -303,12 +303,10 @@ nonisolated final class ClockCountingReplica: Replica {
       defer { view.resignFirstResponder(); editor.removeFromSuperview() }
       var published = "aaaa", reports = [String?]()
       var reportedBeforePublication = false
-      let binding = Binding(get: { published }, set: { value in
+      let coordinator = JournalBodyText(text: published, focused: .constant(edit.focused), fontSize: 17, didType: { text, _ in
         reportedBeforePublication = !reports.isEmpty
-        published = value
-      })
-      let coordinator = JournalBodyText(text: binding, focused: .constant(edit.focused), fontSize: 17,
-                                        didEditAtEnd: { reports.append($0) }).makeCoordinator()
+        published = text
+      }, didEditAtEnd: { reports.append($0) }).makeCoordinator()
       coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
       view.delegate = coordinator
       if edit.focused { #expect(view.becomeFirstResponder()) }
@@ -433,17 +431,19 @@ nonisolated final class ClockCountingReplica: Replica {
     #expect(app.journal.room?.days.map(\.document.body) == [joined] && app.journal.room?.days.first?.backup == .backedUp)
   }
 
-  // The page takes other words in and the next keys come before the editor has drawn it, two in one turn as an autocorrected
-  // word and its space are: at the first key of a new day, whose page is the account's, or as the account's page of the day is
-  // read. What the keys leave joins that page and never replaces it.
-  @Test(arguments: ["the day turns", "the page is read"]) func keysBeforeAJoinedPageIsDrawnJoinItToo(_ order: String) throws {
+  // The page takes other words in and the next keys come before the text view has drawn it: two changes in one turn, as an
+  // autocorrected word and its space are, or a composition, which keeps the view from drawing until it ends. What the keys
+  // leave joins the page and never replaces it, whether the first key of the new day brought its page, the room's own read
+  // did, over yesterday's page left blank, or the day's page was only now read.
+  @Test(arguments: ["the day turns", "the day turns on a composition", "the day turns on a blank page", "the page is read"])
+  func keysBeforeAJoinedPageIsDrawnJoinItToo(_ order: String) throws {
     let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
                                   rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                                   deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
     let account = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
     elsewhere.sync()
     let phone = elsewhere.device()
-    let turns = order == "the day turns"
+    let turns = order != "the page is read", blank = order == "the day turns on a blank page"
     if turns { elsewhere.sync() }
 
     let preferences = UserDefaults(suiteName: UUID().uuidString)!
@@ -451,7 +451,7 @@ nonisolated final class ClockCountingReplica: Replica {
     let app = try AppModel(runner: ActionRunner(replica: phone.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
                            preferences: preferences)
     app.openJournal(); app.journal.editing = true
-    app.journal.type("Early words"); #expect(app.journal.save())
+    if !blank { app.journal.type("Early words"); #expect(app.journal.save()) }
 
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
@@ -476,15 +476,29 @@ nonisolated final class ClockCountingReplica: Replica {
     if turns { elsewhere.advance(ms: 43_260_000) }
     _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Account words.")))
     elsewhere.sync()
-    if !turns { app.journal.refresh() }
-    text.insertText(" and"); text.insertText(" more")
+    if blank || !turns { app.journal.refresh() }
+
+    let typed: String
+    switch order {
+    case "the day turns on a composition":
+      text.setMarkedText("\u{306B}", selectedRange: NSRange(location: 1, length: 0)); host.view.layoutIfNeeded()
+      text.setMarkedText("\u{306B}\u{307B}", selectedRange: NSRange(location: 2, length: 0)); host.view.layoutIfNeeded()
+      text.insertText("\u{65E5}\u{672C}")
+      typed = "Early words\u{65E5}\u{672C}"
+    case "the day turns on a blank page":
+      text.insertText("Late"); text.insertText(" words")
+      typed = "Late words"
+    default:
+      text.insertText(" and"); text.insertText(" more")
+      typed = "Early words and more"
+    }
     #expect(app.journal.save())
     host.view.layoutIfNeeded()
 
-    let joined = "Account words.\n\nEarly words and more"
+    let joined = "Account words.\n\n" + typed
     #expect(text.text == joined && app.journal.document.body == joined)
     elsewhere.sync(); app.journal.refresh(); elsewhere.sync()
-    #expect(try account.read(Journal.scope) { try JournalRoom($0).days.map(\.document.body) } == (turns ? ["Early words", joined] : [joined]))
+    #expect(try account.read(Journal.scope) { try JournalRoom($0).days.map(\.document.body) } == (turns && !blank ? ["Early words", joined] : [joined]))
   }
 
   // A text view that leaves in the middle of a composition tells no end of it; the next one's session begins without it.
@@ -493,8 +507,8 @@ nonisolated final class ClockCountingReplica: Replica {
     app.openJournal(); app.journal.editing = true
     func shown() -> (view: JournalTextView, coordinator: JournalBodyText.Coordinator) {
       let view = editor(app.journal.document.body).textView
-      let coordinator = JournalBodyText(text: Binding(get: { app.journal.document.body }, set: { app.journal.type($0) }), focused: .constant(true),
-                                        fontSize: 17, didCompose: { app.journal.composing = $0 }).makeCoordinator()
+      let coordinator = JournalBodyText(text: app.journal.document.body, focused: .constant(true), fontSize: 17,
+                                        didType: { app.journal.type($0, over: $1) }, didCompose: { app.journal.composing = $0 }).makeCoordinator()
       view.delegate = coordinator
       return (view, coordinator)
     }
@@ -509,15 +523,15 @@ nonisolated final class ClockCountingReplica: Replica {
     #expect(!app.journal.typingUnsaved && app.journal.document.body == "\u{306B}")
   }
 
-  @Test func reentrantBindingUpdateCannotRewindTyping() {
+  @Test func anUpdateReenteredByAChangeCannotRewindTyping() {
     let view = editor("A page.").textView
     var published = view.text ?? ""
-    let coordinator = JournalBodyText(text: .constant(published), focused: .constant(true), fontSize: 17).makeCoordinator()
-    let text = Binding(get: { published }, set: { value in
+    let coordinator = JournalBodyText(text: published, focused: .constant(true), fontSize: 17).makeCoordinator()
+    coordinator.parent = JournalBodyText(text: published, focused: .constant(true), fontSize: 17, didType: { text, shown in
+      #expect(shown == published)
       coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
-      published = value
+      published = text
     })
-    coordinator.parent = JournalBodyText(text: text, focused: .constant(true), fontSize: 17)
     coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
     view.selectedRange = NSRange(location: published.utf16.count, length: 0)
     view.delegate = coordinator
@@ -550,7 +564,7 @@ nonisolated final class ClockCountingReplica: Replica {
     let view = JournalTextView()
     view.frame = CGRect(x: 0, y: 0, width: 320, height: 300)
     controller.view.addSubview(view)
-    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(false), fontSize: 17).makeCoordinator()
+    let coordinator = JournalBodyText(text: "", focused: .constant(false), fontSize: 17).makeCoordinator()
 
     let arriving = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [NSRange(location: 11, length: 9), NSRange(location: 21, length: 4)], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to Then", styling: arriving, fades: true)
@@ -581,7 +595,7 @@ nonisolated final class ClockCountingReplica: Replica {
   // of the words the recovery put in place, and the next keystroke lands after them (R-16).
   @Test func aPageReadIntoTheEditorKeepsTheCaretAtItsOffset() {
     let view = editor("").textView
-    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(true), fontSize: 17).makeCoordinator()
+    let coordinator = JournalBodyText(text: "", focused: .constant(true), fontSize: 17).makeCoordinator()
     let styling = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to", styling: styling, fades: false)
     view.selectedRange = NSRange(location: 20, length: 0)
@@ -603,7 +617,7 @@ nonisolated final class ClockCountingReplica: Replica {
                     (NSRange(location: 0, length: 43), NSRange(location: 0, length: 44))])
   func aTextReplacedUnderASelectionKeepsItsPlaceInTheText(_ selection: NSRange, _ kept: NSRange) {
     let view = editor("").textView
-    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(true), fontSize: 17).makeCoordinator()
+    let coordinator = JournalBodyText(text: "", focused: .constant(true), fontSize: 17).makeCoordinator()
     let styling = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to the shop. Home by six.", styling: styling, fades: false)
     view.selectedRange = selection
@@ -645,7 +659,7 @@ nonisolated final class ClockCountingReplica: Replica {
     let initial = "An e\u{301} before. I remembered the cafe\u{301} by the river."
     let revised = initial.precomposedStringWithCanonicalMapping
     let view = editor(initial).textView
-    let coordinator = JournalBodyText(text: .constant(initial), focused: .constant(false), fontSize: 17).makeCoordinator()
+    let coordinator = JournalBodyText(text: initial, focused: .constant(false), fontSize: 17).makeCoordinator()
     coordinator.updateText(view, text: initial, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
     coordinator.updateText(view, text: revised, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
     #expect((view.text ?? "").utf8.elementsEqual(revised.utf8))

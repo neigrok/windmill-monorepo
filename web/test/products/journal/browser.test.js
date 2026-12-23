@@ -802,6 +802,36 @@ test('Chromium: midnight carries a staged body into today and sends it at once',
   } finally { await context.close(); }
 });
 
+test('Chromium: a key that comes after midnight joined the page and before it is drawn stays beside what the new day held', async () => {
+  await ready;
+  const context = await browser.newContext({ timezoneId: 'UTC' });
+  try {
+    const page = await open(context, 'journal-midnight-undrawn', '2026-10-01T23:59:00Z');
+    await seat(page, { account: 'A', day: '2026-10-02', text: 'today text' });
+    await page.evaluate(() => {
+      const commit = engine.commit.bind(engine);
+      engine.commit = (...args) => {
+        engine.commit = commit;
+        const editor = document.querySelector('textarea');
+        window.drawnAtKey = editor.value;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, `${editor.value} and more`);
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+        return commit(...args);
+      };
+    });
+    await page.getByRole('textbox', { name: 'Body' }).fill('Late words');
+    await page.clock.setFixedTime(new Date('2026-10-02T00:01:00Z'));
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await saves(page, 2);
+    await body(page, 'today text\n\nLate words and more');
+    assert.deepEqual(await page.evaluate(() => ({ drawn: window.drawnAtKey,
+      sent: engine.device.activeReplica.entries('self/journal').map(({ intent }) => [intent.cmd.args.day, intent.cmd.args.body]) })), {
+      drawn: 'Late words',
+      sent: [['2026-10-02', 'today text\n\nLate words'], ['2026-10-02', 'today text\n\nLate words and more']],
+    });
+  } finally { await context.close(); }
+});
+
 // What the journal holds of today's words: the page on the screen, the pages drawn, and the commands and claims that carry them.
 function journalHeld(page) {
   return page.evaluate(async () => {

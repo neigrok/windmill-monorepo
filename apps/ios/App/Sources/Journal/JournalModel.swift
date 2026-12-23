@@ -54,9 +54,6 @@ final class JournalModel {
   private var firstOpenEligible: Bool
   var firstKept = false
   @ObservationIgnored var saveTask: Task<Void, Never>?
-  // The document as it was before another page last took its place, and that page's text: the editor shows the first until it
-  // has drawn the second.
-  @ObservationIgnored private var undrawn: (words: PageDocument, page: String)?
   var editorDay: LocalDay
   // Talk in this room (journal-talk.md): the driver of its takes, none where the build has no server.
   var talk: TalkDriver? { didSet { followTalk() } }
@@ -208,7 +205,7 @@ final class JournalModel {
       if hasHistory || journalIsOpen, !preferences.bool(forKey: "journalOpened") { preferences.set(true, forKey: "journalOpened") }
       if readFailed { error = nil; readFailed = false }
       let takesPage = JournalWriting.editorTakesPage(document, unsaved: typingUnsaved) || !typingUnsaved && (talkHolds || !editing || claimLeft || throughEditing)
-      if takesPage { replaceDocument(with: value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument()) }
+      if takesPage { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
       if talkHolds && !talkRuns { pageHold = nil }
       if value.days.contains(where: { if case .refused = $0.backup { return true }; return false }) {
         error = String(localized: "Your writing is still on this phone. This page hasn't been backed up.")
@@ -232,17 +229,11 @@ final class JournalModel {
     recordInvitations()
   }
 
-  private func replaceDocument(with page: PageDocument) {
-    if page.body != document.body { undrawn = (document, page.body) }
-    document = page
-  }
-
-  // The editor's text after a change to it. `drawn` is the text it was last given to draw, where an editor tells: a change that
-  // comes before it has drawn the page the words joined is an edit of the words alone.
-  func type(_ text: String, drawn: String? = nil) {
+  // The editor's text after a change to it. `shown` is the text the change was made over, where an editor tells: one that is not
+  // the page's, as before the editor has drawn a page that came, is what these words are an edit of, and they join the page.
+  func type(_ text: String, over shown: String? = nil) {
     guard editorEditable else { return }
-    if let undrawn, let drawn, document.body == undrawn.page, drawn != undrawn.page { typedOver = undrawn.words }
-    undrawn = nil
+    if let shown, shown != document.body { typedOver = PageDocument(body: shown) }
     if PageDocument(body: text).hasText { liftFirstRunNotes() } else { liftInk() }
     document.body = text; dirty = true; error = nil
     preserveDraft()
@@ -347,8 +338,8 @@ final class JournalModel {
         // joins them to it.
         typedOver = PageDocument()
       } else {
-        replaceDocument(with: PageDocument(body: JournalWriting.claimBody(destination.body, document.body), mood: document.mood ?? destination.mood,
-          energy: document.energy ?? destination.energy, source: document.source))
+        document = PageDocument(body: JournalWriting.claimBody(destination.body, document.body), mood: document.mood ?? destination.mood,
+          energy: document.energy ?? destination.energy, source: document.source)
       }
       editorDay = current; dirty = true; preserveDraft()
       return true
