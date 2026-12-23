@@ -11,7 +11,10 @@ import { refusalForm } from '../../../../src/products/journal/domain/journalRule
 import { PauseRule } from '../../../../src/products/journal/domain/take.js';
 import { Talk } from '../../../../src/products/journal/domain/talk.js';
 import { HeldPage, Passage, TalkMark } from '../../../../src/products/journal/domain/talkWriting.js';
+import { SavePage } from '../../../../src/products/journal/domain/writing.js';
+import { Harness } from '../../../platform/domain-kit/harness.js';
 import { Contract, ContractError, momentOf } from '../../../platform/domain-kit/vectors.js';
+import { journalProduct, journalRegistry } from '../../../platform/sync/oracle-adapters/journal.js';
 import { corpus } from './journalCorpus.js';
 
 /** @typedef {import('../../../../src/platform/domain-kit/values.js').Json} Json */
@@ -396,6 +399,38 @@ test('an Undo not saved is not offered again once its day has gone', () => {
     return talk.offersUndo;
   };
   assert.deepEqual([offeredAfterTold(midnight - 500), offeredAfterTold(midnight + 1_000)], [true, false]);
+});
+
+// The page arrives between the press and the first settled turn. Told that a step's save was lost after its page was written, the
+// take still knows the page it joined for its own save, and goes on in it.
+test('words spoken on a day not read yet join the page the account holds, once', async () => {
+  const account = await Harness.open({ registry: journalRegistry, product: journalProduct, scope: JOURNAL_SCOPE, start: 1_790_856_000_000 });
+  await account.sync();
+  const here = await account.device();
+  try {
+    await account.runner.run(new SavePage({ day: account.runner.moment().today.text, document: { body: 'Account words.', mood: 7, energy: null, source: 'typed' } }));
+    const talk = new Talk();
+    const step = async (/** @type {TakeInput} */ given) => {
+      await here.advance(100);
+      const saves = talk.step(given, here.runner.moment().now.ms, 0, here.runner.read(JOURNAL_SCOPE, HeldPage.read), () => A).saves;
+      for (const save of saves) assert.equal((await here.runner.run(save)).kind, 'committed');
+      return here.runner.read(JOURNAL_SCOPE, HeldPage.read).page?.fields() ?? null;
+    };
+    const heard = (/** @type {TalkMessage} */ said) => step({ kind: 'heard', callId: A, message: said });
+
+    const pressed = await step({ kind: 'press' });
+    await heard({ type: 'started' });
+    await account.sync();
+    const joined = [await heard({ type: 'turn', turn: 1, text: 'Walked.' }), await step({ kind: 'unsaved' }), await heard({ type: 'turn', turn: 2, text: 'Then soup.' })];
+    await step({ kind: 'end' });
+    joined.push(await heard({ type: 'ended', code: null, text: 'Walked. Then soup.' }));
+    await account.sync();
+
+    const page = (/** @type {string} */ words) => ({ body: `Account words.\n\n${words}`, mood: 7, energy: null, source: 'spoken' });
+    assert.equal(pressed, null);
+    assert.deepEqual(joined, ['Walked.', 'Walked.', 'Walked. Then soup.', 'Walked. Then soup.'].map(page));
+    assert.deepEqual(account.runner.read(JOURNAL_SCOPE, HeldPage.read).page?.fields(), page('Walked. Then soup.'));
+  } finally { account.close(); here.close(); }
 });
 
 test('a mark that is no mark is refused without quoting it', () => {

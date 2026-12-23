@@ -87,6 +87,7 @@ extension GymModel {
   }
 }
 
+// Bodyweight (R.12), a movement record's page for one lifter: the latest weigh-in over its chart, then the earlier ones.
 struct BodyweightScreen: View {
   struct Selection: Identifiable {
     let entry: Bodyweight.Entry
@@ -104,57 +105,27 @@ struct BodyweightScreen: View {
     let dates = gym.dates
     List {
       if !gym.readFailed && (gym.bodyweight == nil || gym.bodyweight?.stance == .unknown) {
-        ProgressView().frame(maxWidth: .infinity).listRowBackground(GymPalette.canvas)
+        ProgressView().frame(maxWidth: .infinity).recordPageRow()
           .accessibilityIdentifier("gym-bodyweight-loading")
       }
       if let weight = gym.bodyweight {
         if weight.stance == .empty && !gym.readFailed {
           ContentUnavailableView("No weigh-ins yet", systemImage: "scalemass", description: Text("Weigh in from the log."))
-            .listRowBackground(GymPalette.canvas).accessibilityIdentifier("gym-bodyweight-empty")
-        } else if weight.stance == .holding {
-          Section {
-            VStack(alignment: .leading, spacing: 12) {
-              ChartWindowPicker(series: .bodyweight, identifier: "gym-bodyweight-window", window: $window)
-              let chart = weight.chart(window == .recent ? .recent : .all)
-              let caption = window.line(.bodyweight, holding: GymCount.of(chart.dots.count, .weighIn))
-              if !chart.dots.isEmpty {
-                LogDatedChart(points: chart.dots.map { entry in
-                  LogPlotPoint(id: entry.day.text, date: LogPresentation.date(entry.day), value: entry.kg,
-                               label: String(localized: "\(BodyweightLogInput.kilograms(entry.kg)) kg · \(dates.day(entry.day))"))
-                }, from: LogPresentation.date(window == .recent ? weight.today.adding(days: -89) : chart.dots[0].day),
-                through: LogPresentation.date(weight.today), series: .bodyweight, dates: dates, caption: caption)
-                .accessibilityIdentifier("gym-bodyweight-chart")
-              } else {
-                if window == .recent && !gym.readFailed && gym.personalCounts[WeighIn.type, default: 0] == weight.entries.count {
-                  Text("no weigh-in in the last 90 days")
-                    .foregroundStyle(GymPalette.inkDim)
-                    .accessibilityIdentifier("gym-bodyweight-window-empty")
-                }
-                Text(caption).font(.footnote).foregroundStyle(GymPalette.inkDim)
-              }
+            .recordPageRow().accessibilityIdentifier("gym-bodyweight-empty")
+        } else if weight.stance == .holding, let latest = weight.entries.last {
+          weighIn(latest, dates: dates) {
+            RecordHeadline(value: String(localized: "\(BodyweightLogInput.kilograms(latest.kg)) kg"), line: dates.subtitle(latest.day))
+          }
+          chart(weight, dates: dates).recordPageRow(inset: RoomSpace.inset)
+          ForEach(weight.entries.dropLast().reversed(), id: \.day) { entry in
+            weighIn(entry, dates: dates) {
+              RecordRow(value: String(localized: "\(BodyweightLogInput.kilograms(entry.kg)) kg"), line: dates.subtitle(entry.day))
             }
-          }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 14, trailing: 0))
-
-          Section {
-            ForEach(weight.entries.reversed(), id: \.day) { entry in
-              Button {
-                correcting = Selection(entry: entry)
-              } label: {
-                GymRow(title: String(localized: "\(BodyweightLogInput.kilograms(entry.kg)) kg"), trailing: .fact(dates.day(entry.day), door: true))
-              }
-              .accessibilityLabel(Self.spoken(entry, dates: dates))
-              .accessibilityHint("Correct this weigh-in")
-              .accessibilityIdentifier("gym-weigh-in-\(entry.day.text)")
-              .trashSwipe("Delete weigh-in") { gym.logDeleteWeighIn(day: entry.day) }
-              .accessibilityAction(named: "Delete weigh-in") { gym.logDeleteWeighIn(day: entry.day) }
-            }
-          } footer: {
-            Text("Coach can read your weigh-ins but cannot change them.").foregroundStyle(GymPalette.inkDim)
-          }.listRowBackground(GymPalette.card)
+          }
         }
       }
     }
-    .listStyle(.insetGrouped)
+    .listStyle(.plain)
     .contentMargins(.top, RoomSpace.small, for: .scrollContent)
     .modifier(GymPage())
     .navigationTitle("Bodyweight")
@@ -165,6 +136,39 @@ struct BodyweightScreen: View {
     .sheet(item: $correcting) { WeighInSheet(gym: gym, entry: $0.entry) }
     .onChange(of: gym.account) { _, _ in correcting = nil }
     .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": "bodyweight"]) }
+  }
+
+  // The chart over its window's menu; a window no weigh-in falls in says so once every weigh-in is here to say it.
+  @ViewBuilder func chart(_ weight: Bodyweight, dates: GymDate) -> some View {
+    let chart = weight.chart(window == .recent ? .recent : .all)
+    let holding = GymCount.of(chart.dots.count, .weighIn)
+    if let first = chart.dots.first {
+      LogDatedChart(points: chart.dots.map { entry in
+        LogPlotPoint(id: entry.day.text, date: LogPresentation.date(entry.day), value: entry.kg,
+                     label: String(localized: "\(BodyweightLogInput.kilograms(entry.kg)) kg · \(dates.day(entry.day))"))
+      }, from: LogPresentation.date(window == .recent ? weight.today.adding(days: -89) : first.day),
+      through: LogPresentation.date(weight.today), series: .bodyweight, dates: dates, window: $window, holding: holding)
+      .accessibilityIdentifier("gym-bodyweight-chart")
+    } else {
+      VStack(alignment: .leading, spacing: RoomSpace.small) {
+        if window == .recent && !gym.readFailed && gym.personalCounts[WeighIn.type, default: 0] == weight.entries.count {
+          Text("no weigh-in in the last 90 days").font(.subheadline).foregroundStyle(GymPalette.inkDim).padding(.horizontal, RoomSpace.inset)
+            .accessibilityIdentifier("gym-bodyweight-window-empty")
+        }
+        ChartWindowRow(series: .bodyweight, window: $window, holding: holding)
+      }
+    }
+  }
+
+  // A weigh-in, the page's number or a line under the chart, opens to be corrected and swipes to be deleted.
+  func weighIn(_ entry: Bodyweight.Entry, dates: GymDate, @ViewBuilder label: () -> some View) -> some View {
+    Button { correcting = Selection(entry: entry) } label: { label().frame(maxWidth: .infinity, alignment: .leading) }
+      .accessibilityLabel(Self.spoken(entry, dates: dates))
+      .accessibilityHint("Correct this weigh-in")
+      .accessibilityIdentifier("gym-weigh-in-\(entry.day.text)")
+      .trashSwipe("Delete weigh-in") { gym.logDeleteWeighIn(day: entry.day) }
+      .accessibilityAction(named: "Delete weigh-in") { gym.logDeleteWeighIn(day: entry.day) }
+      .recordPageRow()
   }
 }
 

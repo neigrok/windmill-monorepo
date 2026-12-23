@@ -2,9 +2,9 @@
 
 import { Instant, LocalDay } from '../../../platform/domain-kit/time.js';
 import { utf8 } from '../../../platform/sync/core/encoding.js';
+import { PageDocument } from './page.js';
 import { PAGE_MAX_BYTES, Passage, SaveSpoken, ShownPage, TalkMark, Words } from './talkWriting.js';
 
-/** @typedef {import('./page.js').PageDocument} PageDocument */
 /** @typedef {import('./talk.js').Effects} Effects */
 /** @typedef {import('./talk.js').TakeOrder} TakeOrder */
 /** @typedef {import('./talk.js').TakePhase} TakePhase */
@@ -219,6 +219,8 @@ export class Take {
     /** @type {PageDocument | null} */
     this.found = null;
     this.before = '';
+    // Whether the page it found was not the account's own, so that its words join the account's page wherever that has come since.
+    this.claimed = false;
     /** @type {Session[]} */
     this.sessions = [];
     this.reading = new Reading();
@@ -272,6 +274,7 @@ export class Take {
   reads(held) {
     this.found = held.page;
     this.before = held.text;
+    this.claimed = held.claimed;
     this.written = this.before;
     this.shownAfter = this.before;
   }
@@ -324,6 +327,12 @@ export class Take {
     const text = passage.page;
     const page = text !== null ? { body: text, source: 'spoken' } : this.wrote ? { body: this.before, source: this.found?.source ?? 'typed' } : null;
     return { page, parts: passage.savedParts, holdsText: text !== null, fits: utf8(page?.body ?? '').length <= PAGE_MAX_BYTES };
+  }
+
+  // What its next save is spoken over, where that is not the account's page: its own page as it last saved it, or found it.
+  /** @returns {PageDocument | null} */
+  get typedOver() {
+    return this.claimed ? new PageDocument({ body: this.written, source: this.wrote ? 'spoken' : this.found?.source ?? 'typed' }) : null;
   }
 
   get mark() {
@@ -416,6 +425,7 @@ export class Take {
     /** @type {Stash} */
     const stash = { pressedAt: this.pressedAt, written: this.written, wrote: this.wrote, pageSaved: this.pageSaved,
       sessions: this.sessions.map((session) => ({ saved: session.saved, stored: new Set(session.stored), lastStored: session.lastStored })) };
+    const { typedOver } = this;
     writing.parts.forEach((part, index) => {
       const session = this.sessions[index];
       if (session === undefined) return;
@@ -429,7 +439,8 @@ export class Take {
       this.pageSaved = true;
       this.shownAfter = Passage.holdsText(writing.page.body) ? writing.page.body : '';
     }
-    effects.save(new SaveSpoken({ day: this.day, body: writing.page?.body ?? null, source: writing.page?.source ?? 'spoken', mark: clearing ? null : this.mark }),
+    effects.save(new SaveSpoken({ day: this.day, body: writing.page?.body ?? null, source: writing.page?.source ?? 'spoken', mark: clearing ? null : this.mark,
+      typedOver }),
       { kind: 'take', stash });
   }
 

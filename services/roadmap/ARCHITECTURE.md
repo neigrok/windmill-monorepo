@@ -435,13 +435,15 @@ them and the copy's verification compares them with what C++ answered, so the tw
 The binary `windmill-roadmap` (`main.rs` only starts it) and the library it starts (§4, §8, §12). Each module
 reads one concern; the composition root hands each part only its piece of the config.
 
-- **Config** (`config.rs`): the environment read once into typed pieces: the two listeners' addresses, the
+- **Config** (`config.rs`): the environment read once into typed pieces: the two listeners' addresses (a
+  `ListenAddress`: a host, by its IP or a name the listener resolves as it binds, and a port), the
   internal doors' secret (a `Secret`, which `admits` a presented one in constant time), the
   `DatabaseConfig` with its two pools (8 engine connections, so 8 workers, and 4 for the doors' reads), the
   `AllowedOrigins`, the `PlatformConfig` (the C++ internal listener and its secret, a `Secret` that prints
   nowhere) and the `TelemetryConfig`. A refused variable, one that is not UTF-8 among them, is named with what
-  it must hold, never with its value. What the doors may hold comes with the binding, which hands it to them.
-  The variables are in [RUNBOOK.md](RUNBOOK.md).
+  it must hold, never with its value. What the doors may hold is one of the pieces, `doors_held()`: with the workers it
+  is what the container's memory is chosen by, and less than the longest answer is refused.
+  The variables are in [RUNBOOK.md](RUNBOOK.md), and what production sets them to in its "Memory".
 - **Service** (`service.rs`): `Service::run` listens for `SIGTERM` and `SIGINT`, which stop the start as well
   as the serving, and logs once the failure it ends by; `main` prints it once to stderr and exits `1`.
   `Service::start` composes the `CredentialCache` over `PlatformCredentials`, opens the engine's threads, the
@@ -454,7 +456,7 @@ reads one concern; the composition root hands each part only its piece of the co
   `RoadmapBinding`'s registry. After the claim, `start` reads the store's epoch and clock floor, composes the
   engine on its threads (`RandomKeyHash` gates, `OsEntropy`, `TokioRuntime`, the `LiveHub` it publishes to)
   and mounts the library's doors at `SYNC_BASE`, `/roadmap/v1/sync/hello`, `push`, `pull` and `live`, over
-  `EngineActions` with the `CredentialCache` and `PlatformSessionReplicas`, holding at most `DOORS_HELD`. The
+  `EngineActions` with the `CredentialCache` and `PlatformSessionReplicas`, holding at most `Config::doors_held()`. The
   internal router it builds there over the same engine, cache and hub.
 - **The host** (`clock.rs`): `WallClock`, the host's time as the library's `Clock`, and `OsEntropy`, its
   random source as the library's `Entropy`.

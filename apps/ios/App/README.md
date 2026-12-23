@@ -1018,21 +1018,26 @@ the whole entry once on ✓ as `ReviseWorkoutPlan` operations; Add movement, rem
 minted again, and the rack prefills again only when the edit moved the selected movement's current slot and the lifter
 has not touched the rack since its last prefill.
 
-The finished-workout receipt places 👑 Share with Coach and the primary Done action in two full-width rows.
-A native top-trailing options menu offers Discard workout and its actual-set-count confirmation.
-The bottom actions use 52-point minimum heights and 12-point separation, growing with text; the menu
-and actions are disabled during account transitions. The menu uses UIKit `UIButton` / `UIMenu`, with
-open events from `.menuActionTriggered`. The approved gold crown is the original-color
-`gym/coach-crown` image asset. Keep and review retry remain in the scrollable receipt content. Signed
-out, the phone's first receipt suggests Keep once (03.15): *Only on this phone · Keep it* under the
-tiles. The phone keeps that workout's id in its preferences, so the same receipt drawn again still
-suggests it and no later receipt does, signed out or in. A workout whose plan changed carries *PLAN CHANGES*
-under the tiles, with a *Save to ‹routine›* switch that Done commits through `SaveRoutinePlan` while the routine stands
-at its revision at the start.
+The open workout's name is a `toolbarTitleMenu`: Hide Workout, and Discard Workout behind the actual-set-count question.
+`WorkoutState.discard` runs `DiscardOpenSession`, which finishes and removes the workout as one act, so it lands whole or
+not at all, offline and signed out too; the cover closes, the Live Activity ends and no receipt shows.
+
+The finished-workout receipt is one list: the outcome over the workout in one line, the record the review names, a line
+per movement (`WorkoutReceiptData.lines`) with what the workout changed in its plan and what it compares with, and the
+*Save to ‹routine›* switch that Done commits through `SaveRoutinePlan` while the routine stands at its revision at the
+start. Coach, with the original-color `gym/coach-crown` image asset, stands beside the primary Done at 52-point minimum
+heights, 12 points apart, over it at accessibility sizes; both are disabled during account transitions. Keep and review retry
+remain in the scrollable content. Signed out, the phone's first receipt suggests Keep once (03.15): *Only on this phone ·
+Keep it* under the facts. The phone keeps that workout's id in its preferences, so the same receipt drawn again still
+suggests it and no later receipt does, signed out or in.
+
+A movement's record (`Log/MovementRecordScreen.swift`) and Bodyweight (`Log/BodyweightScreen.swift`) are one page twice:
+one number, `LogDatedChart` over its `ChartWindowRow` (the window's menu beside what it holds, which a scrubbed point's
+reading replaces), and one plain list.
 
 `GymRoom` keeps `WorkoutScreen` as its full-screen cover through finish and receipt and, on
 dismissal, consumes the workout's handoff once: a finished workout's detail opens in The log, the
-receipt's Keep it opens it there with Keep over it, Share with Coach sends *Check my last workout.* in a new conversation (a
+receipt's Keep it opens it there with Keep over it, Coach sends *Check my last workout.* in a new conversation (a
 handoff belongs to the account it was asked under, so the sign-in it waited for keeps it), and
 the movement picker's written-program door opens You signed out or paused, Coach otherwise.
 `gym.startWorkout(routineId:)` never joins an open workout (`joinOpenSession: false`); with one
@@ -1189,8 +1194,13 @@ reaches the UIKit editor, holds Done alone, trailing. A save the phone could not
 under the page with its cloud symbol, and a borderless *Try again* while the writing waits unsaved. A save sends the words alone (`SaveWords`): the page keeps the ratings the phone
 holds for it at that moment, another surface's included, and its source when it is `spoken`; a page emptied of words
 is removed whole. While the person writes, the editor takes the page the store holds only where it holds no writing itself or
-its day's claim has just joined the account's page (`JournalModel.refresh`), so the next words are never saved over a page
-that is not on the screen. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
+its words have just joined the account's page (`JournalModel.refresh`), by their claim or by a save, so the next words are
+never saved over a page that is not on the screen. The text view tells each change with the text it held before it
+(`JournalBodyText.didType`): where that is not the page's, as before it has drawn a page that came or while an input method
+holds words marked, the change is an edit of the words it shows, which join the page once. A save says which page its
+words were typed over where that is not the account's own (`typedOver`): on a phone signed in that has not read today yet they join the account's page and never replace
+it, and emptied again they leave it alone. The draft keeps that page, so what a relaunch finds is saved the same way; a draft
+that names none, as an older build's, joins. Words an input method still holds marked count as typing unsaved (`JournalModel.typingUnsaved`),
 though a save has taken them as they stood: claims and the page wait until they are finished.
 An echo sheet up when an account sheet is asked for steps aside first (`AppModel.roomSheetUp`), since one
 presenter holds one sheet.
@@ -1240,7 +1250,8 @@ suffix exercises the journal's Reduce Motion scroll.
 Focus and dismissal emit the bounded `first_run_choice` actions `write` and `done_writing` on the
 `journal` screen, without page content. When the local day changes at
 midnight or after a timezone change, the whole open draft, including its saved prefix, carries into
-today and is combined with today's existing page. Yesterday's saved page stays intact. The carried words are typed on
+today and is combined with today's existing page; words an input method still holds stay as they are, and their save joins them
+to what today holds, the account's page or a claim. Yesterday's saved page stays intact. The carried words are typed on
 today's page, which is `spoken` only when Talk has written into it. The draft is
 persisted on each edit in the active replica before autosave, and is restored across backgrounding,
 termination and relaunch. An over-limit combined page stays as a durable draft until shortened.
