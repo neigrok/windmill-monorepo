@@ -56,3 +56,28 @@ create table gym.session_shares (
   primary key (account, session),
   foreign key (account, session) references gym.sessions (account, id) on delete cascade
 );
+
+-- A link to the log, or to what of it began in a period. A revoked one stays, so that its id makes no other.
+create table gym.log_shares (
+  account    text collate "C" not null,
+  id         text collate "C" not null,
+  token      text collate "C" not null unique,
+  mode       text collate "C" not null check (mode in ('snapshot', 'live')),
+  from_at    bigint,
+  until_at   bigint,
+  created_at bigint not null,
+  expires_at bigint not null,
+  is_revoked boolean not null default false,
+  primary key (account, id),
+  check ((from_at is null) = (until_at is null))
+);
+
+-- One row a workout a snapshot froze: what its link shows of it, and so no note and no plan.
+create table gym.log_share_sessions (
+  account text collate "C" not null,
+  share   text collate "C" not null,
+  session text collate "C" not null,
+  workout jsonb not null,
+  primary key (account, share, session),
+  foreign key (account, share) references gym.log_shares (account, id) on delete cascade
+);

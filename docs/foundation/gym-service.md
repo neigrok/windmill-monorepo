@@ -5,8 +5,8 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 
 ## §0 Status and scope
 
-**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§3). The seed movements, the domain and the
-binding are built. Until the switch gym runs inside the C++ backend on `main`. The work is the node `gym-server` of the Rust
+**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§3). The service is built, and the copy (§9)
+is not. Until the switch gym runs inside the C++ backend on `main`. The work is the node `gym-server` of the Rust
 engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/gym` is a Rust service that owns everything gym keeps on a server:
@@ -91,8 +91,8 @@ services/gym/
     actions/    one file an action: load, decide, persist
     storage/    PostgreSQL repositories, one for each table of the schema `gym`
     mcp/        gym's 24 tools and their catalogue
-    rest/       the share routes, one file each
-    server/     composition root, configuration, telemetry names
+    rest/       what the share routes answer
+    server/     composition root, configuration, the share routes, one file each
   tools/copy/   the move in (§9)
   tests/api/    one functional crate, laid out as the routes are
   migrations/
@@ -311,7 +311,8 @@ the platform (`PUT /internal/sessions/{sid}/replicas/gym`), which `/v1/me` answe
 | `POST`, `GET /gym/v1/log-shares`, `DELETE /gym/v1/log-shares/{id}` | the owner, on the web |
 | `GET /gym/v1/shared-logs/{token}` | anyone with the link |
 
-- **The bodies** are `gym-history.md`'s. `GET /log-shares` takes `limit` and `offset`.
+- **The bodies** are `gym-history.md`'s, and every answer is JSON. `GET /log-shares` takes `limit` and `offset`.
+- **A share names no account.** What a link opens says nothing of whose it is.
 - **Everything else** a device reads from its own log, or an agent asks through MCP. The iPhone's two reads
   (`GET /sessions/{id}/review`, `GET /routines/{id}`) move onto the device: it holds both answers.
 - **`tools/lift-import`** is deleted (R-11). An agent imports through `gym_import_session`.
@@ -324,6 +325,8 @@ snapshot link froze. Tokens are copied, so every link sent keeps working.
   tool's is, so a link and its workout's death cannot cross. Minting twice answers the same link. Revoking is idempotent: it
   answers that no link opens the workout now, whether one did or not, `204` over REST and `revoked` over MCP.
 - A live link reads the owner's log through the one `history` read. A snapshot reads only its frozen rows.
+- A revoked log link keeps its row, so its id makes no other. What its snapshot froze is deleted with the revocation, and
+  an expired snapshot's when its account makes the next link.
 - The death of a workout deletes its link, in the projection's transaction: `gym.session_shares` refers to `gym.sessions`,
   and its row goes with the workout's.
 - The page itself is the web app's (`/#/gym/shared/<token>`), so the service draws no HTML.

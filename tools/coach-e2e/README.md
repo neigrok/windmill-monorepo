@@ -150,9 +150,9 @@ The suite reads `WM_COACH_E2E_SERVER`, `WM_COACH_E2E_SESSION`, `WM_COACH_E2E_SEN
 without them, and the signed-out half of
 `GymAnonymousCoachFlowTests.testSignedOutCoachCreatesRoutinesKeepsAndContinuesSignedIn`. Both Sentry values name a DSN on the
 origin, so the phone's reports reach the stack. `evidence.json` counts the passes signed, the calls, the pictures put and
-the shares through the origin, any request to the server's retired turn routes, the results read again, the Coach events
-and the Sentry reports the phone sent, and fails the run where the phone sent a backend credential toward the AI service,
+the shares through the origin, the results read again, the Coach events and the Sentry reports the phone sent, and fails
+the run where the phone sent a backend credential toward the AI service,
 one the origin took off an upgrade included, a log holds
 the session, a pass or a credential, a log other than the suite's holds a question, an answer or a name the stories wrote
 or the account's email, no pass was signed, the phone put no picture, shared nothing, read no cut round's result or told no
-`coach_turn`, it asked a turn route, or it sent any Sentry report or one the stack could not read: no story causes one.
+`coach_turn`, or it sent any Sentry report or one the stack could not read: no story causes one.

@@ -1,42 +1,47 @@
 #!/usr/bin/env python3
-# The roadmap service as the production compose runs it, on the database its one-shot provisions: ROADMAP_IMAGE, the image
-# under test, starts on an empty store, starts again on the same one, and answers its internal listener on internal-doors
-# alone. The stack is a compose project of its own, removed at the end. Needs Docker with compose.
+# A product's service as the production compose runs it, on the database its one-shot provisions:
+# `python3 product_compose_test.py <product> <image>`. The image under test starts on an empty store, starts again on the
+# same one, and answers its internal listener on internal-doors alone. The stack is a compose project of its own, removed
+# at the end. Needs Docker with compose.
 import json
-import os
 from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+# Each product's public and internal ports, its container's limit in MiB, and the deployed web where it serves pages from it.
+PRODUCTS = {"roadmap": (8086, 8087, 768, [("/srv/windmill-web", False)]), "gym": (8088, 8089, 512, [])}
 
 
-class RoadmapComposeTest(unittest.TestCase):
+class ProductComposeTest(unittest.TestCase):
     maxDiff = None
+    product = image = None
 
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix="roadmap-compose-test-")
+        self.public, self.internal, self.memory, self.web = PRODUCTS[self.product]
+        directory = tempfile.TemporaryDirectory(prefix=f"{self.product}-compose-test-")
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
         shutil.copy(DEPLOY / "docker-compose.yml", self.project)
-        # The service starts only beside a deployed web, whose pages it serves.
+        # A service that serves pages starts only beside a deployed web.
         shutil.copytree(DEPLOY.parents[1] / "services/roadmap/tests/api/web", self.project / "web")
-        for folder in ("subscriptions-db", "ai-db", "roadmap-db"):
+        for folder in ("subscriptions-db", "ai-db", f"{self.product}-db"):
             shutil.copytree(DEPLOY / folder, self.project / folder)
-        self.image = os.environ["ROADMAP_IMAGE"]
         self.internal_secret = secrets.token_hex(32)
+        prefix = self.product.upper()
         variables = {"POSTGRES_PASSWORD": secrets.token_hex(16), "SUBSCRIPTIONS_DB_PASSWORD": secrets.token_hex(32),
-                     "AI_DB_PASSWORD": secrets.token_hex(32), "ROADMAP_DB_PASSWORD": secrets.token_hex(32),
-                     "ROADMAP_PLATFORM_SECRET": secrets.token_hex(32), "ROADMAP_INTERNAL_SECRET": self.internal_secret,
-                     "ROADMAP_IMAGE": self.image, "DOMAIN_APP": "app.localhost", "DOMAIN_API": "api.localhost",
+                     "AI_DB_PASSWORD": secrets.token_hex(32), prefix + "_DB_PASSWORD": secrets.token_hex(32),
+                     prefix + "_PLATFORM_SECRET": secrets.token_hex(32), prefix + "_INTERNAL_SECRET": self.internal_secret,
+                     prefix + "_IMAGE": self.image, "DOMAIN_APP": "app.localhost", "DOMAIN_API": "api.localhost",
                      "ACME_EMAIL": "ops@example.invalid"}
         (self.project / ".env").write_text("".join(f"{key}={value}\n" for key, value in variables.items()))
 
-        self.name = "roadmap-compose-test-" + secrets.token_hex(4)
+        self.name = f"{self.product}-compose-test-" + secrets.token_hex(4)
         self.addCleanup(self.compose, "down", "-v", "--remove-orphans", check=False)
 
     def compose(self, *arguments, check=True):
@@ -47,7 +52,7 @@ class RoadmapComposeTest(unittest.TestCase):
         return result
 
     def messages(self):
-        lines = self.compose("logs", "--no-log-prefix", "roadmap").stdout.splitlines()
+        lines = self.compose("logs", "--no-log-prefix", self.product).stdout.splitlines()
         return [json.loads(line).get("message") for line in lines if line.startswith("{")]
 
     # The status and body `url` answers another container on the network, or None where nothing there answers it.
@@ -62,12 +67,12 @@ class RoadmapComposeTest(unittest.TestCase):
 
     def test_it_starts_on_an_empty_database_and_again_on_the_store_it_made(self):
         created = "the store is created under a fresh epoch"
-        hello = "http://roadmap:8086/roadmap/v1/sync/hello"
+        hello = f"http://{self.product}:{self.public}/{self.product}/v1/sync/hello"
 
-        self.compose("up", "-d", "--wait", "roadmap")
+        self.compose("up", "-d", "--wait", self.product)
         first = self.messages()
         status, body = self.ask("default", hello, "-H", "Sync-Schema: 1")
-        self.compose("up", "-d", "--no-deps", "--force-recreate", "--wait", "roadmap")
+        self.compose("up", "-d", "--no-deps", "--force-recreate", "--wait", self.product)
         second = self.messages()
         status_again, body_again = self.ask("default", hello, "-H", "Sync-Schema: 1")
 
@@ -75,8 +80,8 @@ class RoadmapComposeTest(unittest.TestCase):
         self.assertEqual((status, json.loads(body)["epoch"]), (status_again, json.loads(body_again)["epoch"]))
 
     def test_its_internal_listener_answers_on_internal_doors_alone_and_its_container_holds_nothing_it_does_not_need(self):
-        self.compose("up", "-d", "--wait", "roadmap")
-        container = self.compose("ps", "-q", "roadmap").stdout.strip()
+        self.compose("up", "-d", "--wait", self.product)
+        container = self.compose("ps", "-q", self.product).stdout.strip()
         described = json.loads(subprocess.run(["docker", "inspect", container], capture_output=True, text=True, timeout=60,
                                               check=True).stdout)[0]
         address = {name.removeprefix(self.name + "_"): network["IPAddress"]
@@ -84,12 +89,12 @@ class RoadmapComposeTest(unittest.TestCase):
 
         footprint = "/internal/accounts/u-john-doe/footprint"
         bearer = ("-H", "Authorization: Bearer " + self.internal_secret)
-        self.assertEqual({where: self.ask("default", f"http://{where}:8087{footprint}", *bearer)
-                          for where in ("roadmap", "roadmap-internal", address["default"], address["internal-doors"])},
-                         {where: None
-                          for where in ("roadmap", "roadmap-internal", address["default"], address["internal-doors"])})
-        self.assertEqual((self.ask("internal-doors", f"http://roadmap-internal:8087{footprint}")[0],
-                          self.ask("internal-doors", f"http://roadmap-internal:8087{footprint}", *bearer)[0]), (401, 200))
+        alias = self.product + "-internal"
+        names = (self.product, alias, address["default"], address["internal-doors"])
+        self.assertEqual({where: self.ask("default", f"http://{where}:{self.internal}{footprint}", *bearer) for where in names},
+                         {where: None for where in names})
+        self.assertEqual((self.ask("internal-doors", f"http://{alias}:{self.internal}{footprint}")[0],
+                          self.ask("internal-doors", f"http://{alias}:{self.internal}{footprint}", *bearer)[0]), (401, 200))
 
         host = described["HostConfig"]
         self.assertEqual({"ports": host["PortBindings"], "root": host["ReadonlyRootfs"], "dropped": host["CapDrop"],
@@ -98,8 +103,9 @@ class RoadmapComposeTest(unittest.TestCase):
                           "web": [(mount["Destination"], mount["RW"]) for mount in described["Mounts"]],
                           "user": described["Config"]["User"] in ("", "0", "root")},
                          {"ports": {}, "root": True, "dropped": ["ALL"], "options": ["no-new-privileges:true"],
-                          "memory": 768, "core": [("core", 0, 0)], "web": [("/srv/windmill-web", False)], "user": False})
+                          "memory": self.memory, "core": [("core", 0, 0)], "web": self.web, "user": False})
 
 
 if __name__ == "__main__":
+    ProductComposeTest.product, ProductComposeTest.image = sys.argv.pop(1), sys.argv.pop(1)
     unittest.main()
