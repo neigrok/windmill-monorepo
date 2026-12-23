@@ -6,9 +6,10 @@ Journal's backend. Specification:
 
 ## What exists
 
-The workspace and its two domain crates: `pages`, what a journal page is to the service, and `echoes`, which older
-passages a page echoes and what is owed for it. Neither holds I/O, reads a clock, or knows JSON or an engine type. The
-sync binding, storage, the models, the actions and the doors come later; until they do, nothing calls either.
+Two domain crates: `pages`, what a journal page is to the service, and `echoes`, which older passages a page echoes and
+what is owed for it. Neither holds I/O, reads a clock, or knows JSON or an engine type. Two crates put journal on the sync
+library: `binding` and `storage`. The models, the actions and the doors come later; until they do, no program runs any of
+it, and nothing cuts a page into passages or judges one.
 
 ### `pages`
 
@@ -20,8 +21,7 @@ It depends on no crate.
   whitespace. `Debug` prints a body's length, and never a word.
 - **Errors** (`errors.rs`): why a text names no day.
 
-A page's text, its ratings and its older versions are the engine's: the binding will add the calendar and the budget of
-older versions, and run journal's vectors.
+A page's text, its ratings and its older versions are the engine's.
 
 ### `echoes`
 
@@ -58,6 +58,28 @@ Its second half decides what is owed, when, and for whom:
 
 No type that holds a person's words, their hash, a vector, a pass or the name of a call prints it.
 
+### `binding`
+
+Journal on the library's ports, over journal's committed registry:
+
+- **Rules** (`rules.rs`): a page's id is a day that exists. The registry states every other rule.
+- **Binding** (`binding.rs`): the budget of older versions, and that journal has no command, no inverse and reads no other
+  scope.
+- **Page codec** (`page_codec.rs`): a page's row to its day and `Document`.
+- **Projection** (`projection.rs`): what Echoes makes of an admission's pages, in the admission's own transaction.
+  `PageSaves::follow` decides it. A page left without writing loses its passages, and later pages of the account are
+  looked at again. A purge and an erasure take every echo page of the account.
+- **Echo tables** (`echo_tables.rs`): what the projection asks of storage, and no more.
+
+### `storage`
+
+The schema `journal`, in `migrations/`: `echo_pages`, `spans` and `echoes`. A passage goes with its page's row and an echo
+with either of its passages, by foreign keys, so no delete can forget one, and `echoes` needs no repository.
+
+- **Echo pages** (`echo_pages.rs`): the rows are locked in the order of their days, and each save moves the version, so a
+  worker's late write is refused. `reopen_later` is `Reopening::Later` in one statement.
+- **Spans** (`spans.rs`): so far a day's passages are only cleared.
+
 ## Tests
 
 Each rule is pinned beside its code. `echoes/tests/walk` runs two accounts through random saves, claims,
@@ -66,7 +88,21 @@ checks after each step that no page is forgotten, paid for twice or judged from 
 stories hold what a person would notice: a backlog, a writer who pauses, a new embedder, an edit of an old day, a page
 that is never answered.
 
+`storage/tests/rails` runs the binding over the memory store and over PostgreSQL: journal's corpus whole; and histories of
+three devices that type on one page, which `fuzz.mjs` draws and the JS reference admits. `JOURNAL_FUZZ_SEED` and
+`JOURNAL_FUZZ_HISTORIES` ask the memory store for others. On PostgreSQL alone, `reopen_later` is held to
+`Reopening::apply` on pages of every state, and an erased page's words are looked for in every table of the database. After
+an account's erasure, every table of the schema must be empty of it. The test asks PostgreSQL for the tables, and fails for
+one it has not filled, so a new table cannot be forgotten.
+
+The PostgreSQL tests are built where `JOURNAL_TEST_DATABASE_URL` names a server on which the role may create databases:
+
+```sh
+JOURNAL_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' cargo test
+```
+
 ## Dependency rule
 
 `check-dependencies.sh` holds the crate table of the specification: an edge it does not name fails. Beside the table,
-`pages` and `echoes` may depend on `sha2` alone. It also keeps every comment to one line.
+`pages` and `echoes` may depend on `sha2` alone. It also holds `binding` and `storage`
+to the library's rule for a product's SQL, which names no table of the engine's, and keeps every comment to one line.

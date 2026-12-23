@@ -6,9 +6,9 @@ reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§9 to §11). The page rules and Echoes' rules are
-built. Until the switch journal runs inside the C++ backend on `main`. The work is the node `journal-server` of the Rust engine
-tree (`t_b367a955fc55bdce`) and those around it.
+**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§9 to §11). The page rules, Echoes'
+rules and the engine binding with its tables are built. Until the switch journal runs inside the C++ backend on `main`.
+The work is the node `journal-server` of the Rust engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/journal` is a Rust service that owns everything journal keeps on a server:
 - the scope `self/journal` and its sync, on rails of its own, through the sync-server library
@@ -201,7 +201,8 @@ A save that leaves a page with no writing owes nothing either: the same transact
 echo from it or into it, whether Echoes is on or off, and settles the page. The pages that quoted it are looked at again
 with the account's other later days (§7.2). No echo is served with either side on a page that holds no writing.
 
-`scopes_purged` and `account_erased` delete the account's rows from every table below.
+`scopes_purged` and `account_erased` delete the account's rows from every table below. A span goes with its echo page, and
+an echo with either of its spans, by foreign keys.
 
 | Table of schema `journal` | One row for each | Replaces |
 |---|---|---|
