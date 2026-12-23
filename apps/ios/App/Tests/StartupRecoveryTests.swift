@@ -296,6 +296,8 @@ import Synchronization
       #expect(you.youDoors == !signedIn && you.offline == (mode == .noNetwork))
       #expect(you.youFooter == (!signedIn && mode == .noNetwork ? "Sign-in needs a connection." : nil))
       model.openJournal()
+      // Signed in, the page takes no words until the account's answers about AI are read or the read has failed.
+      for _ in 0..<300 where !model.journal.editorEditable { try await Task.sleep(for: .milliseconds(10)) }
       model.journal.type(model.journal.document.body + " Cold."); model.journal.done()
       #expect(model.journal.document.body == "Saved on this phone. Cold." && !model.journal.dirty && !model.editorReadOnly)
       model.switchRoom(.gym)
