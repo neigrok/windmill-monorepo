@@ -9,7 +9,24 @@ import SyncEngine
 import SyncModelServer
 import SyncSchema
 import SyncTesting
+import UIKit
 @testable import Windmill
+
+// The owner of one line, which notes each change of it and after twenty takes no more: a field that changed it for ever
+// would hold the test for ever.
+@MainActor @Observable private final class LineOwner {
+  private(set) var told: [String] = []
+  private var held = ""
+
+  var text: String {
+    get { held }
+    set {
+      guard newValue != held, told.count < 20 else { return }
+      told.append(newValue)
+      held = newValue
+    }
+  }
+}
 
 @Suite(.serialized) @MainActor struct StepWorkspaceTests {
   // A phone's engine in step mode on the model server, the runner roadmap's actions take, and what the phone remembers.
@@ -149,24 +166,52 @@ import SyncTesting
     await shows(model, "Read the wind", ["subtasks: ", "note: none", "links: "], on: engine)
     let editor = try editor(of: "Read the wind", in: model)
     editor.startLine(.subtask)
-    let type = { (now: String, before: String) -> String in
-      HeldField.hold(now, after: before, in: Bindable(editor).line) { editor.take(.line) }
-    }
+    let line = Bindable(editor).line
+    let add: () -> Void = { editor.take(.line) }
 
-    #expect(type("Buy onins", "Buy onin") == "Buy onins")
-    #expect(type("Buy onions\n", "Buy onins") == "")
-    #expect(type("Sharpen \nthe knife", "Sharpen the knife") == "")
+    editor.line = "Buy onins"
+    HeldField.takeLines("Buy onions\n", in: line, returned: add)
+    editor.line = "Sharpen the knife"
+    HeldField.takeLines("Sharpen \nthe knife", in: line, returned: add)
+    #expect(!editor.writesLine)
     await shows(model, "Read the wind", ["subtasks: [ ] Buy onions, [ ] Sharpen the knife", "note: none", "links: "], on: engine)
 
-    #expect(type("https://example.com/knives", "") == "https://example.com/knives" && editor.draft.line?.kind == .link)
-    #expect(type("https://example.com/knives\n", "https://example.com/knives") == "")
+    editor.line = "https://example.com/knives"
+    HeldField.takeLines("https://example.com/knives\n", in: line, returned: add)
+    #expect(!editor.writesLine)
     await shows(model, "Read the wind", ["subtasks: [ ] Buy onions, [ ] Sharpen the knife", "note: none",
                                          "links: example.com | example.com | https://example.com/knives"], on: engine)
 
-    #expect(type("Dice them\n\nFry them\n", "") == "Dice them Fry them" && editor.writesLine)
-    #expect(type("Dice them Fry them\n", "Dice them Fry them") == "")
+    HeldField.takeLines("Dice them\n\nFry them\n", in: line, returned: add)
+    #expect(editor.line == "Dice them Fry them")
+    HeldField.takeLines("Dice them Fry them\n", in: line, returned: add)
     await shows(model, "Read the wind", ["subtasks: [ ] Buy onions, [ ] Sharpen the knife, [ ] Dice them Fry them", "note: none",
                                          "links: example.com | example.com | https://example.com/knives"], on: engine)
+  }
+
+  // Roadmap · iOS S.9: the last words and their Return may come in one frame, as they do when the keyboard corrects the word
+  // that Return ends. The words come and go once, and the field is empty for the next line.
+  @Test func wordsAndTheirReturnInOneFrameAreOneLine() async throws {
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let owner = LineOwner()
+    let window = UIWindow(windowScene: scene)
+    window.rootViewController = UIHostingController(rootView: HeldField(prompt: "New Subtask", text: Bindable(owner).text) { owner.text = "" })
+    defer { window.isHidden = true; window.rootViewController = nil }
+    window.isHidden = false
+    window.layoutIfNeeded()
+
+    let field = try #require(textView(in: window))
+    field.insertText("Buy onions")
+    field.insertText("\n")
+    for _ in 0..<50 where owner.told.count < 2 || !field.text.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+
+    #expect(owner.told == ["Buy onions", ""])
+    #expect(field.text == "")
+  }
+
+  // The system's view a field of several lines types into.
+  func textView(in view: UIView) -> UITextView? {
+    (view as? UITextView) ?? view.subviews.lazy.compactMap { textView(in: $0) }.first
   }
 
   // Roadmap · iOS S.9: an address pasted whole on a new line makes it a link, and so does the symbol over the keyboard, with

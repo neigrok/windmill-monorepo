@@ -15,10 +15,10 @@ enum StepField: Hashable {
   }
 }
 
-// A field over a text that its owner holds to a limit: what was typed goes to the owner, and the field takes back what the
-// owner kept of it. The owner has each key as it is typed, but for the Return and the pasted lines of a text of one line,
-// which `hold` reads. Given `returned`, the text is one line however it wraps, and Return goes on. The caret is the
-// system's: a field told its selection opens with the caret before the words.
+// A field over a text that its owner holds to a limit. The owner has each key as it is typed, but for the Return and the
+// pasted lines of a text of one line, which `takeLines` reads; the field then shows what the owner holds. Given `returned`,
+// the text is one line however it wraps, and Return goes on. The caret is the system's: a field told its selection opens
+// with the caret before the words.
 struct HeldField: View {
   let prompt: LocalizedStringResource
   @Binding var text: String
@@ -41,29 +41,22 @@ struct HeldField: View {
       // An empty field that wraps gives its top edge for its first line, which would drop its prompt a line under the symbol
       // or the label beside it. Those stand beside body text alone.
       .alignmentGuide(.firstTextBaseline) { [isEmpty = typed.isEmpty] in isEmpty ? UIFont.preferredFont(forTextStyle: .body).ascender : $0[.firstTextBaseline] }
-      .onChange(of: typed) { before, now in
-        let held = Self.hold(now, after: before, in: $text, returned: returned)
-        if typed != held { typed = held }
+      // A key and the Return after it may come in one frame, so what the field takes back is read as the owner holds it now:
+      // the text either change was told of may be the one before the Return.
+      .onChange(of: typed) { _, now in
+        if let returned, now.contains(where: \.isNewline) { Self.takeLines(now, in: $text, returned: returned) }
+        if typed != text { typed = text }
       }
-      .onChange(of: text) { _, held in
-        if typed != held { typed = held }
-      }
+      .onChange(of: text) { if typed != text { typed = text } }
   }
 
-  // What was typed goes to the owner, and what the owner holds of it comes back. On one line a new line is Return, which
-  // leaves the words as they stand, though the keyboard may have corrected the last one in the same stroke; any other text
-  // with new lines in it was pasted, and its lines are joined.
-  static func hold(_ now: String, after before: String, in text: Binding<String>, returned: (() -> Void)?) -> String {
-    guard let returned, now.contains(where: \.isNewline) else {
-      if text.wrappedValue != now { text.wrappedValue = now }
-      return text.wrappedValue
-    }
-
-    let lines = now.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-    let isReturned = lines.count == 2 && (lines[1].isEmpty || lines.joined() == before)
+  // On one line a new line is Return, which leaves the words as they stand, though the keyboard may have corrected the last
+  // one in the same stroke; any other text with new lines in it was pasted, and its lines are joined.
+  static func takeLines(_ typed: String, in text: Binding<String>, returned: () -> Void) {
+    let lines = typed.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+    let isReturned = lines.dropFirst().allSatisfy(\.isEmpty) || lines.joined() == text.wrappedValue
     text.wrappedValue = isReturned ? lines.joined() : lines.filter { !$0.isEmpty }.joined(separator: " ")
     if isReturned { returned() }
-    return text.wrappedValue
   }
 }
 
