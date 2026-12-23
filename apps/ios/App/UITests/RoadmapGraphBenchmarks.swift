@@ -32,7 +32,7 @@ import XCTest
     // The board plants the handbook's 5,000 steps through the domain before its Board stands, in about half a minute.
     XCTAssertTrue(app.staticTexts["120 of 5,000 done"].waitForExistence(timeout: 120))
 
-    app.segmentedControls.buttons["Graph"].tap()
+    app.roadmapView("Graph").tap()
     let canvas = app.descendants(matching: .any)["roadmap-graph"]
     XCTAssertTrue(canvas.waitForExistence(timeout: 30))
     XCTAssertTrue(written(1), "the Graph's first frame was not measured")

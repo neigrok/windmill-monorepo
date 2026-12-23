@@ -7,7 +7,7 @@ import SyncCore
 // New Roadmap's draft (Roadmap · iOS 01.6, 01.8, 01.8b, 01.8c): a name, and a plan read from a copied text or a `.md` or
 // `.txt` file by the plan grammar, off the main actor, before anything is planted. Create plants a blank roadmap, or the
 // plan, by the domain's `CreateRoadmap` on the phone's copy, then marks the steps the plan brings done, and the room opens
-// it; the engine keeps no Undo of a birth. The name comes from the plan's first line unless one was typed, and Clear
+// it. The name comes from the plan's first line unless one was typed, and Clear
 // returns to Start from.
 @Observable @MainActor
 final class NewRoadmapDraft: Identifiable {
@@ -179,33 +179,24 @@ final class NewRoadmapDraft: Identifiable {
       room.telemetry.failure("roadmap_plant", kind: "refusal", properties: ["refusal": refusal.label])
     }
     guard let created = written.committed else { return }
-    room.forget(created.receipt.gestureId)
-    let marked = mark(planting.done, of: created.result)
+    mark(planting.done, of: created)
     room.newRoadmap = nil
     room.path = []
-    room.expect(.made(created.result.tree.description))
+    room.expect(.made(created.tree.description))
     let steps = planting.creation.steps.steps.count
     room.telemetry.event("birth", properties: ["door": door, "count": RoadmapModel.bucket(steps)])
-    guard read != nil else { return }
-    room.show(RoadmapModel.Band(told: .planted(steps: steps, done: marked)))
+    room.feel(.success)
   }
 
-  // The steps the plan brings done, each completed by the id the creation gave it, as one act the engine keeps no Undo
-  // of. Answers how many were marked: none where the act was refused or failed, which reports, or where a sign-in or a
-  // sign-out overtook it, which does not; the roadmap stands.
-  func mark(_ done: [String], of created: CreateRoadmap.Result) -> Int {
+  // The steps the plan brings done, each completed by the id the creation gave it, as one act. One refused or failed
+  // reports; one a sign-in or a sign-out overtook does not; the roadmap stands.
+  func mark(_ done: [String], of created: CreateRoadmap.Result) {
     let ids = Dictionary(created.steps.map { (Array($0.key.utf8), $0.id) }) { first, _ in first }
     let marks = done.compactMap { ids[Array($0.utf8)] }.map { AnyActAction(MarkStep.complete(tree: created.tree, step: $0)) }
-    guard !marks.isEmpty else { return 0 }
+    guard !marks.isEmpty else { return }
     switch room.write(marks, as: "mark") {
-    case .committed(_, let receipt):
-      room.forget(receipt.gestureId)
-      return marks.count
-    case .unchanged: return marks.count
-    case .overtaken: return 0
-    case .refused, .failed:
-      room.telemetry.failure("roadmap_plant", kind: "marks")
-      return 0
+    case .committed, .unchanged, .overtaken: break
+    case .refused, .failed: room.telemetry.failure("roadmap_plant", kind: "marks")
     }
   }
 }

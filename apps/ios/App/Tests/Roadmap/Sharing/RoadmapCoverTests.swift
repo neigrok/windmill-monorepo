@@ -61,7 +61,7 @@ import SyncTesting
   func room(_ engine: SteppedEngine, _ memory: UserDefaults, phone: Phone, sharing: Sharing, telemetry: TelemetryRecorder,
             records: RoadmapModel.Records? = nil, following: Bool = false,
             wait: @escaping RoadmapModel.Wait = { _ in try await Task.sleep(for: .seconds(3_600)) }) -> RoadmapModel {
-    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let runner = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false)
     let sources = RoadmapCover.Sources(follow: { scope in
                                          phone.followed.append(scope)
                                          return following ? try engine.subscribe(scope) : .subscribed
@@ -81,7 +81,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-cover-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -222,10 +222,9 @@ import SyncTesting
     ])
   }
 
-  // A link followed sends away what the room raised, as each one's own Cancel or Close does: Share goes, and so does a form
-  // holding nothing of the person's. A form holding their words asks once before it lets them go and stays over the room,
-  // Keep Editing standing, and the link waits for the words to go, a cover's too: followed once they discard, or save.
-  @Test func aLinkSendsAwayWhatTheRoomRaisedAndWaitsForTheAnswerOfAFormHoldingWords() async throws {
+  // A link followed sends away what the room raised, as each one's own Cancel or Close does: Share goes, and New Step and a
+  // step's Details go with their words kept, which stand where they were once the person is back.
+  @Test func aLinkSendsAwayWhatTheRoomRaisedAndKeepsTheWordsOfAStep() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let sail = try RoadmapFixture.plantLearnToSail(runner)
@@ -245,43 +244,29 @@ import SyncTesting
     links.follow(try link("/#/app/\(sail.tree)?step=\(wind)"), in: model)
     #expect(model.share == nil && !model.raisesSheet && model.path == [.step(wind, by: .link)])
 
-    model.edit(try #require(model.shown?.page(of: tie)))
+    model.edit(try #require(model.shown?.page(of: tie)), from: .menu)
+    model.stepDetails?.name = "Tie a bowline twice"
     links.follow(try link("/#/app/\(sail.tree)"), in: model)
-    #expect(model.draft == nil && model.path == [])
+    #expect(model.stepDetails == nil && model.path == [])
+    model.path = [.step(tie, by: .card)]
+    #expect(model.editor(of: tie)?.name == "Tie a bowline twice")
 
-    model.edit(try #require(model.shown?.page(of: tie)))
-    model.draft?.name = "Tie a bowline twice"
-    links.follow(try link("/#/app/\(sail.tree)?step=\(wind)"), in: model)
-    #expect(model.draft?.name == "Tie a bowline twice" && model.draft?.asksDiscard == true)
-    #expect(model.path == [] && links.pending != nil)
-
-    model.draft?.asksDiscard = false
-    model.observe()
-    #expect(model.draft?.asksDiscard == false && links.pending != nil)
-
-    model.draft?.discard()
-    #expect(model.draft == nil && model.path == [.step(wind, by: .link)] && links.pending == nil)
-
-    model.edit(try #require(model.shown?.page(of: tie)))
-    model.draft?.name = "Tie a bowline twice"
+    model.newStep(from: .foot)
+    model.creating?.name = "Reefing basics"
     links.follow(try link("/t/\(other)"), in: model)
-    #expect(model.draft?.asksDiscard == true && links.cover == nil && links.pending != nil)
-
-    model.draft?.save()
-    #expect(model.draft == nil && links.cover?.address == RoadmapAddress(tree: other, step: nil) && links.pending == nil)
-    #expect(told(telemetry, ["roadmap_verb", "roadmap_step_edit"]) == [
-      "roadmap_verb step=open verb=share",
-      "roadmap_step_edit door=page step=open",
-      "roadmap_step_edit door=page step=cancel",
-      "roadmap_step_edit door=page step=open",
-      "roadmap_step_edit door=page step=discard",
-      "roadmap_step_edit door=page step=open",
+    #expect(model.creating == nil && links.cover?.address == RoadmapAddress(tree: other, step: nil) && links.pending == nil)
+    links.cover?.close(.closed)
+    model.newStep(from: .foot)
+    #expect(model.creating?.name == "Reefing basics")
+    #expect(told(telemetry, ["roadmap_verb", "roadmap_step_edit", "roadmap_board_create"]) == [
+      "roadmap_verb step=open verb=share", "roadmap_step_edit door=menu step=open", "roadmap_step_edit door=page step=resume",
+      "roadmap_board_create door=foot step=open view=board", "roadmap_board_create door=foot step=resume", "roadmap_board_create door=foot step=open view=board",
     ])
   }
 
-  // A form holding the person's words in a roadmap gone into keeps a link waiting as one in the room does: the room stays
-  // inside with the form asking, and once the person discards, the link takes the room back out to its step.
-  @Test func aFormHoldingWordsInARoadmapGoneIntoKeepsTheLinkWaitingUntilItIsDiscarded() async throws {
+  // Words typed on a step's page in a roadmap gone into are kept as a link takes the room back out to another step, and the
+  // page of that roadmap on its own has them.
+  @Test func aLinkTakesTheRoomOutOfARoadmapGoneIntoWithTheWordsKept() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let sail = try RoadmapFixture.plantLearnToSail(runner)
@@ -299,13 +284,12 @@ import SyncTesting
     await settle(engine, [model]) { model.inside?.shown != nil }
     let inside = try #require(model.inside)
 
-    inside.edit(try #require(inside.shown?.page(of: tie)))
-    inside.draft?.name = "Tie a bowline twice"
+    inside.path = [.step(tie, by: .card)]
+    inside.editor(of: tie)?.note = "Practise with cold hands."
     links.follow(try link("/#/app/\(sail.tree)?step=\(wind)"), in: model)
-    #expect(inside.draft?.asksDiscard == true && model.rooms.count == 2 && links.pending != nil)
-
-    inside.draft?.discard()
     #expect(model.rooms.count == 1 && model.shown?.listed.title == "Learn to sail" && model.path == [.step(wind, by: .link)])
+    model.path = [.step(tie, by: .card)]
+    #expect(model.editor(of: tie)?.note == "Practise with cold hands.")
   }
 
   // An address in the person's own form whose roadmap the phone's list does not hold yet waits, online, for the pull under
@@ -727,7 +711,7 @@ import SyncTesting
 
     #expect(cover.closed && owner.links?.cover == nil)
     #expect(owner.shown?.listed.id == copy.tree.description && owner.lens == .board)
-    #expect(owner.band?.says == .forked(steps: 2) && owner.band?.undo == nil)
+    #expect(owner.band == nil)
     #expect(sharing.asked == ["fork t_00000000000000aa \(cover.forking.request)"])
     #expect(owner.roadmaps.map(\.id).contains(sail.tree.description))
     #expect(told(telemetry, ["fork_attempt", "fork_claim", "roadmap_cover"]) == [

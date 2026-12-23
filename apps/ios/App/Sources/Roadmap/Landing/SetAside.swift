@@ -9,8 +9,10 @@ import SyncSchema
 // could not land, a change to a roadmap deleted elsewhere above all, read from roadmap's notices through the domain
 // (`CannotLand`). Each change is named and its words kept: a step's, a kind's, a subtask's or a link's name and every word
 // written, a note's text under its step's name. A change that holds no word of the person's, a mark, a pointer or a link
-// between steps, is not listed, as the web lists none. The list groups the changes by roadmap and reason, the reason said
-// once as the group's footer, and each stays on the phone until the person copies it out or discards it.
+// between steps, is not listed, as the web lists none. What the person was writing of a step, and had not confirmed as its
+// step or its roadmap went elsewhere, stands among them (`StepDraft.lost`). The list groups the changes by roadmap and
+// reason, the reason said once as the group's footer, and each stays on the phone until the person copies it out or
+// discards it.
 struct SetAside: Equatable {
   // What a change was made to, by the record type its subject is: the field that names it, and every field the person
   // writes words in, in reading order.
@@ -28,8 +30,13 @@ struct SetAside: Equatable {
   }
 
   struct Change: Identifiable, Equatable {
-    // The engine's notice, which Discard dismisses.
+    // What Discard lets go: the engine's notice, or the draft the phone keeps of a step.
+    enum Source: Equatable {
+      case notice, draft(of: ID<RoadmapStep>)
+    }
+
     let id: String
+    var source = Source.notice
     let roadmap: String
     let reason: CannotLand.Reason
     let title: String
@@ -56,10 +63,11 @@ struct SetAside: Equatable {
   }
 
   // The domain's list in the room's words: each change with words of its own, in the order the engine wrote them, under
-  // the roadmap its notice's scope names. A name the change does not write is the one the room last read (`remembered`),
-  // and where the room read none, a note goes by its first line.
-  init(_ read: CannotLand, scopes: [String: ScopeRef], remembered: [String: RoadmapTree]) {
-    var groups: [Group] = []
+  // the roadmap its notice's scope names, and then each draft that can be written no more. A name the change does not write
+  // is the one the room last read (`remembered`), and where the room read none, a note goes by its first line.
+  init(_ read: CannotLand, scopes: [String: ScopeRef], lost: [(tree: ID<RoadmapEntry>, draft: StepDraft, reason: CannotLand.Reason)] = [],
+       remembered: [String: RoadmapTree]) {
+    var changes: [Change] = []
     for entry in read.listed {
       guard let subject = entry.subject, let roadmap = scopes[entry.id]?.tree, let words = Subject.types[subject.type] else { continue }
       let written = { (field: String) -> String in
@@ -76,13 +84,23 @@ struct SetAside: Equatable {
       case .subtask, .link: nil
       }
       let title = words.name.map(written)?.nilIfEmpty ?? read?.nilIfEmpty ?? String(text.prefix { !$0.isNewline })
-      let change = Change(id: entry.id, roadmap: roadmap, reason: entry.reason, title: title,
-                          line: Self.line(words.subject, made: entry.made, guide: !written("guide").isEmpty), text: text)
-      if let at = groups.firstIndex(where: { $0.roadmap == roadmap && $0.reason == entry.reason }) {
+      changes.append(Change(id: entry.id, roadmap: roadmap, reason: entry.reason, title: title,
+                            line: Self.line(words.subject, made: entry.made, guide: !written("guide").isEmpty), text: text))
+    }
+    for (tree, draft, reason) in lost {
+      changes.append(Change(id: draft.step.description, source: .draft(of: draft.step), roadmap: tree.description, reason: reason,
+                            title: RoadmapModel.Row.name(of: TextSpec.trimmed(draft.held.fields.label)),
+                            line: Self.line(.step, made: draft.isNew, guide: false), text: draft.words.joined(separator: "\n\n")))
+    }
+
+    var groups: [Group] = []
+    for change in changes {
+      if let at = groups.firstIndex(where: { $0.roadmap == change.roadmap && $0.reason == change.reason }) {
         groups[at].changes.append(change)
         continue
       }
-      groups.append(Group(roadmap: roadmap, name: tree.map { ListedRoadmap.name(of: $0.meta?.title) }, reason: entry.reason, changes: [change]))
+      let name = remembered[change.roadmap].map { ListedRoadmap.name(of: $0.meta?.title) }
+      groups.append(Group(roadmap: change.roadmap, name: name, reason: change.reason, changes: [change]))
     }
     self.groups = groups
   }
@@ -119,6 +137,7 @@ extension CannotLand.Reason {
     case .capFilled: String(localized: "The roadmap reached its limit.")
     case .accessEnded: String(localized: "Editing access ended.")
     case .noteTooLong: String(localized: "The combined note is too long.")
+    case .stepDeleted: String(localized: "The step was deleted elsewhere.")
     }
   }
 }
@@ -127,17 +146,19 @@ extension RoadmapModel {
   // Where the phone keeps the ids of the notices it has told, never what they hold.
   static let toldNotices = "roadmapToldNotices"
 
-  // Roadmap's notices read anew, after each change the room observes: the list as Set Aside shows it, which closes once
-  // it holds nothing.
+  // Roadmap's notices read anew, after each change the room observes, with the drafts of the phone's own that can be
+  // written no more: the list as Set Aside shows it, which closes once it holds nothing.
   func readSetAside() {
     let notices = sync.notices()
+    let lost = lostDrafts()
     let read = CannotLand(notices.map { DomainNotice<RoadmapRefusal>($0, registry: SyncSchema.registry) })
     // Each change that cannot land is told once on this phone, and a notice no rule lists reports once a launch, by its
     // code, `other` where the code is not one a refusal is spelled as. The phone keeps the ids of the notices the engine
     // still holds that it has told.
     let told = Set(phone.stringArray(forKey: Self.toldNotices) ?? [])
-    for entry in read.listed where !told.contains(entry.id) {
-      telemetry.event("roadmap_write_cannot_land", properties: ["reason": entry.reason.rawValue])
+    let kept = read.listed.map { (id: $0.id, reason: $0.reason) } + lost.map { (id: $0.draft.step.description, reason: $0.reason) }
+    for change in kept where !told.contains(change.id) {
+      telemetry.event("roadmap_write_cannot_land", properties: ["reason": change.reason.rawValue])
     }
     for notice in read.unexpected where !told.contains(notice.id) {
       let spelled = notice.code.text.wholeMatch(of: /[a-z][a-z0-9-]{0,63}/) != nil
@@ -145,11 +166,32 @@ extension RoadmapModel {
       guard reportedFailures.insert("kept-\(code)").inserted else { continue }
       telemetry.failure("roadmap_kept", kind: "unexpected", properties: ["code": code])
     }
-    let held = notices.map(\.id).sorted()
+    let held = (notices.map(\.id) + lost.map(\.draft.step.description)).sorted()
     if held != told.sorted() { phone.set(held, forKey: Self.toldNotices) }
-    let listed = SetAside(read, scopes: Dictionary(notices.map { ($0.id, $0.scope) }) { first, _ in first }, remembered: landed.remembered)
+    let scopes = Dictionary(notices.map { ($0.id, $0.scope) }) { first, _ in first }
+    let listed = SetAside(read, scopes: scopes, lost: lost, remembered: landed.remembered)
     if listed != landed.setAside { landed.setAside = listed }
     if listed.groups.isEmpty && landed.listOpen { landed.listOpen = false }
+  }
+
+  // What the phone keeps of a step being written whose step or roadmap went on another device. One open on its page still
+  // stands there. One with no word of the person's says nothing to them, and goes. None while the room has yet to read the
+  // person's roadmaps, which alone say what went.
+  func lostDrafts() -> [(tree: ID<RoadmapEntry>, draft: StepDraft, reason: CannotLand.Reason)] {
+    switch phase {
+    case .unread, .failed: return []
+    case .empty, .open: break
+    }
+    do {
+      let open = Set(rooms.flatMap(\.openEditors).map(\.step))
+      let account = self.account
+      let lost = try runner.read(RoadmapEntry.scope) { (list: Reader) in try StepDrafts.lost(of: account, in: list) }.filter { !open.contains($0.draft.step) }
+      for (tree, draft, _) in lost where draft.words.isEmpty { _ = write(KeepStepDraft(nil, of: draft.step, in: tree), as: "draft") }
+      return lost.filter { !$0.draft.words.isEmpty }
+    } catch {
+      report(read: error)
+      return []
+    }
   }
 
   // 10.5a: the title menu's first row while a change is set aside opens the list.
@@ -186,13 +228,19 @@ extension RoadmapModel {
     telemetry.event("roadmap_kept", properties: ["step": "discardAll", "count": Self.bucket(dismissed)])
   }
 
-  // The engine lets go of the changes' notices, and the list of them at once; it closes once it holds nothing. Answers how
-  // many notices the engine let go, which leaves out one it no longer held; a dismissal that throws keeps the list as it
+  // The engine lets go of the changes' notices and the phone of its drafts, and the list of them at once; it closes once it
+  // holds nothing. Answers how many went, which leaves out one no longer held; a dismissal that throws keeps the list as it
   // stands, reports, and answers nil.
   func dismiss(_ changes: [SetAside.Change]) -> Int? {
     var dismissed = 0
     do {
-      for change in changes where try sync.dismiss(change.id) { dismissed += 1 }
+      for change in changes {
+        let went = switch change.source {
+        case .notice: try sync.dismiss(change.id)
+        case .draft(let step): write(KeepStepDraft(nil, of: step, in: ID(RecordID(change.roadmap))), as: "draft").committed != nil
+        }
+        if went { dismissed += 1 }
+      }
     } catch {
       report(error, write: "dismissNotice")
       return nil
@@ -252,7 +300,7 @@ struct SetAsideSheet: View {
         .accessibilityElement(children: .combine).accessibilityIdentifier("roadmap-set-aside-row")
       Menu {
         Button("Copy", systemImage: "doc.on.clipboard") { roadmap.copy(change, by: .menu) }
-        Button("Discard", systemImage: "trash", role: .destructive) { roadmap.discard(change, by: .menu) }
+        DestructiveItem(word: "Discard") { roadmap.discard(change, by: .menu) }
       } label: {
         Image(systemName: "ellipsis").foregroundStyle(RoadmapPalette.accent)
           .frame(minWidth: RoomSpace.minimumTarget, minHeight: RoomSpace.minimumTarget).contentShape(Rectangle())

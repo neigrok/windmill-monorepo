@@ -53,18 +53,17 @@ nonisolated enum TelemetryPrivacy {
     "gym_workout_picker", "gym_rest_target_reached", "gym_workout_plan_changed", "gym_receipt_plan_saved", "gym_workout_load_typed",
     "gym_moment_opened", "gym_hidden_workout", "client_update_required", "appearance_chosen",
     "gym_intent_opened", "quick_action", "app_url_refused", "sign_in_restore", "account_delete", "roadmap_room_opened",
-    "roadmap_board_complete", "roadmap_board_delete", "roadmap_board_undo", "roadmap_write_refused",
+    "roadmap_board_complete", "roadmap_board_delete", "roadmap_write_refused",
     "roadmap_board_step_open", "roadmap_board_step_action", "roadmap_sheet", "birth", "roadmap_board_create", "roadmap_deletion",
     "roadmap_step_edit", "roadmap_board_edit", "roadmap_view_switch", "roadmap_graph_select", "roadmap_whats_next", "roadmap_graph_fit",
-    "roadmap_board_workspace", "roadmap_board_menu", "roadmap_board_sort", "roadmap_board_filter", "roadmap_board_clear",
-    "roadmap_board_branch", "roadmap_board_search", "roadmap_board_select", "roadmap_board_bulk", "roadmap_kinds", "roadmap_activity",
+    "roadmap_board_workspace", "roadmap_board_group", "roadmap_board_sort", "roadmap_board_search", "roadmap_board_select",
+    "roadmap_board_bulk", "roadmap_kinds", "roadmap_activity",
     "roadmap_first_read", "roadmap_guide", "roadmap_link_opened", "roadmap_cover", "fork_attempt", "fork_claim",
     "roadmap_tree_open", "roadmap_tree_back", "roadmap_subtree_open", "roadmap_subtree_back", "roadmap_tree_attach",
     "roadmap_landing", "roadmap_write_cannot_land", "roadmap_kept", "roadmap_verb", "roadmap_export",
-    "roadmap_coach_opened", "roadmap_coach_ask_refused", "roadmap_coach_turn", "roadmap_coach_ability", "roadmap_coach_stopped", "roadmap_coach_write_undone",
+    "roadmap_coach_opened", "roadmap_coach_ask_refused", "roadmap_coach_turn", "roadmap_coach_ability", "roadmap_coach_stopped",
     "roadmap_coach_picture_added", "roadmap_coach_picture_failed", "roadmap_coach_picture_removed", "roadmap_proposal_review_opened",
-    "roadmap_coach_draft",
-    "roadmap_proposal_decided", "roadmap_proposal_undone",
+    "roadmap_proposal_decided", "roadmap_proposal_words_copied",
     "journal_talk_refused", "journal_talk_started", "journal_talk_ended", "journal_talk_undone", "journal_talk_band", "journal_talk_recovered",
     "journal_talk_recovery_waiting", "journal_talk_cancelled",
     "subscription_buy_shown", "subscription_purchase_started", "subscription_purchase_completed", "subscription_purchase_cancelled",
@@ -78,15 +77,15 @@ nonisolated enum TelemetryPrivacy {
     "presentation": ["first_launch", "replay"],
     "screen": ["routine", "routine_editor", "edit_sets", "routine_movement_editor", "receipt", "routine_targets", "routine_movement", "movement", "session", "fix_set", "record", "bodyweight", "weigh_in", "session_share", "history", "notes", "note", "review", "connected_log", "connected_log_guide", "sources", "gym", "routines", "log", "on_this_phone", "coach", "workout", "welcome", "journal", "ink_notes", "keep", "address", "code", "you", "account", "adoption", "discard_adoption", "23a", "23b", "23c", "24c", "24d", "apple_no_account", "apple_expired", "auth_pending", "room_sign_in"],
     "field": ["weight", "reps"],
-    "action": ["rename", "equipment", "drafts_rejected", "save_routines", "sign_in", "shown", "screenshot", "describe", "goal", "just_log", "build_manually", "open_routine", "routines_saved", "keep_routines", "photo_selected", "photo_removed", "create", "update", "share", "apply", "reject", "open_gym", "open_journal", "open_roadmap", "dismiss_ink", "write", "done_writing", "keep", "close", "email", "back", "change_email", "resend", "add", "discard", "cancel", "sign_out", "use_account", "create_account", "remove_apple", "retry", "inspect", "fix", "open", "connect", "manage", "hide", "select", "menu", "stage", "new_chat", "view_answer", "open_conversation", "delete_conversation", "retarget", "add_set", "remove_set", "swap", "add_movement", "remove_movement", "rest", "land", "complete", "reset", "delete", "editNote",
-               "subtaskAdd", "subtaskToggle", "subtaskDelete", "linkOpen", "linkCancel", "linkAdd", "linkDelete", "noteSave", "undo",
-               "openInGraph", "viewBranch", "clear", "copyLink"],
+    "action": ["rename", "equipment", "drafts_rejected", "save_routines", "sign_in", "shown", "screenshot", "describe", "goal", "just_log", "build_manually", "open_routine", "routines_saved", "keep_routines", "photo_selected", "photo_removed", "create", "update", "share", "apply", "reject", "open_gym", "open_journal", "open_roadmap", "dismiss_ink", "write", "done_writing", "keep", "close", "email", "back", "change_email", "resend", "add", "discard", "cancel", "sign_out", "use_account", "create_account", "remove_apple", "retry", "inspect", "fix", "open", "connect", "manage", "hide", "select", "menu", "stage", "new_chat", "view_answer", "open_conversation", "delete_conversation", "retarget", "add_set", "remove_set", "swap", "add_movement", "remove_movement", "rest", "land", "complete", "reset", "delete",
+               "subtaskAdd", "subtaskToggle", "subtaskRename", "subtaskDelete", "linkAdd", "linkRename", "linkDelete", "noteSave", "noteDelete",
+               "openInGraph", "copyLink"],
     "outcome": ["empty", "signed_out", "unauthenticated", "busy", "answered", "capped", "fresh", "absent", "offline", "stalled", "decided", "refused", "ok", "completed", "failed", "cancelled", "signed_in", "paused", "anonymous", "linked", "started", "saved", "not-offered", "seat-required", "invalid-input", "invalid-arguments", "load-floor", "load-bound", "result-too-large", "coach-turn-volume", "pending", "unavailable", "settled", "released", "adopted", "read", "left", "cleared", "own", "readable", "unreadable", "copied", "roadmap-unavailable", "unknown-roadmap", "overtaken", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "no-draft", "product-refused", "stopped", "one-proposal", "one-note", "unknown", "undone", "skipped", "copy_behind",
                 // What an Undo of Talk's take came to: its passage removed, the page changed elsewhere, or the store not taking it.
                 "removed", "page_changed", "not_saved",
                 // A restore whose purchase the service took that turns on no Windmill One for the account.
                 "not_entitled"],
-    "reason": ["invalid", "too_large", "claim_conflict", "session-open", "session-overlap", "id-taken", "bad-instant", "too-many-sets", "invalid-set", "unknown-exercise", "session-finished", "unsent", "other", "last_root", "closed", "forked", "copy_late", "replaced", "refused", "device", "account-changed", "empty", "denied", "roadmapDeleted", "capFilled", "accessEnded", "noteTooLong", "offline", "allowanceUsed", "capacityUsed", "busy", "signIn", "update", "switchedOff", "didNotAnswer", "unloaded", "unsupported",
+    "reason": ["invalid", "too_large", "claim_conflict", "session-open", "session-overlap", "id-taken", "bad-instant", "too-many-sets", "invalid-set", "unknown-exercise", "session-finished", "unsent", "other", "last_root", "closed", "forked", "copy_late", "replaced", "refused", "device", "account-changed", "empty", "denied", "roadmapDeleted", "capFilled", "accessEnded", "noteTooLong", "stepDeleted", "offline", "allowanceUsed", "capacityUsed", "busy", "signIn", "update", "switchedOff", "didNotAnswer", "unloaded", "unsupported",
                // A save of Talk's that its digest guards, which found the page changed between its read and its save.
                "page_changed",
                // Why Talk could not start (journal-talk.md §4), beside offline, allowanceUsed and busy above.
@@ -99,10 +98,9 @@ nonisolated enum TelemetryPrivacy {
     "phase": Set(TalkRefusal.Phase.allCases.map(\.rawValue)),
     // How a take of Talk ended, or a recovery of its mark: the logic's causes and a change of seat, the driver's; its length
     // in seconds as a bucket; and what began each of its bridges.
-    // A Roadmap Coach turn stopped: by the person's Stop, or by the New step form it was asked from closing. A question Roadmap
-    // Coach could not ask for its own wiring: from a composer Coach never opened, or with a profile that cannot be built.
+    // A question Roadmap Coach could not ask for its own wiring: with a profile that cannot be built.
     "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + RecoveryEnd.Cause.allCases.map(\.rawValue)
-                 + ["seat", "person", "form_closed", "unopened", "profile", "not_turned_on"]),
+                 + ["seat", "profile", "not_turned_on"]),
     // The ask before an AI service is used (ai-consent.md): the feature, the choice that answered it, its new position and where.
     "feature": Set(AiFeature.allCases.map(\.rawValue)),
     "answer": Set(AiAskChoice.allCases.map(\.rawValue)),
@@ -122,20 +120,17 @@ nonisolated enum TelemetryPrivacy {
     "cap": ["daily", "ceiling", "allowance"],
     "state": ["shown", "opened", "completed", "declined", "failed", "stopped", "interrupted"],
     "seat": ["anon", "bound"],
-    // Roadmap Coach (roadmap-coach.md §13): where a person opened it, whether a turn's answer was cut at its output cap, and
-    // the ability an Undo of a direct write took back. Of a fill of the New step form's draft: how many fields a turn changed,
-    // and whether Create wrote a draft Coach filled; how it was asked and where a turn was asked are under `via` and `door`.
-    "entry": ["foot", "step", "row", "sheet", "form"],
-    "fields": ["1", "2", "3", "4", "5", "6"],
-    "coached": ["true", "false"],
+    // Roadmap Coach (roadmap-coach.md §13): where a person opened it and what its chat held for them, and whether a turn's
+    // answer was cut at its output cap.
+    "entry": ["foot", "step", "row"],
+    "finds": ["ask", "turn", "ready", "failed"],
     "truncated": ["true", "false"],
-    "ability": ["set_progress", "update_node", "create_node", "connect"],
     // A proposal decided (§13): the state a person's Apply or Reject, or the review's opening, left it in; and where a photo
     // for Coach came from.
     "decision": ["applied", "rejected", "stale", "replaced"],
     "source": ["library", "camera", "file"],
     "target": ["workout", "routine", "none", "roadmap", "step", "root", "subtree"],
-    "name": ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats", "get_record", "list_notes", "list_bodyweight", "get_preferences", "create_routine", "create_exercise", "save_note", "share_session", "share_log", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "true", "false", "get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "set_progress", "update_node", "create_node", "connect", "propose_roadmap_change", "draft_step", "unoffered"],
+    "name": ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats", "get_record", "list_notes", "list_bodyweight", "get_preferences", "create_routine", "create_exercise", "save_note", "share_session", "share_log", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "true", "false", "get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "set_progress", "update_node", "create_node", "connect", "propose_roadmap_change", "unoffered"],
     "code": Set(["already-decided", "gone", "debt_outstanding", "coach-turn-volume", "transport", "decode", "storage", "refusal", "other", "invalid_network", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "no-draft", "product-refused", "one-proposal", "one-note", "unknown", "not-offered", "invalid-input", "seat-required", "not-writable", "bound_to_another_account", "invalid_transaction", "subscriptions_unavailable", "unauthorized", "timeout", "tls"])
       // The codes the Coach engine ends a turn with.
       .union(AiFailure.codes)
@@ -154,40 +149,36 @@ nonisolated enum TelemetryPrivacy {
     "item": ["write", "start", "open_workout", "weigh_in", "bodyweight", "date", "movement", "targets", "routine"],
     "stage": ["started", "room_opened", "complete"],
     "trigger": ["sync", "sign_in"],
-    "door": ["accessory", "row", "tab", "history", "handoff", "new_chat", "workout", "swipe", "menu", "page", "card", "step", "list", "empty", "blank", "foot", "form", "room", "graph", "find", "tool", "bulk", "activity", "link", "import", "file", "paste", "band", "more", "review"],
+    "door": ["accessory", "row", "tab", "history", "handoff", "new_chat", "workout", "swipe", "menu", "page", "card", "step", "list", "empty", "blank", "foot", "form", "room", "graph", "find", "bulk", "activity", "link", "import", "file", "paste", "band", "review", "ring", "title", "details"],
     // The Roadmap room, in the web's vocabulary: the act a Board event tells of, the step of a delete, of the roadmaps'
-    // switcher, of a new roadmap or of the step form, the view a step's delete was made on, the group a step stands in
-    // when its page opens or its form makes it, whether a step of another roadmap opens the one deleted, the write a
+    // switcher, of a new roadmap or of a step being written, the view a step's delete was made on, the group a step stands in
+    // when its page opens or New Step makes it, whether a step of another roadmap opens the one deleted, the write a
     // refusal or a failure names, and the refusal's kind. A step's page is the web's document, and its acts are the three
     // actions above. A saved edit says of each part of the step whether it changed: `name` above, and the five below.
-    // Of the Graph: the view the switch chose or a roadmap opened on, with the roadmap's size as a bucket where the
-    // Graph comes up, *Next*'s menu opened and a step picked from it with the steps Up next as a bucket, Fit shown and
-    // left, and under a missed budget which one and the roadmap's size as a bucket.
-    // Of a step's workspace: the act, among the actions above in the web's words, and the act its Undo took back.
-    // Of the Board's query, its selection and the Kinds sheet: the menu opened, the order chosen, what a Clear cleared and
-    // where, the way a selection ended, the edit a kind's change made, and the kinds shown as a bucket under `count`.
+    // Of the Graph: the view the bar's button chose or a roadmap opened on, with the roadmap's size as a bucket where the
+    // Graph comes up, *Next*'s menu opened and a step picked from it with the steps Up next as a bucket, Fit, and under a
+    // missed budget which one and the roadmap's size as a bucket.
+    // Of a step's workspace: the act, among the actions above in the web's words.
+    // Of the Board's query, its selection and Kinds: the order chosen, whether Find looked for words or a kind, the way a
+    // selection ended, and the edit a kind's change made.
     // Of Activity and a step's History: what their read came to as they opened, rows or none, and a fold opened; of the
     // room's first read, its spinner shown and how its wait ended. Of the Guide: whether guides from above apply as it
     // opens, how a draft began, a saved guide's length as a bucket, a draft gone past its limit, a save that wrote over a
     // guide written elsewhere, and why a save was not written: refused by the domain, or failed on the device.
     // Of a plan: New Roadmap's door, a copied plan or a file, as it was read back, cleared or could not be read, and the
     // roadmap made with its steps as a bucket under `count`; Paste Steps read back, added with its steps as a bucket,
-    // refused with the domain's refusal, cancelled, undone, or reading nothing for an empty clipboard or a paste not
+    // refused with the domain's refusal, cancelled, or reading nothing for an empty clipboard or a paste not
     // allowed, and Settings opened from that band. Of a step that opens a roadmap: attached, changed or detached, whether
     // the roadmap attached is a top-level one or a subtree under `target`, and the attach list opened, a link pasted into it
     // and a roadmap forked first. Of Journal Talk: a press let go while its check ran.
-    "act": ["complete", "reset", "delete", "create", "edit", "subtaskToggle", "subtaskDelete", "linkDelete", "recolor", "removeKind", "guide", "graft",
-            "attach", "change", "detach"],
-    "step": ["confirm", "cancel", "held", "ask", "undo", "open", "switch", "search", "new", "rename", "saved", "discard", "pick", "close",
+    "step": ["confirm", "cancel", "ask", "details", "open", "switch", "search", "new", "rename", "saved", "discard", "pick", "close",
              "start", "end", "recolor", "delete", "delete_refused", "kind", "unfold", "shown", "ended", "edit", "save", "tooLong", "conflict",
              "read", "clear", "unread", "settings", "refused", "paste", "fork", "attach", "change", "detach", "copy", "discardAll",
-             "publish", "private", "link", "sign_in", "update", "requested", "filled", "undone", "retired",
+             "publish", "private", "link", "sign_in", "update", "resume",
              "checking"],
-    "menu": ["sortFilter"],
     "sort": ["roadmap", "newest", "oldest"],
-    "what": ["kinds"],
-    "from": ["row", "empty"],
-    "via": ["done", "act", "edit", "add", "typed", "suggestion"],
+    "what": ["words", "kind"],
+    "via": ["done", "act", "edit", "add"],
     "read": ["loaded", "empty", "missing", "offline", "seeds", "failed"],
     "above": ["none", "some"],
     "length": ["0", "1-500", "501-2000", "2001-4500", "4501-5000"],
@@ -227,10 +218,10 @@ nonisolated enum TelemetryPrivacy {
     "rule": ["follows", "cameBack"],
     "place": ["band", "step"],
     "steps": ["1-100", "101-1000", "1001-5000", "5001-10000"],
-    "write": ["mark", "DeleteNode", "undo", "release", "createRoadmap", "title", "deleteRoadmap", "CreateNode", "EditNode", "workspace", "note",
-              "BulkRecolor", "BulkDelete", "AddKind", "RenameKind", "DescribeKind", "RecolorKind", "RemoveKind", "guide", "ImportSubgraph", "pointer", "clearLanding", "dismissNotice",
-              "visibility", "coachUndo", "coachDelete"],
-    "refusal": ["invalid", "gone", "taken", "tooLarge", "full", "roadmapGone", "unreachable", "notARoot", "stepOpensARoadmap", "depthLimit", "other", "startingStep", "noName", "loop"],
+    "write": ["mark", "DeleteNode", "release", "createRoadmap", "title", "deleteRoadmap", "CreateNode", "EditNode", "workspace", "note",
+              "BulkRecolor", "BulkDelete", "AddKind", "RenameKind", "DescribeKind", "RecolorKind", "RemoveKind", "guide", "ImportSubgraph", "pointer", "clearLanding", "dismissNotice", "draft",
+              "visibility", "coachWrite", "coachDelete", "coachDraft"],
+    "refusal": ["invalid", "gone", "taken", "tooLarge", "full", "roadmapGone", "unreachable", "notARoot", "stepOpensARoadmap", "depthLimit", "other", "startingStep"],
     "appearance": ["light", "dark", "system"],
     "method": ["GET", "POST", "PUT", "DELETE", "email", "apple"],
     "day_kind": ["today"],

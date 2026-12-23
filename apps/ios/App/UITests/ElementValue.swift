@@ -12,6 +12,15 @@ extension XCUIElement {
     return XCTWaiter.wait(for: [shown], timeout: timeout) == .completed
   }
 
+  // The words an element shows: what a field holds, or what a text says.
+  var words: String {
+    guard let held = value as? String, !held.isEmpty else { return label }
+    return held
+  }
+
+  // A tap past the last word of a text whose last line leaves room there, which puts the caret after it.
+  func tapPastItsWords() { coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.8)).tap() }
+
   // Exists, enabled and hittable: a screen whose first launch in a session is slow settles before a tap lands on it.
   func waitForHittable(timeout: TimeInterval = 15) -> Bool {
     let ready = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in self.isReadyForTap }, object: self)
@@ -34,7 +43,22 @@ extension XCUIElement {
 extension XCUIApplication {
   // Coach's conversation in Gym.
   var coachTranscript: XCUIElement { collectionViews["coach-transcript"] }
-  // Coach's conversation in Roadmap's sheet.
+  // Coach, asked from a foot of the roadmap: the chat's page, with its field ready to type in.
+  func openRoadmapCoach(file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(buttons["roadmap-ask-coach"].waitForHittable(timeout: 30), file: file, line: line)
+    buttons["roadmap-ask-coach"].tap()
+    XCTAssertTrue(descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 30), file: file, line: line)
+  }
+
+  // Back from the chat to the screen it was opened from.
+  func closeRoadmapCoach(file: StaticString = #filePath, line: UInt = #line) {
+    let chat = navigationBars["Coach"]
+    XCTAssertTrue(chat.buttons.firstMatch.waitForHittable(timeout: 10), file: file, line: line)
+    chat.buttons.firstMatch.tap()
+    XCTAssertTrue(chat.waitForNonExistence(timeout: 10), "the chat closed", file: file, line: line)
+  }
+
+  // Coach's conversation in Roadmap.
   var roadmapCoachTranscript: XCUIElement { collectionViews["roadmap-coach-transcript"] }
   // The conversation builds only the rows near the screen, so an earlier one is scrolled back to before it is read.
   func scrollBack(to element: XCUIElement, in transcript: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
@@ -53,11 +77,19 @@ extension XCUIApplication {
   func reach(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
     _ = element.waitForExistence(timeout: 5)
     for _ in 0..<12 {
-      if element.exists && element.isHittable { break }
+      if isInReach(element) { break }
       swipeUp(velocity: .slow)
     }
-    XCTAssertTrue(element.exists && element.isHittable, "\(element) is out of reach", file: file, line: line)
+    XCTAssertTrue(isInReach(element), "\(element) is out of reach", file: file, line: line)
     return element
+  }
+
+  // XCTest calls a row hittable that shows at the edge of Roadmap's foot, where Ask Coach takes its tap: the row is in reach
+  // once its middle stands above that button. A sheet over the foot leaves it out of the question.
+  func isInReach(_ element: XCUIElement) -> Bool {
+    guard element.exists, element.isHittable else { return false }
+    let foot = buttons["roadmap-ask-coach"]
+    return !foot.exists || !foot.isHittable || element.frame.midY < foot.frame.minY
   }
 
   // A room in the open room menu, found by its `room-…` identifier or by its room's title; the menu's own button, which
@@ -98,24 +130,74 @@ extension XCUIApplication {
     XCTAssertTrue(you.waitForNonExistence(timeout: 10), "You stays open", file: file, line: line)
   }
 
-  // A step's row in the Roadmap room, on the Board or on a step's page, by the step's name: its label leads with the
-  // name, or with its colour and then the name, which ends the label of a Done step's row on a page; another row's
-  // reason may hold the name too.
+  // A step's row in the Roadmap room, on the Board or on a step's page, by the step's name: its label is the name or leads
+  // with it, or on a page leads with its colour and then the name; another row's reason may hold the name too.
   func roadmapStep(_ name: String) -> XCUIElement {
-    descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND (label BEGINSWITH %@ OR label CONTAINS %@ OR label ENDSWITH %@)",
-                                                     "roadmap-step", name + ", ", ", " + name + ", ", ", " + name)).firstMatch
+    descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND (label == %@ OR label BEGINSWITH %@ OR label CONTAINS %@)",
+                                                     "roadmap-step", name, name + ", ", ", " + name + ", ")).firstMatch
+  }
+
+  // The ring that leads an Up next step's row on the Board, by the step's name: its value says whether it is filled.
+  func roadmapRing(_ name: String) -> XCUIElement {
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-ring", name)).firstMatch
+  }
+
+  // The header of a group on the Board, by the group's name in the domain. Done has one only once it is all that stands.
+  func roadmapGroup(_ name: String) -> XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-group-" + name).firstMatch }
+
+  // The line the room's foot tells once: what a sync changed, or why nothing was pasted.
+  var roadmapBand: XCUIElement { descendants(matching: .any).matching(identifier: "roadmap-band").firstMatch }
+
+  // The bar's one button, once it offers the view named: the Board or the Graph.
+  func roadmapView(_ name: String) -> XCUIElement {
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-view", "Show " + name)).firstMatch
+  }
+
+  // That button takes a tap over the whole of the 44 pt circle the bar draws, while the frame it reports is its symbol's:
+  // from the Board, a tap at each of the circle's four edges turns the view, and the last one turns it back.
+  func assertTheViewButtonTakesATapAcrossItsCircle(file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(roadmapView("Graph").waitForHittable(timeout: 10), file: file, line: line)
+    let symbol = roadmapView("Graph").frame
+    for (edge, next) in [(CGVector(dx: -21, dy: 0), "Board"), (CGVector(dx: 21, dy: 0), "Graph"), (CGVector(dx: 0, dy: -21), "Board"), (CGVector(dx: 0, dy: 21), "Graph")] {
+      coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: symbol.midX + edge.dx, dy: symbol.midY + edge.dy)).tap()
+      XCTAssertTrue(roadmapView(next).waitForExistence(timeout: 5), "\(edge)", file: file, line: line)
+    }
+  }
+
+  // The title's menu, opened from the bar's title, whose label the open roadmap's name leads: the system reports the title
+  // as a button or as a text, and adds words of its own to the label.
+  func openRoadmapMenu(_ roadmap: String, file: StaticString = #filePath, line: UInt = #line) {
+    let title = navigationBars.descendants(matching: .any)
+      .matching(NSPredicate(format: "label BEGINSWITH %@ AND identifier != %@", roadmap, "BackButton")).firstMatch
+    XCTAssertTrue(title.waitForHittable(timeout: 10), file: file, line: line)
+    title.tap()
+    XCTAssertTrue(buttons["Find a Step"].waitForExistence(timeout: 5), file: file, line: line)
+  }
+
+  // Roadmap Details, raised from the title's menu, and the page of it whose row is named.
+  func openRoadmapDetails(_ roadmap: String, page: String? = nil, file: StaticString = #filePath, line: UInt = #line) {
+    openRoadmapMenu(roadmap, file: file, line: line)
+    buttons["Roadmap Details"].tap()
+    XCTAssertTrue(navigationBars["Roadmap Details"].waitForExistence(timeout: 10), file: file, line: line)
+    guard let page else { return }
+    XCTAssertTrue(buttons["roadmap-details-" + page].waitForHittable(timeout: 5), file: file, line: line)
+    buttons["roadmap-details-" + page].tap()
+  }
+
+  // Roadmap Details, closed from its first page.
+  func closeRoadmapDetails(file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(buttons["roadmap-details-close"].waitForHittable(timeout: 5), file: file, line: line)
+    buttons["roadmap-details-close"].tap()
+    XCTAssertTrue(navigationBars["Roadmap Details"].waitForNonExistence(timeout: 5), file: file, line: line)
   }
 
   // The Roadmap room's title menu, open once it leads with *2 Set Aside*, which it answers. Nothing else in the room says a
   // change is set aside, so until the phone has heard the server refuse them the menu closes through All Roadmaps and
   // back, and opens again.
   func titleMenuLeadingWithSetAside(_ roadmap: String = "Learn to sail", file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-    let title = navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", roadmap)).firstMatch
     let row = buttons["2 Set Aside"]
     for _ in 0..<10 {
-      XCTAssertTrue(title.waitForHittable(timeout: 10), file: file, line: line)
-      title.tap()
-      XCTAssertTrue(buttons["All Roadmaps…"].waitForExistence(timeout: 5), file: file, line: line)
+      openRoadmapMenu(roadmap, file: file, line: line)
       if row.waitForExistence(timeout: 3) { return row }
       buttons["All Roadmaps…"].tap()
       XCTAssertTrue(navigationBars["All Roadmaps"].waitForExistence(timeout: 10), file: file, line: line)
@@ -126,30 +208,83 @@ extension XCUIApplication {
     return row
   }
 
-  // A step in the step form's Requires or Opens list, by its name.
+  // New Step, raised from the Board or from a Find that matched nothing: its name field.
+  func openNewStep(from button: String = "roadmap-new-step", file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
+    XCTAssertTrue(buttons[button].waitForHittable(timeout: 10), file: file, line: line)
+    buttons[button].tap()
+    let name = stepField("roadmap-new-step-name")
+    XCTAssertTrue(name.waitForExistence(timeout: 10), file: file, line: line)
+    return name
+  }
+
+  // One of a step's fields, on its page, in New Step or in Details: a field that grows with its text is a text view on some
+  // systems and a text field on others.
+  func stepField(_ identifier: String) -> XCUIElement { descendants(matching: .any).matching(identifier: identifier).firstMatch }
+
+  // Words typed as the description of a step that has none, on its page: the page has a place for one only while the
+  // keyboard is up, so the tap on the name raises it first.
+  func describeStep(_ words: String, file: StaticString = #filePath, line: UInt = #line) {
+    let description = stepField("roadmap-step-description")
+    XCTAssertFalse(description.exists, file: file, line: line)
+    stepField("roadmap-step-name").tap()
+    XCTAssertTrue(description.waitForHittable(timeout: 10), file: file, line: line)
+    description.tap()
+    description.typeText(words)
+  }
+
+  // A step's Details, raised from its page's … menu.
+  func openStepDetails(file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(buttons["roadmap-step-more"].waitForHittable(timeout: 10), file: file, line: line)
+    buttons["roadmap-step-more"].tap()
+    XCTAssertTrue(buttons["roadmap-step-details"].waitForHittable(timeout: 5), file: file, line: line)
+    buttons["roadmap-step-details"].tap()
+    XCTAssertTrue(navigationBars["Details"].waitForExistence(timeout: 10), file: file, line: line)
+  }
+
+  func closeStepDetails(file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(buttons["roadmap-step-details-done"].waitForHittable(timeout: 5), file: file, line: line)
+    buttons["roadmap-step-details-done"].tap()
+    XCTAssertTrue(navigationBars["Details"].waitForNonExistence(timeout: 5), file: file, line: line)
+  }
+
+  // A row that says where a step sits, in its Details or under New Step's line: kind, requires, opens, roadmap or links.
+  func stepPlace(_ place: String) -> XCUIElement { buttons["roadmap-place-" + place] }
+
+  // A kind picked in the Kind row's own menu.
+  func chooseStepKind(_ name: String, file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(stepPlace("kind").waitForHittable(timeout: 5), file: file, line: line)
+    stepPlace("kind").tap()
+    XCTAssertTrue(buttons[name].waitForHittable(timeout: 5), file: file, line: line)
+    buttons[name].tap()
+    XCTAssertTrue(stepPlace("kind").waitForValue(name), file: file, line: line)
+  }
+
+  // A step in the Requires or Opens list, by its name, which its state's word leads.
   func roadmapChoice(_ name: String) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-choice", name)).firstMatch
+    buttons.matching(NSPredicate(format: "identifier == %@ AND label ENDSWITH %@", "roadmap-choice", ", " + name)).firstMatch
   }
 
-  // A kind in the step form's Kind list, by its name, which leads its label before its description.
-  func roadmapKind(_ name: String) -> XCUIElement {
-    buttons.matching(NSPredicate(format: "identifier == %@ AND (label == %@ OR label BEGINSWITH %@)", "roadmap-kind", name, name + ", ")).firstMatch
+  // One step taken or dropped in the list a row pushes, and back.
+  func chooseStep(_ step: String, in list: String, file: StaticString = #filePath, line: UInt = #line) {
+    reach(stepPlace(list.lowercased()), file: file, line: line).tap()
+    reach(roadmapChoice(step), file: file, line: line).tap()
+    leaveStepList(list, file: file, line: line)
   }
 
-  // The pushed list on screen in the step form goes back to the form.
-  func leaveRoadmapList(_ title: String) {
+  // The list on screen goes back to the rows that pushed it.
+  func leaveStepList(_ title: String, file: StaticString = #filePath, line: UInt = #line) {
     let back = navigationBars[title].buttons.element(boundBy: 0)
-    XCTAssertTrue(back.waitForExistence(timeout: 5))
+    XCTAssertTrue(back.waitForHittable(timeout: 5), file: file, line: line)
     back.tap()
-    XCTAssertTrue(buttons["roadmap-form-commit"].waitForExistence(timeout: 5))
+    XCTAssertTrue(navigationBars[title].waitForNonExistence(timeout: 5), file: file, line: line)
   }
 
   // A step's page in the Roadmap room, on screen once its name is the one page name there: a page going away keeps its
-  // own for a moment. The names are counted, which asks the app for no element that may just have gone; this page's
-  // first, since once it has come only another page's name can leave.
+  // own for a moment. A name its person may edit is a field, whose value it is. The names are counted, which asks the app
+  // for no element that may just have gone; this page's first, since once it has come only another page's name can leave.
   func roadmapStepPage(_ name: String, timeout: TimeInterval = 10) -> Bool {
-    let names = staticTexts.matching(identifier: "roadmap-step-name")
-    let named = names.matching(NSPredicate(format: "label == %@", name))
+    let names = descendants(matching: .any).matching(identifier: "roadmap-step-name")
+    let named = names.matching(NSPredicate(format: "label == %@ OR value == %@", name, name))
     let alone = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in named.count == 1 && names.count == 1 }, object: nil)
     return XCTWaiter.wait(for: [alone], timeout: timeout) == .completed
   }
@@ -213,8 +348,8 @@ extension XCUIApplication {
     item.tap()
     guard refusing else { return }
     let answer = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Don’t Allow Paste"]
-    let refusedUnasked = staticTexts["Paste not allowed"]
-    let ended = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in answer.exists || refusedUnasked.exists }, object: nil)
+    let refusedUnasked = descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-band", "Paste not allowed"))
+    let ended = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in answer.exists || refusedUnasked.count > 0 }, object: nil)
     XCTAssertEqual(XCTWaiter.wait(for: [ended], timeout: 30), .completed, "the system asks, or refuses unasked", file: file, line: line)
     if answer.exists { answer.tap() }
   }

@@ -30,7 +30,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-share-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -224,9 +224,9 @@ import SyncTesting
     #expect(share.footer == "Only you can view this roadmap.")
   }
 
-  // The sheet stands while the phone's copy is read again and goes once another roadmap is open; a roadmap gone into has
-  // no Share.
-  @Test func theSheetGoesWithItsRoadmapAndARoadmapGoneIntoHasNone() async throws {
+  // The sheet stands while the phone's copy is read again and goes once another roadmap is open; and a roadmap gone into
+  // that is one of the person's list is shared as itself (F.38), by the stack's one sheet.
+  @Test func theSheetGoesWithItsRoadmapAndARoadmapGoneIntoIsSharedAsItself() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let sail = try RoadmapFixture.plantLearnToSail(runner)
@@ -250,6 +250,6 @@ import SyncTesting
     inside.outside = model
     inside.observe()
     inside.openShare()
-    #expect(inside.share == nil)
+    #expect(inside.share == nil && model.share?.tree == sail.tree && model.shown?.id == other.tree)
   }
 }

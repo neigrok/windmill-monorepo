@@ -33,10 +33,11 @@ question on the web and the iPhone counts the conversations (§11). What a turn 
 and receipts among them, and History's read are built on both domains (`turnRecords.js`, `TurnRecords.swift`, proven by
 `turn-records-actions.json`), and the iPhone claims the context's vectors too. On the iPhone a turn runs in every build,
 signed in and signed out: Coach in the room runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
-copy, with its composer, a photo, conversation, receipts and Undo, History and What Coach Read, and proposals: the card, the
-review drawing the changes on the Graph and listing them, and Apply as one act with Undo (`apps/ios/App/Sources/Roadmap/Coach/`).
-The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; the iPhone's New step form offers it,
-where Coach fills the form's draft and the form's Create writes the step (§8). The web's form has no composer.
+copy, with its composer, a photo, conversation and receipts, History and What Coach Read, and proposals: the card, the
+review drawing the changes on the Graph and listing them, and Apply as one act (`apps/ios/App/Sources/Roadmap/Coach/`),
+with no Undo there of a write or of an Apply ([Roadmap on iOS](roadmap-ios.md) R-17).
+The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; no surface offers it, since neither's
+New step form has a composer (§8).
 On the web a turn runs for everyone, signed in and signed out: the page's Coach (`web/src/products/roadmap/coach/roadmapCoach.js`)
 runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
 each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
@@ -178,7 +179,7 @@ phrase, ui}`, `class` is `read`, `add`, `change` or `remove`, and `agent` is `ru
 | `create_node` | add | runs | on the copy | Adds one step, after the prerequisites named |
 | `connect` | add | runs | on the copy | Adds one link between two steps |
 | `propose_roadmap_change` | change | proposes | on the copy | Mints a proposal of one or more changes to one roadmap (§7) |
-| `draft_step` | add | drafts | on the form's draft | Fills the draft of the New step form a turn was asked from, which the person reviews and creates (§6.2). Offered only in that turn (§8) |
+| `draft_step` | add | drafts | on the form's draft | Fills the draft of the New step form a turn was asked from, which the person reviews and creates (§6.2). Offered only in that turn, which no surface asks (§8) |
 
 - No ability calls the backend. A signed-in device holds every roadmap its person owns, so
   `list_trees` and what a step's opened roadmap has come to are read from the copy. (R-5)
@@ -470,7 +471,7 @@ person's next Undo takes back their own act.
   doors made, so it is saved, sent, retried, merged and refused exactly as the person's is.
 - A change Coach makes is the person's own on the wire and in the room's Activity; the receipt in
   the conversation is what says Coach made it. (R-7)
-- A direct write leaves a receipt and offers Undo in the room's band for 6 s. Undo reverts that one
+- A direct write leaves a receipt, and on the web offers Undo in the room's band for 6 s. Undo reverts that one
   act. It spares anything written since: for a change to structure, a later write of the same field;
   for a subtask it added, the person's change of the item since, and otherwise the item goes again; for
   a mark, a mark the person has set on the step since, and otherwise the step's mark goes back to what
@@ -696,7 +697,7 @@ A proposal is a record (§9): `{id, treeId, threadId, messageId, base, changes[]
 4. The record becomes `applied`, and the row is removed (`SettleApplying`), in a write of its own. The
    record's state is no entry of the act, so an Undo in the act's hold cancels the act and leaves the
    state as it is.
-5. Undo is offered for 6 s in the room's band: the kit's Undo of the act, across structure and marks.
+5. On the web Undo is offered for 6 s in the room's band: the kit's Undo of the act, across structure and marks.
    A held Apply is cancelled in place; any other is restored, drawn at once and settled as its writes
    are. The Undo reads the legend as it would leave it, each kind the act recoloured back on its hue
    and each kind it made taken away, and is refused, taking nothing back, only where a kind outside
@@ -764,7 +765,9 @@ rule on minted ids has no part here (§6).
 reads and `draft_step` alone: not `list_trees`, which only a conversation about every roadmap is offered, and no direct
 write or proposal, so nothing lands behind the form. No other turn is offered `draft_step`. Its first content holds,
 after the context, the draft under a lead of its own, in `draft_step`'s shape, its `kind` the choice of the form's Kind
-list the draft wears (§6.2). One open form is one conversation, and closing the form stops its turn.
+list the draft wears (§6.2). One open form is one conversation, and closing the form stops its turn. No surface asks one:
+help with a new step starts in Ask Coach, which writes it or proposes it. A conversation an earlier iPhone began in its form
+stays in History under its tag and opens as any other, and an answer of its that ended with nothing to show says how it ended.
 
 **Tabs and the record.**
 
@@ -814,10 +817,12 @@ composition. (R-4) They join the registry that holds a roadmap's structure
 | `coachProposal` | §7 |
 | `coachWriteFate` | What became of one receipt's write after its turn ended: undone, or refused by the server |
 
-A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7) and a
+A device also keeps rows of its own, which do not sync: the mark (§8), `applying` (§7), on the iPhone the words an Apply
+replaced and those typed to Coach and not sent ([Roadmap on iOS](roadmap-ios.md) §8), and a
 picture's original and the copy the model reads, as gym keeps one, written by the turn's opening with its records and
 forgotten by its withdrawal, by the conversation's delete and by its roadmap's, at once though the delete is held, so an
-Undo brings back the conversation and not the photo; and, as Coach starts, every picture row no message names any more,
+Undo brings back the conversation and not the photo; and, as Coach starts, every picture row no message and no draft names
+any more,
 as a conversation deleted on another device leaves (`SweepPictures`), on a copy caught up with its log: the device's own
 signed out, or one whose first pull has ended and whose log stands clean. A copy behind its log forgets no photo, since a
 message naming one may not have arrived yet.
@@ -923,36 +928,33 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
 ## §13 Observability
 
 - The device emits, with no text of the person's or the model's:
-  - `roadmap_coach_opened`, with the entry it was opened from;
+  - `roadmap_coach_opened`, with the entry it was opened from and, on the iPhone, `finds`: `ask`, a chat to be typed in,
+    `turn`, the chat of the turn that runs, or `ready` or `failed`, the chat of a turn that ended out of sight;
   - `roadmap_coach_ask_refused`, with its reason, when a question could not be asked: offline, or an
-    access state, and `door`, `room` or `form`;
+    access state;
   - `roadmap_coach_turn`, with the turn's end state (§9), whether it was truncated, its refusal
-    code, and `door`, `room`, or `form` for a turn asked from the New step form;
+    code;
   - `roadmap_coach_ability`, with the ability and its outcome or refusal code, told by the turn's
     engine for each call it runs, as it tells gym's Coach's; the tool host tells none;
-  - `roadmap_coach_stopped`, with `cause`, `person` for Stop or `form_closed` for the New step form closing under its
-    turn; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
+  - `roadmap_coach_stopped`, with no property, as Stop is pressed; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
     or `file`; `roadmap_coach_picture_failed`, with `source` and `reason`, `unloaded` where the library, the file or the
     camera could not hand the photo over and `unsupported` where it is no photo the phone reads; `roadmap_coach_picture_removed`,
-    with no property, as the photo is taken out of the draft; and `roadmap_proposal_review_opened`, with no property, since
-    one door opens it;
+    with no property, as the photo is taken out of the draft; and `roadmap_proposal_review_opened`, with no property as
+    Review opens it, and on the iPhone with `decision` `applied` as an applied card opens its record; `roadmap_proposal_words_copied`,
+    with no property, as the words a change replaced are copied from that record;
   - `roadmap_proposal_decided`, with `decision`, the state a person's Apply or Reject, or the review's opening, left the
     proposal in (`applied`, `rejected`, `stale`, `replaced`), and `door`, where it was decided (`card`, `review`); an Apply
     that writes nothing tells it with `door` and `code`: the refusal's (`roadmap-unavailable`, `roadmap-not-ready`, `gone`),
     or `already-decided` where another device decided the proposal first; and
-    `roadmap_coach_write_undone`, which the tool host tells for each Undo of a direct write, since an
+    `roadmap_coach_write_undone`, on the web, which the tool host tells for each Undo of a direct write, since an
     Undo runs outside a turn, with the ability and what the Undo came to once the engine has settled
     it, or, on a signed-out device's own copy, which sends nothing until a sign-in adds its work, as the
     device draws it, though the server may still skip it then:
     `undone`, `skipped` where a later write stood in its way, or `unavailable` where the room no
     longer holds the write;
-  - `roadmap_proposal_undone`, with `outcome`, what the Undo of an applied proposal came to in the
+  - `roadmap_proposal_undone`, on the web, with `outcome`, what the Undo of an applied proposal came to in the
     same words, `undone`, `skipped` or `unavailable` (`ProposalUndone`'s answer), told by the surface
-    that offered the Undo;
-  - `roadmap_coach_draft`, of the New step form's draft (§6.2), with `step`: `requested`, a sentence sent from the form,
-    with `via`, `typed` or `suggestion`; `filled`, a turn that filled the draft ended, with `fields`, how many it
-    changed; `undone`, the band's Undo put them back; and `retired`, a hand edit of a field Coach wrote took the band
-    away. Create's own event says whether a field it writes still holds what Coach filled.
+    that offered the Undo.
 - A direct write tells the room's Activity the row the room's own Board tells of the same change,
   the person's own (R-7) and told silently, since the person is in the conversation, not on the
   canvas: a new name, `renamed`, as the Board's step document tells it. The room tells no row of a
@@ -974,10 +976,8 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
   as `roadmap-replica-write` and the tool host answers `roadmap-not-ready`; on the iPhone the room's
   act runner throws it out of the tool host, so the turn ends `failed` with `host-fault`, reported as
   `agent-host`.
-- An Undo of a direct write runs outside a turn, so a failure of it is reported under the room's own
-  write-failure operation: on the web by the room's session, as `roadmap-replica-write`, and on the
-  iPhone, where the tool host throws it to its caller, by the wiring that calls it, as `roadmap_write`
-  with the write `coachUndo`.
+- An Undo of a direct write, on the web, runs outside a turn, so a failure of it is reported under the room's own
+  write-failure operation, by the room's session, as `roadmap-replica-write`.
 - The backend logs nothing of a turn but the pass it signed.
 - The iPhone's are listed in its observability document (`docs/IOS_OBSERVABILITY.md`), the web's in `web/OBSERVABILITY.md`:
   what a turn tells there (`roadmap_coach_turn`, `roadmap_coach_ability`, `roadmap_coach_ask_refused`, `roadmap_coach_stopped`,

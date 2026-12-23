@@ -3,6 +3,7 @@ import Observation
 import Testing
 import Synchronization
 import DomainKit
+import DomainKitTesting
 import RoadmapDomain
 import RoadmapLayout
 import SyncCore
@@ -23,7 +24,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-board-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -82,15 +83,15 @@ import SyncTesting
     #expect(model.path.isEmpty && model.lens == .graph && model.selected == tie)
     model.show(.board)
     model.edit(try #require(model.shown?.page(of: tie)), from: .menu)
-    #expect(model.draft?.door == .menu && model.draft?.isNew == false)
+    #expect(model.stepDetails?.door == .menu && model.stepDetails?.step.description == tie)
     #expect(told(telemetry).filter { $0.contains("openInGraph") || $0.hasPrefix("roadmap_step_edit") } == [
       "roadmap_board_step_action action=openInGraph surface=board", "roadmap_board_step_action action=openInGraph surface=document",
       "roadmap_step_edit door=menu step=open",
     ])
   }
 
-  // 10.6a: a roadmap holding the steps the registry lets it hold refuses New Step where it is tapped: the band says so
-  // and no form opens. Another roadmap's New Step opens the form, named as Find's words where Find asked.
+  // F.28: a roadmap holding the steps the registry lets it hold refuses a step where it is asked for, over the control
+  // asked, and nothing opens. Another roadmap's New Step opens, named as Find's words where Find asked.
   @Test func aFullRoadmapRefusesNewStepWhereItIsTapped() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -109,15 +110,21 @@ import SyncTesting
     await reads(model, on: engine) { $0.shown?.board.overall.total == cap }
 
     model.newStep(from: .foot)
-    #expect(model.draft == nil && model.band?.says == .refused(.full) && model.band?.undo == nil)
+    #expect(model.creating == nil && model.refusing == .newStep && model.band == nil)
+    model.newStep(from: .find, named: "Heave to")
+    #expect(model.creating == nil && model.refusing == .foundStep)
+    model.openDetails()
+    model.pasteFromDetails()
+    #expect(model.refusing == .pastedSteps && model.details != nil)
     #expect(told(telemetry).filter { $0.hasPrefix("roadmap_write_refused") || $0.hasPrefix("roadmap_board_create") } == [
+      "roadmap_write_refused refusal=full write=CreateNode", "roadmap_write_refused refusal=full write=CreateNode",
       "roadmap_write_refused refusal=full write=CreateNode",
     ])
 
     model.open(sail.description, from: .menu)
     await reads(model, on: engine) { $0.shown?.listed.title == "Learn to sail" }
     model.newStep(from: .find, named: "Heave to")
-    #expect(model.draft?.name == "Heave to" && model.draft?.door == .find && model.draft?.isNew == true)
+    #expect(model.creating?.name == "Heave to" && model.creating?.door == .find)
   }
 
   // Find's words change at every key, and the steps chosen at every tap: neither rebuilds the room around the Board,
@@ -130,10 +137,10 @@ import SyncTesting
     model.roomOpened()
     await reads(model, on: engine) { $0.shown?.board.overall.total == 8 }
     let open = try #require(model.shown)
-    let room = RoadmapRoom(roadmap: model, app: try AppModel(runner: runner, preferences: memory))
+    let views = RoadmapViews(roadmap: model, open: open)
     let rebuilds = { (change: () -> Void) -> Bool in
       let seen = Seen()
-      withObservationTracking { _ = room.views(of: open) } onChange: { seen.changed.withLock { $0 = true } }
+      withObservationTracking { _ = views.body } onChange: { seen.changed.withLock { $0 = true } }
       change()
       return seen.changed.withLock { $0 }
     }
@@ -145,5 +152,35 @@ import SyncTesting
     let selection = try #require(model.selection)
     let chosen: [Bool] = [rebuilds { selection.steps.insert(open.groups[0].rows[0].id) }, rebuilds { selection.steps = [] }]
     #expect(typed == [false, false, false] && chosen == [false, false])
+  }
+
+  // F.22: a step found by its description alone shows the words found there, from a word shortly before them, in bold; one
+  // whose name holds them shows none.
+  @Test func aStepFoundByItsDescriptionShowsTheWordsFound() throws {
+    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                        rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let steps = ImportedSteps(steps: [
+      ImportedStep(key: "knot", RoadmapStep.Changes(label: "Tie a knot", description: "Practise the bowline with your eyes closed, then teach the knot to someone else.")),
+    ])
+    guard case .committed(let made, _) = try phone.runner.runAct(CreateRoadmap(title: "Knots", steps: steps)) else {
+      Issue.record("Knots was not created")
+      return
+    }
+    let tree = try RoadmapTree(id: made.tree, listed: phone.runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).record(made.tree, in: .drawn) },
+                               tree: phone.runner.read(made.tree.tree) { try $0.records(in: .drawn) },
+                               overlay: phone.runner.read(made.tree.overlay) { try $0.records(in: .drawn) })
+    let step = try #require(tree.index.nodes.first)
+
+    let line = { (words: String) -> String? in
+      BoardRow.found(words, in: step).map { found in
+        found.runs.map { run in
+          let text = String(found[run.range].characters)
+          return run.inlinePresentationIntent == .stronglyEmphasized ? "[\(text)]" : text
+        }.joined()
+      }
+    }
+    #expect(line("bowline") == "Practise the [bowline] with your eyes closed, then teach the knot to someone else.")
+    #expect(line("SOMEONE") == "…then teach the knot to [someone] else.")
+    #expect(line("knot") == nil && line("anchor") == nil && line("") == nil)
   }
 }

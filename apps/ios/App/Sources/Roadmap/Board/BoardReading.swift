@@ -3,156 +3,162 @@ import Observation
 import RoadmapDomain
 import SyncEngine
 
-// What the Board asks of the open roadmap beyond its groups at rest (Roadmap · iOS 02.5 to 02.9): how Up next and Locked
-// are ordered, the kinds it shows, a branch it stays in, and the words Find looks for. Which steps a query keeps and in
-// what order is the domain's `BoardRead`. A kind the filter shows stays shown once no step wears it, so the Board then
-// shows nothing and says so (02.6b) until the filter is cleared. It lasts the visit, as the web's room keeps its query:
-// another roadmap opening, or a launch, starts it over, and nothing of it is stored. The words typed change at every
-// key, so only the Board's list reads them. The room tells it each read of the open roadmap and the view it shows: Find
-// is the Board's, so it ends once the Graph is shown, and a step the form made is shown once the phone's copy holds it.
+// What the Board shows of the open roadmap (Roadmap · iOS F.1, F.21 to F.23): its groups in the order Roadmap Details
+// chose, and while Find is up those that match its words and its kinds. Which steps a query keeps and in what order is the
+// domain's `BoardRead`. The order lasts the visit, as the web's room keeps its query, and Find's words and kinds last as
+// long as Find; nothing of them is stored. The words typed change at every key, so only the Board's list reads them. The
+// room tells it each read of the open roadmap and the view it shows: Find is the Board's, so it ends once the Graph is
+// shown, and a step an act made is brought into view once the phone's copy holds it and no chat stands over the Board.
 @Observable @MainActor
 final class BoardReading {
-  // The Board under the query: its groups with the steps kept, what its first rows say narrows it, and what narrows it
-  // where nothing is left to show.
+  // The Board as it is drawn: every part of it reads this one value, so held, nothing on the Board moves (`BoardSettling`).
   struct Shown {
+    let open: RoadmapModel.OpenRoadmap
     let groups: [RoadmapModel.Group]
-    // The kinds the filter shows, by their names, and the step whose branch the Board stays in.
-    let kinds: [String]
-    let branch: RoadmapModel.Row?
-    // What a Board left with nothing offers to clear: Find's words, the kinds, or both; none where neither narrows.
-    let recovery: BoardRead.Recovery?
-    // Find narrows the Board, so each group that holds a match opens.
+    // Find narrows the Board, so each group is listed whole, under how many of its steps match.
     let finding: Bool
+
+    // Nothing is Up next or Locked: the Board says so, and Done stands on the Board itself, so it is never blank.
+    var everyStepDone: Bool { open.everyStepDone && !finding }
   }
 
-  // Where a Clear was pressed: the first row that says what is shown, or the Board left with nothing to show.
-  enum Place: String {
-    case row, empty
-  }
+  // How many of Locked's steps the Board lists at rest, the nearest to Up next (F.23).
+  static let nearest = 5
 
   let telemetry: any Telemetry
-  private(set) var sort = BoardQuery.Sort.roadmap
-  // The hues the filter shows; none shows every kind.
-  private(set) var kinds: [String] = []
-  // The step whose branch the Board stays in: it, what it needs and what it opens.
-  private(set) var branch: String?
+  let settling: BoardSettling
+  private(set) var sort = BoardQuery.Sort.roadmap {
+    didSet { settling.settle() }
+  }
   // Find is up, with its field at the foot. Closed, by its own close or by the Board leaving the screen, it tells the
   // words it last looked for where no search told them, and then looks for nothing.
   var finds = false {
     didSet {
-      guard oldValue, !finds else { return }
+      guard finds != oldValue else { return }
+      settling.settle()
+      guard oldValue else { return }
       searched()
-      (finding, looked, told) = ("", "", "")
+      (finding, kinds, looked, told) = ("", [], "", "")
     }
   }
   // The words Find looks for, as typed.
   var finding = "" {
     didSet {
-      if needle.isEmpty { foldedWhileFinding = [] }
-      else { looked = needle }
+      guard finding != oldValue else { return }
+      settling.settle()
+      if !needle.isEmpty { looked = needle }
     }
   }
-  // The groups a header folded while Find narrows: the person's own fold of the Board at rest stays as it was.
-  var foldedWhileFinding: Set<BoardRead.Column.Name> = []
+  // The hues Find keeps, each a token in its field; none keeps every kind.
+  var kinds: [String] = [] {
+    didSet { if kinds != oldValue { settling.settle() } }
+  }
+  // The step last brought into view, which the list scrolls to.
+  private(set) var brought: String?
   // The words Find last looked for, kept as the field empties, which the system's close may do before it closes Find;
   // and the words last told as searched, so a search is told once.
-  @ObservationIgnored var looked = ""
-  @ObservationIgnored var told = ""
-  // The view the room shows of the open roadmap: Find is the Board's, so it ends once the Board is not shown.
+  @ObservationIgnored private var looked = ""
+  @ObservationIgnored private var told = ""
+  // The view the room shows of the open roadmap.
   @ObservationIgnored private(set) var lens = RoadmapModel.Lens.board {
-    didSet { if lens != .board { finds = false } }
+    didSet {
+      guard lens != .board else { return }
+      finds = false
+      brought = nil
+    }
   }
-  // The step the form made, which the Board shows once the phone's copy holds it, whether it then draws a list or
-  // nothing left to show.
-  @ObservationIgnored private(set) var made: String?
+  // The steps an act made, which the Board washes once the phone's copy holds one of them, bringing the first into view
+  // where the act asks for it.
+  @ObservationIgnored private var arriving: (steps: [String], intoView: Bool)?
 
-  init(telemetry: any Telemetry) {
+  init(telemetry: any Telemetry, wait: @escaping RoadmapModel.Wait) {
     self.telemetry = telemetry
+    settling = BoardSettling(wait: wait)
   }
 
   // What Find looks for without the blanks around it, as the Board says it; the domain's read trims the words itself.
   var needle: String { finding.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-  // The Sort and filter tool says so in its symbol while it narrows: another order, or a kind filter. A branch is the
-  // first row's alone.
-  var narrows: Bool { sort != .roadmap || !kinds.isEmpty }
+  var narrows: Bool { !needle.isEmpty || !kinds.isEmpty }
 
-  // The Board as the query keeps it. With nothing asked it is the open roadmap's own groups; otherwise the domain reads
-  // the roadmap under the query, and each step kept is the row the open roadmap holds for it.
+  // Find is up and looks for nothing yet, so the kinds in use stand in the Board's place (F.21). A roadmap whose steps wear
+  // one kind has none to narrow by, and its Board stays in sight.
+  func listsKinds(of legend: RoadmapLegend) -> Bool { finds && !narrows && !legend.inUse.isEmpty }
+
+  // With nothing asked the groups are the open roadmap's own; otherwise the domain reads the roadmap under the query, and
+  // each step kept is the row the open roadmap holds for it.
   func shown(in open: RoadmapModel.OpenRoadmap) -> Shown {
-    let query = BoardQuery(sort: sort, kinds: kinds, search: finding, branch: branch)
-    guard narrows || !needle.isEmpty || branch != nil else {
-      return Shown(groups: open.groups, kinds: [], branch: nil, recovery: nil, finding: false)
-    }
-    let read = BoardRead(open.graph, query)
+    if let standing = settling.shown(in: open) { return standing }
+    guard sort != .roadmap || narrows else { return Shown(open: open, groups: open.groups, finding: false) }
+
+    let read = BoardRead(open.graph, BoardQuery(sort: sort, kinds: kinds, search: finding))
     let groups = [BoardRead.Column.Name.upNext, .locked, .done].compactMap { (name: BoardRead.Column.Name) -> RoadmapModel.Group? in
       let rows = (read.columns.first { $0.name == name }?.ids ?? []).compactMap { (step: String) -> RoadmapModel.Row? in open.step(step) }
       return rows.isEmpty ? nil : RoadmapModel.Group(id: name, rows: rows)
     }
-    let names = kinds.map { (hue: String) -> String in open.legend.wearer(of: hue)?.name ?? RoadmapModel.Row.hue(hue) ?? hue }
-    return Shown(groups: groups, kinds: names, branch: read.branch.flatMap { open.step($0) }, recovery: read.recovery, finding: !needle.isEmpty)
+    return Shown(open: open, groups: groups, finding: narrows)
   }
 
-  // The Sort picker's choice: how Up next and Locked are ordered. Done stays newest completed first.
+  // Locked as the Board lists it at rest: its first steps in the group's order, and after them the step last brought into
+  // view where it is none of these, so a step just made is always on the Board.
+  func nearest(of locked: RoadmapModel.Group) -> [RoadmapModel.Row] {
+    let nearest = Array(locked.rows.prefix(Self.nearest))
+    guard let step = brought, !nearest.contains(where: { $0.id == step }), let row = locked.rows.first(where: { $0.id == step }) else { return nearest }
+    return nearest + [row]
+  }
+
+  // The Roadmap Order picker's choice: how Up next and Locked are ordered. Done stays newest completed first.
   func pick(_ sort: BoardQuery.Sort) {
     guard sort != self.sort else { return }
     self.sort = sort
     telemetry.event("roadmap_board_sort", properties: ["sort": sort.rawValue])
   }
 
-  // A kind's toggle under Filter by Kind: shown or not. With none ticked every kind is shown.
-  func toggle(_ hue: String) {
-    kinds = kinds.contains(hue) ? kinds.filter { $0 != hue } : kinds + [hue]
-    telemetry.event("roadmap_board_filter", properties: ["count": RoadmapModel.bucket(kinds.count)])
-  }
-
-  // Clear on the first row, or Clear Filters on a Board the filter left with nothing: every kind is shown again.
-  func clearKinds(from place: Place) {
-    kinds = []
-    telemetry.event("roadmap_board_clear", properties: ["what": "kinds", "from": place.rawValue])
-  }
-
-  // View Branch on a step's page: the Board stays in that step's branch.
-  func view(branch step: String) {
-    branch = step
-  }
-
-  // Clear on the branch's row.
-  func clearBranch() {
-    branch = nil
-    telemetry.event("roadmap_board_branch", properties: ["action": "clear"])
+  // A kind picked from Find's list, which joins the field as a token.
+  func find(kind hue: String) {
+    guard !kinds.contains(hue) else { return }
+    kinds.append(hue)
+    telemetry.event("roadmap_board_search", properties: ["what": "kind"])
   }
 
   // Find's search key, or Find closed on words it looked for: a search is told once, by no word of it.
   func searched() {
     guard !looked.isEmpty, looked != told else { return }
     told = looked
-    telemetry.event("roadmap_board_search")
+    telemetry.event("roadmap_board_search", properties: ["what": "words"])
   }
 
-  // Create in the step form: the step it made is shown once the phone's copy holds it.
-  func reveal(_ step: String) {
-    made = step
+  // An act made these steps, the first of them brought into view where the act asks for it.
+  func bring(_ steps: [String], intoView: Bool) {
+    guard !steps.isEmpty else { return }
+    arriving = (steps, intoView)
   }
 
-  // The room read the open roadmap, which it shows in `lens`. A step the form made that the copy now holds is shown: each
-  // part of the query that alone hides it is cleared, as the domain reads them (`BoardRead.revealing`, which the web's room
-  // reads too), and the order stays.
-  func read(_ open: RoadmapModel.OpenRoadmap, shown lens: RoadmapModel.Lens) {
+  // The room read the open roadmap, which it shows in `lens`, or the chat that covered it closed. Steps an act made that the
+  // copy now holds arrive on the Board, once it is in sight.
+  // Where one is brought into view, each part of Find's query that alone hides it is cleared, as the domain reads them
+  // (`BoardRead.revealing`), and Find left with nothing to look for ends.
+  func read(_ open: RoadmapModel.OpenRoadmap, shown lens: RoadmapModel.Lens, underChat: Bool) {
     self.lens = lens
-    guard let step = made, open.step(step) != nil else { return }
-    made = nil
-    for part in BoardRead.revealing(open.graph, BoardQuery(kinds: kinds, search: needle, branch: branch, reveal: step)) ?? [] {
-      switch part {
-      case .kinds: kinds = []
-      case .search: finding = ""
-      case .branch: branch = nil
-      }
+    settling.read(open)
+    guard !underChat, let arriving, let first = arriving.steps.first(where: { open.step($0) != nil }) else { return }
+    self.arriving = nil
+    guard lens == .board else { return }
+
+    settling.settle()
+    if arriving.intoView {
+      let hiding = BoardRead.revealing(open.graph, BoardQuery(kinds: kinds, search: needle, reveal: first)) ?? []
+      if hiding.contains(.kinds) { kinds = [] }
+      if hiding.contains(.search) { finding = "" }
+      if !narrows { finds = false }
+      brought = first
     }
+    settling.wash(arriving.steps)
   }
 
   // Another roadmap opened: the Board asks nothing of it yet, and Find ends.
   func forget() {
-    (sort, kinds, branch, finds, foldedWhileFinding, made) = (.roadmap, [], nil, false, [], nil)
+    settling.settle()
+    (sort, finds, brought, arriving) = (.roadmap, false, nil, nil)
   }
 }

@@ -2,11 +2,10 @@ import SwiftUI
 import RoadmapDomain
 import RoadmapLayout
 
-// The Graph (Roadmap · iOS 04.1, 04.2, 04.4, 04.5): the open roadmap's picture on its surface, which runs under the
+// The Graph (Roadmap · iOS 04.1, 04.4, F.2, F.3): the open roadmap's picture on its surface, which runs under the
 // room's bars. One finger pans and a pinch zooms about the point it began at; a tap selects the step it lands on, by
-// its disc or by a 44 pt target where the disc is smaller, and a tap on empty canvas selects none. While Fit stands a
-// tap anywhere ends it. VoiceOver hears one element, which says how far the roadmap is and names the Board as the way
-// to its steps, or under Fit what a tap does.
+// its disc or by a 44 pt target where the disc is smaller, and a tap on empty canvas selects none. VoiceOver hears one
+// element, which says how far the roadmap is and names the Board as the way to its steps.
 struct RoadmapGraphCanvas: View {
   let roadmap: any GraphRoom
   // How far the roadmap is, in the bar's words.
@@ -30,9 +29,7 @@ struct RoadmapGraphCanvas: View {
         GraphSurface(picture: picture, camera: camera, captions: captions, selected: selected, opened: graph.marks, pinched: graph.pinched,
                      crowd: graph.crowd) { _ in graph.drew() }
           .gesture(moves)
-          .simultaneousGesture(SpatialTapGesture().onEnded { tap in
-            if graph.fitted { roadmap.unfit() } else { roadmap.select(graph.step(at: tap.location)) }
-          })
+          .simultaneousGesture(SpatialTapGesture().onEnded { tap in roadmap.select(graph.step(at: tap.location)) })
           .ignoresSafeArea()
           .accessibilityHidden(true)
           .onChange(of: [space.size.width, space.size.height, bars.top, bars.trailing, bars.bottom, bars.leading], initial: true) {
@@ -47,7 +44,7 @@ struct RoadmapGraphCanvas: View {
         // What VoiceOver hears of the Graph stands over what the bars leave of it, where the picture is framed.
         .overlay {
           Color.clear.allowsHitTesting(false).accessibilityElement().accessibilityLabel("Graph").accessibilityValue(progress)
-            .accessibilityHint(graph.fitted ? Text("Brings the bars back.") : Text("The Board lists every step."))
+            .accessibilityHint("The Board lists every step.")
             .accessibilityIdentifier("roadmap-graph")
         }
     }
@@ -72,12 +69,11 @@ struct RoadmapGraphCanvas: View {
   }
 }
 
-// What the Graph's canvas asks of the room it stands in: the Graph it draws, the step selected on it, and the two things
-// a tap does, selecting the step it lands on and ending Fit. The Roadmap room is one; GraphBench, which measures the
-// canvas on a device's own screen, is another.
+// What the Graph's canvas asks of the room it stands in: the Graph it draws, the step selected on it, and what a tap does,
+// selecting the step it lands on. The Roadmap room is one; GraphBench, which measures the canvas on a device's own screen,
+// is another.
 protocol GraphRoom: AnyObject {
   var graph: RoadmapGraph { get }
   var selected: String? { get }
   func select(_ step: String?)
-  func unfit()
 }
