@@ -43,7 +43,6 @@ pub enum Refusal {
         bytes: usize,
         most: usize,
     },
-    Call(CallRefusal),
     Busy {
         detail: String,
     },
@@ -81,8 +80,7 @@ impl Refusal {
             | Refusal::Read(_)
             | Refusal::Write(_)
             | Refusal::Stopped { .. }
-            | Refusal::AnswerTooLong { .. }
-            | Refusal::Call(_) => refusal,
+            | Refusal::AnswerTooLong { .. } => refusal,
         }
     }
 
@@ -108,7 +106,6 @@ impl Refusal {
             }
             Refusal::Stopped { .. } => "refused",
             Refusal::AnswerTooLong { .. } => "answer-too-long",
-            Refusal::Call(refusal) => refusal.outcome(),
             Refusal::Busy { .. } => "busy",
             Refusal::Failed { .. } => CallRefusal::Failed.outcome(),
         }
@@ -128,7 +125,6 @@ impl Refusal {
             | Refusal::CursorIdAlone
             | Refusal::Cursor(_)
             | Refusal::AnswerTooLong { .. }
-            | Refusal::Call(_)
             | Refusal::Busy { .. }
             | Refusal::Failed { .. } => None,
         }
@@ -163,7 +159,7 @@ impl Refusal {
                     RecordRef::Set(_) => {
                         Some("It was taken out of the log on purpose: do not log it again.")
                     }
-                    RecordRef::WorkoutProposal(_) => None,
+                    RecordRef::WorkoutProposal(_) | RecordRef::LogShare(_) => None,
                 }
             }
             DomainRefusal::LoadFloor(_) => {
@@ -235,7 +231,8 @@ impl Refusal {
             | DomainRefusal::MessageShape(_)
             | DomainRefusal::MessageFinal { .. }
             | DomainRefusal::WeighInAhead { .. }
-            | DomainRefusal::ClockAhead { .. } => None,
+            | DomainRefusal::ClockAhead { .. }
+            | DomainRefusal::LogShareOver(_) => None,
         }
     }
 }
@@ -243,12 +240,6 @@ impl Refusal {
 impl From<ArgumentRefusal> for Refusal {
     fn from(refusal: ArgumentRefusal) -> Self {
         Refusal::Argument(refusal)
-    }
-}
-
-impl From<CallRefusal> for Refusal {
-    fn from(refusal: CallRefusal) -> Self {
-        Refusal::Call(refusal)
     }
 }
 
@@ -304,7 +295,6 @@ impl fmt::Display for Refusal {
                 "the answer is {bytes} bytes, and one call of this tool answers {most} at most: ask for fewer ids, \
                  or for one alone with gym_get_session or gym_last_time."
             ),
-            Refusal::Call(refusal) => refusal.fmt(formatter),
             Refusal::Busy { .. } => write!(
                 formatter,
                 "the log could not answer just now. Send the same call again with the same ids: what it has already \

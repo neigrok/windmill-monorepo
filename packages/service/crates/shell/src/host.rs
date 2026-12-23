@@ -30,11 +30,13 @@ use crate::credentials::platform::PlatformCredentials;
 use crate::credentials::revocation::Revocation;
 use crate::credentials::session_replicas::{PlatformSessionReplicas, ReplicaReporter};
 use crate::engine::accounts::EngineAccounts;
+use crate::engine::tool_line::ToolLine;
 use crate::engine::turns::AccountTurns;
 use crate::errors::StartError;
 use crate::internal;
 use crate::internal::routes::AccountDoors;
 use crate::product::Product;
+use crate::public::answer::AddressRoom;
 use crate::public::app_admission::AppAdmission;
 use crate::public::body::BodyReader;
 use crate::public::cors::{Cors, McpPolicy};
@@ -254,13 +256,26 @@ where
         )
     }
 
-    // The product's tools at its MCP path, with the document that says who issues its tokens and its own origin policy.
-    pub fn with_mcp<T: Tools + 'static>(
+    // A room apart for what is answered to whoever asks: `held` in all, and one address's part of it and requests.
+    pub fn address_room(
+        &self,
+        held: ByteCount,
+        address_held: ByteCount,
+        address_requests: usize,
+    ) -> AddressRoom {
+        let room = self.apps.beside(held, address_held, address_requests);
+        AddressRoom::new(Arc::new(room), self.addresses.clone())
+    }
+
+    // The product's tools at its MCP path in one line, with the document that says who issues its tokens and its origin policy.
+    pub fn with_mcp<T: Tools<Tool: PartialEq> + 'static>(
         self,
         config: &McpConfig,
         tools: T,
+        at_once: usize,
     ) -> Result<Self, StartError> {
         let product = self.product();
+        let tools = ToolLine::new(tools, at_once)?;
         let endpoint = Endpoint::new(product.operation("mcp"), tools)?;
         let grants = endpoint.catalogue().grants();
         let protected_resource = ProtectedResource::new(product, config.api_url(), grants);
@@ -273,7 +288,7 @@ where
             Arc::clone(&self.agents),
             Arc::clone(&self.threads),
             self.addresses.clone(),
-            McpRoute::<T, HostCredentials>::BODY_BYTES,
+            McpRoute::<ToolLine<T>, HostCredentials>::BODY_BYTES,
         );
         let origins = config.origins().clone();
         let route = McpRoute::new(product, endpoint, admission, origins.clone(), bodies);

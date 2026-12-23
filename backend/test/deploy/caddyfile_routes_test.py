@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # The production Caddyfile in Caddy's own image, its upstreams stood in by Caddy answering with their name and port:
 # which service and port each host and path reaches, that the Cloudflare gate answers ahead of every route, and that the
-# App Store's door answers only Apple's subnet. The stand-in subscription and roadmap services answer on their internal
+# App Store's door answers only Apple's subnet. The stand-in subscription and products' services answer on their internal
 # ports too, so a route that reached one would show. Needs Docker.
 from pathlib import Path
 import base64
@@ -206,6 +206,19 @@ class CaddyfileRoutesTest(unittest.TestCase):
                        ("app", "/.well-known/oauth-protected-resource"): absent,
                        ("app", "/internal/accounts/a/footprint"): absent})
         self.assertEqual(answers(others), beside)
+
+    def test_gym_s_paths_reach_its_service_s_public_port_and_every_path_beside_them_stays_where_it_was(self):
+        self.stand_in("gym", ":8088-8089")
+        (self.web / "gym").mkdir()
+        (self.web / "gym/index.html").write_text("the landing\n")
+        gyms = ("/gym/v1/sync/hello", "/gym/v1/shared/a-token", "/gym/mcp", "/.well-known/oauth-protected-resource/gym/mcp")
+        others = {"/gym": (200, "the landing\n"), "/gym/v1": (404, ""), "/v1/gym/sessions": (200, "server:8080")}
+        port = self.edge("0.0.0.0/0 ::/0")
+
+        self.assertEqual({(host, path): self.answer(port, host + ".localhost", "GET", path)
+                          for host in ("app", "api") for path in gyms},
+                         {(host, path): (200, "gym:8088") for host in ("app", "api") for path in gyms})
+        self.assertEqual({path: self.answer(port, "app.localhost", "GET", path) for path in others}, others)
 
     def test_the_roadmap_service_gets_every_credential_as_sent_and_a_push_only_once_the_edge_has_all_of_it(self):
         heads = self.roadmap_stand_in()

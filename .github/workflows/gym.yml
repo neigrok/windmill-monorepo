@@ -8,7 +8,8 @@ name: Gym CI
 # every product's service shares in packages/service. The differential runs the JS reference's gym under Node: it
 # draws histories of writes over a fixed list of seeds and admits each, and the engine with gym's binding must
 # answer each as it does, on the memory store and on Postgres. The copy's tests run it over a database of the C++
-# server's schema, in backend/db.
+# server's schema, in backend/db. Then the image, built and run once beside a Postgres and once as the production
+# compose runs it, on the database the deploy provisions for it. Backend CI publishes it.
 
 on:
   push:
@@ -27,6 +28,10 @@ on:
       - 'packages/api-contract/sync/*.json'
       - 'backend/db/schema.sql'
       - 'backend/db/old_products.sql'
+      - 'backend/deploy/docker-compose.yml'
+      - 'backend/deploy/gym-db/**'
+      - 'backend/deploy/subscriptions-db/**'
+      - 'backend/test/deploy/product_compose_test.py'
       - '.github/workflows/gym.yml'
       - '!services/gym/**/*.md'
       - '!packages/sync/**/*.md'
@@ -47,6 +52,10 @@ on:
       - 'packages/api-contract/sync/*.json'
       - 'backend/db/schema.sql'
       - 'backend/db/old_products.sql'
+      - 'backend/deploy/docker-compose.yml'
+      - 'backend/deploy/gym-db/**'
+      - 'backend/deploy/subscriptions-db/**'
+      - 'backend/test/deploy/product_compose_test.py'
       - '.github/workflows/gym.yml'
       - '!services/gym/**/*.md'
       - '!packages/sync/**/*.md'
@@ -112,3 +121,75 @@ jobs:
 
       - name: Tests
         run: cargo test --locked
+
+  # The image from services/gym/Dockerfile, built as Backend CI builds it, then started once: it migrates, reports
+  # ready, refuses a stranger at the internal doors, serves the public ones and stops cleanly within its grace.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the image
+        uses: docker/build-push-action@v7
+        with:
+          context: services/gym
+          build-contexts: |
+            sync=packages/sync
+            service=packages/service
+            contract=packages/api-contract
+          load: true
+          tags: windmill-gym:ci
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          cache-from: type=gha,scope=gym
+          cache-to: type=gha,scope=gym,mode=max
+
+      - name: Start the store's database
+        run: |
+          docker network create ci
+          docker run -d --name store --network ci -e POSTGRES_USER=windmill_gym \
+            -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=windmill_gym postgres:16
+          for _ in $(seq 1 30); do
+            docker exec store pg_isready -h 127.0.0.1 -U windmill_gym -d windmill_gym && break
+            sleep 1
+          done
+          docker exec store pg_isready -h 127.0.0.1 -U windmill_gym -d windmill_gym
+
+      - name: Drive the container
+        run: |
+          docker run -d --name gym --network ci -p 8088:8088 -p 8089:8089 -e SENTRY_ENVIRONMENT=ci \
+            -e GYM_DATABASE_URL=postgresql://windmill_gym:ci@store:5432/windmill_gym \
+            -e WINDMILL_APP_URL=https://windmill.works -e WINDMILL_API_URL=https://api.windmill.works \
+            -e GYM_PLATFORM_URL=http://server:8081 -e GYM_PLATFORM_SECRET=ci -e GYM_INTERNAL_SECRET=ci-internal \
+            windmill-gym:ci
+          for _ in $(seq 1 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' gym)" = healthy ] && break
+            sleep 1
+          done
+          test "$(docker inspect -f '{{.State.Health.Status}}' gym)" = healthy
+          docker stats --no-stream --format 'at rest {{.MemUsage}}' gym
+          test "$(curl -fsS http://127.0.0.1:8089/health)" = '{"status":"ready"}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8089/internal/accounts/ci/footprint)" = 401
+          test "$(curl -fsS -H 'Authorization: Bearer ci-internal' \
+            http://127.0.0.1:8089/internal/accounts/ci/footprint)" = '{"holds":false}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X OPTIONS -H 'Origin: https://windmill.works' \
+            http://127.0.0.1:8088/gym/v1/sync/push)" = 204
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/health)" = 404
+          test "$(curl -s -o /dev/null -w '%{http_code} %header{www-authenticate}' -X POST \
+            http://127.0.0.1:8088/gym/mcp)" = '401 Bearer resource_metadata="https://api.windmill.works/.well-known/oauth-protected-resource/gym/mcp"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8088/gym/v1/shared/unknown)" = 404
+          limited=$(seq 1 100 | xargs -P 20 -I{} curl -s -o /dev/null -w '%{http_code}\n' \
+            -H 'CF-Connecting-IP: 192.0.2.77' http://127.0.0.1:8088/gym/v1/sync/hello | grep -c '^429$')
+          test "$limited" -ge 1
+          docker stop gym
+          test "$(docker inspect -f '{{.State.ExitCode}}' gym)" = 0
+          docker logs gym | grep '"message":"the store is created under a fresh epoch"'
+          docker logs gym | grep '"message":"the service stopped"'
+
+      - name: As the production compose runs it, its internal listener answers on internal-doors alone
+        run: python3 backend/test/deploy/product_compose_test.py gym windmill-gym:ci -v

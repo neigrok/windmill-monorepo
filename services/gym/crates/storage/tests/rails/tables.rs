@@ -3,6 +3,7 @@ use std::sync::Arc;
 use binding::binding::GymTables;
 use binding::log_tables::{SetTable, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
+use binding::share_tables::LogShareTable;
 use domain::ids::{MovementId, SetId, WorkoutId};
 use domain::reads::history::PageCursor;
 use domain::time::EpochMillis;
@@ -29,13 +30,14 @@ use crate::section::GymSection;
 use crate::support::GymAdmission;
 
 // John logs a set and Jane imports a workout, then John's account is erased: what the tables hold before and after.
-async fn erased<C, W, S, R, F>(stores: &C, tables: F) -> (Vec<String>, Vec<String>)
+async fn erased<C, W, S, R, G, F>(stores: &C, tables: F) -> (Vec<String>, Vec<String>)
 where
     C: CorpusStore<GymSection>,
-    F: Fn() -> GymTables<W, S, R>,
+    F: Fn() -> GymTables<W, S, R, G>,
     W: WorkoutTable<<C::Store as Store>::ProductStorage>,
     S: SetTable<<C::Store as Store>::ProductStorage>,
     R: ReceiptTable<<C::Store as Store>::ProductStorage>,
+    G: LogShareTable<<C::Store as Store>::ProductStorage>,
 {
     let admission = GymAdmission::new(&Json::parse(Log::SEEDS.as_bytes()).unwrap(), tables);
     let john = Log::new("john", 1, true);
@@ -109,7 +111,7 @@ fn held(section: &GymSection) -> Vec<String> {
 #[tokio::test]
 async fn an_account_erased_leaves_nothing_in_gyms_tables_and_nobody_elses_rows_go() {
     let (before, after) = erased(&InMemory, || {
-        GymTables::new(MemoryTables, MemoryTables, MemoryTables)
+        GymTables::new(MemoryTables, MemoryTables, MemoryTables, MemoryTables)
     })
     .await;
 
@@ -134,7 +136,7 @@ async fn postgres_erases_an_account_as_the_memory_store_does() {
     .await;
 
     let in_memory = erased(&InMemory, || {
-        GymTables::new(MemoryTables, MemoryTables, MemoryTables)
+        GymTables::new(MemoryTables, MemoryTables, MemoryTables, MemoryTables)
     })
     .await;
     assert_eq!(on_postgres, in_memory);
@@ -144,7 +146,7 @@ async fn postgres_erases_an_account_as_the_memory_store_does() {
 async fn a_set_logged_leaves_a_receipt_that_answers_it_again_and_no_other() {
     let seeds = Json::parse(Log::SEEDS.as_bytes()).unwrap();
     let admission = GymAdmission::new(&seeds, || {
-        GymTables::new(MemoryTables, MemoryTables, MemoryTables)
+        GymTables::new(MemoryTables, MemoryTables, MemoryTables, MemoryTables)
     });
     let log = Log::new("john", 0, true);
     let now = EpochMs::new(log.next_start() + 600_000).unwrap();

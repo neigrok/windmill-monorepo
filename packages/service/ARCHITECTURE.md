@@ -21,11 +21,12 @@ worker of its own, and an orchard with no MCP at all.
 3. **Its start:** `Settings::new(product, &variables)`, then `Host::start(&settings, clock, binding, &migrator)`. The
    host lends what the product's own parts are composed from: `store()`, `engine()`, `clock()`, `app_turns()` and
    `agent_turns()` (a caller's share of the engine's threads), `ceiling()` for a kind of long call, `app_admission()` and
-   `app_bodies(most)` for its REST routes.
+   `app_bodies(most)` for its REST routes, and `address_room(…)` for the answers of routes that ask for nobody.
 4. **What it adds:**
-   - `with_mcp(&mcp_config, tools)?`, where `tools` implements `Tools`. The route, the document that says who issues its
-     tokens and the origin policy come together; without the call there is none of them. A catalogue that cannot be served
-     fails the start.
+   - `with_mcp(&mcp_config, tools, at_once)?`, where `tools` implements `Tools` and `at_once` is how many of their calls
+     run together, which follows from what the product's fullest answer takes. The route, the line in front of the tools, the
+     document that says who issues its tokens and the origin policy come together; without the call there is none of them.
+     A catalogue that cannot be served fails the start.
    - `with_worker(worker)`, a `Worker`: its name, one `pass`, which answers how long to rest before the next, and the
      `rest` after a pass that panicked. `Running::work` owns the loop, so no worker writes one or hears the stop.
    - `listen(public, internal)`, its own two routers. Every route of `public` stands behind the public layer and every
@@ -43,9 +44,10 @@ error enum of its own with a `From` into it.
   A person typed it, so its `Debug` prints none of it, and no line, span or report may be given its `as_str()`.
   `Catalogue::new` answers a `CatalogueError` for a tool behind a grant its server does not publish, one without an
   `inputSchema` and two of one name. `DeclaredTool::admit` is the gate every call passes before its tool: the grant, then
-  only keys the tool's schema declares. `ToolAnswer::new(answer, effect)` refuses an answer past `MOST_BYTES` (16 MiB) by
-  the call's `Effect`: a `Read` is asked for less, a `Change` is told as made, with the tool that shows it. Its length is
-  counted without writing it, and the count stops at the cap.
+  only keys the tool's schema declares. `DeclaredTool::fit` is the one every `ToolAnswer` passes after it: past
+  `MOST_BYTES` (16 MiB) an answer is refused by its call's `Effect`. A `Read` is told how long its answer is, and to ask
+  for fewer `fields` or a smaller `limit` where the tool's schema takes them; a `Change` is told as made, with the tool
+  that shows it. An answer's length is counted without writing it.
 - **`endpoint.rs`:** `Endpoint` answers a JSON-RPC message, or a batch of up to `MAX_BATCH` under `2025-03-26`, by its
   method, each request's `Answered` its result and the tool call it made. Each call leaves one line as it ends, with its own
   `duration_ms`, or with the outcome `cut` where its client left before it did.
@@ -96,10 +98,17 @@ error enum of its own with a `From` into it.
   `PlatformSessionReplicas` (`session_replicas.rs`) reports the replica a session pushed as; a failure is a fault the
   push reports.
 - **The engine's calls** (`engine/`): `AccountTurns` runs one call on the engine's threads within its account's share of
-  them, and the work keeps its turn to its end though its caller hangs up. `ToolCalls` is what a product's tools ask of the
+  them, and the work keeps its turn to its end though its caller hangs up. `ToolLine` (`tool_line.rs`) is `Tools` over a
+  product's own, a `Line` in front of every call, reads and edits alike: one with no place in time answers
+  `CallRefusal::Busy`. A call under way has its `ToolPlace` as its task's own (`tokio::task_local`), where `AccountTurns`
+  finds it and keeps it with the work's turn. So no product wires a place, but one whose tool starts a task of its own before
+  it asks for a turn would lose it. `ToolCalls` is what a product's tools ask of the
   engine, which implements it: a built call admitted. `EngineAccounts` is the port `Accounts` of the
   internal doors: an erasure runs one at a time per account (`ErasureTurns`, 64 stripes picked by a per-process
   `RandomState`) and under a `CallCeiling` of the erasures' own, past which it is `503`.
+- **A line** (`line.rs`): `Line` stands in front of work that takes much of the memory: `at_once` run together, and the next
+  wait in the order they asked, up to `PATIENCE` (10 s), then get a `NoPlace`, begun in nothing. One who stops waiting gives
+  the turn up. A `Place` is held as long as it lives, so whoever does the work keeps it.
 - **The public layer** (`public/`): `PublicLayer` wraps the whole public router, the sync doors among them. It answers a
   preflight (`cors.rs`), except the MCP path's, whose route keeps a policy of its own (`McpPolicy`), then holds the client's
   address to `RateLimit` (25 a second in bursts of 50), a `429` dressed like any answer. No preflight is counted. The address
@@ -109,11 +118,14 @@ error enum of its own with a `From` into it.
     is taken before the memory is, never past the route's bound, and given back with the `HeldBody`. A refused request's body
     it discards on an exchange of the address, for `DISCARD` (5 s) at most, so a client still sending reads the refusal; an
     address with every exchange taken is answered at once.
+  - `answer.rs`: `HeldAnswer` is an answer's text and the `Share` it is counted in, given back together with its last byte or
+    with its connection. `AddressRoom` shares out a room of its own by the address a request comes from, for routes anyone may
+    ask: what strangers leave unread takes nothing from the sync doors.
   - `app_admission.rs` admits the web's cookie or the iPhone's bearer: a lone credential naming no one reads as anonymous,
     two that disagree are refused, and malformed ones refused as malformed. `rest.rs`: `RestRoute` answers and logs a
     route's answer once, a refusal as `{error, code}`.
   - `mcp/`: `McpRoute` refuses from the head alone, the origin, then the credential, then the transport's headers. The body's
-    share becomes the answer's (`AnswerShare`), held until its last byte has left or its connection is gone. A body past
+    share becomes the answer's (`AnswerShare`, a `HeldAnswer` once it is written). A body past
     `BODY_BYTES` or `MOST_MARKS` is `413`, and a refusal for want of room or at the stop `503` with `Retry-After`. `McpAdmission` reads the bearer alone and answers `401` naming the document
     `protected_resource.rs` serves, whose scopes are the catalogue's grants.
 - **The internal listener** (`internal/`): `GET /health`, open, `{"status":"ready"}` while the database answers, else
@@ -122,8 +134,9 @@ error enum of its own with a `From` into it.
   one file per route under `routes/`. `InternalDoor` names a door and logs its answer once; every failure answers
   `{code, error}`, whose sentence never says what failed. A door takes its body as `Result<Bytes, BytesRejection>`, so one
   past `InternalDoor::BODY_BYTES` (2 MiB) is answered and logged as the rest are.
-- **Failures** (`failure.rs`, `errors.rs`): `Failure` is why a request was not served: refused, failed, busy or a fault. It
-  gives the status, the code, the sentence and the level its line is logged at, once for REST and the internal doors.
+- **Failures** (`failure.rs`, `errors.rs`): `Failure` is why a request was not served: refused, failed, busy, a fault, or a
+  fault reported already. It gives the status, the code, the sentence and the level its line is logged at, once for REST and
+  the internal doors. One fault is one ERROR line: where the engine told it with its cause, the route's own line is a WARN.
   What a body said is told to its sender alone: a line has a `BodyFault`, the kind of the fault and where the body stopped.
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of our own crates from INFO up, errors to Sentry
   where a DSN is set, and a panic one `ERROR` line by its worker's name and its location, never its message. Whose a line is

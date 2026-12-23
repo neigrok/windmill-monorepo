@@ -197,11 +197,15 @@ meets no step of the session, so it has no line, and the service's own tests pin
 - `page-bytes`: **A page ends past 4 MiB of nodes whatever fields it shows**, with `nextCursor` and `pageBytes`, and the
   descriptions of `roadmap_get_tree` and `roadmap_find_nodes` say so. The C++ door ends a page so only where it shows
   descriptions; without them a page of many edges can pass 100 MiB. The listings alone play it.
-- `answer-bytes`: **An answer is at most 16 MiB** (not played): one longer is a tool error, `<tool>: the answer is longer
-  than 16777216 bytes, the most one call is answered with: ask for fewer fields or a smaller limit.` A tool that writes
+- `answer-bytes`: **An answer is at most 16 MiB** (not played): one longer is a tool error, `<tool>: the answer is <n>
+  bytes long, and the most one call is answered with is 16777216: ask for fewer fields or a smaller limit.`, naming only
+  what the tool takes; `list_trees` and `get_diagnostics`, which take neither, end at the number. A tool that writes
   has written by then, and says so: `<tool>: the call is done and what it changed is kept, but its answer is longer than
   16777216 bytes, the most one call is answered with, so it is not sent. Read what changed with get_tree.`, or
   `list_trees` for the three tools that say so when busy. The C++ door sends an answer of any length.
+- `one-line`: **Two calls run at once** (not played), of all accounts' together, and the next wait their turn. One that has
+  waited 10 s is a tool error, `<tool>: the tools are busy, so this call did not begin and wrote nothing. Send the same
+  call again.` The C++ door runs as many at once as are sent.
 - `unread-answers`: **An answer is held until its client has read it** (not played), at most 32 MiB of one account's
   beside each other. One that finds no room answers `503` with `Retry-After: 1` and says that what was called has run:
   sent again with the same `requestId` and body, a write answers what it left. A batch whose answers can never fit

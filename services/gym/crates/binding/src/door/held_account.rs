@@ -4,10 +4,11 @@ use std::marker::PhantomData;
 use std::sync::Arc;
 
 use domain::commands::log_sets::SetClaim;
-use domain::ids::{MovementId, WorkoutId};
+use domain::ids::{LogShareId, MovementId, WorkoutId};
 use domain::intent::Named;
 use domain::movement::{Movements, Seeds};
-use domain::share::{ShareToken, WorkoutShare};
+use domain::reads::history::HistoryWorkout;
+use domain::share::{LogShare, ShareToken, WorkoutShare};
 use domain::time::EpochMillis;
 use domain::workout::{LoggedSet, LoggedWorkout, Span, Workout};
 use sync_core::id::AccountId;
@@ -21,7 +22,7 @@ use crate::desk::GymDesk;
 use crate::log_tables::{SetTable, WorkoutTable};
 use crate::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use crate::records::GymRecord;
-use crate::share_tables::WorkoutShareTable;
+use crate::share_tables::{LogShareTable, WorkoutShareTable};
 use crate::stored_rows::StoredRows;
 
 // The account a door's write is decided over, as it stands under the engine's lock.
@@ -34,10 +35,10 @@ pub trait HeldAccount: Send {
     fn order_after(&self, last: Option<&str>) -> String;
 
     // What stands under the id.
-    fn find_named<G: GymRecord + Send>(
+    fn find_named<R: GymRecord + Send>(
         &mut self,
         id: &str,
-    ) -> impl Future<Output = Result<Named<G>, RuleError>> + Send;
+    ) -> impl Future<Output = Result<Named<R>, RuleError>> + Send;
 
     // What stands under each id, and whether the set first logged there was this one, in the sets' order.
     fn find_claims(
@@ -46,9 +47,9 @@ pub trait HeldAccount: Send {
     ) -> impl Future<Output = Result<Vec<SetClaim>, RuleError>> + Send;
 
     // Every alive record of a type an account holds few of.
-    fn find_all<G: GymRecord + Send>(
+    fn find_all<R: GymRecord + Send>(
         &mut self,
-    ) -> impl Future<Output = Result<Vec<G>, RuleError>> + Send;
+    ) -> impl Future<Output = Result<Vec<R>, RuleError>> + Send;
 
     // A workout with its sets.
     fn find_workout(
@@ -59,6 +60,9 @@ pub trait HeldAccount: Send {
     fn find_open_workouts(
         &mut self,
     ) -> impl Future<Output = Result<Vec<LoggedWorkout>, RuleError>> + Send;
+
+    // Every workout with its sets, for the one write that copies them.
+    fn find_log(&mut self) -> impl Future<Output = Result<Vec<LoggedWorkout>, RuleError>> + Send;
 
     // The first finished workout but this one that the span crosses.
     fn find_crossed(
@@ -109,22 +113,48 @@ pub trait HeldAccount: Send {
         &mut self,
         workout: &WorkoutId,
     ) -> impl Future<Output = Result<(), RuleError>> + Send;
+
+    // The link to the log made under the id, over or not.
+    fn find_log_share(
+        &mut self,
+        id: &LogShareId,
+    ) -> impl Future<Output = Result<Option<LogShare>, RuleError>> + Send;
+
+    // A link with what it froze. What the links before it froze that are over by now goes.
+    fn add_log_share(
+        &mut self,
+        share: &LogShare,
+        frozen: &[HistoryWorkout],
+    ) -> impl Future<Output = Result<(), RuleError>> + Send;
+
+    fn revoke_log_share(
+        &mut self,
+        id: &LogShareId,
+    ) -> impl Future<Output = Result<(), RuleError>> + Send;
 }
 
 // What every door's write is decided with: the desk the commands have, the sets, and the links only a door makes.
-pub struct DoorDesk<W, S, C, K> {
+pub struct DoorDesk<W, S, C, K, G> {
     gym: GymDesk<W, C>,
-    sets: S,
+    sets: Arc<S>,
     shares: K,
+    log_shares: Arc<G>,
     entropy: Arc<dyn Entropy>,
 }
 
-impl<W, S, C, K> DoorDesk<W, S, C, K> {
-    pub fn new(gym: GymDesk<W, C>, sets: S, shares: K, entropy: Arc<dyn Entropy>) -> Self {
+impl<W, S, C, K, G> DoorDesk<W, S, C, K, G> {
+    pub fn new(
+        gym: GymDesk<W, C>,
+        sets: Arc<S>,
+        shares: K,
+        log_shares: Arc<G>,
+        entropy: Arc<dyn Entropy>,
+    ) -> Self {
         Self {
             gym,
             sets,
             shares,
+            log_shares,
             entropy,
         }
     }
@@ -135,8 +165,8 @@ impl<W, S, C, K> DoorDesk<W, S, C, K> {
 }
 
 // The account through one admission's lock: rows by the engine, and the rest by gym's own tables.
-pub struct LockedAccount<'a, T, L, W, S, C, K> {
-    desk: &'a DoorDesk<W, S, C, K>,
+pub struct LockedAccount<'a, T, L, W, S, C, K, G> {
+    desk: &'a DoorDesk<W, S, C, K, G>,
     account: &'a AccountId,
     now: EpochMillis,
     locked: &'a mut L,
@@ -144,9 +174,9 @@ pub struct LockedAccount<'a, T, L, W, S, C, K> {
     storage: PhantomData<fn() -> T>,
 }
 
-impl<'a, T, L, W, S, C, K> LockedAccount<'a, T, L, W, S, C, K> {
+impl<'a, T, L, W, S, C, K, G> LockedAccount<'a, T, L, W, S, C, K, G> {
     pub fn new(
-        desk: &'a DoorDesk<W, S, C, K>,
+        desk: &'a DoorDesk<W, S, C, K, G>,
         account: &'a AccountId,
         now: EpochMillis,
         locked: &'a mut L,
@@ -167,7 +197,7 @@ impl<'a, T, L, W, S, C, K> LockedAccount<'a, T, L, W, S, C, K> {
     }
 }
 
-impl<T, L, W, S, C, K> HeldAccount for LockedAccount<'_, T, L, W, S, C, K>
+impl<T, L, W, S, C, K, G> HeldAccount for LockedAccount<'_, T, L, W, S, C, K, G>
 where
     T: Send,
     L: Locked<T>,
@@ -175,6 +205,7 @@ where
     S: SetTable<T>,
     C: ReceiptTable<T>,
     K: WorkoutShareTable<T>,
+    G: LogShareTable<T>,
 {
     fn now(&self) -> EpochMillis {
         self.now
@@ -189,8 +220,8 @@ where
         OrderKey::after(last.as_ref()).as_str().to_owned()
     }
 
-    async fn find_named<G: GymRecord + Send>(&mut self, id: &str) -> Result<Named<G>, RuleError> {
-        self.rows.find(G::TYPE, &BTreeSet::from([id]), self.locked).await?;
+    async fn find_named<R: GymRecord + Send>(&mut self, id: &str) -> Result<Named<R>, RuleError> {
+        self.rows.find(R::TYPE, &BTreeSet::from([id]), self.locked).await?;
 
         Ok(self.rows.named(id)?)
     }
@@ -209,9 +240,9 @@ where
         Ok(claims)
     }
 
-    async fn find_all<G: GymRecord + Send>(&mut self) -> Result<Vec<G>, RuleError> {
+    async fn find_all<R: GymRecord + Send>(&mut self) -> Result<Vec<R>, RuleError> {
         let scope = self.locked.own_scope();
-        let type_decl = self.desk.gym.declarations().type_decl(G::TYPE);
+        let type_decl = self.desk.gym.declarations().type_decl(R::TYPE);
         for row in self.locked.find_rows(&scope, type_decl).await? {
             self.rows.keep(&row);
         }
@@ -231,6 +262,13 @@ where
         self.desk.gym.find_open(self.account, &mut self.rows, self.locked).await?;
 
         Ok(self.rows.open_workouts()?)
+    }
+
+    async fn find_log(&mut self) -> Result<Vec<LoggedWorkout>, RuleError> {
+        let workouts = self.find_all().await?;
+        let sets = self.find_all().await?;
+
+        Ok(LoggedWorkout::all(workouts, sets))
     }
 
     async fn find_crossed(
@@ -290,5 +328,24 @@ where
 
     async fn remove_share(&mut self, workout: &WorkoutId) -> Result<(), RuleError> {
         Ok(self.desk.shares.remove(self.locked.storage(), self.account, workout).await?)
+    }
+
+    async fn find_log_share(&mut self, id: &LogShareId) -> Result<Option<LogShare>, RuleError> {
+        Ok(self.desk.log_shares.find(self.locked.storage(), self.account, id).await?)
+    }
+
+    async fn add_log_share(
+        &mut self,
+        share: &LogShare,
+        frozen: &[HistoryWorkout],
+    ) -> Result<(), RuleError> {
+        let log_shares = &self.desk.log_shares;
+        log_shares.remove_lapsed(self.locked.storage(), self.account, self.now).await?;
+
+        Ok(log_shares.add(self.locked.storage(), self.account, share, frozen).await?)
+    }
+
+    async fn revoke_log_share(&mut self, id: &LogShareId) -> Result<(), RuleError> {
+        Ok(self.desk.log_shares.revoke(self.locked.storage(), self.account, id).await?)
     }
 }

@@ -12,5 +12,7 @@ mod memory_tables;
 mod postgres;
 mod proposals;
 mod section;
+#[cfg(postgres_tests)]
+mod shares;
 mod support;
 mod tables;

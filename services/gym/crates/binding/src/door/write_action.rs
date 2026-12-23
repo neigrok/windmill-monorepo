@@ -17,7 +17,7 @@ use crate::door::writes::{DoorCommand, DoorWrite};
 use crate::errors::AdmissionFault;
 use crate::log_tables::{SetTable, WorkoutTable};
 use crate::receipts::ReceiptTable;
-use crate::share_tables::WorkoutShareTable;
+use crate::share_tables::{LogShareTable, WorkoutShareTable};
 
 // A write one of the service's doors asks for, decided under the account's lock from what it finds there.
 pub trait WriteAction: Send + Sync {
@@ -91,16 +91,16 @@ pub enum DoorAnswer<R> {
 type Decision<R> = Arc<Mutex<Option<Result<R, Refusal>>>>;
 
 // The library's one admit of a write. Its last decision is the one the engine committed, or the one that refused.
-pub struct DoorAdmits<'c, D: WriteAction, W, S, C, K> {
+pub struct DoorAdmits<'c, D: WriteAction, W, S, C, K, G> {
     action: &'c D,
-    desk: &'c DoorDesk<W, S, C, K>,
+    desk: &'c DoorDesk<W, S, C, K, G>,
     account: &'c AccountId,
     scope: ScopeRef,
     decision: Decision<D::Answer>,
 }
 
-impl<'c, D: WriteAction, W, S, C, K> DoorAdmits<'c, D, W, S, C, K> {
-    pub fn new(action: &'c D, desk: &'c DoorDesk<W, S, C, K>, account: &'c AccountId) -> Self {
+impl<'c, D: WriteAction, W, S, C, K, G> DoorAdmits<'c, D, W, S, C, K, G> {
+    pub fn new(action: &'c D, desk: &'c DoorDesk<W, S, C, K, G>, account: &'c AccountId) -> Self {
         Self {
             action,
             desk,
@@ -130,7 +130,7 @@ impl<'c, D: WriteAction, W, S, C, K> DoorAdmits<'c, D, W, S, C, K> {
     }
 }
 
-impl<'c, T, D, W, S, C, K> CallAdmits<T> for DoorAdmits<'c, D, W, S, C, K>
+impl<'c, T, D, W, S, C, K, G> CallAdmits<T> for DoorAdmits<'c, D, W, S, C, K, G>
 where
     T: Send,
     D: WriteAction,
@@ -138,8 +138,9 @@ where
     S: SetTable<T>,
     C: ReceiptTable<T>,
     K: WorkoutShareTable<T>,
+    G: LogShareTable<T>,
 {
-    type Builder = DoorAdmit<'c, D, W, S, C, K>;
+    type Builder = DoorAdmit<'c, D, W, S, C, K, G>;
 
     fn first(&self) -> Self::Builder {
         DoorAdmit {
@@ -156,15 +157,15 @@ where
     }
 }
 
-pub struct DoorAdmit<'c, D: WriteAction, W, S, C, K> {
+pub struct DoorAdmit<'c, D: WriteAction, W, S, C, K, G> {
     action: &'c D,
-    desk: &'c DoorDesk<W, S, C, K>,
+    desk: &'c DoorDesk<W, S, C, K, G>,
     account: &'c AccountId,
     scope: ScopeRef,
     decision: Decision<D::Answer>,
 }
 
-impl<T, D, W, S, C, K> IntentBuilder<T> for DoorAdmit<'_, D, W, S, C, K>
+impl<T, D, W, S, C, K, G> IntentBuilder<T> for DoorAdmit<'_, D, W, S, C, K, G>
 where
     T: Send,
     D: WriteAction,
@@ -172,6 +173,7 @@ where
     S: SetTable<T>,
     C: ReceiptTable<T>,
     K: WorkoutShareTable<T>,
+    G: LogShareTable<T>,
 {
     fn initial(&self) -> Initial<'_> {
         Initial::Scope {

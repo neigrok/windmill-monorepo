@@ -5,6 +5,7 @@ pub mod errors;
 pub mod failure;
 pub mod host;
 pub mod internal;
+pub mod line;
 pub mod product;
 pub mod public;
 pub mod running;

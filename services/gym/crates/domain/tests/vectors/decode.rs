@@ -1,3 +1,6 @@
+use std::fs;
+use std::path::Path;
+
 use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use domain::movement::{
     Aliases, Equipment, LoadCount, Movement, MovementOverride, Movements, OwnMovement, Pattern,
@@ -5,8 +8,9 @@ use domain::movement::{
 };
 use domain::plan::{Plan, PlanEntry, SetTarget, Targets};
 use domain::reads::estimate::Estimate;
+use domain::reads::history::{History, HistoryFilter, HistoryWorkout, PageCursor, PageLimit};
 use domain::routine::Routine;
-use domain::time::EpochMillis;
+use domain::time::{EpochMillis, Period, Zone};
 use domain::values::{HeldLoad, Name, Reps, RestSeconds, SetNumber, TargetReps};
 use domain::workout::{ClosedBy, Finish, LoggedSet, LoggedWorkout, Workout};
 use serde_json::Value;
@@ -64,41 +68,99 @@ impl Log {
     }
 
     pub fn movement(&self, id: &str) -> Movement {
+        self.movements().find(&movement_id(id)).unwrap()
+    }
+
+    pub fn movements(&self) -> Movements<'_> {
         Movements::new(&self.seeds, self.own.clone(), self.overrides.clone())
-            .find(&movement_id(id))
-            .unwrap()
+    }
+
+    pub fn history(&self, filter: &HistoryFilter) -> History {
+        let movements = self.movements();
+        let workouts = self.workouts.iter().cloned();
+        let read = workouts.map(|workout| HistoryWorkout::new(workout, &movements));
+
+        History::new(read.collect(), filter)
     }
 }
 
-// The seeds the cases read, as their results show them.
-fn seeds() -> Seeds {
-    let seed = |id: &str, name: &str, pattern: Pattern, equipment: Equipment| {
-        SeedMovement::new(
-            movement_id(id),
-            Name::new(name),
-            pattern,
-            equipment,
-            Step::new(2.5).unwrap(),
-            None,
-        )
-    };
+// What a case asks of the history.
+pub struct HistoryAsk {
+    filter: HistoryFilter,
+    cursor: Option<PageCursor>,
+    limit: PageLimit,
+}
 
-    Seeds::new(vec![
-        seed(
-            "back-squat",
-            "Back Squat",
-            Pattern::Squat,
-            Equipment::Barbell,
-        ),
-        seed(
-            "bench-press",
-            "Bench Press",
-            Pattern::Press,
-            Equipment::Barbell,
-        ),
-        seed("deadlift", "Deadlift", Pattern::Hinge, Equipment::Barbell),
-        seed("pull-up", "Pull Up", Pattern::Pull, Equipment::Bodyweight),
-    ])
+impl HistoryAsk {
+    pub fn new(asked: &Value) -> HistoryAsk {
+        let mut filter = HistoryFilter::new(Period::WHOLE);
+        if let Some(movement) = asked["exercise"].as_str() {
+            filter = filter.with_movement(movement_id(movement));
+        }
+        if let Some(routine) = asked["routine"].as_str() {
+            filter = filter.with_routine(RoutineId::new(routine).unwrap());
+        }
+
+        let last = asked["beforeId"].as_str().map(|id| WorkoutId::new(id).unwrap());
+        let before = asked["before"].as_u64().map(EpochMillis::new);
+        let limit = asked["limit"].as_u64();
+        HistoryAsk {
+            filter,
+            cursor: before.map(|at| PageCursor::new(at, last).unwrap()),
+            limit: limit.map_or(PageLimit::DEFAULT, |limit| {
+                PageLimit::new(limit as usize).unwrap()
+            }),
+        }
+    }
+
+    pub fn filter(&self) -> &HistoryFilter {
+        &self.filter
+    }
+
+    pub fn cursor(&self) -> Option<&PageCursor> {
+        self.cursor.as_ref()
+    }
+
+    pub fn limit(&self) -> PageLimit {
+        self.limit
+    }
+}
+
+// The calendar every case is read by.
+pub struct Utc;
+
+impl Zone for Utc {
+    fn offset_seconds(&self, _at: EpochMillis) -> i32 {
+        0
+    }
+}
+
+// The movements the app brings, as the door reads them.
+fn seeds() -> Seeds {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../packages/api-contract/gym/movements.json");
+    let listed: Vec<Value> = serde_json::from_str(&fs::read_to_string(path).unwrap()).unwrap();
+
+    let seeds = listed.iter().map(|seed| {
+        let text = |member: &str| seed[member].as_str().unwrap();
+        SeedMovement::new(
+            movement_id(text("id")),
+            Name::new(text("name")),
+            pattern(text("pattern")),
+            equipment(text("equipment")),
+            Step::new(seed["stepKg"].as_f64().unwrap()).unwrap(),
+            seed["loadCount"].as_i64().map(|count| LoadCount::new(count).unwrap()),
+        )
+    });
+    Seeds::new(seeds.collect())
+}
+
+fn pattern(name: &str) -> Pattern {
+    Pattern::all().into_iter().find(|held| held.name() == name).unwrap()
+}
+
+fn equipment(name: &str) -> Equipment {
+    Equipment::all().into_iter().find(|held| held.name() == name).unwrap()
 }
 
 // A drawn row: its type, its id, and the value and stamp of each register.
@@ -172,11 +234,10 @@ impl Row<'_> {
     }
 
     fn own_movement(&self) -> OwnMovement {
-        let pattern = self.text("pattern").unwrap();
         OwnMovement::new(
             movement_id(self.id()),
             Name::new(self.text("name").unwrap()),
-            Pattern::all().into_iter().find(|held| held.name() == pattern).unwrap(),
+            pattern(self.text("pattern").unwrap()),
             self.equipment().unwrap(),
             Step::new(self.field("stepKg").unwrap().as_f64().unwrap()).unwrap(),
             self.aliases(),
@@ -196,8 +257,7 @@ impl Row<'_> {
     }
 
     fn equipment(&self) -> Option<Equipment> {
-        self.text("equipment")
-            .map(|name| Equipment::all().into_iter().find(|held| held.name() == name).unwrap())
+        self.text("equipment").map(equipment)
     }
 
     fn aliases(&self) -> Aliases {
