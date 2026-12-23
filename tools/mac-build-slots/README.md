@@ -24,7 +24,7 @@ again after a change here: it installs a copy, so a branch switch in the checkou
 
 iOS builds and simulators run on a second Mac, because one simulator's start slows every session on the first. `build-mac` sends
 the worktree there as it is, uncommitted files included, and leaves the branch and the index alone. Jobs run there one at a time,
-first come, first served. Somebody works on that Mac, so a job runs at a low priority and a build takes half the cores.
+first come, first served. Somebody uses that Mac now and then, so a build takes every core at a low priority.
 
 | Command | What happens there |
 |---|---|

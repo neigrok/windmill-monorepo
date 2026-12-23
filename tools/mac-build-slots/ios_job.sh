@@ -5,9 +5,8 @@ set -uo pipefail
 name=$1 commit=$2 folder=$3 lane=$4
 shift 4
 
-# Somebody works on that Mac: a job yields to them, and a build takes half the cores.
+# Somebody uses that Mac now and then: a build takes every core, and yields to them.
 renice -n 10 $$ > /dev/null
-workers=$(($(sysctl -n hw.ncpu) / 2))
 
 exec 3<&0 < /dev/null
 ( while read -r -u 3; do :; done; kill -TERM 0 ) > /dev/null 2>&1 &
@@ -40,7 +39,7 @@ build() {
 
   local code
   xcodebuild build-for-testing -project Windmill.xcodeproj -scheme Windmill -destination 'generic/platform=iOS Simulator' \
-    -derivedDataPath "$derived" -clonedSourcePackagesDirPath "$home/packages" -jobs $workers ARCHS=arm64 > "$out/build.log" 2>&1
+    -derivedDataPath "$derived" -clonedSourcePackagesDirPath "$home/packages" ARCHS=arm64 > "$out/build.log" 2>&1
   code=$?
   grep -E "error:|TEST BUILD" "$out/build.log" | sort -u | head -40
   [ $code -eq 0 ] || return $code
