@@ -31,7 +31,7 @@ struct NewStep: View {
         .toolbar {
           ToolbarItem(placement: .cancellationAction) {
             SheetClose(word: "Cancel") {
-              StepField.resign()
+              Keyboard.resign()
               editor.cancel()
             }.modifier(DiscardQuestion(editor: editor)).accessibilityIdentifier("roadmap-new-step-close")
           }
@@ -40,7 +40,7 @@ struct NewStep: View {
           VStack(spacing: RoomSpace.related) {
             UnsavedLine(editor: editor)
             Button("Create") {
-              StepField.resign()
+              Keyboard.resign()
               editor.confirm()
             }.buttonStyle(FootCapsule(fill: RoadmapPalette.accent)).foregroundStyle(RoadmapPalette.onAccent)
               .fontWeight(.semibold).disabled(!editor.draft.isReady).padding(.horizontal, RoomSpace.panel).accessibilityIdentifier("roadmap-new-step-create")

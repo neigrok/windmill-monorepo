@@ -570,7 +570,7 @@ the act out through the room's door (`take(_:)`), one write after another:
   draft of each step and one of a new step at most. The page, or New Step, opens again on what was kept. A draft goes with
   the check, with the cross, with its step or its roadmap deleted on this phone, whose question names it, and with
   *Discard* at a sign-out.
-- **The keyboard goes before an act reads the words** (`StepField.resign()`): it may correct the last word as it goes, and
+- **The keyboard goes before an act reads the words** (`Keyboard.resign()`): it may correct the last word as it goes, and
   a field gives its owner each key at once, so the check, *Create*, the cross and Back meet the words as they are seen. An
   editor the room no longer holds keeps nothing.
 - **The check writes everything typed**: a note by the kit's own `Draft<StepNote>`, which merges it, then the rest as one

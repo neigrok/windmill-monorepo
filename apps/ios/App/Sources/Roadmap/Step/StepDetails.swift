@@ -34,7 +34,7 @@ struct StepDetails: View {
         .toolbar {
           ToolbarItem(placement: .confirmationAction) {
             SheetCheck {
-              StepField.resign()
+              Keyboard.resign()
               if TextSpec.isBlank(editor.name) { editor.name = name }
               guard !isRenamed || editor.take(.name) else { return }
               roadmap.closeStepDetails()
@@ -44,10 +44,10 @@ struct StepDetails: View {
         .reachBand {
           if focused || isRenamed {
             EditBar(editor: editor, saves: !TextSpec.isBlank(editor.name)) {
-              StepField.resign()
+              Keyboard.resign()
               editor.name = name
             } save: {
-              StepField.resign()
+              Keyboard.resign()
               editor.take(.name)
             }
           } else {
@@ -262,10 +262,10 @@ struct StepLinks: View {
       .reachBand {
         if takesLine, focused == .line || editor.writesLine {
           EditBar(editor: editor, saves: !editor.writesLine || editor.draft.line?.isReady == true) {
-            StepField.resign()
+            Keyboard.resign()
             editor.dropLine()
           } save: {
-            StepField.resign()
+            Keyboard.resign()
             editor.take(.line)
           }
         } else {

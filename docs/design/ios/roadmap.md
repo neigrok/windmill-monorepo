@@ -111,7 +111,8 @@ as in every room's chat (10q in [consistency](../consistency.md)), where F.11 dr
 
 - **There is one chat for each thing asked about**: the open roadmap, one step, a roadmap gone into, or every roadmap. Its
   conversation, its words and its photo wait for the next time it opens, and the words and the photo wait also while the app
-  is closed and through a sign-in. *Ask Coach* opens it with the keyboard up.
+  is closed and through a sign-in. *Ask Coach* opens it with the keyboard up. A question sent puts the keyboard away
+  first, so it holds the keyboard's last correction.
 - **A turn belongs to no screen.** Its chat closed, it runs on, and the foot's capsule, or the circle, says what Coach is
   doing (F.16). Once it has ended there it says *Answer ready*, or *Coach couldn’t finish* (F.17). Either opens that chat
   with the keyboard down, to be read, and the foot is *Ask Coach* again. How a turn ended belongs to its chat: of two not yet

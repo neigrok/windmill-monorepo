@@ -114,7 +114,7 @@ struct CoachComposer: View {
       .onChange(of: chat.field) { _, typed in
         guard typed.contains("\n") else { return }
         chat.field = typed.replacingOccurrences(of: "\n", with: "")
-        Task { await coach.send(in: chat) }
+        send()
       }
       .padding(.top, typing.wrappedValue ? 14 : 0).accessibilityIdentifier("roadmap-coach-field")
   }
@@ -126,8 +126,16 @@ struct CoachComposer: View {
         .accessibilityIdentifier("roadmap-coach-stop")
     } else {
       CoachCapsuleAction(title: "Send", symbol: "arrow.up", fill: RoadmapPalette.accent, ink: RoadmapPalette.onAccent, isDimmed: chat.isBlank) {
-        Task { await coach.send(in: chat) }
+        send()
       }.disabled(chat.isBlank).accessibilityIdentifier("roadmap-coach-send")
+    }
+  }
+
+  // Every way of asking puts the keyboard down first, so the question holds its last correction.
+  func send(_ words: String? = nil) {
+    Task {
+      Keyboard.resign()
+      await coach.send(words, in: chat)
     }
   }
 
@@ -142,7 +150,7 @@ struct CoachComposer: View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: RoomSpace.related) {
         ForEach(Self.suggestions(aboutStep: chat.about.step != nil), id: \.self) { words in
-          Button(words) { Task { await coach.send(words, in: chat) } }.modifier(GlassSuggestion())
+          Button(words) { send(words) }.modifier(GlassSuggestion())
             .accessibilityIdentifier("roadmap-coach-suggestion")
         }
       }

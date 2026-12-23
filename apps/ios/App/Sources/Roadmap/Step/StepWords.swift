@@ -7,12 +7,6 @@ import RoadmapDomain
 // The fields of a step's words, one of which has the keyboard.
 enum StepField: Hashable {
   case name, description, note, line
-
-  // The keyboard goes at once, before an act reads the words: it may correct the last one as it goes, which the draft must
-  // hold by then, or the correction would come back over what the act saved or let go.
-  @MainActor static func resign() {
-    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-  }
 }
 
 // A field over a text that its owner holds to a limit. The owner has each key as it is typed, but for the Return and the

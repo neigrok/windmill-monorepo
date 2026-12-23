@@ -249,7 +249,7 @@ import UIKit
     // The bar's Cancel, with a word the keyboard still holds: it comes as the keyboard goes, and the line stays dropped.
     field.becomeFirstResponder()
     field.setMarkedText("/flags", selectedRange: NSRange(location: 6, length: 0))
-    StepField.resign()
+    Keyboard.resign()
     #expect(editor.line == "rya.org.uk/telltales/flags")
     editor.dropLine()
     for _ in 0..<10 { try await Task.sleep(for: .milliseconds(100)) }

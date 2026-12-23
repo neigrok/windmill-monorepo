@@ -226,6 +226,15 @@ struct RoomTitle: ViewModifier {
   }
 }
 
+@available(iOSApplicationExtension, unavailable)
+enum Keyboard {
+  // The keyboard goes at once, before an act reads the words: it may correct the last one as it goes, which their owner must
+  // hold by then, or the correction would come back over what the act saved, sent or let go.
+  @MainActor static func resign() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+  }
+}
+
 extension View {
   func roomTitle(_ title: String, subtitle: String?) -> some View { modifier(RoomTitle(title: title, subtitle: subtitle)) }
   func roomGlass(in shape: some Shape, interactive: Bool = false, floating: Bool = false, fill: Color? = nil) -> some View {
