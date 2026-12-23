@@ -20,7 +20,7 @@ use domain::gallery::Fork;
 use domain::ids::{AccountId, GestureId, TreeId, TreeSeq};
 use domain::plans::planned::{Caller, Grant};
 use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
-use mcp::protocol::{Endpoint, Posted, TransportHeaders};
+use mcp::protocol::{Endpoint, Messages, Posted, TransportHeaders};
 use mcp::sessions::{CredentialKey, Holder};
 use serde_json::{Value, json};
 use server::engine_calls::EngineCalls;
@@ -203,8 +203,8 @@ impl World {
 
         let initialize = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {}});
         let no_headers = TransportHeaders::new(None, None).unwrap();
-        let body = initialize.to_string();
-        let opening = self.endpoint.post(&holder, &caller, &no_headers, body.as_bytes(), now);
+        let sent = Messages::new(initialize.to_string().as_bytes()).unwrap();
+        let opening = self.endpoint.post(&holder, &caller, &no_headers, &sent, now);
         let Posted::Answered {
             opened: Some(session),
             ..
@@ -215,8 +215,8 @@ impl World {
 
         let request = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         let headers = TransportHeaders::new(Some(session.as_str().as_bytes()), None).unwrap();
-        let body = request.to_string();
-        let posting = self.endpoint.post(&holder, &caller, &headers, body.as_bytes(), now);
+        let sent = Messages::new(request.to_string().as_bytes()).unwrap();
+        let posting = self.endpoint.post(&holder, &caller, &headers, &sent, now);
         let Posted::Answered { body, .. } = posting.await.unwrap() else {
             panic!("{method} was not answered");
         };

@@ -438,8 +438,9 @@ reads one concern; the composition root hands each part only its piece of the co
   `DatabaseConfig` with its two pools (8 engine connections, so 8 workers, and 4 for the doors' reads), the
   `AllowedOrigins`, the `PlatformConfig` (the C++ internal listener and its secret, a `Secret` that prints
   nowhere) and the `TelemetryConfig`. A refused variable, one that is not UTF-8 among them, is named with what
-  it must hold, never with its value. What the doors may hold is one of the pieces, `doors_held()`: with the workers it
-  is what the container's memory is chosen by, and less than the longest answer is refused.
+  it must hold, never with its value. What exchanges may hold is one of the pieces, `held()`: with the workers it is what
+  the container's memory is chosen by. `HeldRooms` is the one place that splits it, a quarter for agents, half of that
+  for one account's, and the rest for the doors; a part for the doors under the longest answer is refused.
   The variables are in [RUNBOOK.md](RUNBOOK.md), and what production sets them to in its "Memory".
 - **Service** (`service.rs`): `Service::run` listens for `SIGTERM` and `SIGINT`, which stop the start as well
   as the serving, and logs once the failure it ends by; `main` prints it once to stderr and exits `1`.
@@ -453,7 +454,7 @@ reads one concern; the composition root hands each part only its piece of the co
   `RoadmapBinding`'s registry. After the claim, `start` reads the store's epoch and clock floor, composes the
   engine on its threads (`RandomKeyHash` gates, `OsEntropy`, `TokioRuntime`, the `LiveHub` it publishes to)
   and mounts the library's doors at `SYNC_BASE`, `/roadmap/v1/sync/hello`, `push`, `pull` and `live`, over
-  `EngineActions` with the `CredentialCache` and `PlatformSessionReplicas`, holding at most `Config::doors_held()`. The
+  `EngineActions` with the `CredentialCache` and `PlatformSessionReplicas`, holding at most `HeldRooms::doors()`. The
   internal router it builds there over the same engine, cache and hub.
 - **The host** (`clock.rs`): `WallClock`, the host's time as the library's `Clock`, and `OsEntropy`, its
   random source as the library's `Entropy`.
@@ -464,6 +465,18 @@ reads one concern; the composition root hands each part only its piece of the co
   `ClientAddress`, a `429` dressed like any answer). No preflight is counted. The address is read by the
   library's `AddressSource` from `CF-Connecting-IP`, the one rule the doors read it by; a request with none is
   not counted and its line says `addressed=false`.
+- **A route's body** (`public/body.rs`): `BodyReader` reads a body once its route knows the caller, into the caller's
+  `Share` of the `Allowance` it is given, as it arrives: the room is taken before the memory is, never past the
+  route's bound, and given back with the `HeldBody` that holds the bytes. A refused request's body it discards,
+  holding none of it, on an exchange of the address, so a client still sending reads the refusal; it is waited for
+  `BodyReader::DISCARD`, 5 s, and an address with every exchange taken is answered at once. Neither waits once the
+  engine's threads close. `UnreadBody` (`errors.rs`) says why a body was not read whole. `McpRoute` (`routes/mcp.rs`) reads its bodies
+  through one: `admit` refuses from the head alone, the origin, then the credential, then the transport's headers;
+  the body is parsed into `Messages` and let go, share and all, before its calls take shares of their own; and a
+  refusal for want of room or at the stop is a `TransportRefusal` answered `503` with `Retry-After`. Its bodies and its
+  calls' shares are the agents' room, which `Service::start` puts beside the doors' (`Allowance::beside`), so nothing an
+  agent holds is taken from a phone. `fork_tree` reads its own, in the doors' room, through another, bounded by `ForkTreeIn::BODY_BYTES`, once the credential names an account, and a body
+  unread is an `ApiError` like its other refusals.
 - **Credentials** (`credentials/`): §8.2's resolution. `credential.rs` holds what a token resolves to, a
   `Credential` (a library `Session`, or an `McpCredential`: an MCP key or OAuth token with its `Grant`s and an
   expiry where it has one), the `Audience` that asks (`App` for the doors and REST, `Mcp` for `/roadmap/mcp`)
@@ -536,7 +549,7 @@ reads one concern; the composition root hands each part only its piece of the co
   - `signup_forks.rs`: `SignupForks`, the port of the sign-up fork doors (`describe`, `plant`, keyed
     `signup-<source>`), and `ActionForks`, which runs `DescribeFork` and `ForkTree`, its calls on the engine's threads
     through `EngineCalls` (`engine_calls.rs`), each on a turn of its caller's share of them: the sync doors'
-    `Allowance`, so an account holds at most half the turns across every door. The call's place, share and turn move
+    `Allowance`, whose turns the agents' room shares, so an account holds at most half of them across every door. The call's place, share and turn move
     into the work the threads run, which runs on after a hung-up caller, so all three are held until it ends. That
     work is the engine's admitting of the built call behind `ToolCalls`, which the engine implements; its unit test
     holds a gated one on the library's real threads, drops the caller mid-work, and sees the place kept until the

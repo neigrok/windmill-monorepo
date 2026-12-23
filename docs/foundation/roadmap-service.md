@@ -451,6 +451,13 @@ whose holder C++ reads in a separate snapshot today.
 - **Limits.** The read limits are today's `ReadShape` values. The batch caps are today's. The endpoint takes
   a body of up to 8 MiB, and one `import_subgraph` call carries at most 6 MiB of description text, so that
   refusal is a named sentence, never a bare `413`.
+- **A body is read for a caller it knows.** The origin, the credential and the transport's headers are judged from
+  the head, and a request they refuse has its body discarded and never held, waited for 5 s at most. An admitted body
+  is held in its account's share of the agents' room (§8.1) as it arrives, and let go once it is parsed, before its
+  calls run. With no room, with 16 of the account's agents' requests under way or half the room taken by them, or as
+  the service stops, the answer is `503` with `Retry-After: 1` and a null-id JSON-RPC error that says which. A body that stops arriving
+  is given up with its connection, unanswered, 60 s after the request's head, as every public request is
+  (sync-server.md §8.1).
 - **Two admits, not one.** A write lands its tree first, then the caller's own marks and pointers, each
   under its own lock; C++ wrote them together, or not at all. Between the two a reader may see the tree's
   edit without the caller's marks or pointers, never the marks or pointers without the tree. A call
@@ -523,7 +530,15 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
   holds 13: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
   no pool lends since the claim lives as long as that session. That is 58 of 97. Dark, it makes 2 workers
   and holds 7.
-- **What they may hold:** 256 MiB to start with, set by the container's memory (`ROADMAP_DOORS_HELD_MIB`). Beside it the container
+- **What they may hold:** 256 MiB to start with, set by the container's memory (`ROADMAP_DOORS_HELD_MIB`), in two rooms.
+  - **The agents' room** is a quarter: the bodies of `/roadmap/mcp` (§7.3), one account's at most half of it, and the
+    exchanges of its calls. So agents can shut out other agents, and never a phone, their own account's included.
+  - **The doors' room** is the rest: the sync doors' bodies and answers and the REST fork's bodies (§8.3). Three
+    quarters hold two of the longest answers, 68 MiB each, at 256 MiB, and one with 28 MiB beside it at 128. A
+    setting under 91 leaves it less than one, and the service does not start.
+  - **A client's turns on the engine are the same in both**, so an account's phones and agents together hold at most
+    half of them.
+- **Beside it** the container
   needs room for the answers being made (at worst one of 68 MiB for each of 8 workers) and for
   the connections' buffers (128 MiB at worst). The worst of it measured 934 MiB for the whole container
   (sync-server.md §11), with 63 MiB of the 256 not taken, and neither live sockets nor this service's own
@@ -631,6 +646,10 @@ no bearer) answer `401` saying so. Every refusal answers `{"error": "<a sentence
 `not-a-root` with the root and the `parent` it hangs from, and a limit outside its range is refused (`bad-limit`),
 never clamped.
 
+The fork alone takes a body, up to 2 MiB, read as `/roadmap/mcp` reads its own (§7.3): the credential is judged first,
+and the body is counted in the caller's share of the doors' allowance until it is parsed. A longer one is `413`
+`bad-body`, one broken off `400` `bad-body`, and one there is no room for, or that the stop meets, `503` `busy`.
+
 The fork answers each failure as the sign-up plant does (§8.5), by one classification of `ForkFailure`
 (`server::errors::ForkCode`): `404` `no-source`, the `409`s, `503` `busy`, `500` `internal`. A stored answer that
 is no fork outcome is `409` `fork-failed`, logged at error level as `failed`; a missing grant is impossible on a
@@ -642,9 +661,9 @@ route that holds every grant, so it is `500` `internal`.
     past the ceiling answers `503` `busy` before it takes a turn; both apps handle it. The place goes into the
     call's work beside its turns and is given back only when that work ends, so a fork whose caller hung up still
     counts while it runs on.
-  - Every engine call takes a turn of its caller's share of the engine's threads, the share the sync doors give the
-    account (`sync_http::Allowance`, `max(1, workers / 2)` turns and 16 exchanges), so one account holds at most half
-    the turns across sync and REST together. MCP reads take no engine turn. An MCP edit takes a turn and no
+  - Every engine call takes a turn of its caller's share of the engine's threads (`sync_http::Allowance`, an account's
+    `max(1, workers / 2)` turns and 16 exchanges), so one account holds at most half the turns across sync, REST and MCP
+    together. The exchanges are the sync doors' for a REST call and the agents' own for an MCP one (§8.1). MCP reads take no engine turn. An MCP edit takes a turn and no
     place under a ceiling: it is one plan's admits, bounded by the 8 MiB body, and measured at most about 2.2
     times a push's largest admission (a near-cap import against a 2 MiB push), which the share alone bounds,
     as one account still holds at most half the turns. An account past its 16 exchanges answers `503` `busy`,

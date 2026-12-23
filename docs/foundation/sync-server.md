@@ -1452,6 +1452,9 @@ gives to `EngineThreads::run`.
     - **A client that holds nothing else is served whatever its answer's length**, while the doors have room for
       it; `Allowance::CLIENT_HELD` bounds what it holds beside that. So an answer is refused each time it is asked
       for only when it is longer than all the doors may hold.
+    - **A service's other callers may have a room beside the doors'** (`Allowance::beside`), with bytes, a client's bound
+      and exchanges of its own, so what they hold is never taken from a replica. A client's turns on the engine are the
+      same in both, so it still holds at most half of them.
     - **A push may be refused after its commit**, where its receipts are longer than that and its client or the
       doors hold too much for them. What it wrote stays, and the push is answered from its stored results when
       it comes again (engine.md §6.2).
@@ -2246,11 +2249,11 @@ resources. Each is a constant in `sync_core::limits` or on the type it bounds, a
 | `JSON_MAX_DEPTH` | 1 000 levels of arrays and objects | the body is malformed (engine.md §9.1); the parser holds at most this many open containers |
 | `ENGINE_QUEUE` | 256 pushes or pulls waiting | the door answers `503 unavailable` |
 | Engine runtime workers | the engine's pool size, which the service gives | — |
-| A client's turns | half of the workers, at least one | its further work waits, with no place in the queue |
+| A client's turns | half of the workers, at least one, in the doors' room and any beside it together | its further work waits, with no place in the queue |
 | The doors' pool | the service gives it; 4 connections are a reasoned start, as a hello is one short snapshot | a hello waits for one |
 | `Allowance::CLIENT_EXCHANGES` | 16 for an account or an address: eight devices, each with a push and a pull | the door answers `503 unavailable` |
 | `Allowance::CLIENT_HELD` | `SCOPED_RESPONSE_MAX_BYTES`, 68 MiB of bodies and answers for an account or an address beside one exchange, which is served alone whatever its length. It is the longest answer engine.md bounds: a scoped push's, which stands alone in its batch, or a pull's of 64 pages with 64 KiB for what each has beside its rows | the door answers `503 unavailable` until some of it is written |
-| What the doors hold | the service gives it, from its container's memory; 256 MiB is a reasoned start | the door answers `503 unavailable` |
+| What the doors hold, and a room beside them | the service gives it, from its container's memory; 256 MiB for both is a reasoned start | the door answers `503 unavailable` |
 | `Connections::OPEN` | 1 024 | the next connection is closed as it is accepted |
 | `Connections::IDLE` | 150 s without a whole head, past the 2 minutes Caddy keeps an idle connection | the connection is dropped |
 | `REQUEST_TIMEOUT` | 60 s from a request's head to the last byte of its answer | the connection is dropped |
