@@ -19,6 +19,7 @@ const SCOPE = 'self/journal';
 const KEY = 'acct:A/journal';
 const DAY = '2026-10-01';
 const NEXT_DAY = '2026-10-02';
+const A = { kind: 'replica', account: 'A', replica: 'rp_0000000000000000000000000000000a', n: 1 };
 const RETIRED = { placeholder: 'retired', privacyLine: 'retired', firstPage: 'retired' };
 
 const registers = (values, stamp) => Object.fromEntries(Object.entries(values).map(([name, value]) => [name, [value, stamp]]));
@@ -40,7 +41,7 @@ export function journalState(rows = [], revisions = []) {
   return state.toJSON();
 }
 
-function admitted(name, state, deltas, { origin = { kind: 'replica', account: 'A' }, cmd } = {}) {
+function admitted(name, state, deltas, { origin = A, cmd } = {}) {
   const input = { state, origin, intent: { scope: SCOPE, d: deltas, ...(cmd ? { cmd } : {}) }, serverNow: 9000 };
   const outcome = admit({ ...input, state: new ServerState(input.state), registry: journalRegistry, product: journalProduct, limits: CONSTANTS });
   return vector(name, input, { result: outcome.result, state: outcome.state.toJSON() });

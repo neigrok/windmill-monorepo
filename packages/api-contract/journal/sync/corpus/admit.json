@@ -26,7 +26,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -246,7 +248,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -453,7 +457,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -660,7 +666,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -805,7 +813,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -963,7 +973,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -1180,7 +1192,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -1397,7 +1411,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -1612,7 +1628,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -1793,7 +1811,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -1934,7 +1954,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -2121,7 +2143,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -2344,7 +2368,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -2513,7 +2539,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -2638,7 +2666,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -2758,7 +2788,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -2866,7 +2898,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -2943,7 +2977,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -3020,7 +3056,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -3097,7 +3135,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -3174,7 +3214,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -3251,7 +3293,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -3328,7 +3372,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -3423,7 +3469,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -3518,7 +3566,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -3679,7 +3729,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -3886,7 +3938,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -4093,7 +4147,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
@@ -4311,7 +4367,9 @@
       },
       "origin": {
         "kind": "replica",
-        "account": "A"
+        "account": "A",
+        "replica": "rp_0000000000000000000000000000000a",
+        "n": 1
       },
       "intent": {
         "scope": "self/journal",
