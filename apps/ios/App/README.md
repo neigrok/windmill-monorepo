@@ -150,7 +150,7 @@ followed roadmap link sends the roadmap's ask away unanswered with the room's ot
 Every use waits for a read of the account's answers in flight (`AiServicesModel.readInFlight`), since the account may have
 answered on another device:
 - gym Coach (`CoachConversation.ask(over:)`, the Coach tab or Coach over the workout) and roadmap Coach
-  (`RoadmapCoach.ask(over:)`, the room, the New step form or Coach's own sheet) ask at Send and at a photo's send while
+  (`RoadmapCoach.send`, Coach's sheet) ask at Send and at a photo's send while
   Coach is not on; the question stays in the field on Not now and goes with no second press after Turn on. `GymCoach.send`
   and `RoadmapCoach.send` refuse before the installation credential or any request, and again after the credential is
   taken; a turn asks `TurnRuntime.mayShare` before its upload and each round (coach-engine.md R-7), and
@@ -309,20 +309,16 @@ from the domain's
 subtree through its parent's step (`bringUp`), the opening marking a proposal that no longer folds out of date and keeping
 why a roadmap still arriving or a roadmap gone stop it, and run again where the copy changes under it, Apply as one act
 and then settled, Reject, a row found applying settled and stray photo
-rows swept as Coach starts, and the draft cleared as the seat changes; while the New step form stands, its composer is
-the one Coach has (`enter`, `leave`): a conversation of its own about the form's roadmap, the room's composer held until the
-form closes, and a turn the closing stops (05.9 to 05.15); `RoadmapTurnHost` is the Coach
+rows swept as Coach starts, and the draft cleared as the seat changes; `RoadmapTurnHost` is the Coach
 engine's tool host over the room's runner and `RoadmapToolHost`, writing the turn's records as roadmap's acts under the
-turn's lease, the text at most once a second, a proposal through the tool host's propose route, a form turn's draft told
-beside the context and each `draft_step` call taken by the form in the span of its check, and at the end the facts of
-its calls and receipts, a form turn's fills as one `drafted` receipt; `CoachProfile` reads the words the bundle carries
-from `packages/api-contract/roadmap/coach/` and the catalog, and offers a form turn its roadmap's reads and `draft_step`
-alone; `CoachWords` words a receipt and a proposal, as `receipts.json` and `changes.json` hold them; `CoachComposer`
+turn's lease, the text at most once a second, a proposal through the tool host's propose route, and at the end the facts of
+its calls and receipts; `CoachProfile` reads the words the bundle carries
+from `packages/api-contract/roadmap/coach/` and the catalog; `CoachWords` words a receipt and a proposal, as `receipts.json` and `changes.json` hold them; `CoachComposer`
 is the composer in the shared `CoachCapsule`, its suggestions, its attach menu and the photo in its draft, Stop, the turn's
 step line where no conversation shows it, and the notice
-above it, which in the New step form asks to describe the step and offers *Draft this step*; `CoachSheet` is the
-conversation sheet, drawn by the shared `CoachTranscript`, with History and What Coach Read, which takes the review's place while a proposal is reviewed, and
-over the New step form shows its one conversation with no History or New Chat, its stopped turns reading Stopped, and whose close, as the review's, says *Close* before iOS 26 (12.10); `CoachReview` is the card
+above it; `CoachSheet` is the
+conversation sheet, drawn by the shared `CoachTranscript`, with History and What Coach Read, which takes the review's place while a proposal is reviewed,
+an answer that ended with nothing to show saying how it ended, a turn an earlier version left in its New Step form among them, and whose close, as the review's, says *Close* before iOS 26 (12.10); `CoachReview` is the card
 and the review sheet, whose Graph seats the review's union on the room's `RoadmapGraph` and draws its marks
 (`GraphMarks`), and whose Apply stands over Reject at the accessibility sizes, as the card's Review over Reject (12.4);
 `Sources/Coach/CoachPhoto.swift` prepares a photo for either room;
@@ -333,8 +329,7 @@ growth, `ReaderPlace`, `JumpGlide` and `SendFlight` are the motion, and `CoachTr
 growing answer. A room gives it a `TranscriptContent`: its rows, which conversation they are, and which question just left; `Sources/Coach/CoachCapsule.swift` is the composer's glass capsule; and
 `PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
-run their turns on, the New step form's stories among them (a fill, a question back, a fill refused, a long answer and
-one held until its turn is stopped), with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving` or
+run their turns on, with `-coach-photo` handing Choose File a photo and `-coach-refuse arriving` or
 `gone`
 refusing every Apply; a model-server launch that plays no service asks a closed origin, so no fixture or unit test reaches
 the AI service. A board launched with `-coach-play` runs the

@@ -313,8 +313,8 @@ Share is one switch on a root (boards 09.1a to 09.2b). A roadmap gone into has n
 
 ## §8 Coach
 
-Coach is on the open screen, as the design rules: Ask Coach at the foot of the Board and the Graph, a composer at the
-foot of a step page and of the step form, and a sheet for its answers.
+Coach is on the open screen, as the design rules: Ask Coach at the foot of the Board, the Graph and a step's page, and a
+sheet for its answers. New Step has no Coach: help with a step starts in Ask Coach.
 
 - It runs on the Coach engine's Swift libraries with roadmap's profile, and its abilities run on
   the phone's copy through `RoadmapDomain`.
@@ -324,9 +324,7 @@ foot of a step page and of the step form, and a sheet for its answers.
 - [Roadmap Coach](roadmap-coach.md) specifies it for both surfaces.
 - Its composer, a turn on the engine, a direct write's receipt, the conversation sheet, New Chat, History, What
   Coach Read, Ask Coach from a Board row and a step's page, and the access states are built (`App/Sources/Roadmap/Coach/`);
-  the proposal card, its review on the Graph and in a list, Apply as one act, and a photo are built too. The New
-  step form has a composer of its own, whose turn fills the form's draft (05.9 to 05.15); the form that edits a step has
-  none.
+  the proposal card, its review on the Graph and in a list, Apply as one act, and a photo are built too.
 
 ## §9 Forms, colour and words
 
@@ -409,7 +407,7 @@ makes it false.
   at a roadmap's cap of steps is refused where it is tapped; and a roadmap's kinds are added, named, described,
   recolored and removed on Roadmap Details' Kinds page, and in a sheet over the step form from its *Edit Kinds*. The
   step form sets a step's name, description and kind, what it requires, what it opens,
-  the links it shares and the roadmap it opens, and only the New step form has Coach's composer (§8). A step's page holds the person's workspace of
+  the links it shares and the roadmap it opens. A step's page holds the person's workspace of
   it, subtasks, a note and links read live from their overlay on the phone's copy, each written by an act of the
   domain, and its History, and its menu has no *Copy Link* but on a reader's cover; the note's
   field sets bold and italic alone, from the system's Format menu on iOS 26. A reader's cover shows what a step's

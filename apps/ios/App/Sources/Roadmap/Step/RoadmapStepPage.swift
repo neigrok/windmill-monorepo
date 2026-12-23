@@ -132,34 +132,26 @@ struct RoadmapStepPage: View {
           if roadmap.addLink(address, titled: title, to: row.id) { addingLink = false }
         }
       }
-      .roadmapFoot(roadmap, away: addingSubtask || addingLink, holdsComposer: roadmap.owns && roadmap.root.coach != nil) {
-        // 11.3: with Coach, a page with a primary, Complete or the roadmap's (07.2), has the composer minimised to a Coach
-        // circle beside it, which opens it about the step; any other page of the person's own has the composer itself. At
-        // the accessibility sizes the primary takes the foot's width and the circle stands under it (12.2).
-        let coach = roadmap.owns ? roadmap.root.coach : nil
+      .roadmapFoot(roadmap, away: addingSubtask || addingLink) {
+        // Complete, or the roadmap's primary (07.2), leads an Up next step's foot with Ask Coach beside it, and at the
+        // accessibility sizes over it (12.2); on any other page of the person's own Ask Coach is the foot's one button.
         let opened = roadmap.owns && row.card.column == .upNext
           ? row.opening.flatMap { OpenedPrimary(roadmap: roadmap, row: row, opening: $0) } : nil
-        let hasPrimary = row.completes || opened != nil
-        if let coach, !coach.sheet, coach.focused || !hasPrimary {
-          CoachComposer(coach: coach, entry: .step, room: roadmap, step: (row.id, row.step.label))
-            .padding(.horizontal, CapsuleLayout.margin(isTyping: coach.focused)).padding(.vertical, 6)
-        } else if hasPrimary {
-          let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: RoomSpace.related))
-            : AnyLayout(HStackLayout(spacing: RoomSpace.related))
-          layout {
-            if row.completes {
-              Button { roadmap.complete(row, by: .page) } label: { Text("Complete").frame(maxWidth: .infinity) }
-                .buttonStyle(RoomPrimaryStyle(room: .roadmap)).accessibilityIdentifier("roadmap-complete")
-            } else if let opened {
-              opened
-            }
-            if let coach, !coach.sheet {
-              Button("Ask Coach", systemImage: "bubble.left.and.bubble.right") { coach.open(in: roadmap, about: (row.id, row.step.label), from: .step) }
-                .modifier(GlassCircle(largeContent: Label("Ask Coach", systemImage: "bubble.left.and.bubble.right")))
-                .accessibilityIdentifier("roadmap-coach-circle")
-            }
-          }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
-        }
+        let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .trailing, spacing: RoomSpace.related))
+          : AnyLayout(HStackLayout(spacing: RoomSpace.related))
+        layout {
+          if row.completes {
+            Button { roadmap.complete(row, by: .page) } label: { Text("Complete").frame(maxWidth: .infinity) }
+              .buttonStyle(RoomPrimaryStyle(room: .roadmap)).accessibilityIdentifier("roadmap-complete")
+          } else if let opened {
+            opened
+          }
+          if roadmap.owns, let coach = roadmap.coach {
+            Button("Ask Coach", systemImage: "bubble.left.and.bubble.right") { coach.ask(in: roadmap, about: (row.id, row.step.label), from: .step) }
+              .modifier(GlassCircle(largeContent: Label("Ask Coach", systemImage: "bubble.left.and.bubble.right")))
+              .accessibilityIdentifier("roadmap-ask-coach")
+          }
+        }.padding(.horizontal, RoomSpace.inset).padding(.vertical, 6)
       }
   }
 

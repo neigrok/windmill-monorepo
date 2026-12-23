@@ -43,7 +43,7 @@ import WindmillPlatform
       return PlayedAiService.json(200, allowance)
     }
 
-    func cancel() { played.cancel() }
+    func cancel() {}
   }
 
   // The phone's replica, but for what a test has it do: refuse the writes `refuses` names, `stale`, as a sync engine refuses
@@ -185,8 +185,7 @@ import WindmillPlatform
     let bound = Agent.Seat(kind: .bound, key: "acct-1")
     let seat = read ?? { bound }
     let host = RoadmapTurnHost(runner: runner, profile: profile, telemetry: telemetry, seat: seat, textEvery: textEvery)
-    let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false },
-                               door: { [weak host] in host?.door ?? "room" })
+    let ports = CoachTelemetry(telemetry: telemetry, truncated: { [weak host] in host?.lastEnd?.truncated ?? false })
     let played = PlayedAiService(allowance: allowance, pace: .zero)
     let answering = Answering(played)
     let client = WitnessedAiClient(ServiceAiClient(transport: answering, clock: AiSystemClock(), diagnostics: ports,
@@ -195,7 +194,6 @@ import WindmillPlatform
     let turn = Turn(host: host, client: relay, telemetry: ports, runtime: CoachRuntime(clock: AiSystemClock(), lease: NoLease(), answers: services, expired: {}))
     let coach = RoadmapCoach(runner: runner, engine: .init(turn: turn, client: client, host: host), profile: profile, telemetry: telemetry,
                              seat: seat, installation: installation, online: { online }, services: services, freshness: { SyncFreshness() })
-    coach.played = played
     coach.room = room
     room.coach = coach
     let planted = try RoadmapFixture.plantLearnToSail(runner, done: ["choose", "parts"])
@@ -264,7 +262,8 @@ import WindmillPlatform
   @Test func aDirectWriteRaisesTheSheetOnItsReceiptAndTheEngineKeepsNothingOfIt() async throws {
     let phone = try await phone()
     let read = step("read", of: phone)
-    phone.coach.open(in: phone.room, about: read, from: .row)
+    phone.coach.ask(in: phone.room, about: read, from: .row)
+    phone.coach.sheet = false
     await phone.coach.send("add a subtask: note the wind direction")
 
     let receipt = CoachReceipt(ability: "update_node", treeId: phone.planted.tree.description, nodeId: read.id, label: "Read the wind", change: .changed,
@@ -281,7 +280,7 @@ import WindmillPlatform
 
   @Test func aCompletionCoachWritesIsItsReceiptAndTheStepIsDone() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("I finished Read the wind")
     let receipt = try #require(phone.coach.conversation?.messages.last?.receipts?.first?.receipt)
     #expect(receipt.change == .completed && CoachReceiptLine.words(receipt) == "Marked done · Read the wind")
@@ -297,7 +296,7 @@ import WindmillPlatform
       throw AppFailure(message: "no turn")
     }
     _ = try phone.runner.runAct(RoadmapDomain.EndTurn(other.coach, state: .completed, text: "Sailing first."))
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.show(other.thread)
     #expect(phone.coach.about == .init(treeId: nil, step: nil, stepLabel: nil, writes: false))
     await phone.coach.send("add a subtask: check the tide")
@@ -330,7 +329,7 @@ import WindmillPlatform
     let deepest = try #require(inside.inside)
     let order = try #require(deepest.shown?.rows.values.first { $0.step.label == "Order at a café" })
 
-    phone.coach.open(in: deepest, about: (order.id, order.step.label), from: .row)
+    phone.coach.ask(in: deepest, about: (order.id, order.step.label), from: .row)
     #expect(phone.coach.about == .init(treeId: spanish.tree.description, step: order.id, stepLabel: "Order at a café", writes: true))
     await phone.coach.send("add a subtask: practise ordering")
     let thread = try #require(phone.coach.conversation?.thread)
@@ -340,7 +339,7 @@ import WindmillPlatform
 
     // The composer at the foot of the room one deep asks about *Learn to sail*, and starts a conversation of its own.
     phone.coach.focused = false
-    phone.coach.open(in: inside, from: .foot)
+    phone.coach.ask(in: inside, from: .foot)
     #expect(phone.coach.about?.treeId == sail.tree.description && phone.coach.thread == nil)
   }
 
@@ -352,7 +351,7 @@ import WindmillPlatform
     _ = try phone.runner.runAct(BeginRound(stale.coach, callId: "AAAAAAAAAAAAAAAAAAAAAA", text: ""))
     let recovering = Task { await phone.coach.recover() }
     for _ in 0..<3 { await Task.yield() }
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Is this realistic?"
     await phone.coach.send()
     await recovering.value
@@ -365,7 +364,7 @@ import WindmillPlatform
   // A seat change holds Coach from its start until it has finished: a question sent between waits in the field.
   @Test func aQuestionSentWhileTheSeatChangesWaitsInTheField() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.seatWillChange()
     phone.coach.field = "Is this realistic?"
     await phone.coach.send()
@@ -377,7 +376,7 @@ import WindmillPlatform
 
   @Test func aSeatChangeMidTurnEndsItInterrupted() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     let asking = Task { await phone.coach.send("take your time") }
     for _ in 0..<500 where phone.coach.running == nil { await Task.yield() }
     try await Task.sleep(for: .milliseconds(500))
@@ -389,7 +388,7 @@ import WindmillPlatform
   // A seat the phone cannot read is reported and refuses the send, the question kept; it never becomes the anonymous seat.
   @Test func aSeatThePhoneCannotReadKeepsTheQuestion() async throws {
     let phone = try await phone(seat: { throw AppFailure(message: "the account could not be read") })
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Should I add a night sail?"
     await phone.coach.send()
     #expect(try phone.coach.field == "Should I add a night sail?" && phone.coach.thread == nil && (coachMessages(phone)).isEmpty)
@@ -410,23 +409,23 @@ import WindmillPlatform
 
   @Test func withNoConnectionTheQuestionStaysInTheFieldAndNothingIsWritten() async throws {
     let phone = try await phone(online: false)
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Should I add a night sail?"
     await phone.coach.send()
     #expect(phone.coach.field == "Should I add a night sail?" && phone.coach.notice == .offline && phone.coach.thread == nil)
     #expect(try phone.runner.read(CoachThread.scope) { try $0.repository(CoachThread.self).all(in: .drawn) }.isEmpty)
-    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "offline", "door": "room"]])
+    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "offline"]])
   }
 
   @Test func aSpentAllowanceGivesTheQuestionBackWithTheDayItRenews() async throws {
     let phone = try await phone(allowance: .spent)
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Should I add a night sail?"
     await phone.coach.send()
     #expect(phone.coach.field == "Should I add a night sail?" && phone.coach.thread == nil)
     #expect(phone.coach.notice == .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)))
     #expect(try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }.isEmpty, "a turn never admitted is withdrawn")
-    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed", "door": "room"]])
+    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed"]])
   }
 
   // The day a refusal names is its own allowance's, though a request after it, before the turn hears of the refusal, reads
@@ -438,7 +437,7 @@ import WindmillPlatform
       phone.answering.allowance = later
       _ = try? await phone.relay.base.allowance(profile: profile, seat: seat)
     }
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Should I add a night sail?"
     await phone.coach.send()
     #expect(phone.answering.reads == 1, "the later request read the other allowance")
@@ -454,12 +453,12 @@ import WindmillPlatform
       phone.answering.refused = ["tier": "free", "period": "calendar_month_utc", "limit": "0.5", "used": "0.3", "reserved": "0.2", "remaining": "0",
                                  "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
                                  "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
-      phone.coach.open(in: phone.room, from: .foot)
+      phone.coach.ask(in: phone.room, from: .foot)
       phone.coach.field = "Should I add a night sail?"
       await phone.coach.send()
       #expect(phone.coach.notice == .allowanceHeld(signedIn: seat.kind == .bound))
       #expect(phone.coach.notice?.words == said)
-      #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed", "door": "room"]])
+      #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed"]])
     }
   }
 
@@ -472,12 +471,12 @@ import WindmillPlatform
       phone.answering.refused = ["tier": "free", "period": "calendar_month_utc", "limit": "0.5", "used": "0.4", "reserved": "0", "remaining": "0.1",
                                  "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
                                  "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
-      phone.coach.open(in: phone.room, from: .foot)
+      phone.coach.ask(in: phone.room, from: .foot)
       phone.coach.field = "Should I add a night sail?"
       await phone.coach.send()
       #expect(phone.coach.notice == .allowanceShort(signedIn: seat.kind == .bound))
       #expect(phone.coach.notice?.words == said)
-      #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed", "door": "room"]])
+      #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "allowanceUsed"]])
     }
   }
 
@@ -487,7 +486,7 @@ import WindmillPlatform
     let phone = try await phone(textEvery: .seconds(3_600))
     phone.relay.round = [AiEvent(id: 1, name: "text", data: ["delta": .string(String(repeating: "x", count: 140_000))]),
                          AiEvent(id: 2, name: "ended", data: ["stop": "completed"])]
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Tell me everything"
     await phone.coach.send()
     let answer = try #require(try coachMessages(phone).first)
@@ -511,7 +510,7 @@ import WindmillPlatform
     let phone = try await phone()
     phone.replica.refuses.withLock { $0 = Self.ends }
     phone.relay.round = [AiEvent(id: 1, name: "text", data: ["delta": .string("Tie a bowline.")]), AiEvent(id: 2, name: "ended", data: ["stop": "completed"])]
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Where do I start?"
     await phone.coach.send()
     let messages = try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }
@@ -530,7 +529,7 @@ import WindmillPlatform
     phone.answering.refused = ["tier": "free", "period": "calendar_month_utc", "limit": "0.5", "used": "0.5", "reserved": "0", "remaining": "0",
                                "resetsAt": 1_796_083_200_000, "budgetResetsAt": .null, "code": "subject_exhausted",
                                "capabilities": ["text": ["large": "medium", "medium": "medium", "small": "small"], "transcription": false]]
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Should I add a night sail?"
     await phone.coach.send()
     let messages = try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }
@@ -549,13 +548,13 @@ import WindmillPlatform
   @Test func aTurnWhoseOpenBreaksAfterItsRecordsOpenedIsTakenBackWithItsQuestionGivenBack() async throws {
     let phone = try await phone()
     phone.replica.breaksReads.withLock { $0 = Self.opens }
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Where do I start?"
     await phone.coach.send()
     #expect(try phone.runner.read(CoachMessage.scope) { try $0.repository(CoachMessage.self).all(in: .drawn) }.isEmpty)
     #expect(try marks(phone) == 0)
     #expect(phone.coach.field == "Where do I start?" && phone.coach.notice == .didNotAnswer)
-    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "didNotAnswer", "door": "room"]])
+    #expect(events(phone, "roadmap_coach_ask_refused") == [["reason": "didNotAnswer"]])
     #expect(phone.telemetry.failures.withLock { $0 }.map { [$0.name: $0.properties] } == [["agent-host": ["failure_kind": "host"]]])
   }
 
@@ -570,10 +569,45 @@ import WindmillPlatform
     #expect(try marks(phone) == 0)
   }
 
+  // A turn an earlier version of the app asked in its New step form was marked before it recorded that it was told the draft. Left
+  // running as that version closed, it is read back and ends in words; and one that filled the draft reads by its receipt.
+  @Test func aTurnLeftRunningInTheNewStepFormOfAnEarlierVersionEndsInWords() async throws {
+    let phone = try await phone()
+    let tree = phone.planted.tree.description
+    guard case .committed(let filled, _) = try phone.runner.runAct(RoadmapDomain.OpenTurn(about: .init(treeId: tree), question: "Draft this step")) else {
+      throw AppFailure(message: "no turn")
+    }
+    let receipt = CoachReceipt(ability: DraftStep.name, treeId: tree, nodeId: "step0001", label: "", change: .drafted, fields: ["label", "kind"])
+    _ = try phone.runner.runAct(RoadmapDomain.EndTurn(filled.coach, state: .completed, text: "", calls: [CoachCall(ability: CoachCall.draft, treeId: tree)],
+                                                      receipts: [receipt]))
+    phone.engine.advance(ms: 1_000)
+    guard case .committed(let left, _) = try phone.runner.runAct(RoadmapDomain.OpenTurn(thread: filled.thread, question: "Make it open Leave the dock")) else {
+      throw AppFailure(message: "no turn")
+    }
+    _ = try phone.runner.runAct(BeginRound(left.coach, callId: "AAAAAAAAAAAAAAAAAAAAAA", text: ""))
+
+    await phone.coach.recover()
+    phone.coach.show(filled.thread)
+
+    let thread = CoachThreadView(coach: phone.coach, roadmap: phone.room, read: { _ in })
+    let conversation = try #require(phone.coach.conversation)
+    #expect(conversation.form == .newStep && CoachHistoryView.newStep("Learn to sail") == "Learn to sail · New Step")
+    #expect(thread.rows(in: conversation) == [
+      .question(id: filled.person.description, text: "Draft this step"),
+      .answer(id: "answer-\(filled.coach)", text: "", growing: false, links: thread.links(treeId: tree)),
+      .piece(.receipt(id: "\(filled.coach)-0", words: "Draft updated · Name, Kind", undone: false)),
+      .question(id: left.person.description, text: "Make it open Leave the dock"),
+      .answer(id: "answer-\(left.coach)", text: "", growing: false, links: thread.links(treeId: tree)),
+      .piece(.ended(left.coach, .completed)),
+    ])
+    #expect(CoachThreadView.ending(.completed) == "Coach couldn’t finish. Ask again.")
+    #expect(try marks(phone) == 0)
+  }
+
   // A conversation deleted from History goes at once with its proposals (11.7b), the one open among them.
   @Test func historyListsTheOpenRoadmapsConversationsAndADeletedOneIsGone() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("What’s next?")
     let thread = try #require(phone.coach.thread)
     #expect(phone.coach.history()?.current.map(\.thread.id) == [thread])
@@ -615,7 +649,7 @@ import WindmillPlatform
   @Test func aProposalIsItsCardItsReviewAndOneApply() async throws {
     let phone = try await phone()
     let before = try labels(phone)
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail")
 
     let card = try #require(proposals(phone).first)
@@ -649,7 +683,7 @@ import WindmillPlatform
   // 11.9b: a newer proposal about the roadmap replaces the pending one, whose card stays as the record with no buttons.
   @Test func aNewerProposalReplacesThePendingOne() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail")
     await phone.coach.send("Add a night sail too")
 
@@ -687,7 +721,7 @@ import WindmillPlatform
     guard case .refused(let refusal) = RoadmapProposals.answer(input, over: try StandingRoadmaps(reading: phone.runner), about: nil, ids: { _ in "" }) else {
       throw AppFailure(message: "the domain proposed about a roadmap it does not hold")
     }
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail in \(unknown)")
     let told = events(phone, "roadmap_coach_ability")
     #expect(refusal.code != .notOwner && told == [["name": RoadmapProposals.name, "outcome": refusal.code.rawValue]], "\(told)")
@@ -741,7 +775,7 @@ import WindmillPlatform
   // code.
   @Test func theReviewOfAProposalAboutADeletedRoadmapKeepsItsRowsAndSaysItIsGone() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail")
     let card = try #require(proposals(phone).first)
     _ = try phone.runner.runAct(LeavesTheList(tree: phone.planted.tree))
@@ -773,7 +807,7 @@ import WindmillPlatform
   // A pull while the review is open: once its changes stop folding, the proposal is out of date at once, and the foot says so.
   @Test func aChangeUnderAnOpenReviewMakesItsProposalOutOfDateAtOnce() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail")
     let card = try #require(proposals(phone).first)
     phone.coach.review(card.record)
@@ -787,7 +821,7 @@ import WindmillPlatform
   // An Apply that finds the proposal decided on another device writes nothing and is told with its own code.
   @Test func anApplyOfAProposalDecidedElsewhereIsToldAsAlreadyDecided() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail")
     let card = try #require(proposals(phone).first)
     phone.coach.review(card.record)
@@ -800,7 +834,7 @@ import WindmillPlatform
   @Test func rejectOnTheCardWritesNothing() async throws {
     let phone = try await phone()
     let before = try labels(phone)
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail")
     let card = try #require(proposals(phone).first)
     phone.coach.reject(card.record.id, from: .card)
@@ -812,7 +846,7 @@ import WindmillPlatform
   // 11.14: a step the proposal rewrites, written since, makes it out of date at Apply, and nothing is written.
   @Test func anApplyOverAStepWrittenSinceIsOutOfDate() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail")
     let card = try #require(proposals(phone).first)
     let rig = step("rig", of: phone)
@@ -830,7 +864,7 @@ import WindmillPlatform
   // server has taken the delete the copy has no name of it, and the review says only that the suggestion is out of date.
   @Test func theReviewOverAStepDeletedSinceIsOutOfDateAtOnce() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail")
     let card = try #require(proposals(phone).first)
     _ = try phone.runner.runAct(DeleteStep(tree: phone.planted.tree, step: ID(RecordID(step("rig", of: phone).id))))
@@ -856,7 +890,7 @@ import WindmillPlatform
   // §7: a row found `applying` as Coach starts, its act landed before the process ended, is settled: the proposal is applied.
   @Test func aRowFoundApplyingAsCoachStartsIsSettled() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail")
     let card = try #require(proposals(phone).first)
     _ = try phone.runner.runAct(ApplyProposal(card.record.id))
@@ -917,7 +951,7 @@ import WindmillPlatform
   // the records, and becomes a proposal whose answer says the photo was read.
   @Test func aPhotoGoesWithItsQuestionStaysOnThisPhoneAndBecomesAProposal() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.attach(Self.photo(), from: .library)
     let picture = try #require(phone.coach.picture)
     #expect(picture.width == 64 && picture.height == 48 && picture.model.count <= CoachPhotoPreparation.modelBytes)
@@ -964,35 +998,32 @@ import WindmillPlatform
     #expect(phone.coach.picture == nil && events(phone, "roadmap_coach_picture_removed") == [[:]])
   }
 
-  // Coach not on: no allowance read, a send asks over its place with nothing sent, and the place going takes its ask.
+  // Coach not on: no allowance read, a send asks over the sheet with nothing sent, and the sheet going takes its ask.
   @Test func aSendAsksToTurnCoachOnAndNothingLeavesThePhoneBeforeIt() async throws {
     var installations = 0
     let services = AiServicesModel.answered(on: [])
     let phone = try await phone(seat: { Agent.Seat(kind: .anon, key: "installation") }, installation: { installations += 1 }, services: services)
     phone.answering.allowance = phone.answering.played.allowanceJSON
 
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Half a question"
-    phone.coach.sheet = true
     await phone.coach.send()
-    let overSheet = phone.coach.ask(over: .sheet)
-    let overRoom = phone.coach.ask(over: .room)
-    phone.coach.withdrawAsk(over: .sheet)
-    phone.coach.sheet = false
+    let raised = phone.coach.raisedAsk?.ask
+    phone.coach.withdrawAsk()
 
-    #expect(overSheet == AiAsk(feature: .coach, kind: .ask) && overRoom == nil)
-    #expect(phone.coach.ask(over: .sheet) == nil && phone.coach.field == "Half a question" && phone.coach.thread == nil)
+    #expect(raised == AiAsk(feature: .coach, kind: .ask) && phone.coach.raisedAsk == nil)
+    #expect(phone.coach.field == "Half a question" && phone.coach.thread == nil)
 
     await phone.coach.send("What’s next?")
-    let ask = try #require(phone.coach.ask(over: .room))
+    let ask = try #require(phone.coach.raisedAsk?.ask)
     phone.coach.answered(ask, services.answer(ask, with: .notNow))
     for _ in 0..<10 { await Task.yield() }
 
-    #expect(phone.coach.ask(over: .room) == nil && phone.coach.field == "Half a question" && phone.coach.thread == nil)
+    #expect(phone.coach.raisedAsk == nil && phone.coach.field == "Half a question" && phone.coach.thread == nil)
     #expect(installations == 0 && phone.answering.reads == 0)
 
     await phone.coach.send("What’s next?")
-    let again = try #require(phone.coach.ask(over: .room))
+    let again = try #require(phone.coach.raisedAsk?.ask)
     await phone.coach.answered(again, services.answer(again, with: .turnOn))?.value
 
     let conversation = try #require(phone.coach.conversation)
@@ -1007,15 +1038,14 @@ import WindmillPlatform
                                    clock: SimClock(wallMs: 5_000), telemetry: telemetry)
     let phone = try await phone(seat: { Agent.Seat(kind: .anon, key: "installation") }, services: services)
 
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Half a question"
-    phone.coach.sheet = true
     await phone.coach.send()
     let raised = phone.room.raisesSheet
 
     phone.room.sendSheetsAway()
 
-    #expect(raised && !phone.room.raisesSheet && phone.coach.ask(over: .sheet) == nil && !phone.coach.sheet)
+    #expect(raised && !phone.room.raisesSheet && phone.coach.raisedAsk == nil && !phone.coach.sheet)
     #expect(phone.coach.field == "Half a question" && telemetry.all.isEmpty)
   }
 
@@ -1025,12 +1055,12 @@ import WindmillPlatform
     let phone = try await phone(seat: { Agent.Seat(kind: .anon, key: "installation") },
                                 installation: { services.change(.coach, to: .off, from: .settings) }, services: services)
 
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "Half a question"
     await phone.coach.send()
 
     #expect(phone.coach.field == "Half a question" && phone.coach.thread == nil && phone.coach.conversation == nil)
-    #expect(phone.coach.running == nil && phone.coach.ask(over: .room) == nil)
+    #expect(phone.coach.running == nil && phone.coach.raisedAsk == nil)
   }
 
   // The first question signed out waits for the installation: the draft as it stands once it is taken goes, a photo removed
@@ -1038,7 +1068,7 @@ import WindmillPlatform
   @Test func theFirstQuestionSignedOutSendsTheDraftAsItStandsOnceThePhoneMayAsk() async throws {
     let installing = AsyncStream<Void>.makeStream()
     let phone = try await phone(seat: { Agent.Seat(kind: .anon, key: "installation") }, installation: { for await _ in installing.stream { return } })
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.coach.field = "What’s next?"
     let sending = Task { await phone.coach.send() }
     await Task.yield()
@@ -1053,7 +1083,7 @@ import WindmillPlatform
   // Sign-out takes the room's Coach draft with the seat: its words, its photo, the conversation and the review open.
   @Test func aSeatChangeClearsTheDraftTheConversationAndTheReview() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.send("Plan a supervised sail")
     let card = try #require(proposals(phone).first)
     phone.coach.review(card.record)
@@ -1067,7 +1097,7 @@ import WindmillPlatform
   // A conversation deleted forgets at once the photo its question kept on this phone.
   @Test func aDeletedConversationsPhotoIsForgotten() async throws {
     let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
+    phone.coach.ask(in: phone.room, from: .foot)
     await phone.coach.attach(Self.photo(), from: .library)
     phone.coach.field = "What is this?"
     await phone.coach.send()
@@ -1094,171 +1124,6 @@ import WindmillPlatform
     phone.coach.start()
     phone.coach.stopSweeping()
     #expect(try !kept())
-  }
-
-  // MARK: - The New step form (Roadmap · iOS 05.9 to 05.15)
-
-  // The New step form over the room, its composer the one Coach has, as the form's sheet enters it as it appears.
-  func form(_ phone: Phone) throws -> StepDraft {
-    phone.room.newStep(from: .foot)
-    let draft = try #require(phone.room.draft)
-    phone.coach.enter(draft)
-    return draft
-  }
-
-  // The draft as the form shows it: its name, description, kind and the names of what it requires and opens.
-  func shown(_ draft: StepDraft) -> [String] {
-    [draft.name, draft.description, draft.kind, draft.names(.requires).joined(separator: ", "), draft.names(.opens).joined(separator: ", ")]
-  }
-
-  func steps(_ phone: Phone) throws -> Int {
-    try phone.runner.read(phone.planted.tree.tree) { try $0.repository(RoadmapStep.self).all(in: .drawn).count }
-  }
-
-  // 05.9, 05.9b, 05.15: *Draft this step* sends its own words; Coach fills the fields it names onto the draft as it stands,
-  // keeping the name the person typed, and writes nothing. Create then writes the step, told as one Coach filled.
-  @Test func aSentenceInTheFormFillsTheDraftAndCreateWritesIt() async throws {
-    let phone = try await phone()
-    phone.coach.field = "What’s next?"
-    let draft = try form(phone)
-    #expect(phone.coach.field.isEmpty && phone.coach.about?.treeId == phone.planted.tree.description && phone.coach.thread == nil)
-    draft.name = "Reefing basics"
-    await phone.coach.send(CoachComposer.drafting[0])
-
-    let learnToSail = ["Reefing basics", "How to reduce sail area safely in stronger wind.", "olive", "Read the wind", "Leave the dock"]
-    #expect(shown(draft) == learnToSail)
-    #expect(try steps(phone) == 8, "nothing is written until Create")
-    #expect(phone.room.band == nil && !phone.coach.sheet && draft.answer == nil && draft.commits)
-    let conversation = try #require(phone.coach.conversation)
-    #expect(conversation.form == .newStep && conversation.thread.stepId == nil && conversation.messages.map(\.text) == ["Draft this step", ""])
-    let answer = conversation.messages[1]
-    #expect(answer.calls?.map(\.ability) == [CoachCall.context, CoachCall.draft, DraftStep.name] && answer.calls?.last?.outcome == "ok")
-    let receipt = CoachReceipt(ability: DraftStep.name, treeId: phone.planted.tree.description, nodeId: draft.step.description, label: "",
-                               change: .drafted, fields: ["description", "kind", "requires", "opens"])
-    #expect(answer.receipts == [.read(receipt)])
-    #expect(CoachReceiptLine.words(receipt) == "Draft updated · Description, Kind, Requires, Opens")
-
-    draft.save()
-    #expect(try steps(phone) == 9)
-    #expect(events(phone, "roadmap_coach_draft") == [["step": "requested", "via": "suggestion"], ["step": "filled", "fields": "4"]])
-    #expect(events(phone, "roadmap_coach_ability") == [["name": "draft_step", "outcome": "ok"]])
-    #expect(events(phone, "roadmap_coach_turn").first?["door"] == "form")
-    #expect(events(phone, "roadmap_board_create").last == ["step": "saved", "column": "locked", "coached": "true"])
-  }
-
-  // 05.12, R-6: the form stays live while Coach writes, and only Create waits; a sentence typed fills only the fields Coach
-  // names, and a hand edit of one of them makes that field the person's own.
-  @Test func aHandEditOfAFieldCoachWroteIsThePersonsOwn() async throws {
-    let phone = try await phone()
-    let draft = try form(phone)
-    draft.description = "My own words."
-    phone.coach.field = "Reefing"
-    await phone.coach.send()
-    #expect(shown(draft) == ["Reefing basics", "How to reduce sail area safely in stronger wind.", "olive", "Read the wind", ""])
-    #expect(phone.coach.conversation?.messages.last?.receipts?.first?.receipt?.fields == ["label", "description", "kind", "requires"])
-    #expect(events(phone, "roadmap_coach_draft").last == ["step": "filled", "fields": "4"])
-    draft.description = "Reduce sail before the wind builds."
-    #expect(draft.coachFill?.written == [.label, .kind, .requires])
-    #expect(shown(draft) == ["Reefing basics", "Reduce sail before the wind builds.", "olive", "Read the wind", ""])
-  }
-
-  // 05.11, 05.11b: a question back, or a fill the check refused, leaves the draft as it was; Coach's words
-  // stand over the composer, which asks for a reply, until the first hand edit.
-  @Test func aQuestionBackOrARefusedFillLeavesTheDraftAndItsWordsStandUntilAHandEdit() async throws {
-    let phone = try await phone()
-    let draft = try form(phone)
-    draft.name = "Reef"
-    phone.coach.field = "Something for stronger wind"
-    await phone.coach.send()
-    #expect(shown(draft) == ["Reef", "", "sky", "", ""] && !phone.coach.sheet)
-    let asked = try #require(phone.coach.conversation?.messages.last)
-    #expect(draft.answer == asked.id && asked.text == "Reefing or heaving to? Each is a step of its own." && asked.receipts == [])
-
-    phone.engine.advance(ms: 1_000)
-    phone.coach.field = "Make it need and open Read the wind"
-    await phone.coach.send()
-    let refused = try #require(phone.coach.conversation?.messages.last)
-    #expect(refused.calls?.compactMap { $0.ability == DraftStep.name ? $0.outcome : nil } == ["closes-cycle"])
-    #expect(refused.text.hasPrefix("Read the wind can’t come both before and after this step") && refused.receipts == [])
-    #expect(shown(draft) == ["Reef", "", "sky", "", ""] && draft.answer == refused.id)
-    #expect(events(phone, "roadmap_coach_ability") == [["name": "draft_step", "outcome": "closes-cycle"]])
-    #expect(events(phone, "roadmap_coach_draft") == [["step": "requested", "via": "typed"], ["step": "requested", "via": "typed"]])
-
-    draft.kind = "gold"
-    #expect(draft.answer == nil)
-  }
-
-  // 05.12, 05.15: while Coach writes, Create waits; closing the form stops the turn, which fills nothing and reads Stopped in
-  // the form's conversation, and the room's composer comes back as it was.
-  @Test func closingTheFormStopsItsTurnAndGivesTheRoomItsComposerBack() async throws {
-    let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
-    phone.coach.field = "What’s next?"
-    let draft = try form(phone)
-    draft.name = "Reefing basics"
-    let asking = Task { await phone.coach.send("Make it open Leave the dock") }
-    for _ in 0..<500 where phone.coach.running == nil { await Task.yield() }
-    // The turn has opened, told the draft, before the form closes.
-    try await Task.sleep(for: .milliseconds(500))
-    #expect(phone.coach.running?.drafting == true && phone.coach.running?.line == "Drafting the step…" && !draft.commits && draft.drafting)
-    let thread = phone.coach.thread
-    phone.coach.leave(draft)
-    await asking.value
-    #expect(phone.coach.form == nil && phone.coach.field == "What’s next?" && phone.coach.thread == nil && phone.coach.running == nil)
-    #expect(shown(draft) == ["Reefing basics", "", "sky", "", ""])
-    #expect(try coachMessages(phone).map(\.state) == [.stopped])
-    phone.coach.show(try #require(thread))
-    #expect(phone.coach.conversation?.form == .newStep)
-    #expect(events(phone, "roadmap_coach_stopped") == [["cause": "form_closed"]])
-  }
-
-  // 05.13, 05.14: offline, or with the allowance used, nothing is sent: the sentence stays in the form's field, the band slot
-  // says why, and the draft is untouched.
-  @Test func offlineOrWithTheAllowanceUsedTheSentenceStaysAndTheDraftIsUntouched() async throws {
-    for (online, allowance) in [(false, PlayedAiService.Allowance.ok), (true, .spent)] {
-      let phone = try await phone(allowance: allowance, online: online)
-      let draft = try form(phone)
-      phone.coach.field = "Reefing"
-      await phone.coach.send()
-      #expect(phone.coach.field == "Reefing" && phone.coach.thread == nil && shown(draft) == ["", "", "sky", "", ""])
-      #expect(phone.coach.notice == (online ? .allowanceUsed(signedIn: true, renews: Instant(ms: 1_796_083_200_000)) : .offline))
-      #expect(events(phone, "roadmap_coach_ask_refused").map { $0["door"] } == ["form"])
-    }
-  }
-
-  // A hand edit of a field Coach wrote, mid-turn, makes that field the person's own; a later call of the same turn still
-  // fills the draft beside it, and Create counts the draft as Coach's again.
-  @Test func aLaterFillOfTheTurnLandsAfterAHandEditAndKeepsThePersonsWords() async throws {
-    let phone = try await phone()
-    let draft = try form(phone)
-    let tools = RoadmapToolHost(runner: phone.runner, about: phone.planted.tree.description, settles: true) { _, _ in }
-    let tree = JSON.string(phone.planted.tree.description)
-    draft.asked(answeredBy: ID(RecordID("m_review")))
-    guard case .success(let first) = try tools.draft(["treeId": tree, "label": "Reefing"], into: draft.drafted) else { Issue.record("refused"); return }
-    draft.fill(first)
-    draft.name = "Reefing basics"
-    #expect(draft.coachFill?.written == [] && !draft.coached)
-    guard case .success(let second) = try tools.draft(["treeId": tree, "description": "Before the wind builds."], into: draft.drafted) else { Issue.record("refused"); return }
-    #expect(second.filled == [.description])
-    draft.fill(second)
-    #expect(draft.description == "Before the wind builds." && draft.coachFill?.written == [.description] && draft.coached)
-    #expect(draft.name == "Reefing basics")
-  }
-
-  // A room turn still running as a New step form opens is the room's: it holds nothing of the form's, whose Create stays on.
-  @Test func aRoomTurnHoldsNothingOfTheForm() async throws {
-    let phone = try await phone()
-    phone.coach.open(in: phone.room, from: .foot)
-    let asking = Task { await phone.coach.send("take your time") }
-    for _ in 0..<500 where phone.coach.running == nil { await Task.yield() }
-    try await Task.sleep(for: .milliseconds(500))
-    let draft = try form(phone)
-    draft.name = "Reefing basics"
-    #expect(phone.coach.running?.drafting == false && !draft.drafting && draft.commits)
-    phone.coach.stop()
-    await asking.value
-    #expect(phone.coach.form === draft && phone.coach.field.isEmpty && phone.coach.notice == nil && phone.coach.thread == nil)
-    #expect(events(phone, "roadmap_coach_stopped") == [["cause": "person"]])
   }
 }
 

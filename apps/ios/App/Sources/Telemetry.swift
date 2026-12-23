@@ -63,7 +63,6 @@ nonisolated enum TelemetryPrivacy {
     "roadmap_landing", "roadmap_write_cannot_land", "roadmap_kept", "roadmap_verb", "roadmap_export",
     "roadmap_coach_opened", "roadmap_coach_ask_refused", "roadmap_coach_turn", "roadmap_coach_ability", "roadmap_coach_stopped",
     "roadmap_coach_picture_added", "roadmap_coach_picture_failed", "roadmap_coach_picture_removed", "roadmap_proposal_review_opened",
-    "roadmap_coach_draft",
     "roadmap_proposal_decided",
     "journal_talk_refused", "journal_talk_started", "journal_talk_ended", "journal_talk_undone", "journal_talk_band", "journal_talk_recovered",
     "journal_talk_recovery_waiting", "journal_talk_cancelled",
@@ -99,10 +98,10 @@ nonisolated enum TelemetryPrivacy {
     "phase": Set(TalkRefusal.Phase.allCases.map(\.rawValue)),
     // How a take of Talk ended, or a recovery of its mark: the logic's causes and a change of seat, the driver's; its length
     // in seconds as a bucket; and what began each of its bridges.
-    // A Roadmap Coach turn stopped: by the person's Stop, or by the New step form it was asked from closing. A question Roadmap
-    // Coach could not ask for its own wiring: from a composer Coach never opened, or with a profile that cannot be built.
+    // A question Roadmap Coach could not ask for its own wiring: from a composer Coach never opened, or with a profile that
+    // cannot be built.
     "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + RecoveryEnd.Cause.allCases.map(\.rawValue)
-                 + ["seat", "person", "form_closed", "unopened", "profile", "not_turned_on"]),
+                 + ["seat", "unopened", "profile", "not_turned_on"]),
     // The ask before an AI service is used (ai-consent.md): the feature, the choice that answered it, its new position and where.
     "feature": Set(AiFeature.allCases.map(\.rawValue)),
     "answer": Set(AiAskChoice.allCases.map(\.rawValue)),
@@ -123,18 +122,14 @@ nonisolated enum TelemetryPrivacy {
     "state": ["shown", "opened", "completed", "declined", "failed", "stopped", "interrupted"],
     "seat": ["anon", "bound"],
     // Roadmap Coach (roadmap-coach.md §13): where a person opened it, and whether a turn's answer was cut at its output cap.
-    // Of a fill of the New step form's draft: how many fields a turn changed, and whether Create wrote a draft Coach filled;
-    // how it was asked and where a turn was asked are under `via` and `door`.
-    "entry": ["foot", "step", "row", "sheet", "form"],
-    "fields": ["1", "2", "3", "4", "5", "6"],
-    "coached": ["true", "false"],
+    "entry": ["foot", "step", "row"],
     "truncated": ["true", "false"],
     // A proposal decided (§13): the state a person's Apply or Reject, or the review's opening, left it in; and where a photo
     // for Coach came from.
     "decision": ["applied", "rejected", "stale", "replaced"],
     "source": ["library", "camera", "file"],
     "target": ["workout", "routine", "none", "roadmap", "step", "root", "subtree"],
-    "name": ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats", "get_record", "list_notes", "list_bodyweight", "get_preferences", "create_routine", "create_exercise", "save_note", "share_session", "share_log", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "true", "false", "get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "set_progress", "update_node", "create_node", "connect", "propose_roadmap_change", "draft_step", "unoffered"],
+    "name": ["list_routines", "list_exercises", "list_sessions", "get_session", "get_sessions", "last_time", "get_last_times", "get_stats", "get_record", "list_notes", "list_bodyweight", "get_preferences", "create_routine", "create_exercise", "save_note", "share_session", "share_log", "propose_routine_change", "propose_routine_removal", "propose_workout_change", "revoke_share", "true", "false", "get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "list_trees", "set_progress", "update_node", "create_node", "connect", "propose_roadmap_change", "unoffered"],
     "code": Set(["already-decided", "gone", "debt_outstanding", "coach-turn-volume", "transport", "decode", "storage", "refusal", "other", "invalid_network", "roadmap-unavailable", "unknown-roadmap", "roadmap-not-ready", "not-owner", "out-of-scope", "over-limit", "unknown-step", "closes-cycle", "takes-every-start", "unknown-kind", "address-not-allowed", "opens-roadmap", "step-locked", "hue-taken", "roadmap-changed", "no-change", "no-draft", "product-refused", "one-proposal", "one-note", "unknown", "not-offered", "invalid-input", "seat-required", "not-writable", "bound_to_another_account", "invalid_transaction", "subscriptions_unavailable", "unauthorized", "timeout", "tls"])
       // The codes the Coach engine ends a turn with.
       .union(AiFailure.codes)
@@ -178,11 +173,11 @@ nonisolated enum TelemetryPrivacy {
     "step": ["confirm", "cancel", "ask", "details", "open", "switch", "search", "new", "rename", "saved", "discard", "pick", "close",
              "start", "end", "recolor", "delete", "delete_refused", "kind", "unfold", "shown", "ended", "edit", "save", "tooLong", "conflict",
              "read", "clear", "unread", "settings", "refused", "paste", "fork", "attach", "change", "detach", "copy", "discardAll",
-             "publish", "private", "link", "sign_in", "update", "requested", "filled",
+             "publish", "private", "link", "sign_in", "update",
              "checking"],
     "sort": ["roadmap", "newest", "oldest"],
     "what": ["words", "kind"],
-    "via": ["done", "act", "edit", "add", "typed", "suggestion"],
+    "via": ["done", "act", "edit", "add"],
     "read": ["loaded", "empty", "missing", "offline", "seeds", "failed"],
     "above": ["none", "some"],
     "length": ["0", "1-500", "501-2000", "2001-4500", "4501-5000"],

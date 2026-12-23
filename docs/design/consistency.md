@@ -1229,9 +1229,8 @@ words centred beneath in balanced lines.
   settle on one word.
 - **Roadmap · iOS · the composer's foot on iOS 26.** [Roadmap · iOS](ios/roadmap.md) stands the foot in one
   `.safeAreaBar(edge: .bottom)`. iOS 26 reports no focus for a text field in that bar, and Coach opens on its composer's
-  focus, so a foot that holds the composer (a step page's in a roadmap of the person's own, the conversation sheet's
-  and the New step form's) stands in `.safeAreaInset(edge: .bottom)` before iOS 27, as on iOS 18
-  (`RoadmapFoot`'s `holdsComposer`): a row passing beneath it goes under the bar material, not iOS 26's scroll edge. iOS 27
+  focus, so the conversation sheet's foot, which holds the composer, stands in `.safeAreaInset(edge: .bottom)` before
+  iOS 27, as on iOS 18 (`ReachBand`'s `holdsField`): a row passing beneath it goes under the bar material, not iOS 26's scroll edge. iOS 27
   keeps the bar. To draw or rule: the iOS 26 foot as built.
 - **Roadmap file · a prototype variable collection nothing on the iPhone pages binds.** *🧪 iOS 07 · Local picker
   state* held the state of boards that are deleted. No node on the Roadmap · iOS or Roadmap Coach page binds it;
@@ -1262,10 +1261,10 @@ words centred beneath in balanced lines.
   notice, opening the store sheet (05.6). The owner ruled on 2026-11-15 (Roadmap Coach R-12) that the web shows no
   such button while Windmill One cannot be bought there: the notice says the allowance is used up and when it
   returns. The web's 05 boards need that state drawn without the button.
-- **Roadmap Coach · "Stopped" in the room's threads.** Roadmap · iOS 05.15 draws a stopped turn, or one cut short as the
-  New step form closed, as *Stopped* under its question in the form's conversation, and the iPhone shows it there alone.
-  A turn stopped in any other conversation is recorded `stopped` the same way, and its thread shows its words so far with
-  no line saying it stopped; section 11 draws no such line. To draw or rule: whether every stopped turn reads *Stopped*.
+- **Roadmap Coach · an answer that ended with nothing to show.** No board draws a turn that was stopped, declined or cut
+  short before a word of its answer. The iPhone says how it ended under its question, *Stopped.*, *Coach declined to answer
+  this.* or *Coach couldn’t finish. Ask again.*, so no question stands unanswered with no reason; an answer that stopped
+  after some words shows those words alone. To draw or rule: whether those words should say it stopped too.
 - **Roadmap Coach · the sign-in question when the browser holds conversations (10.4).** Built as drawn: *Add to your
   account?* says in one sentence how many of the browser's roadmaps and conversations wait, with no list and no note, and
   Discard asks again, *Discard 2 roadmaps and 3 conversations?*; where the browser holds no conversation the question

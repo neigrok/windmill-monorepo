@@ -36,7 +36,7 @@ proposal pass ([iOS 08 · Coach](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJ
 ## The owner's rulings (2026-11-08)
 
 1. **Name.** "Coach" inside the Roadmap room: the same name, symbol and allowance as Gym's. The word "tending" is removed from every surface.
-2. **Where it lives on iOS.** On the open screen, not a tab: Ask Coach at the foot of the Board and the Graph, a composer at the foot of a step page and of the step form, and a sheet for its answers. Ask Coach also opens it about one step, from the step's long-press menu.
+2. **Where it lives on iOS.** On the open screen, not a tab: Ask Coach at the foot of the Board, the Graph and a step’s page, and a sheet for its answers. Ask Coach also opens it about one step, from the step's long-press menu.
 3. **Which writes land at once.** Your own simple one-step commands apply at once, with a receipt, and on the web with Undo. Everything else is a proposal card.
 4. **How a proposal is reviewed.** Graph first, and human review is mandatory:
    - A card never applies. It offers Reject and Review.

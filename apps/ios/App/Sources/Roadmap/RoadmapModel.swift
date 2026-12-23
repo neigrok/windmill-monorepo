@@ -481,8 +481,7 @@ final class RoadmapModel {
 
   // What a sheet or a cover the room raises over its screens is, by the room on the stack that raised it.
   enum Raised {
-    case newRoadmap, share, setAside, cover, coach, review
-    case aiAsk(RoadmapCoach.AskPlace)
+    case newRoadmap, share, setAside, cover, coach, aiAsk, review
     case paste(RoadmapModel), stepForm(RoadmapModel), kinds(RoadmapModel), details(RoadmapModel), exporter(RoadmapModel)
   }
 
@@ -629,7 +628,7 @@ final class RoadmapModel {
   // the system's exporter.
   var raised: [Raised] {
     var raised: [Raised] = []
-    if let place = coach?.raisedAsk?.over { raised.append(.aiAsk(place)) }
+    if coach?.raisedAsk != nil { raised.append(.aiAsk) }
     if newRoadmap != nil { raised.append(.newRoadmap) }
     if share != nil { raised.append(.share) }
     if landed.listOpen { raised.append(.setAside) }
@@ -670,7 +669,7 @@ final class RoadmapModel {
       case .share: share = nil
       case .setAside: landed.listOpen = false
       case .cover: break
-      case .aiAsk(let place): coach?.withdrawAsk(over: place)
+      case .aiAsk: coach?.withdrawAsk()
       case .coach: coach?.sheet = false
       case .review: coach?.closeReview()
       case .paste(let room): room.pasting?.cancel()

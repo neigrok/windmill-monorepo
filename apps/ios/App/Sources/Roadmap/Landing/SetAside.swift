@@ -119,6 +119,7 @@ extension CannotLand.Reason {
     case .capFilled: String(localized: "The roadmap reached its limit.")
     case .accessEnded: String(localized: "Editing access ended.")
     case .noteTooLong: String(localized: "The combined note is too long.")
+    case .stepDeleted: String(localized: "The step was deleted elsewhere.")
     }
   }
 }

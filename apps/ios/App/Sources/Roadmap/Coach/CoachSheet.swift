@@ -7,8 +7,7 @@ import WindmillPlatform
 // The conversation (Roadmap · iOS 11.5 to 11.8): a sheet at medium over the live room, which pulls up to large and is large
 // while the keyboard is up; Close, Coach over the conversation's scope, and History and New Chat in one capsule; the thread,
 // with each answer's steps as links, its line of what Coach read, and each direct write's receipt; the composer at its foot.
-// History and What Coach Read are pushed inside it, with no composer. Over the New step form (05.11c) it shows the form's one
-// conversation, with no History or New Chat.
+// History and What Coach Read are pushed inside it, with no composer.
 struct CoachSheet: View {
   enum Page: Hashable {
     case history
@@ -29,13 +28,11 @@ struct CoachSheet: View {
           ToolbarItem(placement: .cancellationAction) {
             SheetClose(word: "Close") { coach.sheet = false }.tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-coach-close")
           }
-          if coach.form == nil {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-              Button("History", systemImage: "clock.arrow.circlepath") { path.append(.history) }.tint(RoadmapPalette.ink)
-                .accessibilityIdentifier("roadmap-coach-history")
-              Button("New Chat", systemImage: "square.and.pencil") { coach.newChat() }.tint(RoadmapPalette.ink)
-                .accessibilityIdentifier("roadmap-coach-new-chat")
-            }
+          ToolbarItemGroup(placement: .topBarTrailing) {
+            Button("History", systemImage: "clock.arrow.circlepath") { path.append(.history) }.tint(RoadmapPalette.ink)
+              .accessibilityIdentifier("roadmap-coach-history")
+            Button("New Chat", systemImage: "square.and.pencil") { coach.newChat() }.tint(RoadmapPalette.ink)
+              .accessibilityIdentifier("roadmap-coach-new-chat")
           }
         }
         .navigationDestination(for: Page.self) { page in
@@ -46,27 +43,27 @@ struct CoachSheet: View {
         }
         // The room's band stands in the sheet's foot over the composer while the sheet is up.
         .roadmapFoot(roadmap, inSheet: true, holdsComposer: true) {
-          CoachComposer(coach: coach, entry: .sheet).padding(.horizontal, CapsuleLayout.margin(isTyping: coach.focused)).padding(.vertical, 6)
+          CoachComposer(coach: coach).padding(.horizontal, CapsuleLayout.margin(isTyping: coach.focused)).padding(.vertical, 6)
         }
     }
     .tint(RoadmapPalette.accent)
     .presentationDetents([.medium, .large], selection: $detent)
     .presentationBackgroundInteraction(.enabled(upThrough: .medium))
     .onChange(of: coach.focused, initial: true) { _, focused in if focused { detent = .large } }
-    // A send from the sheet's composer asks to turn Coach on over the sheet itself; the sheet gone, a review in its place included, takes the ask.
-    .aiServicesAsk(coach.ask(over: .sheet), services: coach.services) { ask, answer in coach.answered(ask, answer) }
-    .onDisappear { coach.withdrawAsk(over: .sheet) }
+    // A send asks to turn Coach on over the sheet itself; the sheet gone, a review in its place included, takes the ask.
+    .aiServicesAsk(coach.raisedAsk?.ask, services: coach.services) { ask, answer in coach.answered(ask, answer) }
+    .onDisappear { coach.withdrawAsk() }
   }
 
   // The scope, written only here (11.5): what the conversation is about, the roadmap's name, About the step it started from,
-  // or All roadmaps; and the New step form, of a conversation asked from it (05.11c, 05.15).
+  // or All roadmaps; and New Step, of a conversation an earlier version of the app began in its form.
   var scope: String {
     _ = coach.revision
     guard let treeId = coach.about?.treeId else { return String(localized: "All roadmaps") }
     if let step = coach.about?.step, let label = roadmap.label(of: step, in: treeId) {
       return String(localized: "About \(label)", comment: "The scope of a Coach conversation started from a step: the step's name")
     }
-    guard coach.form != nil || coach.conversation?.form == .newStep else { return roadmap.title(of: treeId) }
+    guard coach.conversation?.form == .newStep else { return roadmap.title(of: treeId) }
     return CoachHistoryView.newStep(roadmap.title(of: treeId))
   }
 }
@@ -100,7 +97,7 @@ struct CoachThreadView: View {
     case photo(CoachPicture)
     case receipt(id: String, words: String, undone: Bool)
     case elsewhere(ID<CoachMessage>)
-    case stopped(ID<CoachMessage>)
+    case ended(ID<CoachMessage>, CoachMessageState)
     case proposal(ID<CoachProposal>, revision: Int)
 
     var id: String {
@@ -108,7 +105,7 @@ struct CoachThreadView: View {
       case .photo(let picture): "photo-\(picture.id)"
       case .receipt(let id, _, _): "receipt-\(id)"
       case .elsewhere(let message): "elsewhere-\(message)"
-      case .stopped(let message): "stopped-\(message)"
+      case .ended(let message, _): "ended-\(message)"
       case .proposal(let proposal, _): "proposal-\(proposal)"
       }
     }
@@ -183,12 +180,16 @@ struct CoachThreadView: View {
 
     if message.state == .running, running == nil { rows.append(.piece(.elsewhere(message.id))) }
 
-    // A turn of the New step form stopped, or cut short as the form closed (05.15).
-    if message.state == .stopped, conversation.form == .newStep { rows.append(.piece(.stopped(message.id))) }
-
     // Each proposal the answer minted, as its card (11.9).
     let proposals = conversation.proposals(of: message.id).compactMap { coach.proposal($0) }
-    return rows + proposals.map { .piece(.proposal($0.record.id, revision: coach.revision)) }
+    rows += proposals.map { .piece(.proposal($0.record.id, revision: coach.revision)) }
+
+    // An answer that ended with nothing to show for it says how it ended, one an earlier version of the app left running in
+    // its New step form among them; the last one's notice says it over the composer while it stands there.
+    let isSilent = text.isEmpty && proposals.isEmpty && message.receipts?.isEmpty != false
+    let isNoticed = coach.notice != nil && message.id == conversation.messages.last?.id
+    if message.state != .running, isSilent, !isNoticed { rows.append(.piece(.ended(message.id, message.state))) }
+    return rows
   }
 
   static func answerRow(_ message: ID<CoachMessage>) -> String { "answer-\(message)" }
@@ -199,7 +200,7 @@ struct CoachThreadView: View {
     case .receipt(_, let words, let undone):
       note(words, symbol: undone ? "arrow.counterclockwise" : "checkmark").accessibilityIdentifier("roadmap-coach-receipt")
     case .elsewhere: Text("Answering on another device…").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
-    case .stopped: note(String(localized: "Stopped"), symbol: "stop.fill").accessibilityIdentifier("roadmap-coach-stopped")
+    case .ended(_, let state): Text(Self.ending(state)).font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-ended")
     case .proposal(let id, _):
       if let shown = coach.conversation?.proposals.first(where: { $0.proposal.id == id }), let proposal = coach.proposal(shown) {
         CoachProposalCard(coach: coach, proposal: proposal)
@@ -223,6 +224,15 @@ struct CoachThreadView: View {
     }
     .frame(width: 132, height: 132).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).frame(maxWidth: .infinity, alignment: .trailing)
     .accessibilityIdentifier("roadmap-coach-question-photo")
+  }
+
+  // How an answer with nothing else to show ended, in gym Coach's words.
+  static func ending(_ state: CoachMessageState) -> String {
+    switch state {
+    case .stopped: String(localized: "Stopped.")
+    case .declined: String(localized: "Coach declined to answer this.")
+    case .completed, .failed, .interrupted, .running: String(localized: "Coach couldn’t finish. Ask again.")
+    }
   }
 
   // The question an answer answers: the person's message said before it.
@@ -310,7 +320,7 @@ struct CoachHistoryView: View {
       }
   }
 
-  // A row's tag: what the conversation is about, the New step form it was asked from (05.15), and the proposal it minted, its
+  // A row's tag: what the conversation is about, New Step where an earlier version of the app began it in its form, and the proposal it minted, its
   // changes counted and its state where it is not pending; one out of date by its state alone, as 11.7 draws it, since
   // nothing of it can be applied.
   func tag(_ row: CoachHistory.Row) -> String {
@@ -337,7 +347,7 @@ struct CoachHistoryView: View {
     return parts.joined(separator: " · ")
   }
 
-  // A conversation asked from the New step form: its roadmap's name, and the form's.
+  // A conversation an earlier version of the app began in its New step form: its roadmap's name, and the form's.
   static func newStep(_ roadmap: String) -> String {
     String(localized: "\(roadmap) · New Step", comment: "The scope of a Coach conversation asked from the New step form: the roadmap's name")
   }
@@ -425,10 +435,8 @@ struct CoachSheets: ViewModifier {
   func body(content: Content) -> some View {
     if let coach = roadmap.coach {
       // One sheet: the conversation, or the review in its place, which gives way to it again on Apply, Reject or Close.
-      // While the New step form stands, the conversation is raised over the form, not over the room.
-      // A send from the room's composer asks to turn Coach on over the room.
       content
-        .sheet(isPresented: Binding(get: { coach.form == nil && (coach.sheet || coach.reviewing != nil) }, set: { shown in
+        .sheet(isPresented: Binding(get: { coach.sheet || coach.reviewing != nil }, set: { shown in
           guard !shown else { return }
           (coach.sheet, coach.reviewing) = (false, nil)
         })) {
@@ -440,8 +448,6 @@ struct CoachSheets: ViewModifier {
             }
           }.environment(app)
         }
-        .aiServicesAsk(coach.ask(over: .room), services: coach.services) { ask, answer in coach.answered(ask, answer) }
-        .onDisappear { coach.withdrawAsk(over: .room) }
     } else {
       content
     }

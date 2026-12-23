@@ -36,14 +36,9 @@ import SyncCore
     // A roadmap the person only reads is read, never written nor proposed to.
     let read = try profile.profile(seat: .bound, about: "t_0000000000000001", writes: false)
     #expect(read.tools.map(\.name) == ["get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics"])
-    // A turn from the New step form is offered its roadmap's reads and draft_step alone, so nothing lands behind the form.
-    let form = try profile.profile(seat: .anon, about: "t_0000000000000001", writes: true, drafting: true)
-    #expect(form.tools.map(\.name) == ["get_tree", "get_nodes", "find_nodes", "get_progress", "get_diagnostics", "draft_step"])
-    #expect(form.tools.filter(\.countsAsWrite).map(\.name) == ["draft_step"])
-    #expect(profile.context(draft: ["label": "Reef"]) == profile.words.contextLeads.newStep + "\n" + #"{"label":"Reef"}"#)
     // Each tool says strict as the catalog states it: the AI service takes a tool that does not say as strict, and the provider
     // refuses a request whose strict tools carry more than 24 optional parameters, as these ten do.
-    for offered in [roadmap, every, read, form] {
+    for offered in [roadmap, every, read] {
       #expect(offered.tools.map(\.strict) == offered.tools.map { tool in Catalog.roadmap.abilities.first { $0.name == tool.name }?.strict })
     }
   }

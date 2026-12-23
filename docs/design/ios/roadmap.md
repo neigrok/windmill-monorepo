@@ -95,10 +95,8 @@ which opens the room.
 
 ## Coach is on the open screen
 
-Coach is not a tab. *Ask Coach* is the foot of the Board and the Graph, and a circle beside a step page's primary; a
-step page in a roadmap of the person's own and the step form hold its composer: one glass capsule of attach
-(`paperclip`), the field and Send, with up to three suggestions as small glass buttons above it while focused. *Ask
-Coach* raises the conversation as a `.sheet` at `.medium` with the keyboard up and
+Coach is not a tab. *Ask Coach* is the foot of the Board, the Graph and a step's page, a circle beside the page's primary.
+It raises the conversation as a `.sheet` at `.medium` with the keyboard up and
 `.presentationBackgroundInteraction(.enabled(upThrough: .medium))`, so the screen behind stays live; *History* and
 *New Chat* are in the sheet's bar. While a turn runs the foot's capsule says what Coach is doing. A direct write is
 told by its receipt in the conversation, and nothing takes it back but an ordinary edit. The conversation is drawn as

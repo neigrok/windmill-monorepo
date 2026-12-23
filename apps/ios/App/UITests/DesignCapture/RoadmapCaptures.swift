@@ -1205,7 +1205,7 @@ final class RoadmapCaptures: DesignCapture {
   func testStepPageAtLargestText() {
     captureBoard("12.2-roadmap-step-page", in: Look.bothAtAX5) { look in
       let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      targets([app.buttons["roadmap-complete"], app.buttons["roadmap-coach-circle"]])
+      targets([app.buttons["roadmap-complete"], app.buttons["roadmap-ask-coach"]])
       return app
     }
   }
@@ -1259,7 +1259,7 @@ final class RoadmapCaptures: DesignCapture {
     try requireIOS18(board: "12.7")
     captureBoard("12.7-roadmap-step-page") { look in
       let app = stepPage(["Read the wind"], look, board: "roadmap-workspace")
-      XCTAssertTrue(app.buttons["roadmap-coach-circle"].waitForHittable(timeout: 10))
+      XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
       return app
     }
   }

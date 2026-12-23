@@ -49,7 +49,7 @@ import XCTest
     XCTAssertEqual(app.staticTexts["roadmap-step-roadmap-rule"].label, "Done when every step in Learn to sail is done.")
     XCTAssertFalse(app.buttons["roadmap-complete"].exists)
     XCTAssertEqual(app.buttons["roadmap-open-roadmap"].label, "Open Roadmap")
-    XCTAssertTrue(app.buttons["roadmap-coach-circle"].exists)
+    XCTAssertTrue(app.buttons["roadmap-ask-coach"].exists)
 
     app.buttons["roadmap-open-roadmap"].tap()
     XCTAssertTrue(app.navigationBars["Learn to sail"].waitForExistence(timeout: 10))

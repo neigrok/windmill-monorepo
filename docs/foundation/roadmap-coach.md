@@ -35,9 +35,9 @@ and receipts among them, and History's read are built on both domains (`turnReco
 signed in and signed out: Coach in the room runs on the Coach engine's Swift libraries with roadmap's profile over the phone's
 copy, with its composer, a photo, conversation and receipts, History and What Coach Read, and proposals: the card, the
 review drawing the changes on the Graph and listing them, and Apply as one act (`apps/ios/App/Sources/Roadmap/Coach/`),
-with no Undo there of a write, of an Apply or of a fill ([Roadmap on iOS](roadmap-ios.md) R-17).
-The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; the iPhone's New step form offers it,
-where Coach fills the form's draft and the form's Create writes the step (§8). The web's form has no composer.
+with no Undo there of a write or of an Apply ([Roadmap on iOS](roadmap-ios.md) R-17).
+The check of `draft_step` (§6.2) is built on both domains, which claim its vectors; no surface offers it, since neither's
+New step form has a composer (§8).
 On the web a turn runs for everyone, signed in and signed out: the page's Coach (`web/src/products/roadmap/coach/roadmapCoach.js`)
 runs it on the Coach engine with roadmap's profile and host over the room's standing roadmap,
 each direct write through the room's doors with its receipt and its Undo's fate, each proposal minted, a turn a closed tab
@@ -179,7 +179,7 @@ phrase, ui}`, `class` is `read`, `add`, `change` or `remove`, and `agent` is `ru
 | `create_node` | add | runs | on the copy | Adds one step, after the prerequisites named |
 | `connect` | add | runs | on the copy | Adds one link between two steps |
 | `propose_roadmap_change` | change | proposes | on the copy | Mints a proposal of one or more changes to one roadmap (§7) |
-| `draft_step` | add | drafts | on the form's draft | Fills the draft of the New step form a turn was asked from, which the person reviews and creates (§6.2). Offered only in that turn (§8) |
+| `draft_step` | add | drafts | on the form's draft | Fills the draft of the New step form a turn was asked from, which the person reviews and creates (§6.2). Offered only in that turn, which no surface asks (§8) |
 
 - No ability calls the backend. A signed-in device holds every roadmap its person owns, so
   `list_trees` and what a step's opened roadmap has come to are read from the copy. (R-5)
@@ -766,7 +766,9 @@ rule on minted ids has no part here (§6).
 reads and `draft_step` alone: not `list_trees`, which only a conversation about every roadmap is offered, and no direct
 write or proposal, so nothing lands behind the form. No other turn is offered `draft_step`. Its first content holds,
 after the context, the draft under a lead of its own, in `draft_step`'s shape, its `kind` the choice of the form's Kind
-list the draft wears (§6.2). One open form is one conversation, and closing the form stops its turn.
+list the draft wears (§6.2). One open form is one conversation, and closing the form stops its turn. No surface asks one:
+help with a new step starts in Ask Coach, which writes it or proposes it. A conversation an earlier iPhone began in its form
+stays in History under its tag and opens as any other, and an answer of its that ended with nothing to show says how it ended.
 
 **Tabs and the record.**
 
@@ -927,13 +929,12 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
 - The device emits, with no text of the person's or the model's:
   - `roadmap_coach_opened`, with the entry it was opened from;
   - `roadmap_coach_ask_refused`, with its reason, when a question could not be asked: offline, or an
-    access state, and `door`, `room` or `form`;
+    access state;
   - `roadmap_coach_turn`, with the turn's end state (§9), whether it was truncated, its refusal
-    code, and `door`, `room`, or `form` for a turn asked from the New step form;
+    code;
   - `roadmap_coach_ability`, with the ability and its outcome or refusal code, told by the turn's
     engine for each call it runs, as it tells gym's Coach's; the tool host tells none;
-  - `roadmap_coach_stopped`, with `cause`, `person` for Stop or `form_closed` for the New step form closing under its
-    turn; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
+  - `roadmap_coach_stopped`, with no property, as Stop is pressed; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
     or `file`; `roadmap_coach_picture_failed`, with `source` and `reason`, `unloaded` where the library, the file or the
     camera could not hand the photo over and `unsupported` where it is no photo the phone reads; `roadmap_coach_picture_removed`,
     with no property, as the photo is taken out of the draft; and `roadmap_proposal_review_opened`, with no property, since
@@ -950,10 +951,7 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
     longer holds the write;
   - `roadmap_proposal_undone`, on the web, with `outcome`, what the Undo of an applied proposal came to in the
     same words, `undone`, `skipped` or `unavailable` (`ProposalUndone`'s answer), told by the surface
-    that offered the Undo;
-  - `roadmap_coach_draft`, of the New step form's draft (§6.2), with `step`: `requested`, a sentence sent from the form,
-    with `via`, `typed` or `suggestion`; and `filled`, a turn that filled the draft ended, with `fields`, how many it
-    changed. Create's own event says whether a field it writes still holds what Coach filled.
+    that offered the Undo.
 - A direct write tells the room's Activity the row the room's own Board tells of the same change,
   the person's own (R-7) and told silently, since the person is in the conversation, not on the
   canvas: a new name, `renamed`, as the Board's step document tells it. The room tells no row of a
