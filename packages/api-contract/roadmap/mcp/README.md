@@ -34,16 +34,18 @@ such as the `limit` of `0.1` that a refusal quotes back as text.
 
 - `accounts`: each account's `id`, which a step's `caller` names, and its `name`.
 - `roadmaps`: the roadmaps that stand before the first step, each created as `create_tree` creates one, with the
-  default kinds, by its `owner` (an account id), under its `id` and `title`. Each default kind was then removed by
-  `remove_kind`, one write each: `removedKinds` names them, and their records stay, removed. `seq` is the roadmap's
-  sequence number those writes leave, from which every later receipt counts. A roadmap holds nothing else: no steps,
-  no guide.
-- `clock`: the server's clock. Its first reading in the session is `nowMs`, and each one after it is `stepMs` later.
-  No answer carries an instant: the clock only orders the edits.
+  default kinds, by its `owner` (an account id), under its `id` and `title`, at `createdAt`. Each default kind was
+  then removed by `remove_kind`, one write each: `removedKinds` names them, and their records stay, removed. `seq` is
+  the roadmap's sequence number those writes leave, from which every later receipt counts. A roadmap holds nothing
+  else: no steps, no guide.
+- `clock`: the server's clock, in milliseconds. It stands still while a step runs and moves between steps: step `n`
+  runs at `nowMs + n * stepMs`, however often the server reads its clock. `roadmap_list_trees` answers those instants
+  as `createdAt` and `updatedAt`.
 - `nextRoadmapId`: the id the next roadmap is minted with. Each later one counts up by one in hexadecimal, as 16
   digits after `t_`. A `create_tree` call draws the next id once its arguments pass, and a `create_subtree` call once
   its step is found, whether or not a roadmap is made with it: a `create_subtree` refused, or answered
-  `created: false`, spends one. No step sends a `requestId`, from which a call derives its id instead.
+  `created: false`, spends one. A call sent with a `requestId` draws none: its roadmap's id is `t_` and the first 16
+  hexadecimal digits of the SHA-256 of `<account>\n<requestId>`.
 - `appOrigin`: the origin of the app every link an answer carries is built on.
 
 ## Replaying
@@ -61,10 +63,21 @@ The session runs in this order:
 4. the writes some refusals need first, each beside them: a label and a kind label of wide characters, nulls sent as
    no argument, a deleted step, the legend filled to its six kinds, a second roadmap's titles, and someone else's
    roadmap;
-5. two reads that pin the state the session leaves, so a refusal that wrote would show.
+5. two reads that pin the state the refusals leave, so a refusal that wrote would show;
+6. what the steps before leave unsent, most of it on a roadmap built for it: each tool, argument and listed value in a
+   call that succeeds; a `requestId` sent, sent again with the same arguments and with others, and sent again once its
+   roadmap is deleted; pages by their cursor, and a cursor whose step is gone; more edges than one reply lists; and
+   what a refusal and a dry run leave under a `requestId`;
+7. two reads that pin the state the session leaves.
 
-The session does not reach everything: no call of `roadmap_get_nodes` or `roadmap_delete_tree` succeeds in it,
-`roadmap_list_trees` is never called, and no step sends a `requestId`, reads a second page or asks for `includeEdges`.
+The Rust replay holds the session to the service's catalogue, the line of step 0 in `service-answers.jsonl`: it fails
+when a tool listed there, an argument its schema declares, or a value its schema lists (a boolean's two among them) is
+sent by no step that succeeds. Folders alone are let through, each path by its name, since the C++ server has none.
+
+Three answers stay out of the session, and the service's own tests pin them:
+- `pageBytes`, on a page of descriptions past 4 MB: its line would be ten times the whole file;
+- the refusal of a `roadmap_get_nodes` answer past 262144 bytes: 40 KB of arguments for one sentence;
+- what a reader is answered on someone else's shared roadmap: no tool shares one, and the fixture holds none.
 
 ## Regenerating
 
@@ -115,7 +128,8 @@ Once a change is decided, give it its bullet and id below, name the id in the st
 empty `answer`), and regenerate.
 
 When the C++ server is retired, each line's answer takes its step's place in `transcript.jsonl`, and
-`service-answers.jsonl` and the list below go.
+`service-answers.jsonl` and the list below go. The session then gains the steps that send what the replay lets
+through until then: `roadmap_update_folders`, and the `folder` arguments.
 
 ## Intended changes
 
@@ -135,11 +149,9 @@ meets no step of the session, so it has no line, and the service's own tests pin
   `roadmap_list_trees`, `roadmap_get_tree`, `roadmap_get_diagnostics`, `roadmap_get_progress` and
   `roadmap_find_nodes`. `roadmap_get_nodes`, which declared one, now declares each field a node may carry.
 - `masked-work`: **`roadmap_get_diagnostics` answers no `maskedWork`**, a list the tool always answered empty.
-- `old-statuses`: **`active` and `inProgress` are refused**, as any status but `complete` and `none` is:
+- `old-statuses`: **`active` and `inProgress` are refused** (not played), as any status but `complete` and `none` is:
   `roadmap_update_nodes: updates[1].status "active" is not one of {complete, none}`. The C++ door takes both for
-  `none`, in a mark's `status` and in a node's `seedStatus`. Steps 13, 16 and 31 send `active`. A refused call writes
-  nothing, so the marks that 13 and 16 send beside it are never set, and each later step that reads or writes marks
-  answers from there.
+  `none`, in a mark's `status` and in a node's `seedStatus`.
 - `nul-character`: **A NUL character is refused in one wording** (not played), `<field> cannot contain a NUL
   character`, standing where an overlong text's `<field> would be … over the … cap` stands. The C++ door says `node
   "<id>": <field> cannot contain a NUL character` in `update_nodes`, and `<field> contains a NUL character` elsewhere.
@@ -147,15 +159,26 @@ meets no step of the session, so it has no line, and the service's own tests pin
   `roadmap_get_nodes` sent `nodeIds: []` for a tree that does not exist answers `nodeIds must contain 1 to 200 unique
   node ids`, where the C++ door answers `no such tree "t_…"`. A `treeId` no tree can have is `no such tree` first in
   both.
-- `unconfirmed-uncounted`: **A refusal for an unconfirmed subtree names its step and subtree without counting them**
-  (not played): `step "s" owns the subtree "t_…"` where the C++ door adds `, holding 3 steps across it and the 1
-  subtree under it`. A write reads the tree it writes and the trees its pointers open, not every subtree under a
+- `unconfirmed-uncounted`: **A refusal for an unconfirmed subtree names its step and subtree without counting them**:
+  `step "s" owns the subtree "t_…"` where the C++ door adds `, holding 1 step`, or `, holding 3 steps across it and
+  the 1 subtree under it`. A write reads the tree it writes and the trees its pointers open, not every subtree under a
   branch it would hide, so it names only what it read.
 - `out-of-order-by-step`: **`outOfOrder` without `"complete"` is named by its step** (not played):
   `roadmap_update_nodes: "s": outOfOrder acknowledges completing a node before its prerequisites, so it rides status
   "complete" only`, where the C++ door names the argument's path.
 - `whole-resends`: **A resend under the same `requestId` answers the first send's reply whole**, byte for byte, with
-  no `resumed` field.
+  no `resumed` field. A resend of `roadmap_create_subtree` whose roadmap is gone answers `no such tree`, as the C++ door
+  does.
+- `request-conflict-sentence`: **A `requestId` sent again with other arguments is refused in a sentence that names it
+  and the next move**: `<tool>: this requestId was sent before with other arguments; nothing was written. Send a new
+  requestId for a new call.`, where the C++ door answers `the roadmap refused this write (request-conflict); nothing
+  was written.`
+- `unkept-replies`: **A dry run keeps no reply under its `requestId`, nor does a refused plan**, so the same call sent
+  for real, or put right, runs under the id it was tried with. The C++ door keeps a dry run's reply, and the refusal of
+  a tree that is gone, and answers the call sent next under that id `request-conflict`. Nor does a dry run look its
+  `requestId` up: sent under one another call has spent, it answers its preview, where the C++ door answers
+  `request-conflict` (this half is not played). A refusal the engine made of a call it ran stays kept
+  (`parts-in-turn`).
 - `busy-sentences`: **Busy has five sentences, each naming the caller's next move** (new, not played). A call writes
   in parts, one after another, and each tool names its parts in its own terms: a graph edit writes `the tree`, then
   `your own marks or pointers`; `roadmap_create_subtree` writes `the subtree on its step`, then `the subtree's
@@ -194,12 +217,13 @@ meets no step of the session, so it has no line, and the service's own tests pin
     refusal above, with code `stale`.
   - a resend under a `requestId` already answered with a refusal, which cannot tell how far that send got: `<tool>:
     this requestId was answered before: the roadmap refused that send (<code>), which may have written part of it,
-    and each send under it answers so. <reread>` A deleted opened tree still answers its own sentence.
+    and each send under it answers so. <reread>` A deleted opened tree still answers its own sentence, and a call
+    whose own tree is gone since answers `no such tree "<id>"`.
 
   `roadmap_create_tree` lands whole or not at all: one admit of `roadmap.createRoadmap`, a command only the server
   sends, writes the roadmap's entry in the caller's account, its title and its legend together. A call cut before it
   lands leaves nothing, so an account that held nothing still holds nothing.
-- `dry-run-opens`: **A dry run's `opensError` says it applied nothing** (not played): `Some steps own a subtree, which
+- `dry-run-opens`: **A dry run's `opensError` says it applied nothing**: `Some steps own a subtree, which
   each opens whatever its opens holds: their opens would be left as it is — those ids are listed in opensRefused. This
   dry run applied nothing. To open another roadmap from this tree, set opens on a step that owns no subtree.` A landed
   call answers the C++ door's sentence.

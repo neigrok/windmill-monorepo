@@ -337,6 +337,52 @@ impl fmt::Display for ServerFault {
 
 impl Error for ServerFault {}
 
+// Why a scratch database was not made, or which one was made and is left behind.
+#[derive(Debug)]
+pub enum ScratchError {
+    Unset(&'static str),
+    Unparsed {
+        variable: &'static str,
+        error: sqlx::Error,
+    },
+    Uncreated {
+        database: String,
+        error: sqlx::Error,
+    },
+    Undropped {
+        database: String,
+        error: sqlx::Error,
+    },
+}
+
+impl fmt::Display for ScratchError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unset(variable) => write!(
+                formatter,
+                "{variable} is not set: it names the database that scratch databases are made beside"
+            ),
+            Self::Unparsed { variable, error } => {
+                write!(formatter, "{variable} is not a PostgreSQL URL: {error}")
+            }
+            Self::Uncreated { database, error } => {
+                write!(
+                    formatter,
+                    "the scratch database {database} was not created: {error}"
+                )
+            }
+            Self::Undropped { database, error } => {
+                write!(
+                    formatter,
+                    "the scratch database {database} was not dropped: {error}"
+                )
+            }
+        }
+    }
+}
+
+impl Error for ScratchError {}
+
 // Why a latency was not measured.
 #[derive(Debug)]
 pub enum LatencyError {
@@ -358,11 +404,7 @@ pub enum LatencyError {
         scenario: &'static str,
         answer: String,
     },
-    Unset(&'static str),
-    Unparsed {
-        variable: &'static str,
-        error: sqlx::Error,
-    },
+    Scratch(ScratchError),
     Usage(String),
     Unasked(String),
     UnknownScenario(&'static str),
@@ -418,13 +460,7 @@ impl fmt::Display for LatencyError {
             Self::Unexpected { scenario, answer } => {
                 write!(formatter, "{scenario} answered otherwise: {answer}")
             }
-            Self::Unset(variable) => write!(
-                formatter,
-                "{variable} is not set, and the scenarios over PostgreSQL need the database it names"
-            ),
-            Self::Unparsed { variable, error } => {
-                write!(formatter, "{variable} is not a PostgreSQL URL: {error}")
-            }
+            Self::Scratch(error) => write!(formatter, "{error}"),
             Self::Usage(arguments) => write!(
                 formatter,
                 "latencies takes `--reference`; `--base <commit> <latencies>` and `--anchor <commit> <latencies>`, either or both or neither; or `--worker <scenario>`; not `{arguments}`"
@@ -558,6 +594,12 @@ impl From<ActionFault> for LatencyError {
 impl From<io::Error> for LatencyError {
     fn from(error: io::Error) -> Self {
         Self::Process(error)
+    }
+}
+
+impl From<ScratchError> for LatencyError {
+    fn from(error: ScratchError) -> Self {
+        Self::Scratch(error)
     }
 }
 

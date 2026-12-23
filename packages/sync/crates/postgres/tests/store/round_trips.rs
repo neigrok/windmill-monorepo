@@ -79,8 +79,7 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             SerialGroup::new(scope.clone(), first_lap.record(), lap_no),
             SerialGroup::new(scope.clone(), second_lap.record(), lap_no),
         ];
-        let lap_key = |row: &Row| RecordKey::new(row.type_decl().id(), row.id().clone());
-        let ids = [card_key.clone(), lap_key(&first_lap), lap_key(&second_lap)];
+        let ids = [card_key.clone(), first_lap.key(), second_lap.key()];
         let run_id = RecordId::new(&Json::String("run00001".into())).unwrap();
         let first_run = RecordKey::new(registry.type_id("run").unwrap(), run_id);
         let first_run = RowAddress::new(scope.clone(), first_run);

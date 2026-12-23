@@ -2,6 +2,7 @@ import React, { useCallback, useContext, useEffect, useMemo, useRef, useState, u
 import { ArrowUpRight, BookOpen, ChevronRight, CircleCheck, History as HistoryIcon, ImageOff, ImagePlus, Plus, Smartphone, Square, WifiOff, X } from 'lucide-react';
 import { Button, Dialog, Menu, useMediaQuery } from '../../../design-system/index.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
+import { useFollowEnd } from '../../../platform/agent/followEnd.js';
 import { pictureSource } from '../../../platform/agent/pictures.js';
 import { useAskSignal } from '../../../platform/ai-services/react.js';
 import { navigate } from '../../../shell/navigation.js';
@@ -161,12 +162,11 @@ function Conversation({ turns, snapshot, view, threadId, greet, movements, onOpe
   const [picture, setPicture] = useState(null);
   const messages = view.data?.messages ?? [];
   const last = messages.at(-1);
-  // The newest words stay in sight: the room scrolls with the gym's page and Coach over a workout scrolls its reading alone,
-  // so that scroller follows them.
-  useEffect(() => {
-    const scroller = reading.current?.closest('.gym-coach.is-workout .gym-coach-reading, .gym-scroll');
-    if (scroller) scroller.scrollTop = scroller.scrollHeight;
-  }, [messages.length, last?.text, snapshot?.live?.text, snapshot?.refusal, snapshot?.fault]);
+  // The newest words stay in sight of a reader at the end: the room scrolls with the gym's page and Coach over a workout
+  // scrolls its reading alone, so that scroller follows them.
+  useFollowEnd(() => reading.current?.closest('.gym-coach.is-workout .gym-coach-reading, .gym-scroll'),
+    { conversation: threadId, asked: messages.findLast((message) => message.role === 'lifter')?.id },
+    [messages.length, last?.text, snapshot?.live?.text, snapshot?.refusal, snapshot?.fault]);
   return <>
     <div className="gym-coach-reading" ref={reading}>
       {greet && <Greeting turns={turns} onOpened={onOpened} onPutOff={setPicture} />}

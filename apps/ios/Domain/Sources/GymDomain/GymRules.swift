@@ -76,12 +76,3 @@ public enum GymRefusal: ProductRefusal, Equatable {
     return true
   }
 }
-
-extension DomainNotice where R == GymRefusal {
-  // A finish the log refused because the workout is gone, on a phone that no longer draws it either: discarded on two phones,
-  // the later discard's finish finds nothing to finish, which is what it asked for, so the notice has nothing to say.
-  public func isAnswered(by log: TrainingLog) -> Bool {
-    guard case .gone(let subject, _) = refusal, notice.content.command?.name == Gym.Commands.finish else { return false }
-    return !log.sessions.contains { $0.id.ref == subject }
-  }
-}

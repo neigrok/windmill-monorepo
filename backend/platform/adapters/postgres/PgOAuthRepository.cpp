@@ -47,7 +47,7 @@ std::vector<std::string> parseArrayLiteral(const std::string& literal) {
 }
 }
 
-PgOAuthRepository::PgOAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<RoadmapOwing> owing)
+PgOAuthRepository::PgOAuthRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<ServiceOwing> owing)
     : pool_(std::move(pool)), owing_(owing ? std::move(owing) : std::make_shared<OwingNothing>()) {}
 
 void PgOAuthRepository::registerClient(const OAuthClient& client) {
@@ -319,7 +319,7 @@ void PgOAuthRepository::endGrants(pqxx::work& txn, const pqxx::result& selected)
   for (const auto& row : selected) ids.push_back(row["id"].as<std::string>());
 
   switch (owing_->credentialsEnded(txn, ids)) {
-    case RoadmapOwing::Ending::now:
+    case ServiceOwing::Ending::now:
       for (const std::string& id : ids) {
         txn.exec_params("DELETE FROM oauth_tokens t USING oauth_grants g WHERE g.id = $1::uuid "
                         "AND t.user_id = g.user_id AND t.client_id = g.client_id",
@@ -327,7 +327,7 @@ void PgOAuthRepository::endGrants(pqxx::work& txn, const pqxx::result& selected)
         txn.exec_params("DELETE FROM oauth_grants WHERE id = $1::uuid", id);
       }
       return;
-    case RoadmapOwing::Ending::marked:
+    case ServiceOwing::Ending::marked:
       // Its tokens stay, refused by the mark, and go with it.
       for (const std::string& id : ids)
         txn.exec_params("UPDATE oauth_grants SET revoked_ms = (extract(epoch from clock_timestamp()) * 1000)::bigint "

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use domain::ids::TreeId;
 use domain::roadmap::Roadmap;
 use domain::time::EpochMillis;
-use sync_core::id::{AccountId, RecordKey, ScopeKey};
+use sync_core::id::{AccountId, ScopeKey};
 use sync_core::row::Row;
 use sync_server::ports::store::{OwnedRows, ReadTransaction, RowAddress};
 
@@ -60,10 +60,7 @@ impl StoredRoadmap {
     ) -> Result<StoredRoadmap, StoredAccountError> {
         let scope = codec.tree_scope(tree);
         let overlay = codec.overlay_scope(owner, tree);
-        let address = |scope: &ScopeKey, row: &Row| {
-            let key = RecordKey::new(row.record().type_decl().id(), row.id().clone());
-            RowAddress::new(scope.clone(), key)
-        };
+        let address = |scope: &ScopeKey, row: &Row| RowAddress::new(scope.clone(), row.key());
         let latest = |rows: &[&[Row]]| {
             let written = rows.iter().flat_map(|rows| rows.iter());
             EpochMillis::new(written.map(|row| row.ru().get()).max().unwrap_or_default())

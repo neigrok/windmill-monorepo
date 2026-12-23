@@ -4171,6 +4171,14 @@ sessions created by the same intent, retaining their `plan` and `historyRoutineI
 same-key proposal creates, each supersedes stored and earlier created pending proposals; the last
 create is pending.
 
+**Whole creates** (`check`, from version 17). A create carries every register gym reads its record by: a routine's
+`name` and `entries`; an exercise's `name`, `pattern`, `equipment` and `stepKg`; a session's `startedAt`; a set's
+`sessionId`, `exerciseId`, `weightKg`, `reps` and `completedAt`; a note's `title`; a proposal's `routineId`, `intent`,
+`door` and `changes`; a workout proposal's `sessionId`, `door` and `changes`; a thread's `title`; a message's
+`threadId`, `role` and `at`. One that lacks any is `invalid`, a set that lacks its `exerciseId` but not its `sessionId`
+`unknown-exercise`, record by record in intent order and before every other rule of `check`. Version 16 asks only for
+those the table names.
+
 **Display names.** `routine.name`, `exercise.name`, `exerciseName.name`, `note.title` and a revision's
 `proposedName` are blank when they hold nothing but whitespace, the set §6.11 tokenises on. A create
 or a write setting a blank name register is `invalid`, including a newer stamp carrying the same

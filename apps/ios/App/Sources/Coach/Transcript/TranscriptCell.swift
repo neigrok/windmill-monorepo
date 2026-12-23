@@ -36,6 +36,12 @@ final class TranscriptCell: UICollectionViewCell {
     return size.height > 0 ? size.height + gap : 0
   }
 
+  // The height the row is already known to take, its gap included, which spares measuring it again.
+  func takeHeight(_ height: CGFloat) {
+    contentHeight = height - gap
+    setNeedsLayout()
+  }
+
   override init(frame: CGRect) {
     super.init(frame: frame)
     contentView.clipsToBounds = true

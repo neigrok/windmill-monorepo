@@ -9,7 +9,7 @@ use sync_conformance::latency::decision_stages::DecisionStages;
 use sync_conformance::latency::fan_out::FanOut;
 use sync_conformance::latency::postgres_push::PostgresPush;
 use sync_conformance::latency::scenario::Scenario;
-use sync_conformance::latency::scratch_database::ScratchDatabase;
+use sync_conformance::scratch_database::ScratchDatabase;
 use tokio::runtime::{Builder, Runtime};
 
 // The latency scenarios under criterion, for reading one closely; CI's check is the `latencies` binary.

@@ -19,12 +19,15 @@ nonisolated struct RowStack: Equatable, Sendable {
   static let estimate: CGFloat = 88
 
   let margin: CGFloat
+  // Pixels in a point, which every height on the move is drawn in.
+  let scale: CGFloat
   private(set) var rows: [Row] = []
   // Room a removed row still holds at the end while it closes.
   private var closing: RowGrowth?
 
-  init(margin: CGFloat) {
+  init(margin: CGFloat, scale: CGFloat) {
     self.margin = margin
+    self.scale = scale
   }
 
   var isMoving: Bool { closing != nil || rows.contains { $0.growth != nil } }
@@ -49,11 +52,11 @@ nonisolated struct RowStack: Equatable, Sendable {
     let removed = rows.filter { !kept.contains($0.id) }.reduce(0) { $0 + $1.height }
 
     rows = ids.map { id in
-      held[id] ?? Row(id: id, content: Self.estimate, isMeasured: false, growth: eased ? RowGrowth(from: 0, to: Self.estimate) : nil)
+      held[id] ?? Row(id: id, content: Self.estimate, isMeasured: false, growth: eased ? RowGrowth(from: 0, to: Self.estimate, scale: scale) : nil)
     }
 
     guard eased, removed > 0 else { return }
-    closing = RowGrowth(from: (closing?.height ?? 0) + removed, to: 0)
+    closing = RowGrowth(from: (closing?.height ?? 0) + removed, to: 0, scale: scale)
   }
 
   // A row's content takes this height now. Eased, the row grows or shrinks to it from where it is drawn.
@@ -71,7 +74,7 @@ nonisolated struct RowStack: Equatable, Sendable {
     }
 
     guard changed else { return }
-    if rows[index].growth == nil { rows[index].growth = RowGrowth(from: drawn, to: height) } else { rows[index].growth?.retarget(height) }
+    if rows[index].growth == nil { rows[index].growth = RowGrowth(from: drawn, to: height, scale: scale) } else { rows[index].growth?.retarget(height) }
   }
 
   // A row whose content changed out of sight keeps the height it had as its estimate, until it is measured again.

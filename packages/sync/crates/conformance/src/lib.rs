@@ -12,4 +12,5 @@ pub mod probe;
 pub mod relay;
 pub mod roles;
 pub mod runner;
+pub mod scratch_database;
 pub mod stores;

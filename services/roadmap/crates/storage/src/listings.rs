@@ -1,3 +1,4 @@
+use domain::PRODUCT;
 use domain::account::Counts;
 use domain::gallery::{Cover, Listing, RankCursor, Ranking};
 use domain::ids::{AccountId, TreeId};
@@ -6,11 +7,9 @@ use domain::repositories::ListingRepository;
 use domain::time::EpochMillis;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
-use sync_postgres::errors::store_fault;
+use sync_postgres::errors::{UnreadColumn, store_fault};
+use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
-
-use crate::errors::UnreadColumn;
-use crate::schema::PgHandle;
 
 // `roadmap.listings`: one row per listed tree, what the gallery shows of it and what ranks it.
 #[derive(Default)]
@@ -72,33 +71,39 @@ impl PgListings {
         let source: Option<String> = row.try_get("source").map_err(store_fault)?;
         let reach: String = row.try_get("reach").map_err(store_fault)?;
 
-        let tree =
-            TreeId::new(&tree).map_err(|_| UnreadColumn::new("roadmap.listings.tree", &tree))?;
+        let tree = TreeId::new(&tree)
+            .map_err(|_| UnreadColumn::quoted(PRODUCT, "roadmap.listings.tree", &tree))?;
         let dominant_kind = match dominant_kind {
             None => None,
             Some(name) => {
                 let hue = Hue::palette().into_iter().find(|hue| hue.name() == name);
-                Some(hue.ok_or_else(|| UnreadColumn::new("roadmap.listings.dominant_kind", &name))?)
+                Some(hue.ok_or_else(|| {
+                    UnreadColumn::quoted(PRODUCT, "roadmap.listings.dominant_kind", &name)
+                })?)
             }
         };
-        let source = match source {
-            None => None,
-            Some(source) => Some(
+        let source = source
+            .map(|source| {
                 TreeId::new(&source)
-                    .map_err(|_| UnreadColumn::new("roadmap.listings.source", &source))?,
-            ),
-        };
+                    .map_err(|_| UnreadColumn::quoted(PRODUCT, "roadmap.listings.source", &source))
+            })
+            .transpose()?;
         let reach = match reach.as_str() {
             "private" => Visibility::Private,
             "public" => Visibility::Public,
-            _ => return Err(UnreadColumn::new("roadmap.listings.reach", &reach).into()),
+            _ => {
+                return Err(UnreadColumn::quoted(PRODUCT, "roadmap.listings.reach", &reach).into());
+            }
         };
-        let done = usize::try_from(done)
-            .map_err(|_| UnreadColumn::new("roadmap.listings.done", &done.to_string()))?;
-        let total = usize::try_from(total)
-            .map_err(|_| UnreadColumn::new("roadmap.listings.total", &total.to_string()))?;
-        let forks = usize::try_from(forks)
-            .map_err(|_| UnreadColumn::new("roadmap.listings.forks", &forks.to_string()))?;
+        let done = usize::try_from(done).map_err(|_| {
+            UnreadColumn::quoted(PRODUCT, "roadmap.listings.done", &done.to_string())
+        })?;
+        let total = usize::try_from(total).map_err(|_| {
+            UnreadColumn::quoted(PRODUCT, "roadmap.listings.total", &total.to_string())
+        })?;
+        let forks = usize::try_from(forks).map_err(|_| {
+            UnreadColumn::quoted(PRODUCT, "roadmap.listings.forks", &forks.to_string())
+        })?;
 
         Ok(Listing::new(
             tree,

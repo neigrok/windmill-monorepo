@@ -7,6 +7,7 @@
 #include "platform/ai_consent/PgAiConsent.h"
 #include "platform/ai_installations/AiInstallationApi.h"
 #include "platform/ai_passes/AiPassApi.h"
+#include "platform/ai_passes/SignServerPass.h"
 #include "platform/ai_service/AiGrantsClient.h"
 #include "platform/ai_service/AiServiceClient.h"
 #include "platform/ai_installations/PgAiInstallations.h"
@@ -92,12 +93,13 @@
 #include "platform/infra/AppOrigin.h"
 #include "platform/infra/SyncProducts.h"
 #include "products/gym/routes.h"
-#include "platform/roadmap_service/PgRoadmapCalls.h"
-#include "platform/roadmap_service/PgRoadmapOwing.h"
-#include "platform/roadmap_service/RoadmapCallAttempts.h"
-#include "platform/roadmap_service/RoadmapCallSweep.h"
-#include "platform/roadmap_service/RoadmapDoorsClient.h"
-#include "platform/roadmap_service/ServiceSignupFork.h"
+#include "platform/product_services/CallAttempts.h"
+#include "platform/product_services/CallSweep.h"
+#include "platform/product_services/PgOwedCalls.h"
+#include "platform/product_services/PgServiceOwing.h"
+#include "platform/product_services/RoadmapSignupFork.h"
+#include "platform/product_services/ServiceDoorsClient.h"
+#include "platform/product_services/ServiceSettings.h"
 #include "platform/subscriptions/FeedFollower.h"
 #include "platform/subscriptions/GrantRecorder.h"
 #include "platform/subscriptions/GrantSweep.h"
@@ -110,6 +112,7 @@
 #include "platform/subscriptions/UnbindSweep.h"
 
 #include "platform/adapters/http/SyncApi.h"
+#include "platform/adapters/http/SyncStop.h"
 #include "platform/adapters/postgres/PgSyncStore.h"
 #include "platform/adapters/ws/SyncSocket.h"
 #include "platform/application/WorkerPool.h"
@@ -131,6 +134,8 @@
 #include <cstdio>
 #include <cctype>
 #include <cstdlib>
+#include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -138,6 +143,7 @@
 #include <string>
 #include <thread>
 #include <typeinfo>
+#include <vector>
 
 namespace {
 struct SyncChanges : wm::sync::ChangeFeed {
@@ -260,26 +266,39 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto tokens = std::make_shared<OpenSslTokenGenerator>();
   auto systemClock = std::make_shared<SystemClock>();
 
-  // The roadmap service's internal doors (roadmap-service.md §8.5). With ROADMAP_INTERNAL_URL and ROADMAP_INTERNAL_SECRET
-  // set, every session, key and grant that ends is marked and its revocation owed to the service, each new account's
-  // name, rename and end are owed to it, so is the plant of a fork a sign-in followed, and a link asks it for the
-  // account's footprint. Off while neither is set: nothing is owed and every credential goes at once. One without the
-  // other refuses to start. Which one of the two `owing` is, is decided here once.
-  std::shared_ptr<roadmap_service::RoadmapDoorsClient> roadmapDoors;
+  // The product services this backend works with (roadmap-service.md §8.5, gym-service.md §8.4, journal-service.md §8.4).
+  // With a service's INTERNAL_URL and INTERNAL_SECRET set, every session, key and grant that ends is marked and its
+  // revocation owed to it, each new account's name, rename and end are owed to it, and a link asks it for the account's
+  // footprint; roadmap is owed the plant of a fork a sign-in followed too, and journal each answer about Echoes. Off while
+  // neither is set for any: nothing is owed and every credential goes at once. One without the other refuses to start, and
+  // so do two equal secrets. Which one of the two `owing` is, is decided here once.
+  product_services::ServiceSettings serviceSettings;
   try {
-    if (const auto address = roadmap_service::RoadmapServiceAddress::from(std::getenv("ROADMAP_INTERNAL_URL"),
-                                                                          std::getenv("ROADMAP_INTERNAL_SECRET")))
-      roadmapDoors = std::make_shared<roadmap_service::RoadmapDoorsClient>(*address);
-  } catch (const std::invalid_argument& missing) {
-    std::fprintf(stderr, "refusing to start: %s\n", missing.what());
+    std::vector<product_services::ServiceVariables> variables;
+    for (const ProductService service : kProductServices)
+      variables.push_back({service, std::getenv(productServiceSetting(service, "INTERNAL_URL").c_str()),
+                           std::getenv(productServiceSetting(service, "INTERNAL_SECRET").c_str()),
+                           std::getenv(productServiceSetting(service, "PLATFORM_SECRET").c_str())});
+    serviceSettings = product_services::ServiceSettings::from(variables);
+  } catch (const std::invalid_argument& malformed) {
+    std::fprintf(stderr, "refusing to start: %s\n", malformed.what());
     return 1;
   }
-  std::shared_ptr<roadmap_service::PgRoadmapCalls> roadmapCalls;
-  std::shared_ptr<RoadmapOwing> owing = std::make_shared<OwingNothing>();
-  if (roadmapDoors) {
-    roadmapCalls = std::make_shared<roadmap_service::PgRoadmapCalls>(pool);
-    owing = std::make_shared<roadmap_service::PgRoadmapOwing>(roadmapCalls);
+  std::map<ProductService, std::shared_ptr<product_services::ServiceDoorsClient>> serviceDoors;
+  std::vector<std::shared_ptr<ServiceFootprint>> serviceFootprints;
+  for (const auto& [service, address] : serviceSettings.addresses) {
+    serviceDoors[service] = std::make_shared<product_services::ServiceDoorsClient>(service, address);
+    serviceFootprints.push_back(serviceDoors[service]);
   }
+  std::shared_ptr<product_services::PgOwedCalls> owedCalls;
+  std::shared_ptr<ServiceOwing> owing = std::make_shared<OwingNothing>();
+  if (!serviceDoors.empty()) {
+    owedCalls = std::make_shared<product_services::PgOwedCalls>(pool, serviceSettings.called());
+    owing = std::make_shared<product_services::PgServiceOwing>(owedCalls);
+  }
+  if (serviceDoors.contains(ProductService::roadmap))
+    if (const int adopted = owedCalls->adoptRoadmapCalls(); adopted > 0)
+      LOG_INFO << "roadmap service: " << adopted << " calls an earlier image owed it were taken over";
 
   // Built before PgAuthRepository, which revokes an account's tools and keys through them when it closes.
   const char* apiUrlEnv = std::getenv("WINDMILL_API_URL");
@@ -291,7 +310,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto mcpKeyService = std::make_shared<McpKeyService>(*mcpKeyRepo, *tokens, *systemClock);
 
   // Does this account hold anything. EVERY product must appear: one missing reports an account
-  // empty that is not, and the link door then deletes real data. With the roadmap service configured, it is asked too.
+  // empty that is not, and the link door then deletes real data. Every product service configured is asked too.
   auto accountFootprint = std::make_shared<PgAccountFootprint>(
       pool, std::vector<OwnedTable>{
                 {"trees", "owner_id"},                // roadmap
@@ -344,7 +363,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                 {"sync_replicas", "account"},         // the sync engine
                 {"sync_requests", "account"},         // the sync engine
             },
-      roadmapDoors);
+      serviceFootprints);
   // The subscription service's internal doors (docs/foundation/subscriptions.md §5.2), which the feed follower below and
   // an erasure's unbind call. Off while neither variable is set; one without the other refuses to start.
   std::shared_ptr<subscriptions::SubscriptionServiceClient> subscriptionService;
@@ -367,15 +386,15 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     std::fprintf(stderr, "refusing to start: %s\n", missing.what());
     return 1;
   }
-  // The public listener's port, and the internal listener the roadmap service calls the platform on
-  // (roadmap-service.md §8.5): off while ROADMAP_PLATFORM_SECRET is unset, which a set WINDMILL_INTERNAL_ADDRESS refuses.
-  // Its host is resolved here, once, to the address it binds.
+  // The public listener's port, and the internal listener the product services call the platform on (roadmap-service.md
+  // §8.5): off while no service's PLATFORM_SECRET is set, which a set WINDMILL_INTERNAL_ADDRESS refuses. Its host is
+  // resolved here, once, to the address it binds.
   const char* portEnv = std::getenv("PORT");
   const int port = portEnv ? std::atoi(portEnv) : 8080;
   std::optional<InternalListener> internalListener;
   try {
-    internalListener = InternalListener::from(std::getenv("WINDMILL_INTERNAL_ADDRESS"),
-                                              std::getenv("ROADMAP_PLATFORM_SECRET"), port);
+    internalListener = InternalListener::from(std::getenv("WINDMILL_INTERNAL_ADDRESS"), serviceSettings.platformSecrets,
+                                              port);
   } catch (const std::invalid_argument& malformed) {
     std::fprintf(stderr, "refusing to start: %s\n", malformed.what());
     return 1;
@@ -591,6 +610,9 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                     entitlements, systemClock, sentry);
   }
 
+  // Each account's answers about the AI services, one about Echoes owed to the journal service with the answer itself.
+  auto aiConsent = std::make_shared<PgAiConsent>(pool, owing);
+
   auto productsCatalog = sync::productCatalog();
   // Roadmap's read models (the activity, the progress, the share page, the gallery and reminders' readiness) read the
   // engine's records (roadmap-on-the-engine.md §7).
@@ -606,6 +628,10 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 #endif
   auto syncEngine = std::make_shared<SyncEngine>(syncCatalog, pool, *systemClock, *sentry, authRepo, kSyncWorkers, kSyncQueueCeiling);
   lifetime.watch(syncEngine, systemClock, sentry);
+  const std::string syncEpoch = [&] {
+    const auto txn = syncEngine->store.begin(sync::TxnMode::snapshot);
+    return syncEngine->store.epoch(*txn);
+  }();
 
   // Every roadmap write the server makes for a person goes through roadmap's door (Roadmap on the sync engine §7): MCP's
   // tools, the fork and the fork at sign-up, beside the engine's own admissions on its store and clock.
@@ -615,35 +641,40 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto forks = std::make_shared<DoorForks>(*roadmapDoor, *tokens);
   // A sign-up's fork is the roadmap service's to describe and plant once it is configured, else roadmap's own door's.
   std::shared_ptr<SignupFork> signupFork = std::make_shared<ForkSignup>(*forks);
-  // Calls owed to the roadmap service and a fork sign-up's steps, off every IO thread, stopped at the signal in order.
-  std::shared_ptr<roadmap_service::RoadmapCallSweep> roadmapCallSweep;
-  std::function<void()> stopRoadmapCalls = [] {};
-  if (roadmapDoors) {
-    auto roadmapCallAttempts =
-        std::make_shared<roadmap_service::RoadmapCallAttempts>(*roadmapCalls, *roadmapDoors, *authRepo, *systemClock);
-    roadmapCallSweep = std::make_shared<roadmap_service::RoadmapCallSweep>(*roadmapCalls, *roadmapCallAttempts,
-                                                                           *systemClock);
+  // Calls owed to the product services, each service's on a sweep of its own, and a fork sign-up's steps, off every IO
+  // thread, stopped at the signal in order.
+  std::vector<std::shared_ptr<product_services::CallSweep>> callSweeps;
+  std::map<ProductService, std::shared_ptr<product_services::CallAttempts>> callAttempts;
+  for (const auto& [service, doors] : serviceDoors) {
+    callAttempts[service] =
+        std::make_shared<product_services::CallAttempts>(*owedCalls, *doors, *authRepo, *systemClock);
+    callSweeps.push_back(
+        std::make_shared<product_services::CallSweep>(service, *owedCalls, *callAttempts[service], *systemClock));
+  }
+  std::vector<std::shared_ptr<WorkerPool>> forkWorkers;
+  if (serviceDoors.contains(ProductService::roadmap)) {
     // Descriptions have workers of their own, so a fork link's mail never waits behind a plant's 5 s.
     auto descriptionWorkers = std::make_shared<WorkerPool>(
         "fork-descriptions", 4, 4, std::make_shared<FailureWindow>(*sentry, "worker_pool.saturated"));
     auto plantWorkers = std::make_shared<WorkerPool>("sign-in-plants", 4, 16,
                                                      std::make_shared<FailureWindow>(*sentry, "worker_pool.saturated"));
-    signupFork = std::make_shared<roadmap_service::ServiceSignupFork>(
-        *roadmapCallAttempts, *roadmapDoors, *descriptionWorkers, *plantWorkers, *drogon::app().getLoop(),
-        std::chrono::milliseconds{roadmap_service::OwedRoadmapCall::kPlantDeadlineMs});
-    stopRoadmapCalls = [roadmapCallSweep, roadmapDoors, descriptionWorkers, plantWorkers] {
-      roadmapCallSweep->close();
-      descriptionWorkers->close();
-      plantWorkers->close();
-
-      roadmapDoors->stop();
-
-      roadmapCallSweep->stop();
-      descriptionWorkers->stopAndJoin();
-      plantWorkers->stopAndJoin();
-    };
-    lifetime.onStop(stopRoadmapCalls, signupFork, roadmapCallAttempts, roadmapCalls, authRepo, systemClock, sentry);
+    forkWorkers = {descriptionWorkers, plantWorkers};
+    signupFork = std::make_shared<product_services::RoadmapSignupFork>(
+        *callAttempts[ProductService::roadmap], *serviceDoors[ProductService::roadmap], *descriptionWorkers,
+        *plantWorkers, *drogon::app().getLoop(), std::chrono::milliseconds{product_services::OwedCall::kPlantDeadlineMs});
   }
+  const std::function<void()> stopServiceCalls = [callSweeps, serviceDoors, forkWorkers] {
+    for (const auto& sweep : callSweeps) sweep->close();
+    for (const auto& workers : forkWorkers) workers->close();
+
+    for (const auto& [service, doors] : serviceDoors) doors->stop();
+
+    for (const auto& sweep : callSweeps) sweep->stop();
+    for (const auto& workers : forkWorkers) workers->stopAndJoin();
+  };
+  if (!serviceDoors.empty())
+    lifetime.onStop([stopServiceCalls, callAttempts] { stopServiceCalls(); }, signupFork, owedCalls, authRepo,
+                    systemClock, sentry);
   auto authApi = std::make_shared<AuthApi>(authService, signupFork, secureCookies, *cookieScopes,
                                            googleClient, appBaseUrl, appleClient, appleNativeVerifier, allowedOrigins);
 
@@ -730,9 +761,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto closedAccountSweep = std::make_shared<ClosedAccountSweep>(*authService);
   lifetime.watch(closedAccountSweep, authService, authRepo, systemClock);
   closedAccountSweep->start();
-  if (roadmapCallSweep) {
-    roadmapCallSweep->start();
-  } else {
+  for (const auto& sweep : callSweeps) sweep->start();
+  if (callSweeps.empty()) {
     LOG_INFO << "roadmap service: off (ROADMAP_INTERNAL_URL and ROADMAP_INTERNAL_SECRET unset): every credential ends at "
                 "once, nothing is owed to it, and a call owed from before waits until they are set";
   }
@@ -758,6 +788,21 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   const std::string mcpToken = mcpTokenEnv ? mcpTokenEnv : "";  // shared bearer fallback for CI/agents
   const char* mcpOriginsEnv = std::getenv("WINDMILL_MCP_ALLOWED_ORIGINS");
   const std::set<std::string> mcpOrigins = parseOriginList(mcpOriginsEnv ? mcpOriginsEnv : "");
+
+  // The one setting that stops the sync engine for gym and journal, for the day their data moves to their services. Their
+  // doors answer 503 below, and nothing of theirs runs by itself: the nudge sweep, the echo sweep with its catch-ups, the
+  // live echo derivations, the engine's feed to them and its live sockets are neither started nor fed.
+  std::shared_ptr<const SyncStop> syncStop;
+  try {
+    syncStop = SyncStop::from(std::getenv("WINDMILL_SYNC_STOPPED"), serviceSettings.called(), mcpPath, syncEpoch,
+                              *systemClock);
+  } catch (const std::invalid_argument& malformed) {
+    std::fprintf(stderr, "refusing to start: %s\n", malformed.what());
+    return 1;
+  }
+  if (syncStop)
+    LOG_WARN << "sync engine: stopped (WINDMILL_SYNC_STOPPED=1): /v1/sync, /v1/gym, /v1/journal, /v1/admin/journal and "
+             << mcpPath << " answer 503, and no nudge, echo or live socket runs";
 
   std::shared_ptr<ToolHost> mcpTools = std::make_shared<RoadmapDoorTools>(*roadmapDoor, *tokens, *systemClock, appBaseUrl);
 
@@ -812,8 +857,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
 
   WriteRoutes routes(app, "platform");
   WriteRoutes mcpRoutes(app, "platform", "mcp");
-  // The stop of the process (ProcessStop), in this order. At the signal the roadmap service's calls end while the loops
-  // still run: a sign-in waiting on its plant is answered plain, and a fork link waiting on its description goes on to
+  // The stop of the process (ProcessStop), in this order. At the signal the product services' calls end while the
+  // loops still run: a sign-in waiting on its plant is answered plain, and a fork link waiting on its description goes on to
   // its link and its plain mail. The mail is lost if Resend's loop stops before it leaves, and the answer if the mail
   // answers after the loops stop. Then every door stops taking writes: the framework closes its listener and its
   // connections and stops its loops, each once the request it is serving has been answered.
@@ -821,8 +866,8 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // a join — the process stops waiting: it writes out its log and its failure reports within kExitFlushLimit, and ends.
   // A request cut there was never answered.
   ProcessStop stop{ProcessStop::kStopBudget, {
-      .closeDoors = [&stopRoadmapCalls] {
-        stopRoadmapCalls();
+      .closeDoors = [&stopServiceCalls] {
+        stopServiceCalls();
         drogon::app().getLoop()->queueInLoop([] { drogon::app().quit(); });
       },
       .giveUp = [&reporter] {
@@ -850,12 +895,18 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // Next, so each listener serves its own paths alone, and a door's request without its secret is answered before any
   // other advice reads it or a write's observation begins (roadmap-service.md §8.5). The roadmap service's resource is
   // `/roadmap/mcp`, whose protected-resource metadata the service serves: the authorization server binds a token to it as
-  // to any resource a client names, and resolution serves the service the tokens bound to it.
+  // to any resource a client names, and resolution serves the service the tokens bound to it. Gym's service takes over this
+  // backend's own (gym-service.md §7), and journal's has none.
   if (internalListener) {
+    const std::map<ProductService, std::string> mcpResources{{ProductService::roadmap, apiBaseUrl + "/roadmap/mcp"},
+                                                             {ProductService::gym, mcpResource}};
     auto credentialResolution = std::make_shared<CredentialResolution>(*authService, *mcpKeyService, *oauthService,
-                                                                       apiBaseUrl + "/roadmap/mcp");
+                                                                       entitlements, mcpResources);
+    auto serverPasses = aiPasses ? std::make_shared<SignServerPass>(*authRepo, *aiConsent, *aiPasses, *systemClock)
+                                 : nullptr;
     registerInternalDoors(app, *internalListener,
-                          std::make_shared<InternalDoorsApi>(credentialResolution, authService));
+                          std::make_shared<InternalDoorsApi>(credentialResolution, authService, serverPasses));
+    lifetime.onStop([] {}, aiPasses, aiConsent, entitlements);
   }
   app.registerSyncAdvice([](const drogon::HttpRequestPtr& req) -> drogon::HttpResponsePtr {
     beginWriteRequest(req);
@@ -890,6 +941,29 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     resp->addHeader("Access-Control-Max-Age", "600");
     return resp;
   });
+
+  // MCP's own origin policy: token auth, not cookies, so no Allow-Credentials.
+  auto mcpCors = [mcpOrigins](const drogon::HttpRequestPtr& req, const drogon::HttpResponsePtr& resp) {
+    const std::string origin = req->getHeader("Origin");
+    if (origin.empty()) return;
+    if (!mcpOrigins.count("*") && !mcpOrigins.count(origin)) return;
+    resp->addHeader("Access-Control-Allow-Origin", mcpOrigins.count("*") ? "*" : origin);
+    resp->addHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
+    resp->addHeader("Vary", "Origin");
+  };
+
+  // Ahead of the rate limits, so a client waiting the stop out is told to wait, never that it asks too often. It
+  // short-circuits post-handling, so it is dressed for its door's origins here.
+  if (syncStop)
+    app.registerSyncAdvice(
+        [syncStop, writeCors, mcpCors, mcpPath](const drogon::HttpRequestPtr& req) -> drogon::HttpResponsePtr {
+          const drogon::HttpResponsePtr refused = syncStop->refusal(req);
+          if (!refused) return nullptr;
+          if (req->path() == mcpPath) mcpCors(req, refused);
+          else writeCors(req, refused);
+          finishWriteRequest(req, refused);
+          return refused;
+        });
 
   // Enforced at the sync join point so the 429 short-circuits. Keyed on the real visitor IP
   // (clientIp); internal traffic with no proxy header is never limited.
@@ -941,16 +1015,9 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
     applyWriteResponsePolicy(request, response);
   });
 
-  // Token auth, not cookies, so no Allow-Credentials.
   app.registerPostHandlingAdvice(
-      [mcpOrigins, mcpPath](const drogon::HttpRequestPtr& req, const drogon::HttpResponsePtr& resp) {
-        if (req->path() != mcpPath) return;
-        const std::string origin = req->getHeader("Origin");
-        if (origin.empty()) return;
-        if (!mcpOrigins.count("*") && !mcpOrigins.count(origin)) return;
-        resp->addHeader("Access-Control-Allow-Origin", mcpOrigins.count("*") ? "*" : origin);
-        resp->addHeader("Access-Control-Expose-Headers", "Mcp-Session-Id");
-        resp->addHeader("Vary", "Origin");
+      [mcpCors, mcpPath](const drogon::HttpRequestPtr& req, const drogon::HttpResponsePtr& resp) {
+        if (req->path() == mcpPath) mcpCors(req, resp);
       });
 
   routes.registerHandler(
@@ -1227,7 +1294,7 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   auto journalNudgeSweep = std::make_shared<NudgeSweep>(*journalNudges, *journalNudgeMail, *tokens,
                                                         *systemClock, journalNudgeArming, appBaseUrl);
   lifetime.watch(journalNudgeSweep, journalNudges, journalNudgeMail, tokens, systemClock, resendClient);
-  journalNudgeSweep->start();
+  if (!syncStop) journalNudgeSweep->start();
   // Any boundary unwired makes an echo pass a no-op: NullEmbedder and NullCurator answer
   // configured() false. No vector reaches a client: the browser embeds page bodies on the device.
   const char* embedderUrlEnv = std::getenv("JOURNAL_EMBEDDER_URL");
@@ -1242,7 +1309,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   // Echoes' two model calls go to the AI service's text door (AI_SERVICE_URL) as each writer's background work, under a
   // pass the backend signs for the writer's account (docs/foundation/echoes-on-ai-service.md). Without the pass signer
   // or the address, the line-and-sentence rule cuts the page and no curator is configured, so no echo pass runs.
-  auto aiConsent = std::make_shared<PgAiConsent>(pool);
   const char* aiServiceUrlEnv = std::getenv("AI_SERVICE_URL");
   std::shared_ptr<Curator> journalCurator = std::make_shared<NullCurator>();
   std::shared_ptr<Segmenter> journalSegmenter = std::make_shared<RuleSegmenter>();
@@ -1257,14 +1323,15 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                                                       *journalCurator, *systemClock, SelectionRules{}, SweepBudget{});
   lifetime.watch(journalEchoSweep, journalEchoes, aiConsent, journalSegmenter, journalEmbedder, journalCurator,
                  systemClock, sentry);
-  journalEchoSweep->start();
+  if (!syncStop) journalEchoSweep->start();
   // Derives on its own thread, never a drogon request thread: a curator call is seconds long.
   auto journalEchoDerivations =
       std::make_shared<EchoDerivations>(*journalEchoSweep, *systemClock, LiveDerivationRules{});
   lifetime.watch(journalEchoDerivations, journalEchoSweep, systemClock);
-  journalEchoDerivations->start();
+  if (!syncStop) journalEchoDerivations->start();
   // Turning Echoes on is the one answer some backend work waits on: the sweep catches the account up.
-  std::map<AiFeature, std::reference_wrapper<AiConsentWatcher>> aiConsentWatchers{{AiFeature::echoes, *journalEchoSweep}};
+  std::map<AiFeature, std::reference_wrapper<AiConsentWatcher>> aiConsentWatchers;
+  if (!syncStop) aiConsentWatchers.emplace(AiFeature::echoes, *journalEchoSweep);
   auto aiConsentAnswering = std::make_shared<AnswerAiFeature>(*aiConsent, aiConsentWatchers, *systemClock);
   auto aiConsentApi = std::make_shared<AiConsentApi>(authService, aiConsent, aiConsentAnswering);
   routes.registerHandler(
@@ -1277,9 +1344,11 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
         aiConsentApi->put(req, std::move(cb), feature);
       },
       {drogon::Put});
-  syncEngine->watcher = journalEchoDerivations;
-  syncEngine->changes.target = std::make_shared<journal::engine::JournalFeed>(
-      *journalEchoDerivations, *syncEngine->live);
+  if (!syncStop) {
+    syncEngine->watcher = journalEchoDerivations;
+    syncEngine->changes.target = std::make_shared<journal::engine::JournalFeed>(
+        *journalEchoDerivations, *syncEngine->live);
+  }
   // Writes nothing; holds the same corpus, embedder and curator the live path does.
   auto journalEchoExplainer = std::make_shared<EchoExplainer>(
       *journalEchoes, *journalSegmenter, *journalEmbedder, *journalCurator, *journalPages);
@@ -1307,10 +1376,6 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
   gym::registerRoutes(app, gymDeps);
 
   const auto& syncRegistry = syncCatalog->registry();
-  const std::string syncEpoch = [&] {
-    const auto txn = syncEngine->store.begin(sync::TxnMode::snapshot);
-    return syncEngine->store.epoch(*txn);
-  }();
   sync::registerSyncRoutes(app, std::make_shared<sync::SyncApi>(sync::SyncDeps{.service = syncEngine->service,
                                                                              .auth = authService,
                                                                              .workers = syncEngine->workers,
@@ -1318,14 +1383,15 @@ static int runServer(wm::ObservabilityLifetime& lifetime, std::shared_ptr<wm::Se
                                                                              .minSchema = syncRegistry.minVersion(),
                                                                              .epoch = syncEpoch,
                                                                              .limits = syncEngine->limits}));
-  sync::installSyncSocket(sync::SyncSocketDeps{.live = syncEngine->live,
-                                             .workers = syncEngine->workers,
-                                             .auth = authService,
-                                             .sessions = liveSessions,
-                                             .clock = syncEngine->physicalClock,
-                                             .allowedOrigins = allowedOrigins,
-                                             .minSchema = syncRegistry.minVersion(),
-                                             .epoch = syncEpoch});
+  if (!syncStop)
+    sync::installSyncSocket(sync::SyncSocketDeps{.live = syncEngine->live,
+                                               .workers = syncEngine->workers,
+                                               .auth = authService,
+                                               .sessions = liveSessions,
+                                               .clock = syncEngine->physicalClock,
+                                               .allowedOrigins = allowedOrigins,
+                                               .minSchema = syncRegistry.minVersion(),
+                                               .epoch = syncEpoch});
 #ifdef WM_SYNC_PROBE
   probe::registerDevRoutes(app, std::make_shared<probe::DevApi>(*authService, *authRepo, *tokens, *systemClock, syncEngine->store));
 #endif

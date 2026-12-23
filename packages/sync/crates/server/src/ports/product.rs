@@ -12,8 +12,8 @@ use sync_core::delta::{Delta, TextWrite};
 use sync_core::digest::RegistryFingerprint;
 use sync_core::errors::{RecordError, RecordFault};
 use sync_core::id::{
-    AccountId, CommandId, FieldId, GestureId, RecordId, RecordKey, ReplicaId, RequestId, ScopeKey,
-    ScopeRef, TreeId,
+    AccountId, CommandId, FieldId, GestureId, ProductName, RecordId, RecordKey, ReplicaId,
+    RequestId, ScopeKey, ScopePlace, ScopeRef, TreeId, TypeId,
 };
 use sync_core::json::{Json, Object};
 use sync_core::number::Number;
@@ -460,6 +460,113 @@ impl<K: ProductCommand> CommandTable<K> {
     }
 }
 
+// A product's record types as one enum, each with every field the product reads of it.
+pub trait ProductType: Copy + Ord + Send + Sync + 'static {
+    const ALL: &'static [Self];
+
+    fn name(self) -> &'static str;
+
+    fn fields(self) -> &'static [&'static str];
+}
+
+// What the registry declares, by the product's own names: resolved as the binding is built, none unknown to either.
+pub struct TypeTable<K> {
+    registry: Arc<Registry>,
+    product: ProductName,
+    declarations: BTreeMap<K, Arc<TypeDecl>>,
+    types: BTreeMap<TypeId, K>,
+}
+
+impl<K: ProductType> TypeTable<K> {
+    pub fn new(product: &'static str, registry: Arc<Registry>) -> Result<Self, BindingError> {
+        for declared in registry.types() {
+            let Some(bound) = K::ALL.iter().find(|bound| bound.name() == declared.name()) else {
+                return Err(BindingError::UnboundType {
+                    product,
+                    type_name: declared.name().into(),
+                });
+            };
+
+            let mut fields = declared.fields().iter().map(FieldDecl::name);
+            if let Some(unbound) = fields.find(|field| !bound.fields().contains(field)) {
+                return Err(BindingError::UnboundField {
+                    product,
+                    type_name: bound.name(),
+                    field: unbound.into(),
+                });
+            }
+        }
+
+        let mut declarations = BTreeMap::new();
+        let mut types = BTreeMap::new();
+        for &bound in K::ALL {
+            let type_name = bound.name();
+            let Some(declared) = registry.type_decl(type_name) else {
+                return Err(BindingError::UndeclaredType { product, type_name });
+            };
+
+            let mut fields = bound.fields().iter();
+            if let Some(&field) = fields.find(|field| declared.field(field).is_none()) {
+                return Err(BindingError::UndeclaredField {
+                    product,
+                    type_name,
+                    field,
+                });
+            }
+
+            types.insert(declared.id(), bound);
+            declarations.insert(bound, Arc::clone(declared));
+        }
+
+        let Some(product_id) = registry.product_id(product) else {
+            return Err(BindingError::UndeclaredProduct(product));
+        };
+        let product = registry.product(product_id).name().clone();
+
+        Ok(Self {
+            registry,
+            product,
+            declarations,
+            types,
+        })
+    }
+
+    // The registry every declaration was resolved under.
+    pub fn registry(&self) -> &Registry {
+        &self.registry
+    }
+
+    pub fn type_decl(&self, product_type: K) -> &Arc<TypeDecl> {
+        let Some(declared) = self.declarations.get(&product_type) else {
+            unreachable!("every type of the product was resolved with the table");
+        };
+        declared
+    }
+
+    pub fn field(&self, product_type: K, name: &'static str) -> &FieldDecl {
+        let Some(field) = self.type_decl(product_type).field(name) else {
+            unreachable!("every field a product's type names was resolved with the table");
+        };
+        field
+    }
+
+    // The product's type of an id of its own registry, the one its engine holds.
+    pub fn product_type(&self, id: TypeId) -> K {
+        let Some(product_type) = self.types.get(&id) else {
+            unreachable!("the engine holds the types of the registry the product was bound with");
+        };
+        *product_type
+    }
+
+    // The one scope of the product an account's own records live in.
+    pub fn account_scope(&self, account: &AccountId) -> ScopeKey {
+        ScopeKey::named(&ScopePlace::Product {
+            account: account.clone(),
+            product: self.product.clone(),
+        })
+    }
+}
+
 // Who an intent came from (D-23): a replica's numbered intent, or the server, with its request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Origin {
@@ -817,20 +924,26 @@ impl Stamped<LifeState> {
     }
 }
 
+// What a replacement makes of its text's history: the head it replaces joins it, under the binding's metadata, or all goes.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HistoryWrite {
+    Archive(Object),
+    ArchiveNonempty(Object),
+    Forget,
+}
+
 // A command's internal replacement of a text head, which no intent's text write can be.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TextReplacement {
     text: Box<str>,
-    archive_nonempty: bool,
-    archive: Object,
+    history: HistoryWrite,
 }
 
 impl TextReplacement {
-    pub fn new(text: &str, archive_nonempty: bool, archive: Object) -> Self {
+    pub fn new(text: &str, history: HistoryWrite) -> Self {
         Self {
             text: text.into(),
-            archive_nonempty,
-            archive,
+            history,
         }
     }
 
@@ -838,24 +951,31 @@ impl TextReplacement {
         &self.text
     }
 
-    // The binding's metadata for the revision of the head it replaces, none where that head is not kept.
-    pub fn archive_for(&self, head: &str) -> Option<&Object> {
-        let kept = !self.archive_nonempty || !head.is_empty();
-        kept.then_some(&self.archive)
+    pub fn history(&self) -> &HistoryWrite {
+        &self.history
     }
 
-    // The normalized replacement, every member named.
+    // The normalized replacement, every member its history write has named.
     pub fn to_json(&self) -> Json {
-        let members = BTreeMap::from([
-            (Box::from("text"), Json::String(self.text.clone())),
-            (Box::from("replace"), Json::Bool(true)),
-            (
-                Box::from("archiveNonempty"),
-                Json::Bool(self.archive_nonempty),
-            ),
-            (Box::from("archive"), Json::Object(self.archive.clone())),
-        ]);
-        Json::Object(Object::new(members))
+        let history = match &self.history {
+            HistoryWrite::Archive(archive) => vec![
+                ("archiveNonempty", Json::Bool(false)),
+                ("archive", Json::Object(archive.clone())),
+            ],
+            HistoryWrite::ArchiveNonempty(archive) => vec![
+                ("archiveNonempty", Json::Bool(true)),
+                ("archive", Json::Object(archive.clone())),
+            ],
+            HistoryWrite::Forget => vec![("forget", Json::Bool(true))],
+        };
+
+        let replaced = [
+            ("text", Json::String(self.text.clone())),
+            ("replace", Json::Bool(true)),
+        ];
+        let members = replaced.into_iter().chain(history);
+        let members = members.map(|(name, member)| (Box::from(name), member));
+        Json::Object(Object::new(members.collect()))
     }
 }
 
@@ -1438,9 +1558,118 @@ impl Committed {
 #[cfg(test)]
 mod tests {
     use sync_core::delta::TextBase;
+    use sync_core::jcs::Canonical;
     use sync_core::record::Record;
 
     use super::*;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    enum DeskType {
+        Task,
+        Note,
+    }
+
+    impl ProductType for DeskType {
+        const ALL: &'static [Self] = &[Self::Task, Self::Note];
+
+        fn name(self) -> &'static str {
+            match self {
+                Self::Task => "task",
+                Self::Note => "note",
+            }
+        }
+
+        fn fields(self) -> &'static [&'static str] {
+            match self {
+                Self::Task => &["title", "done"],
+                Self::Note => &["text"],
+            }
+        }
+    }
+
+    // A registry of the types given, each with the fields it is to declare.
+    fn desk_registry(types: &[(&str, &[&str])]) -> Arc<Registry> {
+        let types = types.iter().map(|(name, fields)| {
+            let fields = fields.iter().map(|field| {
+                format!(r#""{field}": {{"kind": "lww", "writer": "client"}}"#)
+            });
+            let fields: Vec<String> = fields.collect();
+            format!(
+                r#"{{"type": "{name}", "scope": "product:desk", "identity": "keyed", "idPattern": "^[a-z]{{1,8}}$",
+                    "life": false, "origins": ["replica"], "fields": {{{}}}}}"#,
+                fields.join(", ")
+            )
+        });
+        let types: Vec<String> = types.collect();
+        let document = format!(
+            r#"{{"registry": "desk", "version": 1, "minVersion": 1, "products": {{"desk": {{}}}}, "commands": [],
+                "types": [{}]}}"#,
+            types.join(", ")
+        );
+        Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap())
+    }
+
+    #[test]
+    fn a_type_table_finds_each_type_by_the_products_own_name_and_by_its_id() {
+        let registry = desk_registry(&[("note", &["text"]), ("task", &["done", "title"])]);
+
+        let table = TypeTable::<DeskType>::new("desk", Arc::clone(&registry)).unwrap();
+        let found = [DeskType::Task, DeskType::Note].map(|desk_type| {
+            let declared = table.type_decl(desk_type);
+            (declared.name(), table.product_type(declared.id()))
+        });
+
+        assert_eq!(found, [("task", DeskType::Task), ("note", DeskType::Note)]);
+        assert_eq!(table.field(DeskType::Task, "done").name(), "done");
+        assert_eq!(table.registry().fingerprint(), registry.fingerprint());
+    }
+
+    #[test]
+    fn a_type_table_names_an_accounts_scope_by_the_product_its_registry_declares() {
+        let registry = desk_registry(&[("note", &["text"]), ("task", &["done", "title"])]);
+        let john = AccountId::new("John Doe").unwrap();
+
+        let table = TypeTable::<DeskType>::new("desk", Arc::clone(&registry)).unwrap();
+        let undeclared = TypeTable::<DeskType>::new("shelf", registry).err();
+
+        assert_eq!(table.account_scope(&john).as_str(), "acct:John Doe/desk");
+        assert_eq!(
+            undeclared.map(|error| error.to_string()),
+            Some(r#"the registry declares no product "shelf""#.to_owned())
+        );
+    }
+
+    #[test]
+    fn a_type_or_a_field_that_only_the_registry_or_only_the_product_names_does_not_bind() {
+        let registries = [
+            desk_registry(&[
+                ("list", &[]),
+                ("note", &["text"]),
+                ("task", &["done", "title"]),
+            ]),
+            desk_registry(&[("note", &["text"]), ("task", &["done", "owner", "title"])]),
+            desk_registry(&[("task", &["done", "title"])]),
+            desk_registry(&[("note", &["text"]), ("task", &["title"])]),
+            desk_registry(&[("note", &["mood"]), ("task", &["title"])]),
+        ];
+
+        let refused = registries.map(|registry| {
+            let table = TypeTable::<DeskType>::new("desk", registry);
+            table.err().map(|error| error.to_string())
+        });
+
+        assert_eq!(
+            refused,
+            [
+                r#"the registry declares a type "list", which desk does not decode"#,
+                r#"the registry's "task" declares a field "owner", which desk does not decode"#,
+                r#"the registry declares no type "note", which desk reads"#,
+                r#"the registry's "task" declares no field "done", which desk reads"#,
+                r#"the registry's "note" declares a field "mood", which desk does not decode"#,
+            ]
+            .map(|told| Some(told.to_owned()))
+        );
+    }
 
     #[test]
     fn a_server_delta_takes_each_of_its_own_fields_through_the_part_the_field_is_carried_in() {
@@ -1453,7 +1682,8 @@ mod tests {
         let id = RecordId::new(&Json::String("big-tag".into())).unwrap();
         let carried = WriteStamp::Carried(Stamp::parse("1000:0:r_aaaaaaaaaaaa").unwrap());
         let write = TextWrite::new("Big memo", TextBase::Text("".into()));
-        let replacement = TextReplacement::new("Big memo", true, Object::default());
+        let history = HistoryWrite::ArchiveNonempty(Object::default());
+        let replacement = TextReplacement::new("Big memo", history);
 
         let delta = ServerDelta::new(Arc::clone(mark), id)
             .with_register(done, Json::Bool(true), carried)
@@ -1494,6 +1724,28 @@ mod tests {
                 Some(foreign.into()),
                 Some(foreign.into()),
                 Some("a lww field is not carried in x".into()),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_replacement_is_measured_as_its_text_and_what_it_makes_of_the_history() {
+        let archive = Json::parse(br#"{"reason": "Synthetic"}"#).unwrap();
+        let archive = archive.as_object().unwrap();
+
+        let measured = [
+            HistoryWrite::Archive(archive.clone()),
+            HistoryWrite::ArchiveNonempty(archive.clone()),
+            HistoryWrite::Forget,
+        ]
+        .map(|history| Canonical::new(&TextReplacement::new("Big memo", history).to_json()));
+
+        assert_eq!(
+            measured.each_ref().map(Canonical::as_str),
+            [
+                r#"{"archive":{"reason":"Synthetic"},"archiveNonempty":false,"replace":true,"text":"Big memo"}"#,
+                r#"{"archive":{"reason":"Synthetic"},"archiveNonempty":true,"replace":true,"text":"Big memo"}"#,
+                r#"{"forget":true,"replace":true,"text":"Big memo"}"#,
             ]
         );
     }

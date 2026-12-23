@@ -1,13 +1,12 @@
+use domain::PRODUCT;
 use domain::gallery::Fork;
 use domain::ids::{AccountId, TreeId};
 use domain::repositories::ForkRepository;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
-use sync_postgres::errors::store_fault;
+use sync_postgres::errors::{UnreadColumn, store_fault};
+use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
-
-use crate::errors::UnreadColumn;
-use crate::schema::PgHandle;
 
 // `roadmap.forks`: one row per fork, keyed by the copy.
 #[derive(Default)]
@@ -45,10 +44,10 @@ impl PgForks {
         let source: String = row.try_get("source").map_err(store_fault)?;
         let owner: String = row.try_get("owner").map_err(store_fault)?;
 
-        let fork =
-            TreeId::new(&fork).map_err(|_| UnreadColumn::new("roadmap.forks.fork", &fork))?;
-        let source =
-            TreeId::new(&source).map_err(|_| UnreadColumn::new("roadmap.forks.source", &source))?;
+        let fork = TreeId::new(&fork)
+            .map_err(|_| UnreadColumn::quoted(PRODUCT, "roadmap.forks.fork", &fork))?;
+        let source = TreeId::new(&source)
+            .map_err(|_| UnreadColumn::quoted(PRODUCT, "roadmap.forks.source", &source))?;
 
         Ok(Fork::new(fork, source, AccountId::new(&owner)))
     }
@@ -148,8 +147,9 @@ impl<H: PgHandle> ForkRepository<H> for PgForks {
             .await
             .map_err(store_fault)?;
 
-        let count = usize::try_from(count)
-            .map_err(|_| UnreadColumn::new("count(roadmap.forks)", &count.to_string()))?;
+        let count = usize::try_from(count).map_err(|_| {
+            UnreadColumn::quoted(PRODUCT, "count(roadmap.forks)", &count.to_string())
+        })?;
 
         Ok(count)
     }

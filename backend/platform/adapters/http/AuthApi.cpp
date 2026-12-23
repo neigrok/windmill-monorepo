@@ -82,6 +82,8 @@ drogon::HttpResponsePtr appleTicketRefusal(AppleTicketOutcome outcome) {
       return error(drogon::k409Conflict, "that Apple ID already opens another account", "identity-taken");
     case AppleTicketOutcome::noAccount:
       return error(drogon::k404NotFound, "No account at this email", "no-account");
+    case AppleTicketOutcome::erasureOwed:
+      return accountErasing();
     case AppleTicketOutcome::expired:
     case AppleTicketOutcome::codeRefused:
     case AppleTicketOutcome::completed:
@@ -701,6 +703,8 @@ void AuthApi::me(const drogon::HttpRequestPtr& req, HttpCallback&& callback) {
   const PushedReplicas replicas = auth_->replicasOf(caller.credential.session().value_or(""));
   body["syncReplica"] = replicas.sync ? Json::Value(*replicas.sync) : Json::Value();
   body["roadmapReplica"] = replicas.roadmap ? Json::Value(*replicas.roadmap) : Json::Value();
+  // Absent before the session's first report, as every answer was before journal had a service.
+  if (replicas.journal) body["journalReplica"] = *replicas.journal;
   callback(jsonResponse(body));
 }
 
@@ -882,8 +886,8 @@ drogon::HttpResponsePtr releaseMoved(const AuthRepository::ReleaseMoved& moved, 
             return "a later request for " + dropped +
                    " overtook this one, so this one was rolled back; try again in a moment";
           },
-          [&](const AuthRepository::ReleaseAnswered&) {
-            return "the roadmap service let " + dropped +
+          [&](const AuthRepository::ReleaseAnswered& answered) {
+            return "the " + productServiceName(answered.service) + " service let " + dropped +
                    " go before this request finished, so it was rolled back; try again";
           },
           [&](const AuthRepository::ErasureOwed&) {
@@ -898,7 +902,8 @@ drogon::HttpResponsePtr releaseMoved(const AuthRepository::ReleaseMoved& moved, 
 }
 
 drogon::HttpResponsePtr footprintUnanswered(const FootprintUnanswered& unanswered) {
-  auto response = error(drogon::k503ServiceUnavailable, unanswered.what(), "unavailable");
+  auto response =
+      error(drogon::k503ServiceUnavailable, std::string(unanswered.what()) + "; try again in a moment", "unavailable");
   response->addHeader("Retry-After", "1");
   return response;
 }

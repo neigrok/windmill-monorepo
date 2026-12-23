@@ -13,6 +13,7 @@ mod erasures;
 mod faults;
 mod fences;
 mod findings;
+mod forgets;
 mod guarded;
 mod head_reads;
 mod imports;

@@ -325,7 +325,7 @@ import UIKit
       ["word-refused-removal", "Not applied"], ["word-removed", "Removed"]])
     #expect(gym.proposals.first { $0.id == ID("word-refused-removal") }?.state == "pending")
     #expect(gym.routineProposals.map { [$0.id.description, gym.proposalLine($0)] } == [["word-refused-change", "Not applied"]])
-    let cards = ["word-removed", "word-refused-removal", "word-refused-change"].map { ProposalCard(gym: gym, id: $0) }
+    let cards = ["word-removed", "word-refused-removal", "word-refused-change"].map { ProposalCard(gym: gym, id: $0, in: .conversation(TranscriptReader())) }
     #expect(cards.map { [$0.stance == .applied ? "applied" : "open", $0.failure ?? "-", $0.decision(stalled: false).retries ? $0.decision(stalled: false).title : "-"] } == [
       ["applied", "-", "-"], ["open", "Not applied.", "Try again"], ["open", "Not applied.", "Try again"]])
   }
@@ -460,7 +460,7 @@ import UIKit
     #expect(gym.routineProposals.map { [$0.id.description, gym.proposalTitle($0), gym.proposalLine($0)] } == [
       ["a-tool-edited", "Push · 1 change", "Out of date"], ["b-tool-set-aside", "Legs · 1 change", "Out of date"],
       ["d-coach-newer", "Arms · 1 change", "From Coach"], ["g-tool-waiting", "Core · 1 change", "From Claude"]])
-    let cards = ["a-tool-edited", "b-tool-set-aside", "g-tool-waiting"].map { ProposalCard(gym: gym, id: $0) }
+    let cards = ["a-tool-edited", "b-tool-set-aside", "g-tool-waiting"].map { ProposalCard(gym: gym, id: $0, in: .conversation(TranscriptReader())) }
     #expect(cards.map { [$0.outOfDate ?? "-", "\($0.decidable)", "\($0.pending)"] } == [
       ["Push changed after this suggestion. Nothing was applied.", "false", "false"],
       ["A newer suggestion replaced this one. Nothing was applied.", "false", "false"], ["-", "true", "false"]])

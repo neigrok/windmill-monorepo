@@ -207,6 +207,12 @@ impl fmt::Display for Panic {
 }
 
 impl StoreFault {
+    // A failure of the adapter's own, in its error's words: a store's, or a product's under the product's name.
+    pub fn adapter(adapter: &'static str, error: &dyn Error) -> Self {
+        let report = AdapterReport::new(adapter, &error.to_string());
+        Self::Fault(FaultCause::Adapter(report))
+    }
+
     // A read asked by a declaration of another registry than the store's, which every read port refuses alike.
     pub fn foreign_read(foreign: ForeignDeclaration) -> Self {
         Self::Fault(FaultCause::ForeignRead(Box::new(foreign)))
@@ -791,11 +797,30 @@ impl fmt::Display for EngineRefusal {
 
 impl Error for EngineRefusal {}
 
-// Why a binding or an engine does not start: commands and registry disagree, two registries meet, or a hello is too wide.
+// Why a binding or an engine does not start: product and registry disagree, two registries meet, or a hello is too wide.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum BindingError {
     UnboundCommand(Box<str>),
     UndeclaredCommand(Box<str>),
+    UndeclaredProduct(&'static str),
+    UnboundType {
+        product: &'static str,
+        type_name: Box<str>,
+    },
+    UnboundField {
+        product: &'static str,
+        type_name: &'static str,
+        field: Box<str>,
+    },
+    UndeclaredType {
+        product: &'static str,
+        type_name: &'static str,
+    },
+    UndeclaredField {
+        product: &'static str,
+        type_name: &'static str,
+        field: &'static str,
+    },
     ForeignRegistry {
         store: Box<str>,
         foreign_registry: RegistryFingerprint,
@@ -823,6 +848,33 @@ impl fmt::Display for BindingError {
             Self::UndeclaredCommand(name) => write!(
                 formatter,
                 "the product runs the command {name:?}, which its registry does not declare"
+            ),
+            Self::UndeclaredProduct(product) => {
+                write!(formatter, "the registry declares no product {product:?}")
+            }
+            Self::UnboundType { product, type_name } => write!(
+                formatter,
+                "the registry declares a type {type_name:?}, which {product} does not decode"
+            ),
+            Self::UnboundField {
+                product,
+                type_name,
+                field,
+            } => write!(
+                formatter,
+                "the registry's {type_name:?} declares a field {field:?}, which {product} does not decode"
+            ),
+            Self::UndeclaredType { product, type_name } => write!(
+                formatter,
+                "the registry declares no type {type_name:?}, which {product} reads"
+            ),
+            Self::UndeclaredField {
+                product,
+                type_name,
+                field,
+            } => write!(
+                formatter,
+                "the registry's {type_name:?} declares no field {field:?}, which {product} reads"
             ),
             Self::ForeignRegistry {
                 store,

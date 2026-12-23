@@ -475,9 +475,50 @@ TEST(auth_a_link_whose_fence_release_moved_or_whose_footprint_gave_no_answer_ans
   CHECK_EQ(answer(erasing), std::string("503 retry=1 unavailable: this account is being erased, so this request "
                                         "was rolled back; try again in a moment"));
   CHECK_EQ(answer(unanswered),
-           std::string("503 retry=1 unavailable: the roadmap service did not answer the footprint: timeout"));
+           std::string("503 retry=1 unavailable: the roadmap service did not answer the footprint: timeout; try again "
+                       "in a moment"));
   CHECK_EQ(linked->getStatusCode(), drogon::k200OK);
   CHECK((*linked->getJsonObject())["linked"].asBool());
+}
+
+// The answer a final close gives a sign-in that meets it is the one it gives a sign-in whose clock read it as not yet
+// final, once the account's erasure is owed: every door's, retryable, its link and code still good.
+TEST(auth_a_sign_in_late_to_a_final_close_answers_as_one_that_meets_it_does) {
+  Harness h;
+  const UserId closed = h.signIn("s-closed");
+  h.signIn("s-live", "ada@example.com");
+  h.auth->closeAccount(closed);
+  h.clock->now += AuthPolicy::closeGraceMs;
+  h.authRepo.insertSession(h.tokens.digestOf("s-live"), h.authRepo.findUserByEmail(Email{"ada@example.com"})->id,
+                           h.clock->now + 1'000'000, "", h.clock->now);
+  h.authRepo.erasureOwed = true;
+  const std::string token = h.linkFor("sam@example.com");
+  h.clock->now += 1;  // the code the later request, so the live one
+  const std::string code = h.codeFor("sam@example.com");
+  const auto verify = [&] {
+    return call(h, &AuthApi::verify, request(drogon::Post, "/v1/auth/verify", kVerified + token + "\"}"));
+  };
+  const auto answer = [](const drogon::HttpResponsePtr& response) {
+    return std::to_string(response->getStatusCode()) + " retry=" + response->getHeader("Retry-After") + " " +
+           (*response->getJsonObject())["code"].asString() + ": " + (*response->getJsonObject())["error"].asString();
+  };
+
+  const std::string met = answer(verify());
+  h.clock->now -= 2;
+  const std::string late = answer(verify());
+  const std::string lateCode = answer(call(h, &AuthApi::verifyCode, request(drogon::Post, "/v1/auth/verify-code",
+      R"({"email":"sam@example.com","code":")" + code + "\"}")));
+  const std::string lateLink = answer(call(h, &AuthApi::link, request(drogon::Post, "/v1/auth/link",
+      kVerified + token + "\"}", "s-live")));
+  h.clock->now += 2;
+  h.authRepo.erasureOwed = false;
+  const drogon::HttpResponsePtr erased = verify();
+
+  CHECK_EQ(met, std::string("503 retry=1 account-erasing: the account at this address is still being erased"));
+  CHECK_EQ(late, met);
+  CHECK_EQ(lateCode, met);
+  CHECK_EQ(lateLink, met);
+  CHECK_EQ(erased->getStatusCode(), drogon::k200OK);
 }
 
 TEST(auth_closing_an_account_clears_this_device_s_cookie_and_names_the_day_it_ends) {

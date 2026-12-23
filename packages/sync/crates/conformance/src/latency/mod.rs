@@ -7,5 +7,4 @@ pub mod phone;
 pub mod postgres_push;
 pub mod rounds;
 pub mod scenario;
-pub mod scratch_database;
 pub mod worker;

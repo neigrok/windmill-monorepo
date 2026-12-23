@@ -4,6 +4,7 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowUp, BookOpen, Check, ImageOff, Plus, RotateCcw, Square, X } from 'lucide-react';
+import { useFollowEnd } from '../../../platform/agent/followEnd.js';
 import { pictureSource } from '../../../platform/agent/pictures.js';
 import { useAskSignal } from '../../../platform/ai-services/react.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
@@ -68,12 +69,11 @@ export function Conversation({ coach, snapshot, shown, about, title, titleOf, pr
   useEffect(() => { if (withdrawn?.picture) setPicture(withdrawn.picture); }, [withdrawn]);
 
   // The answer streaming in, as it is drawn: its words change at every delta the stream brings, which can come faster than
-  // the screen draws, so they are taken, and read as Markdown, at most once a frame. The newest words stay in sight.
+  // the screen draws, so they are taken, and read as Markdown, at most once a frame. The newest words stay in sight of a reader at the end.
   const live = useOncePerFrame(snapshot.live);
   const last = messages.at(-1);
-  useLayoutEffect(() => {
-    scroller.current.scrollTop = scroller.current.scrollHeight;
-  }, [messages.length, last?.text, last?.state, live?.text, snapshot.refusal, snapshot.fault, snapshot.writes, photoFault]);
+  useFollowEnd(() => scroller.current, { conversation: chat.thread, asked: messages.findLast((message) => !message.isCoach)?.id.record },
+    [messages.length, last?.text, last?.state, live?.text, snapshot.refusal, snapshot.fault, snapshot.writes, photoFault]);
 
   const ask = async (question, sent = picture) => {
     if ((question === '' && !sent) || elsewhere) return;

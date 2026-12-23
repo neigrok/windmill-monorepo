@@ -127,7 +127,7 @@ pub fn silence_fault(_: Elapsed) -> StoreFault {
     StoreFault::Transient(TransientCause::Connection(report))
 }
 
-// A stored value no write of this store puts in its column, named by the column and what it holds.
+// A stored value no write of this store puts in its column: a product's content told by its kind, the rest as it is.
 #[derive(Debug)]
 pub enum ColumnError {
     UndeclaredType {
@@ -261,8 +261,53 @@ impl Error for ColumnError {}
 
 impl From<ColumnError> for StoreFault {
     fn from(error: ColumnError) -> Self {
-        let report = AdapterReport::new(ADAPTER, &error.to_string());
-        StoreFault::Fault(FaultCause::Adapter(report))
+        StoreFault::adapter(ADAPTER, &error)
+    }
+}
+
+// A value of a product's own table that the product does not read back: the column, and what may be told of the value.
+#[derive(Debug, PartialEq, Eq)]
+pub struct UnreadColumn {
+    product: &'static str,
+    column: &'static str,
+    held: String,
+}
+
+impl UnreadColumn {
+    // By its length alone: a fault's text reaches the log and Sentry, and the value may be a person's words.
+    pub fn new(product: &'static str, column: &'static str, value: &[u8]) -> Self {
+        Self {
+            product,
+            column,
+            held: format!("{} bytes", value.len()),
+        }
+    }
+
+    // With the value quoted: a closed set's name, an id or a number, and never a text a person wrote.
+    pub fn quoted(product: &'static str, column: &'static str, value: &str) -> Self {
+        Self {
+            product,
+            column,
+            held: format!("{value:?}"),
+        }
+    }
+}
+
+impl fmt::Display for UnreadColumn {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{} holds {}, which {} does not read",
+            self.column, self.held, self.product
+        )
+    }
+}
+
+impl Error for UnreadColumn {}
+
+impl From<UnreadColumn> for StoreFault {
+    fn from(error: UnreadColumn) -> Self {
+        StoreFault::adapter(error.product, &error)
     }
 }
 
@@ -757,6 +802,31 @@ mod tests {
         fn kind(&self) -> ErrorKind {
             ErrorKind::Other
         }
+    }
+
+    #[test]
+    fn an_unread_column_tells_its_values_length_and_only_a_quoted_one_the_value() {
+        let written = UnreadColumn::new("desk", "desk.tasks.note", b"John Doe's note");
+        let state = UnreadColumn::quoted("desk", "desk.tasks.state", "Big state");
+        let printed = [format!("{written:?}"), format!("{state:?}")];
+
+        let faults = [written, state].map(StoreFault::from);
+
+        let written = "desk.tasks.note holds 15 bytes, which desk does not read";
+        let state = r#"desk.tasks.state holds "Big state", which desk does not read"#;
+        assert_eq!(
+            faults,
+            [written, state].map(|told| {
+                StoreFault::Fault(FaultCause::Adapter(AdapterReport::new("desk", told)))
+            })
+        );
+        assert_eq!(
+            printed,
+            [
+                r#"UnreadColumn { product: "desk", column: "desk.tasks.note", held: "15 bytes" }"#,
+                r#"UnreadColumn { product: "desk", column: "desk.tasks.state", held: "\"Big state\"" }"#,
+            ]
+        );
     }
 
     #[test]

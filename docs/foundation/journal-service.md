@@ -229,9 +229,9 @@ The pipeline's parts move one to one, each a file under one name:
 - **Rules.** A page is written by its two commands alone; any other delta of type `page` is `invalid`, from either
   origin. `journalState` is client-written and ranked, so the library's own checks cover it.
 - **`journal.savePage`** and **`journal.claimPage`** run A.3's steps over `pages`. Body is written as the library's
-  `TextReplacement` with `archive_nonempty` true, and the outgoing content stamp and the admission's time (`documentStamp`,
-  `archivedAt`) as its archive metadata, as the reference has it. The budget reads the revision's own time (L-1), which is
-  the same instant.
+  `TextReplacement`: `HistoryWrite::ArchiveNonempty`, with the outgoing content stamp and the admission's time
+  (`documentStamp`, `archivedAt`) as its archive metadata, as the reference has it. The budget reads the revision's own
+  time (L-1), which is the same instant. A page left with no writing takes `HistoryWrite::Forget` instead (L-4).
 - **A claim's replay** is `Commands::find_replay`: the receipt is read by `(account, claim_id)`. The same arguments
   answer `ok` and write nothing; others are `claim-conflict`.
 - **INV-2 A receipt from C++ is honoured.** The arguments' digest is computed as the C++ server computed it, so a claim
@@ -269,11 +269,10 @@ Both are one pull request in `packages/sync`, where changes go one at a time (§
 
 - **L-4.** A write can drop a record's revisions. A save or claim that leaves a page with no writing erases every revision
   of its day in the same batch and archives nothing (the owner, 2026-12-23). A budget cannot say this, and no binding can
-  do it: `sync.*` is closed to a product's SQL ([sync-server.md](sync-server.md)). So the product says it in the write it
-  returns, and the store carries it out.
+  do it: `sync.*` is closed to a product's SQL. So the product says it in the write it returns, a replacement's
+  `HistoryWrite::Forget`, which leaves every other day's revisions ([sync-server.md](sync-server.md) §6.4, Forgotten texts).
 
-L-4 is a unit of its own after `revision-budget`. Without it a deleted page's text would outlive the switch, so
-`revisions.json` and `admit.json` gate it.
+Without L-4 a deleted page's text would outlive the switch, so `revisions.json` and `admit.json` gate the binding.
 
 No door reads a revision: it is the operator's way to give someone back a page that was overwritten.
 R-9 offers a simpler rule.
@@ -455,7 +454,8 @@ since there are no passes:
 | the call was made and no answer came | due after the wait below, no attempt; the judgement counts, since it may be paid for | the same pause |
 | `pass_expired` | the platform signs once more, and the call goes again under the same `callId` | a second one is a refused pass |
 | a refused pass, or an answer no background call should get | due, no attempt, and the judgement is given back | the same pause, and told to Sentry |
-| `feature_unasked`, `feature_off`, or `404` for an account that is gone | due, no attempt, and the judgement is given back | the account's Echoes is off until the platform says otherwise. Where the person has answered since the claim, their answer stands |
+| `feature_unasked` or `feature_off` | due, no attempt, and the judgement is given back | the account's Echoes is off until the platform says otherwise. Where the person has answered since the claim, their answer stands |
+| `404`: no account stands by that id now, which a closed one in its grace gets too | due, no attempt, and the judgement is given back | the stored answer is left alone, and the account is held back 6 h: it may be revived, and the platform owes no answer for that. If it really ends, its `DELETE` settles it |
 
 **A page that gets no answer waits longer each time:** 6 hours, then a day, then a week, and a week each time after, for a
 cut as for a judgement. Otherwise one such page would take most of a month's cuts. It never rests, since the fault may not
@@ -557,7 +557,7 @@ The journal service calls, on the platform:
 |---|---|
 | `POST /internal/credentials/resolve` | as roadmap's, with `owner` (C-3) |
 | `PUT /internal/sessions/{sid}/replicas/journal` | as roadmap's |
-| `POST /internal/ai-passes` with `{"account": "u-42", "feature": "echoes"}` | `200` `{"pass": "…", "expiresAt": …}`; `409` with `feature_unasked` or `feature_off`; `404` for an account that is gone |
+| `POST /internal/ai-passes` with `{"account": "u-42", "feature": "echoes"}` | `200` `{"pass": "…", "expiresAt": …}`; `409` with `feature_unasked` or `feature_off`; `404` for an account that is gone, or closed and in its grace |
 
 **When the calls begin.** The platform starts to owe journal its calls at the stop, before the dump, and the service opens its
 internal doors only after the import. So an answer about Echoes or an erasure given during the window reaches it, and none
@@ -728,9 +728,9 @@ A joined page may repeat lines both texts hold, and a text cut mid-word shows tw
 
 ### §10.4 In each app
 
-- **Both shells name roadmap's rails today.** Products come to declare their rails (name, base, registry), and the shells
-  build their stores from that list (§16, `rails-declared`). Roadmap's build flag may stay as it is.
-- **Web:** `replicas.js`, `apiBase.js`, `AuthClient`'s `pushedReplicas` and the schema bundle gain journal. The nudge panel, its
+- **The iPhone's shell names roadmap's rails today.** Products come to declare their rails (name, base, registry), and the
+  shells build their stores from that list (§16, `rails-declared`), as the web's does. Roadmap's build flag may stay as it is.
+- **Web:** journal declares its rails (`products/journal/rails.js`). The nudge panel, its
   hook, its API calls and its strings in eight languages go. The first version 17 tab to open the store runs the carry
   under the store's start lock, before any engine starts, and tells the others over the store's channel.
 - **iPhone:** a schema target for `journal`, its store and Keychain service. `AppRuntime` gives gym and journal one engine

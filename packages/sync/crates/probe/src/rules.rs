@@ -174,12 +174,7 @@ mod tests {
     }
 
     fn stored(scope: &ScopeKey, laps: &[Row]) -> BTreeMap<RowAddress, Row> {
-        laps.iter()
-            .map(|lap| {
-                let key = RecordKey::new(lap.type_decl().id(), lap.id().clone());
-                (RowAddress::new(scope.clone(), key), lap.clone())
-            })
-            .collect()
+        laps.iter().map(|lap| (RowAddress::new(scope.clone(), lap.key()), lap.clone())).collect()
     }
 
     fn run_death(registry: &Registry, scope: &ScopeKey) -> Change {

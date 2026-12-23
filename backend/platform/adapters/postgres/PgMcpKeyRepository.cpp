@@ -9,7 +9,7 @@
 
 namespace wm {
 
-PgMcpKeyRepository::PgMcpKeyRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<RoadmapOwing> owing)
+PgMcpKeyRepository::PgMcpKeyRepository(std::shared_ptr<PgPool> pool, std::shared_ptr<ServiceOwing> owing)
     : pool_(std::move(pool)), owing_(owing ? std::move(owing) : std::make_shared<OwingNothing>()) {}
 
 std::optional<std::string> PgMcpKeyRepository::insert(const std::string& tokenDigest, const UserId& user,
@@ -80,10 +80,10 @@ void PgMcpKeyRepository::endKeys(pqxx::work& txn, const pqxx::result& selected) 
   for (const auto& row : selected) ids.push_back(row["id"].as<std::string>());
 
   switch (owing_->credentialsEnded(txn, ids)) {
-    case RoadmapOwing::Ending::now:
+    case ServiceOwing::Ending::now:
       for (const std::string& id : ids) txn.exec_params("DELETE FROM mcp_keys WHERE id = $1::uuid", id);
       return;
-    case RoadmapOwing::Ending::marked:
+    case ServiceOwing::Ending::marked:
       for (const std::string& id : ids)
         txn.exec_params("UPDATE mcp_keys SET revoked_ms = (extract(epoch from clock_timestamp()) * 1000)::bigint "
                         "WHERE id = $1::uuid",

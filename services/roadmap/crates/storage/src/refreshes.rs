@@ -1,14 +1,13 @@
+use domain::PRODUCT;
 use domain::ids::TreeId;
 use domain::refresh::{ListingRefresh, RefreshState, Staleness, Version};
 use domain::repositories::RefreshRepository;
 use domain::time::EpochMillis;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
-use sync_postgres::errors::store_fault;
+use sync_postgres::errors::{UnreadColumn, store_fault};
+use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
-
-use crate::errors::UnreadColumn;
-use crate::schema::PgHandle;
 
 // `roadmap.refreshes`: the worker's unit of work, one row per tree, every write at a new version of one sequence.
 #[derive(Default)]
@@ -36,8 +35,8 @@ impl PgRefreshes {
         let claimed_until: Option<i64> = row.try_get("claimed_until").map_err(store_fault)?;
         let version: i64 = row.try_get("version").map_err(store_fault)?;
 
-        let tree =
-            TreeId::new(&tree).map_err(|_| UnreadColumn::new("roadmap.refreshes.tree", &tree))?;
+        let tree = TreeId::new(&tree)
+            .map_err(|_| UnreadColumn::quoted(PRODUCT, "roadmap.refreshes.tree", &tree))?;
         let staleness = match counted {
             true => Staleness::Counted,
             false => Staleness::Shown,
@@ -49,7 +48,11 @@ impl PgRefreshes {
                 until: EpochMillis::new(until.cast_unsigned()),
             },
             ("fresh", None) => RefreshState::Fresh,
-            _ => return Err(UnreadColumn::new("roadmap.refreshes.state", &state).into()),
+            _ => {
+                return Err(
+                    UnreadColumn::quoted(PRODUCT, "roadmap.refreshes.state", &state).into(),
+                );
+            }
         };
 
         Ok(ListingRefresh::new(

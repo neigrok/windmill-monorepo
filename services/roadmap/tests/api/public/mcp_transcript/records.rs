@@ -117,6 +117,7 @@ impl FixtureClock {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FixtureRoadmap {
+    created_at: u64,
     id: String,
     owner: String,
     removed_kinds: Vec<String>,
@@ -125,6 +126,10 @@ pub struct FixtureRoadmap {
 }
 
 impl FixtureRoadmap {
+    pub fn created_at(&self) -> u64 {
+        self.created_at
+    }
+
     pub fn id(&self) -> &str {
         &self.id
     }

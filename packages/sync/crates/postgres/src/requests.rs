@@ -313,17 +313,18 @@ impl<'r> RequestColumns<'r> {
 
         let parts_column = Column::new("sync.requests.parts");
         let parts = parts_column.proven(parts.into_bytes(), &parts_hash)?;
-        let Json::Array(parts) = parts_column.json(&parts)? else {
-            return Err(parts_column.unexpected(parts, "a list of parts").into());
+        let parts = parts_column.json(&parts)?;
+        let Some(parts) = parts.as_array() else {
+            return Err(parts_column.unexpected(parts.kind().into(), "a list of parts").into());
         };
-        for part in parts.iter() {
-            let k = part.get("k").and_then(Json::as_number).and_then(Number::safe_count);
-            let Some(k) = k else {
-                let found = Canonical::new(part).as_str().to_string();
-                return Err(parts_column.unexpected(found, "a part's k").into());
+        for part in parts {
+            let k = part.get("k");
+            let Some(k) = k.and_then(Json::as_number).and_then(Number::safe_count) else {
+                let found = k.map_or("a part without a k", Json::kind);
+                return Err(parts_column.unexpected(found.into(), "a part's k").into());
             };
             let Some(result) = part.get("result") else {
-                let found = Canonical::new(part).as_str().to_string();
+                let found = "a part without a result".into();
                 return Err(parts_column.unexpected(found, "a part's result").into());
             };
             request = request.with_part(RequestPart::new(k, result.clone()));

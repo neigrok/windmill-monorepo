@@ -74,6 +74,15 @@ pub enum TransportRefusal {
         cap: usize,
         sent: usize,
     },
+    CallerExchanges {
+        most: usize,
+    },
+    CallerHeld {
+        asked: usize,
+        most: usize,
+    },
+    NoRoom,
+    Stopping,
 }
 
 impl TransportRefusal {
@@ -137,6 +146,25 @@ impl TransportRefusal {
                 -32600,
                 format!("a batch holds at most {cap} messages, got {sent}"),
             ),
+            TransportRefusal::CallerExchanges { most } => RpcError::new(
+                -32001,
+                format!(
+                    "this account has {most} requests under way, the most it may; retry shortly"
+                ),
+            ),
+            TransportRefusal::CallerHeld { asked, most } => RpcError::new(
+                -32001,
+                format!(
+                    "this account's requests under way would hold {asked} bytes, past the {most} they may; retry shortly"
+                ),
+            ),
+            TransportRefusal::NoRoom => RpcError::new(
+                -32001,
+                "the server has no room for this request just now; retry shortly".to_owned(),
+            ),
+            TransportRefusal::Stopping => {
+                RpcError::new(-32001, "the server is restarting; retry shortly".to_owned())
+            }
         }
     }
 
@@ -195,6 +223,29 @@ impl TransportHeaders {
                 Err(TransportRefusal::VersionNotAgreed { sent, agreed })
             }
             Some(_) | None => Ok(()),
+        }
+    }
+}
+
+// What one POST carries, read from its body whole: a message, or a batch of them.
+#[derive(Debug, PartialEq)]
+pub enum Messages {
+    One(Value),
+    Batch(Vec<Value>),
+}
+
+impl Messages {
+    pub fn new(body: &[u8]) -> Result<Messages, TransportRefusal> {
+        let Ok(sent) = serde_json::from_slice::<Value>(body) else {
+            return Err(TransportRefusal::Unparsable);
+        };
+
+        match sent {
+            Value::Object(_) => Ok(Messages::One(sent)),
+            Value::Array(batch) => Ok(Messages::Batch(batch)),
+            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
+                Err(TransportRefusal::NotAMessage(Sent::new(&sent).type_name()))
+            }
         }
     }
 }
@@ -444,22 +495,15 @@ impl<R: Reads, W: Edits> Endpoint<R, W> {
         holder: &Holder,
         caller: &Caller,
         headers: &TransportHeaders,
-        body: &[u8],
+        messages: &Messages,
         now: Instant,
     ) -> Result<Posted, getrandom::Error> {
-        let Ok(posted) = serde_json::from_slice::<Value>(body) else {
-            return Ok(Posted::Refused(TransportRefusal::Unparsable));
-        };
-
-        match &posted {
-            Value::Object(_) => {
-                let message = Message::new(&posted);
-                self.post_message(holder, caller, headers, message, now).await
+        match messages {
+            Messages::One(sent) => {
+                self.post_message(holder, caller, headers, Message::new(sent), now).await
             }
-            Value::Array(batch) => Ok(self.post_batch(holder, caller, headers, batch, now).await),
-            Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {
-                let given = Sent::new(&posted).type_name();
-                Ok(Posted::Refused(TransportRefusal::NotAMessage(given)))
+            Messages::Batch(batch) => {
+                Ok(self.post_batch(holder, caller, headers, batch, now).await)
             }
         }
     }
@@ -693,8 +737,9 @@ impl<R: Reads, W: Edits> Endpoint<R, W> {
                     return Answered::new(Err(refused), None);
                 };
 
-                let arguments = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-                self.call(name, &arguments, caller).await
+                let none_sent = json!({});
+                let arguments = params.get("arguments").unwrap_or(&none_sent);
+                self.call(name, arguments, caller).await
             }
             unknown => {
                 let refused = RpcError::new(-32601, format!("unknown method: {unknown}"));
@@ -936,7 +981,7 @@ mod tests {
     use domain::plans::planned::Grant;
     use domain::reads::reading::TreeRead;
     use domain::reads::summaries::TreeSummaries;
-    use domain::records::{Meta, Step, Tree};
+    use domain::records::{Meta, Step, Tree, Visibility};
     use domain::roadmap::Roadmap;
     use domain::time::RecordStamp;
 
@@ -945,7 +990,7 @@ mod tests {
     use super::*;
     use crate::sessions::CredentialKey;
 
-    // Ann's one roadmap, whose one task's description is past get_nodes' budget. Every tool that writes is unreached.
+    // Ann's big roadmap, one task past get_nodes' budget, and her public one, past a page's. No tool that writes is reached.
     struct BigRoadmap;
 
     impl BigRoadmap {
@@ -966,10 +1011,30 @@ mod tests {
                 vec![],
             );
 
+            let public = TreeId::new("t_0000000000000002").unwrap();
+            let tasks = ["Task 1", "Task 2", "Task 3", "Task 4"].map(|id| {
+                Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
+                    .with_ord(FracKey::new("a0"))
+                    .with_description("x".repeat(1_500_000))
+            });
+            let public_meta = Meta::new("Public roadmap".to_owned())
+                .with_guide("Public guide".to_owned())
+                .with_visibility(Visibility::Public)
+                .with_reach(Visibility::Public);
+            let public_roadmap = Roadmap::new(
+                public,
+                Some(public_meta),
+                tasks.to_vec(),
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            );
+
             Account::new(
                 AccountId::new("A"),
-                vec![Tree::new(home, None)],
-                vec![roadmap.unwrap()],
+                vec![Tree::new(home, None), Tree::new(public, None)],
+                vec![roadmap.unwrap(), public_roadmap.unwrap()],
             )
             .unwrap()
         }
@@ -1041,16 +1106,9 @@ mod tests {
     ) -> TransportHeaders {
         let initialize = json!({"jsonrpc": "2.0", "id": 0, "method": "initialize", "params": {"protocolVersion": version}});
         let headers = TransportHeaders::new(None, None).unwrap();
-        let posted = endpoint
-            .post(
-                holder,
-                caller,
-                &headers,
-                initialize.to_string().as_bytes(),
-                Instant::now(),
-            )
-            .await
-            .unwrap();
+        let messages = Messages::One(initialize);
+        let posted =
+            endpoint.post(holder, caller, &headers, &messages, Instant::now()).await.unwrap();
         let Posted::Answered {
             opened: Some(session),
             ..
@@ -1073,30 +1131,15 @@ mod tests {
         let no_headers = TransportHeaders::new(None, None).unwrap();
         let now = Instant::now();
 
-        let agreed = endpoint
-            .post(&holder, &caller, &no_headers, br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#, now)
-            .await
-            .unwrap();
-        let notified = endpoint
-            .post(
-                &holder,
-                &caller,
-                &no_headers,
-                br#"{"jsonrpc":"2.0","method":"initialize","params":{}}"#,
-                now,
-            )
-            .await
-            .unwrap();
-        let unread = endpoint
-            .post(
-                &holder,
-                &caller,
-                &no_headers,
-                br#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":7}}"#,
-                now,
-            )
-            .await
-            .unwrap();
+        let asked = [
+            br#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"#.as_slice(),
+            br#"{"jsonrpc":"2.0","method":"initialize","params":{}}"#,
+            br#"{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":7}}"#,
+        ];
+        let [agreed, notified, unread] = asked.map(|body| Messages::new(body).unwrap());
+        let agreed = endpoint.post(&holder, &caller, &no_headers, &agreed, now).await.unwrap();
+        let notified = endpoint.post(&holder, &caller, &no_headers, &notified, now).await.unwrap();
+        let unread = endpoint.post(&holder, &caller, &no_headers, &unread, now).await.unwrap();
 
         let Posted::Answered {
             body,
@@ -1153,7 +1196,7 @@ mod tests {
         let no_headers = TransportHeaders::new(None, None).unwrap();
         let now = Instant::now();
 
-        let sent: [(&Holder, &TransportHeaders, &[u8]); 8] = [
+        let sent: [(&Holder, &TransportHeaders, &[u8]); 6] = [
             (
                 &holder,
                 &in_session,
@@ -1164,8 +1207,6 @@ mod tests {
                 &in_session,
                 br#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
             ),
-            (&holder, &in_session, br#""ping""#),
-            (&holder, &in_session, b"ping"),
             (
                 &holder,
                 &no_headers,
@@ -1185,7 +1226,8 @@ mod tests {
         ];
         let mut posted = Vec::new();
         for (holder, headers, body) in sent {
-            posted.push(endpoint.post(holder, &caller, headers, body, now).await.unwrap());
+            let messages = Messages::new(body).unwrap();
+            posted.push(endpoint.post(holder, &caller, headers, &messages, now).await.unwrap());
         }
 
         assert_eq!(
@@ -1193,8 +1235,6 @@ mod tests {
             [
                 Posted::Accepted,
                 Posted::Accepted,
-                Posted::Refused(TransportRefusal::NotAMessage("string")),
-                Posted::Refused(TransportRefusal::Unparsable),
                 Posted::Refused(TransportRefusal::SessionMissing),
                 Posted::Refused(TransportRefusal::SessionUnknown),
                 Posted::answered(&json!({
@@ -1207,6 +1247,24 @@ mod tests {
                     "id": 6,
                     "error": {"code": -32600, "message": "\"method\" must be a string"},
                 })),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_body_carries_one_message_or_a_batch_and_anything_else_is_refused_by_what_it_is() {
+        let bodies: [&[u8]; 5] = [br#"{"id":1}"#, b"[7, {}]", br#""ping""#, b"ping", b""];
+
+        let read = bodies.map(Messages::new);
+
+        assert_eq!(
+            read,
+            [
+                Ok(Messages::One(json!({"id": 1}))),
+                Ok(Messages::Batch(vec![json!(7), json!({})])),
+                Err(TransportRefusal::NotAMessage("string")),
+                Err(TransportRefusal::Unparsable),
+                Err(TransportRefusal::Unparsable),
             ]
         );
     }
@@ -1243,6 +1301,46 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_status_burned_with_the_old_door_is_refused_wherever_one_is_sent() {
+        let endpoint = Endpoint::new(
+            BigRoadmap,
+            BigRoadmap,
+            AppOrigin::new("https://app.example"),
+        );
+        let caller = Caller::new(AccountId::new("A"), &[Grant::Read, Grant::Write]);
+        let tree = "t_0000000000000001";
+
+        let sent = [
+            (
+                "roadmap_update_nodes",
+                json!({"treeId": tree, "updates": [{"nodeId": "big-task", "status": "active"}]}),
+            ),
+            (
+                "roadmap_import_subgraph",
+                json!({"treeId": tree, "nodes": [{"id": "big-task", "seedStatus": "inProgress"}]}),
+            ),
+            (
+                "roadmap_import_subgraph",
+                json!({"treeId": tree, "nodes": [], "progress": [{"nodeId": "big-task", "status": "active"}]}),
+            ),
+        ];
+        let mut refused = Vec::new();
+        for (tool, arguments) in sent {
+            let answered = endpoint.call(tool, &arguments, &caller).await;
+            refused.push(answered.envelope(&json!(1))["result"]["content"][0]["text"].clone());
+        }
+
+        assert_eq!(
+            refused,
+            [
+                "roadmap_update_nodes: updates[0].status \"active\" is not one of {complete, none}",
+                "roadmap_import_subgraph: nodes[0].seedStatus \"inProgress\" is not one of {complete, none}",
+                "roadmap_import_subgraph: progress[0].status \"active\" is not one of {complete, none}",
+            ]
+        );
+    }
+
+    #[tokio::test]
     async fn a_batch_is_answered_in_one_array_on_a_session_that_speaks_2025_03_26_alone() {
         let endpoint = Endpoint::new(
             BigRoadmap,
@@ -1265,11 +1363,14 @@ mod tests {
             {"jsonrpc":"2.0","id":9,"result":{}}
         ]"#;
         let silent = br#"[{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":9,"result":{}}]"#;
+        let batch = Messages::new(batch).unwrap();
+        let silent = Messages::new(silent).unwrap();
+        let empty = Messages::Batch(vec![]);
         let posted = [
-            endpoint.post(&holder, &caller, &in_march, batch, now).await.unwrap(),
-            endpoint.post(&holder, &caller, &in_march, silent, now).await.unwrap(),
-            endpoint.post(&holder, &caller, &in_march, b"[]", now).await.unwrap(),
-            endpoint.post(&holder, &caller, &in_june, batch, now).await.unwrap(),
+            endpoint.post(&holder, &caller, &in_march, &batch, now).await.unwrap(),
+            endpoint.post(&holder, &caller, &in_march, &silent, now).await.unwrap(),
+            endpoint.post(&holder, &caller, &in_march, &empty, now).await.unwrap(),
+            endpoint.post(&holder, &caller, &in_june, &batch, now).await.unwrap(),
         ];
 
         let progress = r#"{"completed":[],"outOfOrder":[]}"#;
@@ -1375,6 +1476,13 @@ mod tests {
             TransportRefusal::BatchUnsupported(ProtocolVersion::V2025_06_18),
             TransportRefusal::BatchEmpty,
             TransportRefusal::BatchTooLong { cap: 16, sent: 17 },
+            TransportRefusal::CallerExchanges { most: 16 },
+            TransportRefusal::CallerHeld {
+                asked: 80_000_000,
+                most: 70_000_000,
+            },
+            TransportRefusal::NoRoom,
+            TransportRefusal::Stopping,
         ];
 
         let bodies: Vec<String> =
@@ -1394,6 +1502,10 @@ mod tests {
                 r#"{"error":{"code":-32600,"message":"batches are not supported: this session speaks 2025-06-18, which sends one message a request"},"id":null,"jsonrpc":"2.0"}"#,
                 r#"{"error":{"code":-32600,"message":"invalid request: a batch holds at least one message"},"id":null,"jsonrpc":"2.0"}"#,
                 r#"{"error":{"code":-32600,"message":"a batch holds at most 16 messages, got 17"},"id":null,"jsonrpc":"2.0"}"#,
+                r#"{"error":{"code":-32001,"message":"this account has 16 requests under way, the most it may; retry shortly"},"id":null,"jsonrpc":"2.0"}"#,
+                r#"{"error":{"code":-32001,"message":"this account's requests under way would hold 80000000 bytes, past the 70000000 they may; retry shortly"},"id":null,"jsonrpc":"2.0"}"#,
+                r#"{"error":{"code":-32001,"message":"the server has no room for this request just now; retry shortly"},"id":null,"jsonrpc":"2.0"}"#,
+                r#"{"error":{"code":-32001,"message":"the server is restarting; retry shortly"},"id":null,"jsonrpc":"2.0"}"#,
             ]
         );
     }
@@ -1441,11 +1553,12 @@ mod tests {
         let in_march = opened(&endpoint, &holder, &caller, "2025-03-26").await;
         let now = Instant::now();
 
-        let call = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"roadmap_list_trees"}}"#;
-        let batch = |count: usize| format!("[{}]", vec![call; count].join(","));
+        let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "roadmap_list_trees"}});
+        let longest = Messages::Batch(vec![call.clone(); 16]);
+        let past = Messages::Batch(vec![call; 17]);
         let posted = [
-            endpoint.post(&holder, &caller, &in_march, batch(16).as_bytes(), now).await.unwrap(),
-            endpoint.post(&holder, &caller, &in_march, batch(17).as_bytes(), now).await.unwrap(),
+            endpoint.post(&holder, &caller, &in_march, &longest, now).await.unwrap(),
+            endpoint.post(&holder, &caller, &in_march, &past, now).await.unwrap(),
         ];
 
         let ran: Vec<String> = posted
@@ -1480,12 +1593,13 @@ mod tests {
 
         let naming = |version: &[u8]| TransportHeaders::new(Some(session), Some(version)).unwrap();
         let in_june = naming(b"2025-06-18");
-        let ping = br#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+        let ping = Messages::One(json!({"jsonrpc": "2.0", "id": 1, "method": "ping"}));
+        let empty = Messages::Batch(vec![]);
         let pinged = [
-            endpoint.post(&holder, &caller, &in_june, ping, now).await.unwrap(),
-            endpoint.post(&holder, &caller, &in_june, b"[]", now).await.unwrap(),
-            endpoint.post(&holder, &caller, &naming(b"2025-03-26"), ping, now).await.unwrap(),
-            endpoint.post(&holder, &caller, &in_march, ping, now).await.unwrap(),
+            endpoint.post(&holder, &caller, &in_june, &ping, now).await.unwrap(),
+            endpoint.post(&holder, &caller, &in_june, &empty, now).await.unwrap(),
+            endpoint.post(&holder, &caller, &naming(b"2025-03-26"), &ping, now).await.unwrap(),
+            endpoint.post(&holder, &caller, &in_march, &ping, now).await.unwrap(),
         ];
         let ended = [
             endpoint.delete(&holder, &in_june),
@@ -1507,6 +1621,44 @@ mod tests {
             ]
         );
         assert_eq!(ended, [Err(not_agreed), Ok(())]);
+    }
+
+    #[tokio::test]
+    async fn a_reader_of_a_shared_roadmap_is_told_its_guide_is_not_his_and_the_bytes_of_a_page_cut_short()
+     {
+        let endpoint = Endpoint::new(
+            BigRoadmap,
+            BigRoadmap,
+            AppOrigin::new("https://app.example"),
+        );
+        let reader = Caller::new(AccountId::new("B"), &[Grant::Read]);
+        let arguments =
+            json!({"treeId": "t_0000000000000002", "fields": ["id", "description", "url"]});
+
+        let read = endpoint.call("roadmap_get_tree", &arguments, &reader).await;
+        let found = endpoint.call("roadmap_find_nodes", &arguments, &reader).await;
+
+        let description = "x".repeat(1_500_000);
+        let texts = [read, found].map(|answered| {
+            let text = &answered.result().as_ref().unwrap()["content"][0]["text"];
+            text.as_str().unwrap().replace(&description, "1.5 MB")
+        });
+        let nodes = concat!(
+            r##"[{"description":"1.5 MB","id":"Task 1","url":"https://app.example/t/t_0000000000000002#?step=Task%201"},"##,
+            r##"{"description":"1.5 MB","id":"Task 2","url":"https://app.example/t/t_0000000000000002#?step=Task%202"},"##,
+            r##"{"description":"1.5 MB","id":"Task 3","url":"https://app.example/t/t_0000000000000002#?step=Task%203"}]"##,
+        );
+        assert_eq!(
+            texts,
+            [
+                format!(
+                    r#"{{"count":4,"nextCursor":"Task 3","pageBytes":4500288,"seq":1,"tree":{{"depth":0,"guide":{{"text":"Public guide","yours":false}},"guides":[{{"text":"Public guide","title":"Public roadmap","treeId":"t_0000000000000002","yours":false}}],"id":"t_0000000000000002","kinds":[],"nodes":{nodes},"parent":null,"path":[],"root":"t_0000000000000002","title":"Public roadmap","url":"https://app.example/t/t_0000000000000002"}}}}"#
+                ),
+                format!(
+                    r#"{{"count":4,"nextCursor":"Task 3","nodes":{nodes},"pageBytes":4500288}}"#
+                ),
+            ]
+        );
     }
 
     #[tokio::test]

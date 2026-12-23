@@ -444,6 +444,7 @@
   "roadmap.milestone.treeShare": "Share it",
   "roadmap.filteredEmpty.noStepsMatch": "No steps match “{query}”",
   "roadmap.common.apply": "Apply",
+  "roadmap.common.applyEdit": "Apply",
   "roadmap.linkEditor.text": "Text",
   "roadmap.linkEditor.url": "URL",
   "roadmap.linkEditor.urlPlaceholder": "Paste or type URL",

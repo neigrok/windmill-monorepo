@@ -32,7 +32,8 @@ def free_ports(count):
 
 @unittest.skipUnless(os.environ.get("WM_PG_TEST"), "SKIP: set WM_PG_TEST and DATABASE_URL for Postgres cases")
 class InternalListenerTest(unittest.TestCase):
-    # The real server with its internal listener on (roadmap-service.md §8.5), asked on both listeners what each serves.
+    # The real server with its internal listener on (roadmap-service.md §8.5), asked on both listeners what each serves,
+    # and with three services' secrets, what each opens.
 
     def sql(self, statement):
         result = subprocess.run(["psql", self.database, "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", statement],
@@ -69,13 +70,13 @@ class InternalListenerTest(unittest.TestCase):
         self.sql(f"delete from users where id = '{self.user}'")
 
     # The server on two loopback ports: the public listener's, and the internal one's, named by a host to resolve.
-    def start(self):
+    def start(self, settings=None):
         public, internal = free_ports(2)
         self.log = tempfile.NamedTemporaryFile(prefix="internal-listener-", suffix=".log", delete=False)
         environment = {"PATH": os.environ["PATH"], "HOME": os.environ.get("HOME", "/"), "DATABASE_URL": self.database,
                        "PORT": str(public), "WINDMILL_HOST": "127.0.0.1", "WINDMILL_ALLOWED_ORIGINS": ORIGIN,
                        "WINDMILL_INTERNAL_ADDRESS": f"localhost:{internal}",
-                       "ROADMAP_PLATFORM_SECRET": self.platform_secret}
+                       "ROADMAP_PLATFORM_SECRET": self.platform_secret, **(settings or {})}
         self.server = subprocess.Popen([SERVER], stdout=self.log, stderr=subprocess.STDOUT, env=environment)
         until = time.time() + 120
         for port in (public, internal):
@@ -105,8 +106,8 @@ class InternalListenerTest(unittest.TestCase):
         connection.close()
         return answer
 
-    def door(self, port, method, path, body):
-        return self.ask(port, method, path, {"Authorization": f"Bearer {self.platform_secret}",
+    def door(self, port, method, path, body, secret=None):
+        return self.ask(port, method, path, {"Authorization": f"Bearer {secret or self.platform_secret}",
                                              "Content-Type": "application/json"}, json.dumps(body))
 
     # An upgrade on a connection of its own: its status line.
@@ -176,6 +177,43 @@ class InternalListenerTest(unittest.TestCase):
                           ("INFO", "PUT /internal/sessions/{sid}/replicas/roadmap 404")])
         self.assertEqual([marker for marker in (self.session, self.platform_secret, self.session_id, replica)
                           if marker in text], [])
+        self.passed = True
+
+    # Each service resolves and records under its own secret, a replica under its own name alone; journal alone is told a
+    # session's owner and signs a pass, once the account's answer about Echoes is on.
+    def test_each_service_s_secret_opens_its_own_doors_and_no_other_s(self):
+        secrets = {"roadmap": self.platform_secret, "gym": "gym-" + uuid.uuid4().hex, "journal": "journal-" + uuid.uuid4().hex}
+        _, internal = self.start({"GYM_PLATFORM_SECRET": secrets["gym"], "JOURNAL_PLATFORM_SECRET": secrets["journal"],
+                                  "WINDMILL_OWNER_EMAILS": f"internal-{self.user[:12]}@example.test",
+                                  "AI_PASS_PRIVATE_SEED": base64.urlsafe_b64encode(os.urandom(32)).rstrip(b"=").decode(),
+                                  "AI_PASS_KID": "internal-test", "AI_PASS_MIN_VERSIONS": "{\"gym.coach\":1}"})
+        replicas = {name: "rp_" + uuid.uuid4().hex for name in secrets}
+        asked_pass = {"account": self.user, "feature": "echoes"}
+
+        owners = {name: json.loads(self.door(internal, "POST", RESOLVE, {"token": self.session, "audience": "app"},
+                                             secret)[2]).get("owner") for name, secret in secrets.items()}
+        recorded = {(asker, name): self.door(internal, "PUT", f"/internal/sessions/{self.session_id}/replicas/{name}",
+                                             {"replica": replicas[name]}, secrets[asker])[0]
+                    for asker in secrets for name in secrets}
+        unasked = {name: self.door(internal, "POST", "/internal/ai-passes", asked_pass, secret)[0]
+                   for name, secret in secrets.items()}
+        self.sql("insert into ai_consent (user_id, feature, answer, answered_at_ms, stored_at_ms) "
+                 f"values ('{self.user}', 'echoes', 'on', 1000, 1000)")
+        signed = self.door(internal, "POST", "/internal/ai-passes", asked_pass, secrets["journal"])
+
+        self.assertEqual(owners, {"roadmap": None, "gym": None, "journal": True})
+        self.assertEqual(recorded, {(asker, name): 204 if asker == name else 401 for asker in secrets for name in secrets})
+        self.assertEqual(self.sql("select roadmap_replica || ' ' || sync_replica || ' ' || journal_replica from sessions "
+                                  f"where id = '{self.session_id}'"),
+                         f"{replicas['roadmap']} {replicas['gym']} {replicas['journal']}")
+        self.assertEqual(unasked, {"roadmap": 401, "gym": 401, "journal": 409})
+        body = json.loads(signed[2])
+        self.assertEqual((signed[0], sorted(body), body["pass"].startswith("wm-pass.v1.internal-test.")),
+                         (200, ["expiresAt", "pass"], True))
+
+        text, _ = self.stopped()
+        self.assertEqual([marker for marker in (*secrets.values(), *replicas.values(), body["pass"], self.session,
+                                                self.session_id) if marker in text], [])
         self.passed = True
 
 

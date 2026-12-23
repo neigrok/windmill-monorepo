@@ -1,12 +1,12 @@
 {
-  "roadmap.export.action": "Ekspor pohon",
-  "roadmap.export.detail": "File .zip berisi Markdown, satu file per pohon, termasuk panduan.",
-  "roadmap.export.done": "{count, plural, other {# roadmap diekspor.}}",
-  "roadmap.export.failed": "Ekspor belum bisa dibuat. Coba lagi.",
+  "roadmap.export.action": "Ekspor roadmap",
+  "roadmap.export.detail": "File .zip isinya Markdown, satu file per roadmap, panduannya ikut.",
+  "roadmap.export.done": "{count, plural, other {# roadmap udah diekspor.}}",
+  "roadmap.export.failed": "Ekspornya belum jadi. Coba lagi.",
   "roadmap.export.label": "Ekspor",
-  "roadmap.export.nothing": "Belum ada roadmap untuk diekspor.",
-  "roadmap.export.partial": "{count} dari {total, plural, other {# roadmap}} diekspor.",
-  "roadmap.export.preparing": "Menyiapkan…",
-  "roadmap.settings.purpose": "Pohonmu, sebagai file.",
-  "roadmap.settings.purposeSignedOut": "Pohonmu di browser ini, sebagai file."
+  "roadmap.export.nothing": "Belum ada roadmap buat diekspor.",
+  "roadmap.export.partial": "{count} dari {total, plural, other {# roadmap}} udah diekspor.",
+  "roadmap.export.preparing": "Lagi disiapin…",
+  "roadmap.settings.purpose": "Roadmap kamu, dalam bentuk file.",
+  "roadmap.settings.purposeSignedOut": "Roadmap kamu di browser ini, dalam bentuk file."
 }

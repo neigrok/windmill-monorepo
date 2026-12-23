@@ -40,10 +40,7 @@ impl StoredAccount {
     ) -> Result<StoredAccount, StoredAccountError> {
         let type_id = |roadmap_type: RoadmapType| codec.type_decl(roadmap_type).id();
         let account_scope = codec.account_scope(owner);
-        let address = |row: &Row| {
-            let key = RecordKey::new(row.record().type_decl().id(), row.id().clone());
-            RowAddress::new(account_scope.clone(), key)
-        };
+        let address = |row: &Row| RowAddress::new(account_scope.clone(), row.key());
 
         let mut types = vec![
             RoadmapType::Tree,

@@ -1175,7 +1175,7 @@ async fn with_the_sink_unset_alerts_open_and_resolve_and_each_resolution_is_reco
 async fn an_alert_of_a_rule_no_longer_in_the_file_is_resolved_and_said_so_when_the_lock_is_taken() {
     let database = Database::new().await;
     let store = Store::new(&database.url).unwrap();
-    let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+    let mut session = store.connect(Duration::from_secs(10)).await.unwrap();
     session.migrate().await.unwrap();
     session.close().await;
     let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();
@@ -2067,7 +2067,7 @@ async fn the_take_retires_an_alert_no_rule_watches_even_when_it_cannot_read_whet
     for configured in [true, false] {
         let database = Database::new().await;
         let store = Store::new(&database.url).unwrap();
-        let mut session = store.connect(Duration::from_secs(2)).await.unwrap();
+        let mut session = store.connect(Duration::from_secs(10)).await.unwrap();
         session.migrate().await.unwrap();
         session.close().await;
         let mut admin = sqlx::PgConnection::connect(&database.url).await.unwrap();

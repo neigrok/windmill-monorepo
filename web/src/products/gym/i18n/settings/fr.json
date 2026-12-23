@@ -1,15 +1,15 @@
 {
-  "gym.settings.typedInKg": "Séance ajoutée après coup, correction, objectif de routine : tout se saisit en kg.",
+  "gym.settings.typedInKg": "Séance ajoutée après coup, correction, objectif de routine : ça se tape en kg.",
   "gym.settings.units": "Unités",
   "gym.settings.unitsLabel": "Unités de poids",
-  "gym.settings.restOff": "Désactivé",
-  "gym.settings.notSaved": "Impossible d’enregistrer le paramètre : {reason}.",
+  "gym.settings.restOff": "Sans",
+  "gym.settings.notSaved": "Le réglage s’est pas enregistré : {reason}.",
   "gym.settings.restDefault": "Repos par défaut",
-  "gym.settings.restDefaultMeta": "Pour les exercices réglés sur Par défaut",
-  "gym.settings.restDefaultFollowed": "Pour les exercices réglés sur Par défaut · suivi par {workout}",
+  "gym.settings.restDefaultMeta": "Pour les exos réglés sur Par défaut",
+  "gym.settings.restDefaultFollowed": "Pour les exos réglés sur Par défaut · {workout} suit aussi",
   "gym.settings.restSound": "Son de fin de repos",
-  "gym.settings.restSoundMeta": "Un son et une vibration à la fin du repos",
-  "gym.settings.saved": "Enregistré",
-  "gym.settings.purpose": "Les unités et les repos de ton carnet d’entraînement.",
+  "gym.settings.restSoundMeta": "Ça sonne et ça vibre quand le repos est fini",
+  "gym.settings.saved": "C’est enregistré",
+  "gym.settings.purpose": "Comment ton carnet compte, et combien tu te reposes.",
   "gym.settings.open": "Ouvrir"
 }

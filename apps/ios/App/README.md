@@ -332,7 +332,7 @@ and the review sheet, whose close says *Close* before iOS 26, whose Graph seats 
 `Sources/Coach/Transcript/` is the chat both rooms draw, ported in look and timing from opencode's iPhone app (MIT, its notice
 in `Resources/Licenses/opencode-MIT.txt`): `AnswerMarkdown` reads an answer into blocks, `StreamedAnswer` holds which
 characters came when and when each has settled, `ArrivingText` fades them in, `RowStack` owns every row's height and eases its
-growth, `ReaderPlace`, `JumpGlide` and `SendFlight` are the motion, and `CoachTranscript` is the list, which redraws only the
+growth, `ReaderPlace`, `HeldRoom`, `JumpGlide` and `SendFlight` are the motion, `TranscriptReader` keeps what the reader opened, and `CoachTranscript` is the list, which redraws only the
 growing answer. A room gives it a `TranscriptContent`: its rows, which conversation they are, and which question just left; `Sources/Coach/CoachCapsule.swift` is the composer's glass capsule; and
 `PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
@@ -1005,7 +1005,9 @@ has not touched the rack since its last prefill.
 
 The open workout's name is a `toolbarTitleMenu`: Hide Workout, and Discard Workout behind the actual-set-count question.
 `WorkoutState.discard` runs `DiscardOpenSession`, which finishes and removes the workout as one act, so it lands whole or
-not at all, offline and signed out too; the cover closes, the Live Activity ends and no receipt shows.
+not at all, offline and signed out too; the cover closes, the Live Activity ends and no receipt shows. A workout another
+device removed before this phone's finish arrived is told as *This is no longer available.* where Finish ended it here, and
+not where this phone discarded it too (`PhoneFinishes`).
 
 The finished-workout receipt is one list: the outcome over the workout in one line, the record the review names, a line
 per movement (`WorkoutReceiptData.lines`) with what the workout changed in its plan and what it compares with, and the
@@ -1028,7 +1030,8 @@ the movement picker's written-program door opens You signed out or paused, Coach
 `gym.startWorkout(routineId:)` never joins an open workout (`joinOpenSession: false`); with one
 open, the start is refused and the open workout returns. The device row `rack:<session-id>` holds
 the workout's movement order, selected movement and hidden status; a start the server joins to the workout already
-open, as one an earlier build queued can be, takes the row to the joined session (`WorkoutWalk.renameDeviceKey`). Lifting above the plan only
+open, as one an earlier build queued can be, takes the row to the joined session (`WorkoutWalk.renameDeviceKey`). A closing
+receipt forgets every walk but the open workout's (`ForgetPastWalks`). Lifting above the plan only
 logs the set; a routine's targets change in the routine editor, through Coach's proposals or through the receipt's
 Save to ‹routine›. A set logged before the clock passes the latest set completes 1 ms
 after it, so every surface draws sets in logged order. Before the engine changes the replica,

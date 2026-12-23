@@ -1,11 +1,11 @@
 {
-  "roadmap.home.resume": "{name} চালিয়ে যান →",
-  "roadmap.home.start": "রোডম্যাপ শুরু করুন →",
-  "roadmap.landing.firstTreeInBrowser": "অ্যাকাউন্ট লাগবে না। প্রথম রোডম্যাপটি আপনার ব্রাউজারেই থাকে।",
+  "roadmap.home.resume": "{name}-এ ফিরে যাও →",
+  "roadmap.home.start": "রোডম্যাপ শুরু করো →",
+  "roadmap.landing.firstTreeInBrowser": "অ্যাকাউন্ট লাগে না। তোমার প্রথম রোডম্যাপটা এই ব্রাউজারেই থাকে।",
   "roadmap.ago.minutes": "{count, plural, one {# মিনিট আগে} other {# মিনিট আগে}}",
   "roadmap.ago.hours": "{count, plural, one {# ঘণ্টা আগে} other {# ঘণ্টা আগে}}",
   "roadmap.ago.days": "{count, plural, one {# দিন আগে} other {# দিন আগে}}",
   "roadmap.ago.weeks": "{count, plural, one {# সপ্তাহ আগে} other {# সপ্তাহ আগে}}",
-  "roadmap.resume.summary": "{name} · {progress} সম্পন্ন",
-  "roadmap.resume.summaryTended": "{name} · {progress} সম্পন্ন · শেষ কাজ {tended}"
+  "roadmap.resume.summary": "{name} · {progress} শেষ",
+  "roadmap.resume.summaryTended": "{name} · {progress} শেষ · শেষবার হাত দিয়েছো {tended}"
 }

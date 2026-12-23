@@ -1,15 +1,15 @@
 {
-  "gym.settings.typedInKg": "আগের ওয়ার্কআউট, সংশোধন আর রুটিনের লক্ষ্য সবসময় kg-তেই লিখতে হয়।",
-  "gym.settings.units": "একক",
-  "gym.settings.unitsLabel": "ওজনের একক",
+  "gym.settings.typedInKg": "আগের ওয়ার্কআউট, ঠিক করা সেট, রুটিনের টার্গেট, সবই kg-তে লিখতে হয়।",
+  "gym.settings.units": "kg নাকি lb",
+  "gym.settings.unitsLabel": "ওজন kg নাকি lb",
   "gym.settings.restOff": "বন্ধ",
-  "gym.settings.notSaved": "সেটিংটি সেভ হয়নি — {reason}।",
-  "gym.settings.restDefault": "ডিফল্ট বিশ্রাম",
-  "gym.settings.restDefaultMeta": "যেসব ব্যায়ামে ‘ডিফল্ট’ দেওয়া আছে",
-  "gym.settings.restDefaultFollowed": "যেসব ব্যায়ামে ‘ডিফল্ট’ দেওয়া আছে · {workout} এভাবেই চলে",
-  "gym.settings.restSound": "বিশ্রামের শব্দ",
-  "gym.settings.restSoundMeta": "বিশ্রাম শেষ হলে একটি শব্দ আর একটু কম্পন",
+  "gym.settings.notSaved": "সেটিংটা সেভ হলো না — {reason}।",
+  "gym.settings.restDefault": "ডিফল্ট রেস্ট",
+  "gym.settings.restDefaultMeta": "যে এক্সারসাইজগুলোয় ‘ডিফল্ট’ দেওয়া",
+  "gym.settings.restDefaultFollowed": "যে এক্সারসাইজগুলোয় ‘ডিফল্ট’ দেওয়া · {workout}-ও এটাই মানে",
+  "gym.settings.restSound": "রেস্টের আওয়াজ",
+  "gym.settings.restSoundMeta": "রেস্ট শেষ হলে একটু আওয়াজ আর কাঁপুনি",
   "gym.settings.saved": "সেভ হয়েছে",
-  "gym.settings.purpose": "ট্রেনিং লগে ওজনের একক আর বিশ্রামের সময়।",
-  "gym.settings.open": "খুলুন"
+  "gym.settings.purpose": "ট্রেনিং লগে ওজন কীসে হবে, রেস্ট কতক্ষণ।",
+  "gym.settings.open": "খোলো"
 }

@@ -543,10 +543,13 @@ and Android disagree.
     line's place. Cards stand under it.
   - The conversation follows the answer while the reader is at its end. A reader who scrolls back, by hand or with
     VoiceOver, or whom VoiceOver reads an earlier row to, is left where they are, and a round *Jump to latest* takes them
-    to the end.
+    to the end. Coming back by hand, they follow again from the moment they touch the end, whatever is still arriving, and a
+    scroll back that would stop within 120 pt of it lands right on it, in the one motion the hand began.
   - The composer is one glass capsule: attach, the field, and Send, with Stop in Send's place. While the person types, the
     words stand over the controls. Sending moves the words from the field into their bubble.
-  - A tap on the conversation, or a drag, puts the keyboard away. There is no *Done*.
+  - A tap on the conversation, or a drag, puts the keyboard away. There is no *Done*. Under a drag the words stay with the
+    finger and ride down after the composer.
+  - A card the reader opened stays open while its row is off screen.
   - With Reduce Motion, rows, jumps and a sent message are set in place. Words keep their short fade.
   - Gym's greeting is prose at the top of an empty chat, and its two buttons stand right above the composer, in thumb reach.
   Android draws its own Material form of the Messages language (`coach/CoachBubble.kt`), and the web's target is 08W (12u).

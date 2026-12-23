@@ -21,6 +21,13 @@ nothing for an account whose answer for the question's feature is not on.
 service, the last one given winning (`AiConsent.h`), the action that takes one and tells the feature's watcher when it
 turned on (`AnswerAiFeature`; Echoes' sweep watches `echoes`), the `ai_consent` table (`PgAiConsent`) and
 `GET`/`PUT /v1/me/ai-services` (`AiConsentApi`, AUTH.md).
+`platform/product_services/` holds what the platform and the product services say to each other, for each of
+`domain/ProductService.h`'s three: the settings that configure one (`ServiceSettings`), the calls owed to it and their
+table (`OwedCalls.h`, `PgOwedCalls`), owed in the transaction of the change that owes them (`PgServiceOwing`, behind
+`adapters/postgres/ServiceOwing.h`), the sweep that makes them (`CallSweep`, `CallAttempts`), the client of its doors
+(`ServiceDoorsClient`) and roadmap's fork at sign-up (`RoadmapSignupFork`). The doors the services call are
+`adapters/http/InternalDoors`; what stops the sync engine for gym's and journal's move is `adapters/http/SyncStop`
+(RUNNING.md §4).
 `platform/subscriptions/` follows the Windmill One subscription service's feed into `account_entitlements`, the
 backend's own copy of every account's entitlement ([subscriptions.md](../docs/foundation/subscriptions.md) §6.1): the
 feed's vocabulary and cursor (`Feed.h`), the copy and the seam each entry passes through (`EntitlementCopy.h`), the

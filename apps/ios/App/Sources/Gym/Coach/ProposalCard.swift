@@ -9,10 +9,14 @@ nonisolated struct CoachProposalID: Identifiable { let id: String }
 // (02L.9P, ProposalSheet.swift). Both read one decision. Applied, it stays as the record of what changed; rejected, the
 // card folds to one line; out of date, it says why nothing was applied.
 struct ProposalCard: View {
-  enum Presentation { case conversation, sheet }
+  enum Presentation {
+    case conversation(TranscriptReader)
+    case sheet
+  }
+
   let gym: GymModel
   let id: String
-  var presentation = Presentation.conversation
+  let presentation: Presentation
   var stallAfter: Duration = .seconds(15)
   @State var stalled = false
   @State var resent = 0
@@ -23,7 +27,7 @@ struct ProposalCard: View {
   @Environment(\.scenePhase) var phase
   @Environment(\.dismiss) var dismiss
 
-  init(gym: GymModel, id: String, in presentation: Presentation = .conversation, stallAfter: Duration = .seconds(15)) {
+  init(gym: GymModel, id: String, in presentation: Presentation, stallAfter: Duration = .seconds(15)) {
     self.gym = gym; self.id = id; self.presentation = presentation; self.stallAfter = stallAfter
   }
 
@@ -119,7 +123,7 @@ struct ProposalCard: View {
   var body: some View {
     Group {
       switch presentation {
-      case .conversation: conversation
+      case .conversation(let reader): conversation(reader)
       case .sheet: sheet
       }
     }.sensoryFeedback(.success, trigger: landed)
@@ -135,21 +139,21 @@ struct ProposalCard: View {
       }
   }
 
-  @ViewBuilder var conversation: some View {
+  @ViewBuilder func conversation(_ reader: TranscriptReader) -> some View {
     if let proposal {
       if stance == .rejected {
         RejectedLine(subject: routineName, symbol: "xmark.circle").accessibilityIdentifier("coach-proposal-header")
           .accessibilityValue(CoachCopy.settled("dismissed", removal: removal) ?? "")
-      } else { card(proposal) }
+      } else { card(proposal, reader: reader) }
     } else { Text("That proposal is gone.").font(.subheadline).foregroundStyle(GymPalette.inkDim).modifier(ChangeCard()) }
   }
 
-  func card(_ proposal: Proposal) -> some View {
+  func card(_ proposal: Proposal, reader: TranscriptReader) -> some View {
     let listed = changes(proposal)
     return GroupBox {
       ProposalHeading(symbol: symbol.name, tint: symbol.tint, title: title, dimmed: outOfDate != nil, subtitle: subtitle, reason: outOfDate,
                       bounce: landed, identifier: "coach-proposal", value: settled)
-      ProposalChanges(blocks: listed.blocks, unchanged: listed.unchanged, dimmed: outOfDate != nil, identifier: "coach-proposal")
+      ProposalChanges(blocks: listed.blocks, unchanged: listed.unchanged, dimmed: outOfDate != nil, identifier: "coach-proposal", id: id, reader: reader)
       if stance == .open {
         if let failure { failureLine(failure).padding(.vertical, RoomSpace.related) }
         decisions(proposal)
@@ -215,8 +219,16 @@ struct ProposalChanges: View {
   var dimmed = false
   // The card's identifier, which its disclosure extends.
   let identifier: String
-  @State var expanded = false
+  // The proposal, whose card stays as the reader left it while its row comes and goes.
+  let id: String
+  let reader: TranscriptReader
   @ScaledMetric(relativeTo: .body) var column = 32.0
+
+  private var isOpened: Binding<Bool> {
+    Binding { reader.opened.contains(id) } set: { opens in
+      if opens { reader.opened.insert(id) } else { reader.opened.remove(id) }
+    }
+  }
 
   var body: some View {
     let rest = blocks.dropFirst(2)
@@ -224,13 +236,13 @@ struct ProposalChanges: View {
       ForEach(Array(blocks.prefix(2).enumerated()), id: \.offset) { _, block in change(block) }
       if rest.isEmpty { unchangedLine } else {
         Divider().overlay(GymPalette.line)
-        DisclosureGroup(isExpanded: $expanded.animation()) {
+        DisclosureGroup(isExpanded: isOpened.animation()) {
           VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rest.enumerated()), id: \.offset) { _, block in change(block) }
             unchangedLine
           }
         } label: {
-          Text(expanded ? String(localized: "Show less") : GymCount.of(rest.count, .moreChange)).frame(minHeight: RoomSpace.minimumTarget)
+          Text(isOpened.wrappedValue ? String(localized: "Show less") : GymCount.of(rest.count, .moreChange)).frame(minHeight: RoomSpace.minimumTarget)
         }.tint(GymPalette.accent).accessibilityIdentifier(identifier + "-expand")
       }
     }.labeledContentStyle(.card).padding(.top, 12)
@@ -262,6 +274,7 @@ struct ProposalChanges: View {
 struct WorkoutProposalCard: View {
   let gym: GymModel
   let id: String
+  let reader: TranscriptReader
   @State var applied = 0
 
   var proposal: WorkoutProposal? { gym.workoutProposals.first { $0.id.record.string == id } }
@@ -295,7 +308,7 @@ struct WorkoutProposalCard: View {
       ProposalHeading(symbol: head.symbol, tint: head.tint, title: head.title, dimmed: outOfDate != nil, subtitle: head.subtitle, reason: outOfDate,
                       bounce: applied > 0, identifier: "coach-workout-proposal", value: head.value)
       ProposalChanges(blocks: diff.blocks.map { ProposalChanges.Shown(kind: $0.kind, title: gym.coachTitle($0), fields: $0.fields) },
-                      unchanged: diff.unchanged, dimmed: outOfDate != nil, identifier: "coach-workout-proposal")
+                      unchanged: diff.unchanged, dimmed: outOfDate != nil, identifier: "coach-workout-proposal", id: id, reader: reader)
       if stance == .open {
         DecisionRow {
           Button { _ = gym.coachDecideWorkoutProposal(proposal, apply: false) } label: { Text("Reject").frame(maxWidth: .infinity) }
