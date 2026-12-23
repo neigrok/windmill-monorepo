@@ -215,7 +215,8 @@ gym that the engine leaves to the product.
    the engine gives the commit (engine §7.12), and the device row `runningTurn := turnId` (engine §2.5
    `DeviceRow`), cleared with the terminal state.
 
-The context reads, the history and the pictures the first content carries are gym Coach on the AI service §4.1's.
+The history, the setting and the pictures the first content carries are gym Coach on the AI service §4.1's, as are the
+reads Android still sends in it.
 
 ### §4.2 The loop
 
@@ -394,8 +395,8 @@ the server Coach's conversations, which are gone, were never adopted.
 
 ### §9.2 Receipt
 
-- The read receipt counts what the executor returned to the model in the turn, context reads
-  included, by identity, under the read receipt's four rules
+- The read receipt counts what the executor returned to the model in the turn, by identity, the
+  reads an Android turn opens with included, under the read receipt's four rules
   ([brand foundations](../../design/brand-foundations.md), Gym).
 - `results` lists the ids of records the turn created. A proposal a phone mints carries no `threadId`: the
   field is the server's to write, and the room places a proposal by the call that created it.
@@ -439,10 +440,9 @@ ended on, ability calls and refusals as counts, answer bytes and duration; and o
 event per ability call it ran: the catalog name and the outcome (`ok` or the refusal code). Neither
 carries text, pictures, results or ids. iOS sends both
 ([IOS_OBSERVABILITY.md](../../IOS_OBSERVABILITY.md)): `coach_turn` with its ability calls,
-refusals and answer bytes as counts, and a `coach_ability` for every call its executor ran, the
-context reads included: the four list reads and, while a workout is open, its `get_session`. Android
-sends both ([ANDROID_OBSERVABILITY.md](../../ANDROID_OBSERVABILITY.md)), under the same rule for the context
-reads. The server sees no turn.
+refusals and answer bytes as counts, and a `coach_ability` for every call its executor ran. Android
+sends both ([ANDROID_OBSERVABILITY.md](../../ANDROID_OBSERVABILITY.md)), a `coach_ability` for each read it opens a
+turn with included. The server sees no turn.
 
 ---
 
@@ -480,7 +480,7 @@ A phone Coach requires a gym replica per [the engine](../engine.md) with:
 | `CONTEXT_TURNS` | 24 |
 | `CONTEXT_BYTES` | 24,000 |
 | `CONTEXT_PICTURES` | 2 |
-| `CONTEXT_READ_BYTES` | 64 KiB |
+| `CONTEXT_READ_BYTES`, on Android | 64 KiB |
 | `PICTURE_BYTES` | 5 MiB |
 | `PICTURE_EDGE` | 4096 px |
 | `MODEL_PICTURE_EDGE` | 1568 px |

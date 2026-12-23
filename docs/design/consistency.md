@@ -2426,7 +2426,7 @@ Android. It and the product differ in these places.
   the drawings differ: the step line and the What Coach read rows take the catalog's own phrases
   (*read your program*, *wrote a proposal for one of your routines*) where 08.35 and 08.36 drew
   *read your routines* and *proposed a change*; 08.37 draws no receipt row, the build keeps it
-  (brand foundations: always visible); 08.35 and 08.36 omit the context reads the build lists; 08.56P and 08.57 draw *Read
+  (brand foundations: always visible); 08.35 and 08.36 omit the reads Android's build opens a turn with; 08.56P and 08.57 draw *Read
   this workout · 6 weeks*, where `CoachReading` prints a count; 08.49 and 08.50 draw a *Changed a movement* card, which no
   ability can land (`update_exercise` is withheld, B-1), so the build's landed write is *Made a
   movement*; 08.41's line counts UTF-8 bytes under the word *characters*, and its field grows to five
