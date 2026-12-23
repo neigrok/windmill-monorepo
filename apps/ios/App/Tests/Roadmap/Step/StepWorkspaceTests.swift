@@ -16,6 +16,7 @@ import UIKit
 // would hold the test for ever.
 @MainActor @Observable private final class LineOwner {
   private(set) var told: [String] = []
+  private(set) var returns = 0
   private var held = ""
 
   var text: String {
@@ -25,6 +26,11 @@ import UIKit
       told.append(newValue)
       held = newValue
     }
+  }
+
+  func goOn() {
+    returns += 1
+    text = ""
   }
 }
 
@@ -190,28 +196,79 @@ import UIKit
   }
 
   // Roadmap · iOS S.9: the last words and their Return may come in one frame, as they do when the keyboard corrects the word
-  // that Return ends. The words come and go once, and the field is empty for the next line.
+  // that Return ends. The words come and go once, and the field is empty for the next line. A second Return in that frame
+  // is not lost: it goes on once more, which on an empty line lowers the keyboard. Pasted lines are joined and go on not once.
   @Test func wordsAndTheirReturnInOneFrameAreOneLine() async throws {
-    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let owner = LineOwner()
-    let window = UIWindow(windowScene: scene)
-    window.rootViewController = UIHostingController(rootView: HeldField(prompt: "New Subtask", text: Bindable(owner).text) { owner.text = "" })
+    let window = try window(showing: HeldField(prompt: "New Subtask", text: Bindable(owner).text) { owner.goOn() })
     defer { window.isHidden = true; window.rootViewController = nil }
-    window.isHidden = false
-    window.layoutIfNeeded()
 
-    let field = try #require(textView(in: window))
+    let field = try await textView(in: window)
     field.insertText("Buy onions")
     field.insertText("\n")
     for _ in 0..<50 where owner.told.count < 2 || !field.text.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
 
-    #expect(owner.told == ["Buy onions", ""])
+    #expect(owner.told == ["Buy onions", ""] && owner.returns == 1)
     #expect(field.text == "")
+
+    field.insertText("Sharpen the knife")
+    field.insertText("\n")
+    field.insertText("\n")
+    for _ in 0..<50 where owner.told.count < 4 || !field.text.isEmpty { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(owner.told == ["Buy onions", "", "Sharpen the knife", ""] && owner.returns == 3)
+    #expect(field.text == "")
+
+    field.insertText("Dice them\nFry them")
+    for _ in 0..<50 where field.text != "Dice them Fry them" { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(field.text == "Dice them Fry them" && owner.text == field.text && owner.returns == 3)
   }
 
-  // The system's view a field of several lines types into.
-  func textView(in view: UIView) -> UITextView? {
-    (view as? UITextView) ?? view.subviews.lazy.compactMap { textView(in: $0) }.first
+  // Roadmap · iOS S.12: New Link keeps the keyboard from the first tap, and its first key begins a link's line, though the
+  // keys may come before the field's focus is told.
+  @Test func newLinkKeepsTheKeyboardAndBeginsALinksLine() async throws {
+    let (engine, runner, memory, suite) = phone(account: nil)
+    defer { memory.removePersistentDomain(forName: suite) }
+    _ = try RoadmapFixture.plantLearnToSail(runner)
+    let model = room(engine, runner, memory)
+    model.roomOpened()
+    await shows(model, "Read the wind", ["subtasks: ", "note: none", "links: "], on: engine)
+    let editor = try editor(of: "Read the wind", in: model)
+    let window = try window(showing: NavigationStack { StepLinks(roadmap: model, editor: editor) })
+    defer { window.isHidden = true; window.rootViewController = nil }
+
+    let field = try await textView(in: window)
+    field.becomeFirstResponder()
+    for _ in 0..<10 { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(field.isFirstResponder)
+    #expect(editor.draft.line?.kind.rawValue == "shared")
+
+    editor.dropLine()
+    field.insertText("rya.org.uk/telltales")
+    #expect(editor.draft.line?.kind.rawValue == "shared" && editor.line == "rya.org.uk/telltales")
+
+    // The bar's Cancel, with a word the keyboard still holds: it comes as the keyboard goes, and the line stays dropped.
+    field.becomeFirstResponder()
+    field.setMarkedText("/flags", selectedRange: NSRange(location: 6, length: 0))
+    StepField.resign()
+    #expect(editor.line == "rya.org.uk/telltales/flags")
+    editor.dropLine()
+    for _ in 0..<10 { try await Task.sleep(for: .milliseconds(100)) }
+    #expect(editor.draft.line?.text == nil && field.text == "" && !field.isFirstResponder)
+  }
+
+  // A window of the phone's own size over the app, showing the view.
+  func window(showing view: some View) throws -> UIWindow {
+    let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+    window.rootViewController = UIHostingController(rootView: view)
+    window.makeKeyAndVisible()
+    return window
+  }
+
+  // The system's view the shown field types into, once it is drawn.
+  func textView(in window: UIWindow) async throws -> UITextView {
+    func find(_ view: UIView) -> UITextView? { (view as? UITextView) ?? view.subviews.lazy.compactMap(find).first }
+    for _ in 0..<50 where find(window) == nil { try await Task.sleep(for: .milliseconds(100)) }
+    return try #require(find(window))
   }
 
   // Roadmap · iOS S.9: an address pasted whole on a new line makes it a link, and so does the symbol over the keyboard, with

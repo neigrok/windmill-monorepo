@@ -126,11 +126,12 @@ final class StepEditor: Identifiable {
     set { draft.held.note = RoadmapSpecs.note.holding(newValue) }
   }
 
-  // The line being written. An address that arrives whole, as a pasted one does, makes a subtask's line a link's.
+  // The line being written, which the field of its list has begun (`startLine`). An address that arrives whole, as a pasted
+  // one does, makes a subtask's line a link's.
   var line: String {
     get { draft.line?.text ?? "" }
     set {
-      var line = draft.line ?? StepDraft.Line(.subtask)
+      guard var line = draft.line else { return }
       let pastes = newValue.count > line.text.count + 1 && StepDraft.Line.isAddress(newValue)
       if pastes, line.kind == .subtask, line.renames == nil { line.kind = .link }
       line.text = line.spec.holding(newValue)
@@ -307,7 +308,7 @@ final class StepEditor: Identifiable {
 
 // The line at the end of a list, and a standing one renamed in its place (S.9, S.16).
 extension StepEditor {
-  // The list's field took the keyboard: a line of its kind starts where none is being written.
+  // The list's field took the keyboard or its first key: a line of its kind starts where none is being written.
   func startLine(_ kind: StepDraft.Line.Kind) {
     if draft.line == nil { draft.line = StepDraft.Line(kind) }
   }

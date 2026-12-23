@@ -140,7 +140,8 @@ told by its receipt in the conversation, and nothing takes it back but an ordina
   elsewhere, the open page stays and says so, and the check brings the step back with the words; words whose page was not
   open wait in *Set Aside*. A link typed in *Details* and left half written waits on the page, under its check.
 - **New Step** is a name, a description and one line that says where the step will land. The line unfolds *Kind*,
-  *Requires*, *Opens*, *Roadmap* and *Links*, the rows a step's *Details* has. In Details a pick is written at once.
+  *Requires*, *Opens*, *Roadmap* and *Links*, the rows a step's *Details* has. In Details a pick is written at once, and
+  each list its rows open stands at the whole height, so that its last row, a copied link's place among them, is in view.
 - **Persistence.** Every change is written on the phone first. There is no *Saving…* and no conflict dialog; words the
   phone could not write stay in their field, and the line over the check says so. A change that met one made elsewhere
   is told once, at the foot, its step's row washed meanwhile, and in one footer. A change to a roadmap that was deleted

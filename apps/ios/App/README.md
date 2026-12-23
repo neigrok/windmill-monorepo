@@ -605,7 +605,8 @@ the six with *Edit Kinds…* last, *Requires*, *Opens*, *Roadmap*, the attach li
 written at once; the name waits for the check. *Requires* and *Opens* (`StepChoices`, S.15) list the steps chosen first,
 then Up next, Locked and Done, a tap taking or dropping one in place; the steps that would close a loop stand behind one
 last line that says why, and past one screen the list has search. *Links* holds the shared links, a new one at the end,
-over the person's own.
+over the person's own. Details stands as tall as its rows; a list it opens takes the whole screen (`StepSheet`), and Back
+gives the rows their height again. New Step's lists stand in its sheet as it is.
 `Step/NewStep.swift` is New Step (S.13, S.14): a name, a description and one line that says where the step will land
 (`StepDraft.lands`, the domain's `EffectsRead.lands`), which unfolds the same rows and answers each choice at once.
 *Create* waits for a name and writes the step, what it requires, opens and shares as one gesture; the Board scrolls to it

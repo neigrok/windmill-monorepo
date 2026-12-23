@@ -16,9 +16,10 @@ enum StepField: Hashable {
 }
 
 // A field over a text that its owner holds to a limit. The owner has each key as it is typed, but for the Return and the
-// pasted lines of a text of one line, which `takeLines` reads; the field then shows what the owner holds. Given `returned`,
-// the text is one line however it wraps, and Return goes on. The caret is the system's: a field told its selection opens
-// with the caret before the words.
+// pasted lines of a text of one line, which `takeLines` reads; the field then shows what the owner holds. The words the
+// system hands back unchanged, as it does when the field takes the keyboard, are no news to the owner. Given `returned`, the
+// text is one line however it wraps, and Return goes on. The caret is the system's: a field told its selection opens with
+// the caret before the words.
 struct HeldField: View {
   let prompt: LocalizedStringResource
   @Binding var text: String
@@ -35,7 +36,7 @@ struct HeldField: View {
   var body: some View {
     TextField(text: Binding(get: { typed }, set: { now in
       typed = now
-      if returned == nil || !now.contains(where: \.isNewline) { text = now }
+      if now != text, returned == nil || !now.contains(where: \.isNewline) { text = now }
     }), prompt: Text(prompt).foregroundStyle(RoadmapPalette.inkDim), axis: .vertical) { Text(prompt) }
       .submitLabel(returned == nil ? .return : .next).tint(RoadmapPalette.accent)
       // An empty field that wraps gives its top edge for its first line, which would drop its prompt a line under the symbol
@@ -51,12 +52,17 @@ struct HeldField: View {
   }
 
   // On one line a new line is Return, which leaves the words as they stand, though the keyboard may have corrected the last
-  // one in the same stroke; any other text with new lines in it was pasted, and its lines are joined.
+  // one in the same stroke, and two that come in one frame go on twice; any other text with new lines in it was pasted, and
+  // its lines are joined.
   static func takeLines(_ typed: String, in text: Binding<String>, returned: () -> Void) {
     let lines = typed.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
     let isReturned = lines.dropFirst().allSatisfy(\.isEmpty) || lines.joined() == text.wrappedValue
-    text.wrappedValue = isReturned ? lines.joined() : lines.filter { !$0.isEmpty }.joined(separator: " ")
-    if isReturned { returned() }
+    guard isReturned else {
+      text.wrappedValue = lines.filter { !$0.isEmpty }.joined(separator: " ")
+      return
+    }
+    text.wrappedValue = lines.joined()
+    for _ in lines.dropFirst() { returned() }
   }
 }
 
@@ -76,7 +82,7 @@ struct LineField: View {
     HStack(alignment: .firstTextBaseline, spacing: 12) {
       Image(systemName: Self.symbol(editor.draft.line?.kind ?? kind, isWriting: isWriting)).imageScale(.large).foregroundStyle(RoadmapPalette.inkDim)
         .contentTransition(RoomMotion.symbol(reduceMotion: reduceMotion)).modifier(SymbolColumn()).accessibilityHidden(true)
-      HeldField(prompt: prompt, text: Bindable(editor).line, returned: add)
+      HeldField(prompt: prompt, text: words, returned: add)
         .foregroundStyle(RoadmapPalette.ink).focused(focused, equals: .line)
         .keyboardType(kind == .shared ? .URL : .default).textInputAutocapitalization(kind == .shared ? .never : .sentences)
         .autocorrectionDisabled(kind == .shared)
@@ -84,6 +90,14 @@ struct LineField: View {
     }.frame(minHeight: RoomSpace.minimumTarget)
       .task { if starts == .line { focused.wrappedValue = .line } }
       .onChange(of: focused.wrappedValue) { _, now in if now == .line { editor.startLine(kind) } }
+  }
+
+  // The first key may come before the field's focus is told, so the words begin a line of this list's kind too.
+  var words: Binding<String> {
+    Binding(get: { editor.line }, set: { now in
+      editor.startLine(kind)
+      editor.line = now
+    })
   }
 
   func add() {

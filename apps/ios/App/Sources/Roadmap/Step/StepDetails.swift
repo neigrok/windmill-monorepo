@@ -10,13 +10,14 @@ struct StepDetails: View {
   let roadmap: RoadmapModel
   let editor: StepEditor
   @State private var height = StepSheetHeight(rows: 264)
+  @State private var path: [StepPlace] = []
   @FocusState private var focused: Bool
   @Environment(\.dynamicTypeSize) private var typeSize
 
   var body: some View {
     let name = editor.draft.base.fields.label
     let isRenamed = editor.name != name
-    NavigationStack {
+    NavigationStack(path: $path) {
       List {
         Group {
           LabeledContent {
@@ -54,7 +55,7 @@ struct StepDetails: View {
           }
         }
         .navigationDestination(for: StepPlace.self) { place in StepPlaceList(roadmap: roadmap, editor: editor, place: place) }
-    }.modifier(StepSheet(roadmap: roadmap, height: height, isTyping: focused))
+    }.modifier(StepSheet(roadmap: roadmap, height: height, isTyping: focused, showsList: !path.isEmpty))
   }
 }
 
@@ -260,7 +261,7 @@ struct StepLinks: View {
       .navigationTitle("Links").navigationBarTitleDisplayMode(.inline).roomBar(.roadmap)
       .reachBand {
         if takesLine, focused == .line || editor.writesLine {
-          EditBar(editor: editor, saves: editor.draft.line?.isReady == true) {
+          EditBar(editor: editor, saves: !editor.writesLine || editor.draft.line?.isReady == true) {
             StepField.resign()
             editor.dropLine()
           } save: {
@@ -331,15 +332,23 @@ struct StepSheetList: ViewModifier {
 
 // The sheet itself: as tall as its rows, or the whole screen, over which Kinds rises from the Kind row's menu. While one of
 // its own fields has the keyboard it stands only as tall as its rows, since the system takes the tallest size it is given.
+// A list pushed over Details' rows takes the whole screen, since its last rows are places a person would not look for under
+// the sheet's edge, and Back gives the rows their own height again.
 struct StepSheet: ViewModifier {
   let roadmap: RoadmapModel
   let height: StepSheetHeight
   let isTyping: Bool
+  var showsList = false
+  @State private var isWhole = false
   @Environment(\.dynamicTypeSize) private var typeSize
 
   func body(content: Content) -> some View {
+    let rows = PresentationDetent.height(height.whole)
+    let isLarge = typeSize.isAccessibilitySize || isWhole && !isTyping
     content.tint(RoadmapPalette.accent)
-      .presentationDetents(typeSize.isAccessibilitySize ? [.large] : isTyping ? [.height(height.whole)] : [.height(height.whole), .large]).presentationDragIndicator(.visible)
+      .presentationDetents(typeSize.isAccessibilitySize ? [.large] : isTyping ? [rows] : [rows, .large],
+                           selection: Binding(get: { isLarge ? .large : rows }, set: { isWhole = $0 == .large }))
+      .presentationDragIndicator(.visible).onChange(of: showsList) { isWhole = showsList }
       .presentationBackground(RoadmapPalette.canvas)
       .sheet(item: Binding(get: { roadmap.kinds }, set: { if $0 == nil { roadmap.closeKinds() } })) { RoadmapKinds(sheet: $0) }
   }
