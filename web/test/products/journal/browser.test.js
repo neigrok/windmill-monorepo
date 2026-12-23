@@ -890,10 +890,11 @@ async function claimLeft(page) {
   await page.waitForFunction(() => engine.readDeviceRows('journal')['pendingClaim:early'] === undefined);
 }
 const saves = (page, count) => page.waitForFunction((count) => Number(document.querySelector('main').dataset.saveTick) === count, count);
-// The page's clock stands still, so what is typed waits staged until the test lets the 600 ms pass.
+// The page's clock stands still, so what is typed waits staged until the test lets the 600 ms pass. It stops further ahead
+// than any wait of the page's lasts, since a clock can't be stopped at a time a slow page has already passed.
 async function holdClock(page) {
   await page.clock.install();
-  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 10_000);
 }
 const passStage = (page) => page.clock.runFor(600);
 
