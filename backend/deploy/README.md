@@ -78,6 +78,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
 | Count the roadmaps by owner and visibility and the pointers alive with no `opens` (by hand, never during a deploy; reads only) | `/.github/workflows/ops-subtree-inventory.yml` |
 | Count what gym and journal hold, for their move to services of their own (by hand, from `main`, never during a deploy; reads only, sealed) | `/.github/workflows/ops-gym-journal-census.yml`, `/.github/ops/gym-journal-census.sql` |
+| Count what journal pages emptied before 23 December 2026 left behind, or erase it (by hand, from `main`; an erase only over a verified backup of the last two hours; sealed) | `/.github/workflows/ops-journal-emptied-pages.yml`, `/.github/ops/journal-emptied-pages.sql` |
 | Read the AI service's operator door: a principal, the calls that carry a callId, one call, the calls since an instant, or the shared budgets (by hand; reads only, sealed) | `/.github/workflows/ops-ai-ledger.yml` |
 | Copy roadmap's data from the C++ database into the roadmap service's, or rehearse it, or start the roadmap service a copy left stopped (by hand, from `main`, never beside a deploy; sealed) | `/.github/workflows/ops-roadmap-copy.yml`, `/services/roadmap/tools/copy/host/` |
 | Pause the site or lift the pause (by hand) | `/.github/workflows/ops-maintenance.yml` |
@@ -1295,6 +1296,23 @@ gh api -X DELETE repos/<owner>/<repo>/actions/artifacts/<artifact id>
 shasum -a 256 counts.pem
 openssl smime -decrypt -binary -inform PEM -inkey <key> -in counts.pem
 ```
+
+## Erase what emptied journal pages left
+
+Since 23 December 2026 the save that leaves a journal page with no writing deletes the page's older versions, its passages and
+the echoes from it or into it. Pages emptied before that kept theirs. **Ops · journal emptied pages**
+(`ops-journal-emptied-pages.yml`) counts those rows, or erases them, by `.github/ops/journal-emptied-pages.sql`. No step runs
+beside a deploy:
+
+1. Dispatch it from `main` with `count`, which reads as a role that can only read.
+2. Dispatch **Production backup**, which takes the deploy's lock.
+3. Within two hours, dispatch `erase`. Without a verified backup that fresh it refuses. One transaction erases the rows, then
+   counts what is left.
+4. If anything is left, or the run failed or was cut off, dispatch `count`, then `erase` again: an echo written while the
+   erase waited for its page can outlast it, and a connection lost at the end does not say whether the rows went.
+
+The run is sealed and opened as the census is, from the artifact `journal-emptied-pages-<run id>-<attempt>`. The backup of
+step 2 still holds what was erased, until backup retention deletes it.
 
 ## Open the roadmap copy's bundle
 

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 use sync_core::limits::{ByteCount, SCOPED_RESPONSE_MAX_BYTES};
 use sync_server::client::Client;
@@ -11,7 +11,8 @@ use crate::errors::ShareRefusal;
 // What exchanges under way hold in memory, and one client's cap on it and on engine turns, so none starves the rest.
 pub struct Allowance {
     held: ByteCount,
-    client_turns: usize,
+    client_held: ByteCount,
+    turns: Arc<ClientTurns>,
     taken: Mutex<Taken>,
 }
 
@@ -21,10 +22,39 @@ struct Taken {
     clients: HashMap<Client, TakenByClient>,
 }
 
+#[derive(Default)]
 struct TakenByClient {
     exchanges: usize,
     bytes: usize,
-    turns: Arc<Semaphore>,
+}
+
+// Each client's turns on the engine, the same ones in every room it has exchanges in.
+struct ClientTurns {
+    each: usize,
+    clients: Mutex<HashMap<Client, Weak<Semaphore>>>,
+}
+
+impl ClientTurns {
+    // A client has at most half of the engine's turns, one for each of its workers, and never less than one.
+    fn new(workers: usize) -> Self {
+        Self {
+            each: (workers / 2).max(1),
+            clients: Mutex::default(),
+        }
+    }
+
+    // The client's turns while a share or a turn of its lives, or new ones; those no one has any more are let go.
+    fn turns(&self, client: &Client) -> Arc<Semaphore> {
+        let mut clients = self.clients.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(turns) = clients.get(client).and_then(Weak::upgrade) {
+            return turns;
+        }
+
+        clients.retain(|_, turns| turns.strong_count() > 0);
+        let turns = Arc::new(Semaphore::new(self.each));
+        clients.insert(client.clone(), Arc::downgrade(&turns));
+        turns
+    }
 }
 
 impl Allowance {
@@ -34,11 +64,21 @@ impl Allowance {
     // The longest counted answer, a scoped push's or a whole pull's; a client holding nothing else gets any length.
     pub const CLIENT_HELD: ByteCount = SCOPED_RESPONSE_MAX_BYTES;
 
-    // A client has at most half of the engine's turns, one for each of its workers, and never less than one.
     pub fn new(held: ByteCount, workers: usize) -> Self {
         Self {
             held,
-            client_turns: (workers / 2).max(1),
+            client_held: Self::CLIENT_HELD,
+            turns: Arc::new(ClientTurns::new(workers)),
+            taken: Mutex::new(Taken::default()),
+        }
+    }
+
+    // A room beside this one, its bytes and exchanges its own; a client has the same turns in both.
+    pub fn beside(&self, held: ByteCount, client_held: ByteCount) -> Self {
+        Self {
+            held,
+            client_held,
+            turns: Arc::clone(&self.turns),
             taken: Mutex::new(Taken::default()),
         }
     }
@@ -46,20 +86,17 @@ impl Allowance {
     // A share for one exchange of this client's, holding nothing yet.
     pub fn share(self: &Arc<Self>, client: Client) -> Result<Share, ShareRefusal> {
         let mut taken = self.taken();
-        let by_client = taken.clients.entry(client.clone()).or_insert_with(|| TakenByClient {
-            exchanges: 0,
-            bytes: 0,
-            turns: Arc::new(Semaphore::new(self.client_turns)),
-        });
+        let by_client = taken.clients.entry(client.clone()).or_default();
         if by_client.exchanges >= Self::CLIENT_EXCHANGES {
             return Err(ShareRefusal::ClientExchanges);
         }
 
         by_client.exchanges += 1;
+        let turns = self.turns.turns(&client);
         Ok(Share {
             allowance: Arc::clone(self),
             client,
-            turns: Arc::clone(&by_client.turns),
+            turns,
             bytes: 0,
         })
     }
@@ -92,9 +129,10 @@ impl Share {
         let held_beside = by_client.bytes - self.bytes;
         let by_this_client = held_beside + bytes;
 
-        if held_beside > 0 && by_this_client > Allowance::CLIENT_HELD.get() {
+        if held_beside > 0 && by_this_client > self.allowance.client_held.get() {
             return Err(ShareRefusal::ClientHeld {
                 asked: ByteCount::new(by_this_client),
+                bound: self.allowance.client_held,
             });
         }
         if by_all > self.allowance.held.get() {
@@ -139,6 +177,7 @@ impl Drop for Share {
 
 #[cfg(test)]
 mod tests {
+    use futures_util::FutureExt;
     use sync_core::id::AccountId;
     use sync_server::client::ClientAddress;
 
@@ -200,9 +239,77 @@ mod tests {
         assert_eq!(allowance.taken().bytes, 0);
     }
 
+    #[tokio::test]
+    async fn a_room_beside_has_its_own_bytes_and_exchanges_and_the_same_turns_of_each_client() {
+        let doors = Arc::new(Allowance::new(ByteCount::new(100_000_000), 4));
+        let beside = Arc::new(doors.beside(ByteCount::new(1_000), ByteCount::new(500)));
+        let john = Client::Account(AccountId::new("John Doe").unwrap());
+        let jane = Client::Account(AccountId::new("Jane Doe").unwrap());
+
+        let mut johns: Vec<Share> = (0..16).map(|_| beside.share(john.clone()).unwrap()).collect();
+        assert_eq!(johns[0].hold(400), Ok(()));
+        assert_eq!(
+            johns[1].hold(101),
+            Err(ShareRefusal::ClientHeld {
+                asked: ByteCount::new(501),
+                bound: ByteCount::new(500),
+            })
+        );
+        assert_eq!(
+            beside.share(john.clone()).err(),
+            Some(ShareRefusal::ClientExchanges)
+        );
+
+        let mut janes = beside.share(jane).unwrap();
+        assert_eq!(janes.hold(600), Ok(()));
+        assert_eq!(
+            johns[1].hold(1),
+            Err(ShareRefusal::DoorsHeld {
+                asked: ByteCount::new(1_001),
+                bound: ByteCount::new(1_000),
+            })
+        );
+
+        let mut at_the_doors = doors.share(john.clone()).unwrap();
+        assert_eq!(at_the_doors.hold(100_000_000), Ok(()));
+
+        let first = johns[0].turn().await;
+        let _second = at_the_doors.turn().await;
+        assert!(johns[1].turn().now_or_never().is_none());
+        drop(first);
+        assert!(at_the_doors.turn().now_or_never().is_some());
+
+        drop(johns);
+        drop(janes);
+        let taken = beside.taken();
+        assert_eq!((taken.bytes, taken.clients.len()), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn a_turn_still_held_counts_against_a_client_that_comes_back_and_is_forgotten_with_it() {
+        let allowance = Arc::new(Allowance::new(ByteCount::new(1_000), 2));
+        let john = Client::Account(AccountId::new("John Doe").unwrap());
+        let jane = Client::Account(AccountId::new("Jane Doe").unwrap());
+
+        let share = allowance.share(john.clone()).unwrap();
+        let turn = share.turn().await;
+        drop(share);
+        let back = allowance.share(john).unwrap();
+        assert!(back.turn().now_or_never().is_none());
+
+        drop(turn);
+        assert!(back.turn().now_or_never().is_some());
+
+        drop(back);
+        let _janes = allowance.share(jane.clone()).unwrap();
+        let clients = allowance.turns.clients.lock().unwrap();
+        assert_eq!(clients.keys().collect::<Vec<_>>(), [&jane]);
+    }
+
     fn client_held(asked: usize) -> ShareRefusal {
         ShareRefusal::ClientHeld {
             asked: ByteCount::new(asked),
+            bound: ByteCount::new(71_303_168),
         }
     }
 }

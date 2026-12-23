@@ -14,6 +14,7 @@ use domain::records::Parent;
 use sync_core::errors::{AccountNameError, IdError, StampError};
 use sync_core::limits::ByteCount;
 use sync_core::seq::FenceOrder;
+use sync_http::errors::ShareRefusal;
 use sync_postgres::errors::{MigrateError, ServeError};
 use sync_server::errors::{
     AdapterReport, BindingError, CallError, CredentialsFault, EngineRefusal, FenceError,
@@ -38,6 +39,7 @@ pub enum ConfigError {
     NotACount(&'static str),
     HoldsNoWholeAnswer {
         variable: &'static str,
+        least: ByteCount,
         longest: ByteCount,
     },
     NotAnOrigin(&'static str),
@@ -65,9 +67,14 @@ impl fmt::Display for ConfigError {
             Self::NotACount(variable) => {
                 write!(formatter, "{variable} is not a whole number above 0")
             }
-            Self::HoldsNoWholeAnswer { variable, longest } => write!(
+            Self::HoldsNoWholeAnswer {
+                variable,
+                least,
+                longest,
+            } => write!(
                 formatter,
-                "{variable} is below {}, the MiB the longest answer a door gives takes",
+                "{variable} is below {}, the MiB whose part for the sync doors holds the {} their longest answer takes",
+                least.get().div_ceil(1_048_576),
                 longest.get().div_ceil(1_048_576)
             ),
             Self::NotAnOrigin(variable) => write!(
@@ -546,6 +553,53 @@ impl IntoResponse for Refusal {
             )
                 .into_response(),
         }
+    }
+}
+
+// Why a request's body was not read whole: past its route's bound, broken off, without room to hold it, or at the stop.
+#[derive(Debug)]
+pub enum UnreadBody {
+    TooLong { most: ByteCount },
+    BrokenOff(axum::Error),
+    NoRoom(ShareRefusal),
+    Stopping,
+}
+
+impl UnreadBody {
+    pub fn outcome(&self) -> &'static str {
+        match self {
+            Self::TooLong { .. } => "too-long",
+            Self::BrokenOff(_) => "broken-body",
+            Self::NoRoom(refusal) => refusal.name(),
+            Self::Stopping => "stopping",
+        }
+    }
+}
+
+impl fmt::Display for UnreadBody {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::TooLong { most } => {
+                write!(formatter, "the body is longer than {} bytes", most.get())
+            }
+            Self::BrokenOff(error) => write!(formatter, "the body broke off: {error}"),
+            Self::NoRoom(refusal) => write!(formatter, "{refusal}"),
+            Self::Stopping => write!(formatter, "the service stops"),
+        }
+    }
+}
+
+impl Error for UnreadBody {}
+
+impl From<axum::Error> for UnreadBody {
+    fn from(error: axum::Error) -> Self {
+        Self::BrokenOff(error)
+    }
+}
+
+impl From<ShareRefusal> for UnreadBody {
+    fn from(refusal: ShareRefusal) -> Self {
+        Self::NoRoom(refusal)
     }
 }
 
@@ -1189,6 +1243,19 @@ impl From<SentError> for ApiError {
                 "bad-content-type",
                 &error,
             ),
+        }
+    }
+}
+
+// No room to hold it, or a service that stops, passes in a moment; a body too long or broken off is its sender's to mend.
+impl From<UnreadBody> for ApiError {
+    fn from(unread: UnreadBody) -> Self {
+        match unread {
+            UnreadBody::TooLong { .. } => {
+                Self::refused(StatusCode::PAYLOAD_TOO_LARGE, "bad-body", &unread)
+            }
+            UnreadBody::BrokenOff(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-body", &unread),
+            UnreadBody::NoRoom(_) | UnreadBody::Stopping => Self::busy(&unread),
         }
     }
 }

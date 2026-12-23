@@ -164,6 +164,10 @@ impl Served {
         }
     }
 
+    pub fn public_address(&self) -> SocketAddr {
+        self.public
+    }
+
     pub fn public_url(&self, path: &str) -> String {
         format!("http://{}{path}", self.public)
     }

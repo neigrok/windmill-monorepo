@@ -392,7 +392,7 @@ class TalkStack(LocalStack):
 
     # The `journal_talk_` events the case's session posted, in the order the phone stamped them, by name with their
     # properties; they hold when they are exactly the case's, name by name, each property the case names equal and none
-    # the case does not name but METADATA and CLOCK.
+    # the case does not name but METADATA and CLOCK. One the case says `mayCome` is held to that only where it was posted.
     def events_of(self, case):
         posted = sorted((event for event in self.events if event["session"] == case.account.token and event["name"].startswith("journal_talk_")),
                         key=lambda event: event["clientMs"])
@@ -401,11 +401,13 @@ class TalkStack(LocalStack):
 
     def events_hold(self, case):
         posted = self.events_of(case)
-        return (len(posted) == len(case.events)
+        posted_names = {event["name"] for event in posted}
+        named = [event for event in case.events if not event.get("mayCome") or event["name"] in posted_names]
+        return (len(posted) == len(named)
                 and all(event["name"] == expected["name"]
-                        and all(str(event["props"].get(key)) == str(value) for key, value in expected.items() if key != "name")
+                        and all(str(event["props"].get(key)) == str(value) for key, value in expected.items() if key not in ("name", "mayCome"))
                         and set(event["props"]) <= set(expected) | METADATA | CLOCK
-                        for event, expected in zip(posted, case.events)))
+                        for event, expected in zip(posted, named)))
 
     def await_events(self):
         deadline = time.monotonic() + EVENTS_BOUND
