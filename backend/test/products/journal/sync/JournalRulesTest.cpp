@@ -100,9 +100,9 @@ TEST(journal_claim_joined_cap_and_clock_exhaustion_return_no_receipt) {
 
 TEST(journal_revision_pruning_runs_only_after_insertion) {
   std::vector<JournalRevision> revisions{{"day", 1, 1, 0}, {"day", 2, 9'000'000, 100}};
-  const auto untouched = pruneJournalRevisions(revisions, {}, kRevisionRetentionMs + 200);
+  const auto untouched = pruneJournalRevisions(revisions, RevisedDays({}, {}), kRevisionRetentionMs + 200);
   REQUIRE_EQ(untouched.size(), revisions.size());
   CHECK_EQ(untouched[0].rev, Seq(1));
   CHECK_EQ(untouched[1].rev, Seq(2));
-  CHECK(pruneJournalRevisions(revisions, {"day"}, 100).empty());
+  CHECK(pruneJournalRevisions(revisions, RevisedDays({"day"}, {}), 100).empty());
 }

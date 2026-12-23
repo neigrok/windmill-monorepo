@@ -175,12 +175,6 @@ extension JournalEchoMatch {
     if recorded { telemetry.event("journal_echo_ink", properties: ["action": "close"]) }
   }
 
-  func dismissIntroduction() {
-    guard introducing != nil else { return }
-    introducing = nil
-    telemetry.event("journal_echo_intro_dismissed")
-  }
-
   // The sheet stands at every passage, by year, where the reader once stood: opened there, or raised by the person.
   func expand() {
     guard sheetDay != nil else { return }

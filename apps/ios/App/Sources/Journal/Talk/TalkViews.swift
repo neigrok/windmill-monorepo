@@ -43,6 +43,16 @@ struct TalkKey: View {
   }
 }
 
+// Undo of the words the last take added, beside Talk in the bar (J.4).
+struct TakeUndo: View {
+  let undo: () -> Void
+
+  var body: some View {
+    Button("Undo", action: undo).fontWeight(.semibold)
+      .accessibilityShowsLargeContentViewer().accessibilityIdentifier("talk-undo")
+  }
+}
+
 // Stop, the bar's stock circle, for a take that goes on once the finger has lifted or locked (03T.12, 03T.25).
 struct TakeStop: View {
   let stop: () -> Void
@@ -181,8 +191,8 @@ struct TalkLock: View {
   }
 }
 
-// How the room answers Talk beyond what it draws: what the driver says a person feels; the band's sentence said once it
-// stands, which is only once the microphone has closed; Magic Tap; and a press again once Talk's sign-in door closes.
+// How the room answers Talk beyond what it draws: what the driver says a person feels; the answer said once it stands,
+// which is only once the microphone has closed; Magic Tap; and a press again once Talk's sign-in door closes.
 struct TalkAnswers: ViewModifier {
   let model: JournalModel
   let signInClosed: Bool
@@ -190,9 +200,9 @@ struct TalkAnswers: ViewModifier {
   func body(content: Content) -> some View {
     content
       .sensoryFeedback(trigger: model.talk?.felt) { _, felt in felt?.feel.feedback }
-      .onChange(of: model.talkBand) { _, band in
-        guard let band else { return }
-        AccessibilityNotification.Announcement(band.sentence).post()
+      .onChange(of: model.talkAnswer) { _, answer in
+        guard let answer else { return }
+        AccessibilityNotification.Announcement(answer.spoken).post()
       }
       .onChange(of: signInClosed) { _, closed in if closed { model.talkSignInEnded() } }
       .accessibilityAction(.magicTap) {

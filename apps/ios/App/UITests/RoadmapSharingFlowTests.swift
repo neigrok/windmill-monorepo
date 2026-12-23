@@ -139,7 +139,7 @@ import XCTest
     app.buttons["roadmap-new-create"].tap()
     XCTAssertTrue(app.staticTexts["0 of 1 done"].waitForExistence(timeout: 10))
 
-    app.buttons["you"].tap()
+    app.openYou()
     XCTAssertTrue(app.buttons["email-sign-in"].waitForExistence(timeout: 10))
     app.buttons["email-sign-in"].tap()
     let email = app.textFields["email-address"], code = app.textFields["email-code"]
@@ -165,8 +165,7 @@ import XCTest
       .waitForExistence(timeout: 30))
     XCTAssertEqual(Set((0..<rows.count).map { rows.element(boundBy: $0).label }), ["Learn to cook, 0 of 1 done", "Learn to sail, 3 of 8 done"])
     app.buttons["BackButton"].tap()
-    XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 10))
-    app.buttons["you"].tap()
+    app.openYou()
     XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
   }
 

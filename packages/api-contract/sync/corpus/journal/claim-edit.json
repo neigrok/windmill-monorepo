@@ -31550,23 +31550,6 @@
             }
           ]
         },
-        "revisions": {
-          "acct:A/journal": [
-            {
-              "archivedAt": 1760000100003,
-              "documentStamp": {
-                "ms": 1760000100000,
-                "counter": 0,
-                "actor": "srv"
-              },
-              "t": "page",
-              "id": "2026-10-01",
-              "field": "body",
-              "rev": 1,
-              "text": "First words."
-            }
-          ]
-        },
         "replicas": {
           "rp_00000000000000000000000000000001": {
             "account": "A",
@@ -33328,36 +33311,6 @@
               "seq": 3,
               "rc": 1759999999800,
               "ru": 1760000100003
-            }
-          ]
-        },
-        "revisions": {
-          "acct:A/journal": [
-            {
-              "archivedAt": 1760000100000,
-              "documentStamp": {
-                "ms": 1759999999800,
-                "counter": 0,
-                "actor": "old:writer"
-              },
-              "t": "page",
-              "id": "2026-10-01",
-              "field": "body",
-              "rev": 1,
-              "text": "Account words."
-            },
-            {
-              "archivedAt": 1760000100003,
-              "documentStamp": {
-                "ms": 1760000100000,
-                "counter": 0,
-                "actor": "srv"
-              },
-              "t": "page",
-              "id": "2026-10-01",
-              "field": "body",
-              "rev": 2,
-              "text": "First words. Account words."
             }
           ]
         },

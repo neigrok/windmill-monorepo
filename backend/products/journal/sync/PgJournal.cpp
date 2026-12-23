@@ -64,7 +64,8 @@ std::string select(const std::string& type) {
 
 }
 
-PgJournalType::PgJournalType(const TypeDef& type) : type_(type), table_(type.name == "page" ? "journal_page" : "journal_sync_state") {
+PgJournalType::PgJournalType(const TypeDef& type, PgPageEchoes& echoes)
+    : type_(type), echoes_(echoes), table_(type.name == "page" ? "journal_page" : "journal_sync_state") {
   if (type.name != "page" && type.name != "journalState") throw std::logic_error("unsupported journal type " + type.name);
   idOrder_ = idOrder(type.name == "page" ? "day::text" : "'journalState'::text", false);
   // §7.6 visible(r) where the rows sit: a page while its body holds a non-blank text (visibleWhen [body]); the
@@ -101,19 +102,18 @@ std::map<std::string, Row> PgJournalType::rows(SyncTxn& txn, const ScopeKey& sco
 void PgJournalType::apply(SyncTxn& txn, const ScopeKey& scope, const std::vector<RowWrite>& writes) {
   auto& sql = sqlOf(txn);
   const std::string owner = scope.account().str();
-  std::set<std::string> archivedDays;
+  const RevisedDays days(writes);
   Ms archiveNow = 0;
   for (const RowWrite& write : writes) {
     if (!write.after) throw std::logic_error("journal records have no delete");
     const Row& row = *write.after;
-    if (type_.name == "page") {
+    if (days.archived.contains(row.id.column())) {
       for (const TextRevision& revision : write.revisions) {
         if (revision.field != "body") throw std::logic_error("unknown journal revision field");
         Json::Value stamp = write.before->lattice.f.at("documentStamp").value;
         const Ms at = write.appliedAt.value_or(row.ru);
         sql.exec("insert into journal_page_revision(user_id,day,body,stamp_ms,stamp_counter,stamp_actor,superseded_at,engine_rev) values($1::uuid,$2::date,$3,$4,$5,$6,to_timestamp($7::numeric/1000),$8)",
           pqxx::params{owner, row.id.column(), pgText(revision.text), stamp["ms"].asInt64(), stamp["counter"].asInt64(), pgText(stamp["actor"].asString()), static_cast<std::int64_t>(at), static_cast<std::int64_t>(revision.rev)});
-        archivedDays.insert(row.id.column());
         archiveNow = at;
       }
     }
@@ -155,14 +155,18 @@ void PgJournalType::apply(SyncTxn& txn, const ScopeKey& scope, const std::vector
     }
     sql.exec("insert into " + table_ + "(" + columns + ") values(" + slots + ") on conflict(user_id" + (type_.name == "page" ? std::string(",day") : std::string()) + ") do update set " + updates, params);
   }
-  pruneRevisions(txn, scope, archivedDays, archiveNow);
+  pruneRevisions(txn, scope, days, archiveNow);
+  for (const std::string& day : days.emptied) echoes_.erase(txn, scope.account(), LocalDate(day));
 }
 
-void PgJournalType::pruneRevisions(SyncTxn& txn, const ScopeKey& scope, const std::set<std::string>& days, Ms now) {
-  if (days.empty()) return;
+void PgJournalType::pruneRevisions(SyncTxn& txn, const ScopeKey& scope, const RevisedDays& days, Ms now) {
   auto& sql = sqlOf(txn);
   const auto owner = scope.account().str();
-  for (const std::string& day : days)
+  for (const std::string& day : days.emptied)
+    sql.exec("delete from journal_page_revision where user_id=$1::uuid and day=$2::date", pqxx::params{owner, day});
+  if (days.archived.empty()) return;
+
+  for (const std::string& day : days.archived)
     sql.exec("delete from journal_page_revision where user_id=$1::uuid and day=$2::date and engine_rev in (select engine_rev from journal_page_revision where user_id=$1::uuid and day=$2::date order by superseded_at desc,engine_rev desc offset 10)", pqxx::params{owner, day});
   sql.exec("with ranked as (select engine_rev,superseded_at,row_number() over(order by superseded_at desc,engine_rev desc) as n,sum(octet_length(body)) over(order by superseded_at desc,engine_rev desc) as bytes from journal_page_revision where user_id=$1::uuid) delete from journal_page_revision where user_id=$1::uuid and engine_rev in (select engine_rev from ranked where n>500 or bytes>8388608 or superseded_at<to_timestamp($2::numeric/1000)-interval '90 days')",
       pqxx::params{owner, static_cast<std::int64_t>(now)});
@@ -229,7 +233,7 @@ void PgJournalState::saveClock(SyncTxn& txn, const ScopeKey& scope, const Json::
 }
 
 PgJournal::PgJournal(const Registry& registry) : product_(state_) {
-  for (const TypeDef& type : registry.types()) if (type.scope == RegistryScope{ScopeKind::product, "journal"}) stores_.push_back(std::make_unique<PgJournalType>(type));
+  for (const TypeDef& type : registry.types()) if (type.scope == RegistryScope{ScopeKind::product, "journal"}) stores_.push_back(std::make_unique<PgJournalType>(type, echoes_));
 }
 
 void PgJournal::bindTo(SyncCatalog& catalog) {

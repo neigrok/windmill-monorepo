@@ -142,7 +142,7 @@ system draws one.
 | `journal/lamp-soft` | `#E0B972` at 18 % | `#90651C` at 12 % |
 
 Journal answers dark with Night and light with Day; the choice is the shell's — Appearance
-(Light · Dark · System) in You's Settings, System by default, stated as
+(Light · Dark · System) in You, System by default, stated as
 the window's `preferredColorScheme` and as an environment override down the tree. The Day column
 is the web's journal day ramp — paper in north light with cool ink
 (`web/src/styles/tokens/palettes.css`, `[data-theme="light"][data-brand="journal"]`) — with the

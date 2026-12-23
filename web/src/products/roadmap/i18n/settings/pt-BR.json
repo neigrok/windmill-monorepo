@@ -2,11 +2,11 @@
   "roadmap.export.action": "Exportar árvores",
   "roadmap.export.detail": "Um .zip de Markdown, um arquivo por árvore, com os guias.",
   "roadmap.export.done": "{count, plural, one {# roteiro exportado.} many {# de roteiros exportados.} other {# roteiros exportados.}}",
-  "roadmap.export.failed": "Não foi possível gerar sua exportação agora — tente de novo.",
+  "roadmap.export.failed": "Não foi possível gerar sua exportação agora. Tente de novo.",
   "roadmap.export.label": "Exportar",
   "roadmap.export.nothing": "Nenhum roteiro para exportar ainda.",
   "roadmap.export.partial": "{count} de {total, plural, one {# roteiro exportado} many {# de roteiros exportados} other {# roteiros exportados}}.",
   "roadmap.export.preparing": "Preparando…",
-  "roadmap.settings.purpose": "Suas árvores, como arquivos.",
-  "roadmap.settings.purposeSignedOut": "Suas árvores deste navegador, como arquivos."
+  "roadmap.settings.purpose": "Suas árvores, em arquivos.",
+  "roadmap.settings.purposeSignedOut": "Suas árvores deste navegador, em arquivos."
 }

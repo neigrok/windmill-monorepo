@@ -2,11 +2,11 @@
   "roadmap.export.action": "Bäume exportieren",
   "roadmap.export.detail": "Ein .zip mit Markdown, eine Datei pro Baum, samt Leitfäden.",
   "roadmap.export.done": "{count, plural, one {# Roadmap exportiert.} other {# Roadmaps exportiert.}}",
-  "roadmap.export.failed": "Dein Export ließ sich gerade nicht erstellen — versuch es noch einmal.",
+  "roadmap.export.failed": "Dein Export hat gerade nicht geklappt. Versuch es noch einmal.",
   "roadmap.export.label": "Export",
   "roadmap.export.nothing": "Noch keine Roadmaps zum Exportieren.",
   "roadmap.export.partial": "{count} von {total, plural, one {# Roadmap} other {# Roadmaps}} exportiert.",
   "roadmap.export.preparing": "Wird vorbereitet…",
-  "roadmap.settings.purpose": "Deine Bäume, als Dateien.",
-  "roadmap.settings.purposeSignedOut": "Deine Bäume in diesem Browser, als Dateien."
+  "roadmap.settings.purpose": "Deine Bäume als Dateien.",
+  "roadmap.settings.purposeSignedOut": "Deine Bäume in diesem Browser als Dateien."
 }

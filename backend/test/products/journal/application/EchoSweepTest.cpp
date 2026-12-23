@@ -914,6 +914,62 @@ TEST(every_answer_the_ai_service_gives_a_step_lands_the_page_where_section_five_
   CHECK_EQ(table(false), expected);
 }
 
+TEST(a_page_cleared_while_its_pass_cuts_it_stores_nothing_and_reaches_no_curator) {
+  FakeEchoRepository echoes;
+  FakeEmbedder embedder;
+  FakeCurator curator;
+  FakeClock clock;
+  armReachingBack(echoes, embedder);
+  struct ClearedMeanwhile final : FakeSegmenter {
+    explicit ClearedMeanwhile(FakeEchoRepository& echoes) : echoes(echoes) {}
+    Segmentation unitsOf(const UserId& user, const std::string& body) override {
+      const Segmentation cut = FakeSegmenter::unitsOf(user, body);
+      echoes.plantPage(user, ld(kNewDay), "");
+      return cut;
+    }
+    FakeEchoRepository& echoes;
+  } segmenter(echoes);
+
+  EveryAccountOn consent;
+  EchoSweep sweep = sweepOver(echoes, consent, segmenter, embedder, curator, clock);
+  sweep.derivePage(uid("u1"), ld(kNewDay));
+
+  CHECK(echoes.spansOf(uid("u1"), ld(kNewDay)).empty());
+  CHECK(echoes.rowsOn(uid("u1"), ld(kNewDay)).empty());
+  CHECK_EQ(curator.calls, 0);
+}
+
+// A pass reads the passages storage holds then, so a page cleared since the last pass is offered to no curator.
+TEST(a_page_cleared_between_two_passes_is_not_offered_to_the_curator_again) {
+  struct OfferedDays final : FakeCurator {
+    std::vector<std::string> days;
+    Curation curate(const UserId& user, const std::vector<Vectored>& tonight, const std::vector<Vectored>& candidates,
+                    const std::vector<Pairing>& proposed) override {
+      for (const Vectored& candidate : candidates) days.push_back(candidate.day.iso());
+      return FakeCurator::curate(user, tonight, candidates, proposed);
+    }
+  } curator;
+  FakeEchoRepository echoes;
+  FakeEmbedder embedder;
+  FakeClock clock;
+  armReachingBack(echoes, embedder);
+  const std::string cleared = "2026-02-01";
+  const std::string clearedLine = "i sat down with kotlin and it was fun, more fun than work.";
+  echoes.plantSpan(uid("u1"), ld(cleared), 12, clearedLine, embedder.embed({clearedLine})[0]);
+
+  EveryAccountOn consent;
+  EchoSweep sweep = sweepOver(echoes, consent, embedder, curator, clock);
+  sweep.derivePage(uid("u1"), ld(kNewDay));
+  CHECK_EQ(curator.days, (std::vector<std::string>{kOldDay, cleared}));
+
+  echoes.plantPage(uid("u1"), ld(cleared), "");
+  echoes.replaceSpans(uid("u1"), ld(cleared), {}, embedder.version(), "", 7);
+  curator.days.clear();
+  echoes.addDuePage(uid("u1"), ld(kNewDay), kNewLine);
+  sweep.derivePage(uid("u1"), ld(kNewDay));
+  CHECK_EQ(curator.days, (std::vector<std::string>{kOldDay}));
+}
+
 namespace {
 
 // Storage as Postgres meets the line: every span it replaces is a write the page's line counts.

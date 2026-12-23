@@ -42,10 +42,66 @@ final class ShellCaptures: DesignCapture {
     }
   }
 
-  // 26b, 27a–27g: Delete account from You, against the fake server; `-delete-fixture` holds the request or refuses it offline.
+  // S.3–S.7: You signed out with workouts on the phone, paused, the step that signs in again, and Account behind the name. S.17
+  // is S.3 in Dark. You with Windmill One's row, S.1, S.2 and S.13–S.16, is `PlanCaptures`'.
+  func launchYou(_ fixture: String, _ look: Look, arguments: [String] = []) -> XCUIApplication {
+    let app = launch(fixture, look, arguments: arguments)
+    app.openYou()
+    return app
+  }
+  func testYou() {
+    captureBoard("S.3-you-signed-out", in: Look.both + Look.bothAtAX5) { look in
+      let app = launch("shell-anonymous", look, arguments: ["-gym-log-fixture"])
+      openGymFromWelcome(app, opensOn: .coach)
+      open(.log, app)
+      XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "gym-log-session-")).firstMatch.waitForExistence(timeout: 20))
+      app.openYou()
+      XCTAssertTrue(app.staticTexts["Only on this phone"].waitForExistence(timeout: 10))
+      return app
+    }
+    captureBoard("S.7-account-email-only") { look in
+      let app = launch("24a", look, arguments: ["-apple-fixture", "linking"])
+      app.openAccount()
+      XCTAssertTrue(app.buttons["apple-sign-in"].waitForExistence(timeout: 10))
+      return app
+    }
+  }
+  func testYouPaused() {
+    captureBoard("S.4-you-paused") { look in
+      let app = launchYou("auth-paused", look)
+      XCTAssertTrue(app.buttons["sign-in-again"].waitForExistence(timeout: 30))
+      return app
+    }
+    captureBoard("S.5-sign-in-again") { look in
+      let app = launchYou("auth-paused", look)
+      XCTAssertTrue(app.buttons["sign-in-again"].waitForHittable(timeout: 30)); app.buttons["sign-in-again"].tap()
+      XCTAssertTrue(app.buttons["email-sign-in"].waitForHittable(timeout: 10))
+      return app
+    }
+  }
+
+  // S.11, S.12: the room menu, You last in it, at rest and while syncing is paused.
+  func testRoomMenu() {
+    for look in Look.both {
+      let app = launch("shell-last-room", look)
+      roomMenuOpen("S.11-room-menu", look, app, current: "Journal")
+      app.terminate()
+
+      let paused = launch("update-required", look)
+      let alert = paused.alerts["Update required"]
+      XCTAssertTrue(alert.waitForExistence(timeout: 20))
+      alert.buttons["Keep working on this phone"].tap()
+      XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+      roomMenuOpen("S.12-room-menu-paused", look, paused, current: "Journal")
+      paused.terminate()
+    }
+  }
+
+  // 27a–27g: Delete account from Account, against the fake server; `-delete-fixture` holds the request or refuses it offline.
   func openDeletion(_ board: String, _ look: Look, _ fixture: String? = nil) -> XCUIApplication {
     let app = launch(board, look, arguments: ["-apple-fixture", "linking"] + (fixture.map { ["-delete-fixture", $0] } ?? []))
-    app.reach(app.buttons["delete-account"]).tap()
+    app.openAccount()
+    app.buttons["delete-account"].tap()
     XCTAssertTrue(app.textFields["delete-account-email"].waitForExistence(timeout: 10))
     return app
   }
@@ -55,12 +111,6 @@ final class ShellCaptures: DesignCapture {
     XCTAssertTrue(app.buttons["delete-account-confirm"].wait(for: \.isEnabled, toEqual: true, timeout: 5))
   }
   func testDeleteAccount() {
-    captureBoard("26b-you-signed-in") { look in
-      let app = launch("24b", look, arguments: ["-apple-fixture", "linking"])
-      XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 30))
-      app.reach(app.buttons["delete-account"])
-      return app
-    }
     captureBoard("27a-delete-your-account") { look in openDeletion("24b", look) }
     captureBoard("27b-email-typed") { look in let app = openDeletion("24b", look); type(app); return app }
     captureBoard("27f-delete-with-unsent-changes") { look in
@@ -89,21 +139,24 @@ final class ShellCaptures: DesignCapture {
     }
   }
 
-  // 24a, 24c, 24d: How you sign in, Remove Apple? and Apple ID already in use on the You list that ends Sign out · Delete account.
+  // S.7, 24c, 24d: Account holding both ways to sign in, Remove Apple? and Apple ID already in use over it.
   func testHowYouSignIn() {
-    captureBoard("24a-how-you-sign-in-email-only") { look in
-      let app = launch("24a", look, arguments: ["-apple-fixture", "linking"])
-      XCTAssertTrue(app.buttons["apple-sign-in"].waitForExistence(timeout: 30))
-      app.reach(app.buttons["delete-account"])
+    captureBoard("S.7-account") { look in
+      let app = launch("24b", look, arguments: ["-apple-fixture", "linking"])
+      app.openAccount()
+      XCTAssertTrue(app.buttons["apple-method"].waitForExistence(timeout: 10))
       return app
     }
     captureBoard("24c-remove-apple") { look in
-      let app = launch("24c", look, arguments: ["-apple-fixture", "linking"])
-      XCTAssertTrue(app.buttons["Remove Apple"].waitForExistence(timeout: 30))
+      let app = launch("24b", look, arguments: ["-apple-fixture", "linking"])
+      app.openAccount()
+      XCTAssertTrue(app.buttons["apple-method"].waitForHittable(timeout: 10)); app.buttons["apple-method"].tap()
+      XCTAssertTrue(app.buttons["Remove Apple"].waitForExistence(timeout: 10))
       return app
     }
     captureBoard("24d-apple-id-already-in-use") { look in
       let app = launch("24a", look, arguments: ["-apple-fixture", "taken"])
+      app.openAccount()
       XCTAssertTrue(app.buttons["apple-sign-in"].waitForExistence(timeout: 30)); app.buttons["apple-sign-in"].tap()
       XCTAssertTrue(app.alerts["Apple ID already in use"].waitForExistence(timeout: 10))
       return app
@@ -155,9 +208,9 @@ final class ShellCaptures: DesignCapture {
       capture("shell-update-required-alert", look, app)
       alert.buttons["Keep working on this phone"].tap()
       XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
-      app.buttons["you"].tap()
-      XCTAssertTrue(app.staticTexts["Syncing paused · update Windmill"].waitForExistence(timeout: 5))
-      capture("shell-you-update-required", look, app)
+      app.openYou()
+      XCTAssertTrue(app.staticTexts["Syncing paused"].waitForExistence(timeout: 5))
+      capture("S.6-you-update-required", look, app)
       app.buttons["get-update"].tap()
       XCTAssertTrue(app.staticTexts["Couldn't open the update. Try again."].waitForExistence(timeout: 5))
       capture("shell-you-update-transient", look, app)
@@ -210,11 +263,9 @@ final class ShellCaptures: DesignCapture {
       discard.buttons["Cancel"].tap()
       XCTAssertTrue(adoption.waitForExistence(timeout: 5))
       adoption.buttons["Add"].tap()
-      XCTAssertTrue(app.buttons["you"].waitForExistence(timeout: 10))
-      app.buttons["you"].tap()
-      app.reach(app.buttons["sign-out"])
-      capture("shell-you-signed-in-email-and-apple", look, app)
-      app.buttons["apple-method"].tap()
+      app.openYou()
+      app.openAccount()
+      XCTAssertTrue(app.buttons["apple-method"].waitForHittable(timeout: 10)); app.buttons["apple-method"].tap()
       XCTAssertTrue(app.buttons["Remove Apple"].waitForExistence(timeout: 5))
       XCTAssertTrue(app.staticTexts["You'll sign in with sam@example.com instead. Apple won't open this account."].exists)
       capture("shell-remove-apple-confirmation", look, app)
@@ -250,7 +301,8 @@ final class ShellCaptures: DesignCapture {
       ("16e-sign-out-unconfirmed", "16e", "3 changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.")] {
       captureBoard(board) { look in
         let app = launch(fixture, look, arguments: ["-apple-fixture", "linking"])
-        app.reach(app.buttons["sign-out"]).tap()
+        app.openAccount()
+        app.buttons["sign-out"].tap()
         let alert = app.alerts["Sign out?"]
         XCTAssertTrue(alert.waitForExistence(timeout: 15))
         XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label == %@", message)).firstMatch.exists)
@@ -287,6 +339,7 @@ final class ShellCaptures: DesignCapture {
       capture("shell-authenticated-sign-in-pending", look, app)
 
       app = launch("24a", look, arguments: ["-apple-fixture", "taken"])
+      app.openAccount()
       XCTAssertTrue(app.buttons["apple-sign-in"].waitForExistence(timeout: 20)); app.buttons["apple-sign-in"].tap()
       XCTAssertTrue(app.alerts["Apple ID already in use"].waitForExistence(timeout: 5))
       capture("shell-apple-identity-in-use-alert", look, app)
