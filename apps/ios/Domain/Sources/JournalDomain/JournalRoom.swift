@@ -24,7 +24,8 @@ public struct JournalRoom: Sendable, Equatable {
   let pages: [Day]
 
   // A refused save has left its page and stands only in its notice, so the room joins its words and answers back in, and the next
-  // save carries them.
+  // save carries them. A save typed over the refused one draws its words until the account's page comes; the account never had
+  // them, so what is typed next is not typed over them.
   public init(_ read: Reader, refused notices: [Notice]) throws {
     let isPulled = try read.firstPullComplete()
     isAnonymous = read.isAnonymous
@@ -43,7 +44,9 @@ public struct JournalRoom: Sendable, Equatable {
       let page = pages[day] ?? JournalRoom.empty(day)
       let confirmed = try read.confirmedText(ID<Page>(day), "body")
       let edit = try PageEdit.refused(change, confirmed: confirmed, page: page.document)
-      pages[day] = Day(day: day, document: edit.joinedTo(page.document), typedOver: page.typedOver, refusals: page.refusals + [notice.id], backup: .refused)
+      pages[day] = Day(
+        day: day, document: edit.joinedTo(page.document), typedOver: edit.removedFrom(page.typedOver),
+        refusals: page.refusals + [notice.id], backup: .refused)
     }
     self.pages = pages.values.sorted { $0.day < $1.day }
   }

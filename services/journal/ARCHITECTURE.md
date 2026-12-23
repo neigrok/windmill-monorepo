@@ -88,6 +88,22 @@ port of them.
 - **Echo dismissals, echo signals** (`echo_dismissals.rs`, `echo_signals.rs`): what the reader said of an echo, each thing
   once, and nothing of one whose passage is gone.
 
+### `tools/copy`
+
+The one-off copy of the specification's §9, deleted once the switch is checked. `journal-copy` reads a C++ server's answers
+for the scope `self/journal` from its stdin, one a line, as [pull.py](../../tools/products-copy/README.md) writes them, with
+`SOURCE_DATABASE_URL` and `DATABASE_URL` set, and writes its report to stdout:
+
+- `copy.rs` is the copy, step by step; `report.rs` names the step it reached, and how it ended.
+- `pulls.rs` reads the pulls, and takes a field out of them by its name; `source.rs` reads the C++ tables beside them, and
+  `SourceJournal::prove` holds one to the other.
+- `import.rs` reads each record by the service's registry, writes the library's import form, and makes of each page what
+  Echoes knows of it.
+- `verification.rs` reads back what was written, in the transaction that wrote it.
+
+`fixture/generate.py` made `fixture/pulls.jsonl` and `fixture/source.sql` on a C++ server of `main`: three journals, and a
+person who said yes to Echoes and has written nothing. The tests copy them, so CI needs no C++ server.
+
 ## Tests
 
 Each rule is pinned beside its code. `echoes/tests/walk` runs two accounts through random saves, claims,
@@ -107,6 +123,10 @@ three devices that type on one page, which `fuzz.mjs` draws and the JS reference
   filled, so a new table cannot be forgotten.
 - `locks.rs`: a second connection finds which rows a writer holds while it waits. Every wait in it is bounded.
 
+`tools/copy/tests/postgres` copies the fixture whole, rehearses it, spoils the pulls or the source one way at a time, and
+spoils what was written before it is verified. Beside `import.rs` a copied year of pages is claimed for a day, to show what
+it may spend.
+
 The PostgreSQL tests are built where `JOURNAL_TEST_DATABASE_URL` names a server on which the role may create databases:
 
 ```sh
@@ -117,4 +137,5 @@ JOURNAL_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' cargo test
 
 `check-dependencies.sh` holds the crate table of the specification: an edge it does not name fails. Beside the table,
 `pages` and `echoes` may depend on `sha2` alone. It also holds `binding` and `storage`
-to the library's rule for a product's SQL, which names no table of the engine's, and keeps every comment to one line.
+to the library's rule for a product's SQL, which names no table of the engine's, and keeps every comment to one line, in
+`tools` too.

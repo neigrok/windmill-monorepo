@@ -65,6 +65,13 @@ export class PageEdit {
     if (this.changesWords) written.body = diff3(this.typedOver.body, page.body, this.document.body).text;
     return new PageDocument({ ...page.fields(), ...written });
   }
+
+  // `page` without this edit's words, whichever of them it holds.
+  /** @param {PageDocument} page */
+  removedFrom(page) {
+    if (!this.changesWords) return page;
+    return new PageDocument({ ...page.fields(), body: diff3(this.document.body, page.body, this.typedOver.body).text });
+  }
 }
 
 // A day as the device holds it in the write's own transaction: its page, and, signed out, where no server joins two edits, the

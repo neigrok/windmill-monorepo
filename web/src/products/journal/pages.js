@@ -42,7 +42,9 @@ export function journalRoom(engine, snapshot = engine.observe(SCOPE).getSnapshot
 
 // The days of the room, oldest first: each `{ day, document, typedOver, refusals }`, the document it shows, the page of the
 // device what is typed next is saved over, and the notices of the refused saves shown in it. A refused save has left the page
-// and stands only in its notice, so the room joins its words and answers back in, and the next save carries them.
+// and stands only in its notice, so the room joins its words and answers back in, and the next save carries them. A save typed
+// over the refused one draws its words until the account's page comes; the account never had them, so what is typed next is not
+// typed over them.
 export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) {
   const replica = engine.device.activeReplica;
   const pages = new Map(journalRoom(engine, snapshot).pages
@@ -53,8 +55,9 @@ export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) 
     if (refused === undefined) continue;
     const page = pages.get(refused.id) ?? emptyPage(refused.id);
     const confirmed = replica.confirmedRow(SCOPE, 'page', refused.id)?.x?.body;
-    const document = PageEdit.refused(refused, confirmed, page.document).joinedTo(page.document);
-    pages.set(refused.id, { ...page, document, refusals: [...page.refusals, id] });
+    const edit = PageEdit.refused(refused, confirmed, page.document);
+    pages.set(refused.id, { ...page, document: edit.joinedTo(page.document), typedOver: edit.removedFrom(page.typedOver),
+      refusals: [...page.refusals, id] });
   }
   return [...pages.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
 }
@@ -98,20 +101,6 @@ export async function retireInvitation(engine, field, binding = engine.activeBin
   const outcome = await journalRunner(engine, binding).run(new RetireJournalInvitation({ field }));
   if (outcome.kind === 'refused') throw new LocalRefusal(outcome.refusal);
   return outcome;
-}
-
-// The editor open in this tab over an engine: its `settle()` saves what it holds unsaved.
-const editors = new WeakMap();
-
-// An editor opened over `engine`. It answers what the editor calls as it closes.
-export function registerEditor(engine, settle) {
-  editors.set(engine, settle);
-  return () => { if (editors.get(engine) === settle) editors.delete(engine); };
-}
-
-// Saves what this tab's editor over `engine` holds unsaved, where one is open.
-export async function settleEditor(engine) {
-  await editors.get(engine)?.();
 }
 
 export function corpus(session, { account = null } = {}) {

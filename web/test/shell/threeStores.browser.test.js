@@ -101,6 +101,15 @@ class Visitor {
     }), { state, sent });
   }
 
+  // Every store holds its account's `records`, `{ [product]: { records } }`. A store has nothing left to send before the rows
+  // its account answered with are pulled.
+  async holds(account) {
+    await this.page.waitForFunction((account) => window.wmSyncReplicas.sessions.every(({ product, engine }) => {
+      const held = new Set(engine.device.activeReplica.confirmedRows(`self/${product}`).map(({ id }) => id));
+      return account[product].records.every((id) => held.has(id));
+    }), account);
+  }
+
   commit(product, operations) {
     return this.page.evaluate(([product, operations]) => window.wmSyncReplicas.of(product).engine.commit(`self/${product}`, operations), [product, operations]);
   }
@@ -131,6 +140,11 @@ test('Chromium: one sign-in, its Cancel and a sign-out reach all three stores, e
   backend = new Backend();
   const weighIn = (day) => [{ op: 'put', t: 'weighin', id: day, f: { kg: 80, recordedAt: Date.UTC(2026, 0, 1, 8) } }];
   const tree = (id) => [{ op: 'create', t: 'tree', id }];
+  const account = {
+    roadmap: { held: 'bound A', unsent: 0, records: ['t_0000000000000001', 't_00000000000000aa'] },
+    journal: { held: 'bound A', unsent: 0, records: ['journalState'] },
+    gym: { held: 'bound A', unsent: 0, records: ['2026-01-01', '2026-01-02'] },
+  };
 
   const elsewhere = await Visitor.arrives(t);
   await elsewhere.signsIn('A');
@@ -154,12 +168,12 @@ test('Chromium: one sign-in, its Cancel and a sign-out reach all three stores, e
   await visitor.settled('bound', { sent: true });
   await visitor.page.reload();
   await visitor.settled('bound', { sent: true });
-  await visitor.page.waitForFunction(() => window.wmSyncReplicas.of('gym').engine.device.activeReplica.confirmedRows('self/gym').length > 1);
+  await visitor.holds(account);
   const added = await visitor.stores();
 
   await elsewhere.page.reload();
   await elsewhere.settled('bound');
-  await elsewhere.page.waitForFunction(() => window.wmSyncReplicas.of('gym').engine.device.activeReplica.confirmedRows('self/gym').length > 1);
+  await elsewhere.holds(account);
   const synced = await elsewhere.stores();
 
   await visitor.page.getByRole('button', { name: 'Account — John Doe', exact: true }).click();
@@ -169,11 +183,6 @@ test('Chromium: one sign-in, its Cancel and a sign-out reach all three stores, e
   const signedOut = { stores: await visitor.stores(), sessions: [...backend.sessions.keys()] };
 
   const nothing = { held: 'anon', unsent: 0, records: [] };
-  const account = {
-    roadmap: { held: 'bound A', unsent: 0, records: ['t_0000000000000001', 't_00000000000000aa'] },
-    journal: { held: 'bound A', unsent: 0, records: ['journalState'] },
-    gym: { held: 'bound A', unsent: 0, records: ['2026-01-01', '2026-01-02'] },
-  };
   assert.deepEqual({ before, cancelled, added, synced, signedOut, reached: [...backend.reached].sort(), failures: [...elsewhere.failures, ...visitor.failures] }, {
     before: { roadmap: { ...nothing, unsent: 1 }, journal: { ...nothing, unsent: 1 }, gym: { ...nothing, unsent: 1 } },
     cancelled: { stores: before, sessions: ['ses_1'] },

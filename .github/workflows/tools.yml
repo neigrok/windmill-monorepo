@@ -33,3 +33,13 @@ jobs:
       - run: python3 -m unittest
 
       - run: shellcheck install.sh ios_job.sh
+
+  products-copy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/products-copy
+    steps:
+      - uses: actions/checkout@v5
+
+      - run: shellcheck copy-products.sh

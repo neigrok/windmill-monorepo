@@ -1,8 +1,7 @@
-use std::fs;
-
-use copy::report::{CopyReport, Mode};
+use copy::report::CopyReport;
 use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, Connection, Executor};
+use sync_postgres::migrate::migrate;
 
 use crate::support::{told_steps, with_databases};
 
@@ -10,17 +9,16 @@ use crate::support::{told_steps, with_databases};
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
 async fn the_fixture_copies_with_every_check_passing() {
     with_databases("fixture", async |databases| {
-        let mut report = CopyReport::new(Mode::Copy);
+        let mut report = CopyReport::new();
 
         databases.copy().run(&mut report).await.unwrap();
 
         assert_eq!(
             report.to_json(),
             json!({
-                "mode": "copy",
                 "outcome": "committed",
                 "steps": [
-                    {"step": "refuse", "outcome": "passed"},
+                    {"step": "open", "outcome": "passed"},
                     {"step": "read", "outcome": "passed"},
                     {"step": "prove", "outcome": "passed"},
                     {"step": "map", "outcome": "passed"},
@@ -244,21 +242,23 @@ async fn the_fixture_copies_with_every_check_passing() {
                     "sync.accounts": 5,
                     "roadmap.activity": 41,
                     "roadmap.forks": 5,
-                    "roadmap.listings": 8,
                 },
-                "compared": {"get_tree": 15, "list_trees": 5, "activity": 15, "gallery": 6},
-                "differences": [],
-                "departures": [
-                    {
-                        "read": "list_trees",
-                        "key": "00000000-0000-4000-8000-00000000000c",
-                        "path": "/0/trees/0/dominantKind",
-                        "reason": "tie-broken-without-links",
-                    },
-                ],
             })
         );
         assert_eq!(databases.held().await, (36, 41, 5, 8));
+        assert_eq!(
+            databases.listings().await,
+            [
+                "t_c32fb07f3ffcf55f,000a,Learn to sail,3/6,gold,1,1797605995037,no source,public",
+                "t_5ce35584ac37fe6b,000b,Grow tomatoes,1/4,terracotta,0,1797605995145,no source,private",
+                "t_2fa1e4144310c9bc,000b,Bake bread,0/3,terracotta,0,1797605995136,t_543a4fa6658b62bb,public",
+                "t_1ff22f0216c508b0,000b,Learn to sail,0/6,gold,0,1797605995132,t_c32fb07f3ffcf55f,public",
+                "t_568d379ea244d07f,000b,Learn to cook,1/6,gold,0,1797605995078,no source,private",
+                "t_7ab2fcb8f88c0ce9,000a,Run a marathon,1/4,terracotta,0,1797605995061,no source,private",
+                "t_f36d6c71760ffedb,000d,Paint the fence,1/5,terracotta,0,1797605995035,no source,public",
+                "t_4f8cb5b948d9424d,000c,Learn to juggle,1/5,olive,0,1797605995033,no source,public",
+            ]
+        );
         let dead_heads = [
             (
                 "acct:00000000-0000-4000-8000-00000000000a/overlay/t_543a4fa6658b62bb".to_owned(),
@@ -286,25 +286,24 @@ async fn the_fixture_copies_with_every_check_passing() {
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_target_that_holds_a_scope_is_refused_before_the_source_is_read() {
-    with_databases("occupied", async |databases| {
-        let mut first = CopyReport::new(Mode::Copy);
+async fn a_target_a_copy_filled_is_refused_before_the_source_is_read() {
+    with_databases("used", async |databases| {
+        let mut first = CopyReport::new();
         databases.copy().run(&mut first).await.unwrap();
 
-        let mut second = CopyReport::new(Mode::Copy);
+        let mut second = CopyReport::new();
         let refused = databases.copy().run(&mut second).await.unwrap_err();
 
         assert_eq!(
             refused.to_string(),
-            "the target's sync schema holds a scope; a copy fills a store that holds none"
+            "the target was opened as the service's before; a copy fills a new database"
         );
         assert_eq!(
             second.to_json(),
             json!({
-                "mode": "copy",
                 "outcome": "stopped",
                 "steps": [
-                    {"step": "refuse", "outcome": "stopped", "code": "target-holds-scopes"},
+                    {"step": "open", "outcome": "stopped", "code": "target-used"},
                     {"step": "read", "outcome": "not run"},
                     {"step": "prove", "outcome": "not run"},
                     {"step": "map", "outcome": "not run"},
@@ -317,9 +316,6 @@ async fn a_target_that_holds_a_scope_is_refused_before_the_source_is_read() {
                 "audit": null,
                 "projected": null,
                 "held": {},
-                "compared": {},
-                "differences": [],
-                "departures": [],
             })
         );
     })
@@ -335,7 +331,7 @@ async fn a_tampered_row_stops_the_copy_naming_its_scope() {
                       where scope_key = 'tree:t_c32fb07f3ffcf55f' and id = 'knots'";
         source.execute(tamper).await.unwrap();
 
-        let mut report = CopyReport::new(Mode::Copy);
+        let mut report = CopyReport::new();
         let refused = databases.copy().run(&mut report).await.unwrap_err();
 
         assert_eq!(
@@ -400,7 +396,7 @@ async fn an_overlay_without_its_tree_stops_the_copy_naming_the_overlay() {
                       '00000000-0000-4000-8000-00000000000a', 'tree:t_00000000000000f1', 'alive', 1)";
         source.execute(orphan).await.unwrap();
 
-        let mut report = CopyReport::new(Mode::Copy);
+        let mut report = CopyReport::new();
         let refused = databases.copy().run(&mut report).await.unwrap_err();
 
         assert_eq!(
@@ -411,61 +407,6 @@ async fn an_overlay_without_its_tree_stops_the_copy_naming_the_overlay() {
         assert_eq!(
             told_steps(&report),
             ["passed", "passed", "passed", "stopped overlay-without-tree", "not run", "not run", "not run"]
-        );
-        assert_eq!(databases.held().await, (0, 0, 0, 0));
-    })
-    .await;
-}
-
-// One label edited in the C++ answers is a difference of the service's read the copy stops at, before it commits.
-#[tokio::test]
-#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn an_edited_cpp_answer_stops_the_copy_naming_the_tree_and_the_field() {
-    with_databases("edited", async |databases| {
-        let captured = fs::read(databases.fixture().join("get_tree.json")).unwrap();
-        let mut get_tree: Value = serde_json::from_slice(&captured).unwrap();
-        get_tree["t_c32fb07f3ffcf55f"][1]["tree"]["nodes"][0]["label"] = json!("Edited label");
-        let answers = databases.answers_with("edited", "get_tree.json", &get_tree);
-
-        let mut report = CopyReport::new(Mode::Copy);
-        let refused = databases.copy_with_answers(answers.clone()).run(&mut report).await.unwrap_err();
-        fs::remove_dir_all(&answers).unwrap();
-
-        assert_eq!(
-            refused.to_string(),
-            "the service's get_tree differs from the C++ server's for 1 keys, at 1 field paths"
-        );
-        assert_eq!(
-            told_steps(&report),
-            ["passed", "passed", "passed", "passed", "passed", "stopped trees-differ", "not run"]
-        );
-        assert_eq!(
-            report.to_json()["differences"],
-            json!([{"read": "get_tree", "key": "t_c32fb07f3ffcf55f", "path": "/1/tree/nodes/0/label"}])
-        );
-        assert_eq!(databases.held().await, (0, 0, 0, 0));
-    })
-    .await;
-}
-
-// A gallery captured for nobody compares nothing; the copy refuses it rather than pass, and keeps nothing.
-#[tokio::test]
-#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn an_empty_gallery_capture_stops_the_copy_naming_an_asker_it_lacks() {
-    with_databases("gallery", async |databases| {
-        let answers = databases.answers_with("gallery", "gallery.json", &json!({}));
-
-        let mut report = CopyReport::new(Mode::Copy);
-        let refused = databases.copy_with_answers(answers.clone()).run(&mut report).await.unwrap_err();
-        fs::remove_dir_all(&answers).unwrap();
-
-        assert_eq!(
-            refused.to_string(),
-            "the C++ gallery answers hold none for 00000000-0000-4000-8000-00000000000a, which the copy holds"
-        );
-        assert_eq!(
-            told_steps(&report),
-            ["passed", "passed", "passed", "passed", "passed", "stopped no-answer", "not run"]
         );
         assert_eq!(databases.held().await, (0, 0, 0, 0));
     })
@@ -493,7 +434,7 @@ async fn an_adopted_deleted_tree_copies_as_an_empty_dead_scope() {
             .unwrap();
         source.close().await.unwrap();
 
-        let mut report = CopyReport::new(Mode::Copy);
+        let mut report = CopyReport::new();
         databases.copy().run(&mut report).await.unwrap();
 
         let told = report.to_json();
@@ -526,6 +467,7 @@ async fn an_adopted_deleted_tree_copies_as_an_empty_dead_scope() {
 async fn a_head_the_target_writes_otherwise_stops_the_copy_naming_its_field() {
     with_databases("redated", async |databases| {
         let target = databases.target();
+        migrate(target.pool()).await.unwrap();
         target
             .pool()
             .execute(
@@ -538,7 +480,7 @@ async fn a_head_the_target_writes_otherwise_stops_the_copy_naming_its_field() {
             .unwrap();
         target.pool().close().await;
 
-        let mut report = CopyReport::new(Mode::Copy);
+        let mut report = CopyReport::new();
         let refused = databases.copy().run(&mut report).await.unwrap_err();
 
         assert_eq!(
@@ -550,21 +492,6 @@ async fn a_head_the_target_writes_otherwise_stops_the_copy_naming_its_field() {
             ["passed", "passed", "passed", "passed", "passed", "stopped head-otherwise", "not run"]
         );
         assert_eq!(report.to_json()["audit"]["findings"], json!(0));
-        assert_eq!(databases.held().await, (0, 0, 0, 0));
-    })
-    .await;
-}
-
-#[tokio::test]
-#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_rehearsal_passes_every_check_and_leaves_the_target_empty() {
-    with_databases("rehearsal", async |databases| {
-        let mut report = CopyReport::new(Mode::Rehearsal);
-
-        databases.copy().run(&mut report).await.unwrap();
-
-        assert_eq!(report.outcome(), "rehearsed");
-        assert_eq!(told_steps(&report), ["passed"; 7]);
         assert_eq!(databases.held().await, (0, 0, 0, 0));
     })
     .await;

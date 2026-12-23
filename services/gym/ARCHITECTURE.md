@@ -10,8 +10,8 @@ Gym's backend. Specification:
 Seven crates. `domain` is gym's records, rules and reads. `binding` answers for gym's registry on the ports of the
 [sync library](../../packages/sync/ARCHITECTURE.md), and `storage` keeps gym's own tables in PostgreSQL. With them a gym
 write is admitted, stored and pulled. `actions` is what the service's own doors ask for, `mcp` is the 24 tools an agent
-calls, `rest` what the share routes answer, and `server` the binary `windmill-gym`, which serves them all. The copy that
-fills its database on the day of the switch is not built yet.
+calls, `rest` what the share routes answer, and `server` the binary `windmill-gym`, which serves them all. Beside them
+stands `tools/copy`, which fills the service's database once.
 
 ### `domain`
 
@@ -139,6 +139,23 @@ What every product's service has around its product is
 - **Time zones** (`public/time_zone.rs`): a history's months are counted in the zone it is asked in, by the names of a
   library that carries its own list, so the image needs none.
 
+### `tools/copy`
+
+The one-off copy of the specification's §9, deleted once the switch is checked. `gym-copy` reads a C++ server's answers from
+its stdin, one a line, as [pull.py](../../tools/products-copy/README.md) writes them, with `SOURCE_DATABASE_URL` and
+`DATABASE_URL` set, and writes its report to stdout:
+- `copy.rs` is the copy, step by step; `report.rs` names the step it reached, how it ended, and what it leaves behind.
+- `pulls.rs` reads the pulls and `source.rs` the C++ tables beside them, which `counts.rs` counts by type;
+  `SourceGym::prove` holds one to the other.
+- `import.rs` reads each record by the service's registry and writes the library's import form.
+- `links.rs` holds the share links in the C++ server's terms. `GymLinks` is what the service makes of them, and what it reads
+  back is put into those terms again, so the verification holds both ways of the mapping to the source.
+- `verification.rs` reads back what was written, in the transaction that wrote it.
+
+`fixture/generate.py` made `fixture/pulls.jsonl` and `fixture/source.sql` on a C++ server of `main`: two people and one
+without a name, every type, every way a record ends, and links that open, were revoked or ran out. The tests copy them, so
+CI needs no C++ server.
+
 ## Tests
 
 Each rule and command is pinned beside its code. `tests/vectors` claims the server's cases of
@@ -158,6 +175,9 @@ Each rule and command is pinned beside its code. `tests/vectors` claims the serv
 - **`shares`** writes links as the copy will, ended and expired ones too, and reads every one of them back.
 - **`tables`** and **`audited`** hold the receipts, an account's erasure, the audit, an import and the overlap's plan.
 
+`tools/copy/tests/postgres` copies the fixture whole, opens every link of it on the copy, spoils the pulls or the source one
+way at a time, and spoils what was written before it is verified.
+
 `crates/actions/tests/postgres` runs the writes and the reads over one account on PostgreSQL. `crates/mcp/tests/postgres`
 does the same through the tools:
 - **`abilities`** claims every case of [abilities-3](../../packages/api-contract/README.md) that a tool serves, what a
@@ -176,4 +196,4 @@ weight nobody else has, and finds none of them in what the service logs, nor any
 
 `check-dependencies.sh` holds the crate table of the specification: an edge it does not name fails, and `domain`
 depends on no other crate. It reads the sources of `binding` and `storage` by the library's product rules: no `sync.*`
-table, no advisory lock, no engine module of `sync_postgres`. It also keeps every comment to one line.
+table, no advisory lock, no engine module of `sync_postgres`. It also keeps every comment to one line, in `tools` too.

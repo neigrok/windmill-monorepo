@@ -5,8 +5,8 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 
 ## §0 Status and scope
 
-**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§3). The service is built, and the copy (§9)
-is not. Until the switch gym runs inside the C++ backend on `main`. The work is the node `gym-server` of the Rust
+**Status:** Designed on 2026-12-22; the switch was made simpler on 2026-12-23 (§3). The service and the copy (§9) are built.
+Until the switch gym runs inside the C++ backend on `main`. The work is the node `gym-server` of the Rust
 engine tree (`t_b367a955fc55bdce`) and those around it.
 
 **Scope:** `services/gym` is a Rust service that owns everything gym keeps on a server:
@@ -343,18 +343,36 @@ credential. An account's deletion completes only when every service has acknowle
 
 ## §9 The copy
 
-`tools/copy` fills the empty database once, on the day of the switch, from the dump and a scratch C++ server over it:
-1. **Read** each account's gym scope through that server's own sync address, with a session minted for it there. A pull
-   gives every row as the engine holds it, with its `seq`, `rc`, `ru` and stamps, so no typed table is mapped a second time.
-2. **Import** the rows in the library's form (sync-server.md §9.6), ids kept, under a fresh epoch.
-3. **Fill** gym's own tables: sessions and sets projected from the rows, and the share links from their C++ tables, so every
-   link sent keeps working.
-4. **Verify:** each scope's digest and row counts equal the C++ server's, and the library's audit is clean. Then commit.
+`tools/copy` fills a new database once, on the day of the switch, from what the C++ database holds restored on a scratch
+PostgreSQL, and a scratch C++ server over it. [tools/products-copy](../../tools/products-copy/README.md) runs it with
+roadmap's and journal's: its `pull.py` asks that server, and the Rust program `gym-copy` reads the answers from its stdin.
+It opens the database as the service's first start does, refusing one that was opened before, and does the rest in one
+transaction of it:
+1. **Read** each account's gym scope through that server's own sync address, with a session minted for it there. A
+   pull gives every row as the engine holds it, with its `seq`, `rc`, `ru` and stamps, and every spent id, so no typed
+   table is mapped a second time. The answers are the training log in the clear, so they go down a pipe, untouched, and are
+   in no file. By SQL the program reads what a pull does not say: the accounts' names, and the share links.
+2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. A pull hides a
+   row the engine never took, so the rows and the spent ids are also counted, type by type, in the C++ tables. The digest
+   covers no spent id, so each is held to its own row there: its type, id, `born`, life stamp and `seq`. A value the
+   engine never stamped is in no pull and stays behind: the report counts those by table and column.
+3. **Map** to this service's registry. Version 17 keeps every field of version 16 under the same rule, so gym drops
+   nothing and its digests stay as they were. A field it does not declare, or a value off its field's rule, stops the
+   copy, named by record and field and never by the value. So does a link, or a set a snapshot froze, that breaks a rule
+   of the service's own types.
+4. **Write** the records through the library's import (sync-server.md §9.6), ids kept, under a fresh epoch; it takes
+   an empty store alone. Then gym's own tables: workouts and sets projected from the rows just written, and the share
+   links from their C++ tables, so every link sent keeps working. The revoked and the expired come too, and open nothing,
+   as before. What a snapshot froze is kept as the C++ server reads it, where a pair of dumbbells moves its load twice.
+5. **Verify** what was written, read back: each head, row and spent id against the pull, each account and each link with
+   what it froze against the source, the library's digest audit and gym's audit of its own tables (§6.3). Then commit.
+
+Whatever does not hold stops the copy with nothing written.
 
 **Not copied:** receipts, since a call begun before the switch is not repeated after it.
 
-It runs as a CI workflow on the host. Its report names scopes, types, ids and rules, never a note, a name or a message, and is
-encrypted to the ops key, since the repository's logs are public.
+It runs as a CI workflow on the host. Its report names scopes, types, ids and rules, never a note, a name, a message or a
+link's token, and is encrypted to the ops key, since the repository's logs are public.
 
 ## §12 The host
 
@@ -382,7 +400,8 @@ One machine of 3.8 GB carries everything. Gym's database is one more database an
   - a live link shows the log as it stands and a snapshot as it stood, each until it is ended;
   - reads by a link go one at a time while the phone is served, and what nobody reads fills only its own room;
   - an account's erasure leaves no row of it in any table of gym.
-- **The copy.** Every digest equals the source's. An edited row stops it with the target empty.
+- **The copy.** Every digest equals the source's. Each link that opened opens the same at its token, and a revoked or
+  expired one opens nothing. An edited row stops it with the target empty.
 - **Privacy.** A test of `tests/api` puts a synthetic word wherever a person can write one, a load and a count nobody else
   has, and scans every captured line for them, for the credentials and for the links' tokens.
 

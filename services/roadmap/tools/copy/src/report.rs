@@ -1,15 +1,15 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde_json::{Map, Value, json};
 
 use crate::activity::SkippedOp;
-use crate::errors::{CopyError, CppRead};
+use crate::errors::CopyError;
 use crate::source::TypeCounts;
 
 // The steps of a copy, in the order it takes them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Step {
-    Refuse,
+    Open,
     Read,
     Prove,
     Map,
@@ -21,7 +21,7 @@ pub enum Step {
 impl Step {
     pub fn all() -> [Step; 7] {
         [
-            Step::Refuse,
+            Step::Open,
             Step::Read,
             Step::Prove,
             Step::Map,
@@ -33,7 +33,7 @@ impl Step {
 
     pub fn name(self) -> &'static str {
         match self {
-            Step::Refuse => "refuse",
+            Step::Open => "open",
             Step::Read => "read",
             Step::Prove => "prove",
             Step::Map => "map",
@@ -44,17 +44,9 @@ impl Step {
     }
 }
 
-// Whether a copy keeps what it wrote, or rolls it back once every check has passed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Copy,
-    Rehearsal,
-}
-
 // One copy's account of itself, in ids, counts, codes and field paths, never a record's value.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 pub struct CopyReport {
-    mode: Mode,
     passed: Vec<Step>,
     stopped: Option<(Step, &'static str)>,
     counts: BTreeMap<String, BTreeMap<String, TypeCounts>>,
@@ -62,30 +54,11 @@ pub struct CopyReport {
     audit: Option<AuditCounts>,
     projected: Option<ProjectedCounts>,
     held: BTreeMap<&'static str, usize>,
-    compared: BTreeMap<CppRead, usize>,
-    differences: Vec<(CppRead, String, String)>,
-    departures: Vec<(CppRead, String, String, &'static str)>,
 }
 
 impl CopyReport {
-    pub fn new(mode: Mode) -> CopyReport {
-        CopyReport {
-            mode,
-            passed: Vec::new(),
-            stopped: None,
-            counts: BTreeMap::new(),
-            proven: Vec::new(),
-            audit: None,
-            projected: None,
-            held: BTreeMap::new(),
-            compared: BTreeMap::new(),
-            differences: Vec::new(),
-            departures: Vec::new(),
-        }
-    }
-
-    pub fn mode(&self) -> Mode {
-        self.mode
+    pub fn new() -> CopyReport {
+        CopyReport::default()
     }
 
     pub fn pass(&mut self, step: Step) {
@@ -120,50 +93,11 @@ impl CopyReport {
         self.held.insert(table, rows);
     }
 
-    // One answer of a read compared: the paths where the service's departs from the C++ server's.
-    pub fn compare(&mut self, read: CppRead, key: &str, paths: Vec<String>) {
-        *self.compared.entry(read).or_default() += 1;
-        let differences = paths.into_iter().map(|path| (read, key.to_owned(), path));
-        self.differences.extend(differences);
-    }
-
-    // A place where the C++ answer breaks the C++ server's own rule and the service keeps it, and why.
-    pub fn depart(&mut self, read: CppRead, key: &str, path: &str, reason: &'static str) {
-        self.departures.push((read, key.to_owned(), path.to_owned(), reason));
-    }
-
-    // Refused where the read compared no answer, or any answer departs from the C++ server's, by keys and places.
-    pub fn check_compared(&self, read: CppRead) -> Result<(), CopyError> {
-        if !self.compared.contains_key(&read) {
-            return Err(CopyError::NothingCompared { read });
-        }
-
-        let differing: Vec<&(CppRead, String, String)> =
-            self.differences.iter().filter(|(compared, _, _)| *compared == read).collect();
-        if differing.is_empty() {
-            return Ok(());
-        }
-
-        let keys: BTreeSet<&str> = differing.iter().map(|(_, key, _)| key.as_str()).collect();
-        Err(CopyError::AnswersDiffer {
-            read,
-            keys: keys.len(),
-            differences: differing.len(),
-        })
-    }
-
-    // Committed once every step passed, rehearsed when a rehearsal rolled it all back, stopped otherwise.
+    // Committed once every step passed, stopped otherwise.
     pub fn outcome(&self) -> &'static str {
-        if self.stopped.is_some() {
-            return "stopped";
-        }
-        if !self.passed.contains(&Step::Commit) {
-            return "unfinished";
-        }
-
-        match self.mode {
-            Mode::Copy => "committed",
-            Mode::Rehearsal => "rehearsed",
+        match self.stopped {
+            Some(_) => "stopped",
+            None => "committed",
         }
     }
 
@@ -198,27 +132,7 @@ impl CopyReport {
             counts.insert(scope.clone(), Value::Object(by_type));
         }
 
-        let mut compared = Map::new();
-        for (read, answers) in &self.compared {
-            compared.insert(read.name().to_owned(), json!(answers));
-        }
-        let differences: Vec<Value> = self
-            .differences
-            .iter()
-            .map(|(read, key, path)| json!({"read": read.name(), "key": key, "path": path}))
-            .collect();
-
-        let departures: Vec<Value> = self
-            .departures
-            .iter()
-            .map(|(read, key, path, reason)| json!({"read": read.name(), "key": key, "path": path, "reason": reason}))
-            .collect();
-
         json!({
-            "mode": match self.mode {
-                Mode::Copy => "copy",
-                Mode::Rehearsal => "rehearsal",
-            },
             "outcome": self.outcome(),
             "steps": steps,
             "counts": counts,
@@ -226,9 +140,6 @@ impl CopyReport {
             "audit": self.audit.as_ref().map(AuditCounts::to_json),
             "projected": self.projected.as_ref().map(ProjectedCounts::to_json),
             "held": self.held,
-            "compared": compared,
-            "differences": differences,
-            "departures": departures,
         })
     }
 }
@@ -358,39 +269,5 @@ impl ProjectedCounts {
             "treelessOps": self.treeless_ops,
             "skippedOps": skipped,
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // A read passes only where it compared some answer and none differed; one that compared nothing proves nothing.
-    #[test]
-    fn a_read_is_proven_only_by_answers_compared_alike() {
-        let mut report = CopyReport::new(Mode::Copy);
-        report.compare(CppRead::GetTree, "t_00000000000000a1", Vec::new());
-        report.compare(
-            CppRead::Activity,
-            "t_00000000000000a1",
-            vec!["/7/label".to_owned()],
-        );
-
-        let checked: Vec<String> = [CppRead::GetTree, CppRead::ListTrees, CppRead::Activity]
-            .into_iter()
-            .map(|read| match report.check_compared(read) {
-                Ok(()) => "proven".to_owned(),
-                Err(refused) => refused.to_string(),
-            })
-            .collect();
-
-        assert_eq!(
-            checked,
-            [
-                "proven",
-                "the service's list_trees was compared with no C++ answer, so it proves nothing",
-                "the service's activity differs from the C++ server's for 1 keys, at 1 field paths",
-            ]
-        );
     }
 }

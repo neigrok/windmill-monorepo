@@ -4,7 +4,8 @@
 import { createElement, lazy } from 'react';
 import { BookOpen } from 'lucide-react';
 import { journalLandingHead } from './marketing/landingHead.js';
-import { pagesOf, settleEditor, writtenPages } from './pages.js';
+import { pageEditor } from './editor.js';
+import { pagesOf, writtenPages } from './pages.js';
 import { frontPicture } from './marketing/frontPicture.js';
 import { TalkStanding } from './talk/standing.js';
 import { JOURNAL_RAILS } from './rails.js';
@@ -46,10 +47,12 @@ export const journalRoutes = {
   rails: JOURNAL_RAILS,
   // How the journal rides the browser engine; the shell composes every product's hooks into it.
   sync: {
-    // What this page has typed is saved under the seat it was typed under, and a take Talk runs in it ends there, before the
-    // seat changes. A page that never asked for the room runs no take and loads no Talk.
+    // What this tab has typed, whatever room it is in, is saved as a sign-out begins, so its question counts it.
+    signOutBegins: (engine) => pageEditor(engine).settle(),
+    // It is saved under the seat it was typed under, and a take Talk runs in this page ends there, before the seat changes. A
+    // page that never asked for the room runs no take and loads no Talk.
     seatWillChange: async (engine) => {
-      await settleEditor(engine);
+      await pageEditor(engine).settle();
       if (room === null) return;
       const { talkSeatWillChange } = await import('./talk/driver.js');
       await talkSeatWillChange(engine);
