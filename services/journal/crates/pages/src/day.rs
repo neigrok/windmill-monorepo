@@ -19,9 +19,7 @@ impl Day {
                 0..=3 | 5..=6 | 8.. => byte.is_ascii_digit(),
             });
         if !form_fits {
-            return Err(DayError::Form {
-                text: text.to_owned(),
-            });
+            return Err(DayError::Form);
         }
 
         let number = |digits: Range<usize>| {
@@ -41,9 +39,7 @@ impl Day {
             _ => 0,
         };
         if year == 0 || day == 0 || day > month_length {
-            return Err(DayError::Absent {
-                text: text.to_owned(),
-            });
+            return Err(DayError::Absent);
         }
 
         Ok(Day { year, month, day })
@@ -140,13 +136,11 @@ mod tests {
 
     #[test]
     fn a_refused_day_says_whether_its_form_or_the_calendar_refused_it() {
+        assert_eq!(Day::new("2026-1-01"), Err(DayError::Form));
+        assert_eq!(Day::new("2026-01-1é"), Err(DayError::Form));
         assert_eq!(
-            Day::new("2026-1-01").unwrap_err().to_string(),
-            "a day is written as 2026-01-31, and \"2026-1-01\" is not"
-        );
-        assert_eq!(
-            Day::new("2026-01-1é").unwrap_err().to_string(),
-            "a day is written as 2026-01-31, and \"2026-01-1é\" is not"
+            DayError::Form.to_string(),
+            "a day is written as 2026-01-31, and this text is not"
         );
 
         let absent = [
@@ -157,11 +151,12 @@ mod tests {
             "2026-04-00",
         ];
         for text in absent {
-            assert_eq!(
-                Day::new(text).unwrap_err().to_string(),
-                format!("the calendar from 0001-01-01 to 9999-12-31 has no day {text}")
-            );
+            assert_eq!(Day::new(text), Err(DayError::Absent));
         }
+        assert_eq!(
+            DayError::Absent.to_string(),
+            "the calendar from 0001-01-01 to 9999-12-31 has no such day"
+        );
     }
 
     #[test]

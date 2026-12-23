@@ -124,33 +124,30 @@ byte, or, while no part has bytes, the head and whitespace alone; a mark that do
 ## `saves.json`
 
 The scene of the journal corpus's [`page-actions.json`](../domain/README.md#actions), unchanged:
-`{action, input, records: {drawn}, devices?, ids, now, offsetSeconds, actor}` in, `{decision}` out.
+`{action, input, records: {drawn}, anonymous?, saves?, ids, now, offsetSeconds}` in, `{decision}` out. Every result is null.
 
-| Action | Input | Result |
-|---|---|---|
-| `SaveSpoken` | `{day, body, source, mark, whilePage, typedOver?}` | as `SavePage`: the claim id of a day with a pending claim, null otherwise |
+| Action | Input |
+|---|---|
+| `SaveSpoken` | `{day, body, source, mark, whilePage, typedOver}` |
 
 `SaveSpoken` is the one write of a take and of a recovery.
 
-- `mark` is the mark to store, or null to clear it. Every write decision carries it as the device write
-  `talkTake`, among its device writes in the order of their keys.
-- `body` null leaves the page as it is: the decision writes the mark and nothing else.
-- Otherwise the decision is `SavePage`'s for the document `{body, mood, energy, source}`, its ratings those the
-  phone holds for the day as `SaveWords` takes them, with the mark's write added. A refusal of `SavePage`'s is the
-  refusal, and then the mark is not written either.
+- `mark` is the mark to store, or null to clear it. Every write decision carries it as its one device write, `talkTake`.
+- `body` null leaves the page as it is, and `typedOver` is null with it: the decision writes the mark and nothing else.
+- Otherwise `typedOver` is the page the words were spoken over, a whole document: the page as the take or the recovery
+  last saved it, or before that as it found it. The decision is `SavePage`'s for that document with `body` and `source` in
+  place of its own, and the mark's write with it. So a take's words join a page that has come since, each later save
+  takes their place there, and a passage emptied takes out its own words alone. A page as it was last saved writes the
+  mark alone. A refusal of `SavePage`'s is the refusal, and then the mark is not written either.
 - `whilePage` null writes whatever the page holds. Otherwise it is a digest in the mark's form, and the decision
-  is `{unchanged: {result: null}}` unless the page's text as the device holds it, a pending claim's or else the drawn
-  page's, has that digest; that text is empty where the day has no page or its page holds no text.
+  is `{unchanged: {result: null}}` unless the page's text as the device draws it has that digest; that text is empty where
+  the day has no page or its page holds no text.
   A take's own saves pass null. A recovery's write of the page and Undo pass the digest of the page as last
-  saved (§5.4 step 4, §5.6). A write of the mark alone passes null, so a mark is cleared whatever the page holds.
+  saved (§5.4 step 4, §5.6). A write of the mark alone passes null, so a mark is cleared whatever the page holds. The mark
+  stays the take's own, so a page its words joined has another digest: no recovery writes it and Undo is not offered over it.
 
-- `typedOver` is `SavePage`'s: the page the words were spoken over, where the page the take found was not the account's
-  own, a claim's or a day's not yet read (engine A.3). A take passes its page as it last saved it, or found it, so its words
-  join the account's page wherever that has come since, and each later save takes their place there. The mark stays the
-  take's own, so a page its words joined has another digest: no recovery writes it and Undo is not offered over it.
-
-No scene draws a `journalState` record, so every save of a written page retires the first-run copy, as the
-journal corpus's scenes do: a repeated retirement is a difference the corpus permits between surfaces.
+No scene signed in draws a `journalState` record, and every save of words retires the first-run copy, as the journal
+corpus's scenes do.
 
 ## `takes/`
 
@@ -439,7 +436,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `open-empty-page`, `page-trailing-whitespace`, `page-crlf`, `page-astral`, `page-whitespace-alone` | §5.3: the passage and the page before it |
 | `passage-empties` | §5.3: a passage that holds no text after a save |
 | `page-full`, `open-page-full`, `page-full-failed` | §5.3: the page's size limit, and a `failed` after it |
-| `other-device-meanwhile` | INV-2: the later save stands |
+| `other-device-meanwhile` | INV-2: the take goes on from the page it found, and the engine merges what it saves |
 | `end-at-take-max`, `end-before-day-end`, `end-background`, `end-microphone-taken`, `end-capture-failed` | §5.4: the causes of an end, and the take's day's end |
 | `end-day-end-shortly-before-the-limit` | §5.4: the take's day's end, `DAY_MARGIN` before `TAKE_MAX`, ends the take first |
 | `end-wait-a-millisecond-late-at-the-days-end`, `end-wait-four-seconds-late-at-the-days-end`, `end-wait-later-than-the-margin` | §5.4: its day, and `DAY_MARGIN` |
@@ -612,9 +609,9 @@ runner claims.
   digest of the page it was written with, and reads that page by its lengths. While
   `journal/sync/journal.registry.json` holds no such row, a mark is held to the Talk contract's shape, stated once in
   `check.py`; the check prints which it ran against.
-- `saves.json`: a guarded save is `unchanged` exactly when the digest of the page as the scene holds it differs; a save into another
-  day or over 131,072 bytes is refused; every other decision writes the mark last among its device writes, and
-  the mark alone writes nothing else.
+- `saves.json`: a guarded save is `unchanged` exactly when the digest of the page as the scene holds it differs; a save into a
+  day after today or over 131,072 bytes is refused; every other decision writes the mark, the page's words with the page they
+  were spoken over, and signed out in the place of the day's earlier saves. The mark alone writes nothing else.
 - Every clause the files pin has a story, and every story is named by a clause: the table `PINS`.
-- The self-test changes the files 127 ways, each a mistake an implementation or an author could make, and requires
+- The self-test changes the files 132 ways, each a mistake an implementation or an author could make, and requires
   every one refused: 39 of them are a reviewer's, written without reading this folder's generator or checker.

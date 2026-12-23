@@ -515,8 +515,7 @@ once the first pages have been judged.
 
 ## §13 Testing
 
-- **`pages`:** unit tests of the join, the stamp order and the empty document, and the shared vectors
-  (`packages/api-contract/journal/domain`).
+- **`pages`:** unit tests of the calendar and of what counts as writing.
 - **`binding`:** journal's corpus over both stores, and the differential fuzz against the JS reference's journal.
 - **`echoes`:** the recorded answers its crate already replays against C++'s.
 - **Owed work:** each row of §7.2 and §7.4, a save during a derivation, a restart with work claimed, and turning Echoes on
