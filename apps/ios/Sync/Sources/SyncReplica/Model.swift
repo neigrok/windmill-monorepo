@@ -49,8 +49,6 @@ public struct ReplicaMeta: Sendable, Hashable {
   public var serverEpoch: String?
   public var ackThrough: Int64
   public var authPaused: Bool
-  // §9.2 the schema the latest hello served as `account` advertised, which gates what a version declares (§2.4).
-  public var serverSchema: Int64?
 
   // A new replica: numbered from 1, its clock and offset unset (corpus/README.md "Client steps").
   public init(replica: String, state: State, account: String? = nil) {
@@ -94,16 +92,6 @@ public struct ReplicaMeta: Sendable, Hashable {
     if offset.take(serverTime: serverTime, send: send, recv: recv) { serverOffsetMs = offset.ms }
   }
 
-  // §9.2 a hello's verdict on the server's schema: a 200 served as the account records it, an answer handled as a 401
-  // forgets it.
-  public mutating func hear(_ hello: Answer<HelloResponse>) {
-    if hello.isUnauthenticated(for: account) {
-      serverSchema = nil
-    } else if case .ok(let body) = hello, let account, body.isServed(to: account) {
-      serverSchema = Int64(body.schema)
-    }
-  }
-
   public init(json: JSON) throws {
     let object = try json.asObject()
     replica = try object.member("replica").asString()
@@ -122,7 +110,6 @@ public struct ReplicaMeta: Sendable, Hashable {
     serverEpoch = epoch.isNull ? nil : try epoch.asString()
     ackThrough = try object.member("ackThrough").asInteger()
     authPaused = try object.member("authPaused").asBool()
-    serverSchema = try object["serverSchema"]?.asInteger()
   }
 
   public var json: JSON {
@@ -134,7 +121,6 @@ public struct ReplicaMeta: Sendable, Hashable {
     ]
     object["account"] = account.map { .string($0) }
     object["clockReading"] = offset.clockReading?.json
-    object["serverSchema"] = serverSchema.map { JSON($0) }
     return .object(object)
   }
 
@@ -887,8 +873,9 @@ public enum EngineEvent: Sendable, Hashable {
   // Sign-in's Add made the acts it adopted give up targets the adopting replica holds writes of (§7.10), with how many;
   // the engine reports it as a product event, which the shared contract does not describe.
   case adoptionGaveUp(targets: Int)
-  // A hello named the store's composition after one stopped the store (§2.4 Product rails), which sends again; not durable.
-  case compositionCleared
+  // A hello named the store's registry after one stopped the store (§2.4 One registry a product), which sends again; not
+  // durable.
+  case registryCleared
 
   public var json: JSON {
     switch self {
@@ -904,14 +891,14 @@ public enum EngineEvent: Sendable, Hashable {
     case .inverseSettled(let applied, let skipped, let reason):
       return ["event": "sync-inverse", "outcome": "settled", "applied": JSON(applied), "skipped": JSON(skipped), "reason": .string(reason.rawValue)]
     case .adoptionGaveUp(let targets): return ["event": "sync-inverse", "outcome": "adopted", "givenUp": JSON(targets)]
-    case .compositionCleared: return ["event": "compositionCleared"]
+    case .registryCleared: return ["event": "registryCleared"]
     }
   }
 
   // Whether the shared corpus describes it: every event but the engine's own product reports.
   public var isContract: Bool {
     switch self {
-    case .inverseSettled, .adoptionGaveUp, .compositionCleared: false
+    case .inverseSettled, .adoptionGaveUp, .registryCleared: false
     case .ended, .digestMismatch, .pushMalformed, .orphanOriginGone, .activeReplicaChanged: true
     }
   }
@@ -924,7 +911,7 @@ public enum EngineEvent: Sendable, Hashable {
   public var isTelemetry: Bool {
     switch self {
     case .digestMismatch, .pushMalformed, .orphanOriginGone, .inverseSettled, .adoptionGaveUp: true
-    case .ended, .activeReplicaChanged, .compositionCleared: false
+    case .ended, .activeReplicaChanged, .registryCleared: false
     }
   }
 }

@@ -448,7 +448,7 @@ struct ReadersTests {
     try rig.engine.unsubscribe(overlay)
     #expect(try rig.active().cursors[overlay] == nil)
 
-    try rig.engine.commit(Rig.scope, Gesture(changes: [.create("board", id: .given("b_00000001"))]))
+    _ = try rig.engine.commit(Rig.scope, Gesture(changes: [.create("board", id: .given("b_00000001"))]))
     try rig.engine.subscribe(tree)
     try rig.engine.unsubscribe(tree)
     #expect(try rig.engine.read(overlay) { try $0.firstPullComplete() } == false)

@@ -343,7 +343,6 @@ public struct StoreTransaction {
     meta.serverEpoch = record["server_epoch"]
     meta.ackThrough = record["ack_through"]
     meta.authPaused = record["auth_paused"]
-    meta.serverSchema = record["server_schema"]
     return (ReplicaHandle(value: record["handle"]), meta, record["journaled"])
   }
 
@@ -843,8 +842,8 @@ public struct StoreTransaction {
   }
 
   // The journal's act index (each act's sources, and the record and place of each preimage) as it stands and as the acts
-  // say it must be, as JSON lines; and what is left for the next open to take in, in `journal_act` and `outbox_reindex`.
-  public func actIndex() throws -> (stored: [JSON], expected: [JSON], untaken: Int) {
+  // say it must be, as JSON lines.
+  public func actIndex() throws -> (stored: [JSON], expected: [JSON]) {
     let sources = try GRDB.Row.fetchAll(db, sql: "SELECT * FROM act_source").map { record -> JSON in
       .array(["source", record["act_id"] as String, record["local_id"] as String].map { .string($0) })
     }
@@ -862,8 +861,7 @@ public struct StoreTransaction {
         }
       }
     }
-    let untaken = try Int.fetchOne(db, sql: "SELECT (SELECT COUNT(*) FROM journal_act) + (SELECT COUNT(*) FROM outbox_reindex)")!
-    return ((sources + preimages).sorted { $0.jcsPrecedes($1) }, expected.sorted { $0.jcsPrecedes($1) }, untaken)
+    return ((sources + preimages).sorted { $0.jcsPrecedes($1) }, expected.sorted { $0.jcsPrecedes($1) })
   }
 }
 

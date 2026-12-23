@@ -2247,12 +2247,14 @@ loop while state = bound ∧ ¬authPaused ∧ online:
     if response epoch ≠ non-null serverEpoch → epoch recovery (below); retry
   replica-forked | replica-foreign | gap → take the epoch if serverEpoch is null; re-identify (§7.11)
   in the first batch, before its first result: if serverEpoch is null → serverEpoch := the response
-      epoch (an answer with no result takes it in the transaction that sets ackThrough)
+      epoch (an answer with no result takes it in the last batch)
   each result, in ascending n, in batches (below):
     ok      → acked, resultSeq := seq, resultEpoch := the response epoch; apply the write map (§7.7)
     refused → §7.7; after a `clock-skew` recovery, back off before the next push
   in the last batch, once every returned result is recorded:
-    ackThrough := retry ? min(lastN, retry.n - 1) : lastN
+    ackThrough := the n of the last result, unmoved with none
+        (lastN may lie past it: a leave's push, or a halved one, sends fewer entries than the server holds
+         results for, and the server prunes what ackThrough covers, §6.2 step 6)
 backoff: sleep random(0, min(ceiling, 1 s · 2^k)), then k += 1; ceiling = liveHint ? 30 s : 300 s; k resets
          on a response with results, unless one of them is `clock-skew`
          (liveHint: computed now by the product's view rule, Appendix A)
@@ -2885,32 +2887,14 @@ A native build can run over a store a newer build wrote, as a build rolled back 
   refused. The golden corpus holds no vector for it.
 - The schema too: an older build opens a store a newer build migrated, since GRDB passes over a migration it does not
   know, and reads and writes the tables it knows. So a newer Swift schema keeps every table an older released one
-  reads, and takes in at each open what an older build wrote there. The Swift store's v7 keeps acts apart from their
-  preimages (`reversible_act`, `act_preimage`) and the records an entry's guards name (`outbox_guard`); `journal_act`,
-  which v6 reads and writes, stays and holds nothing v7 wrote. A build of v6 over it reads no act a newer build
-  journaled, so its Undo of such an act is unavailable, never a restore from an act it misreads; the acts it journals
-  itself go to `journal_act` whole, and the entries it writes, which hold no guard rows, are marked by triggers on the
-  outbox, whose marks outlive the entries. Every build writes an entry by an upsert, and SQLite runs a trigger's insert
-  under the upsert's conflict policy, so since v8 a trigger marks an entry only while it holds no mark: such a build
-  writes an entry again, as its numbering and its ACK do, without meeting the mark its first write left. The next
-  open of v7 or later, in one transaction after its migrations, first marks
-  unavailable each source of an act of v7 that such a build answered or removed with no attempt in its replica's
-  epoch, since v6 records none for an act it cannot read, so that act's Undo skips the target `history-changed` and
-  restores nothing it cannot prove (§7.3); then it splits each act v6 journaled into its head and preimages, writes
-  each marked entry's guard rows, and reads every replica's journal flag again, which v6 computes without
-  `reversible_act`. A record that open cannot decode is left as it stands and counted, the rest is taken in, the
-  store opens, and the engine reports the count (`storage_read`, `decode`). A build of v6 is played by its own entry
-  statements (`BuildOfV6`). `MigrationTests` holds a store of v7 opening at v8 and a build of v6 writing an entry twice
-  over it, and the round trip where v6 does not push: every act, preimage and guard reads whole, and each act's Undo answers as on a phone that never
-  left v7; `DowngradeTests` holds the one where v6 pushes and pulls the act's source: its Undo settles with that target
-  skipped, where a phone that never left v7 restores it. Kotlin's store keeps an act as one record, and changes no
-  schema here.
+  reads, and takes in at each open what an older build wrote there. The iPhone's stores, one for each product, are at
+  their first version, which no older build reads. Kotlin's store keeps an act as one record, and changes no schema here.
 
 ### §7.9 Subscriptions
 
 A bound replica subscribes the product scopes of the products its surface carries (the registry's
 `surfaces`), and no scope of another product. A build may carry fewer products than its surface lists:
-it names the products it carries (Swift `EngineConfig.carried`, Kotlin `products`), and subscribes only
+it names the products it carries (Kotlin `products`), and subscribes only
 those. It also subscribes the tree and overlay scopes its
 product binding lists (A.1): the set holds a tree and its overlay per governing record alive in
 `drawn` or in `stored`, so a held create's tree is in it, and so is a tree inside its governing
@@ -3051,13 +3035,30 @@ incomplete, `DeviceMeta.pendingSignIn` holds A.
   sign-in changes nothing more; it resumes, with a new hello and every decision still due, at the
   next engine start. Cancelling it as A (the JS reference's `cancelSignIn(device, A)`; the browser
   engine's `cancelSignIn(A)`, which records the credential's deletion in the same transaction; Swift
-  `SyncEngine.cancelSignIn(account: A)`, and `cancelSignIn()` for the pending account, store transaction
-  `signInCancel`; Kotlin `Engine.cancelSignIn(A)`, and `SyncRuntime.abandonSignIn`, which runs the same
+  `SyncReplicas.cancelSignIn(account: A)`, store transaction `signInCancel`; Kotlin `Engine.cancelSignIn(A)`, and `SyncRuntime.abandonSignIn`, which runs the same
   `dropPendingSignIn(A)` in its own transaction for the attempt whose credential is still A's) clears `pendingSignIn` when it names A, leaves another account's as it was, and deletes A's
   credential: the `anon` replica stays active and nothing resumes. Once a sign-in completed, there is
   none to cancel, and a cancel refuses.
 - **Adoption boundary:** entries of another account's lineage are never adopted. A `dormant(B)`
   replica stays dormant.
+- **One account change over the iPhone's stores** (§2.4 One registry a product). The iPhone keeps one session credential
+  and three stores: roadmap's, the **seat**, then gym's and journal's. The seat binds last at a sign-in and leaves first
+  at a sign-out, and it alone holds `pendingSignIn`, so it says how far a change got: a store beside it bound to an
+  account the seat does not hold was on its way out. `SyncReplicas` keeps the order:
+  1. **Ask.** The credential is saved and `pendingSignIn` set, then every store not bound to A says its hello as A, all at
+     once, while a Cancel may still end the sign-in. A store with signed-out work needs a `200` hello, served as A, that
+     names its registry. One with none joins though its service is out of reach or stopped, as if A held records of its
+     product, so work that comes meanwhile is asked about. A service that answers for another registry where work waits
+     ends a sign-in just begun as a Cancel does; after any other failure it stays pending, and the app asks again with
+     `resumeSignIn()`, at its start and once a stop clears. Engine start itself binds nothing.
+  2. **Answer.** One session holds the due decisions of every store; with none due the stores bind at once. At the answer
+     every store's work is read again, and work it did not count is asked about too, with nothing bound.
+  3. **Bind.** The stores bind one after another on the device alone, the seat last. From the first bind on nothing is
+     asked: a later store whose work changed since joins A whole, what was answered Discard with it. A run cut short leaves
+     the sign-in pending, and the next one goes on with the stores left. A store that never joined the account the seat is
+     bound to joins it the same way.
+  4. **Cancel.** A store a run cut short had bound signs out with Keep, then `pendingSignIn` and the credential go. Every
+     other store keeps its work as it was.
 
 Then, in one local transaction:
 1. **Discard.** For each decision answered discard, the entries it covers end `discarded`, deletes
@@ -3120,6 +3121,11 @@ Then, in one local transaction:
   Cancel ends the session with A signed in: the sender resumes, and the released holds stay
   released. A sign-out is not durable: a process death before the finish leaves A signed in, as
   Cancel does, and nothing resumes it.
+
+  On the iPhone a sign-out begins in every store bound to A or in none, and its one confirmation counts the work of all of
+  them. Every store is read again before the first leaves, so a Discard that must ask again leaves them all as they were.
+  Then the seat leaves, the credential goes, and the others follow; one whose work changed since that read keeps it. One a
+  death or a failure left bound leaves with Keep before the next launch or account change reads it.
 - **Credentials.** The engine keeps an account's credential only while the account is bound or its
   sign-in is pending (`pendingSignIn`). Engine start deletes every other stored credential, so a
   deletion a finished sign-out did not reach (a process death after its transaction) is retried

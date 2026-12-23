@@ -50,10 +50,10 @@ public struct PlannedDelta: Sendable, Hashable {
   public var fields: [String: PlannedRegister]
   public var texts: [String: TextWrite]
   public var serials: [String: JSON]
-  public var replacements: [String: TextReplacement]
+  public var replacements: [String: String]
 
   public init(key: RecordKey, op: Op, life: PlannedLife? = nil, born: StampSlot? = nil, fields: [String: PlannedRegister] = [:],
-              texts: [String: TextWrite] = [:], serials: [String: JSON] = [:], replacements: [String: TextReplacement] = [:]) {
+              texts: [String: TextWrite] = [:], serials: [String: JSON] = [:], replacements: [String: String] = [:]) {
     self.key = key
     self.op = op
     self.life = life
@@ -99,7 +99,7 @@ public struct PlannedDelta: Sendable, Hashable {
     if !fields.isEmpty { object["f"] = .object(JSON.Object(uniqueKeysWithValues: fields.map { ($0.key, .array([$0.value.value, $0.value.slot.stamp?.json ?? .null])) })) }
     var text = JSON.Object(uniqueKeysWithValues: texts.map { ($0.key, $0.value.json) })
     for (name, replacement) in replacements {
-      text[name] = ["text": .string(replacement.text), "replace": true, "archiveNonempty": .bool(replacement.archiveNonempty), "archive": .object(replacement.archive)]
+      text[name] = ["text": .string(replacement), "replace": true]
     }
     if !text.isEmpty { object["x"] = .object(text) }
     if !serials.isEmpty { object["v"] = .object(JSON.Object(uniqueKeysWithValues: serials.map { ($0.key, $0.value) })) }
@@ -214,14 +214,13 @@ public enum IntentShape {
     guard !json.holdsNul, var wire = try? json.asObject(), let kind = registry.scopeKind(of: scope.ref) else { throw Refusal(.invalid) }
     let serials = try members(wire["v"] ?? [:])
     wire["v"] = nil
-    var replacements: [String: TextReplacement] = [:]
+    var replacements: [String: String] = [:]
     if let writes = wire["x"] {
       var texts = JSON.Object()
       for (name, write) in try members(writes) {
         if write["replace"] == true && source == .command {
-          guard let text = try? write["text"]?.asString(),
-                let archive = try? (write["archive"] ?? [:]).asObject() else { throw Refusal(.invalid) }
-          replacements[name] = TextReplacement(text, archiveNonempty: write["archiveNonempty"] == true, archive: archive)
+          guard let text = try? write["text"]?.asString() else { throw Refusal(.invalid) }
+          replacements[name] = text
           texts[name] = ["text": .string(text), "base": ["rev": 0]]
         } else { texts[name] = write }
       }
@@ -444,17 +443,5 @@ public enum IdentityRules {
       guard sameBorn(row) else { return .refuse(.unknownRecord) }
       return revivable ? .apply : .refuse(.idSpent)
     }
-  }
-}
-
-public struct TextReplacement: Sendable, Hashable {
-  public let text: String
-  public let archiveNonempty: Bool
-  public let archive: JSON.Object
-
-  public init(_ text: String, archiveNonempty: Bool = false, archive: JSON.Object = [:]) {
-    self.text = text
-    self.archiveNonempty = archiveNonempty
-    self.archive = archive
   }
 }

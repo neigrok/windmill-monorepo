@@ -147,7 +147,7 @@ reach them.
 
 | Package | Path | Package dependencies | May hold (test targets aside) |
 |---|---|---|---|
-| `WindmillSync` | `apps/ios/Sync/` | `GRDB.swift` | `SyncCore`, `SyncAPI`, `SyncSchema`, `RoadmapSchema`, `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`, `SyncTesting` |
+| `WindmillSync` | `apps/ios/Sync/` | `GRDB.swift` | `SyncCore`, `SyncAPI`, `SyncSchema`, `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`, `SyncTesting` |
 | `WindmillDomain` | `apps/ios/Domain/` | `WindmillSync`; `swift-syntax` for `LayeringTests` | `DomainKitNFC`, `DomainKit`, `DomainKitTesting`, `GymDomain`, `JournalDomain`, `RoadmapDomain`, `RoadmapLayout` |
 | `WindmillAgent` | `apps/ios/Agent/` | `WindmillSync`, its `SyncCore` product only | `Agent` |
 | `WindmillKit` | `apps/ios/WindmillKit/` | `WindmillDomain`, `WindmillSync`, `WindmillAgent` | `WindmillPlatform`, `WindmillGym`, `WindmillJournal` |
@@ -169,9 +169,8 @@ closed by package identity; the checked-in `Package.resolved` pins their revisio
 | `Agent` | `SyncCore` |
 | `Windmill<P>` | `<P>Domain`, `DomainKit`, `SyncCore`, `SyncAPI`, `SyncEngine`, `WindmillPlatform` |
 
-The app injects `SyncSchema.registry` into the runner and the UI modules, which do not import
-`SyncSchema`. `RoadmapSchema` is roadmap's own registry (engine §2.4), generated as
-`SyncSchema` is; only the app imports it, to build roadmap's replica where the build says roadmap syncs on its own rails.
+The app injects each product's registry (`Roadmap.registry`, `Gym.registry`, `Journal.registry`, engine §2.4) into its
+runner and its UI modules, which do not import `SyncSchema`.
 
 The Kotlin modules `:sync-core`, `:sync-api`, `:sync-schema`, `:sync-model-server`, `:sync-testing`
 (ER-10), `:domain-kit`, `:domain-kit-testing`, `:gym:domain` and `:agent` are `jvm` modules;
@@ -196,7 +195,7 @@ manifest. A test target is in the test layer. Every other module is in the one r
 | Layer | Swift modules | Kotlin modules | May depend on |
 |---|---|---|---|
 | composition | the app target | `:app` | anything |
-| engine API | `SyncCore`, `SyncAPI`, `SyncSchema`, `RoadmapSchema` | `:sync-core`, `:sync-api`, `:sync-schema` | engine API |
+| engine API | `SyncCore`, `SyncAPI`, `SyncSchema` | `:sync-core`, `:sync-api`, `:sync-schema` | engine API |
 | engine runtime | `SyncReplica`, `SyncStore`, `SyncModelServer`, `SyncEngine`, `SyncIOS`, `SyncSchemaGen`; `GRDB` | `:sync-engine`, `:sync-model-server` | engine API, engine runtime; `GRDB` from `SyncStore` only |
 | engine test support | `SyncTesting` | `:sync-testing` | engine API, engine runtime |
 | kit | `DomainKit`, `DomainKitNFC` | `:domain-kit` | engine API, kit |
@@ -231,7 +230,7 @@ literals are not tokens.
 | `<P>Domain` | `SyncCore`, `SyncAPI`, `SyncSchema`, `DomainKit` | yes |
 | `RoadmapLayout` | none | yes |
 | `SyncCore` | `CryptoKit`, in its digest file only | — |
-| `SyncAPI`, `SyncSchema`, `RoadmapSchema` | `SyncCore` | — |
+| `SyncAPI`, `SyncSchema` | `SyncCore` | — |
 | `Agent` | `SyncCore` | — |
 | every other non-test module | package modules (of §2.1's packages or a remote package): its declared direct dependencies; SDK modules (any other): any, but the layers below import no UI framework, and only `SyncStore` imports `SQLite3`, `CoreData` or `SwiftData` | — |
 
@@ -302,7 +301,7 @@ Kotlin does not check global mutable state (an `object` holding a `var`); a doma
 3. **Settings (compile time).** The five packages of §2.1 declare tools version 6.2 or later and
    Swift language mode 6 only, so global mutable state is a compile error. Every non-test target's
    settings are exactly these, with no condition and no plugin:
-   - `Agent`, `DomainKit`, every product domain, `SyncCore`, `SyncAPI`, `SyncSchema` and `RoadmapSchema`:
+   - `Agent`, `DomainKit`, every product domain, `SyncCore`, `SyncAPI` and `SyncSchema`:
      `[.enableUpcomingFeature("MemberImportVisibility")]`, so a Foundation member cannot be called
      from a file that does not import Foundation;
    - every `WindmillKit` target: `[.defaultIsolation(MainActor.self), .treatAllWarnings(as: .error),
@@ -2101,7 +2100,7 @@ stated here; ER-10 is the Kotlin engine owner's.
 | ER-10 | Kotlin: `:sync-testing` runs the engine's algorithms and an in-memory store on the plain JVM, and `commit` runs on Android's main thread within a stated budget (owed). `:sync-engine` keeps its store `internal`, so no UI or platform module reaches it. | — |
 | ER-11 | `SyncCore` makes public `Quantum`, built from a step (`Quantum(step)`, nil for a step that is neither an integer nor `1/k`), with `rounded(_:)` and `holds(_:)`; `MeasureUnit.chars` and `MeasureUnit.bytes` with `length(of:)`; and `Constants.holdMs`. | engine §7.1 step 4, §6.1 step 2, D-9, Appendix B |
 | ER-12 | Both readers offer `drawn(type, where: field, is: id)` and `stored(…)`: the visible records of a type whose top-level `ref` field names `id`, in id-byte order, from an index, at a cost that follows the result and the scope's outbox, not the type. Any other `field` throws. The same narrowed read is offered as an observable view (a `RecordsView`), whose first load runs off the main thread and whose refresh follows the changed records, not the type. | engine D-10; Swift engine §3.3 (the ref index) |
-| ER-13 | `SyncCore`, `SyncAPI`, `SyncSchema` and `RoadmapSchema` follow §2.3's rules for the engine API: their settings, their imports, no `@_` attribute, no `#if` or availability branch. The determinism lint does not apply to them. | Swift engine §1.1 |
+| ER-13 | `SyncCore`, `SyncAPI` and `SyncSchema` follow §2.3's rules for the engine API: their settings, their imports, no `@_` attribute, no `#if` or availability branch. The determinism lint does not apply to them. | Swift engine §1.1 |
 | ER-14 | `SyncAPI` and `:sync-api` declare `CommitFailure`, whose `kind` is one of the three failures engine §7.1 defines: `malformed`, `notWritable` or `storeFailure`. The kit traps on `malformed` and on no other kind. | engine §7.1 |
 | ER-15 | The engine's package meets §2.1–§2.4 as the layering tests read it: its modules and their kinds, its package dependency, each module's imports, tools 6.2 and language mode 6, its targets' settings, a constant-data manifest, no symbolic link, and `GRDB` from `SyncStore` only. | Swift engine §1.1 |
 | ER-16 | `Registry` makes public what the kit reads: per type, its identity class, life, cap and each field's kind, writer, domain, quantum and `parent`; per command, its arguments with their domains, and `predicts`. | engine §2.4 |

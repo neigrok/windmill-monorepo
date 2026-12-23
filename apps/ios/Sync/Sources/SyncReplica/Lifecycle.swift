@@ -23,56 +23,56 @@ public struct EngineStart: Sendable, Hashable {
   public let oldestInverseRequestedAt: Int64?
 }
 
-// §2.4 Product rails: why a replica whose registry names its composition in hello stops on a 200 hello. It takes a hello
-// only from a server that names the replica's own composition; a non-200 hello, or one below that version, stops nothing.
+// §2.4 One registry a product: why a replica stops on a 200 hello. It takes a hello only from a server that names its own
+// registry; a hello of any other status stops nothing.
 public enum HelloStop: Sendable, Hashable, CustomStringConvertible {
-  case compositionMissing(expected: String)
-  case compositionMismatch(expected: String, served: String)
+  case registryMissing(expected: String)
+  case registryMismatch(expected: String, served: String)
 
   public init?(_ hello: Answer<HelloResponse>, registry: Registry) {
-    guard registry.helloNamesComposition, case .ok(let body) = hello else { return nil }
+    guard case .ok(let body) = hello else { return nil }
 
-    guard let served = body.composition else {
-      self = .compositionMissing(expected: registry.name)
+    guard let served = body.registry else {
+      self = .registryMissing(expected: registry.name)
       return
     }
 
     guard served.utf8.elementsEqual(registry.name.utf8) else {
-      self = .compositionMismatch(expected: registry.name, served: served)
+      self = .registryMismatch(expected: registry.name, served: served)
       return
     }
 
     return nil
   }
 
-  // The composition the server named; none when it named none.
+  // The registry the server named; none when it named none.
   public var served: String? {
     switch self {
-    case .compositionMissing: nil
-    case .compositionMismatch(_, let served): served
+    case .registryMissing: nil
+    case .registryMismatch(_, let served): served
     }
   }
 
   // The reason §2.4 reports the stop under.
   public var reason: String {
     switch self {
-    case .compositionMissing: "composition-missing"
-    case .compositionMismatch: "composition-mismatch"
+    case .registryMissing: "registry-missing"
+    case .registryMismatch: "registry-mismatch"
     }
   }
 
   public var description: String {
     switch self {
-    case .compositionMissing(let expected): "the server named no composition, and this store syncs \(expected)"
-    case .compositionMismatch(let expected, let served): "the server serves \(served), and this store syncs \(expected)"
+    case .registryMissing(let expected): "the server named no registry, and this store syncs \(expected)"
+    case .registryMismatch(let expected, let served): "the server serves \(served), and this store syncs \(expected)"
     }
   }
 }
 
-// §9.2 what a hello's answer made of the replica it answered. A stop applied nothing of it (§2.4 Product rails). An answer
-// handled as a 401 (§9.1) took its offset sample and forgot the server's schema, and pauses the replica: its caller pauses
-// it, as it pauses one a push or a pull answered so, where it can tell the credential the hello went under is still the
-// account's. Any other was heard: its sample taken, and the server's schema recorded by a 200 served as the account.
+// §9.2 what a hello's answer made of the replica it answered. A stop applied nothing of it (§2.4 One registry a product).
+// An answer handled as a 401 (§9.1) took its offset sample, and pauses the replica: its caller pauses it, as it pauses one
+// a push or a pull answered so, where it can tell the credential the hello went under is still the account's. Any other
+// was heard, its sample taken.
 public enum HelloOutcome: Sendable, Hashable {
   case stopped(HelloStop)
   case unauthenticated
@@ -83,18 +83,32 @@ public enum LineageAnswer: String, Sendable, Hashable {
   case add, discard
 }
 
-// A signed-out decision due at sign-in: the product; anonCount, the distinct records its entries touch by type; and
-// `counted`, the local ids of those entries in commit order, which an answer pins.
+// The signed-out work of one product a sign-in asks about: anonCount, the distinct records its entries touch by type; how
+// many device rows hold work of its own (`pending`); and `counted`, which an answer pins: the entries' local ids in commit
+// order, then each of those rows by its key and its value's digest.
 public struct SignedOutDecision: Sendable, Hashable {
   public let product: String
   public let counts: [String: Int]
+  public let pending: Int
   public let counted: [String]
 
-  public init(product: String, counts: [String: Int], counted: [String]) {
+  public init(product: String, counts: [String: Int], pending: Int = 0, counted: [String]) {
     self.product = product
     self.counts = counts
+    self.pending = pending
     self.counted = counted
   }
+
+  // Whether an answer that pinned `counted` covers this decision: the same work, in the same order.
+  public func isCovered(by counted: [String]) -> Bool { sameCounted(counted, self.counted) }
+}
+
+// §7.10 Add: a device row holding work of its own that the account's replica holds another value of, and that its product
+// merges by no rule. The sign-in fails, and both stay where they are.
+public struct DeviceWorkConflict: Error, Hashable, CustomStringConvertible {
+  public let product: String
+
+  public var description: String { "\(product) holds unsaved work on both sides of the sign-in, and merges neither into the other" }
 }
 
 // A sign-in after its hello: complete, or waiting for an answer to each decision due.
@@ -297,12 +311,18 @@ public struct ReplicaLifecycle: Sendable {
 
   // MARK: Sign-in
 
-  // Before the hello: Undo does not survive sign-in, and the incomplete sign-in is recorded, to resume at the next
-  // engine start. A sign-in pending for another account is replaced.
+  // The incomplete sign-in is recorded, to resume at the next engine start. One pending for another account is replaced.
   public func beginSignIn(_ device: inout LoadedDevice, account: String) throws {
     try requireSignedOut(device)
-    if let anon = device.anon { try device.modify(anon.id) { try hold.releaseAll(in: &$0) } }
     device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard, pendingSignIn: account), active: device.active)
+  }
+
+  // What a sign-in asks of the signed-out work, one decision for each product of `holdsRecords`: every held entry is
+  // released first, since Undo does not survive a sign-in, and nothing else changes.
+  public func signInWork(_ device: inout LoadedDevice, holdsRecords: [String: Bool]) throws -> [SignedOutDecision] {
+    guard let anon = device.anon else { return [] }
+    try device.modify(anon.id) { try hold.releaseAll(in: &$0) }
+    return due(in: device, holdsRecords: holdsRecords)
   }
 
   // The sign-in as `account` given up: the device records none pending for it, another account's is left as it was, and
@@ -317,22 +337,18 @@ public struct ReplicaLifecycle: Sendable {
   }
 
   // §7.10 after a hello as `account`: holds are released; a signed-out decision is due for each product in which the
-  // account holds records and the anon replica has entries. Each answer covers the entries its decision counted:
-  // `counted[product]` pins their local ids, and a decision whose entries differ now (a commit or an undo in between) is
-  // due again with the new count; an answer with no pin covers the decision as it stands. Until every due decision is
-  // answered nothing else changes; then the discards, the bind, the add and the lineage, in this transaction.
+  // account holds records and the anon replica has work. Each answer covers the work its decision counted:
+  // `counted[product]` pins it, and a decision whose work differs now (a commit or an undo in between) is due again with
+  // the new count; an answer with no pin covers the decision as it stands. Until every due decision is answered nothing
+  // else changes; then the discards, the bind, the add and the lineage, in this transaction.
   public func signIn(_ device: inout LoadedDevice, account: String, holdsRecords: [String: Bool],
                      decisions: [String: LineageAnswer], counted: [String: [String]], identities: IdentitySource) throws -> SignIn {
     try requireSignedOut(device)
-    if let anon = device.anon { try device.modify(anon.id) { try hold.releaseAll(in: &$0) } }
-    let due = self.due(in: device, holdsRecords: holdsRecords)
+    let due = try signInWork(&device, holdsRecords: holdsRecords)
     let answered = { (decision: SignedOutDecision) in
-      decisions[decision.product] != nil && counted[decision.product].map { sameCounted($0, decision.counted) } ?? true
+      decisions[decision.product] != nil && counted[decision.product].map(decision.isCovered(by:)) ?? true
     }
-    guard due.allSatisfy(answered) else {
-      device.setMeta(DeviceMeta(forkGuard: device.meta.forkGuard, pendingSignIn: account), active: device.active)
-      return SignIn(complete: false, due: due)
-    }
+    guard due.allSatisfy(answered) else { return SignIn(complete: false, due: due) }
 
     for decision in due where decisions[decision.product] == .discard {
       guard let anon = device.anon else { continue }
@@ -344,11 +360,11 @@ public struct ReplicaLifecycle: Sendable {
     }
 
     let target = try bind(account, in: &device, identities: identities)
-    if let anon = device.anon, !anon.id.utf8.elementsEqual(target.utf8), !anon.outbox.isEmpty {
+    if let anon = device.anon, !anon.id.utf8.elementsEqual(target.utf8), holdsWork(anon) {
       device.modify(anon.id) { anon in
         for entry in anon.outbox { anon.apply(.deleteEntry(entry.localId)) }
       }
-      device.modify(target) { target in
+      try device.modify(target) { target in
         let adopted = Inverses.givingUpUnread(anon.journal, entries: anon.outbox, into: target)
         if adopted.givenUp > 0 { target.record(.adoptionGaveUp(targets: adopted.givenUp)) }
         var nextOrder = target.nextCommitOrder
@@ -358,10 +374,8 @@ public struct ReplicaLifecycle: Sendable {
           nextOrder += 1
           target.apply(.putEntry(moved))
         }
-        for (product, rows) in anon.deviceRows.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }) {
-          for (key, value) in rows.members where target.deviceRows[product]?[key] == nil {
-            target.apply(.putDeviceRow(product: product, key: key, value))
-          }
+        for (product, incoming) in anon.deviceRows.sorted(by: { $0.key.utf8.lexicographicallyPrecedes($1.key.utf8) }) {
+          try adopt(incoming, of: product, into: &target)
         }
         for stored in anon.storedNotices ?? [] {
           switch stored {
@@ -404,13 +418,25 @@ public struct ReplicaLifecycle: Sendable {
     return SignIn(complete: true, due: due)
   }
 
-  // The sign-in the device records as pending, after its hello, with the person's answers and the entries each pins.
-  // Nil when the device records no pending sign-in as `account`, since another sign-in replaced it or it completed.
-  public func continueSignIn(_ device: inout LoadedDevice, account: String, holdsRecords: [String: Bool],
-                             answers: [String: LineageAnswer], counted: [String: [String]],
-                             identities: IdentitySource) throws -> SignIn? {
-    guard device.meta.pendingSignIn?.utf8.elementsEqual(account.utf8) == true else { return nil }
-    return try signIn(&device, account: account, holdsRecords: holdsRecords, decisions: answers, counted: counted, identities: identities)
+  // §7.10 Add: a product's signed-out device rows join the account's, by the product's own rule where it has one. By the
+  // engine's, a key both hold keeps the account's value, unless the signed-out one holds work of its own.
+  func adopt(_ incoming: JSON.Object, of product: String, into target: inout LoadedReplica) throws(DeviceWorkConflict) {
+    let kept = target.deviceRows[product] ?? [:]
+    guard let merged = hooks.adoptRows(product, incoming, kept) else {
+      let collides = hooks.pendingWork(product, incoming).contains { key in kept[key].map { $0 != incoming[key] } ?? false }
+      guard !collides else { throw DeviceWorkConflict(product: product) }
+
+      for (key, value) in incoming.members where kept[key] == nil { target.apply(.putDeviceRow(product: product, key: key, value)) }
+      return
+    }
+
+    for (key, value) in merged.members where kept[key] != value { target.apply(.putDeviceRow(product: product, key: key, value)) }
+    for key in kept.keys where merged[key] == nil { target.apply(.deleteDeviceRow(product: product, key: key)) }
+  }
+
+  // The signed-out replica holds work a sign-in joins to the account: entries, or a device row with work of its own.
+  func holdsWork(_ replica: LoadedReplica) -> Bool {
+    !replica.outbox.isEmpty || !pendingWork(in: replica).isEmpty
   }
 
   // Sign-in starts signed out: a bound replica, paused or not, re-authenticates or signs out first (§7.10, §8.2).
@@ -421,14 +447,13 @@ public struct ReplicaLifecycle: Sendable {
     }
   }
 
-  // §9.2 a hello's answer to the replica: its offset sample (§10.4), and the server's schema it records or forgets. A hello
-  // that stops the replica applies nothing; one handled as a 401, a hello served as anyone but the replica's account among
-  // them (§9.1), is answered so, and its caller pauses the replica.
+  // §9.2 a hello's answer to the replica: its offset sample (§10.4). A hello that stops the replica applies nothing; one
+  // handled as a 401, a hello served as anyone but the replica's account among them (§9.1), is answered so, and its caller
+  // pauses the replica.
   public func receive(_ hello: Answer<HelloResponse>, in replica: inout LoadedReplica, timing: Timing) -> HelloOutcome {
     if let stop = HelloStop(hello, registry: registry) { return .stopped(stop) }
 
     if let serverTime = hello.serverTime { replica.update { $0.sample(serverTime: serverTime, send: timing.send, recv: timing.recv) } }
-    replica.update { $0.hear(hello) }
     guard !hello.isUnauthenticated(for: replica.meta.account) else { return .unauthenticated }
 
     return .heard
@@ -442,8 +467,8 @@ public struct ReplicaLifecycle: Sendable {
     return paused
   }
 
-  // Step 2: a dormant replica of the account is rebound with every cursor null; otherwise the anon replica, when
-  // entries are left in it, its known scopes as they were. Otherwise a new bound replica. The bound replica's id.
+  // Step 2: a dormant replica of the account is rebound with every cursor null; otherwise the anon replica, when work is
+  // left in it, its known scopes as they were. Otherwise a new bound replica. The bound replica's id.
   func bind(_ account: String, in device: inout LoadedDevice, identities: IdentitySource) throws -> String {
     if let dormant = device.dormant(of: account) {
       _ = try Machines.replica.transition(from: .dormant, .signIn, to: .bound)
@@ -454,7 +479,7 @@ public struct ReplicaLifecycle: Sendable {
       }
       return dormant.id
     }
-    if let anon = device.anon, !anon.outbox.isEmpty {
+    if let anon = device.anon, holdsWork(anon) {
       _ = try Machines.replica.transition(from: .anon, .signIn, to: .bound)
       device.modify(anon.id) { replica in
         replica.update { meta in
@@ -471,13 +496,18 @@ public struct ReplicaLifecycle: Sendable {
   }
 
   // The signed-out decisions due: one for each product, in product order, in which the account holds records and the
-  // anon replica has entries.
+  // anon replica has work.
   func due(in device: LoadedDevice, holdsRecords: [String: Bool]) -> [SignedOutDecision] {
     guard let anon = device.anon else { return [] }
     return registry.products.map(\.name).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.compactMap { product in
+      guard holdsRecords[product] == true else { return nil }
+
       let entries = entries(of: product, in: anon)
-      guard holdsRecords[product] == true, !entries.isEmpty else { return nil }
-      return SignedOutDecision(product: product, counts: anonCount(of: product, in: anon), counted: entries.map(\.localId))
+      let pending = pendingWork(of: product, in: anon)
+      guard !entries.isEmpty || !pending.isEmpty else { return nil }
+
+      return SignedOutDecision(product: product, counts: anonCount(of: product, in: anon), pending: pending.count,
+                               counted: entries.map(\.localId) + pending)
     }
   }
 
@@ -556,11 +586,14 @@ public struct ReplicaLifecycle: Sendable {
   }
 
   public func pendingWork(in replica: LoadedReplica) -> [String] {
-    replica.deviceRows.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.flatMap { product in
-      let rows = replica.deviceRows[product]!
-      return Set(hooks.pendingWork(product, rows)).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.compactMap { key in
-        rows[key].map { "device:\(product):\(key):\(SHA256Hex.of($0.jcs))" }
-      }
+    replica.deviceRows.keys.sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.flatMap { pendingWork(of: $0, in: replica) }
+  }
+
+  // A product's device rows that hold work of its own, each named by its key and its value's digest.
+  func pendingWork(of product: String, in replica: LoadedReplica) -> [String] {
+    let rows = replica.deviceRows[product] ?? [:]
+    return Set(hooks.pendingWork(product, rows)).sorted { $0.utf8.lexicographicallyPrecedes($1.utf8) }.compactMap { key in
+      rows[key].map { "device:\(product):\(key):\(SHA256Hex.of($0.jcs))" }
     }
   }
 

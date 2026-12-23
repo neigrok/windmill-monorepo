@@ -12,8 +12,8 @@ import SyncStore
 package enum SenderStep: Sendable, Hashable {
   // Push again now.
   case again
-  // Nothing to send, offline, no bound replica, a sign-out holds it, the store held for its composition (§2.4 Product
-  // rails), or the caller was cancelled before its turn: wait for a kick.
+  // Nothing to send, offline, no bound replica, a sign-out holds it, the store held for its registry (§2.4 One registry
+  // a product), or the caller was cancelled before its turn: wait for a kick.
   case idle
   // An answer handled as a 401 (§9.1), or no token for the account: wait for re-authentication's kick.
   case paused

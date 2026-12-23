@@ -1,6 +1,6 @@
 import SyncAPI
 import SyncCore
-import SyncEngine
+@testable import SyncEngine
 import SyncModelServer
 import SyncReplica
 import SyncSchema
@@ -307,13 +307,12 @@ struct SyncEngineTests {
 
   // MARK: A keyed record brought back (§7.1 step 4)
 
-  // A step's pointer set and synced, cleared, and set again to the same roadmap, on Windmill's registry and server rules.
+  // A step's pointer set and synced, cleared, and set again to the same roadmap, on roadmap's registry and server rules.
   // The server keeps no field of the dead pointer (G1). With one sync after both, the device still draws the dead row with
   // `opens` when it sets it again, and the pointer comes back opening the roadmap only because the put that makes it
   // present writes `opens` all the same. With a sync between them, the device holds no dead row by then: the control.
   @Test(arguments: [false, true]) func aPointerClearedAndSetAgainOpensItsRoadmapAfterTheSync(syncsBetween: Bool) throws {
-    let phone = SteppedEngine(registry: SyncSchema.registry, startMs: Rig.startMs, account: "A",
-                              rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let phone = SteppedEngine(registry: Roadmap.registry, startMs: Rig.startMs, account: "A", rules: RoadmapServerRules())
     let (roadmap, opened) = (RecordID("t_00000000000000a1"), RecordID("t_00000000000000b2"))
     let overlay = ScopeRef.overlay(roadmap.string!)
     let point = { (present: Bool) throws in
@@ -429,27 +428,25 @@ struct SyncEngineTests {
     #expect(rig.transport.calls == Array(repeating: .hello(token: nil), count: 6))
   }
 
-  // A pending sign-in sends nothing but its own hello, which its owner asks again: the prober stands aside however long
-  // the server stays unreachable, and asks again on its ladder once the sign-in is given up.
-  @MainActor @Test func aPendingSignInIsAskedAgainOnlyByItsOwner() async throws {
+  // A sign-in left pending by a service out of reach leaves the prober its ladder, and the hello that answers brings the
+  // store back without binding it: the sign-in goes on only when it is resumed.
+  @MainActor @Test func theProberAsksAgainBesideAPendingSignInAndBindsNothing() async throws {
     let rig = try Rig()
+    try rig.commit(Gesture(changes: [Rig.card("card0001", "One")]))
     let status = rig.engine.status
     rig.transport.willAnswerHello(502)
-    await #expect(throws: EngineError.unreachable) { try await rig.engine.signIn(account: "A", token: SessionToken("private-session")) }
+    rig.random.queue(raw: .max, count: 1)
+    await #expect(throws: EngineError.unreachable) { try await rig.replicas.signIn(account: "A", token: SessionToken("private-session")) }
     await rig.engine.settle()
     #expect(status.unreachable)
-    rig.clock.advance(ms: 300_000)
-    #expect(await rig.engine.prober.step() == .idle)
 
-    let kicks = rig.engine.prober.wake.kicks
-    try rig.engine.cancelSignIn()
-    #expect(rig.engine.prober.wake.kicks == kicks + 1)
-    rig.random.queue(raw: .max, count: 1)
     #expect(await rig.engine.prober.step() == .wait(ms: 1_000))
     rig.clock.advance(ms: 1_000)
     #expect(await rig.engine.prober.step() == .again)
     await rig.engine.settle()
     #expect(status.reachable)
+    #expect(try rig.engine.signedInAccount() == nil)
+    #expect(try rig.pendingSignIn() == "A")
     #expect(rig.transport.calls == [.hello(token: SessionToken("private-session")), .hello(token: nil)])
   }
 
@@ -459,9 +456,17 @@ struct SyncEngineTests {
     let store: Store
     let engine: SyncEngine
     let connectivity: SwitchedConnectivity
+
+    // The account's new session, whoever the server issued it to.
+    func reauthenticate(_ token: SessionToken) throws {
+      let account = try #require(try engine.signedInAccount())
+      try engine.tokens.save(token, for: account)
+      try engine.reauthenticate()
+    }
   }
 
-  // A device of `account` (A unless said) on `network`, its replica bound before the engine starts.
+  // A device of `account` (A unless said) on `network`, its replica bound before the engine starts and its service having
+  // named its registry.
   static func device(of account: String = "A", on network: SimNetwork, clock: SimClock, seed: UInt64,
                      drivesLoops: Bool = false) throws -> Device {
     let store = try Store.inMemory(registry: Rig.probe)
@@ -473,6 +478,7 @@ struct SyncEngineTests {
       config: EngineConfig(appVersion: "1.0", surface: .ios, drivesLoops: drivesLoops), store: store, transport: network,
       tokens: InMemoryTokenStore([account: network.server.token(for: account)]), forkGuard: InMemoryForkGuardStore(),
       clock: clock.engineClock, random: SeededRandomSource(seed: seed + 100), connectivity: connectivity)
+    engine.releaseStore()
     return Device(store: store, engine: engine, connectivity: connectivity)
   }
 
@@ -550,7 +556,7 @@ struct SyncEngineTests {
     let network = Self.network(clock)
     let (a, b) = (try Self.device(on: network, clock: clock, seed: 1), try Self.device(on: network, clock: clock, seed: 2))
     let session = network.server.issueToken(for: "A")
-    try b.engine.reauthenticate(token: session)
+    try b.reauthenticate(session)
     #expect(await b.engine.live.step() == .open(ms: 25_000))
     #expect(await b.engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .applied)]))
     _ = try a.engine.commit(Rig.scope, Gesture(changes: [Rig.card("card0001", "One")]))
@@ -580,14 +586,14 @@ struct SyncEngineTests {
     let clock = SimClock(wallMs: Rig.startMs)
     let network = Self.network(clock)
     let phone = try Self.device(on: network, clock: clock, seed: 1)
-    try phone.engine.reauthenticate(token: network.server.issueToken(for: "B"))
+    try phone.reauthenticate(network.server.issueToken(for: "B"))
     _ = try phone.engine.commit(Rig.scope, Gesture(changes: [Rig.card("card0001", "Mine")]))
     let replica = try phone.store.read { try $0.activeReplica() }
     #expect(await phone.engine.sender.step() == .paused)
     #expect(network.server.state.replicas[replica] == nil)
     #expect(network.server.rows(Rig.scope, of: "B") == [])
     #expect(await phone.engine.puller.step() == .paused)
-    try phone.engine.reauthenticate(token: network.server.issueToken(for: "A"))
+    try phone.reauthenticate(network.server.issueToken(for: "A"))
     #expect(await phone.engine.sender.step() == .again)
     #expect(network.server.state.replicas[replica]?.account == "A")
     #expect(network.server.rows(Rig.scope, of: "A").map(\.key) == [RecordKey("card", "card0001")])
@@ -601,7 +607,7 @@ struct SyncEngineTests {
     let network = Self.network(clock)
     let phone = try Self.device(on: network, clock: clock, seed: 1)
     #expect(await phone.engine.puller.step() == .pulled([PageReport(scope: Rig.scope, outcome: .applied)]))
-    try phone.engine.reauthenticate(token: network.server.issueToken(for: "B"))
+    try phone.reauthenticate(network.server.issueToken(for: "B"))
     #expect(await phone.engine.live.step() == .open(ms: 25_000))
     let other = try Self.device(of: "B", on: network, clock: clock, seed: 2)
     _ = try other.engine.commit(Rig.scope, Gesture(changes: [Rig.card("cardB001", "Theirs")]))

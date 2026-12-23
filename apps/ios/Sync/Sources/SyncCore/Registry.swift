@@ -37,34 +37,6 @@ public struct Registry: Sendable {
     try checkReferences()
   }
 
-  // The registries that ship together, as one: they declare one version and one minVersion, the version every request
-  // carries (§9.1), and no product, type or command twice. Each part is whole, so no part refers into another.
-  public init(name: String, composing parts: [Registry]) throws(RegistryError) {
-    guard RegistryName.isRegistry(name) else { throw RegistryError("\(name) is not a registry name") }
-    guard let first = parts.first else { throw RegistryError("a composed registry has at least one part") }
-    for part in parts where part.version != first.version || part.minVersion != first.minVersion {
-      throw RegistryError(
-        "\(part.name) declares version \(part.version) and minVersion \(part.minVersion), \(first.name) \(first.version) and "
-          + "\(first.minVersion): the registries composed declare one")
-    }
-    self.name = name
-    version = first.version
-    minVersion = first.minVersion
-    products = parts.flatMap(\.products)
-    types = parts.flatMap(\.types)
-    commands = parts.flatMap(\.commands)
-    typesByName = Dictionary(types.map { ($0.name, $0) }) { first, _ in first }
-    commandsByName = Dictionary(commands.map { ($0.name, $0) }) { first, _ in first }
-    references = try References(compiling: self)
-    try checkReferences()
-  }
-
-  // §2.4 Product rails: the composed version from which hello names the composition it serves, a lone registry's own name
-  // or its composition's. A server at it answers `composition`, and a replica at it requires its own.
-  public static let helloCompositionSchema = 17
-
-  public var helloNamesComposition: Bool { version >= Self.helloCompositionSchema }
-
   // A name matches by its bytes: the table's key matches by canonical equivalence, which a name of other bytes may share.
   public func type(_ name: String) -> TypeDef? {
     typesByName[name].flatMap { $0.name.utf8.elementsEqual(name.utf8) ? $0 : nil }
@@ -247,8 +219,6 @@ public final class TypeDef: Sendable {
   public let origins: [Origin]
   public let fields: [FieldDef]
   let fieldsByName: [String: FieldDef]
-  // §2.4 the field and text names this type once declared and now does not; a pending write sheds them (§7.4).
-  public let retired: [String]
   public let cap: Int?
   public let visibleWhen: [String]?
   public let primary: Bool
@@ -270,7 +240,7 @@ public final class TypeDef: Sendable {
       try object.expectKeys(
         required: ["type", "scope", "identity", "life", "origins", "fields"],
         optional: ["idSpace", "idPattern", "idDomain", "key", "singletonId", "derive", "seeded", "mint", "wholePut", "revivable", "deadRows",
-                   "governs", "cap", "visibleWhen", "primary", "headline", "retired"])
+                   "governs", "cap", "visibleWhen", "primary", "headline"])
       name = try object.member("type").asString()
       guard RegistryName.isTypeOrField(name) else { throw RegistryError("\(name) is not a type name") }
       scope = try ScopeKind(text: object.member("scope").asString())
@@ -313,7 +283,6 @@ public final class TypeDef: Sendable {
       origins = try object.member("origins").asDistinctStrings().map { try Origin(decoding: $0) }
       fields = try object.member("fields").asObject().members.map { try FieldDef(name: $0.key, json: $0.value) }
       fieldsByName = Dictionary(fields.map { ($0.name, $0) }) { first, _ in first }
-      retired = try object["retired"]?.asDistinctStrings() ?? []
       cap = try object["cap"].map { Int(try $0.asInteger(atLeast: 1)) }
       visibleWhen = try object["visibleWhen"]?.asDistinctStrings()
       primary = try object["primary"].map { primary in
@@ -377,7 +346,6 @@ public final class TypeDef: Sendable {
     guard visibleWhen?.isEmpty != true else { throw RegistryError("visibleWhen names at least one field") }
     guard fields.filter(\.parent).count <= 1 else { throw RegistryError("at most one field is the parent") }
     for name in visibleWhen ?? [] where field(name) == nil { throw RegistryError("visibleWhen names the unknown field \(name)") }
-    for name in retired where field(name) != nil { throw RegistryError("\(name) is both retired and declared") }
     for field in fields {
       guard case .fracKey? = field.domain?.shape, !hasBorn else { continue }
       throw RegistryError("field \(field.name): an order field belongs to a minted or derived type")
@@ -437,7 +405,6 @@ public final class TypeDef: Sendable {
     object["governs"] = governsTree ? "tree" : nil
     object["cap"] = cap.map { JSON($0) }
     object["visibleWhen"] = visibleWhen.map { .array($0.map { .string($0) }) }
-    object["retired"] = retired.isEmpty ? nil : .array(retired.map { .string($0) })
     object["primary"] = primary ? true : nil
     object["headline"] = headline ? true : nil
     return .object(object)
@@ -578,6 +545,8 @@ public struct FieldDef: Sendable {
   public let ref: String?
   public let parent: Bool
   public let bounds: Bounds?
+  // §6.11 step 5: a blank text of this field forgets every older version of it.
+  public let blankForgets: Bool
   public let domain: Domain?
   // §2.4 a lattice field's `default`: the value a reader takes while the register is unset, never stored or sent. Nil
   // when the field declares none; JSON null when it declares null.
@@ -592,7 +561,7 @@ public struct FieldDef: Sendable {
       let object = try json.asObject()
       try object.expectKeys(
         required: ["kind", "writer"],
-        optional: ["ref", "parent", "unit", "min", "max", "domain", "default", "serialNext", "rank", "opens", "refPaths"])
+        optional: ["ref", "parent", "unit", "min", "max", "blankForgets", "domain", "default", "serialNext", "rank", "opens", "refPaths"])
       self.name = name
       kind = try FieldKind(name: object.member("kind").asString(), rank: object["rank"], serialNext: object["serialNext"])
       writer = try Writer(decoding: object.member("writer").asString())
@@ -602,12 +571,17 @@ public struct FieldDef: Sendable {
         return true
       } ?? false
       bounds = try Bounds(in: object)
+      blankForgets = try object["blankForgets"].map { blankForgets in
+        guard try blankForgets.asBool() else { throw RegistryError("blankForgets is true or absent") }
+        return true
+      } ?? false
       domain = try object["domain"].map { try Domain(json: $0) }
       defaultValue = object["default"]
       opens = try object["opens"]?.asDistinctStrings()
       refPaths = object["refPaths"]
       guard !parent || ref != nil else { throw RegistryError("the parent field is a ref") }
       guard !kind.isText || bounds?.max != nil else { throw RegistryError("a text field has unit and max") }
+      guard !blankForgets || kind.isText else { throw RegistryError("only a blank text forgets") }
       guard !kind.isSerial || writer == .server else { throw RegistryError("a serial field is server-written") }
       guard defaultValue == nil || kind.isLattice else { throw RegistryError("a default is for a lattice field") }
       guard opens == nil || (writer == .server && opens?.isEmpty == false) else {
@@ -623,6 +597,7 @@ public struct FieldDef: Sendable {
     object["ref"] = ref.map { .string($0) }
     object["parent"] = parent ? true : nil
     bounds?.write(into: &object)
+    object["blankForgets"] = blankForgets ? true : nil
     object["domain"] = domain?.json
     object["default"] = defaultValue
     object["opens"] = opens.map { .array($0.map { .string($0) }) }
@@ -809,8 +784,6 @@ public struct Quantum: Sendable, Hashable {
 public struct Domain: Sendable {
   public let nullable: Bool
   public let shape: Shape
-  // §2.4 an object domain's property names it once declared and now does not; a pending write sheds them (§7.4).
-  public let retired: [String]
 
   public indirect enum Shape: Sendable {
     case string(allowed: [String]?, pattern: Pattern?, bounds: Bounds?)
@@ -867,7 +840,7 @@ public struct Domain: Sendable {
         items: try Domain(json: object.member("items")),
         maxItems: try object["maxItems"].map { Int(try $0.asInteger(atLeast: 0)) })
     case "object":
-      try object.expectKeys(required: ["type", "properties"], optional: ["nullable", "required", "retired"])
+      try object.expectKeys(required: ["type", "properties"], optional: ["nullable", "required"])
       shape = .object(
         properties: try object.member("properties").asObject().members.map { (name: $0.key, domain: try Domain(json: $0.value)) },
         required: try object["required"]?.asDistinctStrings() ?? [])
@@ -875,12 +848,6 @@ public struct Domain: Sendable {
       throw RegistryError("\(type) is not a domain type")
     }
     nullable = try object["nullable"]?.asBool() ?? false
-    retired = try object["retired"]?.asDistinctStrings() ?? []
-    if case .object(let properties, _) = shape {
-      for name in retired where properties.contains(where: { $0.name.utf8.elementsEqual(name.utf8) }) {
-        throw RegistryError("\(name) is both retired and declared")
-      }
-    }
   }
 
   var json: JSON {
@@ -910,7 +877,6 @@ public struct Domain: Sendable {
       object["type"] = "object"
       object["properties"] = .object(JSON.Object(uniqueKeysWithValues: properties.map { ($0.name, $0.domain.json) }))
       object["required"] = required.isEmpty ? nil : .array(required.map { .string($0) })
-      object["retired"] = retired.isEmpty ? nil : .array(retired.map { .string($0) })
     }
     object["nullable"] = nullable ? true : nil
     return .object(object)

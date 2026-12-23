@@ -1,52 +1,41 @@
 import SyncAPI
 import SyncCore
 import SyncReplica
+import Synchronization
 
-// §2.4 Product rails on one phone: a store for each composition it syncs, each with its own engine, and the order every
-// account change and the app's lifecycle reach them in. Each engine signs in and out as §7.10 says; what this adds is
-// which replicas a change reaches, what a change that fails part way leaves, and how a replica a stop left behind joins.
-
-// The app's replicas, one engine each, in the order the app gave them: the first is the seat, the one the shell reads its
-// account and status from and the only source of the account every other follows. No product is served by two, while a
-// composition may still compose a product another replica serves.
+// §7.10 on one phone: a store for each product, each with its own engine, and one account change over all of them. Each
+// store changes as §7.10 says, in a transaction of its own; what this adds is one credential, one question, one order,
+// and what an account change cut short between two stores leaves.
+//
+// The seat, the first store, tells how far an account change got: it binds last at a sign-in and leaves first at a
+// sign-out, and it alone records a sign-in still pending. So a store beside it is bound to the account the seat holds,
+// bound or signing in, or a sign-out was cut short, which is finished with Keep.
 public final class SyncReplicas: Sendable {
   public let primary: SyncEngine
   public let engines: [SyncEngine]
+  // One account change at a time: a Cancel, an answer and a resume never interleave.
+  let turns = Turns()
 
-  // The seat leads from the moment the list opens: before any product reads a store, every replica beside the seat lets
-  // go at the store of what the seat does not hold. A pending sign-in is given up, a binding to another account set aside
-  // with Keep (`SyncEngine.setAside`, refused once engine start has run), and the seat's account held, bound or signing
-  // in, under another token takes the seat's (`SyncEngine.takeToken`), which also lifts the pause a launch with no token
-  // set. So nothing ever reads a store under a former account, or syncs under a token the seat no longer holds.
+  // What was cut short is finished before any product reads a store: a store beside the seat bound to an account the seat
+  // does not hold is set aside with Keep (`SyncEngine.setAside`), and every credential but the held account's goes. The
+  // engines share one `TokenStore`, which only this list writes.
   public init(_ engines: [SyncEngine]) throws {
     guard let primary = engines.first else { throw ReplicasError.empty }
 
-    var servedBy: [String: String] = [:]
-    for engine in engines {
-      for product in engine.servedProducts {
-        if let first = servedBy[product] {
-          throw ReplicasError.servedTwice(product: product, first: first, second: engine.registry.name)
-        }
-        servedBy[product] = engine.registry.name
-      }
+    var served: Set<String> = []
+    for product in engines.flatMap(\.servedProducts) {
+      guard served.insert(product).inserted else { throw ReplicasError.servedTwice(product: product) }
     }
 
     self.primary = primary
     self.engines = engines
 
-    for replica in try offSeat() {
-      switch replica {
-      case .signingIn(let engine, let account): try engine.cancelSignIn(account: account)
-      case .bound(let engine): try engine.setAside()
-      case .token(let engine, let token): try engine.takeToken(token)
-      }
+    let held = try primary.heldAccount()?.account
+    for engine in engines.dropFirst() {
+      guard let bound = try engine.signedInAccount(), !Self.same(bound, held) else { continue }
+      try engine.setAside()
     }
-  }
-
-  // A phone that syncs one composition.
-  public init(_ engine: SyncEngine) {
-    primary = engine
-    engines = [engine]
+    for account in tokens.accounts() where !Self.same(account, held) { try? tokens.delete(for: account) }
   }
 
   public func serving(_ product: String) throws(ReplicasError) -> SyncEngine {
@@ -56,27 +45,20 @@ public final class SyncReplicas: Sendable {
     return engine
   }
 
-  // The replica that serves both `product` and `other`, as two products that act through one runner need.
-  public func serving(_ product: String, with other: String) throws(ReplicasError) -> SyncEngine {
-    let engine = try serving(product)
-    let otherEngine = try serving(other)
-    guard engine === otherEngine else {
-      throw .servedApart(product: product, by: engine.registry.name, other: other, otherBy: otherEngine.registry.name)
-    }
-    return engine
-  }
+  // The phone's one store of session credentials (§7.10 Credentials).
+  public var tokens: any TokenStore { primary.tokens }
 
   // MARK: The app's lifecycle
 
-  // Engine start's network half on every replica, side by side.
+  // Engine start's network half on every store, side by side. A sign-in cut short goes on with `resumeSignIn()`.
   public func start() async {
     await withTaskGroup(of: Void.self) { group in
       for engine in engines { group.addTask { await engine.start() } }
     }
   }
 
-  // Leaving the app on every replica. A store that cannot release now leaves its holds for engine start; the rest leave
-  // all the same.
+  // Leaving the app on every store. A store that cannot release now leaves its holds for engine start; the rest leave all
+  // the same.
   public func leave() {
     for engine in engines { try? engine.leave() }
   }
@@ -91,7 +73,7 @@ public final class SyncReplicas: Sendable {
     for engine in engines { engine.foreground() }
   }
 
-  // Every replica's events, as each publishes them.
+  // Every store's events, as each publishes them.
   public func events() -> AsyncStream<EngineEvent> {
     let (stream, continuation) = AsyncStream<EngineEvent>.makeStream()
     let feeds = engines.map { $0.events() }
@@ -105,322 +87,329 @@ public final class SyncReplicas: Sendable {
     return stream
   }
 
-  // MARK: The seat leads (roadmap-service.md §10)
-
-  // What a replica beside the seat holds that the seat does not: every replica holds the seat's account under the seat's
-  // session credential, or none. Each replica's account, and the seat's, is one read (`SyncEngine.heldAccount()`).
-  enum OffSeat {
-    // A sign-in pending as another account than the seat's.
-    case signingIn(SyncEngine, as: String)
-    // Bound to another account than the seat's, or bound while the seat holds none.
-    case bound(SyncEngine)
-    // Holding the seat's account, bound or signing in, under another session token than the seat's, or under none.
-    case token(SyncEngine, seats: SessionToken)
-  }
-
-  // The rule the list keeps, replica by replica beside the seat. A seat signing in holds the account it signs in as, and
-  // the token it signs in under; a seat with no token for its account has none to hand on. How a store comes to hold
-  // what the seat does not: a build that syncs fewer compositions (roadmap on the shared one again) changed the account,
-  // or signed it in again under a new token, while it left this store unopened.
-  func offSeat() throws -> [OffSeat] {
-    let account = try primary.heldAccount()?.account
-    let token = account.flatMap { primary.tokens.token(for: $0) }
-    return try engines.dropFirst().compactMap { engine in
-      guard let held = try engine.heldAccount() else { return nil }
-      guard Self.same(held.account, account) else {
-        switch held {
-        case .signingIn(let pending): return .signingIn(engine, as: pending)
-        case .bound: return .bound(engine)
-        }
-      }
-      guard let token, engine.tokens.token(for: held.account) != token else { return nil }
-
-      return .token(engine, seats: token)
-    }
-  }
-
-  // The rule again while the replicas run, before every account change: a pending sign-in is given up, a binding to
-  // another account signed out with Keep, so its unsent work stays on this device for that account (§7.10, §8.2) and its
-  // token goes, and the seat's account held, bound or signing in, under another token takes the seat's, which also clears
-  // a pause a 401 set (§8.2). The list opened with every replica on the seat; a replica signed in on its own since leaves
-  // one off it.
-  func alignWithSeat() async throws {
-    for replica in try offSeat() {
-      switch replica {
-      case .signingIn(let engine, let account):
-        try engine.cancelSignIn(account: account)
-      case .bound(let engine):
-        let signOut = try await engine.signOut()
-        try await signOut.finish(.keep)
-      case .token(let engine, let token):
-        try engine.takeToken(token)
-      }
-    }
-  }
-
-  // Whether `other` names `account`: the one way the replicas compare accounts.
-  static func same(_ account: String, _ other: String?) -> Bool {
-    other?.utf8.elementsEqual(account.utf8) == true
-  }
-
   // MARK: Sign-in (§7.10)
 
-  // Signs in as `account` on every replica, in order, once each follows the seat. Nothing begins while a replica is signed
-  // in as another account. The seat leads here too: a seat a hello holds stopped (§2.4 Product rails) and not bound to the
-  // account throws its stop before anything changes, and so does one whose own sign-in hello finds a stop, which, going
-  // first, leaves nothing beside it changed; no replica binds apart from the seat. A replica bound to the account takes
-  // the new token whether a hello holds it stopped or not, so the bound replicas never hold tokens apart. One beside the
-  // seat stopped and not bound is left out before anything of it changes, and one whose own sign-in hello finds a stop
-  // gives that sign-in up there: either stays behind for `catchUp()` once the stop clears. A replica whose sign-in throws
-  // otherwise ends the run there: those before it stay as they reached, pending or bound, for `resumeSignIn()` or a Cancel.
-  // Each replica's part is decided from one read of what it holds (`SyncEngine.heldAccount()`).
+  // Signs in as `account` with its session token, which is saved, and the sign-in recorded as pending, before any service is
+  // asked, so one cut short goes on at the next start. Then the stores are asked (`ask`): the session holds the one
+  // question for the signed-out work of all of them, or is complete when none is due. A sign-in pending as another account
+  // is given up first. As the account already signed in it re-authenticates every store bound to it, and a store that never
+  // joined it joins with `resumeSignIn()`; as another it throws `signedIn`, and that account signs out first. A service
+  // that serves another product, or names none, ends this sign-in as a Cancel does; any other failure leaves it pending.
   public func signIn(account: String, token: SessionToken) async throws -> JoinedSignIn {
-    try await alignWithSeat()
-    var bound: [SyncEngine] = []
-    var continuing: [SyncEngine] = []
-    for engine in engines {
-      switch try engine.heldAccount() {
-      case .bound(let current):
-        guard Self.same(current, account) else { throw EngineError.signedIn(account: current) }
-        bound.append(engine)
-      case .signingIn(let pending) where Self.same(pending, account) && engine.compositionStop == nil:
-        continuing.append(engine)
-      case .signingIn, nil:
-        continue
-      }
+    let reauthenticated = try await inTurn { [self] in
+      try await finishSignOut()
+      let held = try primary.heldAccount()
+      if case .bound(let current) = held, !Self.same(current, account) { throw EngineError.signedIn(account: current) }
+      if case .signingIn(let pending) = held, !Self.same(pending, account) { try await giveUp(pending) }
+
+      try tokens.save(token, for: account)
+      for engine in engines where try engine.signedInAccount() != nil { try engine.reauthenticate() }
+      if case .bound = held { return true }
+
+      try primary.beginSignIn(as: account)
+      return false
     }
-    if let stop = primary.compositionStop, !bound.contains(where: { $0 === primary }) { throw EngineError.compositionStopped(stop) }
+    guard !reauthenticated else { return JoinedSignIn(as: account, over: self) }
 
-    // A replica bound to the account while another still holds a sign-in as it pending was bound by that sign-in, which
-    // this one goes on with; otherwise it was bound before, and a Cancel leaves it. A stopped replica's pending sign-in is
-    // not one this sign-in goes on with: it leaves that replica out.
-    let unchanged = continuing.isEmpty ? bound : []
-
-    var parts: [SignInSession] = []
-    for engine in engines where engine.compositionStop == nil || bound.contains(where: { $0 === engine }) {
-      do {
-        let part = try await engine.signIn(account: account, token: token)
-        parts.append(part)
-      } catch EngineError.compositionStopped where engine !== primary {
-        continue
-      }
+    do {
+      return try await ask(account)
+    } catch EngineError.registryStopped(let stop) {
+      try await cancelSignIn(account: account)
+      throw EngineError.registryStopped(stop)
     }
-
-    return JoinedSignIn(account: account, parts: parts, unchanged: unchanged)
   }
 
-  // The pending sign-in, resumed with a new hello on every replica whose pending sign-in names the account the first of
-  // them names, one no hello holds stopped before one a hello does; beside it, every replica already bound to that
-  // account, which this sign-in bound. Every replica follows the seat first, as at a sign-in, so each resumes under the
-  // seat's token, and each replica's part is decided from one read of what it holds, so one its own engine start binds
-  // meanwhile is a part either way. A replica a stop holds, found before its hello or at it, keeps its sign-in pending and
-  // still under way: when the resume reached no replica whose sign-in is pending, the stop is thrown, as a server out of
-  // reach is, and nothing reads the sign-in as complete. Nil when no replica holds a pending sign-in.
+  // The pending sign-in, asked again with every decision still due; nil when every store holds the seat's account, or the
+  // seat holds none. A store that never joined the account the seat is bound to joins it the same way, once the account
+  // needs no re-authentication.
   public func resumeSignIn() async throws -> JoinedSignIn? {
-    try await alignWithSeat()
-    let reached = engines.filter { $0.compositionStop == nil }
-    let stopped = engines.filter { $0.compositionStop != nil }
-    guard let account = try (reached + stopped).compactMap({ try $0.pendingSignIn() }).first else { return nil }
+    let account = try await inTurn { [self] () -> String? in
+      try await finishSignOut()
+      guard let held = try primary.heldAccount(), try !unbound().isEmpty else { return nil }
+      guard case .bound(let account) = held else { return held.account }
 
-    var parts: [SignInSession] = []
-    var resumed = false
-    var stops: [HelloStop] = []
-    for engine in engines {
-      switch try engine.heldAccount() {
-      case .bound(let bound) where Self.same(bound, account):
-        parts.append(SignInSession(engine: engine, account: account, holdsRecords: [:], decisions: nil))
-      case .signingIn(let pending) where Self.same(pending, account):
-        if let stop = engine.compositionStop {
-          stops.append(stop)
-          continue
-        }
-        do {
-          let part = try await engine.continueSignIn(as: account)
-          parts.append(part)
-          resumed = true
-        } catch EngineError.compositionStopped(let stop) {
-          stops.append(stop)
-        }
-      case .bound, .signingIn, nil:
-        continue
-      }
+      return try primary.core.seat()?.authPaused == true ? nil : account
     }
+    guard let account else { return nil }
 
-    // No pending sign-in was reached: a stop held each, found before its hello or at it.
-    if !resumed, let stop = stops.first { throw EngineError.compositionStopped(stop) }
-    return JoinedSignIn(account: account, parts: parts, unchanged: [])
+    return try await ask(account)
   }
 
-  // A Cancel of `signIn` leaves the device as it was before it, as `cancelSignIn(account:leaving:)` does, but for the
-  // replicas bound to the account before the sign-in reached them, which stay bound.
-  public func cancel(_ signIn: JoinedSignIn) async throws -> Bool {
-    signIn.cancel()
-    return try await cancelSignIn(account: signIn.account, leaving: signIn.unchanged)
-  }
-
-  // A Cancel of the sign-in as `account` the app holds no `JoinedSignIn` of, one that threw part way: as `resumeSignIn()`
-  // reads it, every replica bound to the account was bound by it.
+  // The sign-in as `account` given up: every store beside the seat it bound signs out with Keep, then its record and its
+  // credential go, so one cut short is given up again. Every store still signed out keeps its work as it was. False, with
+  // nothing changed, when none is pending: it completed, or was given up first.
+  @discardableResult
   public func cancelSignIn(account: String) async throws -> Bool {
-    try await cancelSignIn(account: account, leaving: [])
-  }
+    try await inTurn { [self] in
+      guard case .signingIn(let pending)? = try primary.heldAccount(), Self.same(pending, account) else { return false }
 
-  // Every replica still holding a sign-in as `account` gives it up, the replica's copy of the account's token going, and
-  // every replica bound to the account once they are given up, but for `unchanged`, signs out again with Keep, keeping
-  // the work from before; one bound by its own engine start meanwhile, a part that still asked a decision among them, is
-  // signed out too. False, with nothing changed, when no replica holds the sign-in any longer: it completed, or was given
-  // up first.
-  func cancelSignIn(account: String, leaving unchanged: [SyncEngine]) async throws -> Bool {
-    let abandoned = try abandonSignIns(of: account)
-    guard abandoned.held else { return false }
-
-    for engine in abandoned.bound where !unchanged.contains(where: { $0 === engine }) {
-      let signOut = try await engine.signOut()
-      try await signOut.finish(.keep)
+      try await giveUp(account)
+      return true
     }
-    return true
   }
 
-  // Every replica whose sign-in as `account` is pending gives it up, so no engine start resumes it, and its copy of the
-  // account's token goes; one whose sign-in bound since the read, which the store refuses to give up, has none left to
-  // give up. Whether any held one, and the replicas bound to the account read once every one is given up: what is bound
-  // comes from no read older than the giving up, so a bind beside it is among them.
-  func abandonSignIns(of account: String) throws -> (held: Bool, bound: [SyncEngine]) {
-    let holding = try engines.filter { try Self.same(account, $0.pendingSignIn()) }
-    for engine in holding {
+  func giveUp(_ account: String) async throws {
+    for engine in engines.dropFirst() where try engine.signedInAccount() != nil { try await engine.leaveAccount() }
+    try primary.cancelSignIn(account: account)
+    try? tokens.delete(for: account)
+  }
+
+  // A store the sign-in joins to the account, with the products its hello said the account holds records of.
+  struct Joining: Sendable {
+    let engine: SyncEngine
+    let holdsRecords: [String: Bool]
+  }
+
+  // The one question. Every store signed out says the hello as `account`, side by side, outside the turn, so a Cancel
+  // waits for no service. One holding signed-out work needs a hello that names its registry and serves the account; one
+  // holding none joins whatever its service's reach, as if the account held records, so work that comes meanwhile is asked
+  // about. With nothing due the stores bind at once.
+  func ask(_ account: String) async throws -> JoinedSignIn {
+    let asked = try unbound()
+    let working = try asked.filter { try !$0.signedOutWork().isEmpty }
+    let hellos = await withTaskGroup(of: (Int, Result<[String: Bool], any Error>).self) { group in
+      for (index, engine) in asked.enumerated() {
+        group.addTask {
+          do { return (index, .success(try await engine.holdsRecords(of: account))) } catch { return (index, .failure(error)) }
+        }
+      }
+      return await group.reduce(into: [:]) { hellos, hello in hellos[hello.0] = hello.1 }
+    }
+    try Task.checkCancellation()
+    try checkHeld(account)
+
+    var answered: [Joining] = []
+    for (index, engine) in asked.enumerated() {
       do {
-        try engine.cancelSignIn(account: account)
-      } catch let refusal as TransitionError {
-        guard try Self.same(account, engine.signedInAccount()) else { throw refusal }
+        let holdsRecords = try hellos[index]!.get()
+        answered.append(Joining(engine: engine, holdsRecords: holdsRecords))
+      } catch let error as EngineError where error.isServiceOutOfReach && !working.contains(where: { $0 === engine }) {
+        answered.append(Joining(engine: engine, holdsRecords: engine.everyProduct))
       }
     }
 
-    let bound = try engines.filter { try Self.same(account, $0.signedInAccount()) }
-    return (held: !holding.isEmpty, bound: bound)
-  }
+    return try await inTurn { [self, answered] in
+      try checkHeld(account)
 
-  // Every replica follows the seat, then the replicas a sign-in or the seat left behind (§2.4 Product rails) join the
-  // seat's account under the session token the seat holds: each signs in, going on with a sign-in it holds pending as the
-  // account under that token rather than the one it was begun under, which a sign-in since may have revoked. One whose
-  // stop is back gives its sign-in up and stays behind. Nil when none joined.
-  public func catchUp() async throws -> JoinedSignIn? {
-    try await alignWithSeat()
-    let behind = try leftBehind()
-    let bound = try engines.filter { try $0.signedInAccount() != nil }
-    guard !behind.isEmpty, let account = try primary.signedInAccount(), let token = primary.tokens.token(for: account) else {
-      return nil
-    }
+      let joining = try answered.filter { try $0.engine.signedInAccount() == nil }
+      return try await changingSeats(of: joining.map(\.engine)) { [self] in
+        while true {
+          let decisions = try joining.flatMap { try $0.engine.signedOutWork($0.holdsRecords) }
+          let signIn = JoinedSignIn(as: account, joining: joining, decisions: decisions, over: self)
+          guard decisions.isEmpty else { return signIn }
 
-    var parts: [SignInSession] = []
-    for engine in behind {
-      do {
-        let part = try await engine.signIn(account: account, token: token)
-        parts.append(part)
-      } catch EngineError.compositionStopped {
-        continue
+          do {
+            try bind(signIn, answers: [:])
+            return signIn
+          } catch EngineError.signInChanged {
+            continue
+          }
+        }
       }
     }
-
-    guard !parts.isEmpty else { return nil }
-    return JoinedSignIn(account: account, parts: parts, unchanged: bound)
   }
 
-  // The replicas `catchUp()` would change the account of: every one holding an account the seat does not, and while the
-  // seat is bound, every other neither bound to its account nor held stopped by a hello. One holding the seat's account
-  // under another token is re-keyed, not signed in, so it is not among them.
-  public func leftBehind() throws -> [SyncEngine] {
-    let apart = try offSeat().compactMap { replica -> SyncEngine? in
-      switch replica {
-      case .signingIn(let engine, _), .bound(let engine): engine
-      case .token: nil
+  // The person's answers to `signIn`'s question. Every store's work is read again first, and work the answers did not
+  // count ends it with nothing bound. A store another run of the sign-in bound meanwhile joined whole, so a Discard it
+  // never applied ends it too.
+  func complete(_ signIn: JoinedSignIn, _ answers: [String: LineageAnswer]) async throws {
+    try await inTurn { [self] in
+      guard !signIn.isComplete else { return }
+      try checkHeld(signIn.account)
+
+      let joinedBeside = try signIn.left.filter { try $0.engine.signedInAccount() != nil }
+      let undone = joinedBeside.flatMap(\.engine.servedProducts).contains { answers[$0] == .discard }
+      guard !undone else { throw EngineError.signInEnded }
+      for joined in joinedBeside { signIn.bound(joined.engine) }
+
+      try await changingSeats(of: signIn.left.map(\.engine)) { [self] in
+        if signIn.binds == 0 {
+          let due = try signIn.left.flatMap { try $0.engine.signedOutWork($0.holdsRecords) }
+          guard signIn.counts(due) else { throw EngineError.signInChanged }
+        }
+        try bind(signIn, answers: answers)
       }
     }
-    let seatBound = try primary.signedInAccount() != nil
-    return try engines.dropFirst().filter { engine in
-      if apart.contains(where: { $0 === engine }) { return true }
+  }
 
-      return try seatBound && engine.signedInAccount() == nil && engine.compositionStop == nil
+  // The stores left to bind, one after another on the device alone, the seat last. The first may still find work the
+  // answers did not count, and then nothing is bound; from there on nothing is asked, and a store whose work changed since
+  // joins whole, what was answered Discard with it.
+  func bind(_ signIn: JoinedSignIn, answers: [String: LineageAnswer]) throws {
+    let beside = signIn.left.filter { $0.engine !== primary }
+    let seat = signIn.left.filter { $0.engine === primary }
+    for store in beside + seat {
+      let bound = try store.engine.bind(as: signIn.account, holdsRecords: store.holdsRecords, answers: answers,
+                                        counted: signIn.counted, asks: signIn.binds == 0)
+      guard bound else { throw EngineError.signInChanged }
+      signIn.bound(store.engine)
     }
   }
 
-  // What the last hello of each replica served as `account` tallied of its products' headline records.
+  // What the last hello of each store served as `account` tallied of its product's headline records.
   public func holdings(of account: String) -> [String: HelloResponse.Holding] {
     engines.reduce(into: [:]) { holdings, engine in holdings.merge(engine.holdings(of: account)) { first, _ in first } }
   }
 
   // MARK: Sign-out (§7.10)
 
-  // Signs the seat's account out of every replica bound to it, once each follows the seat, all or none: their sign-outs
-  // begin side by side, so their flushes wait together, and one that cannot begin cancels those that began, and throws.
-  // Throws `notSignedIn` when the seat is not bound.
+  // Signs the seat's account out of every store bound to it, all or none: their sign-outs begin side by side, so their
+  // flushes wait together, and one that cannot begin cancels those that began, and throws. Throws `notSignedIn` when the
+  // seat is not bound.
   public func signOut() async throws -> JoinedSignOut {
-    try await alignWithSeat()
-    guard let account = try primary.signedInAccount() else { throw EngineError.notSignedIn }
-    let bound = try engines.filter { try Self.same(account, $0.signedInAccount()) }
+    try await inTurn { [self] in
+      try await finishSignOut()
+      guard let account = try primary.signedInAccount() else { throw EngineError.notSignedIn }
 
-    let outcomes = await withTaskGroup(of: Result<SignOutSession, any Error>.self) { group in
-      for engine in bound {
-        group.addTask {
-          do { return .success(try await engine.signOut()) } catch { return .failure(error) }
+      let bound = try engines.filter { try $0.signedInAccount() != nil }
+      let outcomes = await withTaskGroup(of: Result<SignOutSession, any Error>.self) { group in
+        for engine in bound {
+          group.addTask {
+            do { return .success(try await engine.signOut()) } catch { return .failure(error) }
+          }
         }
+        return await group.reduce(into: []) { $0.append($1) }
       }
-      return await group.reduce(into: []) { $0.append($1) }
-    }
 
-    let begun = outcomes.compactMap { try? $0.get() }
-    let parts = bound.compactMap { engine in begun.first { $0.engine === engine } }
-    for outcome in outcomes {
-      guard case .failure(let error) = outcome else { continue }
-      for part in parts { await part.cancel() }
-      throw error
+      let begun = outcomes.compactMap { try? $0.get() }
+      let parts = bound.compactMap { engine in begun.first { $0.engine === engine } }
+      for outcome in outcomes {
+        guard case .failure(let error) = outcome else { continue }
+        for part in parts { await part.cancel() }
+        throw error
+      }
+      return JoinedSignOut(account: account, parts: parts, replicas: self)
     }
-    return JoinedSignOut(account: account, parts: parts, replicas: self)
   }
 
-  // §7.10 "Discard unsent" on every replica: true when any held entries of `account`.
+  // The finish on the stores the sign-out began on, the seat the first of them. Each is read again first, and one whose
+  // work changed, or one bound since and never asked, ends it with nothing changed. Then the seat leaves, which ends the
+  // account on this phone, and its credential goes. A store after it whose work changed since that read keeps it: what no
+  // confirmation counted is not discarded.
+  func finish(_ signOut: JoinedSignOut, _ choice: SignOutChoice) async throws {
+    try await inTurn { [self] in
+      try await changingSeats(of: signOut.parts.map(\.engine)) { [self] in
+        for part in signOut.parts { try await part.check(choice) }
+        let missed = try engines.first { engine in
+          try engine.signedInAccount() != nil && !signOut.parts.contains { $0.engine === engine }
+        }
+        if let missed { throw EngineError.signOutMissed(registry: missed.registry.name) }
+
+        try await signOut.parts[0].finish(choice)
+        try? tokens.delete(for: signOut.account)
+
+        var failure: (any Error)?
+        for part in signOut.parts where part.engine !== primary {
+          do {
+            do { try await part.finish(choice) } catch EngineError.signOutChanged { try await part.finish(.keep) }
+          } catch {
+            failure = failure ?? error
+          }
+        }
+        if let failure { throw failure }
+      }
+    }
+  }
+
+  // A sign-out cut short after the seat left, finished with Keep, before every account change while the engines run.
+  func finishSignOut() async throws {
+    let held = try primary.heldAccount()?.account
+    for engine in engines.dropFirst() {
+      guard let bound = try engine.signedInAccount(), !Self.same(bound, held) else { continue }
+      try await engine.leaveAccount()
+    }
+  }
+
+  // §7.10 "Discard unsent" on every store: true when any held entries of `account`.
   @discardableResult
   public func discardDormant(account: String) throws -> Bool {
     let discarded = try engines.map { try $0.discardDormant(account: account) }
     return discarded.contains(true)
   }
-}
 
-// A sign-in as `account` on every replica it reached, waiting for the person's answer to each signed-out decision due
-// in any of them, or complete once every one is.
-public final class JoinedSignIn: Sendable {
-  public let account: String
-  let parts: [SignInSession]
-  // The replicas bound to the account before this sign-in reached them, which a Cancel leaves bound.
-  let unchanged: [SyncEngine]
+  // MARK: One change at a time
 
-  init(account: String, parts: [SignInSession], unchanged: [SyncEngine]) {
-    self.account = account
-    self.parts = parts
-    self.unchanged = unchanged
+  func inTurn<Value: Sendable>(_ change: @Sendable () async throws -> Value) async throws -> Value {
+    guard await turns.take() else { throw CancellationError() }
+    defer { turns.pass() }
+    try Task.checkCancellation()
+    return try await change()
   }
 
-  public var decisions: [SignedOutDecision] { parts.flatMap(\.decisions) }
+  // `change` once the products of every engine given have ended what cannot outlive its seat (`SyncEngine.changingSeat`).
+  func changingSeats<Value: Sendable>(of engines: [SyncEngine], _ change: @Sendable () async throws -> Value) async throws -> Value {
+    guard let engine = engines.first else { return try await change() }
+    return try await engine.changingSeat { [self] in try await changingSeats(of: Array(engines.dropFirst()), change) }
+  }
 
-  public var isComplete: Bool { parts.allSatisfy(\.isComplete) }
+  // A sign-in as `account` still stands: the seat holds it, pending or bound.
+  func checkHeld(_ account: String) throws {
+    guard Self.same(account, try primary.heldAccount()?.account) else { throw EngineError.signInEnded }
+  }
 
-  // Every answer, each replica given those of its own decisions, in order; a due decision with no answer throws
-  // `decisionMissing` before any replica changes. A replica that throws ends the run there, those before it complete.
+  func unbound() throws -> [SyncEngine] {
+    try engines.filter { try $0.signedInAccount() == nil }
+  }
+
+  // Whether `other` names `account`: the one way the stores compare accounts (§9.1).
+  static func same(_ account: String, _ other: String?) -> Bool {
+    other?.utf8.elementsEqual(account.utf8) == true
+  }
+}
+
+// A sign-in as `account` over every store it joins, waiting for the person's answer to each signed-out decision due in any
+// of them, or complete once each is bound. The decisions are values: how they are asked is product canon.
+public final class JoinedSignIn: Sendable {
+  public let account: String
+  // One for each product in which the account holds records and work made signed out waits: add it to the account or
+  // discard it, with no default and no "later". Each answer covers the work its decision counted.
+  public let decisions: [SignedOutDecision]
+  let replicas: SyncReplicas
+  let joining: Mutex<(left: [SyncReplicas.Joining], binds: Int)>
+
+  init(as account: String, joining: [SyncReplicas.Joining] = [], decisions: [SignedOutDecision] = [], over replicas: SyncReplicas) {
+    self.account = account
+    self.decisions = decisions
+    self.replicas = replicas
+    self.joining = Mutex((joining, 0))
+  }
+
+  public var isComplete: Bool { left.isEmpty }
+
+  // Every answer, in one run over the stores (`SyncReplicas.bind`); then each store now bound sends, boots its scopes and
+  // follows live. Throws `decisionMissing` for a due decision with no answer, `signInChanged` when the work a decision
+  // counted changed since the question was asked (nothing changes: ask again from `resumeSignIn()`), and `signInEnded` once
+  // the sign-in was given up, or completed beside the question with a Discard unapplied. A store that throws ends the run
+  // there with the sign-in still pending; completing it again goes on from that store. Completing a complete sign-in does
+  // nothing.
   public func complete(_ answers: [String: LineageAnswer]) async throws {
     if let missing = decisions.first(where: { answers[$0.product] == nil }) { throw EngineError.decisionMissing(product: missing.product) }
+    try await replicas.complete(self, answers)
+  }
 
-    for part in parts {
-      let own = answers.filter { answer in part.decisions.contains { $0.product.utf8.elementsEqual(answer.key.utf8) } }
-      try await part.complete(own)
+  // The stores not bound yet, and how many are, in the stores' own order.
+  var left: [SyncReplicas.Joining] { joining.withLock(\.left) }
+  var binds: Int { joining.withLock(\.binds) }
+
+  func bound(_ engine: SyncEngine) {
+    joining.withLock { joining in
+      joining.left.removeAll { $0.engine === engine }
+      joining.binds += 1
     }
   }
 
-  // Leaves every replica's sign-in pending as it stands.
-  public func cancel() {
-    for part in parts { part.cancel() }
+  var counted: [String: [String]] {
+    Dictionary(uniqueKeysWithValues: decisions.map { ($0.product, $0.counted) })
+  }
+
+  // Whether the question counted exactly the work that is due now.
+  func counts(_ due: [SignedOutDecision]) -> Bool {
+    due.allSatisfy { decision in counted[decision.product].map(decision.isCovered(by:)) ?? false }
   }
 }
 
-// A sign-out of `account` from every replica bound to it when it began, waiting for the person's finish or Cancel: the
-// unsent work they hold together.
+// A sign-out of `account` from every store bound to it, waiting for the person's finish or Cancel: the unsent work they
+// hold together.
 public final class JoinedSignOut: Sendable {
   public let account: String
   let parts: [SignOutSession]
@@ -437,29 +426,22 @@ public final class JoinedSignOut: Sendable {
   public var pending: Int { parts.reduce(0) { $0 + $1.pending } }
   public var unsent: Int { ready + sent + pending }
 
-  // The acts the account has not confirmed once, in every replica the sign-out asks of.
+  // The acts the account has not confirmed once, in every store the sign-out asks of.
   public func unsentActs() throws -> Int {
     let counts = try parts.map { part in try part.engine.store.read { try $0.unsentGestures(of: $0.activeReplica()) } }
     return counts.reduce(0, +)
   }
 
-  // The finish on exactly the replicas the sign-out began on, each read again first with nothing written: one whose work
-  // changed throws as its own finish would, before any replica changes. Then every replica whose sign-in as the account
-  // never bound gives it up, and a replica bound to the account by then that the sign-out never asked, signed in since
-  // it began or by its own engine start beside the giving up, throws `signOutMissed` before any part finishes. The parts
-  // finish last to first, so the replica the shell reads leaves the account only once every other has; one that throws
-  // ends the run there, and a new `signOut()` reaches what is still bound.
+  // Keep, the plain confirm when nothing is unsent, leaves every unsent entry on this phone, counted or not, until the
+  // account signs in here again; Discard deletes the work the confirmation counted, and cannot recall an entry a service
+  // already received. Throws `signOutChanged` when a Discard's work differs from what was counted, `signOutMissed` when a
+  // store it never asked joined the account since, both with nothing changed: ask again from `signOut()`; and
+  // `signOutEnded` once it finished, was cancelled or was replaced.
   public func finish(_ choice: SignOutChoice) async throws {
-    for part in parts { try await part.check(choice) }
-
-    let abandoned = try replicas.abandonSignIns(of: account)
-    let unasked = abandoned.bound.filter { engine in !parts.contains { $0.engine === engine } }
-    if let missed = unasked.first { throw EngineError.signOutMissed(composition: missed.registry.name) }
-
-    for part in parts.reversed() { try await part.finish(choice) }
+    try await replicas.finish(self, choice)
   }
 
-  // The person stays signed in on every replica.
+  // The person stays signed in on every store.
   public func cancel() async {
     for part in parts { await part.cancel() }
   }

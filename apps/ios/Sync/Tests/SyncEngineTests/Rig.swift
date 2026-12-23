@@ -1,6 +1,6 @@
 import SyncAPI
 import SyncCore
-import SyncEngine
+@testable import SyncEngine
 import SyncReplica
 import SyncStore
 import SyncTesting
@@ -37,27 +37,36 @@ struct Rig {
   let connectivity: SwitchedConnectivity
   let store: Store
   let engine: SyncEngine
+  // The phone's one list over that one store, which its account changes go through.
+  let replicas: SyncReplicas
   // Every event the engine publishes, in order.
   let events = EventLog()
   let slicing: WriterSlicing
+  let isNamed: Bool
 
   // `account`: a replica bound to it before the engine starts, whose token is `token`. `path`: a file store there, whose
-  // reads run beside its writes, instead of one in memory.
-  init(account: String? = nil, token: SessionToken? = SessionToken("token-1"), registry: Registry = Rig.probe, carried: Set<String>? = nil,
+  // reads run beside its writes, instead of one in memory. `isNamed`: the service has named its registry, so nothing holds
+  // the store, and names it in every hello no test scripts. `tokens`: the credentials the phone's stores share, instead of
+  // this rig's own.
+  init(account: String? = nil, token: SessionToken? = SessionToken("token-1"), registry: Registry = Rig.probe,
        limits: Limits = Limits(), slicing: WriterSlicing = .measured, drivesLoops: Bool = false, bindings: [any ProductBinding] = [],
        crashPoints: CrashPoints = .none, path: String? = nil, deviceHooks: DeviceHooks = .none,
-       telemetry: any Telemetry = NoopTelemetry(), freshHelloFallback: Bool = true, writerObserver: WriterObserver? = nil) throws {
+       telemetry: any Telemetry = NoopTelemetry(), isNamed: Bool = true, writerObserver: WriterObserver? = nil,
+       tokens shared: InMemoryTokenStore? = nil) throws {
     self.slicing = slicing
+    self.isNamed = isNamed
     clock = SimClock(wallMs: Self.startMs)
     random = QueuedRandom(seed: 7)
     transport = ScriptedTransport()
-    tokens = InMemoryTokenStore(account.flatMap { account in token.map { [account: $0] } } ?? [:])
-    if freshHelloFallback {
+    tokens = shared ?? InMemoryTokenStore()
+    if let account, let token { tokens.save(token, for: account) }
+    if isNamed {
       let credentials = tokens
       transport.otherwiseHello { token in
         let account = token.flatMap { token in credentials.accounts().first { credentials.token(for: $0) == token } }
         return Reply(status: 200, body: ["serverTime": JSON(Self.startMs), "epoch": "ep-1",
-          "as": account.map(JSON.string) ?? .null, "schema": JSON(registry.version), "minSchema": JSON(registry.minVersion)])
+          "as": account.map(JSON.string) ?? .null, "schema": JSON(registry.version), "minSchema": JSON(registry.minVersion),
+          "registry": .string(registry.name)])
       }
     }
     forkGuard = InMemoryForkGuardStore()
@@ -70,22 +79,26 @@ struct Rig {
       _ = try store.signIn(account: account, holdsRecords: [:], decisions: [:], counted: [:], identities: identities)
     }
     engine = try Rig.engine(over: store, clock: clock, random: random, transport: transport, tokens: tokens, forkGuard: forkGuard,
-                            connectivity: connectivity, slicing: slicing, carried: carried, drivesLoops: drivesLoops, bindings: bindings,
+                            connectivity: connectivity, slicing: slicing, drivesLoops: drivesLoops, bindings: bindings,
                             events: events, telemetry: telemetry, writerObserver: writerObserver)
+    replicas = try SyncReplicas([engine])
+    if isNamed { engine.releaseStore() }
   }
 
   // Another process over the same store: the engine as a relaunch builds it.
   func relaunch() throws -> SyncEngine {
-    try Rig.engine(over: store, clock: clock, random: random, transport: transport, tokens: tokens, forkGuard: forkGuard,
-                   connectivity: connectivity, slicing: slicing, drivesLoops: false, bindings: [], events: events)
+    let engine = try Rig.engine(over: store, clock: clock, random: random, transport: transport, tokens: tokens, forkGuard: forkGuard,
+                                connectivity: connectivity, slicing: slicing, drivesLoops: false, bindings: [], events: events)
+    if isNamed { engine.releaseStore() }
+    return engine
   }
 
   static func engine(over store: Store, clock: SimClock, random: QueuedRandom, transport: ScriptedTransport,
                      tokens: InMemoryTokenStore, forkGuard: InMemoryForkGuardStore, connectivity: SwitchedConnectivity,
-                     slicing: WriterSlicing, carried: Set<String>? = nil, drivesLoops: Bool, bindings: [any ProductBinding], events: EventLog,
+                     slicing: WriterSlicing, drivesLoops: Bool, bindings: [any ProductBinding], events: EventLog,
                      telemetry: any Telemetry = NoopTelemetry(), writerObserver: WriterObserver? = nil) throws -> SyncEngine {
     try SyncEngine(
-      config: EngineConfig(appVersion: "1.0", surface: .ios, carried: carried, drivesLoops: drivesLoops, slicing: slicing), bindings: bindings,
+      config: EngineConfig(appVersion: "1.0", surface: .ios, drivesLoops: drivesLoops, slicing: slicing), bindings: bindings,
       store: store,
       transport: transport, tokens: tokens, forkGuard: forkGuard, clock: clock.engineClock, random: random,
       identities: Identities(random: random), connectivity: connectivity, tap: { events.append($0) }, telemetry: telemetry,
@@ -108,9 +121,17 @@ struct Rig {
 
   func meta() throws -> ReplicaMeta { try active().meta }
 
+  func pendingSignIn() throws -> String? { try store.read { try $0.deviceMeta()?.meta.pendingSignIn } }
+
   // The active replica's outbox, one line per entry: local id, state and number.
   func outbox() throws -> [String] {
     try active().outbox.map { "\($0.localId) \($0.state.rawValue)\($0.n.map { " \($0)" } ?? "")" }
+  }
+
+  // The account's new session, on this store alone.
+  func reauthenticate(_ token: SessionToken) throws {
+    tokens.save(token, for: "A")
+    try engine.reauthenticate()
   }
 
   // MARK: Gestures
