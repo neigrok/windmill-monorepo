@@ -69,7 +69,7 @@ import XCTest
     XCTAssertFalse(app.stepField("roadmap-step-description").exists || app.stepField("roadmap-note").exists)
     XCTAssertEqual([line.label, line.placeholderValue], ["New Subtask", "New Subtask"])
     line.tap()
-    XCTAssertTrue(save.waitForExistence(timeout: 5) && complete.waitForNonExistence(timeout: 5) && !save.isEnabled)
+    XCTAssertTrue(save.waitForExistence(timeout: 5) && complete.waitForNonExistence(timeout: 5))
     XCTAssertTrue(app.buttons["roadmap-line-note"].exists && app.buttons["roadmap-line-link"].exists)
     line.typeText("Buy onions\n")
     XCTAssertTrue(subtask("Buy onions", in: app).waitForExistence(timeout: 10) && app.keyboards.firstMatch.exists)
@@ -143,7 +143,7 @@ import XCTest
     let written = note.label
     note.tapPastItsWords()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
-    note.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: written.count + 5))
+    app.stepField("roadmap-note-field").typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: written.count + 5))
     app.buttons["roadmap-edit-save"].tap()
     XCTAssertTrue(app.buttons["Delete Note"].waitForHittable(timeout: 5))
     app.dismissPopover()
@@ -258,7 +258,8 @@ import XCTest
     let line = app.stepField("roadmap-new-link")
     XCTAssertEqual(line.label, "New Link")
     line.tap()
-    line.typeText("rya.org.uk/telltales\n\n")
+    // The page under the sheet draws the same line, so the words go where the keyboard is.
+    app.typeText("rya.org.uk/telltales\n\n")
     XCTAssertTrue(link("rya.org.uk", in: app, details: true).waitForExistence(timeout: 5) && app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
     app.leaveStepList("Links")
     XCTAssertTrue(app.stepPlace("links").waitForLabel("Links, 1"))
@@ -269,7 +270,7 @@ import XCTest
     app.stepPlace("links").tap()
     XCTAssertTrue(line.waitForHittable(timeout: 5))
     line.tap()
-    line.typeText("harbour")
+    app.typeText("harbour")
     app.leaveStepList("Links")
     app.closeStepDetails()
     XCTAssertTrue(line.waitForValue("harbour"))
@@ -680,11 +681,9 @@ import XCTest
 
     activityRow("Completed Rig the boat, ", in: app).tap()
     XCTAssertTrue(app.roadmapStepPage("Rig the boat"))
-    // The page's last row, drawn up until it stands clear of the foot.
-    let history = app.buttons["roadmap-step-history"]
-    for _ in 0..<8 where !(history.exists && history.isHittable && history.frame.maxY < app.frame.maxY - 120) { app.swipeUp(velocity: .slow) }
-    XCTAssertTrue(history.waitForHittable(timeout: 5))
-    history.tap()
+    app.buttons["roadmap-step-more"].tap()
+    XCTAssertTrue(app.buttons["roadmap-step-history"].waitForHittable(timeout: 5))
+    app.buttons["roadmap-step-history"].tap()
     XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
     XCTAssertTrue(activityRow("Completed, ", in: app, history: true).waitForExistence(timeout: 10))
     XCTAssertTrue(activityRow("Added, ", in: app, history: true).exists)

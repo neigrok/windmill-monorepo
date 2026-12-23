@@ -379,7 +379,7 @@ import XCTest
     XCTAssertTrue(app.roadmapStep("Name the boat parts").waitForHittable(timeout: 5))
     app.roadmapStep("Name the boat parts").tap()
     XCTAssertTrue(app.roadmapStepPage("Name the boat parts"))
-    XCTAssertEqual(status.label, "Done, Sky · Opened 2 steps")
+    XCTAssertEqual(status.label, "Done, Sky · Opened 3 steps")
     status.tap()
     XCTAssertTrue(app.stepField("roadmap-step-opens").waitForExistence(timeout: 5))
     XCTAssertEqual(stepRows(app), ["Build, Choose a sailing course, Done", "Build, Rig the boat, Done", "Sky, Read the wind, Up next", "Learn, Tie a bowline, Up next"])
@@ -428,11 +428,11 @@ import XCTest
     XCTAssertTrue(app.buttons["roadmap-reset"].exists)
   }
 
-  // Roadmap · iOS S.1, at AX3, where the page is longer than the screen: the bar takes the step's name
-  // once the name has scrolled away, and gives it back.
+  // Roadmap · iOS S.1, at AX3, where a page with a note, links and subtasks is longer than the screen: the bar takes the
+  // step's name once the name has scrolled away, and gives it back.
   func testAStepsNameTakesTheBarOnceItHasScrolledAway() {
     let app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", "roadmap-learn-to-sail", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
+    app.launchArguments = ["-model-server", "-board", "roadmap-workspace", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]
     app.launch()
     XCTAssertTrue(app.roadmapGroup("upNext").waitForExistence(timeout: 30))
     app.roadmapStep("Read the wind").tap()
@@ -609,16 +609,16 @@ import XCTest
                    ["Requires, Name the boat parts", "Opens, Sail solo", "Roadmap, None", "Links, None"])
     XCTAssertTrue(app.stepPlace("links").isHittable, "The sheet stands as tall as its rows")
     app.chooseStepKind("Plum")
-    app.chooseStep("Rig the boat", in: "Requires")
-    XCTAssertEqual(app.stepPlace("requires").label, "Requires, Name the boat parts, Rig the boat")
-    name.tap()
+    app.chooseStep("Read the wind", in: "Requires")
+    XCTAssertEqual(app.stepPlace("requires").label, "Requires, Name the boat parts, Read the wind")
+    name.tapPastItsWords()
     XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
     name.typeText(" fast")
     app.closeStepDetails()
-    XCTAssertTrue(app.roadmapStepPage("Tie a bowline fast") && status.waitForLabel("Up next, Plum", timeout: 10))
+    XCTAssertTrue(app.roadmapStepPage("Tie a bowline fast") && status.waitForLabel("Locked, Plum · Needs Read the wind", timeout: 10))
     status.tap()
-    XCTAssertTrue(app.roadmapStep("Rig the boat").waitForExistence(timeout: 5))
-    XCTAssertEqual(stepRows(app), ["Sky, Name the boat parts, Done", "Build, Rig the boat, Done", "Milestone, Sail solo, 3 to go"])
+    XCTAssertTrue(app.roadmapStep("Name the boat parts").waitForExistence(timeout: 5))
+    XCTAssertEqual(stepRows(app), ["Sky, Read the wind, Up next", "Sky, Name the boat parts, Done", "Milestone, Sail solo, 4 to go"])
   }
 
   // The labels of the roadmaps' rows on screen in All Roadmaps, in order.

@@ -202,19 +202,22 @@ final class RoadmapStepCaptures: DesignCapture {
     }
   }
 
-  // S.12: Details over the page.
+  // S.12: Details over the page, and the four lists its rows open at the whole height.
   func testDetails() {
     captureBoard("S.12-roadmap-step-details", in: Self.looks) { look in
       let app = readTheWind(look)
       app.openStepDetails()
       return app
     }
-    captureBoard("S.12b-roadmap-step-links") { look in
-      let app = readTheWind(look)
-      app.openStepDetails()
-      app.stepPlace("links").tap()
-      XCTAssertTrue(app.navigationBars["Links"].waitForExistence(timeout: 5))
-      return app
+    let places = [("S.12b", "requires", "Requires"), ("S.12c", "opens", "Opens"), ("S.12d", "roadmap", "Roadmap"), ("S.12e", "links", "Links")]
+    for (board, place, title) in places {
+      captureBoard(board + "-roadmap-step-" + place) { look in
+        let app = readTheWind(look)
+        app.openStepDetails()
+        app.stepPlace(place).tap()
+        XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 5))
+        return app
+      }
     }
   }
 
