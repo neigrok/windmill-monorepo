@@ -1,3 +1,4 @@
+pub mod addresses;
 pub mod body;
 pub mod changes;
 pub mod coach;

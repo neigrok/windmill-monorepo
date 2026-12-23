@@ -1,7 +1,8 @@
 use std::cmp::Ordering;
+use std::ops::RangeInclusive;
 use std::time::Duration;
 
-use crate::errors::Refusal;
+use crate::errors::{Refusal, ValueError};
 use crate::ids::{MovementId, RoutineId, SetId, WorkoutId};
 use crate::plan::{Plan, PlanEntry};
 use crate::time::EpochMillis;
@@ -293,6 +294,8 @@ pub struct LoggedSet {
 }
 
 impl LoggedSet {
+    pub const NOTE_BYTES: RangeInclusive<usize> = 0..=4_000;
+
     pub fn new(
         id: SetId,
         workout: WorkoutId,
@@ -355,6 +358,20 @@ impl LoggedSet {
 
     pub fn with_note(self, note: String) -> LoggedSet {
         LoggedSet { note, ..self }
+    }
+
+    // A note a door is given, kept letter for letter, as every client keeps one.
+    pub fn with_entered_note(self, note: &str) -> Result<LoggedSet, ValueError> {
+        if !LoggedSet::NOTE_BYTES.contains(&note.len()) {
+            return Err(ValueError::TextLength {
+                text: "a set's note",
+                unit: "bytes",
+                length: note.len(),
+                range: LoggedSet::NOTE_BYTES,
+            });
+        }
+
+        Ok(self.with_note(note.to_owned()))
     }
 
     pub fn with_load(self, load: HeldLoad) -> LoggedSet {

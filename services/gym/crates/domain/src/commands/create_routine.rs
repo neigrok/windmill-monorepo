@@ -16,11 +16,18 @@ impl CreateRoutine {
     pub fn new(
         id: RoutineId,
         name: &str,
-        position: u32,
+        position: i64,
         entries: Vec<PlanEntry>,
     ) -> Result<CreateRoutine, ValueError> {
+        let place = u32::try_from(position).ok().filter(|at| Routine::POSITIONS.contains(at));
+        let place = place.ok_or(ValueError::Range {
+            quantity: "a routine's position",
+            value: position,
+            range: Routine::POSITIONS,
+        })?;
+
         let routine = Routine::new(id, Name::entered(name)?, entries)
-            .with_position(position)
+            .with_position(place)
             .with_created_door(Door::Mcp);
         Ok(CreateRoutine(routine))
     }
@@ -56,7 +63,7 @@ mod tests {
         PlanEntry::new(MovementId::new(movement).unwrap(), Targets::default())
     }
 
-    fn create(name: &str, position: u32, movements: &[&str]) -> CreateRoutine {
+    fn create(name: &str, position: i64, movements: &[&str]) -> CreateRoutine {
         let id = RoutineId::new("push-day-1").unwrap();
         let entries = movements.iter().map(|movement| line(movement)).collect();
         CreateRoutine::new(id, name, position, entries).unwrap()

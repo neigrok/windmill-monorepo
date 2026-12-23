@@ -6,9 +6,10 @@ Gym's backend, rewritten in Rust from the C++ `backend/products/gym`. Specificat
 
 ## What exists
 
-Three crates. `domain` is gym's records, rules and reads. `binding` answers for gym's registry on the ports of the
+Five crates. `domain` is gym's records, rules and reads. `binding` answers for gym's registry on the ports of the
 [sync library](../../packages/sync/ARCHITECTURE.md), and `storage` keeps gym's own tables in PostgreSQL. With them a gym
-write is admitted, stored and pulled. The actions, the doors and the server come later; until they do, nothing calls it.
+write is admitted, stored and pulled. `actions` is what the service's own doors ask for, and `mcp` is the 24 tools an agent
+calls. The share routes and the server come later; until they do, nothing serves them.
 
 ### `domain`
 
@@ -36,7 +37,8 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
   a `Refusal`. `consequences.rs` runs them over an intent: each record in its order, each read as the ones before
   left it. `entered_lines.rs` judges the lines a routine or a plan did not hold before.
 - **Commands** (`commands/`): one file for each. A command takes what it names as `Named` and answers `Changes`;
-  a start answers which workout it began or joined as well.
+  a start answers which workout it began or joined as well. Those a tool's write makes (`create_routine`, `save_note`,
+  `propose_routine`, `log_sets` and their like) answer the record to create, or that it stands already.
 - **Changes** (`changes.rs`): what a rule or a command decided, in order. Outcomes merge in that order, and the
   binding turns each change into the registers its name says.
 - **Refusals** (`errors.rs`): one variant for each decision, worded from the values that made it; `code` is the word
@@ -62,6 +64,9 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
 - **Projection** (`log_tables.rs`, `projection.rs`): `gym.sessions` and `gym.sets`, a row for each alive workout and set,
   written in the admission's own commit. A rule takes only ids from them and reads the rows again as the engine
   holds them.
+- **Doors** (`door/`): what an action stands on. A `WriteAction` decides over a `HeldAccount`, the account as the admission
+  holds it under its lock, and `DoorAdmits` hands the engine what it decided as the call's one intent, or none. A
+  `ReadAccount` is the account in one snapshot. `share_tables.rs` is the port of a workout's link.
 - **Audit** (`audit.rs`): `LogAudit` reads every alive record of an account in one read. It names each that gym does not
   read, by its type, its id and the register it lacks, and rebuilds both tables from the rest to answer what differs.
   `rebuild` is how the copy fills the tables.
@@ -70,10 +75,32 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
 
 ### `storage`
 
-`PgWorkouts`, `PgSets` and `PgReceipts`, each over its own table, on any of the library's `PgHandle`s: the
+`PgWorkouts`, `PgSets`, `PgReceipts` and `PgWorkoutShares`, each over its own table, on any of the library's `PgHandle`s: the
 admitting transaction, a snapshot or a connection. `MIGRATOR` runs `migrations/` after the library's own. The workouts a span crosses are found
 through a GiST index over the span (`btree_gist`, a trusted extension), so an import reads what it crosses and not the
-history.
+history. A link's row refers to its workout's, so it goes with it.
+
+### `actions`
+
+One file an action, each named for what it does. `Reads` and `Writes` are the two ports a door holds them by.
+- **A write** (`writes.rs`) loads what it needs from the held account, asks the domain and answers with the records to
+  write. The decision and the write are one admission, so nothing can move between them. `DoorAnswer` tells gym's own refusal
+  from the engine's, which is an answer too and never lost.
+- **A read** (`reads.rs`) runs over one snapshot. It says itself whether an abandoned workout is closed first
+  (`close_stale.rs`); a read of what a write has just left never does.
+
+### `mcp`
+
+Gym's tools behind the shared protocol of [`service_mcp`](../../packages/service/ARCHITECTURE.md).
+- **Catalogue** (`catalogue.rs`): `Tool` names the 24, and `Contract` reads what each says, takes, answers and needs from
+  `catalog-3.json`, which is built in. A tool the file does not declare stops the start. Names in the descriptions take the
+  prefix `gym_`.
+- **A call** (`account_gym.rs`): `ToolCall` is one tool, its arguments read whole before anything is asked and its answer made
+  through `AccountGym`, the caller's gym. Each tool has its file in `tools/`, and `gym_tools.rs` names them all.
+- **Arguments** (`arguments.rs`): a value is built by the domain type that keeps its bound, and a refusal names its path.
+- **Refusals** (`refusals.rs`): the one place they are worded. A load past its bound or under its movement's floor has a code
+  of its own, `load-bound` and `load-floor`, as on every device. The service's own failure tells its detail to the log alone.
+- **Shapes** (`shapes.rs`): the answers, each made from its entity.
 
 ## Tests
 
@@ -92,6 +119,12 @@ Each rule and command is pinned beside its code. `tests/vectors` claims the serv
 - **`costs`** pins the statements and rows of a set and of an idle pull at 10 and 2 000 workouts.
 - **`proposals`** pins what a proposal's answer rests on beside it: its routine, its workout's sets, its movements.
 - **`tables`** and **`audited`** hold the receipts, an account's erasure, the audit, an import and the overlap's plan.
+
+`crates/actions/tests/postgres` runs the writes and the reads over one account on PostgreSQL. `crates/mcp/tests/postgres`
+does the same through the tools:
+- **`abilities`** claims every case of [abilities-3](../../packages/api-contract/README.md) that a tool serves, what a
+  proposal says of its source aside, which names the agent here.
+- **`tools`** calls every tool once and holds each whole answer to its schema, and a refusal of each to its sentence.
 
 The hashes are held to [what C++ recorded](../../packages/api-contract/gym/sync/receipts/README.md).
 

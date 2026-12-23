@@ -273,8 +273,13 @@ replay compares.
 - **What no tool does,** at any grant: apply a proposal, edit or delete a logged set, write a weigh-in, or read a
   conversation. The actions have no such operation, so no tool can reach one.
 - **Repeats** are known by the ids a caller sends, as today. A gym call carries no `requestId` for the engine.
-- **Better than today:** `list_sessions` answers `next`; `get_stats` for one movement reads that movement's sets;
-  `get_last_times` is one query for all its movements.
+- **A write** is decided under the account's lock, in the one admission that carries it. So a tool refuses before anything
+  is written, and what a call sent again finds is what the first one left. It answers with the record as it then stands.
+- **Bounds.** A number, a name or a list out of its bounds is refused by the type that keeps the bound, so an agent hears
+  the same limit a device does. `get_sessions` and `get_last_times` answer 262 144 bytes at most, as their descriptions say.
+- **Results.** Every tool publishes the catalogue's `result` as its `outputSchema`, and its answers are held to it in the tests.
+- **Better than today:** `list_sessions` answers `next`; `get_last_times` is one query for all its movements. `get_stats` for
+  one movement still counts the weeks of the whole log and narrows only its lines, as the devices do.
 
 **The tools do the job the C++ tools did;** their text need not match. `packages/api-contract/gym/abilities-3` holds the
 answers each device's Coach reproduces, and the gym service reproduces them too. A test calls every tool once, with its
@@ -306,10 +311,12 @@ the platform (`PUT /internal/sessions/{sid}/replicas/gym`), which `/v1/me` answe
 
 Three tables, one repository each: `gym.session_shares`, `gym.log_shares` and `gym.log_share_sessions`, the facts a
 snapshot link froze. Tokens are copied, so every link sent keeps working.
-- A share is an action beside the engine, since no device syncs one. Minting twice answers the same link; revoking
-  twice answers `204`.
+- No device syncs a share, so no record holds one. Making or ending one is still a write under the account's lock, as every
+  tool's is, so a link and its workout's death cannot cross. Minting twice answers the same link; revoking twice answers
+  `204`.
 - A live link reads the owner's log through the one `history` read. A snapshot reads only its frozen rows.
-- The death of a workout deletes its link, in the projection's transaction.
+- The death of a workout deletes its link, in the projection's transaction: `gym.session_shares` refers to `gym.sessions`,
+  and its row goes with the workout's.
 - The page itself is the web app's (`/#/gym/shared/<token>`), so the service draws no HTML.
 
 ### §8.4 Internal doors

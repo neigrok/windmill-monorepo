@@ -38,11 +38,11 @@ provider's strict mode: `{"catalog": "catalog/3", "abilities": [...]}`, one entr
 - In its inputs no keyword strict mode refuses, every object lists `required`, and a bound strict mode cannot
   state is in the description of the parameter it bounds.
 - `result` is the JSON Schema of the payload the server tool answers on success, its `read` tally
-  included. Four tools (`log_sets`, `import_session`, `get_sessions`, `get_last_times`) publish their
-  `result` as an MCP `outputSchema`. `list_sessions`' row names the lift behind its numbers and holds no
-  frozen plan: `movements` is one line per movement, in `exerciseId` order, with that movement's heaviest set
-  and its own `topE1rm`; `topSet` names its `exerciseId`; and `routineName` is the name the workout went by,
-  the display override else the frozen plan's routine.
+  included: every one of the server's tools publishes it as its MCP `outputSchema`. `list_sessions` names
+  where its next page begins as `next`, which only the server answers. Its row names the lift behind its
+  numbers and holds no frozen plan: `movements` is one line per movement, in `exerciseId` order, with that
+  movement's heaviest set and its own `topE1rm`; `topSet` names its `exerciseId`; and `routineName` is the
+  name the workout went by, the display override else the frozen plan's routine.
 - `class`, `agent` and `seats` follow Appendix C, with `save_note` at `seats: "bound"`. A `read` is a
   `read`-level tool, a `remove` a `delete`-level one, and only a `propose_*` tool `proposes`.
 - Each ability's `strict` says whether a device turn declares its tool strict to the provider:
@@ -108,15 +108,14 @@ MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expec
   are withheld from Coach; their files hold the refusals of their bounds and the load bound alone, for the server
   executor, which runs them for MCP.
 
-Every executor claims the corpus. The server executor claims every case, by SHA-256 of canonical bytes, in
-`backend/test/products/gym/adapters/mcp/AbilitiesCorpusTest.cpp` under `WM_PG_TEST` (`backend/RUNNING.md` §7):
-each case seeds its records into the account's gym scope on `WM_SYNC_DATABASE_URL`, calls `GymTools` directly,
-for the account, with proposals stamped `door: ask` as Coach's are, compares the answer's JCS bytes and SHA-256, and
-holds the answer to the ability's `result`. The web's claims them in `web/test/products/gym/domain/corpus.test.js`,
-Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt` and Swift's in
-`apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a share's as
-`not-offered`, which each answers, and every other case byte for byte, but for one `create_exercise` case whose
-id no turn seeds.
+Every executor claims the corpus. The server's is the gym service's tools, in
+`services/gym/crates/mcp/tests/postgres/abilities.rs`: each case's records become an account's on PostgreSQL, and every
+case but `propose_workout_change`'s, which no tool serves, is answered whole and held to the ability's `result`. A
+proposal's `source` is compared apart, since a tool stamps `door: mcp` and names the agent. The web's claims them in
+`web/test/products/gym/domain/corpus.test.js`, Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt`
+and Swift's in `apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a share's as
+`not-offered`, which each answers, and every other case byte for byte, but for one `create_exercise` case whose id no
+turn seeds.
 
 ## `gym/movements.json`
 

@@ -190,6 +190,17 @@ impl WorkoutProgress {
         &self.movements
     }
 
+    // The movement whose heaviest set is the workout's.
+    pub fn heaviest(&self) -> Option<&MovementFact> {
+        let facts = self.movements.iter();
+        facts.reduce(
+            |top, fact| match fact.heaviest.is_heavier_than(&top.heaviest) {
+                true => fact,
+                false => top,
+            },
+        )
+    }
+
     // The highest estimate any of its sets earned, and none where one of them is not a number.
     pub fn top_estimate_kg(&self) -> Option<f64> {
         if !self.movements.iter().all(MovementFact::is_every_estimate_known) {

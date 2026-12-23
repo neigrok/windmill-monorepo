@@ -96,6 +96,9 @@ pub struct LogSets {
 }
 
 impl LogSets {
+    // The most one call logs.
+    pub const MOST: usize = 200;
+
     pub fn new(workout: WorkoutId, sets: Vec<LoggedSet>) -> LogSets {
         LogSets { workout, sets }
     }

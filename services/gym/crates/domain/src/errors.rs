@@ -446,6 +446,15 @@ impl Refusal {
         self.reason().code()
     }
 
+    // What decided it: of a set's in a batch, the set's own.
+    pub fn cause(&self) -> &Refusal {
+        let mut cause = self;
+        while let Refusal::SetRefused { because, .. } = cause {
+            cause = because;
+        }
+        cause
+    }
+
     pub fn reason(&self) -> Reason<'_> {
         match self {
             Refusal::ServerField(_)

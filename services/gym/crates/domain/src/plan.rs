@@ -1,3 +1,5 @@
+use std::ops::RangeInclusive;
+
 use crate::ids::MovementId;
 use crate::values::{HeldLoad, RestSeconds, TargetReps};
 
@@ -30,6 +32,9 @@ pub struct Targets {
 }
 
 impl Targets {
+    // How many sets a scheme lists: a line of none is open, and has no list.
+    pub const SCHEME: RangeInclusive<usize> = 1..=20;
+
     pub fn new(sets: Option<Vec<SetTarget>>, rest: Option<RestSeconds>) -> Targets {
         Targets { sets, rest }
     }

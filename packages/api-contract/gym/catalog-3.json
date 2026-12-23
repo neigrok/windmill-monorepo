@@ -419,6 +419,22 @@
               "additionalProperties": false
             }
           },
+          "next": {
+            "type": "object",
+            "description": "The next page's key, sent back as it is. The server answers it while older workouts remain; a phone answers none.",
+            "properties": {
+              "before": {
+                "type": "integer"
+              },
+              "beforeId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "before"
+            ],
+            "additionalProperties": false
+          },
           "read": {
             "type": "object",
             "properties": {
@@ -3496,7 +3512,7 @@
             "type": "string"
           },
           "weightKg": {
-            "description": "Load in kg, from -2000 to 2000. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance, as on an assisted pull-up.",
+            "description": "Load in kg, from -2000 to 2000, at most two decimal places. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance, as on an assisted pull-up.",
             "type": "number"
           }
         },
