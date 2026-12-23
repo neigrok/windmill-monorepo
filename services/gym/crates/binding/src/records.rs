@@ -29,7 +29,7 @@ pub trait GymRecord: Sized {
     fn decode(record: &StoredRecord<'_>) -> Result<Self, CodecError>;
 }
 
-// An engine row of the account's, read as the gym record it is; a value past today's bounds reads as held.
+// An engine row of the account's, read as the gym record it is; a load past today's bound reads as held.
 pub struct StoredRecord<'r> {
     declarations: &'r Declarations,
     scope: &'r ScopeKey,

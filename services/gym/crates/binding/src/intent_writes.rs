@@ -39,7 +39,7 @@ impl<'i> IntentWrites<'i> {
         }
     }
 
-    // What the new records are about: the subject of each proposal, and the workout each set was logged into.
+    // The subject of each new proposal and the workout of each logged set; one that names none is refused as it is read.
     pub fn subjects(&self) -> Result<BTreeMap<GymType, BTreeSet<&'i str>>, RuleError> {
         let mut subjects: BTreeMap<GymType, BTreeSet<&str>> = BTreeMap::new();
         for change in self.joined {
@@ -68,9 +68,9 @@ impl<'i> IntentWrites<'i> {
             };
 
             let record = StoredRecord::new(self.declarations, self.intent.scope(), after);
-            let subject = record.required(link.field(), WireValue::text);
-            let subject = subject.map_err(|error| self.refusals.written(error))?;
-            subjects.entry(link.target()).or_default().insert(subject);
+            if let Some(subject) = record.optional(link.field(), WireValue::text)? {
+                subjects.entry(link.target()).or_default().insert(subject);
+            }
         }
         Ok(subjects)
     }

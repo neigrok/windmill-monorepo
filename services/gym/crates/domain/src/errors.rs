@@ -254,6 +254,12 @@ pub enum Reason<'a> {
 }
 
 impl Reason<'_> {
+    // The words of the reasons that carry a value, for whoever resolves a word before there is a value.
+    pub const WORKOUT_OVERLAP: &'static str = "session-overlap";
+    pub const PLAN_LOGGED: &'static str = "plan-logged";
+    pub const PROPOSAL_SETTLED: &'static str = "proposal-settled";
+    pub const PROPOSAL_SUPERSEDED: &'static str = "proposal-superseded";
+
     pub fn code(self) -> &'static str {
         match self {
             Reason::Invalid => "invalid",
@@ -264,11 +270,11 @@ impl Reason<'_> {
             Reason::BadInstant => "bad-instant",
             Reason::WorkoutFinished => "session-finished",
             Reason::WorkoutOpen => "session-open",
-            Reason::WorkoutOverlap { .. } => "session-overlap",
+            Reason::WorkoutOverlap { .. } => Self::WORKOUT_OVERLAP,
             Reason::WorkoutHeld => "payload-conflict",
-            Reason::PlanLogged(_) => "plan-logged",
-            Reason::ProposalSettled { .. } => "proposal-settled",
-            Reason::ProposalSuperseded(_) => "proposal-superseded",
+            Reason::PlanLogged(_) => Self::PLAN_LOGGED,
+            Reason::ProposalSettled { .. } => Self::PROPOSAL_SETTLED,
+            Reason::ProposalSuperseded(_) => Self::PROPOSAL_SUPERSEDED,
             Reason::MessageFinal => "message-final",
         }
     }

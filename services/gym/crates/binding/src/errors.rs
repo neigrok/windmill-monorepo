@@ -196,13 +196,13 @@ impl WireRefusals {
             payload_conflict: ProductCode::new(registry, Reason::WorkoutHeld.code())?,
             session_finished: ProductCode::new(registry, Reason::WorkoutFinished.code())?,
             session_open: ProductCode::new(registry, Reason::WorkoutOpen.code())?,
-            session_overlap: ProductCode::new(registry, "session-overlap")?,
+            session_overlap: ProductCode::new(registry, Reason::WORKOUT_OVERLAP)?,
             unknown_exercise: ProductCode::new(registry, Reason::UnknownMovement.code())?,
             bad_instant: ProductCode::new(registry, Reason::BadInstant.code())?,
-            proposal_settled: ProductCode::new(registry, "proposal-settled")?,
-            proposal_superseded: ProductCode::new(registry, "proposal-superseded")?,
+            proposal_settled: ProductCode::new(registry, Reason::PROPOSAL_SETTLED)?,
+            proposal_superseded: ProductCode::new(registry, Reason::PROPOSAL_SUPERSEDED)?,
             message_final: ProductCode::new(registry, Reason::MessageFinal.code())?,
-            plan_logged: ProductCode::new(registry, "plan-logged")?,
+            plan_logged: ProductCode::new(registry, Reason::PLAN_LOGGED)?,
         })
     }
 

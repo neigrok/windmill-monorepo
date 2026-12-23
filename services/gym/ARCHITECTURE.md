@@ -51,8 +51,8 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
 - **Declarations** (`declarations.rs`): the registry's types as `GymType` and its references as `GymLink`, resolved
   once and matched exhaustively, so a type the registry gains breaks the build.
 - **Codec** (`records.rs`, `wire.rs`, `coach_shapes.rs`, `deltas.rs`): `GymRecord` reads a stored row as a domain
-  record, and `ChangeDeltas` writes a domain `Change` as the server's registers. A value from before today's bounds is
-  read as held. A register a client's write left out is its refusal; one a stored row lacks is a fault that names the row.
+  record, and `ChangeDeltas` writes a domain `Change` as the server's registers. A load from before today's bound is read
+  as held. A register a client's create left out is its refusal; one a stored row lacks is a fault that names the row.
 - **Reads** (`neighbours.rs`, `stored_rows.rs`): `Neighbours` states what each write reads, from the intent alone, and
   `StoredRows` finds it: by id, by parent or by reference, each row once. No write reads a history.
 - **Rules** (`rules.rs`, `intent_writes.rs`): the joined records become a domain `Intent`, the domain settles it over
@@ -62,8 +62,9 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
 - **Projection** (`log_tables.rs`, `projection.rs`): `gym.sessions` and `gym.sets`, a row for each alive workout and set,
   written in the admission's own commit. A rule takes only ids from them and reads the rows again as the engine
   holds them.
-- **Audit** (`audit.rs`): `LogAudit` rebuilds both tables from the engine's rows in one read and answers what differs.
-  `rebuild` is also how the copy fills them.
+- **Audit** (`audit.rs`): `LogAudit` reads every alive record of an account in one read. It names each that gym does not
+  read, by its type, its id and the register it lacks, and rebuilds both tables from the rest to answer what differs.
+  `rebuild` is how the copy fills the tables.
 - **Receipts** (`receipts.rs`, `request_hash.rs`): what a repeated call or set is answered from. `RequestHash` makes
   every hash the C++ server's receipts hold; a hash its doors made is stored with the prefix `door:`.
 
@@ -86,8 +87,8 @@ Each rule and command is pinned beside its code. `tests/vectors` claims the serv
 - **`corpus`** claims every case of [admit.json](../../packages/api-contract/gym/sync/corpus/README.md), the state left
   included.
 - **`differential`** replays histories that `fuzz.mjs` draws from the JS reference, a seed each: every answer, the state
-  at the end, and an audit that finds nothing. `GYM_FUZZ_SEED` and `GYM_FUZZ_HISTORIES` make another or a longer run.
-  It needs Node.
+  at the end, and an audit that finds nothing. They draw commands with deltas beside them and creates that lack a
+  register. `GYM_FUZZ_SEED` and `GYM_FUZZ_HISTORIES` make another or a longer run. It needs Node.
 - **`costs`** pins the statements and rows of a set and of an idle pull at 10 and 2 000 workouts.
 - **`proposals`** pins what a proposal's answer rests on beside it: its routine, its workout's sets, its movements.
 - **`tables`** and **`audited`** hold the receipts, an account's erasure, the audit, an import and the overlap's plan.

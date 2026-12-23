@@ -10,11 +10,9 @@ const { isAlive } = await import(new URL('sync/reference/core/rows.js', contract
 const { admit } = await import(new URL('sync/reference/server/admit.js', contract));
 const { ServerState } = await import(new URL('sync/reference/server/state.js', contract));
 const { Rng } = await import(new URL('sync/reference/vectors/fixtures.js', contract));
-const { gymProduct, gymRailsRegistry } = await import(new URL('sync/reference/vectors/gym.js', contract));
+const { gymRailsProduct, gymRailsRegistry } = await import(new URL('sync/reference/vectors/gym.js', contract));
 
 const corpus = JSON.parse(readFileSync(new URL('gym/sync/corpus/admit.json', contract), 'utf8')).map(({ input }) => input);
-// A set naming no movement is refused by both, but the service reads a whole set or none, so it never asks its workout.
-const writes = corpus.filter(({ intent }) => !intent.d?.some(({ t, life, f }) => t === 'set' && life?.[0] === 'alive' && f.exerciseId === undefined));
 const KEY = 'acct:A/gym';
 const HOUR = 3_600_000;
 const PHONE = { kind: 'replica', account: 'A', replica: 'rp_0000000000000000000000000000000a' };
@@ -97,10 +95,12 @@ class History {
     return this.rng.chance(0.95) ? startedAt + this.rng.int(Math.max(finishedAt - startedAt, 0) + 1) : this.instant();
   }
 
-  // A delta, stamped by its phone, or by the server that takes it: a phone's clock may run behind.
+  // A delta, stamped by its phone, or by the server that takes it: a phone's clock may run behind, and a create may lack a
+  // register.
   written(origin, delta) {
     const stamp = origin.kind === 'server' ? null : `${this.now - this.rng.pick([0, 0, 0, 1, 90_000])}:0:r_aaaaaaaaaaaa`;
-    const { t, id, life, f, isNew } = delta;
+    const { t, id, life, isNew } = delta;
+    const f = isNew && this.rng.chance(0.04) ? this.lacking(delta.f) : delta.f;
     const row = this.state.row(KEY, t, id);
     const out = { t, id };
     if (isNew) out.born = stamp;
@@ -108,6 +108,12 @@ class History {
     if (life) out.life = [life, stamp];
     if (f) out.f = Object.fromEntries(Object.entries(f).map(([name, value]) => [name, [value, stamp]]));
     return out;
+  }
+
+  // Registers less one of them.
+  lacking(f) {
+    const { [this.rng.pick(Object.keys(f))]: _, ...rest } = f;
+    return rest;
   }
 
   targets() {
@@ -157,8 +163,12 @@ class History {
     const kind = this.rng.int(10);
     if (kind === 0) return this.written(origin, { t: 'set', id, life: 'dead' });
     if (kind <= 2) return this.written(origin, { t: 'set', id, f: this.rng.pick([{ weightKg: this.load() }, { reps: 3 }, { note: 'Slow' }, { completedAt: this.instant() }]) });
+    return this.newSet(origin, this.fresh('set'), this.id('session'));
+  }
+
+  newSet(origin, id, sessionId) {
     const { id: _, ...f } = this.aSet(id);
-    return this.written(origin, { t: 'set', id: this.fresh('set'), isNew: true, life: 'alive', f: { ...f, sessionId: this.id('session'), note: this.rng.pick(['', 'Heavy day']), completedAt: this.instant() } });
+    return this.written(origin, { t: 'set', id, isNew: true, life: 'alive', f: { ...f, sessionId, note: this.rng.pick(['', 'Heavy day']), completedAt: this.instant() } });
   }
 
   routineDelta(origin) {
@@ -256,13 +266,26 @@ class History {
     }
   }
 
+  // A delta in a command's own intent: over what the command reads or makes, or making the very record it makes.
+  beside(origin, { args }) {
+    const sessionId = args.id ?? args.sessionId ?? this.planned();
+    switch (this.rng.int(6)) {
+      case 0: return this.written(origin, { t: 'session', id: sessionId, isNew: true, life: 'alive', f: {} });
+      case 1: return this.written(origin, { t: 'session', id: sessionId, life: 'dead' });
+      case 2: return this.newSet(origin, args.sets?.[0]?.id ?? this.fresh('set'), sessionId);
+      case 3: return this.newSet(origin, this.fresh('set'), sessionId);
+      case 4: return this.setDelta(origin);
+      default: return this.routineDelta(origin);
+    }
+  }
+
   // What is sent next: something new, a corpus write, or one sent before, whole or a little changed.
   next() {
     const origin = this.rng.chance(0.5) ? PHONE : SERVER;
     const kind = this.rng.int(25);
     if (kind < 3 && this.sent.length) return structuredClone(this.rng.pick(this.sent));
     if (kind < 5) {
-      const { origin: from, intent } = structuredClone(this.rng.pick(writes));
+      const { origin: from, intent } = structuredClone(this.rng.pick(corpus));
       // A replica is one account's for good, whoever a case lets send from it.
       if (from.replica) from.replica = `${from.replica.slice(0, -1)}${from.account.toLowerCase()}`;
       return { origin: from, intent };
@@ -271,7 +294,9 @@ class History {
     const of = (written) => ({ origin, intent: { scope: 'self/gym', ...written } });
     if (kind < 12) {
       const written = this.command(origin);
-      return { origin: written.cmd?.name === 'gym.closeStale' ? SERVER : origin, intent: { scope: 'self/gym', ...written } };
+      const from = written.cmd?.name === 'gym.closeStale' ? SERVER : origin;
+      const beside = written.cmd && this.rng.chance(0.25) ? { d: [this.beside(from, written.cmd)] } : {};
+      return { origin: from, intent: { scope: 'self/gym', ...written, ...beside } };
     }
     if (kind < 16) return of({ d: [this.setDelta(origin)] });
     if (kind < 17) {
@@ -300,7 +325,7 @@ class History {
     const { origin, intent } = this.next();
     if (this.sent.length < 40) this.sent.push({ origin, intent });
     const from = this.numbered(origin);
-    const admitted = admit({ state: this.state, registry: gymRailsRegistry, product: gymProduct, origin: from, intent, serverNow: this.now, limits: CONSTANTS });
+    const admitted = admit({ state: this.state, registry: gymRailsRegistry, product: gymRailsProduct, origin: from, intent, serverNow: this.now, limits: CONSTANTS });
     this.state = admitted.state;
     return { origin: from, intent, serverNow: this.now, result: admitted.result };
   }

@@ -131,7 +131,8 @@ when both services and both copies have been rehearsed clean, and a copy that fa
 
 ## §4 Structure
 
-As roadmap-service.md §4, with the same dependency rule and the same `check-dependencies.sh`:
+As roadmap-service.md §4, with the same dependency rule and the same `check-dependencies.sh`, and one edge more:
+`storage` may use `sync_core`, whose `AccountId` keys every row of its tables.
 
 ```
 services/gym/
@@ -229,6 +230,9 @@ The composition becomes gym's own at version 17, minimum 17, in the client relea
 
 No type, field or command changes otherwise. Gym has no inverses.
 
+**One rule is stricter.** From version 17 a create that lacks a register gym reads its record by is refused (engine.md A.2,
+"Whole creates"). Version 16 admits most of them. The web and the iPhone write every such register already.
+
 ### §6.2 What each write reads
 
 | Write | Finds | Judges |
@@ -269,6 +273,9 @@ create table gym.sessions (                  -- one row an alive workout
 );
 create index sessions_log  on gym.sessions (account, started_at desc, id desc);
 create index sessions_open on gym.sessions (account) where finished_at is null;
+create index sessions_span on gym.sessions
+  using gist (account gym.gist_text_ops, int8range(started_at, greatest(finished_at, started_at + 1)))
+  where finished_at is not null;
 
 create table gym.sets (                      -- one row an alive set
   account      text    collate "C" not null,
@@ -287,12 +294,17 @@ create index sets_by_exercise on gym.sets (account, exercise, completed_at desc)
 
 - **`sessions_open` is not unique.** One open workout is the rule's to keep. A second would make the projection
   fail a commit the engine had accepted, and data from before the rule may hold one.
-- **The overlap read** is a range over `(account, started_at, finished_at)`. Its index is chosen when it is built,
-  and the row count of §6.2 judges it.
+- **The overlap read** goes through `sessions_span`, by the account and the time a finished workout took, so it touches the
+  workouts a span crosses and no other: over `(account, started_at, finished_at)` it would walk the account's history. An
+  index that leads with the account needs `btree_gist`, which the migration creates in the schema `gym`. The extension is
+  trusted, so no superuser is needed: the role that migrates MUST own its database or hold `create` on it, as a ledger's
+  role made by `provision.sh` does.
 - **What is not here:** names, plans, notes and equipment. A page of the log takes its keys here and those from the
   engine's rows in the same snapshot, so a rename needs no rewriting.
-- **An audit** rebuilds both tables from `sync.rows` and compares. It runs in the tests, after the copy, and by
-  hand.
+- **An audit** rebuilds both tables from `sync.rows` and compares. It also reads every alive record of every type and names
+  each that gym does not read, by its type, its id and the register it lacks: the import takes such a row, and from then on
+  every write that reads it would fail. It runs in the tests, after the copy, and by hand; the copy commits only where it
+  finds nothing.
 
 Routines, movements, notes, weigh-ins, preferences and proposals have no table: an account holds few, and a read
 takes them whole through `find_owned_rows`.
@@ -314,8 +326,9 @@ A command reads its one receipt by key at the replay step (`find_replay`), never
 cut-over replays after it, so each digest is one that C++'s own records can give:
 - **`import` and `correction`** hold the sha256 of the request's canonical JSON (JCS), for the commands and the doors
   alike. The copy computes it from the stored request (`sync_args`). C++ hashes the same request a second way in its doors
-  (`GymDoorHash`, over jsoncpp's own text), and that way ends with it. A receipt that kept no request keeps its old hash,
-  marked as such.
+  (`GymDoorHash`, over jsoncpp's own text), and that way ends with it. A receipt that kept no request keeps its old hash
+  behind the mark `door:` in `digest`, where a request's own stands bare. A repeat of it is compared by the hash C++'s
+  doors made, computed again from what the repeat asks.
 - **`set`** keeps `gymSetRequestHash`, tried again with the retired RPE values as `gymSetReceiptHolds` does.
 - **`correction`** keeps its workout's id in `result`, which a replay compares.
 
@@ -417,8 +430,7 @@ goes with the C++ gym.
 3. **Import** the engine's part under a fresh epoch, keeping ids, `seq`, `rc` and `ru`.
 4. **Fill** gym's own tables: sessions and sets projected from the rows, receipts and shares from their C++ tables.
 5. **Verify** against the C++ server's own answers, captured from a scratch server over the same data: each
-   account's tool reads, and each share link as a stranger reads it. Then the digest audit and the projection
-   audit.
+   account's tool reads, and each share link as a stranger reads it. Then the digest audit and the audit of §6.3.
 6. **Commit**, or roll back when rehearsing.
 
 It runs as a CI workflow on the host. Its report names scopes, types, ids and rules, never a note, a name or a
@@ -532,13 +544,14 @@ roadmap's, which with journal's 8 makes 79 of 97. Memory is not settled: roadmap
 more at its worst (roadmap-service.md §8.1), and three such do not fit in the 2.4 GB that were free on 2026-12-04, nor in
 the about 1.1 GB that are free while the AI service is at its limit (services/roadmap/RUNBOOK.md). The window needs room
 for the copy's scratch Postgres and C++ server besides. So the host may have to grow (§15).
-It MUST be measured after roadmap's deploy and again with both new services dark, since they arrive together. Gym
-starts with 4 workers rather than 8 unless the measure allows more.
+Measured after roadmap's deploy, 2026-12-23: roadmap's service, dark and idle, holds 3.5 MB, and 2.4 GB are free, as on
+2026-12-04. It MUST be measured again with both new services dark, since they arrive together; what one holds under load
+is known only from a container on its own. Gym starts with 4 workers rather than 8 unless the measure allows more.
 
 ## §13 Testing
 
 - **`domain`.** Unit tests, and the server's share of `packages/api-contract/gym/domain/training-reads.json`.
-- **`binding`.** The 410 cases of `packages/api-contract/gym/sync/corpus/admit.json`, which the library leaves to the
+- **`binding`.** The 413 cases of `packages/api-contract/gym/sync/corpus/admit.json`, which the library leaves to the
   product, over both stores; a conversation's death finding its proposals through their `threadId`, and an imported
   proposal whose conversation is gone; a differential fuzz against the JS reference and the C++ server; the costs of
   §6.2; the audit of §6.3.

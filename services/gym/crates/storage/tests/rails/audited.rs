@@ -14,6 +14,7 @@ use storage::workouts::PgWorkouts;
 use sync_conformance::families::admit::{AdmitProduct, AdmitVector};
 use sync_conformance::families::corpus_engine::CorpusEngine;
 use sync_conformance::families::sent::SentIntent;
+use sync_conformance::postgres::InPostgres;
 use sync_conformance::stores::CorpusStore;
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::digest::{Digest, RowHash};
@@ -31,13 +32,14 @@ use crate::postgres::{tables, with_postgres};
 use crate::section::GymSection;
 use crate::support::GymAdmission;
 
-// What the audit says of John's log, a line a finding.
+// What the audit says of John's records and his log, a line a finding.
 async fn audited(store: &PgStore) -> Vec<String> {
     let declarations = Arc::clone(GymSection::binding().declarations());
     let audit = LogAudit::new(declarations, PgWorkouts::new(), PgSets::new());
     let john = AccountId::new("john").unwrap();
     let findings = audit.run(&john, &mut store.read().await.unwrap()).await.unwrap();
 
+    let unread = findings.unread().iter().map(|error| error.to_string());
     let workouts = findings.workouts().iter().map(|found| {
         let ids = [found.rebuilt(), found.held()];
         format!(
@@ -52,7 +54,9 @@ async fn audited(store: &PgStore) -> Vec<String> {
             reps.map(|row| row.map(|row| (row.id().as_str().to_owned(), row.reps().count())))
         )
     });
-    workouts.chain(sets).collect()
+    let lines: Vec<String> = unread.chain(workouts).chain(sets).collect();
+    assert_eq!(findings.is_empty(), lines.is_empty());
+    lines
 }
 
 // The import form of a state's first account: a line an entry, each under its sha256.
@@ -81,6 +85,23 @@ fn import_text(state: &Json) -> String {
     ));
     let end = line(r#"{"end": {"accounts": 1, "scopes": 1}}"#);
     format!("{account}{scope}{lines}{end}")
+}
+
+// A store that took a state's first account through the import, its log yet to be filled.
+async fn imported(stores: &InPostgres, state: &Json, now: EpochMs) -> PgStore {
+    let registry = Arc::clone(GymSection::binding().registry());
+    let state = ServerState::<GymSection>::seeded(state, Arc::clone(&registry)).unwrap();
+    let text = import_text(&state.to_json().unwrap());
+
+    let empty = Json::parse(br#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}}"#).unwrap();
+    let empty = ServerState::<GymSection>::seeded(&empty, registry).unwrap();
+    let store = stores.seed(empty).await.unwrap();
+
+    let write = store.maintain().await.unwrap();
+    let import = ImportStore::new(now);
+    let (write, _) = import.run(write, &mut BufReader::new(text.as_bytes())).await.unwrap();
+    write.commit(Batch::new()).await.unwrap();
+    store
 }
 
 #[tokio::test]
@@ -159,19 +180,8 @@ async fn an_import_takes_old_records_its_log_is_filled_from_them_and_they_are_wr
             r#", "v": {"setNumber": 4}"#,
         );
         let state = Log::state_beside(&[Log::new("john", 1, false)], &[routine, proposal, heavy]);
-        let registry = Arc::clone(GymSection::binding().registry());
-        let state = ServerState::<GymSection>::seeded(&state, Arc::clone(&registry)).unwrap();
-        let state = state.to_json().unwrap();
-
-        let empty = Json::parse(br#"{"epoch": "ep-1", "clock": {"ms": 0, "counter": 0}}"#).unwrap();
-        let empty = ServerState::<GymSection>::seeded(&empty, Arc::clone(&registry)).unwrap();
-        let store = stores.seed(empty).await.unwrap();
         let now = EpochMs::new(Log::start(2)).unwrap();
-        let write = store.maintain().await.unwrap();
-        let text = import_text(&state);
-        let import = ImportStore::new(now);
-        let (write, _) = import.run(write, &mut BufReader::new(text.as_bytes())).await.unwrap();
-        write.commit(Batch::new()).await.unwrap();
+        let store = imported(stores, &state, now).await;
         let lost = audited(&store).await;
 
         // What the copy does next: both tables from the rows the engine now holds.
@@ -213,6 +223,65 @@ async fn an_import_takes_old_records_its_log_is_filled_from_them_and_they_are_wr
     assert_eq!(lost, 5);
     assert_eq!(filled, Vec::<String>::new());
     assert_eq!(answers, ["ok", "ok"]);
+}
+
+// The import reads a row by the registry, which does not say that a record needs a register.
+#[tokio::test]
+async fn the_audit_names_each_record_an_import_took_that_gym_does_not_read() {
+    let found = with_postgres("unread", async |stores| {
+        let at = Log::start(0);
+        let title = r#""How heavy today?""#;
+        let whole = Log::row("thread", "john-thread-1", at, &[("title", title)], "");
+        let movement = Log::row(
+            "exercise",
+            "john-sled-push",
+            at,
+            &[
+                ("name", r#""Sled Push""#),
+                ("equipment", r#""machine""#),
+                ("stepKg", "5"),
+            ],
+            "",
+        );
+        let routine = Log::row(
+            "routine",
+            "john-routine-1",
+            at,
+            &[
+                ("entries", r#"[{"exerciseId": "back-squat"}]"#),
+                ("revision", "1"),
+            ],
+            "",
+        );
+        let settled = Log::row(
+            "proposal",
+            "john-proposal-1",
+            at,
+            &[
+                ("routineId", r#""john-routine-1""#),
+                ("intent", r#""remove""#),
+                ("changes", "[]"),
+                ("state", r#""dismissed""#),
+                ("settledAt", "1700000000000"),
+            ],
+            "",
+        );
+
+        let rows = [whole, movement, routine, settled];
+        let state = Log::state_beside(&[Log::new("john", 0, false)], &rows);
+        let store = imported(stores, &state, EpochMs::new(Log::start(2)).unwrap()).await;
+        audited(&store).await
+    })
+    .await;
+
+    assert_eq!(
+        found,
+        [
+            r#"acct:john/gym routine "john-routine-1": name is unset, which gym needs"#,
+            r#"acct:john/gym exercise "john-sled-push": pattern is unset, which gym needs"#,
+            r#"acct:john/gym proposal "john-proposal-1": door is unset, which gym needs"#,
+        ]
+    );
 }
 
 #[tokio::test]

@@ -34,7 +34,7 @@ async fn the_corpus_answers_and_leaves_its_state_on_the_memory_store() {
     let tables = || GymTables::new(MemoryTables, MemoryTables, MemoryTables);
     let differing = claim(&file, &vectors, &InMemory, tables).await;
 
-    assert_eq!(vectors.len(), 410);
+    assert_eq!(vectors.len(), 413);
     assert_eq!(differing, Vec::<String>::new());
 }
 
@@ -49,7 +49,7 @@ async fn the_corpus_answers_and_leaves_its_state_on_postgres() {
     })
     .await;
 
-    assert_eq!(vectors.len(), 410);
+    assert_eq!(vectors.len(), 413);
     assert_eq!(differing, Vec::<String>::new());
 }
 
