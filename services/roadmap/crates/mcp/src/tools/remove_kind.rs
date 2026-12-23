@@ -2,10 +2,11 @@ use actions::edits::{Landed, Replies, Sending};
 use actions::remove_kind::RemoveKind as Removing;
 use domain::plans::remove_kind::KindRemoved;
 use serde_json::json;
+use service_mcp::arguments::Arguments;
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal};
+use crate::arguments::{Refusal, RoadmapArguments};
 use crate::shapes::IntroducedView;
-use crate::wire::WireText;
 
 // `remove_kind`: one kind, named by `id` or its alias `kindId`, taken out of a roadmap's legend.
 pub struct RemoveKind {

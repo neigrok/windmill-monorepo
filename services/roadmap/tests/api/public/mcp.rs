@@ -7,7 +7,7 @@ use axum::Json;
 use axum::http::StatusCode;
 use axum::routing::{post, put};
 use serde_json::{Value, json};
-use server::clock::WallClock;
+use service_shell::clock::WallClock;
 use sync_core::clock::EpochMs;
 use sync_memory::clock::MemoryClock;
 use tokio::io::AsyncWriteExt;
@@ -27,6 +27,7 @@ async fn a_read_key_opens_a_session_reads_through_it_and_ends_it() {
                     "kind": "mcpKey",
                     "id": "k-john",
                     "account": "john-doe",
+                    "name": "Big laptop",
                     "grants": ["roadmap:read"],
                 })),
                 Some("john-doe-session") => Json(json!({
@@ -228,6 +229,7 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
                         "kind": "mcpKey",
                         "id": "k-john",
                         "account": "john-doe",
+                        "name": "Big laptop",
                         "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"],
                     })),
                     Some("john-doe-session") => Json(json!({
@@ -514,6 +516,7 @@ async fn a_write_key_makes_files_branches_and_deletes_a_roadmap_through_the_tool
                     "kind": "mcpKey",
                     "id": "k-john",
                     "account": "john-doe",
+                    "name": "Big laptop",
                     "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"],
                 })),
                 Some(_) | None => Json(json!({"kind": "unknown"})),
@@ -725,6 +728,7 @@ async fn the_longest_imports_land_and_are_read_a_page_at_a_time_and_one_past_the
                         "kind": "mcpKey",
                         "id": "k-john",
                         "account": "john-doe",
+                        "name": "Big laptop",
                         "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"],
                     })),
                     Some("john-doe-session") => Json(json!({
@@ -887,6 +891,7 @@ async fn an_account_s_agents_have_four_messages_that_never_end_and_its_pushes_an
                             "kind": "mcpKey",
                             "id": format!("k-{name}"),
                             "account": name,
+                            "name": "Big laptop",
                             "grants": ["roadmap:read"],
                         })),
                         Some((name, _)) => Json(json!({

@@ -21,7 +21,7 @@ pub async fn tree_progress<C: ServerCalls>(
     let began = Instant::now();
 
     let answered: Result<Response, ApiError> = async {
-        let reader = routes.admission().admit(&headers).await?;
+        let reader = routes.reader(&headers).await?;
         let tree = TreeId::new(&id).map_err(|_| SentError::Tree(id.clone()))?;
 
         let shown = routes.progress().run(&reader, tree).await?;

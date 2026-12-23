@@ -4,8 +4,9 @@ use domain::plans::create_tree::{NewTree, TreeCreated};
 use domain::plans::planned::{BornLegend, SentKind};
 use domain::values::{KindLabel, TreeTitle};
 use serde_json::{Value, json};
+use service_mcp::arguments::Arguments;
 
-use crate::arguments::{Arguments, Refusal, SentText};
+use crate::arguments::{Refusal, RoadmapArguments, SentText};
 use crate::catalogue::Tool;
 
 // `create_tree`: a top-level roadmap of the caller's, born with the legend sent or the default one, filed where asked.

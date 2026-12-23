@@ -5,11 +5,12 @@ use actions::edits::{Landed, Replies, Sending};
 use domain::ids::{StepId, TreeId};
 use domain::plans::delete_node::{Deletion, NodesDeleted};
 use serde_json::json;
+use service_mcp::arguments::Arguments;
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal};
+use crate::arguments::{Refusal, RoadmapArguments};
 use crate::catalogue::Tool;
 use crate::shapes::IntroducedView;
-use crate::wire::WireText;
 
 // `delete_node`: one step named by `nodeId` (or its old spelling `id`) or several by `nodeIds`, deleted in one call.
 pub struct DeleteNode {
@@ -40,7 +41,9 @@ impl DeleteNode {
                 steps
             }
         };
-        let branches = arguments.ids("branches", Deletion::MAX_BRANCHES)?.unwrap_or_default();
+        let branches = arguments
+            .ids("branches", Deletion::MAX_BRANCHES, Arguments::ID_CHARS)?
+            .unwrap_or_default();
         // An id no tree could hold confirms no subtree, so the subtree it was meant for is named as unconfirmed.
         let branches: BTreeSet<TreeId> =
             branches.into_iter().filter_map(|branch| TreeId::new(branch).ok()).collect();

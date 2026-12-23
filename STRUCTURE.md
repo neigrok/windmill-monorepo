@@ -37,6 +37,9 @@ packages/
   api-contract/             shared wire contracts, executable golden fixtures and the JS sync core/client
     agent/                  shared device Coach turn stories and their checker
   sync/                     Rust workspace of the sync engine's server half (docs/foundation/sync-server.md)
+  service/                  Rust workspace of what every product's service shares around its product: the crates
+                            mcp, the MCP protocol, and shell, the credentials, internal doors, public layer,
+                            settings, telemetry, start and stop
 services/
   embedder/                 HTTP sidecar for journal passage vectors
   ai/                       Rust workspace for AI admission, provider calls and allowance accounting:
@@ -47,9 +50,9 @@ services/
                             storage and service, which builds the binary analytics
   roadmap/                  Rust workspace of roadmap's backend:
                             the crate domain, which claims the server's roadmap read vectors, and server,
-                            the binary windmill-roadmap: config, both listeners, health, CORS, rate limit,
-                            the credentials port, the store's claim and the share and gallery pages;
-                            functional tests in tests/api
+                            the binary windmill-roadmap on packages/service: the apps' routes, the share and
+                            gallery pages, the sign-up fork doors and the listing worker; functional tests in
+                            tests/api
   journal/                  Rust workspace of journal's backend:
                             the crate pages, the rules of a page, its save and its signed-out claim; its
                             tests claim the share of journal's vectors those rules decide
@@ -97,9 +100,10 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `embedder.yml` | check pinned vectors and the sidecar HTTP process |
 | `ai.yml` | dependency boundaries, formatting, Clippy, fixture and Postgres tests; hardened image smoke and AI database isolation |
 | `sync.yml` | check the sync server library's crate dependency rule, formatting, Clippy with warnings denied and tests, which run the golden corpus files it claims and give every other one a standing |
+| `service.yml` | on a change to what the products' services share or the sync-server library it builds against: check the package's crate dependency rule, formatting, Clippy with warnings denied and tests, which serve two made-up products whole over PostgreSQL |
 | `subscriptions.yml` | check the subscription service's crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it; check its wire fixtures are what `generate.py` writes and pass `check.py` |
 | `analytics.yml` | on a change to the analytics service, its database's provisioning or what it reads (`packages/api-contract/ai`, `backend/db/schema.sql`): check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which read the AI door's shared example with the service's own adapter and check the AI's shared pools keep one name for each kind; analytics database isolation; the backend reader, which on a database built from `schema.sql` gets every function's count and no table, and fails on a dropped or renamed column a function reads; build its image and run it hardened until it holds its lock, turns healthy and stops on SIGTERM |
-| `roadmap.yml` | on a change to the roadmap service, the sync-server library it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; roadmap database isolation; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
+| `roadmap.yml` | on a change to the roadmap service, the sync-server library and the shared service package it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; roadmap database isolation; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
 | `journal.yml` | on a change to the journal service or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which claim a page's rules in `packages/api-contract/journal/domain` and in the sync corpus's journal vectors |
 | `gym.yml` | on a change to the gym service, the sync-server library it builds against or the vectors it claims: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim the server's share of `packages/api-contract/gym/domain/training-reads.json`, gym's sync corpus and the hashes of its receipts in `packages/api-contract/gym/sync`, and replay random histories against the JS reference |
 | `ops-ci.yml` | on a change to a script the ops workflows run on the production host: test it on synthetic data, reaching no server |

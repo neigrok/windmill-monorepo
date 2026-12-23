@@ -23,12 +23,13 @@ UNITS = {
     "SUBSCRIPTIONS_INPUTS": {"services/subscriptions/": True, RECIPE: True},
     "AI_INPUTS": {"services/ai/": True, RECIPE: True},
     "ANALYTICS_INPUTS": {"services/analytics/": True, RECIPE: True},
-    # Beside its own folder, services/roadmap/Dockerfile copies the sync-server library and two registries: the one the
+    # Beside its own folder, services/roadmap/Dockerfile copies the two shared packages and two registries: the one the
     # service embeds, and the C++ server's, which roadmap-copy reads its source by.
     "ROADMAP_INPUTS": {
         "services/roadmap/": True,
         "services/roadmap/crates/mcp/src/quickstart.md": True,
         "packages/sync/": True,
+        "packages/service/": True,
         "packages/api-contract/roadmap/sync/roadmap.registry.json": True,
         "packages/api-contract/sync/roadmap.registry.json": True,
         RECIPE: True,

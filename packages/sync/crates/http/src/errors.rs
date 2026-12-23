@@ -105,10 +105,18 @@ impl Unserved {
         };
 
         let operation = operation.name();
-        if fault.is_transient() {
-            tracing::warn!(operation, %fault, "a request has no answer");
-        } else {
-            tracing::error!(operation, %fault, "a request has no answer");
+        match &fault {
+            // Its message may hold a person's words, and the process's own panic hook tells its place.
+            ActionFault::Panicked(_) => {
+                let fault = "the request ended in a panic";
+                tracing::error!(operation, %fault, "a request has no answer");
+            }
+            ActionFault::Store(_) | ActionFault::Credentials(_) if fault.is_transient() => {
+                tracing::warn!(operation, %fault, "a request has no answer");
+            }
+            ActionFault::Store(_) | ActionFault::Credentials(_) => {
+                tracing::error!(operation, %fault, "a request has no answer");
+            }
         }
         Self::Logged(outcome)
     }

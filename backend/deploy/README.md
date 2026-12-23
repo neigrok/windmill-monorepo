@@ -637,7 +637,7 @@ so the deploy decides what to replace from what each image is built from. Five u
 | subscription service | `subscriptions-<sha>` | `services/subscriptions/` |
 | AI service | `ai-<sha>` | `services/ai/` |
 | analytics service, while `ANALYTICS_DB_PASSWORD` is set | `analytics-<sha>` | `services/analytics/` |
-| roadmap service | `roadmap-<sha>` | `services/roadmap/`; the sync-server library, `packages/sync/`; the two registries of `packages/api-contract/` it compiles in |
+| roadmap service | `roadmap-<sha>` | `services/roadmap/`; the sync-server library, `packages/sync/`; what every product's service shares, `packages/service/`; the two registries of `packages/api-contract/` it compiles in |
 
 `.github/workflows/backend.yml`, which builds them all, counts for every unit, and Markdown for none;
 `deploy/image_inputs.py` holds the rules. The deploy workflow renders each unit's fingerprint at the

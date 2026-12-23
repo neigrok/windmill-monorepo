@@ -4,7 +4,7 @@ use std::sync::Arc;
 use futures_util::SinkExt;
 use reqwest::Method;
 use serde_json::{Value, json};
-use server::clock::WallClock;
+use service_shell::clock::WallClock;
 use sqlx::{Connection, PgConnection};
 use tokio_tungstenite::tungstenite::Message;
 

@@ -14,6 +14,7 @@ on:
       - 'services/analytics/**'
       - 'services/roadmap/**'
       - 'packages/sync/**'
+      - 'packages/service/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/subscriptions/*.json'
       - 'packages/api-contract/sync/corpus/envelope/credentials.json'
@@ -33,6 +34,7 @@ on:
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
       - '!packages/sync/**/*.md'
+      - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
   pull_request:
     paths:
@@ -43,6 +45,7 @@ on:
       - 'services/analytics/**'
       - 'services/roadmap/**'
       - 'packages/sync/**'
+      - 'packages/service/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/subscriptions/*.json'
       - 'packages/api-contract/sync/corpus/envelope/credentials.json'
@@ -63,6 +66,7 @@ on:
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
       - '!packages/sync/**/*.md'
+      - '!packages/service/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
   workflow_dispatch:
 
@@ -394,6 +398,7 @@ jobs:
           context: services/roadmap
           build-contexts: |
             sync=packages/sync
+            service=packages/service
             contract=packages/api-contract
           build-args: SENTRY_RELEASE=${{ github.sha }}
           push: true
