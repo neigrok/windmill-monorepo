@@ -74,11 +74,11 @@ struct WorkoutProposalsTests {
     let writes: [(reason: String, write: (Harness) throws -> Void)] = [
       ("replaced", { phone in
         let newer = ProposeWorkout(id: ID("wproposal2"), sessionId: WorkoutPlanTests.sessionId, entries: [WorkoutPlanTests.entries[1]], summary: "")
-        #expect(try phone.runner.run(newer).receipt != nil)
+        _ = try committed(phone.runner.run(newer))
       }),
       ("workout-changed", { phone in
-        #expect(try WorkoutPlanTests.revise(phone, [.setRest(index: 1, restSeconds: 90)]).receipt != nil)
-        #expect(try WorkoutPlanTests.revise(phone, [.setRest(index: 1, restSeconds: 120)]).receipt != nil)
+        _ = try committed(WorkoutPlanTests.revise(phone, [.setRest(index: 1, restSeconds: 90)]))
+        _ = try committed(WorkoutPlanTests.revise(phone, [.setRest(index: 1, restSeconds: 120)]))
       }),
     ]
     for (reason, write) in writes {
