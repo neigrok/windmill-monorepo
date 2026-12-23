@@ -85,8 +85,9 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
   var hidden = false
   // The plan the workout started with, kept from the first change this phone makes to it.
   var startedPlan: SessionPlan?
-  // Gym's device rows share the prefix, so a walk is known by its workout's id.
+  // Gym's other device rows share the prefix; a walk is the one that holds an order.
   static let rowPrefix = "rack:"
+  static func isWalk(_ row: JSON) -> Bool { if case .array? = row["order"] { true } else { false } }
   static func key(_ session: ID<Session>) -> String { rowPrefix + "\(session.record)" }
   // Engine §7.7 write map step 1's keys for gym: a start the server joined to the workout already open takes the walk this
   // phone kept under the id it minted to the joined workout.
@@ -143,13 +144,14 @@ struct KeepWorkoutWalk: Action {
   }
 }
 
-// The walks of finished workouts, forgotten as a receipt closes, with any whose receipt the app closed on before.
-struct ForgetFinishedWalks: Action {
+// Every walk but the open workout's, forgotten as a receipt closes: its own, one whose receipt the app closed on before, and
+// one whose workout has been discarded since, here or on another phone.
+struct ForgetPastWalks: Action {
   var scope: ScopeRef { Gym.scope }
   func load(_ read: Reader) throws -> [String] {
     let rows = try read.devices(prefix: WorkoutWalk.rowPrefix)
-    let finished = try read.repository(Session.self).all(in: .drawn).filter { !$0.isOpen }
-    return finished.map { WorkoutWalk.key($0.id) }.filter { rows[$0] != nil }
+    let open = Set(try read.repository(Session.self).all(in: .drawn).filter(\.isOpen).map { WorkoutWalk.key($0.id) })
+    return rows.members.filter { WorkoutWalk.isWalk($0.value) && !open.contains($0.key) }.map(\.key)
   }
   func decide(_ keys: [String], ids: IDSource) -> Decision<Void, GymRefusal> {
     guard !keys.isEmpty else { return .unchanged(()) }
@@ -684,7 +686,7 @@ struct LogWorkoutSet: Action {
     receipt = nil; if handoff == nil { handoff = .detail(sessionId) }; message = nil
     walk.startedPlan = nil
     // A walk that could not be forgotten waits for the next receipt.
-    do { _ = try gym.runner.run(ForgetFinishedWalks()) } catch { gym.report("gym_action", error) }
+    do { _ = try gym.runner.run(ForgetPastWalks()) } catch { gym.report("gym_action", error) }
   }
   // Discard removes the workout its question named, open here or finished elsewhere since, as one act: none of it waits
   // here after, not a rack save, a receipt or a way out.

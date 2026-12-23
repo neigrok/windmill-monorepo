@@ -1045,7 +1045,8 @@ the movement picker's written-program door opens You signed out or paused, Coach
 `gym.startWorkout(routineId:)` never joins an open workout (`joinOpenSession: false`); with one
 open, the start is refused and the open workout returns. The device row `rack:<session-id>` holds
 the workout's movement order, selected movement and hidden status; a start the server joins to the workout already
-open, as one an earlier build queued can be, takes the row to the joined session (`WorkoutWalk.renameDeviceKey`). Lifting above the plan only
+open, as one an earlier build queued can be, takes the row to the joined session (`WorkoutWalk.renameDeviceKey`). A closing
+receipt forgets every walk but the open workout's (`ForgetPastWalks`). Lifting above the plan only
 logs the set; a routine's targets change in the routine editor, through Coach's proposals or through the receipt's
 Save to ‹routine›. A set logged before the clock passes the latest set completes 1 ms
 after it, so every surface draws sets in logged order. Before the engine changes the replica,
