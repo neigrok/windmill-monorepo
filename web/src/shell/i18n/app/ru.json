@@ -4,12 +4,12 @@
   "shell.chrome.rooms": "Разделы",
   "shell.chrome.roomActions": "Другие действия",
   "shell.home.notOpen": "ещё не открыт",
-  "shell.home.preOpenBody": "{tagline} — этот раздел ещё не открыт. На его странице написано, на каком он этапе.",
+  "shell.home.preOpenBody": "{tagline} — раздел ещё не открыт. На его странице написано, как там дела.",
   "shell.home.readAbout": "Подробнее →",
-  "shell.home.statusBoth": "{openCount, plural, one {Сегодня открыт раздел} few {Сегодня открыты разделы} many {Сегодня открыты разделы} other {Сегодня открыты разделы}}: {open}; {preOpenCount, plural, one {раздел {preOpen} откроется позже} few {разделы {preOpen} откроются позже} many {разделы {preOpen} откроются позже} other {разделы {preOpen} откроются позже}}.",
-  "shell.home.statusOpen": "{count, plural, one {Сегодня открыт раздел} few {Сегодня открыты разделы} many {Сегодня открыты разделы} other {Сегодня открыты разделы}}: {products}.",
-  "shell.home.statusPreOpen": "{count, plural, one {Раздел {products} откроется позже} few {Разделы {products} откроются позже} many {Разделы {products} откроются позже} other {Разделы {products} откроются позже}}.",
-  "shell.install.copy": "Добавь Windmill на главный экран — он откроется даже офлайн.",
+  "shell.home.statusBoth": "{openCount, plural, one {Уже открыт раздел} few {Уже открыты разделы} many {Уже открыты разделы} other {Уже открыты разделы}}: {open}; {preOpenCount, plural, one {{preOpen} подтянется позже} few {{preOpen} подтянутся позже} many {{preOpen} подтянутся позже} other {{preOpen} подтянутся позже}}.",
+  "shell.home.statusOpen": "{count, plural, one {Уже открыт раздел} few {Уже открыты разделы} many {Уже открыты разделы} other {Уже открыты разделы}}: {products}.",
+  "shell.home.statusPreOpen": "{count, plural, one {{products} подтянется позже} few {{products} подтянутся позже} many {{products} подтянутся позже} other {{products} подтянутся позже}}.",
+  "shell.install.copy": "Добавь Windmill на главный экран — он откроется даже без интернета.",
   "shell.install.install": "Установить",
   "shell.install.notNow": "Не сейчас"
 }

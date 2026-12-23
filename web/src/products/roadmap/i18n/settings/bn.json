@@ -1,12 +1,12 @@
 {
-  "roadmap.export.action": "রোডম্যাপ এক্সপোর্ট করুন",
-  "roadmap.export.detail": "Markdown-এর একটি .zip। প্রতিটি রোডম্যাপের আলাদা ফাইল, গাইডসহ।",
-  "roadmap.export.done": "{count, plural, one {#টি রোডম্যাপ এক্সপোর্ট হয়েছে।} other {#টি রোডম্যাপ এক্সপোর্ট হয়েছে।}}",
-  "roadmap.export.failed": "এখন এক্সপোর্ট ফাইল তৈরি করা গেল না। আবার চেষ্টা করুন।",
+  "roadmap.export.action": "রোডম্যাপ এক্সপোর্ট করো",
+  "roadmap.export.detail": "Markdown-এর একটা .zip। একেকটা রোডম্যাপের একেকটা ফাইল, গাইডও থাকবে।",
+  "roadmap.export.done": "{count, plural, one {#টা রোডম্যাপ এক্সপোর্ট হয়েছে।} other {#টা রোডম্যাপ এক্সপোর্ট হয়েছে।}}",
+  "roadmap.export.failed": "এক্সপোর্টের ফাইলটা এখন তৈরি হলো না। আবার চেষ্টা করো।",
   "roadmap.export.label": "এক্সপোর্ট",
-  "roadmap.export.nothing": "এক্সপোর্ট করার মতো এখনো কোনো রোডম্যাপ নেই।",
-  "roadmap.export.partial": "{total, plural, one {#টি রোডম্যাপের} other {#টি রোডম্যাপের}} মধ্যে {count}টি এক্সপোর্ট হয়েছে।",
+  "roadmap.export.nothing": "এক্সপোর্ট করার মতো রোডম্যাপ এখনো নেই।",
+  "roadmap.export.partial": "{total, plural, one {#টা রোডম্যাপের} other {#টা রোডম্যাপের}} মধ্যে {count}টা এক্সপোর্ট হয়েছে।",
   "roadmap.export.preparing": "তৈরি হচ্ছে…",
-  "roadmap.settings.purpose": "আপনার রোডম্যাপগুলো, ফাইল হিসেবে।",
-  "roadmap.settings.purposeSignedOut": "এই ব্রাউজারে থাকা আপনার রোডম্যাপগুলো, ফাইল হিসেবে।"
+  "roadmap.settings.purpose": "তোমার রোডম্যাপগুলো, ফাইল করে।",
+  "roadmap.settings.purposeSignedOut": "এই ব্রাউজারে থাকা তোমার রোডম্যাপগুলো, ফাইল করে।"
 }

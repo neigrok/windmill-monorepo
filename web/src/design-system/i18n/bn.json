@@ -1,11 +1,11 @@
 {
   "ds.chart.focusedLabel": "{chart}। {point}",
-  "ds.chart.hint": "কোনো সেশন দেখতে পয়েন্টার রাখুন বা ← → চাপুন",
+  "ds.chart.hint": "কোনো সেশন দেখতে মাউস রাখো, না হয় ← → চাপো",
   "ds.chart.label": "চার্ট",
-  "ds.crash.message": "এই স্ক্রিনে একটা সমস্যা হয়েছে।",
-  "ds.crash.reload": "রিলোড করুন",
-  "ds.dialog.close": "বন্ধ করুন",
-  "ds.tabRail.label": "বিভাগ",
-  "ds.tag.remove": "সরান",
-  "ds.toast.dismiss": "সরিয়ে দিন"
+  "ds.crash.message": "এই স্ক্রিনে কিছু একটা গোলমাল হয়েছে।",
+  "ds.crash.reload": "রিলোড করো",
+  "ds.dialog.close": "বন্ধ করো",
+  "ds.tabRail.label": "Windmill-এর অ্যাপ",
+  "ds.tag.remove": "সরাও",
+  "ds.toast.dismiss": "সরিয়ে দাও"
 }

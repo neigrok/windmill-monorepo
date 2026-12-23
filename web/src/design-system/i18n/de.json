@@ -1,11 +1,11 @@
 {
   "ds.chart.focusedLabel": "{chart}. {point}",
-  "ds.chart.hint": "Mit der Maus oder ← → siehst du die einzelnen Trainings",
+  "ds.chart.hint": "Fahr mit der Maus drüber oder nimm ← →, dann siehst du die einzelnen Trainings",
   "ds.chart.label": "Diagramm",
-  "ds.crash.message": "Auf diesem Bildschirm ist etwas schiefgelaufen.",
+  "ds.crash.message": "Hier ist gerade was schiefgelaufen.",
   "ds.crash.reload": "Neu laden",
   "ds.dialog.close": "Schließen",
   "ds.tabRail.label": "Bereiche",
-  "ds.tag.remove": "Entfernen",
+  "ds.tag.remove": "Rausnehmen",
   "ds.toast.dismiss": "Ausblenden"
 }

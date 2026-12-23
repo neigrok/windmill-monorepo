@@ -15,7 +15,6 @@ use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
 use actions::reads::StoreReads;
-use axum::extract::DefaultBodyLimit;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -30,6 +29,7 @@ use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
 use crate::engine_calls::ServedCalls;
 use crate::errors::ApiError;
+use crate::public::body::BodyReader;
 use crate::public::routes::mcp::McpRoute;
 use crate::public::routes::protected_resource::ProtectedResource;
 
@@ -54,7 +54,6 @@ pub fn router<C: ServerCalls + 'static>(
                 .delete(ServedMcp::delete)
                 .options(ServedMcp::preflight),
         )
-        .layer(DefaultBodyLimit::max(ServedMcp::BODY_BYTES))
         .with_state(mcp);
     let discovery = Router::new()
         .route(ProtectedResource::PATH, get(ProtectedResource::get))
@@ -75,9 +74,10 @@ pub fn router<C: ServerCalls + 'static>(
     mcp_routes.merge(discovery).merge(app_routes)
 }
 
-// What the apps' REST routes act through: the credential admission and one action each.
+// What the apps' REST routes act through: the credential admission, the fork's bodies and one action each.
 pub struct AppRoutes<C> {
     admission: AppAdmission<CredentialCache<PlatformCredentials>>,
+    fork_bodies: BodyReader,
     fork: ForkTree<PgStore, C>,
     progress: ReadProgress<PgStore>,
     activity: ReadActivity<PgStore, PgActivity>,
@@ -87,6 +87,7 @@ pub struct AppRoutes<C> {
 impl<C: ServerCalls> AppRoutes<C> {
     pub fn new(
         admission: AppAdmission<CredentialCache<PlatformCredentials>>,
+        fork_bodies: BodyReader,
         fork: ForkTree<PgStore, C>,
         progress: ReadProgress<PgStore>,
         activity: ReadActivity<PgStore, PgActivity>,
@@ -94,6 +95,7 @@ impl<C: ServerCalls> AppRoutes<C> {
     ) -> Self {
         Self {
             admission,
+            fork_bodies,
             fork,
             progress,
             activity,
@@ -103,6 +105,10 @@ impl<C: ServerCalls> AppRoutes<C> {
 
     pub fn admission(&self) -> &AppAdmission<CredentialCache<PlatformCredentials>> {
         &self.admission
+    }
+
+    pub fn fork_bodies(&self) -> &BodyReader {
+        &self.fork_bodies
     }
 
     pub fn fork(&self) -> &ForkTree<PgStore, C> {

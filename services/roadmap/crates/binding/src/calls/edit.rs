@@ -108,18 +108,11 @@ impl EditCall {
     }
 
     // A refused plan's call, which declines, so a reply its request stored answers where one is.
-    pub fn declined(
-        codec: &RecordCodec,
-        tool: &'static str,
-        args: &str,
-        edited: &EditedTree,
-    ) -> Self {
-        let admit = PlannedAdmit::new(edited.scope(codec), Vec::new(), Vec::new());
-
+    pub fn declined(tool: &'static str, args: &str) -> Self {
         Self {
             tool,
             args: Json::String(args.into()),
-            plan: CallPlan::Declined { admit },
+            plan: CallPlan::declined(),
         }
     }
 }

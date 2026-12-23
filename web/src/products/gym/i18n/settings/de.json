@@ -1,14 +1,14 @@
 {
-  "gym.settings.typedInKg": "Nachträge, Korrekturen und Vorgaben in Routinen gibst du in kg ein.",
+  "gym.settings.typedInKg": "Nachträge, Korrekturen und Vorgaben in Routinen tippst du in kg ein.",
   "gym.settings.units": "Einheiten",
   "gym.settings.unitsLabel": "Gewichtseinheit",
   "gym.settings.restOff": "Aus",
-  "gym.settings.notSaved": "Die Einstellung wurde nicht gespeichert – {reason}.",
+  "gym.settings.notSaved": "Die Einstellung ist noch nicht gespeichert – {reason}.",
   "gym.settings.restDefault": "Standardpause",
   "gym.settings.restDefaultMeta": "Für Übungen auf „Standard“",
   "gym.settings.restDefaultFollowed": "Für Übungen auf „Standard“ · gilt auch für {workout}",
-  "gym.settings.restSound": "Pausenton",
-  "gym.settings.restSoundMeta": "Ein Ton und eine Vibration, wenn die Pause vorbei ist",
+  "gym.settings.restSound": "Ton nach der Pause",
+  "gym.settings.restSoundMeta": "Ein Ton und eine Vibration, wenn die Pause rum ist",
   "gym.settings.saved": "Gespeichert",
   "gym.settings.purpose": "Einheiten und Pausen in deinem Trainingslog.",
   "gym.settings.open": "Öffnen"

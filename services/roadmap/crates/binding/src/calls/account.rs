@@ -45,7 +45,7 @@ impl AccountCall {
         reply: String,
     ) -> Self {
         let mut admits = PlannedAdmit::all(codec, writes).into_iter();
-        let first = admits.next().unwrap_or_else(AccountCall::writeless);
+        let first = admits.next().unwrap_or_else(PlannedAdmit::writeless);
         let kept: Vec<PlannedAdmit> = admits.collect();
 
         // Each kept admit pins its own scope's head, so the first pins the rest: the scopes the receipt counted.
@@ -68,18 +68,8 @@ impl AccountCall {
         Self {
             tool,
             args: Json::String(args.into()),
-            plan: CallPlan::Declined {
-                admit: AccountCall::writeless(),
-            },
+            plan: CallPlan::declined(),
         }
-    }
-
-    pub fn writeless() -> PlannedAdmit {
-        let Ok(account) = ScopeRef::new("self/roadmap") else {
-            unreachable!("the caller's roadmap scope is a scope reference");
-        };
-
-        PlannedAdmit::new(account, Vec::new(), Vec::new())
     }
 }
 

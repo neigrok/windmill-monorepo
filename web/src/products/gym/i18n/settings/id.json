@@ -1,15 +1,15 @@
 {
-  "gym.settings.typedInKg": "Latihan sebelumnya, koreksi, dan target rutinitas tetap diketik dalam kg.",
+  "gym.settings.typedInKg": "Latihan lama, perubahan set, dan target rutinitas tetap diketik dalam kg.",
   "gym.settings.units": "Satuan",
   "gym.settings.unitsLabel": "Satuan berat",
-  "gym.settings.restOff": "Nonaktif",
-  "gym.settings.notSaved": "Pengaturan gagal disimpan karena {reason}.",
-  "gym.settings.restDefault": "Istirahat bawaan",
-  "gym.settings.restDefaultMeta": "Untuk gerakan dengan Bawaan",
-  "gym.settings.restDefaultFollowed": "Untuk gerakan dengan Bawaan · {workout} mengikutinya",
+  "gym.settings.restOff": "Mati",
+  "gym.settings.notSaved": "Pengaturannya belum kesimpan, soalnya {reason}.",
+  "gym.settings.restDefault": "Istirahat default",
+  "gym.settings.restDefaultMeta": "Buat gerakan yang pakai Default",
+  "gym.settings.restDefaultFollowed": "Buat gerakan yang pakai Default · {workout} ikut",
   "gym.settings.restSound": "Suara istirahat",
-  "gym.settings.restSoundMeta": "Nada dan getar saat istirahat selesai",
-  "gym.settings.saved": "Tersimpan",
+  "gym.settings.restSoundMeta": "Bunyi dan getar pas istirahatnya selesai",
+  "gym.settings.saved": "Udah disimpan",
   "gym.settings.purpose": "Satuan dan istirahat di log latihanmu.",
   "gym.settings.open": "Buka"
 }

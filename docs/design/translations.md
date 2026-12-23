@@ -1,41 +1,63 @@
 # Translations
 
 Windmill speaks English, the source, and seven more languages. This page says how a translation is written and
-which word each language has settled on. [The communication guide](communication.md) rules the voice in all eight;
-[web](../../web/CLAUDE.md#localization) and [iPhone](../../apps/ios/App/README.md#localization) say where a string
-lives and what the checks hold.
+which word each language has settled on. [The communication guide](communication.md) holds what Windmill says and
+claims; [web](../../web/CLAUDE.md#localization) and [iPhone](../../apps/ios/App/README.md#localization) say where a
+string lives and what the checks hold.
 
-## Write it, don't convert it
+## Say it the way people say it
 
-A translation passes when a native reader would not guess there was an English original. The usual fault is a correct
-sentence nobody would say.
+A translation is written in the language people speak every day: informal over formal, and each word chosen for the
+feeling it carries as well as for its meaning. A sentence can be correct, clear and still cold.
 
-1. Know the place first: a button, a heading, an error, a marketing line. One English word is often two words
-   elsewhere: *Set* the noun and the verb, *Links* between steps and on the web, *All* of a list and of a period.
-2. Say what the English means there, in the order and the number of clauses your language would use.
-3. Read the result alone, without the English beside it. If you can hear English under it, write it again.
+**The test: say the string out loud to a friend.** If your voice turns into a recorded announcement, write it again.
 
-What gives a translation away:
+- Use the everyday verb and not its written twin, the contractions and particles people really use, short sentences
+  and fragments, the loanword where that is what people say.
+- Stop before slang: no swearing, nothing only one age or one region says, no misspellings for effect, nothing that
+  will be embarrassing in two years. Spoken means neither jokes nor exclamation marks.
+- Read the result alone, without the English beside it. If you can hear English under it, it is not done.
 
-- English syntax: a possessive on every noun, a pronoun the language drops, a passive or a verbal noun where people
-  use a verb.
-- A metaphor carried over by its words: something that "lands in", "lives in", "is kept" or "is set aside".
-- "Just now" beside something that has already failed. Say what failed and what to do.
-- The em dash as a universal joint. Use the language's own punctuation, quotation marks and spaces.
-- One thing under two names, or a sentence that quotes a button in other words than the button's.
-- Grammar that holds for one value of an argument only, or that assumes the person's gender.
+## See the person in that second
 
-A sentence about price, privacy, law or lost data keeps every fact. Everything else may be reshaped.
+| Moment | How it is said |
+|---|---|
+| Between two sets | The shortest words lifters use with each other. |
+| A workout or a step finished | Glad for them, briefly, as a training partner is. |
+| The journal at night | Quiet and close. Informal means soft here, and nothing they wrote is judged. |
+| Something failed | Their words are safe, if they are; then what to do. No "error", no "unable". |
+| Deleting for good | Plain and serious: what goes, and that it does not come back. |
+| An empty screen | An open door, not a report that nothing was found. |
+| Paying, privacy, AI | Straight, with no salesman and no lawyer. |
+
+A sentence about price, privacy, law, sharing or lost data keeps every fact. Informal wording blurs facts easily: a
+dropped particle can turn "no longer" into "more", and a word for prepaid credit promises that an allowance carries
+over. Check these against the English last.
+
+## Names that are English pictures
+
+*Roadmap*, *skill tree*, *fork*, *branch*, *graph* and *echoes* are pictures an English reader no longer sees. Translated word
+for word they come alive again, and the person sees a map for driving, a plant or a noise in a cave. So none of them
+is translated literally:
+
+- **Roadmap** is the English word, written the way people write it in a chat, for the thing and for the room.
+- **Skill tree** is the English term where people know or search for it, or a plain description: steps, each one opening
+  the next. A person's "tree" is their roadmap.
+- For the rest, ask what someone sees when they hear your word. If it is the literal object, take the word people
+  use or say what happens. "Growing" beside "body" is getting taller.
+
+*Windmill*, *Windmill One*, *Coach* and *Talk* are names and stay as they are.
 
 ## Address and buttons
 
 | | German | Spanish | French | Portuguese (Brazil) | Russian | Bengali | Indonesian |
 |---|---|---|---|---|---|---|---|
-| The person is | du | tú | tu | você | ты | আপনি | kamu |
-| A button is | infinitive | infinitive | infinitive | infinitive | infinitive | polite imperative (করুন) | bare verb |
+| The person is | du | tú | tu | você | ты | তুমি | kamu |
+| A button is | infinitive | infinitive | infinitive | infinitive | infinitive | তুমি imperative (করো) | bare verb |
 
 Spanish is one text for Spain and Latin America, and Bengali one for Bangladesh and West Bengal: take the word both
-sides use.
+sides use. French drops *ne* as speech does, except where the sentence could then be read as its opposite. No sentence
+assumes the person's gender.
 
 ## Words
 
@@ -43,26 +65,26 @@ One thing has one name on every surface. Change a word here and in every string 
 
 | English | German | Spanish | French | Portuguese (Brazil) | Russian | Bengali | Indonesian |
 |---|---|---|---|---|---|---|---|
-| roadmap | Roadmap | hoja de ruta | parcours | roteiro | карта | রোডম্যাপ | roadmap |
-| skill tree | Skilltree | árbol de habilidades | arbre de compétences | árvore de habilidades | дерево навыков | স্কিল ট্রি | skill tree |
-| step | Schritt | paso | étape | etapa | шаг | ধাপ | langkah |
-| Up next | Als Nächstes | Disponible | À faire | A seguir | На очереди | এরপর | Berikutnya |
-| Locked | Gesperrt | Bloqueado | Verrouillé | Bloqueadas | Заблокировано | লক করা | Terkunci |
-| kind | Kategorie | tipo | type | tipo | тип | ধরন | jenis |
-| fork | kopieren | copiar | dupliquer | copiar | скопировать | কপি নেওয়া | salin |
-| echoes | Echos | ecos | échos | ecos | отголоски | প্রতিধ্বনি | gema |
-| the training log | Log | registro | carnet | registro | журнал | লগ | log |
-| workout | Training | entrenamiento | séance | treino | тренировка | ওয়ার্কআউট | latihan |
-| routine | Routine | rutina | routine | rotina | комплекс | রুটিন | rutinitas |
-| movement | Übung | ejercicio | exercice | exercício | упражнение | ব্যায়াম | gerakan |
+| roadmap | Roadmap | roadmap | roadmap | roadmap | роадмап | রোডম্যাপ | roadmap |
+| step | Schritt | paso | étape | passo | шаг | ধাপ | langkah |
+| Up next | Als Nächstes | Te toca | À faire | Próximos | На очереди | এরপর | Habis ini |
+| Locked | Gesperrt | Bloqueado | Bloqué | Bloqueados | Пока закрыто | লক | Terkunci |
+| Board | Liste | Tablero | Tableau | Quadro | Доска | বোর্ড | Board |
+| Graph | Übersicht | Esquema | Schéma | Esquema | Схема | ডায়াগ্রাম | Diagram |
+| fork | kopieren | copiar | copier | copiar | скопировать себе | কপি নাও | salin |
+| echoes | von früher | ecos | échos | lembranças | похожие записи | পুরোনো কথা | tulisan lama |
+| Gym, the room | Training | Gym | Muscu | Treino | Тренировки | জিম | Gym |
+| the training log | Log | entrenos | carnet | treinos | журнал | লগ | log |
+| workout | Training | entreno | séance | treino | тренировка | ওয়ার্কআউট | latihan |
+| routine | Routine | rutina | routine | ficha | план | রুটিন | rutinitas |
+| movement | Übung | ejercicio | exo | exercício | упражнение | এক্সারসাইজ | gerakan |
 | set | Satz | serie | série | série | подход | সেট | set |
-| Log set | Satz eintragen | Registrar serie | Valider la série | Registrar série | Записать подход | সেট লগ করুন | Catat set |
-| Weigh in | Gewicht eintragen | Registrar peso | Nouvelle pesée | Registrar peso | Записать вес | ওজন লিখুন | Timbang badan |
-| Apply (a proposal) | Übernehmen | Aplicar | Appliquer | Aplicar | Применить | প্রয়োগ করুন | Terapkan |
-| Discard | Verwerfen | Descartar | Supprimer | Descartar | Удалить | বাদ দিন | Buang |
-| Retry | Erneut versuchen | Reintentar | Réessayer | Tentar de novo | Повторить | আবার চেষ্টা করুন | Coba lagi |
-| Sign in | Anmelden | Iniciar sesión | Se connecter | Entrar | Войти | সাইন ইন করুন | Masuk |
-| plan (paid) | Tarif | plan | offre | plano | тариф | প্ল্যান | paket |
-| AI allowance | KI-Kontingent | cupo de IA | quota d’IA | cota de IA | лимит ИИ | AI লিমিট | jatah AI |
-
-*Windmill*, *Windmill One*, *Coach* and *Talk* are names and stay as they are.
+| Log set | Satz eintragen | Anotar serie | Noter la série | Anotar série | Записать подход | সেট লেখো | Catat set |
+| Weigh in | Gewicht eintragen | Anotar peso | Noter mon poids | Anotar peso | Взвеситься | ওজন লেখো | Timbang badan |
+| suggestion | Vorschlag | propuesta | proposition | sugestão | правки | সাজেশন | saran |
+| Apply (a suggestion) | Übernehmen | Aceptar | Valider | Aceitar | Применить | বদলে দাও | Pakai |
+| Discard | Wegwerfen | Borrar | Jeter | Jogar fora | Удалить | বাদ দাও | Buang |
+| Retry | Nochmal versuchen | Probar otra vez | Réessayer | Tentar de novo | Ещё раз | আবার চেষ্টা করো | Coba lagi |
+| Sign in | Anmelden | Entrar | Se connecter | Entrar | Войти | লগ ইন | Login |
+| plan (paid) | Tarif | plan | formule | plano | тариф | প্ল্যান | paket |
+| AI allowance | KI-Limit | límite de IA | quota d’IA | limite de IA | лимит ИИ | AI লিমিট | jatah AI |

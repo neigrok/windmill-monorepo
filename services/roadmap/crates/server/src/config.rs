@@ -88,13 +88,57 @@ impl ListenAddress {
     }
 }
 
+// What requests hold in memory, one setting in two rooms: what an agent holds is never room its account's phone needs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeldRooms {
+    doors: ByteCount,
+    agents: ByteCount,
+}
+
+impl HeldRooms {
+    // A quarter: two of the longest answers fit the doors at 256 MiB, and one beside 28 MiB of pushes at 128.
+    pub const AGENTS_PART: usize = 4;
+
+    pub fn new(variable: &'static str, held: ByteCount) -> Result<Self, ConfigError> {
+        let agents = held.get() / Self::AGENTS_PART;
+        let doors = held.get() - agents;
+        if doors < Allowance::CLIENT_HELD.get() {
+            let least = Allowance::CLIENT_HELD.get() * Self::AGENTS_PART / (Self::AGENTS_PART - 1);
+            return Err(ConfigError::HoldsNoWholeAnswer {
+                variable,
+                least: ByteCount::new(least),
+                longest: Allowance::CLIENT_HELD,
+            });
+        }
+
+        Ok(Self {
+            doors: ByteCount::new(doors),
+            agents: ByteCount::new(agents),
+        })
+    }
+
+    // The sync doors' bodies and answers, and the apps' own.
+    pub fn doors(self) -> ByteCount {
+        self.doors
+    }
+
+    pub fn agents(self) -> ByteCount {
+        self.agents
+    }
+
+    // One account's agents fill half of their room at most, so another account's find the rest.
+    pub fn account_agents(self) -> ByteCount {
+        ByteCount::new(self.agents.get() / 2)
+    }
+}
+
 // The environment read once as the service starts; the composition root hands each part its own piece.
 pub struct Config {
     public_address: ListenAddress,
     internal_address: ListenAddress,
     internal_secret: Secret,
     database: DatabaseConfig,
-    doors_held: ByteCount,
+    held: HeldRooms,
     origins: AllowedOrigins,
     mcp: McpConfig,
     platform: PlatformConfig,
@@ -118,13 +162,9 @@ impl Config {
         let internal_secret = Secret::new(variables.required("ROADMAP_INTERNAL_SECRET")?);
 
         let database = DatabaseConfig::new(variables)?;
-        let doors_held = variables.mebibytes("ROADMAP_DOORS_HELD_MIB", Self::DOORS_HELD_MIB)?;
-        if doors_held < Allowance::CLIENT_HELD {
-            return Err(ConfigError::HoldsNoWholeAnswer {
-                variable: "ROADMAP_DOORS_HELD_MIB",
-                longest: Allowance::CLIENT_HELD,
-            });
-        }
+        let doors_held = "ROADMAP_DOORS_HELD_MIB";
+        let held = variables.mebibytes(doors_held, Self::DOORS_HELD_MIB)?;
+        let held = HeldRooms::new(doors_held, held)?;
 
         let origins = AllowedOrigins::new(variables)?;
         let mcp = McpConfig::new(variables)?;
@@ -135,7 +175,7 @@ impl Config {
             internal_address,
             internal_secret,
             database,
-            doors_held,
+            held,
             origins,
             mcp,
             platform: PlatformConfig::new(variables)?,
@@ -161,9 +201,9 @@ impl Config {
         &self.database
     }
 
-    // What the doors' exchanges may hold in memory at once, their bodies and answers not yet sent.
-    pub fn doors_held(&self) -> ByteCount {
-        self.doors_held
+    // What exchanges may hold in memory at once, their bodies and answers not yet sent.
+    pub fn held(&self) -> HeldRooms {
+        self.held
     }
 
     pub fn origins(&self) -> &AllowedOrigins {
@@ -528,7 +568,9 @@ mod tests {
             ],
             [16, 4]
         );
-        assert_eq!(config.doors_held(), ByteCount::new(134_217_728));
+        let held = config.held();
+        let held = [held.doors(), held.agents(), held.account_agents()].map(ByteCount::get);
+        assert_eq!(held, [100_663_296, 33_554_432, 16_777_216]);
         assert_eq!(database.connect().get_database(), Some("windmill_roadmap"));
         assert_eq!(
             database.connect().get_application_name(),
@@ -575,7 +617,7 @@ mod tests {
                 Some("mysql://db/windmill_roadmap".into()),
             ),
             ("ROADMAP_ENGINE_CONNECTIONS", Some("0".into())),
-            ("ROADMAP_DOORS_HELD_MIB", Some("67".into())),
+            ("ROADMAP_DOORS_HELD_MIB", Some("90".into())),
             ("ROADMAP_INTERNAL_ADDRESS", Some("localhost".into())),
             ("ROADMAP_INTERNAL_ADDRESS", Some("big host:8087".into())),
             (
@@ -618,7 +660,8 @@ mod tests {
                 "ROADMAP_DATABASE_URL is not set",
                 "ROADMAP_DATABASE_URL is not a PostgreSQL URL, such as postgresql://user:password@host:5432/database",
                 "ROADMAP_ENGINE_CONNECTIONS is not a whole number above 0",
-                "ROADMAP_DOORS_HELD_MIB is below 68, the MiB the longest answer a door gives takes",
+                "ROADMAP_DOORS_HELD_MIB is below 91, the MiB whose part for the sync doors holds the 68 their longest answer \
+                 takes",
                 "ROADMAP_INTERNAL_ADDRESS is not a host and a port, such as 0.0.0.0:8086",
                 "ROADMAP_INTERNAL_ADDRESS is not a host and a port, such as 0.0.0.0:8086",
                 "ROADMAP_PUBLIC_ADDRESS is not a host and a port, such as 0.0.0.0:8086",

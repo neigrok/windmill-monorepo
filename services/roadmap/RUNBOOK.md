@@ -42,7 +42,7 @@ docker build --build-context sync=packages/sync --build-context contract=package
 | `ROADMAP_PUBLIC_ADDRESS` | `0.0.0.0:8086` | the public listener, which only Caddy reaches |
 | `ROADMAP_INTERNAL_ADDRESS` | `0.0.0.0:8087` | the internal listener. Production names the service's alias on the `internal-doors` network, `roadmap-internal:8087`, so it answers there only |
 | `ROADMAP_ENGINE_CONNECTIONS` | `8` | the engine's pool, one worker for each connection. Production sets `2` ([Memory](#memory)) |
-| `ROADMAP_DOORS_HELD_MIB` | `256` | the MiB of bodies and answers the sync doors may hold, `68` or more, so the longest answer fits. Production sets `128` ([Memory](#memory)) |
+| `ROADMAP_DOORS_HELD_MIB` | `256` | the MiB requests may hold: a quarter for the bodies of `/roadmap/mcp`, the rest for the sync doors' bodies and answers and the REST fork's bodies. `91` or more, so the doors' part holds the longest answer, 68. Production sets `128` ([Memory](#memory)) |
 | `ROADMAP_DOOR_CONNECTIONS` | `4` | the pool of hello and the doors' own reads |
 | `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists, and the one the pages and MCP's answers link to: a share page's address and the site's card, `<origin>/og-image.png` |
 | `WINDMILL_WEB_ROOT` | required | the deployed web, mounted read-only (`/srv/windmill-web`, the deployment's `./web`, as the C++ server mounts it): the pages serve its `index.html` and `gallery.html`, read as each page is asked. The service does not start unless both are there, each holding its markers; one that loses a marker later, or a store that fails a share page's read, is served the shell as read, `200 no-store`; a store that fails the gallery's read answers `503 no-store` with `Retry-After: 60` and a notice that the wall didn't load; each with a `fault` line at error level |
@@ -69,13 +69,14 @@ The service holds at most 13 connections: the two pools and the session of the s
 
 Reaching the container's `mem_limit` kills the process, and `restart: unless-stopped` starts it again on the same store.
 So three numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together: the workers
-(`ROADMAP_ENGINE_CONNECTIONS`), what the doors may hold (`ROADMAP_DOORS_HELD_MIB`) and the limit. The most the sync
-doors can take is a sum ([sync-server.md](../../docs/foundation/sync-server.md) §11), in MiB:
+(`ROADMAP_ENGINE_CONNECTIONS`), what requests may hold (`ROADMAP_DOORS_HELD_MIB`) and the limit. The most they can
+take is a sum ([sync-server.md](../../docs/foundation/sync-server.md) §11), in MiB:
 
 | | Dark, as deployed | Proposed for the cut-over | The defaults |
 |---|---|---|---|
 | at rest | 7 | 7 | 7 |
-| held by the doors | 128 | 256 | 256 |
+| held by the doors: three quarters of the setting | 96 | 192 | 192 |
+| held by agents: the other quarter | 32 | 64 | 64 |
 | an answer each worker makes, 68 each | 136, for 2 | 272, for 4 | 544, for 8 |
 | buffers of 1 024 connections, 128 KiB each | 128 | 128 | 128 |
 | **the most** | **399** | **663** | **935** |
@@ -100,10 +101,37 @@ with that service at its limit of 1 280 MiB. Of those 1 114:
 - the cut-over's 768 MiB leaves 346 MiB;
 - the defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
 
-**Before the cut-over raises them, `/roadmap/mcp` needs a bound.** Its bodies, 8 MiB each at most, are read whole before
-the credential is looked at and are counted in none of the sums above: 30 posts without a credential, each a byte short
-of its length, held 251 MiB. About 60 at once end the dark container and about 90 the cut-over's. While
-`ROADMAP_ROUTES` is `off`, nobody outside the host reaches that door.
+**The bodies of `/roadmap/mcp` and the REST fork** are in the sums. A post's caller is known before its body is read; a
+refused one's body is thrown away as it arrives, and an admitted one's is held: an agent's in the agents' room, a
+fork's in the doors' (roadmap-service.md §7.3, §8.3). Measured the same day and way, each body as long as its route
+takes, sent but for its last byte and held open:
+
+| Under way | Settings | Peak |
+|---|---|---|
+| 200 MCP posts of 8 MiB without a credential, then each answered `401` | dark | 44 MiB |
+| 1 000 of them | dark | 163 MiB |
+| 200 accounts' admitted MCP posts: 4 held, 196 answered `503` | dark | 98 MiB |
+| the same: 8 held, 192 answered `503` | cut-over | 116 MiB |
+| 250 forks of 2 MiB without a credential, then each answered `401` | dark | 58 MiB |
+| 1 000 of them | dark | 157 MiB |
+| the same 1 000 | cut-over | 158 MiB |
+| 200 accounts' signed-in forks: 64 held of 128 MiB, before the agents' room was split off | dark | 193 MiB |
+
+**What agents hold is no phone's.** Agents' posts that never end, 8 of 8 MiB from each of two accounts (dark) or four
+(cut-over), or 16 of 3 bytes from one, fill the agents' room or an account's part of it. A push tried each second
+meanwhile landed each time, from another account and from one whose own agents stalled.
+
+**What is in none of the sums, and must be bounded before `ROADMAP_ROUTES` is `on`.** While it is `off`, nobody outside
+the host reaches these:
+
+| Under way | Dark | Cut-over |
+|---|---|---|
+| one admitted MCP post of 8 MiB of `{"":0}`: its parsed message | killed | killed |
+| MCP imports of 8 MiB at once, an account each: what the tools make of them | 8 peak at 439 MiB, 12 are killed | 8 peak at 502 MiB, 16 at 733 MiB, 24 are killed |
+| one MCP post of 16 reads of the longest page, 128 MiB of answers | 358 MiB, 4 at once are killed | 4 at once are killed |
+| one MCP import of a whole tree, 10 000 steps of 500 characters and 20 000 edges in 6 MiB: 30 000 rows, about 6 KiB each while they are admitted | 283 MiB | not measured |
+| one account's MCP imports of 8 MiB into one tree, one after another: each call loads the whole tree | the 14th is killed, with 79 MiB stored | not measured |
+| 1 024 posts to `/roadmap/mcp` that stall without a credential, 16 from each of 64 addresses: they hold every connection, though no memory | a push is refused a connection for up to 5 s, and again as often as they are sent | not measured: the same 5 s |
 
 ## Start and stop
 

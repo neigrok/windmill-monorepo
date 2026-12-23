@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::iter;
 use std::pin::pin;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -7,6 +8,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use server::clock::WallClock;
 use sqlx::{Connection, PgConnection};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
 use tokio::sync::Notify;
 
 use crate::support::{Platform, Push, Served, sailing, with_database};
@@ -85,6 +88,91 @@ async fn a_fork_is_planted_once_its_resend_from_the_other_app_answers_the_same_c
             forks,
             [("t_00000000000000b1".to_owned(), "t_0000000000000001".to_owned(), "B".to_owned())]
         );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_fork_s_body_is_read_once_its_caller_is_known_and_counted_among_his_requests() {
+    with_database("rest_fork_bodies", async |database_url| {
+        let platform = Platform::serve(&BTreeMap::from([("s-ann", "A"), ("s-bob", "B")])).await;
+        let served = Served::serve(&Served::config_with_platform(database_url, platform.url()), Arc::new(WallClock)).await;
+        served
+            .push(Push {
+                token: "s-ann",
+                account: "A",
+                replica: "rp_00000000000000000000000000000001",
+                intents: sailing(),
+            })
+            .await;
+
+        let client = reqwest::Client::new();
+        let longest = 2 * 1024 * 1024;
+        let fork = async |token: &str, length: usize| -> (u16, Value) {
+            let mut sent = json!({"requestId": "fork-sailing-1", "id": "t_00000000000000b1"}).to_string();
+            sent.extend(iter::repeat_n(' ', length - sent.len()));
+            let response = client
+                .post(served.public_url("/v1/trees/t_0000000000000001/fork"))
+                .bearer_auth(token)
+                .header("content-type", "application/json")
+                .body(sent)
+                .send()
+                .await
+                .unwrap();
+            (response.status().as_u16(), response.json().await.unwrap())
+        };
+        let too_long = [fork("no-ones", longest + 1).await, fork("s-bob", longest + 1).await];
+
+        let unfinished = async |token: &str| {
+            let mut post = TcpStream::connect(served.public_address()).await.unwrap();
+            let head = format!(
+                "POST /v1/trees/t_0000000000000001/fork HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\
+                 Authorization: Bearer {token}\r\nContent-Type: application/json\r\nContent-Length: {longest}\r\n\r\n{{"
+            );
+            post.write_all(head.as_bytes()).await.unwrap();
+            post
+        };
+
+        let mut refused = unfinished("no-ones").await;
+        let before_its_end = tokio::time::timeout(Duration::from_millis(500), refused.readable()).await;
+        refused.write_all(" ".repeat(longest - 1).as_bytes()).await.unwrap();
+        let mut answer = String::new();
+        refused.read_to_string(&mut answer).await.unwrap();
+
+        let mut stalled = Vec::new();
+        let filling = async {
+            loop {
+                let answer = fork("s-bob", longest + 1).await;
+                if answer.0 != 413 {
+                    break answer;
+                }
+                stalled.push(unfinished("s-bob").await);
+            }
+        };
+        let crowded = tokio::time::timeout(Duration::from_secs(60), filling).await.unwrap();
+        let anns = fork("s-ann", longest).await;
+
+        drop(stalled);
+        served.stop().await.unwrap();
+
+        assert_eq!(
+            too_long,
+            [
+                (401, json!({"code": "unauthenticated", "error": "sign in to fork"})),
+                (413, json!({"code": "bad-body", "error": "the body is longer than 2097152 bytes"})),
+            ]
+        );
+        assert!(before_its_end.is_err(), "a refusal was sent while its client still sent the body");
+        assert_eq!(answer.lines().next(), Some("HTTP/1.1 401 Unauthorized"));
+        assert_eq!(
+            crowded,
+            (
+                503,
+                json!({"code": "busy", "error": "the roadmap service is busy for now: send the request again shortly"})
+            )
+        );
+        assert_eq!(anns, (201, json!({"data": {"id": "t_00000000000000b1"}})));
     })
     .await;
 }
