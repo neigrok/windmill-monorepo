@@ -97,6 +97,36 @@ struct WorkoutPlanTests {
     #expect(try Self.plan(a)?.entries.map(\.restSeconds) == [150, 90])
   }
 
+  // The phone that changes a plan keeps the one its workout started with, so it says the change before the log stamps it and
+  // whatever becomes of the routine; a phone that kept nothing, or kept another workout's plan, waits for the log's proof.
+  @Test func aChangeIsReadAgainstThePlanItsWorkoutStartedWith() throws {
+    let a = try Self.phone()
+    let session = { try #require(try a.drawn(Session.self).first { $0.id == Self.sessionId }) }
+    let routine = { try #require(try a.drawn(Routine.self).first { $0.id == Self.routineId }) }
+    let started = try session().startedPlan(kept: nil)
+    #expect(started == SessionPlan(routine: "Upper A", entries: Self.entries))
+    #expect(try PlanChanges(session: session(), routine: routine(), started: started).changes.isEmpty)
+
+    #expect(try Self.revise(a, [.removeMovement(index: 1), .setRest(index: 0, restSeconds: 90)]).receipt != nil)
+    let known = try PlanChanges(session: session(), routine: routine(), started: started)
+    #expect(known.changes.map(\.kind) == ["retargeted", "removed"] && known.changeCount == 2 && known.offer == .save)
+    #expect(try PlanChanges(session: session(), routine: routine()).changes.isEmpty)
+    #expect(try PlanChanges(session: session(), routine: routine(), started: SessionPlan(routine: "Lower B", entries: [])).changes.isEmpty)
+
+    a.sync()
+    #expect(try session().startedPlan(kept: nil) == nil && session().startedPlan(kept: started) == started)
+    #expect(try PlanChanges(session: session(), routine: routine()) == known)
+
+    var moved = try #require(try a.runner.open(Self.routineId))
+    moved.current.entries = [Self.entries[1]]
+    try #require(saved(a.runner.save(&moved, SaveRoutine.self)))
+    a.sync()
+    let after = try PlanChanges(session: session(), routine: routine(), started: started)
+    #expect(after.changes == known.changes && after.offer == .routineChanged)
+    let without = try PlanChanges(session: session(), routine: nil, started: started)
+    #expect(without.changes == known.changes && without.offer == .none)
+  }
+
   @Test(arguments: try Contract.vectors("gym/domain/workout-plan-actions.json"))
   func vector(_ vector: Vector) throws {
     let corpus = ProductCorpus(GymRules.book)

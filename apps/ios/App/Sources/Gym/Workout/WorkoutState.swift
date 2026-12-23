@@ -83,6 +83,8 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
   var order: [ID<Exercise>] = []
   var selected: ID<Exercise>?
   var hidden = false
+  // The plan the workout started with, kept from the first change this phone makes to it.
+  var startedPlan: SessionPlan?
   static func key(_ session: ID<Session>) -> String { "rack:\(session.record)" }
   // Engine §7.7 write map step 1's keys for gym: a start the server joined to the workout already open takes the walk this
   // phone kept under the id it minted to the joined workout.
@@ -96,9 +98,11 @@ nonisolated struct WorkoutWalk: Equatable, Sendable {
     order = try object["order"]?.asArray().map { ID<Exercise>(RecordID(try $0.asString())) } ?? []
     selected = try object["selected"].flatMap { $0.isNull ? nil : ID<Exercise>(RecordID(try $0.asString())) }
     hidden = try object["hidden"]?.asBool() ?? false
+    startedPlan = try SessionPlan.decode(object["startedPlan"])
   }
   var json: JSON {
-    .object(["order": .array(order.map(\.json)), "selected": selected?.json ?? .null, "hidden": .bool(hidden)])
+    .object(["order": .array(order.map(\.json)), "selected": selected?.json ?? .null, "hidden": .bool(hidden),
+             "startedPlan": startedPlan?.json ?? .null])
   }
   mutating func merge(session: Session, sets: [TrainingSet]) {
     for id in (session.plan?.entries.map(\.exerciseId) ?? []) + sets.map(\.exerciseId) where !order.contains(id) { order.append(id) }
@@ -148,17 +152,23 @@ struct KeepWorkoutWalk: Action {
   }
 }
 
-// One edit of this workout's plan and the walk it leaves, in one gesture: a movement the plan gains, loses or swaps does the
-// same in the walk.
-struct ReviseWorkout: Action {
-  let revision: ReviseWorkoutPlan
-  let walk: WorkoutWalk?
-  var scope: ScopeRef { Gym.scope }
-  func load(_ read: Reader) throws -> OpenWorkout { try revision.load(read) }
-  func decide(_ loaded: OpenWorkout, ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
-    switch try revision.decide(loaded, ids: ids) {
+// One change of this workout's plan, the lifter's edit or an applied proposal, and the walk it leaves, in one gesture: a
+// movement the plan gains, loses or swaps does the same in the walk, which keeps the plan the workout started with.
+struct ChangeWorkoutPlan<Change: Action>: Action where Change.Result == Void, Change.Refusal == GymRefusal {
+  let sessionId: ID<Session>
+  let change: Change
+  var walk: WorkoutWalk? = nil
+  var scope: ScopeRef { change.scope }
+  func load(_ read: Reader) throws -> (change: Change.Loaded, session: Session?, walk: WorkoutWalk) {
+    (try change.load(read), try read.repository(Session.self).find(sessionId, in: .drawn),
+     try WorkoutWalk(read.device(WorkoutWalk.key(sessionId))))
+  }
+  func decide(_ loaded: (change: Change.Loaded, session: Session?, walk: WorkoutWalk), ids: IDSource) throws(Violation) -> Decision<Void, GymRefusal> {
+    switch try change.decide(loaded.change, ids: ids) {
     case .write(var plan, _):
-      if let walk { plan.device(WorkoutWalk.key(revision.sessionId), walk.json) }
+      var next = walk ?? loaded.walk
+      next.startedPlan = loaded.session?.startedPlan(kept: loaded.walk.startedPlan)
+      plan.device(WorkoutWalk.key(sessionId), next.json)
       return .write(plan)
     case let decision: return decision
     }
@@ -574,7 +584,7 @@ struct LogWorkoutSet: Action {
       report("refused"); return false
     }
     let revision = ReviseWorkoutPlan(sessionId: session.id, base: base, operations: operations)
-    guard let result = gym.run(ReviseWorkout(revision: revision, walk: next)) else { message = gym.error; report("failed"); return false }
+    guard let result = gym.run(ChangeWorkoutPlan(sessionId: session.id, change: revision, walk: next)) else { message = gym.error; report("failed"); return false }
     guard result.refusal == nil else { message = gym.error; report("refused"); return false }
     if let next { walk = next }
     report("ok")
@@ -641,7 +651,7 @@ struct LogWorkoutSet: Action {
     receiptOwed = false
     guard receipt == nil, handoff == nil else { return }
     receipt = WorkoutReceiptData(session: session, sets: sets, suggestsKeep: gym.suggestsKeep(session.id),
-                                 routine: gym.routines.first { $0.id == session.routineId })
+                                 routine: gym.routines.first { $0.id == session.routineId }, started: walk.startedPlan)
     message = nil
     gym.telemetry.event("gym_session_finished", properties: ["screen": "workout", "outcome": "ok"])
   }

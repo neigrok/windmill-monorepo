@@ -322,7 +322,9 @@ routine as drawn, with R118's count and no name term; `offer` is `save` when the
 session's `routineRevision`, `routineChanged` when both are known and differ, and `none` when either is unknown — the
 changes still listed, neither save nor sentence offered. With no changes it is `none` when `planRevision` is unset
 (a routine that moved under an unedited plan, or a plan edit the server has not stamped yet), when the plan matches,
-has no routine or does not exist. `WorkoutOutOfDate` (`{id}` →
+has no routine or does not exist. iOS also hands this read the plan the workout started with, which the phone that made
+its first change keeps on the device: the changes are then that plan's, before the stamp and whatever became of the
+routine, and `offer` follows the same revisions. No vector carries one. `WorkoutOutOfDate` (`{id}` →
 `{outOfDate}`) is null for a current, applied or dismissed proposal, else `{reason}` with apply's reasons,
 `workout-moved` naming the movement as `exerciseId`.
 

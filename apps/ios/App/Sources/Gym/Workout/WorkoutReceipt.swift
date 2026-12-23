@@ -9,7 +9,9 @@ import SyncCore
   let session: Session
   let sets: [TrainingSet]
   let suggestsKeep: Bool
-  // This workout's plan against its routine as the finish found it (03.32), and the routine's name for its sentences.
+  // What this workout changed in the plan it started with, kept by this phone or read from its routine as the finish found
+  // it (03.32), and the routine's name for its sentences.
+  let started: SessionPlan?
   let changes: PlanChanges
   let routine: String
   var review: WorkoutReview?
@@ -21,10 +23,10 @@ import SyncCore
   var routineMoved = false
   // Done saved the plan: a second Done closes without saving or reporting again.
   var planSaved = false
-  init(session: Session, sets: [TrainingSet], suggestsKeep: Bool = false, routine: Routine? = nil) {
-    self.session = session; self.suggestsKeep = suggestsKeep
+  init(session: Session, sets: [TrainingSet], suggestsKeep: Bool = false, routine: Routine? = nil, started: SessionPlan? = nil) {
+    self.session = session; self.suggestsKeep = suggestsKeep; self.started = started
     self.sets = sets.filter { $0.sessionId == session.id }.sorted { $0.completedAt == $1.completedAt ? $0.id < $1.id : $0.completedAt < $1.completedAt }
-    changes = PlanChanges(session: session, routine: routine)
+    changes = PlanChanges(session: session, routine: routine, started: started)
     self.routine = routine?.name ?? session.name ?? GymReadout.noRoutine
   }
   var offersSave: Bool { changes.offer == .save && !routineMoved }
@@ -34,7 +36,7 @@ import SyncCore
     guard savesPlan, offersSave, !planSaved else { return true }
     let report = { (outcome: String) in gym.telemetry.event("gym_receipt_plan_saved", properties: ["outcome": outcome]) }
     let current = gym.routines.first { $0.id == session.routineId }
-    guard let current, let plan = session.plan, PlanChanges(session: session, routine: current).offer == .save else {
+    guard let current, let plan = session.plan, PlanChanges(session: session, routine: current, started: started).offer == .save else {
       routineMoved = true; report("refused"); return false
     }
     var saved = current; saved.entries = plan.entries
@@ -69,7 +71,7 @@ import SyncCore
     let comparison: String?
   }
   // Each movement once, in the order its first set was logged, then each planned movement never begun, then each one the
-  // workout took out of its routine's plan.
+  // workout took out of its plan.
   @MainActor var lines: [Line] {
     let logged = SetRow.movements(sets)
     let unbegun = (session.plan?.entries ?? []).map(\.exerciseId).filter { !logged.contains($0) }
@@ -134,7 +136,7 @@ nonisolated struct WorkoutReview: Decodable, Sendable {
     let sets: Int
     let reps: Int
     let weightKg: Double
-    var reading: String { "\(sets) × \(reps)" + (weightKg == 0 ? "" : " · \(GymReadout.weight(weightKg))") }
+    var reading: String { "\(sets) × \(reps) · \(GymReadout.weight(weightKg))" }
   }
   struct Planned: Decodable, Sendable {
     struct Target: Decodable, Sendable { let reps: Int?; let weightKg: Double? }

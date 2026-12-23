@@ -1075,6 +1075,7 @@ import SyncTesting
     gym.updateCoachProposals(CoachProposalsRead(replica: "another-replica", receipts: [], proposals: [], queued: [], outOfDate: [:],
                                                 workoutProposals: [], workoutQueued: [], workoutOutOfDate: [:]))
     #expect(outcomes().isEmpty)
+    #expect(gym.workout.walk.startedPlan?.entries == [row], "The receipt reads the change from the plan the workout started with")
     connectivity.set(online: true)
     try await settle { runtime.gymEngine.foreground(); gym.refresh(); return !outcomes().isEmpty }
     #expect(outcomes() == [["screen": "coach", "target": "workout", "action": "apply", "outcome": "decided"]])
