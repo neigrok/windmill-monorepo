@@ -780,6 +780,30 @@ struct StorePastBound: Action {
             ["2 minutes, 14 seconds, target 2 minutes", "1 minute, 37 seconds", "1 hour, 1 minute, 1 second", "0 seconds"])
   }
 
+  @Test func aRestIsReportedAsItsTargetIsReachedAndNeverLate() async throws {
+    let (harness, gym) = try fixture()
+    var draft = Draft(new: Routine(id: gym.runner.mint(Routine.self), name: "Private training name", entries: [
+      RoutineEntry(exerciseId: first, sets: Array(repeating: SetTarget(reps: 5, weightKg: 80), count: 3), restSeconds: 120),
+    ]))
+    #expect(saved(gym.save(&draft)))
+    let planned = try #require(gym.routines.first(where: { $0.id == draft.current.id })), workout = try begin(gym, routine: planned)
+    #expect(workout.restAhead == nil, "no set, no rest")
+
+    #expect(workout.logSet())
+    harness.advance(ms: 119_990)
+    let waiting = Task { await workout.awaitRest() }
+    try await Task.sleep(for: .milliseconds(20))
+    #expect(workout.restReaches == 0)
+    harness.advance(ms: 10)
+    await waiting.value
+    #expect(workout.restReaches == 1)
+
+    #expect(workout.logSet())
+    harness.advance(ms: 120_000)
+    await workout.awaitRest()
+    #expect(workout.restReaches == 1, "the target is already behind")
+  }
+
   @Test func setsLoggedOnAStillClockKeepTheirLoggedOrderOnTheLedgerAndTheReceipt() async throws {
     let (_, gym) = try fixture(), workout = try begin(gym)
     for load in [60.0, 80, 70, 90, 50] { workout.weightKg = load; #expect(workout.logSet()) }

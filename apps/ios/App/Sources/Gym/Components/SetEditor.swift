@@ -44,9 +44,10 @@ struct LoadFieldText: PreferenceKey {
   static func reduce(value: inout String?, nextValue: () -> String?) { value = nextValue() ?? value }
 }
 
-// One load on the system decimal pad (03.23A, 03.25, 03.30, 02L.5). Focus selects its text, so the first key replaces it,
-// and every key writes the load the text stands for (`LoadText.standsFor`), so the host's load is live while it is typed
-// in; letting go writes nothing and resyncs the text to whatever the host holds, a change the host made meanwhile kept.
+// One load on the system decimal pad (03.23A, 03.25, 03.30, 02L.5). The field selects its text as it begins editing, so the
+// first key replaces it, and every key writes the load the text stands for (`LoadText.standsFor`), so the host's load is
+// live while it is typed in; letting go writes nothing and resyncs the text to whatever the host holds, a change the host
+// made meanwhile kept.
 // The field draws no keyboard row: the pad has no minus, and a signed basis gets `FlipSignKey` from its host — the rack
 // leads its ladder with it, a Load row leads the keyboard row. Focus is the host's, and reports from the rack and a form
 // alike.
@@ -82,23 +83,30 @@ struct LoadField: View {
   func standsFor(_ text: String) -> Double? {
     LoadText.standsFor(text, signed: basis.signed, opening: opening, clearable: kind.clearable)
   }
+  // The load a field nobody types in shows, and gives back to a text that reads as none.
+  func hold(_ value: Double?) { opening = value; typed = LoadText.typed(value) }
+  // Selects the load the field opened on, and nothing once a key has come.
+  func select(_ field: UITextField) { if field.text == LoadText.typed(opening) { field.selectAll(nil) } }
 
   var body: some View {
-    // The load is written with its key, whether or not the field has reported its focus yet.
+    // SwiftUI reports a focus after the field has begun, and a key may come first: each key writes its load without waiting.
     let text = Binding(get: { typed }, set: { written in
       guard written != typed else { return }
       typed = written; load = standsFor(written)
     })
     TextField(kind.placeholder, text: text).keyboardType(.decimalPad).focused(focus)
-      .onAppear { typed = LoadText.typed(load) }
-      .onChange(of: focus.wrappedValue) { _, typing in
-        typed = LoadText.typed(load)
-        guard typing else { return }
-        opening = load
-        // Focus from code leaves the caret at the end; the editing field is the first responder, which selects its text.
-        DispatchQueue.main.async { UIApplication.shared.sendAction(#selector(UIResponder.selectAll(_:)), to: nil, from: nil, for: nil) }
+      .onAppear { hold(load) }
+      .onChange(of: focus.wrappedValue) { _, typing in if !typing { hold(load) } }
+      .onChange(of: load) { _, value in
+        guard value != standsFor else { return }
+        if focus.wrappedValue { typed = LoadText.typed(value) } else { hold(value) }
       }
-      .onChange(of: load) { _, value in if !focus.wrappedValue || value != standsFor { typed = LoadText.typed(value) } }
+      .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { began in
+        guard let field = began.object as? UITextField, field.keyboardType == .decimalPad else { return }
+        // A tap puts the caret where it fell once the field has begun, so the text is selected again after it.
+        select(field)
+        DispatchQueue.main.async { select(field) }
+      }
       .preference(key: LoadFieldText.self, value: typed)
       .accessibilityLabel("Load, \(basis.unit)")
       .accessibilityIdentifier(identifier)

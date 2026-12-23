@@ -421,6 +421,7 @@ import XCTest
     let question = app.descendants(matching: .any)["coach-question"]
     XCTAssertTrue(question.waitForExistence(timeout: 10)); question.tap(); question.typeText("Hi")
     clear(question, "Coach's composer")
+    XCTAssertFalse(app.buttons["workout-load-done"].exists, "The rack's ✓ stays with the rack's keyboard")
     app.leaveWorkoutCoach()
     app.descendants(matching: .any)["workout-current-set"].swipeLeft()
     let menu = app.movementHeader("Overhead Press")
@@ -509,13 +510,24 @@ import XCTest
     XCTAssertTrue(title.label.hasPrefix("Set 3, current, "), title.label)
     app.leaveWorkoutCoach()
     XCTAssertTrue(load.waitForValue("123") && load.waitForLabel("Weight, 123 kg total"))
-    XCTAssertTrue(app.buttons["workout-log"].isHittable)
+    XCTAssertTrue(app.buttons["workout-log"].isHittable && !app.keyboards.firstMatch.exists)
 
-    app.buttons["workout-coach"].tap()
-    XCTAssertTrue(title.waitForExistence(timeout: 10))
-    app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
-    XCTAssertTrue(title.waitForNonExistence(timeout: 5))
-    XCTAssertTrue(load.waitForValue("123") && app.buttons["workout-log"].isHittable)
+    let swipeBack = {
+      app.buttons["workout-coach"].tap()
+      XCTAssertTrue(title.waitForExistence(timeout: 10))
+      app.coordinate(withNormalizedOffset: CGVector(dx: 0.002, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
+      XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+      XCTAssertTrue(load.waitForValue("123") && app.buttons["workout-log"].isHittable && !app.keyboards.firstMatch.exists)
+    }
+    swipeBack()
+
+    // Brought back from where a hidden workout waits, the screen zooms, and the swipe is still Coach's alone.
+    app.chooseFromWorkoutTitle("Hide Workout")
+    if #unavailable(iOS 26.0) { app.tabBars.buttons["The log"].tap() }
+    let hidden = app.buttons["gym-hidden-workout"]
+    XCTAssertTrue(hidden.waitForHittable(timeout: 5)); hidden.tap()
+    XCTAssertTrue(app.buttons["workout-log"].waitForHittable(timeout: 5))
+    swipeBack()
   }
 
   // Fix set's load emptied and saved keeps the set's load: only a readable value replaces it.

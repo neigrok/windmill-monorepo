@@ -35,6 +35,8 @@ struct WorkoutRest: Equatable {
   let sinceMs: Int64
   let target: RestTarget?
   var reached: Bool { target?.isReached(sinceMs: sinceMs) ?? false }
+  // None with no target.
+  var leftMs: Int64? { target.map { max(0, Int64($0.seconds) * 1_000 - sinceMs) } }
   var reading: String { WorkoutClocks.reading(sinceMs) }
   var targetReading: String? { target.map { "/ " + WorkoutClocks.reading(Int64($0.seconds) * 1_000) } }
   var spoken: String {
@@ -42,6 +44,11 @@ struct WorkoutRest: Equatable {
     guard let target else { return since }
     return String(localized: "\(since), target \(WorkoutClocks.spoken(Int64(target.seconds) * 1_000))", comment: "Time since the last set, then the rest target")
   }
+}
+
+struct RestAhead: Equatable {
+  let after: ID<TrainingSet>
+  let target: RestTarget
 }
 
 // One movement in this workout: its sets in the order they were logged, then the current set and the plan still ahead.
@@ -458,8 +465,22 @@ struct LogWorkoutSet: Action {
     RestTarget.of(session?.plan?.entries.first { $0.exerciseId == id }, rest: gym.restSettings)
   }
   func rest(_ id: ID<Exercise>) -> WorkoutRest? { clocks?.rest(target: restTarget(id)) }
+  var latestSet: TrainingSet? { sets.max { $0.completedAt.ms < $1.completedAt.ms } }
+  // The rest before the selected movement's next set, by the set it began after and its target.
+  var restAhead: RestAhead? {
+    guard session?.isOpen == true, let selected, let latestSet, let target = restTarget(selected) else { return nil }
+    return RestAhead(after: latestSet.id, target: target)
+  }
+  // Waits for the rest ahead and reports its target as it is reached. A target already behind is never reported late.
+  func awaitRest() async {
+    guard let selected else { return }
+    while let left = rest(selected)?.leftMs, left > 0 {
+      guard (try? await Task.sleep(for: .milliseconds(left))) != nil else { return }
+      if rest(selected)?.reached == true { reachRest() }
+    }
+  }
   func reachRest() {
-    guard let latest = sets.max(by: { $0.completedAt.ms < $1.completedAt.ms })?.id, latest != restReachedAfter else { return }
+    guard let latest = latestSet?.id, latest != restReachedAfter else { return }
     restReachedAfter = latest
     restReaches += 1
     gym.telemetry.event("gym_rest_target_reached", properties: ["screen": "workout"])

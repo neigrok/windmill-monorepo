@@ -77,6 +77,7 @@ struct WorkoutScreen: View {
         }
       }.roomBar(.gym)
     }
+    .roomBar(.gym)
     .environment(\.coachOpenAccount, { leave(for: .you) })
     .environment(\.coachOpenWindmillOne, { leave(for: .windmillOne) })
     .environment(\.coachKeepRoutines, { leave(for: .keepRoutines) })
@@ -135,6 +136,8 @@ struct WorkoutScreen: View {
     .onChange(of: activeSheet) { (_: Sheet?, destination: Sheet?) in if destination != nil { loadFocused = false } }
     .onChange(of: coaching) { (_: Bool, open: Bool) in if open { loadFocused = false } }
     .onChange(of: workout.selected) { (_: ID<Exercise>?, _: ID<Exercise>?) in loadFocused = false }
+    // The screen waits for the rest itself, so its end is felt on time whatever stands over the ledger's clock.
+    .task(id: workout.restAhead) { await workout.awaitRest() }
     .sensoryFeedback(.impact(weight: .light), trigger: workout.restReaches) { (_: Int, _: Int) in
       activeSheet == nil && workout.receipt == nil && scenePhase == .active && gym.preferences.confirmHaptic
     }
@@ -181,7 +184,7 @@ struct WorkoutScreen: View {
     let account = gym.account, session = workout.sessionId
     Task {
       await coach.activate()
-      guard activeSheet == nil, !coaching, workout.receipt == nil, gym.account == account, workout.sessionId == session,
+      guard activeSheet == nil, !coaching, !workout.paging, workout.receipt == nil, gym.account == account, workout.sessionId == session,
             workout.session?.isOpen == true else { return }
       _ = coach.fresh(door: "workout")
       coaching = true
@@ -499,7 +502,7 @@ struct WorkoutLedgerRow: View {
 
 // The workout clock leads; at the trailing edge the time since the last set stands before the movement's rest target, which
 // never moves (03.20). Reaching it turns the since clock and its glyph gym/accent (03.21); with no target the since clock
-// stands alone (03.22). The selected movement's row reports the reach, once per rest, and VoiceOver announces nothing.
+// stands alone (03.22). VoiceOver announces nothing.
 struct WorkoutFacts: View {
   let workout: WorkoutState
   let exerciseId: ID<Exercise>
@@ -526,14 +529,13 @@ struct WorkoutFacts: View {
               .accessibilityLabel("Since last set").accessibilityValue(rest.spoken)
           }
         }.font(.subheadline).foregroundStyle(GymPalette.inkDim)
-          .onChange(of: rest?.reached ?? false) { (_: Bool, now: Bool) in if now, exerciseId == workout.selected { workout.reachRest() } }
       }
     }
   }
 }
 
 // Coach's title over the workout (W.12): the set that waits on the movement the rack stands on, over the time since the last
-// set and the rest target. The ledger under Coach stands still, so this clock turns at the target and reports it itself.
+// set and the rest target, which turns the clock gym/accent as it is reached.
 struct WaitingSetTitle: View {
   let workout: WorkoutState
   let exerciseId: ID<Exercise>
@@ -550,16 +552,16 @@ struct WaitingSetTitle: View {
             if let target = rest.targetReading { Text(target).foregroundStyle(GymPalette.inkDim) }
           }.font(.subheadline).monospacedDigit()
             .accessibilityElement(children: .ignore).accessibilityLabel("Since last set").accessibilityValue(rest.spoken)
-            .onChange(of: rest.reached) { (_: Bool, now: Bool) in if now { workout.reachRest() } }
         }
       }
-    }.lineLimit(1).heldAtBarSize()
+    }.lineLimit(1).minimumScaleFactor(0.7).heldAtBarSize(Label(set + " · " + row.reading, systemImage: "dumbbell"))
       .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader).accessibilityIdentifier("coach-waiting-set")
   }
 }
 
 // The rack drafts the next set (03.23A): its numeral is the load's field on the decimal pad, and the rack rides the pad as one block.
-// A typed load lands as the field lets go: the pad row's ✓ (03.23D), Log set, a tap outside, a sheet or a change of movement.
+// A typed load lands as the field lets go: the pad row's ✓ (03.23D), Log set, a tap outside, a sheet, Coach or a change of
+// movement.
 struct WorkoutRack: View {
   @Bindable var workout: WorkoutState
   let loadFocused: FocusState<Bool>.Binding

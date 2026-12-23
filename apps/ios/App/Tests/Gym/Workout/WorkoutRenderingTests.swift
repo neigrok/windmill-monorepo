@@ -66,7 +66,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     models = []
     try await super.tearDown()
   }
-  func fixture(planned: Bool = true, count: Int = 3) throws -> (Harness, GymModel) {
+  func fixture(planned: Bool = true, count: Int = 3, restSeconds: Int? = nil) throws -> (Harness, GymModel) {
     let at = Instant(ms: Int64(Date().timeIntervalSince1970 * 1_000) - 937_000)
     let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: at, account: nil,
                           rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
@@ -75,7 +75,7 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     let started: ID<Session>?
     if planned {
       var draft = Draft(new: Routine(id: gym.runner.mint(Routine.self), name: "Lower A", entries: [
-        RoutineEntry(exerciseId: ID("back-squat"), sets: Array(repeating: SetTarget(reps: 5, weightKg: 100), count: 4)),
+        RoutineEntry(exerciseId: ID("back-squat"), sets: Array(repeating: SetTarget(reps: 5, weightKg: 100), count: 4), restSeconds: restSeconds),
         RoutineEntry(exerciseId: ID("romanian-deadlift"), sets: Array(repeating: SetTarget(reps: 6, weightKg: 82.5), count: 3)),
       ]))
       guard case .saved = gym.save(&draft) else { XCTFail("Fixture routine failed"); return (harness, gym) }
@@ -387,6 +387,29 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(cards.map(\.fit), Array(repeating: CardFit(height: .room, endsOnTheLastRow: true), count: 3))
   }
 
+  // The screen reports the rest's end on time with another screen over the ledger's clock.
+  func testARestEndsOnTimeUnderAScreenOverTheRack() async throws {
+    let (harness, gym) = try fixture(restSeconds: 120)
+    harness.advance(ms: 600_000)
+    let window = try host(WorkoutScreen(gym: gym), appearance: .dark)
+    defer { window.isHidden = true; window.rootViewController = nil }
+    func stacks(_ controller: UIViewController) -> [UINavigationController] {
+      (controller as? UINavigationController).map { [$0] } ?? controller.children.flatMap(stacks)
+    }
+    try await waitUntil { window.rootViewController.map(stacks)?.isEmpty == false }
+    let stack = try XCTUnwrap(window.rootViewController.map(stacks)?.first)
+    stack.pushViewController(UIViewController(), animated: false)
+    try await Task.sleep(for: .milliseconds(300))
+
+    XCTAssertTrue(gym.workout.logSet())
+    harness.advance(ms: 119_700)
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(gym.workout.restReaches, 0)
+    harness.advance(ms: 300)
+    try await waitUntil { gym.workout.restReaches == 1 }
+    XCTAssertEqual(gym.workout.restReaches, 1)
+  }
+
   // The rack speaks its numeral in the movement's load basis and Log set with the whole set it logs.
   func testTheRackSpeaksItsLoadInItsBasis() {
     XCTAssertEqual([MovementEquipment("barbell"), MovementEquipment("dumbbell"), MovementEquipment("dumbbell", loadCount: 1), MovementEquipment("bodyweight")]
@@ -429,7 +452,8 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(seen.reps, 12)
   }
 
-  // A key counts whenever it comes: before the field has reported its focus, and as it lets go.
+  // A key counts whenever it comes: the first replaces the load even before the field has reported its focus, the last is
+  // kept as the field lets go, and an emptied field still gives back the load it opened on.
   func testALoadTypedAsTheFieldTakesFocusOrLetsGoIsKept() async throws {
     var seen = -5.0
     let window = try host(FixSetNumbersProbe(load: -5, reps: 8, changed: { load, _ in seen = load }), appearance: .light)
@@ -439,13 +463,17 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     let field = try XCTUnwrap(views(window, UITextField.self).first)
 
     XCTAssertTrue(field.becomeFirstResponder())
-    field.selectAll(nil)
-    field.insertText("12,5")
+    field.insertText("1")
     try await Task.sleep(for: .milliseconds(150))
-    XCTAssertEqual(seen, 12.5)
-    XCTAssertEqual(field.text, LoadText.typed(12.5))
+    XCTAssertEqual(seen, 1)
+    field.insertText("2")
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(seen, 12)
 
-    field.selectAll(nil)
+    field.selectAll(nil); field.deleteBackward()
+    try await Task.sleep(for: .milliseconds(150))
+    XCTAssertEqual(seen, -5)
+
     field.insertText("20")
     XCTAssertTrue(field.resignFirstResponder())
     try await Task.sleep(for: .milliseconds(150))
