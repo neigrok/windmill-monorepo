@@ -23,9 +23,10 @@ worker of its own, and an orchard with no MCP at all.
    `agent_turns()` (a caller's share of the engine's threads), `ceiling()` for a kind of long call, `app_admission()` and
    `app_bodies(most)` for its REST routes.
 4. **What it adds:**
-   - `with_mcp(&mcp_config, tools)?`, where `tools` implements `Tools`. The route, the document that says who issues its
-     tokens and the origin policy come together; without the call there is none of them. A catalogue that cannot be served
-     fails the start.
+   - `with_mcp(&mcp_config, tools, at_once)?`, where `tools` implements `Tools` and `at_once` is how many of their calls
+     run together, which follows from what the product's fullest answer takes. The route, the line in front of the tools, the
+     document that says who issues its tokens and the origin policy come together; without the call there is none of them.
+     A catalogue that cannot be served fails the start.
    - `with_worker(worker)`, a `Worker`: its name, one `pass`, which answers how long to rest before the next, and the
      `rest` after a pass that panicked. `Running::work` owns the loop, so no worker writes one or hears the stop.
    - `listen(public, internal)`, its own two routers. Every route of `public` stands behind the public layer and every
@@ -43,9 +44,10 @@ error enum of its own with a `From` into it.
   A person typed it, so its `Debug` prints none of it, and no line, span or report may be given its `as_str()`.
   `Catalogue::new` answers a `CatalogueError` for a tool behind a grant its server does not publish, one without an
   `inputSchema` and two of one name. `DeclaredTool::admit` is the gate every call passes before its tool: the grant, then
-  only keys the tool's schema declares. `ToolAnswer::new(answer, effect)` refuses an answer past `MOST_BYTES` (16 MiB) by
-  the call's `Effect`: a `Read` is asked for less, a `Change` is told as made, with the tool that shows it. Its length is
-  counted without writing it, and the count stops at the cap.
+  only keys the tool's schema declares. `DeclaredTool::fit` is the one every `ToolAnswer` passes after it: past
+  `MOST_BYTES` (16 MiB) an answer is refused by its call's `Effect`. A `Read` is told how long its answer is, and to ask
+  for fewer `fields` or a smaller `limit` where the tool's schema takes them; a `Change` is told as made, with the tool
+  that shows it. An answer's length is counted without writing it.
 - **`endpoint.rs`:** `Endpoint` answers a JSON-RPC message, or a batch of up to `MAX_BATCH` under `2025-03-26`, by its
   method, each request's `Answered` its result and the tool call it made. Each call leaves one line as it ends, with its own
   `duration_ms`, or with the outcome `cut` where its client left before it did.
@@ -57,7 +59,8 @@ error enum of its own with a `From` into it.
   credential and in all, each eviction through idle-ordered indexes.
 - **`arguments.rs`:** a tool's arguments read by key, each refusal worded from what was sent and told on the call's line as
   `ArgumentRefusal::OUTCOME`, `invalid-arguments`; a product's own refusals of what was sent use the same word, so `refused`
-  is left for a sound call the product turned down. `UnknownArguments` is every
+  is left for a sound call the product turned down. A number is read as it was sent, or as whole, `5.0` too, and a
+  fraction is refused, never cut; the range it must lie in is its product's to say. `UnknownArguments` is every
   key a call sent that its schema does not declare, refused at once: the paths of the first `NAMED` (10), within
   `NAMED_BYTES` (1 KiB) unless the first alone is longer, how many more there are, and once for all the objects that take
   the same keys, what they take. The rows of a list are read in the order sent, the keys of one object by name.
@@ -95,7 +98,12 @@ error enum of its own with a `From` into it.
   `PlatformSessionReplicas` (`session_replicas.rs`) reports the replica a session pushed as; a failure is a fault the
   push reports.
 - **The engine's calls** (`engine/`): `AccountTurns` runs one call on the engine's threads within its account's share of
-  them, and the work keeps its turn to its end though its caller hangs up. `ToolCalls` is what a product's tools ask of the
+  them, and the work keeps its turn to its end though its caller hangs up. `ToolLine` (`tool_line.rs`) is `Tools` over a
+  product's own, one fair line in front of every call, reads and edits alike: `at_once` run together, and the next wait their
+  turn in the order they came, up to `PATIENCE` (10 s), then answer `CallRefusal::Busy`, begun in nothing. A caller that
+  leaves gives up its turn. A call under way has its `ToolPlace` as its task's own (`tokio::task_local`), where `AccountTurns`
+  finds it and keeps it with the work's turn. So no product wires a place, but one whose tool starts a task of its own before
+  it asks for a turn would lose it. `ToolCalls` is what a product's tools ask of the
   engine, which implements it: a built call admitted. `EngineAccounts` is the port `Accounts` of the
   internal doors: an erasure runs one at a time per account (`ErasureTurns`, 64 stripes picked by a per-process
   `RandomState`) and under a `CallCeiling` of the erasures' own, past which it is `503`.

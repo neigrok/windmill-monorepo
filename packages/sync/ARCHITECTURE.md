@@ -18,6 +18,9 @@ service links it (`services/roadmap`, `services/gym`).
   - `number`: a finite `Number` that is never negative zero, its ECMAScript text through `ryu-js`, and
     the safe-integer check. A literal's errors (`LiteralError`) and a value's (`NumberError`) are
     apart.
+  - `order_key`: `OrderKey`, a list's base-62 key (D-25), and `OrderKey::after`, the one that follows the last. A product
+    calls it to put a new record last; the server never inserts between two, so it has no `between`. The corpus file is a
+    client's, and `tests/corpus/order_keys.rs` claims its vectors whose upper end is open.
   - `jcs`: `Canonical`, the RFC 8785 text of a value, written into one caller-owned `String`. Only
     `Canonical::new`, `Canonical::parse`, `Canonical::proven`, which takes a stored text with the
     `RowHash` kept for it, and a top-level `ObjectWriter`'s `finish` make one. The writer
@@ -142,8 +145,9 @@ service links it (`services/roadmap`, `services/gym`).
     `IdError`; `PatternError`, `RegistryError` and `ValueError`; `RecordError` and
     `JoinError`; `MergeError`; `DigestError` and `CursorError`. They are plain data: the module imports no
     declaration or stamp, and a bound a refusal names travels in the refusal. An error's text reaches the log,
-    so a value an error found prints through `FoundValue`: by its kind where it may hold a person's words, whole
-    where it is a number, a truth or null. A name prints through `FoundName` and a stored record's id through
+    so a fault holds the kind of a value it found and the bound that broke, and never the value: it may be a
+    person's, number or text. A registry's own values print through `DeclaredValue`, whole where they are
+    scalars. A name prints through `FoundName` and a stored record's id through
     `FoundId`: whole up to 40 bytes of JCS, past that by its kind. A stamp that does not read, and a member, a
     field, a property or an argument no declaration names, may hold a person's words, so only their place and
     what is wrong is told. A key an object repeats, and all a cursor holds, print by their place alone. Only a
@@ -282,7 +286,8 @@ service links it (`services/roadmap`, `services/gym`).
     neither writes an engine row past broken evidence nor leaves its outcome unsaid. What it writes to the
     product's own tables through `OwnScope::storage()` is outside that, and commits beside a `skipped`
     outcome. The inverses are a part of the `Binding`, so a product that forgets them does not compile, and
-    `NoInverses`, the part of a product that has none, is made only for a registry that declares none.
+    `NoInverses`, the part of a product that has none, is made only for a registry that declares none, as
+    `NoCommands` is. `NothingElsewhere` is the part of a product that holds no global id outside its scopes.
   - `ports::call`: what a server-origin call admits. An `IntentBuilder` opens an intent or a scope with
     its trees (`Initial`) and, under their locks, builds what it writes there (`Built`). `CallAdmits`
     gives a call's first builder and each later one from the results so far. `FixedIntent` is the
@@ -443,8 +448,8 @@ service links it (`services/roadmap`, `services/gym`).
     which the memory store runs and PostgreSQL's statement answers as.
   - `refusal`: `Refusal` and its `RefusalCode`, the closed list and a `ProductCode` checked against
     the registry's product codes. `errors`: `StoreFault` (transient or fault, each class of §6.6 with
-    the adapter's `AdapterReport`), `Panic` (the start of what a caught panic said, and `Panic::catch`, the one
-    place that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
+    the adapter's `AdapterReport`), `Panic` (a caught panic, told as one and never by its message, and
+    `Panic::catch`, the one place that catches one), `PositionError`, `BindingError`, `ProductCodeError`,
     `CredentialsFault`, `SessionReplicaFault`, `RuleError`, the pull's `PullRequestError`, the push's
     `PushRequestError`, the live socket's `ClientFrameError`, `ResetCause` and
     `ActionFault` (a store or the sessions failing an endpoint, which its door answers `503`), and why
@@ -615,7 +620,7 @@ service links it (`services/roadmap`, `services/gym`).
   storage trait `ProbeTables` (`receipts`, `copies`, `branches`, `findings`) in `tables`, which `memory`
   implements for the memory store's `MemoryProductStorage` over `MemoryProbeTables`, the probe's part of the
   codec, its books named by `ProbeBook`, and `postgres` for `PgProductStorage` over `PgProbeTables`, in the
-  `probe` schema its own `MIGRATOR` creates. `rules`, `elsewhere` and `projection` each hold one port's
+  `probe` schema its own `MIGRATOR` creates. `rules` and `projection` each hold one port's
   implementation, and `commands` one file per command behind `dispatch`'s `ProbeCommands`;
   `unbranch` is its one inverse, behind `ProbeInverses`: it asks its evidence for the board and the
   tree the branch made, skips while its caller's overlay of that tree has moved, and writes the parent's
@@ -760,12 +765,12 @@ service links it (`services/roadmap`, `services/gym`).
 
 | Crate | State |
 |---|---|
-| `sync_core` | built: `json`, `number`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
+| `sync_core` | built: `json`, `number`, `order_key`, `jcs`, `limits`, `errors`, `stamp`, `clock`, `id`, `declarations`, `seq`, `record`, `versions`, `delta`, `row`, `join`, `text`, `digest`, `cursor` |
 | `sync_server` | built: `ports` (`store`, `product`, `clock`, `publisher`, `principal`, `runtime`, `before_pull`, `call`, `inverse`), `admission`, `engine`, `runtimes`, `envelope`, `access`, `pages`, `push`, `hello`, `live`, `retention`, `erasure`, `fence`, `threads`, `revisions`, `actions` (`pull`, `push`, `hello`, `call`, `open_live`, `before_pull`, `sweep`, `erase_account`, `put_account`, `fence_account`, `release_fence`), `refusal`, `errors` |
 | `sync_postgres` | built: `store`, `meta`, `accounts`, `account_fences`, `erased_accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`, `columns`, `errors`, `migrate`, `visibility`, `claims`, `import`, `tools` and the binaries `sync-epoch`, `sync-digest`, `sync-visibility` |
 | `sync_http` | built: `doors`, `actions`, `head`, `exchange`, `allowance`, `answer`, `line`, `connections`, `deadline`, `written`, `routes` (`hello`, `push`, `pull`, `live`), `live` (`handshake`, `socket`, `sockets`), `errors` |
 | `sync_memory` | built: `store`, `tables`, `state`, `gates`, `clock`, `publisher`, `credentials`, `errors` |
-| `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `elsewhere`, `projection`, `fields`, `errors` |
+| `sync_probe` | built: `binding`, `tables`, `memory`, `postgres`, `rules`, `commands`, `projection`, `fields`, `errors` |
 | `sync_conformance` | built: the ledger, the `constants`, `jcs`, `stamp`, `hlc`, `derive`, `registry`, `identity`, `join`, `digest`, `text`, `machine` and `envelope` runners, the `admit`, `requests`, `pull`, `push`, `live` and `protocol` runners over either store, the `state` round trip, `budgets.json`, the `differential` run against the reference, and the `latency` scenarios with their load test `latencies` and `criterion` suite |
 
 ## Dependency rule

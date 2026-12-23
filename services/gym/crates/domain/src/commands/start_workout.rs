@@ -1,7 +1,7 @@
 use crate::changes::{Change, Changes, NewWorkout};
 use crate::commands::close_stale_workouts::close_stale_workouts;
-use crate::errors::Refusal;
-use crate::ids::WorkoutId;
+use crate::errors::{RecordRef, Refusal};
+use crate::ids::{RoutineId, WorkoutId};
 use crate::intent::Named;
 use crate::routine::Routine;
 use crate::time::EpochMillis;
@@ -16,12 +16,12 @@ pub struct StartWorkout {
     joins_open: bool,
 }
 
-// Which workout answers a start. Only a created one takes the start's id.
-#[derive(Clone, Debug, PartialEq, Eq)]
+// The workout that answers a start, as the start leaves it. Only a created one takes the start's id.
+#[derive(Clone, Debug, PartialEq)]
 pub enum StartAnswer {
-    Created(WorkoutId),
-    Joined(WorkoutId),
-    Standing(WorkoutId),
+    Created(Workout),
+    Joined(Workout),
+    Standing(Workout),
     Deleted(WorkoutId),
 }
 
@@ -60,6 +60,20 @@ impl StartWorkout {
         }
     }
 
+    // What a door refuses of a workout it would begin: one ahead of the clock, or of a routine that is not there.
+    pub fn refuse_beginning(
+        &self,
+        routine: Option<&RoutineId>,
+        now: EpochMillis,
+    ) -> Result<(), Refusal> {
+        self.started_at.refuse_ahead(now)?;
+        if let (Some(id), Some(routine)) = (routine, &self.routine) {
+            routine.standing(RecordRef::Routine(id.clone()))?;
+        }
+
+        Ok(())
+    }
+
     // `held` is what stands under the start's own id, `open` the account's open workouts.
     pub fn run(
         self,
@@ -70,7 +84,12 @@ impl StartWorkout {
         let mut changes = close_stale_workouts(open, now);
 
         match held {
-            Named::Alive(_) => return Ok(Started::new(changes, StartAnswer::Standing(self.id))),
+            Named::Alive(workout) => {
+                return Ok(Started::new(
+                    changes,
+                    StartAnswer::Standing(workout.clone()),
+                ));
+            }
             Named::Dead => return Ok(Started::new(changes, StartAnswer::Deleted(self.id))),
             Named::Unknown | Named::Foreign => {}
         }
@@ -85,16 +104,15 @@ impl StartWorkout {
             }
             return Ok(Started::new(
                 changes,
-                StartAnswer::Joined(workout.id().clone()),
+                StartAnswer::Joined(workout.workout().clone()),
             ));
         }
 
-        let workout = Workout::new(self.id.clone(), self.started_at);
-        changes.add(Change::WorkoutCreated(NewWorkout::new(
-            workout,
-            self.routine.as_ref(),
-        )));
-        Ok(Started::new(changes, StartAnswer::Created(self.id)))
+        let workout = Workout::new(self.id, self.started_at);
+        let created = NewWorkout::new(workout, self.routine.as_ref());
+        let answer = StartAnswer::Created(created.workout().clone());
+        changes.add(Change::WorkoutCreated(created));
+        Ok(Started::new(changes, answer))
     }
 }
 
@@ -126,12 +144,10 @@ mod tests {
         let now = EpochMillis::new(1_800_100_000_000);
         let open = [started("workout-1", EpochMillis::new(1_800_099_000_000))];
 
+        let joined = StartAnswer::Joined(open[0].workout().clone());
         assert_eq!(
             start(true).run(&Named::Unknown, &open, now),
-            Ok(Started::new(
-                Changes::default(),
-                StartAnswer::Joined(WorkoutId::new("workout-1").unwrap())
-            ))
+            Ok(Started::new(Changes::default(), joined))
         );
 
         let refusal = start(false).run(&Named::Unknown, &open, now).unwrap_err();
@@ -155,7 +171,7 @@ mod tests {
                     },
                     Change::WorkoutCreated(NewWorkout::new(own.clone(), None)),
                 ]),
-                StartAnswer::Created(own.id().clone())
+                StartAnswer::Created(own)
             ))
         );
     }
@@ -171,16 +187,13 @@ mod tests {
 
         assert_eq!(
             answered(Named::Alive(own.clone())),
-            (true, StartAnswer::Standing(own.id().clone()))
+            (true, StartAnswer::Standing(own.clone()))
         );
         assert_eq!(
             answered(Named::Dead),
             (true, StartAnswer::Deleted(own.id().clone()))
         );
-        assert_eq!(
-            answered(Named::Foreign),
-            (false, StartAnswer::Created(own.id().clone()))
-        );
+        assert_eq!(answered(Named::Foreign), (false, StartAnswer::Created(own)));
     }
 
     #[test]

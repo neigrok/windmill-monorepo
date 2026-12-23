@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::errors::{DecimalError, FoundValue, StampError};
+use crate::errors::{DecimalError, StampError};
 use crate::jcs::Canonical;
 use crate::json::Json;
 use crate::number::{self, Number};
@@ -70,8 +70,7 @@ impl Stamp {
     // A stamp as JSON carries it: its text.
     pub fn decode(value: &Json) -> Result<Self, StampError> {
         let Some(text) = value.as_str() else {
-            let found = FoundValue::new(value).to_string();
-            return Err(StampError::NotText(found.into()));
+            return Err(StampError::NotText(value.kind()));
         };
 
         Self::parse(text)

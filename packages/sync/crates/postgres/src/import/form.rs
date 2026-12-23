@@ -158,7 +158,7 @@ impl ImportedScope {
                 return Err(RecordError::new("counters", fault).into());
             };
             let Some(count) = count.as_number().and_then(Number::safe_count) else {
-                return Err(ImportRule::NotACount("counters", count.clone()));
+                return Err(ImportRule::NotACount("counters", count.kind()));
             };
             head = head.with_counter(type_id, count);
         }
@@ -383,29 +383,29 @@ impl<'j> EntryMembers<'j> {
 
     pub fn text(&self, name: &'static str) -> Result<&'j str, RecordError> {
         let value = self.required(name)?;
-        value.as_str().ok_or_else(|| RecordError::new(name, RecordFault::NotAString(value.clone())))
+        value.as_str().ok_or_else(|| RecordError::new(name, RecordFault::NotAString(value.kind())))
     }
 
     pub fn bool(&self, name: &'static str) -> Result<bool, RecordError> {
         let value = self.required(name)?;
-        value.as_bool().ok_or_else(|| RecordError::new(name, RecordFault::NotABool(value.clone())))
+        value.as_bool().ok_or_else(|| RecordError::new(name, RecordFault::NotABool(value.kind())))
     }
 
     pub fn count(&self, name: &'static str) -> Result<u64, ImportRule> {
         let value = self.required(name)?;
         let count = value.as_number().and_then(Number::safe_count);
-        count.ok_or_else(|| ImportRule::NotACount(name, value.clone()))
+        count.ok_or_else(|| ImportRule::NotACount(name, value.kind()))
     }
 
     pub fn seq(&self, name: &'static str) -> Result<Seq, RecordError> {
         let value = self.required(name)?;
-        Seq::parse(value).ok_or_else(|| RecordError::new(name, RecordFault::NotASeq(value.clone())))
+        Seq::parse(value).ok_or_else(|| RecordError::new(name, RecordFault::NotASeq(value.kind())))
     }
 
     pub fn epoch_ms(&self, name: &'static str) -> Result<EpochMs, RecordError> {
         let value = self.required(name)?;
         EpochMs::parse(value)
-            .ok_or_else(|| RecordError::new(name, RecordFault::NotEpochMs(value.clone())))
+            .ok_or_else(|| RecordError::new(name, RecordFault::NotEpochMs(value.kind())))
     }
 
     pub fn account(&self, name: &'static str) -> Result<AccountId, RecordError> {

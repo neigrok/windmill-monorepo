@@ -1,26 +1,38 @@
+use std::cmp::Ordering;
+use std::ops::RangeInclusive;
+
 use crate::ids::NoteId;
 use crate::time::EpochMillis;
-use crate::values::Name;
+use crate::values::{Name, Words};
 
 // Something the lifter wants Coach to remember.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Note {
     id: NoteId,
     title: Name,
-    body: String,
+    body: Words,
     order: String,
     updated_at: Option<EpochMillis>,
 }
 
 impl Note {
+    pub const MOST: usize = 10;
+    pub const TITLE_CHARS: RangeInclusive<usize> = 1..=60;
+    pub const BODY_BYTES: RangeInclusive<usize> = 0..=500;
+
     pub fn new(id: NoteId, title: Name, body: String, order: String) -> Note {
         Note {
             id,
             title,
-            body,
+            body: Words::new(body),
             order,
             updated_at: None,
         }
+    }
+
+    // The page's order: a note from before keys were kept has none, and stands before every one that does.
+    pub fn compare_place(&self, other: &Note) -> Ordering {
+        self.order.cmp(&other.order).then_with(|| self.id.cmp(&other.id))
     }
 
     pub fn id(&self) -> &NoteId {
@@ -32,7 +44,7 @@ impl Note {
     }
 
     pub fn body(&self) -> &str {
-        &self.body
+        self.body.as_str()
     }
 
     // Its order key among the notes, which a move alone changes.

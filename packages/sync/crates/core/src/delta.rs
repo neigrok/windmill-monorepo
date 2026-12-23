@@ -24,7 +24,7 @@ impl TextBase {
         match (members.get("rev"), members.get("text")) {
             (Some(rev), None) => {
                 let Some(rev) = Seq::parse(rev) else {
-                    return Err(RecordError::new("rev", RecordFault::NotASeq(rev.clone())));
+                    return Err(RecordError::new("rev", RecordFault::NotASeq(rev.kind())));
                 };
                 Ok(Self::Rev(rev))
             }
@@ -32,7 +32,7 @@ impl TextBase {
                 let Some(text) = text.as_str() else {
                     return Err(RecordError::new(
                         "text",
-                        RecordFault::NotAString(text.clone()),
+                        RecordFault::NotAString(text.kind()),
                     ));
                 };
                 Ok(Self::Text(text.into()))
@@ -78,7 +78,7 @@ impl TextWrite {
         let Some(text) = text.as_str() else {
             return Err(RecordError::new(
                 "text",
-                RecordFault::NotAString(text.clone()),
+                RecordFault::NotAString(text.kind()),
             ));
         };
 
@@ -234,7 +234,7 @@ mod tests {
                 "x.notes: holds an unknown member",
                 "x.notes.base: a base is {rev} or {text}, and this one holds both",
                 "x.notes.base: missing member rev or text",
-                "x.notes.base.rev: -1 is not a seq from 0 to 2^53 - 1",
+                "x.notes.base.rev: a number is not a seq from 0 to 2^53 - 1",
             ]
         );
     }

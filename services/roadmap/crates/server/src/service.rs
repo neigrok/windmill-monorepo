@@ -8,7 +8,7 @@ use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
 use actions::read_shared_roadmap::ReadSharedRoadmap;
 use axum::Router;
-use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
+use binding::binding::{RoadmapBinding, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use domain::addresses::AppOrigin;
@@ -21,6 +21,7 @@ use storage::forks::PgForks;
 use storage::listings::PgListings;
 use storage::schema::MIGRATOR;
 use sync_server::ports::clock::Clock;
+use sync_server::ports::product::NothingElsewhere;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
@@ -43,7 +44,7 @@ pub type RoadmapHost<'s> = Host<
     RoadmapRules,
     RoadmapCommands,
     RoadmapInverses,
-    RoadmapElsewhere,
+    NothingElsewhere,
     RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
 >;
 
@@ -53,6 +54,9 @@ pub struct Service;
 impl Service {
     // How long the listing worker rests while no listing is stale, and after a pass that failed or panicked.
     pub const LISTING_REST: Duration = Duration::from_secs(2);
+
+    // How many calls of its tools run at once: each may hold a whole roadmap, and what two of the fullest take is in RUNBOOK.md.
+    pub const TOOLS_AT_ONCE: usize = 2;
 
     // Starts and serves until SIGTERM, SIGINT or `stop`, which stop the start too; logs once the failure it ends by.
     pub async fn run(
@@ -126,7 +130,7 @@ impl Service {
         let tools = served_tools(&host, &codec, app_origin);
         let pass = PgListingPass::new(store, codec, Arc::clone(host.clock()));
         let running = host
-            .with_mcp(config.mcp(), tools)?
+            .with_mcp(config.mcp(), tools, Self::TOOLS_AT_ONCE)?
             .with_worker(ListingWorker::new(pass, Self::LISTING_REST))
             .listen(public, internal)
             .await?;

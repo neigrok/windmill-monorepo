@@ -177,7 +177,7 @@ mod tests {
             refusals.map(|refusal| refusal.to_string()),
             [
                 "answer message-1 names no device that writes it",
-                "calls/0/outcome is missing, unknown or of another type than its shape gives it",
+                "calls/0/outcome is missing or of another type than its shape gives it",
             ]
         );
     }

@@ -205,6 +205,7 @@ impl Applied {
             working.intent().gesture().cloned(),
             working.server_now(),
             self.changes,
+            self.batch.forgotten_texts().clone(),
             working.created().clone(),
         );
         (self.batch, committed, self.frames)
@@ -215,7 +216,7 @@ impl Applied {
 mod tests {
     use sync_core::clock::EpochMs;
     use sync_core::declarations::registry::Registry;
-    use sync_core::id::{AccountId, ProductName, ReplicaId};
+    use sync_core::id::{AccountId, ProductName, ReplicaId, TreeId};
     use sync_core::json::Json;
     use sync_core::limits::MAX_RECORD_BYTES;
     use sync_core::row::Row;
@@ -310,6 +311,66 @@ mod tests {
         assert_eq!(rows, [(5, true), (5, false)]);
         assert_eq!(frames, [(scope, 5)]);
         assert_eq!(applied.seq(&working), Seq::new(5).unwrap());
+    }
+
+    #[test]
+    fn the_product_is_told_which_texts_were_forgotten_of_a_record_left_as_it_was_too() {
+        let document = include_bytes!("../../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let john = AccountId::new("John Doe").unwrap();
+        let origin = Origin::Replica {
+            replica: ReplicaId::new("rp_0000000000000000000000000000000a").unwrap(),
+            n: IntentNumber::new(1).unwrap(),
+        };
+        let server_now = EpochMs::new(1_000_000).unwrap();
+
+        let head = ScopeHead::overlay(john.clone(), TreeId::new("b_00000001").unwrap())
+            .with_seq(Seq::new(4).unwrap());
+        let row = Json::parse(
+            br#"{"t": "mark", "id": "oak", "x": {"diary": {"text": "Had tea.", "rev": 4, "merged": false}},
+                "seq": 4, "rc": 1000, "ru": 1000}"#,
+        )
+        .unwrap();
+        let row = StoredRow::new(head.key().clone(), &Row::decode(&registry, &row).unwrap());
+
+        // The other device had replaced every word of the text that this one deletes, or none of them.
+        let told = ["Big task.", "Had tea."].map(|deleted| {
+            let intent = format!(
+                r#"{{"scope": "self/overlay/b_00000001", "d": [{{"t": "mark", "id": "oak",
+                    "x": {{"diary": {{"text": "", "base": {{"text": "{deleted}"}}}}}}}}]}}"#
+            );
+            let intent = Json::parse(intent.as_bytes()).unwrap();
+            let intent = shape::check(&registry, &john, &origin, &intent, server_now).unwrap();
+
+            let working = Working::new(&john, intent, server_now)
+                .with_locked(vec![HeldScope::new(
+                    head.clone(),
+                    LockMode::NoKeyUpdate,
+                    false,
+                )])
+                .with_rows(vec![row.clone()])
+                .unwrap();
+            let identified = identity::apply(&working).unwrap();
+            let working =
+                JoinPass::new(working.with_identified(identified), None, MAX_RECORD_BYTES)
+                    .run()
+                    .unwrap();
+            let counts = Counts::new(&working).unwrap();
+            let applied = Applied::new(
+                &working,
+                &counts,
+                &registry,
+                RevisionsKept::All,
+                &Epoch::new("ep-1").unwrap(),
+            );
+
+            let (_, committed, _) = applied.into_parts(&origin, &working);
+            let forgotten = committed.forgotten_texts().iter().map(|text| text.row().key().clone());
+            (committed.changes().len(), forgotten.collect::<Vec<_>>())
+        });
+
+        let mark = row.address().key().clone();
+        assert_eq!(told, [(0, vec![mark.clone()]), (1, vec![mark])]);
     }
 
     #[test]

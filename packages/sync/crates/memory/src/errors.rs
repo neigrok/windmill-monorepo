@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use sync_core::errors::{
-    AccountNameError, DigestError, FoundValue, IdError, JsonError, RecordError, StampError,
+    AccountNameError, DigestError, IdError, JsonError, RecordError, StampError,
 };
 use sync_core::id::{AccountId, ScopeKey, TreeId};
 use sync_core::json::Json;
@@ -19,7 +19,7 @@ pub struct StateError {
 pub enum StateFault {
     NotA {
         expected: &'static str,
-        found: Json,
+        found: &'static str,
     },
     UnknownMember(Box<str>),
     MissingMember(Box<str>),
@@ -68,7 +68,7 @@ impl StateError {
     }
 
     pub fn not_a(place: &str, expected: &'static str, found: &Json) -> Self {
-        let found = found.clone();
+        let found = found.kind();
         Self::new(place, StateFault::NotA { expected, found })
     }
 
@@ -86,11 +86,7 @@ impl fmt::Display for StateError {
         let place = &self.place;
         match &self.fault {
             StateFault::NotA { expected, found } => {
-                write!(
-                    formatter,
-                    "{place} holds {}, not {expected}",
-                    FoundValue::new(found)
-                )
+                write!(formatter, "{place} holds {found}, not {expected}")
             }
             StateFault::UnknownMember(name) => {
                 write!(
