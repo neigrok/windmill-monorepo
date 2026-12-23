@@ -73,6 +73,9 @@ extension RoadmapModel {
 
   // The roadmap the room has open: its row in the person's list, its records as the domain reads them, and its Board.
   struct OpenRoadmap {
+    // Where a step's name in an answer leads: the step's page.
+    static let stepScheme = "windmill-step"
+
     let id: ID<RoadmapEntry>
     let listed: ListedRoadmap
     let tree: RoadmapTree
@@ -88,6 +91,8 @@ extension RoadmapModel {
     let legend: RoadmapLegend
     // Its guide and the guides of the roadmaps above it, as the domain reads them.
     let guides: [Guide]
+    // Its steps by their names, for an answer that says them.
+    let links: AnswerLinks
     // The person owns it: a reader's cover offers no act on it and holds no mark of theirs.
     let owned: Bool
 
@@ -123,6 +128,7 @@ extension RoadmapModel {
       self.workspaces = workspaces
       self.legend = legend
       guides = account.guides(listed.id)
+      links = AnswerLinks(tree.nodes.filter(\.present).map { AnswerLinks.Target(name: $0.label, address: "\(Self.stepScheme)://\($0.id)") })
       self.owned = owned
       groups = [BoardRead.Column.Name.upNext, .locked, .done].compactMap { (name: BoardRead.Column.Name) -> Group? in
         let held = (board.columns.first { $0.name == name }?.ids ?? []).compactMap { (step: String) -> Row? in rows[Array(step.utf8)] }

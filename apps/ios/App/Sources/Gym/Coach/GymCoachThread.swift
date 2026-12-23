@@ -61,7 +61,7 @@ struct GymCoachThread: View {
 
   var body: some View {
     let messages = coach.messages
-    let content = TranscriptContent(conversation: "\(coach.canvas)", asked: asked, rows: rows(messages))
+    let content = TranscriptContent(conversation: "\(coach.canvas)", asked: asked, rows: rows(messages), links: .none)
     CoachTranscript(content: content, style: .gym, reader: reader, live: { live(in: messages) }, openReceipt: openReceipt) { piece in
       pieceView(piece).padding(.horizontal, RoomSpace.inset)
     }
@@ -128,7 +128,7 @@ struct GymCoachThread: View {
     let isElsewhere = message.replica != replica
     let working: TranscriptRow<Piece> = isElsewhere ? .piece(.elsewhere(row)) : .footer(id: "footer-\(row)", .working(reading.latestStep))
 
-    let words: TranscriptRow<Piece> = .answer(id: "answer-\(row)", text: message.text, growing: !hasEnded, links: .none)
+    let words: TranscriptRow<Piece> = .answer(id: "answer-\(row)", text: message.text, growing: !hasEnded)
     let standing = hasEnded ? outcome(message, row: row, isLast: isLast, reading: reading) : [working]
     return [words] + standing + cards(message, row: row)
   }
@@ -165,7 +165,7 @@ struct GymCoachThread: View {
       if !record.request.question.isEmpty { rows.append(.question(id: "onboarding-question-\(record.id)", text: record.request.question)) }
     }
     if let response = record.response, response.status == "completed", let message = response.message {
-      rows.append(.answer(id: "onboarding-answer-\(record.id)", text: message, growing: false, links: .none))
+      rows.append(.answer(id: "onboarding-answer-\(record.id)", text: message, growing: false))
     }
     return rows + [.piece(.onboarding(record.id, sellsWindmillOne: canBuyWindmillOne))]
   }
