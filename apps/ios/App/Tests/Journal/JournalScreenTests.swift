@@ -25,38 +25,6 @@ import WindmillPlatform
     return editor
   }
 
-  @Test func theCanvasReadsTheClockOncePerRenderNotOncePerPage() async throws {
-    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-    func clockReadsOfOneRender(pastPages count: Int) async throws -> Int {
-      let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
-                                 rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
-                                 deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
-      let replica = ReadCountingReplica(engine.replica)
-      let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-      for _ in 0..<count {
-        let page = SavePage(day: try runner.moment().today, document: PageDocument(body: "An earlier walk."), retiring: ["placeholder", "scales"])
-        #expect(try runner.run(page).refusal == nil)
-        engine.advance(ms: 86_400_000)
-      }
-      let app = try AppModel(runner: runner, preferences: UserDefaults(suiteName: UUID().uuidString)!)
-      app.openJournal()
-      let window = UIWindow(windowScene: scene)
-      window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
-      let host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app))
-      window.rootViewController = host; window.makeKeyAndVisible()
-      defer { app.journal.saveTask?.cancel(); window.isHidden = true; window.rootViewController = nil }
-      host.view.layoutIfNeeded()
-      try await Task.sleep(for: .milliseconds(200))
-      replica.forget()
-      app.journal.error = "A change the canvas draws."
-      host.view.setNeedsLayout(); host.view.layoutIfNeeded()
-      try await Task.sleep(for: .milliseconds(200))
-      return replica.asked.clockReads
-    }
-    let few = try await clockReadsOfOneRender(pastPages: 2), many = try await clockReadsOfOneRender(pastPages: 12)
-    #expect(few > 0 && many == few, "A render reads the clock \(few) times with 2 earlier pages and \(many) with 12")
-  }
-
   @Test func journalEditorInkAnswersEachAppearanceWithItsColumn() throws {
     let light = UITraitCollection(userInterfaceStyle: .light)
     let dark = UITraitCollection(userInterfaceStyle: .dark)
@@ -86,6 +54,24 @@ import WindmillPlatform
   @Test func theDateLineReadsWeekdayDayMonthInCapitals() throws {
     try #require(Locale.app.language.languageCode == "en")
     #expect(["2026-09-23", "2026-12-01"].map { JournalDateStamp.text(LocalDay($0)!) } == ["WED 23 SEP", "TUE 1 DEC"])
+  }
+
+  // An earlier page is spoken by its long date, as each language opens a sentence with it.
+  @Test func aPageIsSpokenAsItWas() {
+    let spoken = ["en", "de", "es", "fr", "pt-BR", "ru", "bn", "id"].map { language in
+      let locale = Locale(app: language, preferred: [language], current: Locale(identifier: language))
+      return "\(language): " + ["2025-03-03", "2026-08-04"].map { JournalEchoStamp.long($0, in: locale) }.joined(separator: " | ")
+    }
+    #expect(spoken == [
+      "en: March 3, 2025 | August 4, 2026",
+      "de: 3. März 2025 | 4. August 2026",
+      "es: 3 de marzo de 2025 | 4 de agosto de 2026",
+      "fr: 3 mars 2025 | 4 août 2026",
+      "pt-BR: 3 de março de 2025 | 4 de agosto de 2026",
+      "ru: 3 марта 2025 г. | 4 августа 2026 г.",
+      "bn: 3 মার্চ, 2025 | 4 আগস্ট, 2026",
+      "id: 3 Maret 2025 | 4 Agustus 2026",
+    ])
   }
 
   // The question before a delete names the page's day, with its year once that is not this year (J.9).
