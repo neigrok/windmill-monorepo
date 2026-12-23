@@ -1,12 +1,11 @@
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable, RequestDigest};
+use domain::PRODUCT;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use sync_core::id::AccountId;
-use sync_postgres::errors::store_fault;
+use sync_postgres::errors::{UnreadColumn, store_fault};
+use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
-
-use crate::errors::UnreadColumn;
-use crate::schema::PgHandle;
 
 // `gym.receipts`, keyed by the account, what the receipt is kept for and the id it was asked under.
 #[derive(Default)]
@@ -24,8 +23,7 @@ impl PgReceipts {
         let digest = match digest {
             Some(bytes) => {
                 let read = RequestDigest::new(&bytes);
-                let held = format!("{bytes:02x?}");
-                Some(read.ok_or_else(|| UnreadColumn::new("gym.receipts.digest", &held))?)
+                Some(read.ok_or_else(|| UnreadColumn::new(PRODUCT, "gym.receipts.digest", &bytes))?)
             }
             None => None,
         };

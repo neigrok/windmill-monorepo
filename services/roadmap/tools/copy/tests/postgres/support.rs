@@ -1,4 +1,3 @@
-use std::panic::{AssertUnwindSafe, resume_unwind};
 use std::path::PathBuf;
 use std::process;
 use std::sync::Arc;
@@ -9,7 +8,6 @@ use copy::copy::CopyRoadmap;
 use copy::report::CopyReport;
 use copy::source::SourceDatabase;
 use domain::addresses::AppOrigin;
-use futures_util::FutureExt;
 use serde_json::Value;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection};
@@ -17,6 +15,7 @@ use storage::activity::PgActivity;
 use storage::forks::PgForks;
 use storage::listings::PgListings;
 use storage::schema::MIGRATOR;
+use sync_conformance::scratch_database::ScratchDatabase;
 use sync_core::clock::EpochMs;
 use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
@@ -131,47 +130,42 @@ impl CopyDatabases {
 
 // Both databases created for one test, dropped after it whether it passes or not.
 pub async fn with_databases<T>(test_name: &str, test: impl AsyncFnOnce(&CopyDatabases) -> T) -> T {
-    let maintenance: PgConnectOptions =
-        env::var("ROADMAP_TEST_DATABASE_URL").unwrap().parse().unwrap();
-    let source_name = format!("roadmap_pg_test_copy_{test_name}_source_{}", process::id());
-    let target_name = format!("roadmap_pg_test_copy_{test_name}_target_{}", process::id());
-    let mut admin = PgConnection::connect_with(&maintenance).await.unwrap();
-    for name in [&source_name, &target_name] {
-        admin.execute(AssertSqlSafe(format!("create database {name}"))).await.unwrap();
-    }
+    let variable = "ROADMAP_TEST_DATABASE_URL";
+    let source_name = format!("roadmap_pg_test_copy_{test_name}_source");
+    let target_name = format!("roadmap_pg_test_copy_{test_name}_target");
+    let source_database = ScratchDatabase::new(variable, &source_name).await.unwrap();
 
-    let outcome = AssertUnwindSafe(async {
-        let databases = CopyDatabases {
-            source: maintenance.clone().database(&source_name),
-            target: maintenance.clone().database(&target_name),
-        };
+    source_database
+        .lend(async |source_options| {
+            let target_database = ScratchDatabase::new(variable, &target_name).await.unwrap();
 
-        let schema = include_str!("../../../../../../backend/db/schema.sql");
-        let rows = include_str!("../../fixture/source.sql");
-        let mut source = databases.source_connection().await;
-        source.execute(AssertSqlSafe(schema)).await.unwrap();
-        source.execute(AssertSqlSafe(rows)).await.unwrap();
-        source.close().await.unwrap();
+            target_database
+                .lend(async |target_options| {
+                    let databases = CopyDatabases {
+                        source: source_options.clone(),
+                        target: target_options.clone(),
+                    };
 
-        let target = databases.target();
-        migrate(target.pool()).await.unwrap();
-        MIGRATOR.run(target.pool()).await.unwrap();
-        target.create().await.unwrap();
-        target.pool().close().await;
+                    let schema = include_str!("../../../../../../backend/db/schema.sql");
+                    let rows = include_str!("../../fixture/source.sql");
+                    let mut source = databases.source_connection().await;
+                    source.execute(AssertSqlSafe(schema)).await.unwrap();
+                    source.execute(AssertSqlSafe(rows)).await.unwrap();
+                    source.close().await.unwrap();
 
-        test(&databases).await
-    })
-    .catch_unwind()
-    .await;
+                    let target = databases.target();
+                    migrate(target.pool()).await.unwrap();
+                    MIGRATOR.run(target.pool()).await.unwrap();
+                    target.create().await.unwrap();
+                    target.pool().close().await;
 
-    for name in [&source_name, &target_name] {
-        let drop = format!("drop database if exists {name} with (force)");
-        admin.execute(AssertSqlSafe(drop)).await.unwrap();
-    }
-    match outcome {
-        Ok(tested) => tested,
-        Err(panic) => resume_unwind(panic),
-    }
+                    test(&databases).await
+                })
+                .await
+                .unwrap()
+        })
+        .await
+        .unwrap()
 }
 
 // Each step's outcome as the report tells it, a stopped step with its code.

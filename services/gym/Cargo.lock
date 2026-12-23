@@ -958,7 +958,6 @@ version = "0.0.0"
 dependencies = [
  "binding",
  "domain",
- "futures-util",
  "sqlx",
  "sync_conformance",
  "sync_core",
@@ -1005,6 +1004,7 @@ dependencies = [
 name = "sync_conformance"
 version = "0.0.0"
 dependencies = [
+ "futures-util",
  "sqlx",
  "sync_core",
  "sync_memory",

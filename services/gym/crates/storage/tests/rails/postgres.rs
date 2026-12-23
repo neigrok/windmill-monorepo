@@ -1,20 +1,17 @@
 use std::collections::BTreeMap;
-use std::env;
-use std::panic::{AssertUnwindSafe, resume_unwind};
-use std::process;
 use std::sync::Arc;
 
 use binding::binding::GymTables;
 use binding::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
-use futures_util::FutureExt;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use sqlx::{AssertSqlSafe, Connection, Executor, PgConnection, Row};
+use sqlx::postgres::PgPoolOptions;
+use sqlx::{AssertSqlSafe, Executor, Row};
 use storage::receipts::PgReceipts;
 use storage::schema::MIGRATOR;
 use storage::sets::PgSets;
 use storage::workouts::PgWorkouts;
 use sync_conformance::postgres::{InPostgres, PgSection};
+use sync_conformance::scratch_database::ScratchDatabase;
 use sync_core::id::AccountId;
 use sync_postgres::errors::store_fault;
 use sync_postgres::store::{PgProductStorage, PgRead};
@@ -100,31 +97,26 @@ pub fn tables() -> GymTables<PgWorkouts, PgSets, PgReceipts> {
 
 // A database of the test's own with both schemas migrated, dropped after the test whether it passes or not.
 pub async fn with_postgres<T>(test_name: &str, test: impl AsyncFnOnce(&InPostgres) -> T) -> T {
-    let maintenance: PgConnectOptions = env::var("GYM_TEST_DATABASE_URL").unwrap().parse().unwrap();
-    let name = format!("gym_rails_{test_name}_{}", process::id());
-    let mut admin = PgConnection::connect_with(&maintenance).await.unwrap();
-    admin.execute(AssertSqlSafe(format!("create database {name}"))).await.unwrap();
+    let name = format!("gym_rails_{test_name}");
+    let database = ScratchDatabase::new("GYM_TEST_DATABASE_URL", &name).await.unwrap();
 
-    let outcome = AssertUnwindSafe(async {
-        let options = maintenance.clone().database(&name);
-        let registry = Arc::clone(GymSection::binding().registry());
-        let stores = InPostgres::new(&options, registry).await.unwrap();
-        let pool = PgPoolOptions::new().max_connections(1).connect_with(options).await.unwrap();
-        MIGRATOR.run(&pool).await.unwrap();
-        pool.close().await;
+    database
+        .lend(async |options| {
+            let registry = Arc::clone(GymSection::binding().registry());
+            let stores = InPostgres::new(options, registry).await.unwrap();
+            let pool = PgPoolOptions::new()
+                .max_connections(1)
+                .connect_with(options.clone())
+                .await
+                .unwrap();
+            MIGRATOR.run(&pool).await.unwrap();
+            pool.close().await;
 
-        let tested = test(&stores).await;
+            let tested = test(&stores).await;
 
-        stores.close().await;
-        tested
-    })
-    .catch_unwind()
-    .await;
-
-    let drop = format!("drop database if exists {name} with (force)");
-    admin.execute(AssertSqlSafe(drop)).await.unwrap();
-    match outcome {
-        Ok(tested) => tested,
-        Err(panic) => resume_unwind(panic),
-    }
+            stores.close().await;
+            tested
+        })
+        .await
+        .unwrap()
 }

@@ -261,7 +261,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
     asks every call's `declare`, and answers the replay under step 8's locks (`replay`), so `run` serves first
     calls alone. `CommandTable` resolves the
     registry's command ids of one port, the commands' or the inverses', into a product's `ProductCommand`
-    enum once, so a dispatch is an exhaustive match. The data they exchange: `IntentView` (scope, caller,
+    enum once, so a dispatch is an exhaustive match. `TypeTable` does the same for the registry's types and
+    fields and a product's `ProductType` enum, names the product where the two disagree, and gives an account's scope
+    of the product. The data they exchange: `IntentView` (scope, caller,
     `Origin`, server time, epoch, the parsed `IntentDelta`s and `Guard`s, and the slots its restore may
     write, for a rule to declare their reach), `CommandCall` (its arguments clamped and as sent),
     `Declared` (its targets, and the trees it reaches only where they stand), `Effects` of a check's
@@ -490,7 +492,9 @@ links it yet: the C++ server in `backend/platform` serves every product.
   tools, as two `compile_fail` doctests beside `PgProductStorage` pin (`constructor_bounds.md`). `PgClaims`
   stays public: it holds the store's advisory claim and reads no table, and two users outside the crate take it as
   a tool would, `tests/store/visibility.rs` and roadmap's `services/roadmap/tests/api/internal/health.rs`. `PgRead::connection()` lends a product its snapshot to read its own tables, and
-  `PgWrite::connection()` the transaction to a tool, an import or a test. One module
+  `PgWrite::connection()` the transaction to a tool, an import or a test. A product's repository runs on any
+  `PgHandle`: its storage, a snapshot or a plain connection, and tells a value it does not read back as an
+  `UnreadColumn`: by its length, or quoted where no person wrote it. One module
   per table (`meta`, `accounts`, `scopes`, `rows`, `revisions`, `replicas`, `results`, `requests`)
   holds that table's repository and its columns type, which pushes values into one array per column
   to bind and decodes a row read back: every port call is one statement taking all its keys as
@@ -636,6 +640,10 @@ links it yet: the C++ server in `backend/platform` serves every product.
   every file that holds server states. `findings` holds `Finding`, `families` holds one runner per claimed
   family, and `errors` holds `CorpusError`.
 
+  `scratch_database` holds `ScratchDatabase`, an empty database beside the one a variable names, for one test or
+  one scenario: `lend` drops it once the test has passed or panicked. The library's are `sync_pg_test_*` beside
+  `SYNC_TEST_DATABASE_URL`'s, `sync_postgres`'s own tests' among them; a product's tests name their own variable.
+
   `stores` holds the one seam between a family and a store, `CorpusStore`: seed a state whole, read back
   the state held, and say how many statements were sent. `InMemory` is the memory store; `postgres` holds
   `InPostgres`, one database emptied for each state, whose engine runs on one connection through a
@@ -735,8 +743,7 @@ links it yet: the C++ server in `backend/platform` serves every product.
   admits them through the engine over the memory store, `PostgresPush` pushes them over PostgreSQL. `BootPage`
   pulls the first page of a vacuumed tree of 10 000 tags from no cursor, and `FanOut` publishes one change to a
   thousand `LiveDevice`s following a tree and takes it from every socket. The two over PostgreSQL each own a
-  `ScratchDatabase`, a `sync_pg_test_*` database beside the one `SYNC_TEST_DATABASE_URL` names, dropped when
-  the scenario closes. A `Contender` answers one round's p99: `Local` runs a scenario in this process, a `Worker`
+  `ScratchDatabase` until the scenario closes. A `Contender` answers one round's p99: `Local` runs a scenario in this process, a `Worker`
   asks a build of `latencies` running it in another, started in a process group of its own so a Ctrl-C reaches
   only the driver, and closing its scenario when its stdin closes. The worker protocol is a contract with the
   builds of other commits: a worker's first line is `ready <protocol> <scenario>`, or `unknown <scenario>` where

@@ -5,7 +5,7 @@ use domain::ids::TreeId;
 use domain::records::{Kind, Meta, Pointer, Step, Tree};
 use domain::roadmap::Roadmap;
 use domain::rules::consequences::Held;
-use sync_core::id::{RecordKey, ScopeKey};
+use sync_core::id::ScopeKey;
 use sync_core::row::Row;
 use sync_server::ports::product::Change;
 use sync_server::ports::store::{RowAddress, Stored};
@@ -27,10 +27,8 @@ impl HeldRows {
     }
 
     pub fn with_stored(self, scope: &ScopeKey, rows: Vec<Row>) -> Self {
-        let addressed = rows.into_iter().map(|row| {
-            let key = RecordKey::new(row.record().type_decl().id(), row.id().clone());
-            (RowAddress::new(scope.clone(), key), row)
-        });
+        let addressed =
+            rows.into_iter().map(|row| (RowAddress::new(scope.clone(), row.key()), row));
         self.with_addressed(addressed.collect())
     }
 
@@ -60,8 +58,7 @@ impl HeldRows {
     pub fn with_changes(mut self, changes: &[Change]) -> Self {
         for change in changes {
             let after = change.after();
-            let key = RecordKey::new(after.record().type_decl().id(), after.id().clone());
-            let address = RowAddress::new(change.scope().clone(), key);
+            let address = RowAddress::new(change.scope().clone(), after.key());
             match change.before() {
                 Some(before) => {
                     self.stored.insert(address.clone(), before.clone());

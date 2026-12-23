@@ -12,9 +12,10 @@ use domain::routine::{Routine, RoutineCreation};
 use domain::time::Day;
 use domain::values::{Name, SetNumber};
 use domain::workout::{Finish, LoggedSet, Workout};
-use sync_core::id::{RecordKey, ScopeKey};
+use sync_core::id::ScopeKey;
 use sync_core::json::Json;
 use sync_core::row::Row;
+use sync_server::ports::product::ProductType;
 use sync_server::ports::store::RowAddress;
 
 use crate::coach_shapes::CoachShape;
@@ -153,8 +154,7 @@ impl<'r> StoredRecord<'r> {
     }
 
     pub fn address(&self) -> RowAddress {
-        let key = RecordKey::new(self.row.type_decl().id(), self.row.id().clone());
-        RowAddress::new(self.scope.clone(), key)
+        RowAddress::new(self.scope.clone(), self.row.key())
     }
 }
 

@@ -6,7 +6,7 @@ use crate::declarations::registry::Registry;
 use crate::declarations::types::TypeDecl;
 use crate::digest::RowHash;
 use crate::errors::{RecordError, RecordFault};
-use crate::id::RecordId;
+use crate::id::{RecordId, RecordKey};
 use crate::jcs::{Canonical, ObjectWriter};
 use crate::json::Json;
 use crate::record::{ObjectMembers, Part, Record};
@@ -109,6 +109,11 @@ impl Row {
 
     pub fn id(&self) -> &RecordId {
         &self.id
+    }
+
+    // The key it is held under among its scope's rows.
+    pub fn key(&self) -> RecordKey {
+        RecordKey::new(self.type_decl().id(), self.id.clone())
     }
 
     pub fn record(&self) -> &Record {

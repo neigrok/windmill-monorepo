@@ -42,6 +42,7 @@ tracing-subscriber = { version = "0.3.23", default-features = false, features = 
 url = "2.5"
 
 [dev-dependencies]
+sync_conformance = { path = "../../../../packages/sync/crates/conformance" }
 sync_memory = { path = "../../../../packages/sync/crates/memory" }
 
 sentry = { version = "0.49.5", default-features = false, features = ["test"] }

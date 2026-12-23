@@ -1011,7 +1011,7 @@ impl StoredRow {
     // An alive row stores its page form and its hash, a dead one its thin form and its body if any.
     pub fn new(scope: ScopeKey, row: &Row) -> Self {
         let type_decl = Arc::clone(row.type_decl());
-        let address = RowAddress::new(scope, RecordKey::new(type_decl.id(), row.id().clone()));
+        let address = RowAddress::new(scope, row.key());
         let page_form = row.page_form();
 
         let state = match page_form.hash() {

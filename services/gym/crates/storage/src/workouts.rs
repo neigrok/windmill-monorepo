@@ -1,15 +1,14 @@
 use binding::log_tables::{WorkoutRow, WorkoutTable};
+use domain::PRODUCT;
 use domain::ids::{RoutineId, WorkoutId};
 use domain::time::EpochMillis;
 use domain::workout::Span;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use sync_core::id::AccountId;
-use sync_postgres::errors::store_fault;
+use sync_postgres::errors::{UnreadColumn, store_fault};
+use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
-
-use crate::errors::UnreadColumn;
-use crate::schema::PgHandle;
 
 // `gym.sessions`, keyed by the account and the workout.
 #[derive(Default)]
@@ -30,7 +29,7 @@ impl PgWorkouts {
     }
 
     pub fn stored_id(id: &str) -> Result<WorkoutId, StoreFault> {
-        WorkoutId::new(id).map_err(|_| UnreadColumn::new("gym.sessions.id", id).into())
+        WorkoutId::new(id).map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sessions.id", id).into())
     }
 
     pub fn stored_row(row: &PgRow) -> Result<WorkoutRow, StoreFault> {
@@ -39,13 +38,12 @@ impl PgWorkouts {
         let finished_at: Option<i64> = row.try_get("finished_at").map_err(store_fault)?;
         let routine: Option<String> = row.try_get("routine").map_err(store_fault)?;
 
-        let routine = match routine {
-            Some(routine) => {
-                let read = RoutineId::new(&routine);
-                Some(read.map_err(|_| UnreadColumn::new("gym.sessions.routine", &routine))?)
-            }
-            None => None,
-        };
+        let routine = routine
+            .map(|routine| {
+                RoutineId::new(&routine)
+                    .map_err(|_| UnreadColumn::quoted(PRODUCT, "gym.sessions.routine", &routine))
+            })
+            .transpose()?;
         Ok(WorkoutRow::new(
             Self::stored_id(&id)?,
             EpochMillis::new(started_at.cast_unsigned()),

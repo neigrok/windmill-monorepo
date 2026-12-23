@@ -8,7 +8,6 @@ version = "0.0.0"
 dependencies = [
  "binding",
  "domain",
- "futures-util",
  "sqlx",
  "storage",
  "sync_conformance",
@@ -181,9 +180,7 @@ name = "binding"
 version = "0.0.0"
 dependencies = [
  "domain",
- "futures-util",
  "proptest",
- "sqlx",
  "sync_conformance",
  "sync_core",
  "sync_memory",
@@ -309,12 +306,12 @@ dependencies = [
  "actions",
  "binding",
  "domain",
- "futures-util",
  "mcp",
  "rest",
  "serde_json",
  "sqlx",
  "storage",
+ "sync_conformance",
  "sync_core",
  "sync_postgres",
  "sync_server",
@@ -2081,6 +2078,7 @@ dependencies = [
  "sqlx",
  "storage",
  "subtle",
+ "sync_conformance",
  "sync_core",
  "sync_http",
  "sync_memory",
@@ -2311,7 +2309,6 @@ version = "0.0.0"
 dependencies = [
  "binding",
  "domain",
- "futures-util",
  "serde_json",
  "sqlx",
  "sync_conformance",
@@ -2365,6 +2362,7 @@ dependencies = [
 name = "sync_conformance"
 version = "0.0.0"
 dependencies = [
+ "futures-util",
  "sqlx",
  "sync_core",
  "sync_memory",

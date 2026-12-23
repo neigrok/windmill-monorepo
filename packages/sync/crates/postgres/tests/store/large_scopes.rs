@@ -1353,6 +1353,22 @@ async fn keyed_reads(store: &PgStore, registry: &Registry, john: &ScopeKey) -> V
     reads
 }
 
+// Leaves no dead index entry and every page marked visible, which one vacuum does not while a session reads an older view.
+async fn vacuum_whole(pool: &PgPool, table: &str) {
+    let vacuum = format!("vacuum (analyze, index_cleanup on) {table}");
+    let unmarked = "select relpages - relallvisible from pg_class where oid = $1::text::regclass";
+
+    for _ in 0..100 {
+        sqlx::query(AssertSqlSafe(vacuum.clone())).execute(pool).await.unwrap();
+        let pages: i32 = sqlx::query_scalar(unmarked).bind(table).fetch_one(pool).await.unwrap();
+        if pages == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("a hundred vacuums left pages of {table} unmarked: another session holds an older view");
+}
+
 // One text replaced in accounts of 9, 499 and 500 long kept ones beside others of `each`, vacuumed before each; none commits.
 async fn budget_prunes_beside(
     store: &PgStore,
@@ -1419,8 +1435,7 @@ async fn budget_prunes_beside(
     let mut reads = Vec::new();
     for plan in ["force_custom_plan", "force_generic_plan"] {
         for (name, size) in measured {
-            let leave_no_dead_entry = "vacuum (analyze, index_cleanup on) sync.text_revisions";
-            sqlx::query(leave_no_dead_entry).execute(pool).await.unwrap();
+            vacuum_whole(pool, "sync.text_revisions").await;
 
             let scope = probe_scope(name).key().clone();
             let added = kept(&scope, size + 1, "Biggest task");
@@ -1530,8 +1545,7 @@ async fn forgets_beside(store: &PgStore, pool: &PgPool, others: u64, each: u64) 
             ("all 500 of 201 texts", all_forgotten()),
         ];
         for (name, batch) in measured {
-            let leave_no_dead_entry = "vacuum (analyze, index_cleanup on) sync.text_revisions";
-            sqlx::query(leave_no_dead_entry).execute(pool).await.unwrap();
+            vacuum_whole(pool, "sync.text_revisions").await;
 
             let mut write = store.maintain().await.unwrap();
             let set_plan = format!("set local plan_cache_mode = {plan}");
