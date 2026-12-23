@@ -1,0 +1,26 @@
+[package]
+name = "actions"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+binding = { path = "../binding" }
+domain = { path = "../domain" }
+sync_server = { path = "../../../../packages/sync/crates/server" }
+
+[dev-dependencies]
+storage = { path = "../storage" }
+sync_conformance = { path = "../../../../packages/sync/crates/conformance" }
+sync_core = { path = "../../../../packages/sync/crates/core" }
+sync_memory = { path = "../../../../packages/sync/crates/memory" }
+sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
+sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+
+[[test]]
+name = "postgres"
+path = "tests/postgres/main.rs"
+
+[lints]
+workspace = true

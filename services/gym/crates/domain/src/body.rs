@@ -2,10 +2,10 @@ use std::time::Duration;
 
 use crate::errors::ValueError;
 use crate::time::{Day, EpochMillis};
-use crate::values::RestSeconds;
+use crate::values::{Kg, RestSeconds};
 
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
-pub struct BodyWeight(f64);
+pub struct BodyWeight(Kg);
 
 impl BodyWeight {
     pub const MIN_KG: f64 = 20.0;
@@ -13,14 +13,14 @@ impl BodyWeight {
 
     pub fn new(kg: f64) -> Result<BodyWeight, ValueError> {
         if !(BodyWeight::MIN_KG..=BodyWeight::MAX_KG).contains(&kg) {
-            return Err(ValueError::BodyWeight { kg });
+            return Err(ValueError::BodyWeight);
         }
 
-        Ok(BodyWeight(kg))
+        Ok(BodyWeight(Kg::new(kg)))
     }
 
     pub fn kg(self) -> f64 {
-        self.0
+        self.0.get()
     }
 }
 

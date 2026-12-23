@@ -4,16 +4,16 @@ use domain::commands::close_stale_workouts::close_stale_workouts;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked};
 
-use crate::commands::desk::CommandDesk;
+use crate::desk::GymDesk;
 use crate::log_tables::WorkoutTable;
 
 // `gym.closeStale`: what the engine runs before a pull, so no device is told an abandoned workout is still open.
 pub struct CloseStale<W, C> {
-    desk: Arc<CommandDesk<W, C>>,
+    desk: Arc<GymDesk<W, C>>,
 }
 
 impl<W, C> CloseStale<W, C> {
-    pub fn new(desk: Arc<CommandDesk<W, C>>) -> Self {
+    pub fn new(desk: Arc<GymDesk<W, C>>) -> Self {
         Self { desk }
     }
 
@@ -26,8 +26,8 @@ impl<W, C> CloseStale<W, C> {
         L: Locked<T>,
         W: WorkoutTable<T>,
     {
-        let mut rows = self.desk.rows(call);
-        self.desk.find_open(call, &mut rows, locked).await?;
+        let mut rows = self.desk.rows(call.intent().scope());
+        self.desk.find_open(call.intent().caller(), &mut rows, locked).await?;
 
         let changes = close_stale_workouts(&rows.open_workouts()?, self.desk.now(call));
 

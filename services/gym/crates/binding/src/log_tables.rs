@@ -1,6 +1,8 @@
+use std::collections::BTreeMap;
 use std::future::Future;
 
 use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
+use domain::reads::history::PageCursor;
 use domain::time::EpochMillis;
 use domain::values::{HeldLoad, Reps, SetNumber};
 use domain::workout::{LoggedSet, Span, Workout};
@@ -166,6 +168,15 @@ pub trait WorkoutTable<H>: Send + Sync {
         own: &WorkoutId,
     ) -> impl Future<Output = Result<Option<WorkoutId>, StoreFault>> + Send;
 
+    // The newest workouts the cursor is after, open ones among them, newest first.
+    fn find_page(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        cursor: Option<&PageCursor>,
+        count: usize,
+    ) -> impl Future<Output = Result<Vec<WorkoutId>, StoreFault>> + Send;
+
     fn find_all(
         &self,
         handle: &mut H,
@@ -195,11 +206,33 @@ pub trait WorkoutTable<H>: Send + Sync {
 
 // `gym.sets`, one row an alive set.
 pub trait SetTable<H>: Send + Sync {
+    fn find_by_workouts(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        workouts: &[WorkoutId],
+    ) -> impl Future<Output = Result<Vec<SetRow>, StoreFault>> + Send;
+
+    fn find_by_movements(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        movements: &[MovementId],
+    ) -> impl Future<Output = Result<Vec<SetRow>, StoreFault>> + Send;
+
     fn find_all(
         &self,
         handle: &mut H,
         account: &AccountId,
     ) -> impl Future<Output = Result<Vec<SetRow>, StoreFault>> + Send;
+
+    // How many sets of each of these movements the log holds. One that was never logged is left out.
+    fn count_by_movements(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        movements: &[MovementId],
+    ) -> impl Future<Output = Result<BTreeMap<MovementId, usize>, StoreFault>> + Send;
 
     fn put(
         &self,

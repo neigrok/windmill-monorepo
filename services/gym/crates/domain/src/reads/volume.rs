@@ -1,6 +1,6 @@
 use crate::ids::SetId;
 use crate::movement::{Movement, Movements};
-use crate::values::{HeldLoad, Reps};
+use crate::values::{HeldLoad, Kg, Reps};
 use crate::workout::LoggedSet;
 
 // How many times over a set moves the load it is logged with: twice for a pair of dumbbells.
@@ -17,7 +17,7 @@ impl LoadsMoved {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetVolume {
     set: SetId,
-    kg: Option<f64>,
+    kg: Option<Kg>,
 }
 
 impl SetVolume {
@@ -36,14 +36,17 @@ impl SetVolume {
             .map(|moved| load.kg().max(0.0) * f64::from(reps.count()) * f64::from(moved.0))
             .filter(|kg| kg.is_finite());
 
-        SetVolume { set, kg }
+        SetVolume {
+            set,
+            kg: kg.map(Kg::new),
+        }
     }
 
     // Summed in the order of the sets' ids, so every reader of the same sets comes to the same float.
     pub fn total_kg(mut parts: Vec<SetVolume>) -> Option<f64> {
         parts.sort_by(|left, right| left.set.cmp(&right.set));
 
-        let total = parts.iter().try_fold(0.0, |total, part| part.kg.map(|kg| total + kg))?;
+        let total = parts.iter().try_fold(0.0, |total, part| part.kg.map(|kg| total + kg.get()))?;
         Some(total).filter(|total| total.is_finite())
     }
 }
