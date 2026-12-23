@@ -155,6 +155,12 @@
 			request_buffers 2100KiB
 		}
 	}
+	@gym path /gym/v1/* /gym/mcp /.well-known/oauth-protected-resource/gym/mcp
+	handle @gym {
+		reverse_proxy gym:8088 {
+			request_buffers 2100KiB
+		}
+	}
 	@journal path /journal/v1/*
 	handle @journal {
 		reverse_proxy journal:8090 {

@@ -10,7 +10,7 @@ if [[ ! $file =~ ^[A-Za-z0-9][A-Za-z0-9.-]*\.dump$ ]]; then
   printf 'FAIL left dump: %q is no name of a dump\n' "$file" >&2
   exit 2
 fi
-if [[ $file =~ ^(products|subscriptions|ai|roadmap|journal)-[0-9]{8}T[0-9]{6}Z-[0-9]+\.dump$ ]]; then
+if [[ $file =~ ^(products|subscriptions|ai|roadmap|gym|journal)-[0-9]{8}T[0-9]{6}Z-[0-9]+\.dump$ ]]; then
   printf 'FAIL left dump: %s is a backup, which the retention decides about\n' "$file" >&2
   exit 2
 fi

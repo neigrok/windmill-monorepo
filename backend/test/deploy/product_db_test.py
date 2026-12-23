@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
-# The one-shot of each product's database (the rules in deploy/<product>-db, run by deploy/subscriptions-db/provision.sh)
-# on the production compose's Postgres 16 beside the other ledgers: a product's database admits its own role alone, that
-# role reaches no other database, and the backend and each ledger keep theirs. Each test runs on a volume of its own.
-# Needs Docker with compose.
+# Each product service's one-shot (the rules in deploy/<product>-db, run by deploy/subscriptions-db/provision.sh) on the
+# production compose's Postgres 16 beside the other ledgers: a product's database admits its own role alone, that role
+# reaches no other database, and the backend and each ledger keep theirs. Each test runs on a volume of its own. Needs
+# Docker with compose.
 import os
 from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+sys.path.insert(0, str(DEPLOY))
+import product_settings  # noqa: E402
+
+PRODUCTS = [product.lower() for product in product_settings.PRODUCTS]
+# In the order a deploy provisions them.
+LEDGERS = ["subscriptions", "ai", "analytics", *PRODUCTS]
 
 
 class ProductDbTest(unittest.TestCase):
@@ -24,12 +31,11 @@ class ProductDbTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
         shutil.copy(DEPLOY / "docker-compose.yml", self.project)
-        for folder in ("subscriptions-db", "ai-db", "analytics-db", "roadmap-db", "journal-db"):
-            shutil.copytree(DEPLOY / folder, self.project / folder)
+        for ledger in LEDGERS:
+            shutil.copytree(DEPLOY / f"{ledger}-db", self.project / f"{ledger}-db")
 
-        self.passwords = {"windmill": secrets.token_hex(16), "windmill_subscriptions": secrets.token_hex(32),
-                          "windmill_ai": secrets.token_hex(32), "windmill_analytics": secrets.token_hex(32),
-                          "windmill_roadmap": secrets.token_hex(32), "windmill_journal": secrets.token_hex(32)}
+        self.passwords = {"windmill": secrets.token_hex(16),
+                          **{"windmill_" + ledger: secrets.token_hex(32) for ledger in LEDGERS}}
         self.write_env(self.passwords)
 
         self.name = "product-db-test-" + secrets.token_hex(4)
@@ -77,10 +83,10 @@ class ProductDbTest(unittest.TestCase):
         return outcome(network), outcome(socket)
 
     def test_without_its_password_it_provisions_nothing(self):
-        self.write_env({**self.passwords, "windmill_roadmap": "", "windmill_journal": ""})
+        self.write_env({**self.passwords, **{"windmill_" + product: "" for product in PRODUCTS}})
         before = self.hba()
 
-        for product in ("roadmap", "journal"):
+        for product in PRODUCTS:
             with self.subTest(product):
                 result = self.provision(product + "-db")
 
@@ -92,29 +98,25 @@ class ProductDbTest(unittest.TestCase):
                 self.assertEqual(self.hba(), before)
 
     def test_after_the_other_ledgers_each_admits_its_own_role_alone_and_theirs_stay_closed_to_it(self):
-        one_shots = ("subscriptions-db", "ai-db", "analytics-db", "roadmap-db", "journal-db")
-        ledgers = ["windmill_ai", "windmill_analytics", "windmill_journal", "windmill_roadmap", "windmill_subscriptions"]
-        products = ["windmill_roadmap", "windmill_journal"]
-
-        first = [self.provision(one_shot).returncode for one_shot in one_shots]
+        first = [self.provision(ledger + "-db").returncode for ledger in LEDGERS]
         written = self.hba()
-        again = [self.provision(one_shot) for one_shot in one_shots]
+        again = [self.provision(ledger + "-db") for ledger in LEDGERS]
 
-        self.assertEqual((first, [result.returncode for result in again]), ([0] * 5, [0] * 5))
-        self.assertEqual([result.stdout for result in again[-2:]],
-                         [f"PASS {product} database: provisioned, refused to the backend role (rules unchanged)\n"
-                          for product in products])
+        self.assertEqual((first, [result.returncode for result in again]), ([0] * len(LEDGERS), [0] * len(LEDGERS)))
+        self.assertEqual([result.stdout for result in again[-len(PRODUCTS):]], [
+            f"PASS windmill_{product} database: provisioned, refused to the backend role (rules unchanged)\n"
+            for product in PRODUCTS])
         self.assertEqual(self.hba(), written)
         blocks = [line.split(":")[0] for line in written.splitlines() if line.startswith(("# BEGIN ", "# END "))]
-        self.assertEqual(blocks, [f"# {edge} {ledger}" for ledger in ledgers for edge in ("BEGIN", "END")])
+        self.assertEqual(blocks, [f"# {edge} windmill_{ledger}" for ledger in sorted(LEDGERS) for edge in ("BEGIN", "END")])
 
-        for product in products:
-            others = [role for role in self.passwords if role != product]
-            refused = {**{(role, product): self.reach(role, product) for role in others},
-                       **{(product, database): self.reach(product, database) for database in (*others, "postgres")}}
-            self.assertEqual(refused, {pair: ("rejected", "rejected") for pair in refused})
-        self.assertEqual({ledger: self.reach(ledger, ledger) for ledger in ledgers},
-                         {ledger: (ledger, ledger) for ledger in ledgers})
+        products = ["windmill_" + product for product in PRODUCTS]
+        crossed = {(role, database) for role in self.passwords for database in (*self.passwords, "postgres")
+                   if role != database and (role in products or database in products)}
+        refused = {pair: self.reach(*pair) for pair in sorted(crossed)}
+        self.assertEqual(refused, {pair: ("rejected", "rejected") for pair in crossed})
+        self.assertEqual({ledger: self.reach("windmill_" + ledger, "windmill_" + ledger) for ledger in LEDGERS},
+                         {ledger: ("windmill_" + ledger, "windmill_" + ledger) for ledger in LEDGERS})
         self.assertEqual(self.reach("windmill", "windmill", "select count(*) from backend_rows"), ("3", "3"))
 
 

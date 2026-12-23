@@ -2,14 +2,16 @@
 
 Gym's backend. Specification:
 [gym-service.md](../../docs/foundation/gym-service.md). The repository's layout is in
-[STRUCTURE.md](../../STRUCTURE.md); this file holds what of the service exists and its dependency rule.
+[STRUCTURE.md](../../STRUCTURE.md); this file holds what of the service exists and its dependency rule, and
+[RUNBOOK.md](RUNBOOK.md) how it is run.
 
 ## What exists
 
-Five crates. `domain` is gym's records, rules and reads. `binding` answers for gym's registry on the ports of the
+Seven crates. `domain` is gym's records, rules and reads. `binding` answers for gym's registry on the ports of the
 [sync library](../../packages/sync/ARCHITECTURE.md), and `storage` keeps gym's own tables in PostgreSQL. With them a gym
-write is admitted, stored and pulled. `actions` is what the service's own doors ask for, and `mcp` is the 24 tools an agent
-calls. The share routes and the server come later; until they do, nothing serves them.
+write is admitted, stored and pulled. `actions` is what the service's own doors ask for, `mcp` is the 24 tools an agent
+calls, `rest` what the share routes answer, and `server` the binary `windmill-gym`, which serves them all. The copy that
+fills its database on the day of the switch is not built yet.
 
 ### `domain`
 
@@ -66,7 +68,8 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
   holds them.
 - **Doors** (`door/`): what an action stands on. A `WriteAction` decides over a `HeldAccount`, the account as the admission
   holds it under its lock, and `DoorAdmits` hands the engine what it decided as the call's one intent, or none. A
-  `ReadAccount` is the account in one snapshot. `share_tables.rs` is the port of a workout's link.
+  `ReadAccount` is the account in one snapshot. `share_tables.rs` is the ports of the two kinds of link: a workout's, and
+  the log's with what its snapshots froze. Both are found by their token, in whatever account holds them.
 - **Audit** (`audit.rs`): `LogAudit` reads every alive record of an account in one read. It names each that gym does not
   read, by its type, its id and the register it lacks, and rebuilds both tables from the rest to answer what differs.
   `rebuild` is how the copy fills the tables.
@@ -75,10 +78,12 @@ It holds no I/O, reads no clock, zone or random source, names no register stamp,
 
 ### `storage`
 
-`PgWorkouts`, `PgSets`, `PgReceipts` and `PgWorkoutShares`, each over its own table, on any of the library's `PgHandle`s: the
+`PgWorkouts`, `PgSets`, `PgReceipts`, `PgWorkoutShares`, `PgLogShares` and `PgFrozenWorkouts`, each over its own table, on any of the library's `PgHandle`s: the
 admitting transaction, a snapshot or a connection. `MIGRATOR` runs `migrations/` after the library's own. The workouts a span crosses are found
 through a GiST index over the span (`btree_gist`, a trusted extension), so an import reads what it crosses and not the
-history. A link's row refers to its workout's, so it goes with it.
+history. A link's row refers to its workout's, so it goes with it. `PgLogShares` keeps its snapshots through
+`PgFrozenWorkouts`. Each table of links writes the rows it is given as they are, ended and expired ones too, and reads all
+of them back, which is what the copy fills them by.
 
 ### `actions`
 
@@ -104,6 +109,36 @@ Gym's tools behind the shared protocol of [`service_mcp`](../../packages/service
   the tool met. The service's own failure tells its detail to the log alone.
 - **Shapes** (`shapes.rs`): the answers, each made from its entity.
 
+### `rest`
+
+What the share routes answer, one shape a file, each made from its entity: a workout's link (`workout_share.rs`), the
+workout it opens (`shared_workout.rs`), a link to the log (`log_share.rs`), the history it opens (`history.rs`) and the
+progress beside it (`progress.rs`). The bodies are
+[gym-history.md](../../packages/api-contract/gym-history.md)'s. None names the owner or holds a plan. A shared workout
+keeps what was noted on its sets, as it always has; a shared log holds no note.
+
+### `server`
+
+What every product's service has around its product is
+[`service_shell`](../../packages/service/ARCHITECTURE.md)'s, which builds every path, variable and operation from `GYM`
+(`product.rs`: the name and the ports 8088 and 8089). This crate is what gym adds.
+- **Service** (`service.rs`): `Service::start` reads as a list of what gym is: its binding and schema given to
+  `Host::start`, then the share routes and the tools, each composed from what the host lends. Two tools run at once
+  (`TOOLS_AT_ONCE`), as each may load the whole log ([RUNBOOK.md](RUNBOOK.md#memory)).
+- **The engine's writes** (`engine_writes.rs`): `EngineWrites` is the actions' `Writes`: one call of the engine, on a turn of
+  its account's share of the threads. The share routes hold one and the tools another, each with its own share.
+- **The share routes** (`public/routes/`): one file a route. The shell's `AppAdmission` tells whose request it is; a route a
+  link opens asks for nobody. `AppRoute` answers and logs each once, as `gym.rest.<route>`, with its outcome, status and
+  time and nothing of what was asked: a refusal's sentence, which may quote the path, is told to the caller alone.
+- **What links open** (`public/shared_reads.rs`): `SharedReads` holds the two reads by a link, the `Line` they pass one at a
+  time and the `AddressRoom` their answers are held in. What it reads comes with its `ReaderTurn`, by which alone it is
+  answered. The turn ends once the answer is made, and the room is given back once it is read. A read runs on a
+  thread of its own, as counting a whole log would hold up every other request, and goes on to its end though its reader
+  hangs up, with its place, as its connection is busy till then. The answer is `no-store`, and its address, which holds the
+  token, is told to no other site.
+- **Time zones** (`public/time_zone.rs`): a history's months are counted in the zone it is asked in, by the names of a
+  library that carries its own list, so the image needs none.
+
 ## Tests
 
 Each rule and command is pinned beside its code. `tests/vectors` claims the server's cases of
@@ -120,6 +155,7 @@ Each rule and command is pinned beside its code. `tests/vectors` claims the serv
   register. `GYM_FUZZ_SEED` and `GYM_FUZZ_HISTORIES` make another or a longer run. It needs Node.
 - **`costs`** pins the statements and rows of a set and of an idle pull at 10 and 2 000 workouts.
 - **`proposals`** pins what a proposal's answer rests on beside it: its routine, its workout's sets, its movements.
+- **`shares`** writes links as the copy will, ended and expired ones too, and reads every one of them back.
 - **`tables`** and **`audited`** hold the receipts, an account's erasure, the audit, an import and the overlap's plan.
 
 `crates/actions/tests/postgres` runs the writes and the reads over one account on PostgreSQL. `crates/mcp/tests/postgres`
@@ -127,6 +163,11 @@ does the same through the tools:
 - **`abilities`** claims every case of [abilities-3](../../packages/api-contract/README.md) that a tool serves, what a
   proposal says of its source aside, which names the agent here.
 - **`tools`** calls every tool once and holds each whole answer to its schema, and a refusal of each to its sentence.
+
+`tests/api` starts the service whole on PostgreSQL, beside a platform it plays itself, and drives its doors over HTTP: an
+agent logs a workout that a pull then shows, the live socket, the stale workout a pull closes, both kinds of link from
+making to ending, an account's erasure, and **`lines`**, which writes a secret word everywhere a person can write one and a
+weight nobody else has, and finds none of them in what the service logs, nor any link's token.
 
 **No value a person entered prints.** An error tells the kind and the bound it broke, and the value types write their
 `Debug` by hand, so a line of a log can hold a workout and tell no weight, count, note or name. A test prints them.

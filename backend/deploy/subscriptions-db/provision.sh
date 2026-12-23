@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # One ledger's database: the database named by the first argument, owned by a role of the same name that signs in with
 # the password in the variable named by the second, and closed to the backend's role by the pg_hba.conf rules in the
-# file named by the third. The compose one-shots subscriptions-db, ai-db, analytics-db, roadmap-db and journal-db run it
-# for windmill_subscriptions, windmill_ai, windmill_analytics, windmill_roadmap and windmill_journal on every `up`,
-# before anything uses the database, under an init that hands it the stop signal, as the cluster's OS user with the
-# cluster's volume mounted, so it can rewrite pg_hba.conf. Every step can run again.
+# file named by the third. The compose one-shots run it for each ledger on every `up`: subscriptions-db, ai-db,
+# analytics-db and a `<product>-db` for each product service, windmill_<product>. It runs before anything uses the
+# database, under an init that hands it the stop signal, as the cluster's OS user with the cluster's volume mounted, so
+# it can rewrite pg_hba.conf. Every step can run again.
 #
 # A ledger may have a reader of the backend's database, a role named after it with `_reader`: four more arguments name
 # the variable holding the reader's password, the variable holding the time zone it counts days in, its pg_hba.conf
@@ -68,7 +68,7 @@ listing() {
 }
 
 # Every block pg_hba.conf may hold: one for each ledger and one for each ledger's reader.
-ledgers=(windmill_ai windmill_analytics windmill_journal windmill_roadmap windmill_subscriptions)
+ledgers=(windmill_ai windmill_analytics windmill_gym windmill_journal windmill_roadmap windmill_subscriptions)
 readers=(windmill_analytics_reader)
 named=$(listing "${ledgers[@]}")
 variable='^[A-Za-z_][A-Za-z0-9_]*$'

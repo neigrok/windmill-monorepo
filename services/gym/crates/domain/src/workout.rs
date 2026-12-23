@@ -1,4 +1,5 @@
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
 use std::time::Duration;
 
@@ -405,6 +406,22 @@ impl LoggedWorkout {
         });
 
         LoggedWorkout { workout, sets }
+    }
+
+    // Every workout with the sets that are its own.
+    pub fn all(workouts: Vec<Workout>, sets: Vec<LoggedSet>) -> Vec<LoggedWorkout> {
+        let mut own_sets: BTreeMap<WorkoutId, Vec<LoggedSet>> = BTreeMap::new();
+        for set in sets {
+            own_sets.entry(set.workout.clone()).or_default().push(set);
+        }
+
+        workouts
+            .into_iter()
+            .map(|workout| {
+                let sets = own_sets.remove(&workout.id).unwrap_or_default();
+                LoggedWorkout::new(workout, sets)
+            })
+            .collect()
     }
 
     pub fn workout(&self) -> &Workout {

@@ -1,6 +1,6 @@
 name: Backend CI/CD
 
-# The backend, embedder, subscriptions, AI, analytics, roadmap and journal images share one package and commit identity.
+# The backend, embedder, subscriptions, AI, analytics, roadmap, gym and journal images share one package and commit identity.
 # Each Rust service runs its own reusable CI workflow; every check gates all published images.
 
 on:
@@ -13,6 +13,7 @@ on:
       - 'services/ai/**'
       - 'services/analytics/**'
       - 'services/roadmap/**'
+      - 'services/gym/**'
       - 'services/journal/**'
       - 'packages/sync/**'
       - 'packages/service/**'
@@ -20,6 +21,9 @@ on:
       - 'packages/api-contract/subscriptions/*.json'
       - 'packages/api-contract/sync/corpus/envelope/credentials.json'
       - 'packages/api-contract/roadmap/sync/roadmap.registry.json'
+      - 'packages/api-contract/gym/sync/gym.registry.json'
+      - 'packages/api-contract/gym/catalog-3.json'
+      - 'packages/api-contract/gym/movements.json'
       - 'packages/api-contract/journal/sync/journal.registry.json'
       - '.github/workflows/backend.yml'
       - '.github/workflows/deploy.yml'
@@ -27,6 +31,7 @@ on:
       - '.github/workflows/ai.yml'
       - '.github/workflows/analytics.yml'
       - '.github/workflows/roadmap.yml'
+      - '.github/workflows/gym.yml'
       - '.github/workflows/journal.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
@@ -35,6 +40,7 @@ on:
       - '!services/analytics/**/*.md'
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
+      - '!services/gym/**/*.md'
       - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
@@ -47,6 +53,7 @@ on:
       - 'services/ai/**'
       - 'services/analytics/**'
       - 'services/roadmap/**'
+      - 'services/gym/**'
       - 'services/journal/**'
       - 'packages/sync/**'
       - 'packages/service/**'
@@ -54,6 +61,9 @@ on:
       - 'packages/api-contract/subscriptions/*.json'
       - 'packages/api-contract/sync/corpus/envelope/credentials.json'
       - 'packages/api-contract/roadmap/sync/roadmap.registry.json'
+      - 'packages/api-contract/gym/sync/gym.registry.json'
+      - 'packages/api-contract/gym/catalog-3.json'
+      - 'packages/api-contract/gym/movements.json'
       - 'packages/api-contract/journal/sync/journal.registry.json'
       - '.github/workflows/backend.yml'
       - '.github/workflows/ops-maintenance.yml'
@@ -62,6 +72,7 @@ on:
       - '.github/workflows/ai.yml'
       - '.github/workflows/analytics.yml'
       - '.github/workflows/roadmap.yml'
+      - '.github/workflows/gym.yml'
       - '.github/workflows/journal.yml'
       - '!backend/**/*.md'
       - '!services/embedder/**/*.md'
@@ -70,6 +81,7 @@ on:
       - '!services/analytics/**/*.md'
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
+      - '!services/gym/**/*.md'
       - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
@@ -307,11 +319,13 @@ jobs:
   # its database is never published or deployed.
   subscriptions-db:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - name: The one-shot never turns the backend away
         run: python3 backend/test/deploy/subscriptions_db_test.py -v
+      - name: Each product's database admits its own role alone, and the backend and the other ledgers keep theirs
+        run: python3 backend/test/deploy/product_db_test.py -v
 
   # The subscription service's own checks, the ones its pull requests run: its image below is published only once
   # they pass.
@@ -327,11 +341,14 @@ jobs:
   roadmap:
     uses: ./.github/workflows/roadmap.yml
 
+  gym:
+    uses: ./.github/workflows/gym.yml
+
   journal:
     uses: ./.github/workflows/journal.yml
 
   build-and-push:
-    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap, journal]
+    needs: [check, test, postgres, period-grants-on-windmill-ai, schema, subscriptions-db, subscriptions, ai, analytics, roadmap, gym, journal]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -416,6 +433,20 @@ jobs:
             ${{ env.IMAGE }}:roadmap-latest
           cache-from: type=gha,scope=roadmap
           cache-to: type=gha,mode=max,scope=roadmap
+      - uses: docker/build-push-action@v7
+        with:
+          context: services/gym
+          build-contexts: |
+            sync=packages/sync
+            service=packages/service
+            contract=packages/api-contract
+          build-args: SENTRY_RELEASE=${{ github.sha }}
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:gym-${{ github.sha }}
+            ${{ env.IMAGE }}:gym-latest
+          cache-from: type=gha,scope=gym
+          cache-to: type=gha,mode=max,scope=gym
       - uses: docker/build-push-action@v7
         with:
           context: services/journal

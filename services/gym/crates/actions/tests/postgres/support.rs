@@ -13,6 +13,8 @@ use binding::rules::GymRules;
 use domain::ids::AccountId;
 use domain::time::EpochMillis;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use storage::frozen_workouts::PgFrozenWorkouts;
+use storage::log_shares::PgLogShares;
 use storage::receipts::PgReceipts;
 use storage::schema::MIGRATOR;
 use storage::sets::PgSets;
@@ -36,14 +38,14 @@ pub type Engine<'c> = CorpusEngine<
     GymCommands<PgWorkouts, PgReceipts>,
     NoInverses,
     GymElsewhere,
-    GymProjection<PgWorkouts, PgSets, PgReceipts>,
+    GymProjection<PgWorkouts, PgSets, PgReceipts, PgLogShares>,
     KeptSection,
 >;
 
 // The writes on a test engine of its own, as the service runs them on its threads.
 pub struct EngineWrites<'c> {
     engine: Engine<'c>,
-    desk: DoorDesk<PgWorkouts, PgSets, PgReceipts, PgWorkoutShares>,
+    desk: DoorDesk<PgWorkouts, PgSets, PgReceipts, PgWorkoutShares, PgLogShares>,
 }
 
 impl Writes for EngineWrites<'_> {
@@ -72,27 +74,27 @@ pub struct Gym<'c> {
 }
 
 impl<'c> Gym<'c> {
-    pub fn tables() -> GymTables<PgWorkouts, PgSets, PgReceipts> {
-        GymTables::new(PgWorkouts::new(), PgSets::new(), PgReceipts::new())
+    pub fn tables() -> GymTables<PgWorkouts, PgSets, PgReceipts, PgLogShares> {
+        GymTables::new(
+            PgWorkouts::new(),
+            PgSets::new(),
+            PgReceipts::new(),
+            PgLogShares::new(PgFrozenWorkouts::new()),
+        )
     }
 
     pub async fn new(stores: &'c InPostgres, options: &PgConnectOptions, now: u64) -> Self {
         let binding = GymBinding::new().unwrap();
         let tables = Self::tables();
         let entropy = Arc::new(MemoryEntropy::new());
-        let desk = DoorDesk::new(
-            binding.desk(&tables).unwrap(),
-            PgSets::new(),
-            PgWorkoutShares::new(),
-            entropy,
-        );
+        let desk = binding.door_desk(&tables, PgWorkoutShares::new(), entropy).unwrap();
         let read_desk = binding.read_desk(&tables);
 
         let pool = PgPoolOptions::new().max_connections(1);
         let registry = Arc::clone(binding.registry());
         let store = Arc::new(PgStore::new(options.clone(), pool, registry));
 
-        let bound: BoundGym<PgWorkouts, PgSets, PgReceipts> = binding.into_binding(tables).unwrap();
+        let bound: BoundGym<_, _, _, _> = binding.into_binding(tables).unwrap();
         let state = Json::parse(
             br#"{"epoch": "ep-1", "clock": {"ms": 1000, "counter": 0},
                  "accounts": {"john": {"name": "John Doe"}}, "scopes": {}, "rows": {}}"#,

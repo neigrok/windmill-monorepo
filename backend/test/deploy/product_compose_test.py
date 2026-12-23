@@ -1,43 +1,41 @@
 #!/usr/bin/env python3
-# A product's service as the production compose runs it, on the database its one-shot provisions. PRODUCT names it, and
-# <PRODUCT>_IMAGE the image under test, which starts on an empty store, starts again on the same one, and answers its
-# internal listener on internal-doors alone. The stack is a compose project of its own, removed at the end. Needs Docker
-# with compose.
+# A product's service as the production compose runs it, on the database its one-shot provisions:
+# `python3 product_compose_test.py <product> <image>`. The image under test starts on an empty store, starts again on the
+# same one, and answers its internal listener on internal-doors alone. The stack is a compose project of its own, removed
+# at the end. Needs Docker with compose.
 import json
-import os
 from pathlib import Path
 import secrets
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
-# Where each product's service listens, the MiB its container may take and what of the host it is shown.
-PRODUCTS = {
-    "roadmap": {"public": 8086, "internal": 8087, "memory": 768, "mounts": [("/srv/windmill-web", False)]},
-    "journal": {"public": 8090, "internal": 8091, "memory": 512, "mounts": []},
-}
+# Each product's public and internal ports, its container's limit in MiB, and the deployed web where it serves pages from it.
+PRODUCTS = {"roadmap": {"public": 8086, "internal": 8087, "memory": 768, "web": [("/srv/windmill-web", False)]},
+            "gym": {"public": 8088, "internal": 8089, "memory": 512, "web": []},
+            "journal": {"public": 8090, "internal": 8091, "memory": 512, "web": []}}
 
 
 class ProductComposeTest(unittest.TestCase):
     maxDiff = None
+    product = image = None
 
     def setUp(self):
-        directory = tempfile.TemporaryDirectory(prefix="product-compose-test-")
+        self.expected = PRODUCTS[self.product]
+        directory = tempfile.TemporaryDirectory(prefix=f"{self.product}-compose-test-")
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
-        self.product = os.environ["PRODUCT"]
-        self.expected = PRODUCTS[self.product]
         shutil.copy(DEPLOY / "docker-compose.yml", self.project)
-        # Roadmap's service starts only beside a deployed web, whose pages it serves.
+        # A service that serves pages starts only beside a deployed web.
         shutil.copytree(DEPLOY.parents[1] / "services/roadmap/tests/api/web", self.project / "web")
-        for folder in ("subscriptions-db", "ai-db", self.product + "-db"):
+        for folder in ("subscriptions-db", "ai-db", f"{self.product}-db"):
             shutil.copytree(DEPLOY / folder, self.project / folder)
-        prefix = self.product.upper()
-        self.image = os.environ[prefix + "_IMAGE"]
         self.internal_secret = secrets.token_hex(32)
+        prefix = self.product.upper()
         variables = {"POSTGRES_PASSWORD": secrets.token_hex(16), "SUBSCRIPTIONS_DB_PASSWORD": secrets.token_hex(32),
                      "AI_DB_PASSWORD": secrets.token_hex(32), prefix + "_DB_PASSWORD": secrets.token_hex(32),
                      prefix + "_PLATFORM_SECRET": secrets.token_hex(32), prefix + "_INTERNAL_SECRET": self.internal_secret,
@@ -45,7 +43,7 @@ class ProductComposeTest(unittest.TestCase):
                      "ACME_EMAIL": "ops@example.invalid"}
         (self.project / ".env").write_text("".join(f"{key}={value}\n" for key, value in variables.items()))
 
-        self.name = "product-compose-test-" + secrets.token_hex(4)
+        self.name = f"{self.product}-compose-test-" + secrets.token_hex(4)
         self.addCleanup(self.compose, "down", "-v", "--remove-orphans", check=False)
 
     def compose(self, *arguments, check=True):
@@ -91,25 +89,26 @@ class ProductComposeTest(unittest.TestCase):
         address = {name.removeprefix(self.name + "_"): network["IPAddress"]
                    for name, network in described["NetworkSettings"]["Networks"].items()}
 
-        footprint = f":{self.expected['internal']}/internal/accounts/u-john-doe/footprint"
-        internal = self.product + "-internal"
+        footprint = "/internal/accounts/u-john-doe/footprint"
         bearer = ("-H", "Authorization: Bearer " + self.internal_secret)
-        places = (self.product, internal, address["default"], address["internal-doors"])
-        self.assertEqual({where: self.ask("default", f"http://{where}{footprint}", *bearer) for where in places},
-                         {where: None for where in places})
-        self.assertEqual((self.ask("internal-doors", f"http://{internal}{footprint}")[0],
-                          self.ask("internal-doors", f"http://{internal}{footprint}", *bearer)[0]), (401, 200))
+        alias = self.product + "-internal"
+        names = (self.product, alias, address["default"], address["internal-doors"])
+        self.assertEqual({where: self.ask("default", f"http://{where}:{self.expected['internal']}{footprint}", *bearer) for where in names},
+                         {where: None for where in names})
+        self.assertEqual((self.ask("internal-doors", f"http://{alias}:{self.expected['internal']}{footprint}")[0],
+                          self.ask("internal-doors", f"http://{alias}:{self.expected['internal']}{footprint}", *bearer)[0]), (401, 200))
 
         host = described["HostConfig"]
         self.assertEqual({"ports": host["PortBindings"], "root": host["ReadonlyRootfs"], "dropped": host["CapDrop"],
                           "options": host["SecurityOpt"], "memory": host["Memory"] >> 20,
                           "core": [(limit["Name"], limit["Soft"], limit["Hard"]) for limit in host["Ulimits"]],
-                          "mounts": [(mount["Destination"], mount["RW"]) for mount in described["Mounts"]],
+                          "web": [(mount["Destination"], mount["RW"]) for mount in described["Mounts"]],
                           "user": described["Config"]["User"] in ("", "0", "root")},
                          {"ports": {}, "root": True, "dropped": ["ALL"], "options": ["no-new-privileges:true"],
-                          "memory": self.expected["memory"], "core": [("core", 0, 0)],
-                          "mounts": self.expected["mounts"], "user": False})
+                          "memory": self.expected["memory"], "core": [("core", 0, 0)], "web": self.expected["web"],
+                          "user": False})
 
 
 if __name__ == "__main__":
+    ProductComposeTest.product, ProductComposeTest.image = sys.argv.pop(1), sys.argv.pop(1)
     unittest.main()

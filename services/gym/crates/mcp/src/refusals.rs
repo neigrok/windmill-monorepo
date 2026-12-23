@@ -159,7 +159,7 @@ impl Refusal {
                     RecordRef::Set(_) => {
                         Some("It was taken out of the log on purpose: do not log it again.")
                     }
-                    RecordRef::WorkoutProposal(_) => None,
+                    RecordRef::WorkoutProposal(_) | RecordRef::LogShare(_) => None,
                 }
             }
             DomainRefusal::LoadFloor(_) => {
@@ -231,7 +231,8 @@ impl Refusal {
             | DomainRefusal::MessageShape(_)
             | DomainRefusal::MessageFinal { .. }
             | DomainRefusal::WeighInAhead { .. }
-            | DomainRefusal::ClockAhead { .. } => None,
+            | DomainRefusal::ClockAhead { .. }
+            | DomainRefusal::LogShareOver(_) => None,
         }
     }
 }

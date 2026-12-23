@@ -18,7 +18,7 @@ if [[ ! $cutoff =~ ^[0-9]{8}T[0-9]{6}Z$ ]]; then
 fi
 
 cd "$folder"
-databases=(products subscriptions ai roadmap journal)
+databases=(products subscriptions ai roadmap gym journal)
 named="^($(IFS='|'; printf '%s' "${databases[*]}"))-([0-9]{8}T[0-9]{6}Z)-[0-9]+\\.dump\$"
 
 seen=0

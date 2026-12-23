@@ -186,10 +186,10 @@ words name no device.
 
 `share_session` and `revoke_share` make and remove a record only the server can make: a link a
 stranger can open. In a `bound` turn the host runs them by calling
-`POST` and `DELETE /v1/gym/sessions/{id}/share`, the door the Share sheet calls. The first answers
-what the ability's result states, and the second answers nothing, so its result is built from the
-call. The door answers one refusal for an unknown workout and for a workout with no share, and the
-host gives the model the one code. An `anon` turn is offered neither.
+`POST` and `DELETE /gym/v1/sessions/{id}/share`, the door the Share sheet calls. The first answers
+what the ability's result states, and refuses an unknown workout. The second answers nothing, so its
+result is built from the call, and it answers so whether the workout had a link or not. An `anon`
+turn is offered neither.
 
 ### §4.4 Text, the mark and the end
 

@@ -6,7 +6,7 @@
 import re
 import sys
 
-PRODUCTS = ("ROADMAP", "JOURNAL")
+PRODUCTS = ("ROADMAP", "GYM", "JOURNAL")
 SECRETS = [product + secret for product in PRODUCTS for secret in ("_DB_PASSWORD", "_PLATFORM_SECRET", "_INTERNAL_SECRET")]
 
 

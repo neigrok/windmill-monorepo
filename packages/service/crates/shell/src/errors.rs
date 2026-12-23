@@ -12,7 +12,7 @@ use sync_http::errors::ShareRefusal;
 use sync_postgres::errors::{MigrateError, ServeError};
 use sync_server::errors::{
     AdapterReport, BindingError, CredentialsFault, EngineRefusal, FenceError, PutAccountError,
-    StoreFault,
+    StoreFault, TransientCause,
 };
 
 use crate::credentials::credential::McpKind;
@@ -150,6 +150,15 @@ impl fmt::Display for StartError {
                 write!(
                     formatter,
                     "the engine's store was not opened on its threads: {refusal}"
+                )
+            }
+            // The migration is the first to ask for a connection, so none came to it is no fault of the schema's.
+            Self::Migrate(MigrateError::Store(StoreFault::Transient(TransientCause::Pool(
+                report,
+            )))) => {
+                write!(
+                    formatter,
+                    "the database gave no connection to start with: {report}"
                 )
             }
             Self::Migrate(error) => write!(formatter, "the sync schema was not migrated: {error}"),

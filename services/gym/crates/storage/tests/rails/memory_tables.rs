@@ -2,8 +2,11 @@ use std::collections::BTreeMap;
 
 use binding::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
-use domain::ids::{MovementId, SetId, WorkoutId};
-use domain::reads::history::PageCursor;
+use binding::share_tables::LogShareTable;
+use domain::ids::{LogShareId, MovementId, SetId, WorkoutId};
+use domain::reads::history::{HistoryWorkout, PageCursor, PageLimit};
+use domain::share::{LogShare, ShareToken};
+use domain::time::EpochMillis;
 use domain::workout::Span;
 use sync_core::id::AccountId;
 use sync_memory::store::{MemoryProductStorage, MemoryRead};
@@ -233,6 +236,86 @@ impl<H: SectionHandle> ReceiptTable<H> for MemoryTables {
 
     async fn erase(&self, handle: &mut H, account: &AccountId) -> Result<(), StoreFault> {
         handle.section_mut().receipts.retain(|(held, _, _), _| held != account);
+        Ok(())
+    }
+}
+
+// A corpus state names no link to a log, and no write the engine admits makes one.
+impl<H: SectionHandle> LogShareTable<H> for MemoryTables {
+    async fn find(
+        &self,
+        _handle: &mut H,
+        _account: &AccountId,
+        _id: &LogShareId,
+    ) -> Result<Option<LogShare>, StoreFault> {
+        Ok(None)
+    }
+
+    async fn find_live(
+        &self,
+        _handle: &mut H,
+        _account: &AccountId,
+        _now: EpochMillis,
+        _limit: PageLimit,
+        _offset: u32,
+    ) -> Result<Vec<LogShare>, StoreFault> {
+        Ok(Vec::new())
+    }
+
+    async fn find_by_token(
+        &self,
+        _handle: &mut H,
+        _token: &ShareToken,
+    ) -> Result<Option<(AccountId, LogShare)>, StoreFault> {
+        Ok(None)
+    }
+
+    async fn find_all(
+        &self,
+        _handle: &mut H,
+        _account: &AccountId,
+    ) -> Result<Vec<LogShare>, StoreFault> {
+        Ok(Vec::new())
+    }
+
+    async fn find_frozen(
+        &self,
+        _handle: &mut H,
+        _account: &AccountId,
+        _id: &LogShareId,
+    ) -> Result<Vec<HistoryWorkout>, StoreFault> {
+        Ok(Vec::new())
+    }
+
+    async fn add(
+        &self,
+        _handle: &mut H,
+        _account: &AccountId,
+        _share: &LogShare,
+        _frozen: &[HistoryWorkout],
+    ) -> Result<(), StoreFault> {
+        unreachable!("no write the engine admits makes a link")
+    }
+
+    async fn revoke(
+        &self,
+        _handle: &mut H,
+        _account: &AccountId,
+        _id: &LogShareId,
+    ) -> Result<(), StoreFault> {
+        Ok(())
+    }
+
+    async fn remove_lapsed(
+        &self,
+        _handle: &mut H,
+        _account: &AccountId,
+        _now: EpochMillis,
+    ) -> Result<(), StoreFault> {
+        Ok(())
+    }
+
+    async fn erase(&self, _handle: &mut H, _account: &AccountId) -> Result<(), StoreFault> {
         Ok(())
     }
 }

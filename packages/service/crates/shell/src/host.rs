@@ -37,6 +37,7 @@ use crate::errors::StartError;
 use crate::internal;
 use crate::internal::routes::AccountDoors;
 use crate::product::Product;
+use crate::public::answer::AddressRoom;
 use crate::public::app_admission::AppAdmission;
 use crate::public::body::BodyReader;
 use crate::public::cors::{Cors, McpPolicy};
@@ -271,6 +272,17 @@ where
             self.addresses.clone(),
             most,
         )
+    }
+
+    // A room apart for what is answered to whoever asks: `held` in all, and one address's part of it and requests.
+    pub fn address_room(
+        &self,
+        held: ByteCount,
+        address_held: ByteCount,
+        address_requests: usize,
+    ) -> AddressRoom {
+        let room = self.apps.beside(held, address_held, address_requests);
+        AddressRoom::new(Arc::new(room), self.addresses.clone())
     }
 
     // The product's tools at its MCP path in one line, with the document that says who issues its tokens and its origin policy.

@@ -99,9 +99,9 @@ The choice among the passages took under 2 s for the page of 100 and 12 s for th
 one crate optimised. It runs on a thread of its own: of a listing asked every few milliseconds meanwhile the median took 3 to
 5 ms and the longest under 140, as long beside the page of 10 as beside that of 1 000.
 
-**On the host** the AI service and roadmap's, both at their limits, leave 346 MiB
-([roadmap's runbook](../roadmap/RUNBOOK.md#memory)). So all three at their limits at once are 166 MiB more than it has, and it
-has no swap. At rest this service takes about what roadmap's does.
+**On the host** the AI service, roadmap's, gym's and this one, all at their limits at once, are 678 MiB more than it has, and
+it has no swap ([roadmap's runbook](../roadmap/RUNBOOK.md#memory) has the sum). At rest this service takes about what
+roadmap's does.
 
 ## Echoes
 

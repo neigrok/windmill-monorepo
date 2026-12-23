@@ -4,7 +4,7 @@ name: Journal CI
 # formatting, Clippy with warnings denied and the tests, the Postgres ones included. They read the version the embedder
 # reports from its source, claim journal's rails corpus in packages/api-contract/journal/sync, and read every end of a
 # call that packages/api-contract/ai/wire knows; then the image, built and run once beside a Postgres and once as the
-# production compose runs it, and the database the deploy provisions for it. Backend CI publishes the image once every
+# production compose runs it, on the database the deploy provisions for it. Backend CI publishes the image once every
 # job passes. The service builds against packages/sync and packages/service. The differential runs the JS reference's
 # journal under Node: it draws histories of writes over a fixed list of seeds and admits each, and the engine with
 # journal's binding must answer each as it does, on the memory store and on Postgres.
@@ -24,7 +24,7 @@ on:
       - 'backend/deploy/docker-compose.yml'
       - 'backend/deploy/journal-db/**'
       - 'backend/deploy/subscriptions-db/provision.sh'
-      - 'backend/test/deploy/product_*'
+      - 'backend/test/deploy/product_compose_test.py'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
@@ -43,7 +43,7 @@ on:
       - 'backend/deploy/docker-compose.yml'
       - 'backend/deploy/journal-db/**'
       - 'backend/deploy/subscriptions-db/provision.sh'
-      - 'backend/test/deploy/product_*'
+      - 'backend/test/deploy/product_compose_test.py'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
@@ -113,14 +113,6 @@ jobs:
       # The clients that carry a person's words answer as before beside a proxy where nobody listens: they take none.
       - name: No proxy of the environment is taken
         run: http_proxy=http://127.0.0.1:9 cargo test --locked -p models --test wire
-
-  database-isolation:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v5
-      - name: Each product's database admits its own role alone, and the backend and the other ledgers keep theirs
-        run: python3 ../../backend/test/deploy/product_db_test.py -v
 
   # The image from services/journal/Dockerfile, built for Linux in release mode with the library as its named context, and
   # run once beside a Postgres: it migrates and creates the empty store, becomes healthy, the internal listener answers
@@ -200,4 +192,4 @@ jobs:
           docker logs journal | grep '"message":"the service stopped"'
 
       - name: As the production compose runs it, its internal listener answers on internal-doors alone
-        run: PRODUCT=journal JOURNAL_IMAGE=windmill-journal:ci python3 backend/test/deploy/product_compose_test.py -v
+        run: python3 backend/test/deploy/product_compose_test.py journal windmill-journal:ci -v
