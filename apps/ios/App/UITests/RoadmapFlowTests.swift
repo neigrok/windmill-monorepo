@@ -303,8 +303,10 @@ import XCTest
     app.buttons["roadmap-select-all"].tap()
     XCTAssertTrue(app.navigationBars["6 Selected"].waitForExistence(timeout: 5) && app.buttons["Deselect All"].exists)
     XCTAssertTrue(app.buttons["roadmap-recolor"].isEnabled && delete.isEnabled)
+    let top = delete.frame.minY
     delete.tap()
     XCTAssertTrue(app.staticTexts["A roadmap keeps one starting step"].waitForExistence(timeout: 5))
+    XCTAssertLessThan(app.staticTexts["A roadmap keeps one starting step"].frame.maxY, top)
     app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
     XCTAssertTrue(app.staticTexts["A roadmap keeps one starting step"].waitForNonExistence(timeout: 5))
     app.buttons["roadmap-select-done"].tap()
@@ -313,8 +315,8 @@ import XCTest
 
   // Roadmap · iOS F.22, 02.6, 05.2, 06.2, 06.5 and 06.5b: words that match nothing offer a new step of that name, whose form
   // opens named so; Edit Kinds in the form's Kind list raises Kinds over the form, where a hue another kind wears is dimmed
-  // and cannot be chosen; a kind no step wears is removed at once in edit mode; and the step created stands on the Board
-  // under Find's words.
+  // and cannot be chosen; a kind no step wears is removed in edit mode once its question is answered; and the step created
+  // stands on the Board under Find's words.
   func testFindOffersANewStepOfItsWordsAndAKindNoStepWearsIsRemoved() {
     let app = launch("roadmap-learn-to-sail")
     XCTAssertTrue(app.roadmapGroup("locked").waitForExistence(timeout: 30))
@@ -351,6 +353,9 @@ import XCTest
     let remove = app.buttons["Delete"]
     XCTAssertTrue(remove.waitForExistence(timeout: 5))
     remove.tap()
+    XCTAssertTrue(app.staticTexts["Delete Brick?"].waitForExistence(timeout: 5) && app.staticTexts["You can’t undo this."].exists)
+    XCTAssertTrue(brick.exists)
+    app.buttons["Delete Kind"].tap()
     XCTAssertTrue(brick.waitForNonExistence(timeout: 10))
 
     app.buttons["roadmap-kinds-close"].tap()

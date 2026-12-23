@@ -128,27 +128,40 @@ import SyncTesting
                                "Weather olive 2"])
   }
 
-  // 06.5: only a kind no step wears is removed, at once with no question. Its row leaves the list before the phone's copy is
-  // read again, and the room forgets it once a read no longer holds the kind.
-  @Test func onlyAKindNoStepWearsIsRemoved() async throws {
+  // 06.5: only a kind no step wears is removed, once its question is answered. Closed unanswered, it stays.
+  @Test func aKindNoStepWearsIsRemovedOnceItsQuestionIsAnswered() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
     let model = try await learnToSail(engine, runner, memory, telemetry: telemetry)
     let kinds = KindsSheet(from: .details, over: try #require(model.shown?.id), in: model)
-    let practice = try #require(kinds.addKind())
+    let atRest = entries(model)
+    _ = try #require(kinds.addKind())
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 5 }
+    let added = entries(model)
 
-    #expect(!kinds.remove(.kind("build")))
-    #expect(kinds.remove(practice))
-    #expect(model.removedKinds == [practice] && model.band == nil)
+    kinds.askDelete(try entry("Brick", in: model))
+    guard case .kind(let asked, _)? = model.question else {
+      Issue.record("Delete asked nothing")
+      return
+    }
+    #expect(asked.name == "Brick")
+    model.answer(delete: false)
+    await engine.settleViews()
+    model.observe()
+    #expect(model.question == nil && entries(model) == added)
+
+    kinds.askDelete(try entry("Brick", in: model))
+    model.answer(delete: true)
     await reads(model, on: engine) { $0.shown?.legend.entries.count == 4 }
-    #expect(model.removedKinds.isEmpty)
-    #expect(told(telemetry).filter { $0.contains("legend=remove") } == ["roadmap_board_edit legend=remove step=saved"])
+    #expect(entries(model) == atRest && model.question == nil && model.band == nil)
+    #expect(told(telemetry).filter { $0.hasPrefix("roadmap_kinds") || $0.contains("legend=remove") } == [
+      "roadmap_kinds step=cancel", "roadmap_kinds step=confirm", "roadmap_board_edit legend=remove step=saved",
+    ])
   }
 
   // 06.5 against a screen drawn a moment before: a kind a step has come to wear is not removed, as the web's legend reads
-  // its live steps against a stale click, and the sheet keeps the row of a removal that wrote nothing.
+  // its live steps against a stale click.
   @Test func aRemoveOfAKindAStepHasComeToWearIsRefused() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -165,7 +178,9 @@ import SyncTesting
     }
     await reads(model, on: engine) { $0.shown?.legend.entry(brick)?.steps == 1 }
 
-    #expect(!kinds.remove(brick))
+    kinds.remove(brick)
+    await engine.settleViews()
+    model.observe()
     #expect(entries(model).contains("Brick brick 1"))
     #expect(told(telemetry).filter { $0.contains("legend=remove") }.isEmpty)
   }

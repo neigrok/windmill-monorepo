@@ -195,6 +195,7 @@ import XCTest
   func testAPhoneHoldingLearnToSailShowsItsBoardAndAgainWithNoNetwork() {
     let app = launch("roadmap-learn-to-sail")
     assertLearnToSailBoard(app)
+    app.assertTheViewButtonTakesATapAcrossItsCircle()
     app.reach(app.buttons["roadmap-done"]).tap()
     XCTAssertTrue(app.navigationBars["Done"].waitForExistence(timeout: 5))
     XCTAssertEqual(stepRows(app).map { $0.components(separatedBy: ", ")[0] }, ["Rig the boat", "Name the boat parts", "Choose a sailing course"])
@@ -782,7 +783,7 @@ import XCTest
   }
 
   // Roadmap · iOS 02.15 and 01.12: a roadmap with no step asks for the first, and one with every step done shows
-  // Done on the Board.
+  // Done on the Board, under its Share.
   func testTheBoardAtItsEndsAsksForAFirstStepOrShowsDone() {
     let empty = launch("roadmap-no-steps")
     XCTAssertTrue(empty.staticTexts["Your first step"].waitForExistence(timeout: 30))
@@ -807,11 +808,11 @@ import XCTest
     let done = launch("roadmap-all-done")
     XCTAssertTrue(done.staticTexts["All 8 steps done"].waitForExistence(timeout: 30))
     XCTAssertTrue(done.staticTexts["8 of 8 done"].exists && done.staticTexts["Add a step whenever you’re ready."].exists)
-    XCTAssertTrue(done.buttons["roadmap-share"].exists)
-    XCTAssertFalse(done.buttons["roadmap-share"].isEnabled)
     XCTAssertEqual(done.roadmapGroup("done").label, "Done, 8")
     XCTAssertFalse(done.roadmapGroup("upNext").exists || done.roadmapGroup("locked").exists || done.buttons["roadmap-done"].exists)
     XCTAssertTrue(done.roadmapStep("Sail solo").exists)
+    done.buttons["roadmap-share"].tap()
+    XCTAssertTrue(done.switches["roadmap-share-public"].waitForExistence(timeout: 10))
   }
 
   // Roadmap · iOS 01.5c, for a read of the phone's copy the room cannot make: it says so, naming the phone, and offers to

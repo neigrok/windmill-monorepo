@@ -113,6 +113,17 @@ extension XCUIApplication {
     buttons.matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-view", "Show " + name)).firstMatch
   }
 
+  // That button takes a tap over the whole of the 44 pt circle the bar draws, while the frame it reports is its symbol's:
+  // from the Board, a tap at each of the circle's four edges turns the view, and the last one turns it back.
+  func assertTheViewButtonTakesATapAcrossItsCircle(file: StaticString = #filePath, line: UInt = #line) {
+    XCTAssertTrue(roadmapView("Graph").waitForHittable(timeout: 10), file: file, line: line)
+    let symbol = roadmapView("Graph").frame
+    for (edge, next) in [(CGVector(dx: -21, dy: 0), "Board"), (CGVector(dx: 21, dy: 0), "Graph"), (CGVector(dx: 0, dy: -21), "Board"), (CGVector(dx: 0, dy: 21), "Graph")] {
+      coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: symbol.midX + edge.dx, dy: symbol.midY + edge.dy)).tap()
+      XCTAssertTrue(roadmapView(next).waitForExistence(timeout: 5), "\(edge)", file: file, line: line)
+    }
+  }
+
   // The title's menu, opened from the bar's title, whose label the open roadmap's name leads: the system reports the title
   // as a button or as a text, and adds words of its own to the label.
   func openRoadmapMenu(_ roadmap: String, file: StaticString = #filePath, line: UInt = #line) {

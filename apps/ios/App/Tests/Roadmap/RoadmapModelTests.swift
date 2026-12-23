@@ -114,9 +114,31 @@ import SyncTesting
     case nil: return "nothing"
     case .step(let row, let door): return "step \(row.step.label) by \(door.rawValue)"
     case .steps(let rows): return "steps \(rows.map(\.step.label).joined(separator: ", "))"
+    case .kind(let entry, _): return "kind \(entry.name)"
     case .roadmap(let roadmap, let place):
       let also = model.openers(of: roadmap.id).map { $0.steps == 0 ? "" : ", with \($0.steps) steps in \($0.roadmaps.map { $0 ?? "a hidden roadmap" }.joined(separator: " and "))\($0.subtrees ? " or its subtrees" : "")" } ?? ", openers unknown"
       return "roadmap \(roadmap.title ?? "") from \(place.rawValue)\(also)"
+    }
+  }
+
+  // The room's waits, which end when the test ends them, so a completed step stays as long as the test needs.
+  final class Waits: Sendable {
+    let held = Mutex<[(time: Duration, waiting: CheckedContinuation<Void, Never>)]>([])
+
+    func wait(_ time: Duration) async {
+      await withCheckedContinuation { waiting in held.withLock { $0.append((time, waiting)) } }
+    }
+
+    // Every wait of `time` ends, one begun a moment before too.
+    func end(_ time: Duration) async {
+      for _ in 0..<100 { await Task.yield() }
+      for _ in 0..<1_000 where held.withLock({ $0.allSatisfy { $0.time != time } }) { await Task.yield() }
+      let ended = held.withLock { held in
+        defer { held.removeAll { $0.time == time } }
+        return held.filter { $0.time == time }
+      }
+      for each in ended { each.waiting.resume() }
+      for _ in 0..<100 { await Task.yield() }
     }
   }
 
@@ -289,19 +311,8 @@ import SyncTesting
     defer { memory.removePersistentDomain(forName: suite) }
     _ = try learnToSail(on: engine, runner)
     let telemetry = TelemetryRecorder()
-    let waits = Mutex<[(Duration, CheckedContinuation<Void, Never>)]>([])
-    let model = room(engine, runner, memory, telemetry: telemetry) { time in
-      await withCheckedContinuation { waiting in waits.withLock { $0.append((time, waiting)) } }
-    }
-    let ends = { (time: Duration) async in
-      for _ in 0..<1_000 where waits.withLock({ $0.allSatisfy { $0.0 != time } }) { await Task.yield() }
-      let ended = waits.withLock { held in
-        defer { held.removeAll { $0.0 == time } }
-        return held.filter { $0.0 == time }
-      }
-      for (_, waiting) in ended { waiting.resume() }
-      for _ in 0..<100 { await Task.yield() }
-    }
+    let waits = Waits()
+    let model = room(engine, runner, memory, telemetry: telemetry, wait: waits.wait)
     model.roomOpened()
     let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
                   "done: Rig the boat, Name the boat parts, Choose a sailing course"]
@@ -322,8 +333,11 @@ import SyncTesting
 
     model.takeBack(try row("Read the wind", in: model))
     await shows(model, board: completed, on: engine)
-    await ends(BoardSettling.ignoresTap)
+    await waits.end(BoardSettling.ignoresTap)
     model.takeBack(try row("Read the wind", in: model))
+    // The copy still reads the step Done, and the Board holds its row until it no longer does.
+    #expect(board(model) == completed && model.reading.settling.completed.isEmpty)
+    #expect(try standing(model) == Array(atRest.dropFirst()))
     await shows(model, board: atRest, on: engine)
     #expect(model.reading.settling.stood == nil && model.felt?.touch == .impact)
     engine.sync()
@@ -331,13 +345,84 @@ import SyncTesting
 
     model.complete(try row("Read the wind", in: model), by: .menu)
     await shows(model, board: completed, on: engine)
-    await ends(BoardSettling.stays)
+    await waits.end(BoardSettling.stays)
     #expect(try standing(model) == Array(completed.dropFirst()))
     #expect(model.reading.settling.washed == [try row("Leave the dock", in: model).id])
     #expect(told(telemetry) == [
       "roadmap_room_opened ", "roadmap_board_complete door=ring", "roadmap_board_step_action action=reset surface=board",
       "roadmap_board_complete door=menu",
     ])
+  }
+
+  // Roadmap · iOS F.6: signed out the phone alone holds the marks, and a second tap takes a completion back there too.
+  @Test func aCompletionMadeSignedOutIsTakenBackOnThePhone() async throws {
+    let (engine, runner, memory, suite) = phone(account: nil)
+    defer { memory.removePersistentDomain(forName: suite) }
+    _ = try learnToSail(on: engine, runner)
+    let waits = Waits()
+    let model = room(engine, runner, memory, wait: waits.wait)
+    model.roomOpened()
+    let atRest = ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                  "done: Rig the boat, Name the boat parts, Choose a sailing course"]
+    await shows(model, board: atRest, on: engine)
+
+    model.complete(try row("Tie a bowline", in: model), by: .menu)
+    await shows(model, board: ["4 of 8", "upNext: Read the wind", "locked: Leave the dock, Sail a triangle, Sail solo",
+                               "done: Tie a bowline, Rig the boat, Name the boat parts, Choose a sailing course"], on: engine)
+    await waits.end(BoardSettling.ignoresTap)
+    model.takeBack(try row("Tie a bowline", in: model))
+    await shows(model, board: atRest, on: engine)
+    #expect(model.reading.settling.stood == nil)
+  }
+
+  // Roadmap · iOS F.5 and 01.12: the last step completed, the Board stands as it was drawn, and says every step is done only
+  // once the row has left.
+  @Test func theLastStepCompletedMovesNothingOnTheBoardUntilItsTimeEnds() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    _ = try learnToSail(on: engine, runner, done: ["choose", "parts", "rig", "read", "tie", "leave", "tri"])
+    let waits = Waits()
+    let model = room(engine, runner, memory, wait: waits.wait)
+    model.roomOpened()
+    let done = "Sail a triangle, Leave the dock, Tie a bowline, Read the wind, Rig the boat, Name the boat parts, Choose a sailing course"
+    await shows(model, board: ["7 of 8", "upNext: Sail solo", "done: " + done], on: engine)
+
+    model.complete(try row("Sail solo", in: model), by: .ring)
+    await shows(model, board: ["8 of 8", "done: Sail solo, " + done], on: engine)
+    #expect(try standing(model) == ["upNext: Sail solo", "done: " + done])
+    #expect(try !model.reading.shown(in: #require(model.shown)).everyStepDone)
+
+    await waits.end(BoardSettling.stays)
+    #expect(try standing(model) == ["done: Sail solo, " + done])
+    #expect(try model.reading.shown(in: #require(model.shown)).everyStepDone)
+  }
+
+  // Roadmap · iOS F.5: a completion is said, with the way to take it back, and its row stays in its place as long as
+  // VoiceOver stands on it and two seconds more.
+  @Test func aCompletedRowVoiceOverStandsOnStaysUntilItMovesOn() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    _ = try learnToSail(on: engine, runner)
+    let waits = Waits()
+    let model = room(engine, runner, memory, wait: waits.wait)
+    model.roomOpened()
+    let atRest = ["upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
+                  "done: Rig the boat, Name the boat parts, Choose a sailing course"]
+    await shows(model, board: ["3 of 8"] + atRest, on: engine)
+    let completed = ["upNext: Leave the dock, Tie a bowline", "locked: Sail a triangle, Sail solo",
+                     "done: Read the wind, Rig the boat, Name the boat parts, Choose a sailing course"]
+
+    model.reading.settling.heard = try row("Read the wind", in: model).id
+    model.complete(try row("Read the wind", in: model), by: .menu)
+    #expect(model.said?.words == "Done. Use the Reset action to take it back.")
+    await shows(model, board: ["4 of 8"] + completed, on: engine)
+    await waits.end(BoardSettling.stays)
+    #expect(try standing(model) == atRest)
+
+    model.reading.settling.heard = nil
+    #expect(try standing(model) == atRest)
+    await waits.end(BoardSettling.stays)
+    #expect(try standing(model) == completed)
   }
 
   // Roadmap · iOS F.27, 03.8 and 03.9: the question, closed unanswered, writes nothing; answered, the step alone goes, and
