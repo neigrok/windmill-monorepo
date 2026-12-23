@@ -5,8 +5,8 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 
 ## §0 Status and scope
 
-**Status:** Built and deployed dark (§11, step 1); not cut over. Until the cut-over roadmap runs inside the C++
-backend (`backend/products/roadmap`), on the shared sync engine. The build tree is opened by the step
+**Status:** Built, and running in production without traffic. It goes live together with gym's and journal's services (§11).
+Until then the C++ backend on `main` serves roadmap. The build tree is opened by the step
 `rewrite-roadmap-s-backend` of the Windmill tree (`t_9362d9bc883e0a1e`), and each of its nodes lands as one pull
 request. The parity survey and the owner's decisions of 2026-12-12 are in the doc
 [Roadmap feature parity](https://claude.ai/artifact/XrkQHYADzq8CYsCwArYukP).
@@ -448,15 +448,16 @@ whose holder C++ reads in a separate snapshot today.
   wrong>, <value given>, <limit or legal set>. <next move>`. It is built in one place
   (`mcp/arguments.rs`) from the values that decided the refusal. Caps count code points, after the UTF-8
   and NUL checks.
-- **Limits.** The read limits are today's `ReadShape` values. The batch caps are today's. The endpoint takes
-  a body of up to 8 MiB, and one `import_subgraph` call carries at most 6 MiB of description text, so that
-  refusal is a named sentence, never a bare `413`.
-- **A body is read for a caller it knows.** The origin, the credential and the transport's headers are judged from
-  the head, and a request they refuse has its body discarded and never held, waited for 5 s at most. An admitted body
-  is held in its account's share of the agents' room (§8.1) as it arrives, and let go once it is parsed, before its
-  calls run. With no room, with 16 of the account's agents' requests under way or half the room taken by them, or as
-  the service stops, the answer is `503` with `Retry-After: 1` and a null-id JSON-RPC error that says which. A body that stops arriving
-  is given up with its connection, unanswered, 60 s after the request's head, as every public request is
+- **Limits.** The read limits are today's `ReadShape` values. An endpoint's batch is at most 4 messages and its body 1
+  MiB, many times the longest call an agent writes, and one `import_subgraph` call carries at most 768 KiB of
+  description text. Past the body the answer is `413` with a null-id JSON-RPC error, past the text a tool error, and
+  each names its bound and says to send the work in parts.
+- **A body is read for a caller it knows.** The origin, the credential and the transport's headers are judged from the
+  head, and a request they refuse has its body discarded and never held, waited for 5 s at most. An admitted body is
+  held in its account's share of the agents' room (§8.1) as it arrives and until it is answered, so an account has 4
+  requests in hand at once. With no room, with those 4 under way or half the room taken by them, or as the service
+  stops, the answer is `503` with `Retry-After: 1` and a null-id JSON-RPC error that says which. A body that stops
+  arriving is given up with its connection, unanswered, 60 s after the request's head, as every public request is
   (sync-server.md §8.1).
 - **Two admits, not one.** A write lands its tree first, then the caller's own marks and pointers, each
   under its own lock; C++ wrote them together, or not at all. Between the two a reader may see the tree's
@@ -532,8 +533,9 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
   no pool lends since the claim lives as long as that session. That is 58 of 97. Dark, it makes 2 workers
   and holds 7.
 - **What they may hold:** 256 MiB to start with, set by the container's memory (`ROADMAP_DOORS_HELD_MIB`), in two rooms.
-  - **The agents' room** is a quarter: the bodies of `/roadmap/mcp` (§7.3), one account's at most half of it, and the
-    exchanges of its calls. So agents can shut out other agents, and never a phone, their own account's included.
+  - **The agents' room** is a quarter: the bodies of `/roadmap/mcp` (§7.3), one account's at most 4 and half of it. The
+    exchanges of its calls are counted apart, 4 at once too. So agents can shut out other agents, and never a phone,
+    their own account's included.
   - **The doors' room** is the rest: the sync doors' bodies and answers and the REST fork's bodies (§8.3). Three
     quarters hold two of the longest answers, 68 MiB each, at 256 MiB, and one with 28 MiB beside it at 128. A
     setting under 91 leaves it less than one, and the service does not start.
@@ -665,10 +667,9 @@ route that holds every grant, so it is `500` `internal`.
   - Every engine call takes a turn of its caller's share of the engine's threads (`sync_http::Allowance`, an account's
     `max(1, workers / 2)` turns and 16 exchanges), so one account holds at most half the turns across sync, REST and MCP
     together. The exchanges are the sync doors' for a REST call and the agents' own for an MCP one (§8.1). MCP reads take no engine turn. An MCP edit takes a turn and no
-    place under a ceiling: it is one plan's admits, bounded by the 8 MiB body, and measured at most about 2.2
-    times a push's largest admission (a near-cap import against a 2 MiB push), which the share alone bounds,
-    as one account still holds at most half the turns. An account past its 16 exchanges answers `503` `busy`,
-    and an MCP edit `busy` "nothing was written".
+    place under a ceiling: it is one plan's admits, bounded by the 1 MiB body, and one account still
+    holds at most half the turns. An account past its 16 exchanges answers `503` `busy`, and an MCP edit past the
+    agents' 4 `busy`, "this send wrote nothing".
   - The internal account doors (put, erase) take a turn of the threads but no account's share: the platform calls
     them once per account event, never in a stream. Erasures run under a ceiling of their own (§8.5).
   - A call still holds its turn from its first admit to its last; giving it back between admits is a library change
@@ -1123,41 +1124,32 @@ because the repository's logs are public.
 
 ## §10 Clients
 
-Each app runs a second replica for roadmap, with its own store, server base (`/roadmap`) and live
-socket. Both replicas send the same session credential. Sign-in, sign-out and account switch drive both.
-- **Web.**
-  - `SyncSession` becomes instantiable, and the registries split.
-  - The store and the tab-leadership lock names carry the store's name.
-  - The roadmap product imports its own session.
-  - The rails replica requires hello's `composition`.
-- **iPhone.**
-  - A second schema target, store, `HTTPTransport` base, `SyncEngine` and lifecycle.
-  - The token store is shared, or split where the engine's start-up pruning requires it.
-- **C++ composition.** Gym and journal stay on the C++ server. At the cut-over it withholds roadmap
-  (engine.md §9.2), which changes no version, so no gym or journal client has to upgrade. Dropping
-  roadmap from the composition waits for a regular client release (§11 step 9).
+Each app runs one replica for each product, with its own store, server base (`/roadmap`, `/gym`, `/journal`) and live
+socket. All send the same session credential.
+- **Sign-in is one act.** Every store says what signed-out work it holds, the person answers once, and only then does any
+  store bind. A Cancel leaves all of them as they were. Sign-out and an account switch drive all of them.
+- **Stores start empty.** The release that brings them carries nothing over from the store before it: it deletes that store
+  and pulls everything from the services.
+- **Android** is not built. Its code stays in the tree, to be rebuilt after the iPhone release.
 
-## §11 Cut-over
+## §11 The switch
 
-1. **Dark launch.** The service is deployed dark, on an empty database of its own. Its paths (§8.1) are written in the
-   Caddyfile behind one switch, `ROADMAP_ROUTES`, which is `off`, so Caddy sends it nothing; and the C++ backend is
-   not told of it, so it is owed no call (§8.5). TestFlight holds an iPhone build with the second replica, and the
-   web build is ready.
-2. **Drain.** The owner opens web and iPhone and lets every roadmap edit send.
-3. **Window opens.** Deploy the C++ build that withholds roadmap, with `ROADMAP_ROUTES` set to `on` (§8). That deploy
-   also gives the C++ backend `ROADMAP_INTERNAL_URL` and `ROADMAP_INTERNAL_SECRET`, moves the rollback floor
-   (`backend/RUNNING.md`), raises the service's workers and memory (§8.1), and adds `windmill_roadmap` to the backup.
-   The C++ roadmap tables are left as they are.
-4. **Copy.** Run the copy (§9) and read its report.
-5. **Smoke.** Run hello and pull through Caddy, and MCP `get_tree`, on the owner's roadmaps.
-6. **Clients.** Deploy the web and install the iPhone build. MCP clients add `/roadmap/mcp` beside
-   `/mcp` until the gateway presents both as one server.
-7. **Check.** The owner checks their roadmaps on web and iPhone.
-8. **Way back.** While the C++ data is untouched, the way back is to redeploy the prior images and
-   routes. Edits made on the service in between would be lost, which the owner accepted on 2026-12-12.
-9. **Remove C++ roadmap.** After a week, delete the C++ roadmap code, its tables, the old registry and
-   its vectors. Drop roadmap from the shared composition with the next regular client release, as
-   engine.md §2.4 requires.
+Roadmap, [gym](gym-service.md) and [journal](journal-service.md) leave the C++ server together, in one downtime (the owner,
+2026-12-23). No old app is served, and there is no way back: a fault is mended forward.
+
+The branch `rust-services` holds the end state: the three services, a C++ backend that is the platform alone (accounts,
+sign-in, OAuth, agent keys, events, mail), and the clients of §10. `main` serves production until the day.
+
+1. **Sync the devices.** The owner opens every device, signed in, and lets it send. What stays unsent, or was written signed
+   out, is lost.
+2. **Stop** the C++ server and dump its database.
+3. **Copy** the three products into their services' databases (§9 here and in the other two), from that dump and a scratch
+   C++ server over it. Counts and digests are compared before anything is committed.
+4. **Release.** Merge the branch: the backend, the services, their routes and the web go out, then the iPhone build. Agents
+   connect again, at `/roadmap/mcp` and `/gym/mcp`.
+5. **Check.** The owner opens roadmaps, workouts and pages on web and iPhone.
+6. **After.** The old tables are dropped once the copy has been checked. The dump goes after a week, so that an account
+   erased later does not live on in it.
 
 ## §12 Observability
 
@@ -1187,8 +1179,7 @@ socket. Both replicas send the same session credential. Sign-in, sign-out and ac
 - **R-1 Burn, don't port.** §2.1 lists what goes. Nothing on it comes back without a caller in a
   shipped app.
 - **R-2 A rails registry continuing the numbering.** The rails registry starts at version 17, minimum
-  17, so every version-gated client behaviour holds; version 18 adds the server's `roadmap.createRoadmap`
-  and keeps minimum 17. The old registry serves C++ until it is removed.
+  17, and version 18 adds the server's `roadmap.createRoadmap`.
 - **R-3 Projections over scans.** Gallery, fork counts and activity are tables written by admission.
 - **R-4 Per-tree OG media burned.** No app uploads it. The share page uses the site's card.
 - **R-5 Credentials resolved by the platform.** The service accepts the platform's own credentials and
@@ -1197,9 +1188,8 @@ socket. Both replicas send the same session credential. Sign-in, sign-out and ac
   browser on the same origin sends its cookie anyway (engine.md §9.1), the shipped apps call the REST
   routes with their sessions, and a pass outlives a deletion unless the service keeps revocations of
   its own.
-- **R-6 Withhold, then drop.** At the cut-over the C++ server withholds roadmap, with no version change.
-  It drops roadmap from its composition in a regular release.
-- **R-7 Own MCP endpoint until the gateway.** `/roadmap/mcp` serves roadmap's tools under their
-  current names. The gateway that later presents C++ and Rust as one server passes them through.
+- **R-6 One switch for all three products,** with a downtime, and no old app served (the owner, 2026-12-23). It replaces the
+  switch of roadmap alone.
+- **R-7 An MCP endpoint for each service** until a gateway presents them as one server: `/roadmap/mcp` and `/gym/mcp`.
 - **R-8 Data by copy, ids kept.** The copy keeps every id and every row's seq, so a C++ digest proves
   the rebuild before anything is written.

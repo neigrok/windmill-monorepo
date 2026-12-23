@@ -147,7 +147,7 @@
 # does. Only its public listener is named; the internal one binds no network Caddy is on.
 #
 # request_buffers holds a body until all of it is here, so a slow one costs Caddy memory and the service no
-# connection. It covers a whole push, 2 MiB at most; a longer body, which only MCP takes, streams on past it.
+# connection. It covers every body a route takes, 2 MiB at most; a longer one streams on past it to its refusal.
 (product_doors) {
 	@roadmap path /roadmap/v1/* /roadmap/mcp /.well-known/oauth-protected-resource/roadmap/mcp /v1/trees/* /v1/gallery /t/* /gallery /og/*
 	handle @roadmap {

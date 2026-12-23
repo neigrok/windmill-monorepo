@@ -102,36 +102,27 @@ with that service at its limit of 1 280 MiB. Of those 1 114:
 - the defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
 
 **The bodies of `/roadmap/mcp` and the REST fork** are in the sums. A post's caller is known before its body is read; a
-refused one's body is thrown away as it arrives, and an admitted one's is held: an agent's in the agents' room, a
-fork's in the doors' (roadmap-service.md §7.3, §8.3). Measured the same day and way, each body as long as its route
-takes, sent but for its last byte and held open:
+refused one's body is thrown away as it arrives, and an admitted one's is held until it is answered: an agent's in the
+agents' room, a fork's in the doors' (roadmap-service.md §7.3, §8.3). So what agents hold is no phone's. Measured the
+same day and way, each body as long as its route takes, sent but for its last byte and held open:
 
 | Under way | Settings | Peak |
 |---|---|---|
-| 200 MCP posts of 8 MiB without a credential, then each answered `401` | dark | 44 MiB |
-| 1 000 of them | dark | 163 MiB |
-| 200 accounts' admitted MCP posts: 4 held, 196 answered `503` | dark | 98 MiB |
-| the same: 8 held, 192 answered `503` | cut-over | 116 MiB |
 | 250 forks of 2 MiB without a credential, then each answered `401` | dark | 58 MiB |
 | 1 000 of them | dark | 157 MiB |
 | the same 1 000 | cut-over | 158 MiB |
 | 200 accounts' signed-in forks: 64 held of 128 MiB, before the agents' room was split off | dark | 193 MiB |
 
-**What agents hold is no phone's.** Agents' posts that never end, 8 of 8 MiB from each of two accounts (dark) or four
-(cut-over), or 16 of 3 bytes from one, fill the agents' room or an account's part of it. A push tried each second
-meanwhile landed each time, from another account and from one whose own agents stalled.
+**What a request makes of its message and of the store is in none of the sums.** An account's agents have four requests
+in hand at once, each of 1 MiB at most and of four calls. The densest 1 MiB of JSON takes 112 MiB once it is parsed, 16
+of the longest pages answered at once 358 MiB, and a roadmap read about twice what it stores. So an owner's own agents
+can still take the container past its limit, with several of the densest messages or a roadmap of some 200 MiB (an
+estimate), and Docker restarts it on the same store: a call it cut off is sent again under its `requestId` and lands
+once.
 
-**What is in none of the sums, and must be bounded before `ROADMAP_ROUTES` is `on`.** While it is `off`, nobody outside
-the host reaches these:
-
-| Under way | Dark | Cut-over |
-|---|---|---|
-| one admitted MCP post of 8 MiB of `{"":0}`: its parsed message | killed | killed |
-| MCP imports of 8 MiB at once, an account each: what the tools make of them | 8 peak at 439 MiB, 12 are killed | 8 peak at 502 MiB, 16 at 733 MiB, 24 are killed |
-| one MCP post of 16 reads of the longest page, 128 MiB of answers | 358 MiB, 4 at once are killed | 4 at once are killed |
-| one MCP import of a whole tree, 10 000 steps of 500 characters and 20 000 edges in 6 MiB: 30 000 rows, about 6 KiB each while they are admitted | 283 MiB | not measured |
-| one account's MCP imports of 8 MiB into one tree, one after another: each call loads the whole tree | the 14th is killed, with 79 MiB stored | not measured |
-| 1 024 posts to `/roadmap/mcp` that stall without a credential, 16 from each of 64 addresses: they hold every connection, though no memory | a push is refused a connection for up to 5 s, and again as often as they are sent | not measured: the same 5 s |
+**glibc keeps to two arenas** (`MALLOC_ARENA_MAX` in the image). By itself it gives each thread one, up to eight a
+processor, and each keeps what it freed: 16 imports at once with the cut-over's settings peaked at 244 MiB on a machine
+of 11 processors, and with two arenas at 87 and 101 in two runs. What two cost in speed was not measured.
 
 ## Start and stop
 
@@ -217,13 +208,14 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
   once per send at `ERROR` with outcome `failed`, naming the request and the code it stored. It is a bug of ours:
   the request's stored answer never changes, so report it rather than resending.
 
-Every failure answers `{"code", "error"}`, a `401` included; the sentence of a `503`, a `500` or a `fork-failed`
-never says what failed, which the log line does. Each answer leaves one `roadmap.internal.<door>` line
-(`put_account`, `erase_account`, `account_footprint`, `fence_account`, `release_fence`, `revoke_credential`,
-`describe_signup_fork`, `plant_signup_fork`) with its `outcome` (`ok`, `refused`, `failed`, `transient` or `fault`,
-a failure and a fault at `ERROR`), its `status` and `micros`. A request without the secret, or with another, is
-answered `401` and leaves a `roadmap.internal.secret` line: on the `internal-doors` network that means the two
-services hold different secrets.
+Every failure answers `{"code", "error"}`, a `401` included; the sentence of a `503`, a `500` or a `fork-failed` never
+says what failed, which the log line does. Each answer leaves one `roadmap.internal.<door>` line (`put_account`,
+`erase_account`, `account_footprint`, `fence_account`, `release_fence`, `revoke_credential`, `describe_signup_fork`,
+`plant_signup_fork`) with its `outcome` (`ok`, `refused`, `failed`, `transient` or `fault`, a failure and a fault at
+`ERROR`), its `status` and `micros`. A body the door cannot read is logged by what kind of fault it is and its line and
+column, never by its text, which the answer has. A request without the secret, or with another, is answered `401` and
+leaves a `roadmap.internal.secret` line: on the `internal-doors` network that means the two services hold different
+secrets.
 
 ## The public layer
 

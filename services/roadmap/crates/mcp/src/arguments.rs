@@ -585,7 +585,7 @@ impl fmt::Display for Refusal {
                 ..
             } => write!(
                 formatter,
-                "the roadmap is busy just now and nothing was written. Send the same call again in a moment."
+                "the roadmap is busy just now and this send wrote nothing. Send the same call again in a moment."
             ),
             Refusal::Busy {
                 tool,
@@ -2326,8 +2326,8 @@ mod tests {
             (
                 Tool::ImportSubgraph,
                 Refusal::DescriptionBytes {
-                    bytes: 6_291_556,
-                    cap: 6_291_456,
+                    bytes: 786_532,
+                    cap: 786_432,
                 },
             ),
             (
@@ -2398,8 +2398,8 @@ mod tests {
                 "roadmap_create_node: the tree \"t_0000000000000002\" this call opens was deleted before its pointers \
                  were written: the call wrote the tree, and none of your own marks or pointers. Read the tree with \
                  get_tree before sending them again.",
-                "roadmap_change_edges: the roadmap is busy just now and nothing was written. Send the same call again \
-                 in a moment.",
+                "roadmap_change_edges: the roadmap is busy just now and this send wrote nothing. Send the same call \
+                 again in a moment.",
                 "roadmap_delete_node: the roadmap is busy just now, and this call may have written the tree, and \
                  perhaps your own marks or pointers. Send the same call again with the same requestId in a moment and \
                  it finishes what began.",
@@ -2423,7 +2423,7 @@ mod tests {
                  Read your roadmaps and folders with list_trees before sending it again.",
                 "roadmap_update_nodes: another send of this requestId is still running, and it may have written. Send \
                  the same call again with the same requestId in a moment and it answers what that send wrote.",
-                "roadmap_import_subgraph: nodes carries 6291556 bytes of description text, 100 over the 6291456-byte \
+                "roadmap_import_subgraph: nodes carries 786532 bytes of description text, 100 over the 786432-byte \
                  cap one call may carry — split the import",
                 "roadmap_update_nodes: missing required argument \"updates[0].color\", one of {olive, plum}",
                 "roadmap_update_nodes: updates[0].links must be an array",

@@ -22,8 +22,9 @@ pub struct BodyReader {
 }
 
 impl BodyReader {
-    // How long the rest of a refused body is waited for: its client reads the refusal, or its connection is free again.
+    // How long the rest of a refused body is waited for, and how much of it: its client reads the refusal once it is sent.
     pub const DISCARD: Duration = Duration::from_secs(5);
+    pub const DISCARD_BYTES: usize = 8 * 1024 * 1024;
 
     // `most` bounds one body, `allowance` what it shares its room with, and `engine` closes as the service stops.
     pub fn new(
@@ -73,7 +74,7 @@ impl BodyReader {
         };
 
         let discarded = async {
-            let mut left = self.most.get();
+            let mut left = Self::DISCARD_BYTES;
             while left > 0 {
                 let Some(Ok(data)) = body.next().await else {
                     return;
@@ -106,6 +107,11 @@ impl HeldBody {
 
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
+    }
+
+    // For a route whose answer goes on holding what its body held.
+    pub fn into_parts(self) -> (Vec<u8>, Share) {
+        (self.bytes, self.share)
     }
 
     // Its room doubles as it grows, never past `most`, and is asked for before it is taken.
@@ -211,7 +217,7 @@ mod tests {
                     asked: ByteCount::new(72 * 1024 * 1024),
                     bound: Allowance::CLIENT_HELD,
                 },
-                ShareRefusal::ClientExchanges,
+                ShareRefusal::ClientExchanges { most: 16 },
             ]
         );
         assert_eq!(janes.unwrap().bytes().len(), 8 * 1024 * 1024);
@@ -229,7 +235,8 @@ mod tests {
         let peer = Peer::new("192.0.2.10".parse().unwrap());
         let headers = HeaderMap::new();
         let endless = || {
-            let chunks = stream::repeat_with(|| Ok::<_, axum::Error>(Bytes::from("0123456789")));
+            let chunk = Bytes::from(vec![b' '; 1024 * 1024]);
+            let chunks = stream::repeat_with(move || Ok::<_, axum::Error>(chunk.clone()));
             Body::from_stream(chunks.take(1_000)).into_data_stream()
         };
 
@@ -243,7 +250,7 @@ mod tests {
         let at_once = reader.discard(peer, &headers, &mut crowded).now_or_never();
         drop(taken);
 
-        assert_eq!([refused.count().await, crowded.count().await], [990, 1_000]);
+        assert_eq!([refused.count().await, crowded.count().await], [992, 1_000]);
         assert_eq!(at_once, Some(()));
     }
 

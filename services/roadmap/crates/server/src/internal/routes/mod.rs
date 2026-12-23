@@ -174,14 +174,14 @@ impl InternalDoor {
                         outcome = outcome.name(),
                         status = status.as_u16(),
                         micros,
-                        %error
+                        error = error.logged()
                     ),
                     Outcome::Failed | Outcome::Fault => tracing::error!(
                         operation,
                         outcome = outcome.name(),
                         status = status.as_u16(),
                         micros,
-                        %error
+                        error = error.logged()
                     ),
                 }
                 (status, Json(InternalErrorOut::from(&error))).into_response()

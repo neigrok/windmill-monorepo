@@ -96,6 +96,9 @@ pub struct HeldRooms {
 }
 
 impl HeldRooms {
+    // Requests of one account's agents at once: each may hold a whole roadmap in memory while it is answered.
+    pub const ACCOUNT_AGENTS: usize = 4;
+
     // A quarter: two of the longest answers fit the doors at 256 MiB, and one beside 28 MiB of pushes at 128.
     pub const AGENTS_PART: usize = 4;
 

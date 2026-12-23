@@ -349,47 +349,46 @@ MCP's edits behind the `Edits` port (`edits.rs`, which `StoreEdits` serves over 
 (`edit_tree.rs`) runs any `TreeEdit`, one file each (`update_nodes.rs`, `change_edges.rs`, `create_node.rs`,
 `delete_node.rs`, `import_subgraph.rs`, `update_tree.rs`, `delete_tree.rs`, `add_kind.rs`, `update_kind.rs`,
 `remove_kind.rs`). Each edit names what it reads around its tree (`EditRead`): the neighbourhood, that and the owner's
-folders (`update_tree`), or every tree record and the roots its openers hang from (`delete_tree`). From one snapshot
-it reads the tree's head, the roadmaps around the tree and around every tree the edit would open
-(`StoredNeighbourhood::find_waves`, `Neighbourhood::with_opening`), a reader's own marks; plans in the domain; reads,
-in the same snapshot, the heads of every scope the plan writes; and makes the `EditCall` through the `PlannedCalls`
-port (`calls.rs`), planning again where its first admit declines, at most `ATTEMPTS` times (roadmap-service.md §7.3).
-An edit refused under a request, by its plan or since its tree is gone, still calls: `EditCall::declined` opens on the
-caller's own account, which stands whatever became of the tree, so a reply its request stored answers first and the
-refusal only where none is stored. A refusal stored for a tree gone since answers as gone too (`answer_refused`).
-An edit takes no `CallPlace`: a near-cap import holds its worker about 2.2 times a push's largest admission, so its
-caller's share of the turns bounds it. Its request is optional, and a send without one that may have landed its tree
-alone says so.
-`tests/postgres/edit_tree.rs` pins each tool's landing, a resend's one write, races on one tree, a dying target, a
-reader's own marks, a call cut between its admits and finished by its resend, a kept pointer whose tree died since,
-a kept admit whose own scope moved, an edit replanned on its caller's account moved since its read, a reader's
-mark landing once while the owner writes the tree, the replay of a stored refusal, a resend once its tree is deleted
-and one of an edit whose tree died before its call, an answer lost after its commit, and the three-plan bound.
+folders (`update_tree`), or every tree record and the roots its openers hang from (`delete_tree`). From one snapshot it
+reads the tree's head, the roadmaps around the tree and around every tree the edit would open
+(`StoredNeighbourhood::find_waves`, `Neighbourhood::with_opening`), a reader's own marks; plans in the domain; reads, in
+the same snapshot, the heads of every scope the plan writes; and makes the `EditCall` through the `PlannedCalls` port
+(`calls.rs`), planning again where its first admit declines, at most `ATTEMPTS` times (roadmap-service.md §7.3). An edit
+refused under a request, by its plan or since its tree is gone, still calls: `EditCall::declined` opens on the caller's
+own account, which stands whatever became of the tree, so a reply its request stored answers first and the refusal only
+where none is stored. A refusal stored for a tree gone since answers as gone too (`answer_refused`). An edit takes no
+`CallPlace`: a message is 1 MiB at most, so its caller's share of the turns bounds it. Its request is optional, and a
+send without one that may have landed its tree alone says so. `tests/postgres/edit_tree.rs` pins each tool's landing, a
+resend's one write, races on one tree, a dying target, a reader's own marks, a call cut between its admits and finished
+by its resend, a kept pointer whose tree died since, a kept admit whose own scope moved, an edit replanned on its
+caller's account moved since its read, a reader's mark landing once while the owner writes the tree, the replay of a
+stored refusal, a resend once its tree is deleted and one of an edit whose tree died before its call, an answer lost
+after its commit, and the three-plan bound.
 
-`EditAccount` (`edit_account.rs`) runs an `AccountEdit` on the caller's own account (`update_folders.rs`): it draws
-the call's id seed once, before it reads, reads the whole account with its folders, plans, reads the heads of the
-account and of every scope the plan writes, and makes an `AccountCall` whose first admit names the account, planning
-again on a decline as `EditTree` does. `CreateTree` (`create_tree.rs`) draws its seed and reads the account the same
-way, plans the `Founding` in the domain, and makes the `RoadmapCall` through the `ServerCalls` port: one admit of the
-`roadmap.createRoadmap` command founds the roadmap whole, its record in the account and its title and legend in its
-own scope, so a call cut before it lands leaves nothing, and a plan refused under a request declines as a
-planting's does. `CreateSubtree` (`create_subtree.rs`) draws its seed the same way, reads the holder as a tree edit
-does and plans it in the domain for its refusals and the answer's
-place, then makes the `SubtreeCall` through the `ServerCalls` port under a `CallPlace` of its own ceiling: the
-`roadmap.createSubtree` command plants the subtree whole, and the sent legend follows in a stage. A planting the
-command refuses once the plan passed comes back as `SubtreeRefused`, worded from the step and the depth cap. A plan
-refused under a request still calls, opening `SubtreeOpening::Declines`, so a planting its request stored answers
-first (`SubtreeCreated::stored`) and the plan's refusal only where none is stored. A send that may have written
-part of its call names the parts (`EditPart`) its tool words, each by what its admit writes: the scope, and for the
-edited tree the registers of its meta (`AdmitPart`, read from the plan's deltas and stored with the first admit).
-A send under a request that writes nothing of its own, its plan finding nothing left or the engine turning it away,
-answers that the call may have been written (`Resend::unwritten`): an earlier send of it may have written it whole.
-`tests/postgres/tree_writes.rs` pins each tool's landing and read-back, a delete of what is gone, a resend's one
-write, a tool past its grant, the ids a call without a request spends, a removed kind refused to `update_kind`, two
-kinds added to one legend at once, calls cut between their admits and finished or answered after, a founding cut at
-its commit leaving an empty account empty, a landed rename's and a landed founding's resends cut with nothing left
-to write, two plantings at once, a subtree renamed under a racing holder edit, a delete's counts raced by a phone,
-and the statements a delete and a folder's delete cost at 1 and 60 roadmaps.
+`EditAccount` (`edit_account.rs`) runs an `AccountEdit` on the caller's own account (`update_folders.rs`): it draws the
+call's id seed once, before it reads, reads the whole account with its folders, plans, reads the heads of the account
+and of every scope the plan writes, and makes an `AccountCall` whose first admit names the account, planning again on a
+decline as `EditTree` does. `CreateTree` (`create_tree.rs`) draws its seed the same way, reads what holds the new id, if
+anything does, and the caller's folders, never his roadmaps, plans the `Founding` in the domain, and makes the
+`RoadmapCall` through the `ServerCalls` port: one admit of the `roadmap.createRoadmap` command founds the roadmap whole,
+its record in the account and its title and legend in its own scope, so a call cut before it lands leaves nothing, and a
+plan refused under a request declines as a planting's does. `CreateSubtree` (`create_subtree.rs`) draws its seed the
+same way, reads the holder as a tree edit does and plans it in the domain for its refusals and the answer's place, then
+makes the `SubtreeCall` through the `ServerCalls` port under a `CallPlace` of its own ceiling: the
+`roadmap.createSubtree` command plants the subtree whole, and the sent legend follows in a stage. A planting the command
+refuses once the plan passed comes back as `SubtreeRefused`, worded from the step and the depth cap. A plan refused
+under a request still calls, opening `SubtreeOpening::Declines`, so a planting its request stored answers first
+(`SubtreeCreated::stored`) and the plan's refusal only where none is stored. A send that may have written part of its
+call names the parts (`EditPart`) its tool words, each by what its admit writes: the scope, and for the edited tree the
+registers of its meta (`AdmitPart`, read from the plan's deltas and stored with the first admit). A send that wrote
+nothing, its plan finding nothing left or no thread or connection free for it, says so and asks for the same call again
+(`Resend::Same`); under a request that a send before it landed, that answers the stored reply.
+`tests/postgres/tree_writes.rs` pins each tool's landing and read-back, a delete of what is gone, a resend's one write,
+a tool past its grant, the ids a call without a request spends, a removed kind refused to `update_kind`, two kinds added
+to one legend at once, calls cut between their admits and finished or answered after, a founding cut at its commit
+leaving an empty account empty, a landed rename's and a landed founding's resends cut with nothing left to write, two
+plantings at once, a subtree renamed under a racing holder edit, a delete's counts raced by a phone, and the statements
+a delete and a folder's delete cost at 1 and 60 roadmaps.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`
@@ -469,17 +468,19 @@ reads one concern; the composition root hands each part only its piece of the co
   library's `AddressSource` from `CF-Connecting-IP`, the one rule the doors read it by; a request with none is
   not counted and its line says `addressed=false`.
 - **A route's body** (`public/body.rs`): `BodyReader` reads a body once its route knows the caller, into the caller's
-  `Share` of the `Allowance` it is given, as it arrives: the room is taken before the memory is, never past the
-  route's bound, and given back with the `HeldBody` that holds the bytes. A refused request's body it discards,
-  holding none of it, on an exchange of the address, so a client still sending reads the refusal; it is waited for
+  `Share` of the `Allowance` it is given, as it arrives: the room is taken before the memory is, never past the route's
+  bound, and given back with the `HeldBody` that holds the bytes. A refused request's body it discards, holding none of
+  it, on an exchange of the address, so a client still sending reads the refusal; it is waited for
   `BodyReader::DISCARD`, 5 s, and an address with every exchange taken is answered at once. Neither waits once the
-  engine's threads close. `UnreadBody` (`errors.rs`) says why a body was not read whole. `McpRoute` (`routes/mcp.rs`) reads its bodies
-  through one: `admit` refuses from the head alone, the origin, then the credential, then the transport's headers;
-  the body is parsed into `Messages` and let go, share and all, before its calls take shares of their own; and a
-  refusal for want of room or at the stop is a `TransportRefusal` answered `503` with `Retry-After`. Its bodies and its
-  calls' shares are the agents' room, which `Service::start` puts beside the doors' (`Allowance::beside`), so nothing an
-  agent holds is taken from a phone. `fork_tree` reads its own, in the doors' room, through another, bounded by `ForkTreeIn::BODY_BYTES`, once the credential names an account, and a body
-  unread is an `ApiError` like its other refusals.
+  engine's threads close. `UnreadBody` (`errors.rs`) says why a body was not read whole. `McpRoute` (`routes/mcp.rs`)
+  reads its bodies through one: `admit` refuses from the head alone, the origin, then the credential, then the
+  transport's headers; the body keeps its share until its calls are answered, so an account has
+  `HeldRooms::ACCOUNT_AGENTS` requests in hand at most; one past `BODY_BYTES` is a `TransportRefusal` answered `413`,
+  and a refusal for want of room or at the stop one answered `503` with `Retry-After`. Its bodies are held in the
+  agents' room and its calls' shares counted in another, both of which `Service::start` puts beside the doors'
+  (`Allowance::beside`), so nothing an agent holds is taken from a phone. `fork_tree` reads its own, in the doors' room,
+  through another, bounded by `ForkTreeIn::BODY_BYTES`, once the credential names an account, and a body unread is an
+  `ApiError` like its other refusals.
 - **Credentials** (`credentials/`): §8.2's resolution. `credential.rs` holds what a token resolves to, a
   `Credential` (a library `Session`, or an `McpCredential`: an MCP key or OAuth token with its `Grant`s and an
   expiry where it has one), the `Audience` that asks (`App` for the doors and REST, `Mcp` for `/roadmap/mcp`)
@@ -595,7 +596,9 @@ reads one concern; the composition root hands each part only its piece of the co
   the port's `CredentialsFault` once), `Refusal`, what the layer answers itself, `PutAccountFailure` and
   `EngineFailure`, why an `Accounts` operation failed, `InternalError`, what an internal door answers in place
   of its success, by its `InternalCode`: the code its body names, its status and its `Outcome` (refused, failed,
-  transient or fault), and `ApiError`, a REST route's or a page's, which `ApiError::log` logs by its outcome.
+  transient or fault), and `ApiError`, a REST route's or a page's, which `ApiError::log` logs by its outcome. What a
+  body said is told to its sender alone: serde's words may quote it, so a line has a `BodyFault`, the kind of the fault
+  and where the body stopped, and names an id that is none without repeating it.
   `ForkCode` is a fork's failure as both its doors answer it, one classification of `ForkFailure` the REST fork
   and the sign-up plant read alike.
 
