@@ -1,11 +1,12 @@
 // What older bundles kept in this browser and no build reads: the store every product shared before each had its own, and
-// what roadmap kept before it synced on an engine. Each page's start drops them; where none is left there is nothing to do.
+// what roadmap and journal kept before they synced on an engine. Each page's start drops them; where none is left there
+// is nothing to do.
 
 import { captureError } from '../telemetry/sentry.js';
 
 const DATABASES = ['wm-sync', 'windmill-sync'];
 const KEYS = ['windmill:device-trees', 'windmill:roadmap:carry-notes'];
-const KEY_PREFIXES = ['windmill:workspace:', 'windmill:progress:'];
+const KEY_PREFIXES = ['windmill:workspace:', 'windmill:progress:', 'wm.journal.'];
 
 export function forgetOldStores({ browser = globalThis, report = captureError } = {}) {
   const failed = (error) => report('storage', 'old-stores', error?.stack ?? '', '/app');

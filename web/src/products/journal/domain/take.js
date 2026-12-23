@@ -219,8 +219,6 @@ export class Take {
     /** @type {PageDocument | null} */
     this.found = null;
     this.before = '';
-    // Whether the page it found was not the account's own, so that its words join the account's page wherever that has come since.
-    this.claimed = false;
     /** @type {Session[]} */
     this.sessions = [];
     this.reading = new Reading();
@@ -274,7 +272,6 @@ export class Take {
   reads(held) {
     this.found = held.page;
     this.before = held.text;
-    this.claimed = held.claimed;
     this.written = this.before;
     this.shownAfter = this.before;
   }
@@ -329,10 +326,9 @@ export class Take {
     return { page, parts: passage.savedParts, holdsText: text !== null, fits: utf8(page?.body ?? '').length <= PAGE_MAX_BYTES };
   }
 
-  // What its next save is spoken over, where that is not the account's page: its own page as it last saved it, or found it.
-  /** @returns {PageDocument | null} */
+  // The page its next save is spoken over: its own as it last saved it, or before that the page it found.
   get typedOver() {
-    return this.claimed ? new PageDocument({ body: this.written, source: this.wrote ? 'spoken' : this.found?.source ?? 'typed' }) : null;
+    return new PageDocument({ ...this.found?.fields(), body: this.written, source: this.wrote ? 'spoken' : this.found?.source ?? 'typed' });
   }
 
   get mark() {
@@ -951,7 +947,7 @@ export class TakeRecovery {
     const page = passage.page;
     if (page === null || utf8(page).length > PAGE_MAX_BYTES) return null;
     const saved = mark.saving(page, passage.savedParts);
-    effects.save(new SaveSpoken({ day: this.day(at), body: page, mark: saved, whilePage: mark.pageDigest }));
+    effects.save(new SaveSpoken({ day: this.day(at), body: page, mark: saved, whilePage: mark.pageDigest, typedOver: effects.held.page ?? undefined }));
     this.mark = saved;
     return page;
   }

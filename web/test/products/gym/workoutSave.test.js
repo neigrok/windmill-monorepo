@@ -244,13 +244,13 @@ test('a refused correction retries its original request identity and opaque draf
   assert.equal((await h.api.session(input.id)).sets[0].reps, 6);
 });
 
-test('transient clock and base refusals leave the sent workout receipt pending', async (t) => {
+test('refusals the engine recovers from leave the sent workout receipt pending', async (t) => {
   const h = await open(t);
   await h.api.importSession(input, { draftKey, draft: rawDraft });
   const before = savedReceipt(h.api);
   const request = await h.next();
   assert.equal(typeof gymRuntime.gymWorkoutResult, 'function');
-  for (const code of ['clock-skew', 'base-unknown']) {
+  for (const code of ['clock-skew', 'base-unknown', 'out-of-turn']) {
     await h.engine.write(null, (device, context) => gymRuntime.gymWorkoutResult(new PushAnswer(device.activeReplica,
       { n: request.intents[0].n, s: 'refused', code }, 'ep-1')), [SCOPE]);
     assert.deepEqual(savedReceipt(h.api), before);

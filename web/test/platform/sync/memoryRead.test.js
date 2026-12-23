@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { IndexedDBStore } from '../../../src/platform/sync/store.js';
-import { environment, until, tick } from './fakes.js';
+import { environment, leading, tick } from './fakes.js';
 import { signIn } from './signIn.js';
 
 // Every publication a tab answers from what its own write committed must be the device a fresh connection reads from
@@ -26,7 +26,7 @@ for (const seed of [1, 2, 3, 4, 5, 6]) test(`a publication after the tab's own w
   const engine = await BrowserSyncEngine.open(env.options);
   engine.observe('self/probe');
   await engine.start();
-  await until(() => engine.leader);
+  await leading(engine);
   env.transport.account = 'A';
   assert.equal((await signIn(engine, 'A')).complete, true);
   const opened = { count: 0 };

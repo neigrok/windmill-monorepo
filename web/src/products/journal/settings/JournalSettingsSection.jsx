@@ -1,8 +1,8 @@
-// The journal's section of Settings: the export of the pages the replica this tab draws holds, and the pages this browser
-// could not attribute. The section counts what the export would hold as soon as the replica can say: at once signed out,
-// where the pages are the browser's own, and on a bound replica once its first pull of the journal ends. With none, it
-// offers none; a count that fails is reported once and leaves the export offered, whose press takes the export's own path
-// and its line. Its events and Sentry reports go to `track` and `report`.
+// The journal's section of Settings: the export of the pages the replica this tab draws holds. The section counts what
+// the export would hold as soon as the replica can say: at once signed out, where the pages are the browser's own, and
+// on a bound replica once its first pull of the journal ends. With none, it offers none; a count that fails is reported
+// once and leaves the export offered, whose press takes the export's own path and its line. Its events and Sentry
+// reports go to `track` and `report`.
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Button } from '../../../design-system';
@@ -12,7 +12,6 @@ import { captureError } from '../../../telemetry/sentry.js';
 import { track as trackEvent } from '../../../telemetry/beacon.js';
 import { SCOPE } from '../pages.js';
 import { buildJournalArchive, exportablePages, reportExportFailure } from './journalExport.js';
-import { UnclaimedPagesRow } from './UnclaimedPagesRow.jsx';
 import { Group, Note, Row, Section } from '../../../shell/settings/Section.jsx';
 import { t } from '../i18n/settings/index.js';
 
@@ -69,7 +68,6 @@ export function JournalSettingsSection({ id, title, track = trackEvent, report =
               {working ? t('journal.settings.preparing') : t('journal.settings.export')}
             </Button>
           )} />
-        <UnclaimedPagesRow account={account?.id ?? null} />
       </Group>
     </Section>
   );

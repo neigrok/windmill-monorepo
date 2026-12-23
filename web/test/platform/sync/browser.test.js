@@ -142,7 +142,7 @@ async function accountTransport(page) {
       const wall = Date.now(), mono = Math.floor(performance.now());
       return { response, timing: { send: { wall, mono, boot: 'browser' }, recv: { wall, mono, boot: 'browser' } } };
     };
-    window.hello = () => answer({ status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: Date.now(), schema: engine.registry.version,
+    window.hello = () => answer({ status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: Date.now(), registry: engine.registry.name, schema: engine.registry.version,
       minSchema: engine.registry.minVersion, holdsRecords: { probe: false } } });
     engine.transport.request = async (endpoint, request) => {
       sentRequests.push({ endpoint, at: Date.now(), intents: request?.intents });
@@ -556,83 +556,5 @@ test('Chromium: a persisted 426 blocks hello after a missed broadcast and reload
     });
     assert.equal(upgraded.complete, true);
     assert.equal(await reloaded.evaluate(() => sentRequests.filter((request) => request.endpoint === 'hello').length), 1);
-  } finally { await context.close(); }
-});
-
-for (const order of ['pull-before-result', 'result-before-pull']) test(`Chromium: journal claim preserves the newer edit through ${order}`, async () => {
-  const context = await freshContext();
-  try {
-    const name = `journal-claim-${order}`;
-    const page = await open(context, name);
-    await page.evaluate(async ({ name, order, referencePath }) => {
-      const Constructor = engine.constructor;
-      engine.close();
-      const { registry } = await import('/src/products/journal/registry.js');
-      const { savePage, watchClaims, onSyncResult, pendingClaimWork } = await import('/src/products/journal/pages.js');
-      const { localDay } = await import('/src/products/journal/localDay.js');
-      const { nextPush } = await import(`/@fs${referencePath}client/sender.js`);
-      const { Cursor } = await import(`/@fs${referencePath}core/wire.js`);
-      const { scopeDigest } = await import(`/@fs${referencePath}core/digest.js`);
-      const scope = 'self/journal', day = localDay();
-      const doc = (body) => ({ day, body, mood: 0, energy: null, source: 'typed' });
-      const timing = () => {
-        const wall = Date.now(), mono = Math.floor(performance.now());
-        return { send: { wall, mono, boot: 'journal-browser' }, recv: { wall, mono, boot: 'journal-browser' } };
-      };
-      window.sentSaves = [];
-      const transport = { async request(endpoint, request) {
-        if (endpoint === 'hello') return { response: { status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: Date.now(),
-          schema: registry.version, minSchema: registry.version,
-          holdsRecords: Object.fromEntries(Object.keys(registry.products).map((product) => [product, false])) } }, timing: timing() };
-        if (endpoint === 'push') {
-          sentSaves.push(...request.intents.filter((intent) => intent.cmd?.name === 'journal.savePage').map((intent) => intent.cmd.args));
-          return { response: { status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: Date.now(),
-            lastN: request.intents.at(-1).n, results: request.intents.map((intent) => ({ n: intent.n, s: 'ok', seq: 2 })) } }, timing: timing() };
-        }
-        throw new Error('pull unavailable');
-      }, openLive() { throw new Error('offline live'); } };
-      const options = { storeName: engine.store.name, registry, transport, pendingDeviceWork: pendingClaimWork, onPushResult: onSyncResult,
-        telemetry: { failure: (name) => failures.push(name), event() {} } };
-      window.engine = await Constructor.open(options);
-      engine.setOnline(false);
-      watchClaims(engine);
-      await engine.start();
-      await savePage(engine, doc('frozen contribution'));
-      await signIn(engine, 'A');
-      const request = await engine.write(null, (device, ctx) => nextPush(device.activeReplica, ctx));
-      await savePage(engine, doc('newer edit'));
-      const row = { t: 'page', id: day, seq: 1, rc: 1000, ru: 1000, f: {
-        mood: [0, '1000:0:srv'], energy: [null, '1000:0:srv'], source: ['typed', '1000:0:srv'],
-        documentStamp: [{ ms: 1000, counter: 0, actor: 'srv' }, '1000:0:srv'],
-      }, x: { body: { text: 'frozen contribution', rev: 1, merged: false } } };
-      const pull = () => engine.storePages(engine.device.activeReplica.storageHandle, [{ cursor: null, page: { scope, kind: 'rows', rows: [row],
-        seq: 1, more: false, cursor: Cursor.encode({ e: 'ep-1', m: 'live', s: 1 }), digest: scopeDigest([row]) } }]);
-      const result = () => engine.pushResults(engine.device.activeReplica.storageHandle, request, { status: 200, body: { as: 'A',
-        epoch: 'ep-1', serverTime: Date.now(), lastN: 1, results: [{ n: 1, s: 'ok', seq: 1 }] } }, timing());
-      if (order === 'pull-before-result') {
-        await pull();
-        window.receiptBeforeResult = Object.values(engine.device.activeReplica.deviceRows('journal')).find((row) => row?.claimId).claimResult;
-        await result();
-      } else {
-        await result();
-        const pending = Object.values((await engine.store.read()).device.activeReplica.deviceRows('journal')).find((row) => row?.claimId);
-        window.persistedReceipt = pending.claimResult;
-        engine.close();
-        window.engine = await Constructor.open(options);
-        engine.setOnline(false);
-        watchClaims(engine);
-        await engine.start();
-        await pull();
-      }
-    }, { name, order, referencePath });
-    await page.waitForFunction(() => engine.device.activeReplica.entries('self/journal').some((entry) => entry.intent.cmd?.name === 'journal.savePage'));
-    if (order === 'pull-before-result') assert.equal(await page.evaluate(() => receiptBeforeResult), null);
-    else assert.deepEqual(await page.evaluate(() => persistedReceipt), { seq: 1, epoch: 'ep-1' });
-    assert.equal(await page.evaluate(() => engine.device.activeReplica.entries('self/journal').find((entry) => entry.intent.cmd?.name === 'journal.savePage').intent.cmd.args.body), 'newer edit');
-    await page.waitForFunction(() => engine.leader);
-    await page.evaluate(async () => { engine.setOnline(true); await engine.send(); });
-    await page.waitForFunction(() => sentSaves.length > 0);
-    assert.equal(await page.evaluate(() => sentSaves[0].body), 'newer edit');
-    assert.equal(await page.evaluate(() => Object.values(engine.device.activeReplica.deviceRows('journal')).some((row) => row?.claimId)), false);
   } finally { await context.close(); }
 });

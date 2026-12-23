@@ -4,7 +4,7 @@ import React from 'react';
 import { SyncReplicas, SyncSession } from '../../../src/platform/sync/session.js';
 import { StoreName } from '../../../src/platform/sync/store.js';
 import { SyncReplicasContext, useSyncNotices, useSyncRecords } from '../../../src/platform/sync/react.js';
-import { registry } from './oracle-adapters/fixtures.js';
+import { registry } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 
 const { ReactCurrentDispatcher } = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
 

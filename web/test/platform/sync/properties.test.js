@@ -6,7 +6,7 @@ import { nextPush } from '../../../../packages/api-contract/sync/reference/clien
 import { latticeOf, compareRecords } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { admit } from '../../../../packages/api-contract/sync/reference/server/admit.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { registry, product, Rng, ACTOR } from './oracle-adapters/fixtures.js';
+import { registry, product, Rng, ACTOR } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 
 test('property 4: permutations of admitted one-record browser intents yield equal lattice fields (100 seeds × 30 intents)', () => {
   for (let seed = 1; seed <= 100; seed++) {

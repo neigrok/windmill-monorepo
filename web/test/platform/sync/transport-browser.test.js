@@ -59,7 +59,7 @@ for (const bound of ['count', 'bytes']) test(`Chromium: stalled live ${bound} ov
     });
     const page = await context.newPage();
     await page.route('**/v1/sync/hello', (route) => route.fulfill({ status: 200, contentType: 'application/json',
-      body: JSON.stringify({ serverTime: Date.now(), epoch: 'ep-live', as: 'A', schema: probeRegistry.version, minSchema: probeRegistry.minVersion, holdsRecords: { probe: false } }) }));
+      body: JSON.stringify({ serverTime: Date.now(), epoch: 'ep-live', as: 'A', registry: probeRegistry.registry, schema: probeRegistry.version, minSchema: probeRegistry.minVersion, holdsRecords: { probe: false } }) }));
     await page.route('**/v1/sync/pull', async (route) => {
       pulls++;
       const request = route.request().postDataJSON();

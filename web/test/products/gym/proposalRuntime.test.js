@@ -64,7 +64,7 @@ async function open(t, { removing = true } = {}) {
     await until(() => engine.leader);
     engine.observe(scope);
   };
-  // A bound store's first hello, due at once, names the composition: until then it sends nothing else.
+  // A bound store's first hello, due at once, names the registry: until then it sends nothing else.
   const greeted = async () => {
     env.timers.advance(0);
     await until(() => engine.canSync());

@@ -28,7 +28,7 @@ register('../../jsxLoader.mjs', import.meta.url);
 
 const note = { nodes: ['n2'], edges: [['n1', 'n2']], revived: [], names: [{ id: 'n1', name: 'Read the wind' }] };
 
-// A device on the composed registry whose server answers a hello as A, saying whether A holds roadmaps, and takes nothing.
+// A device on roadmap's registry whose server answers a hello as A, saying whether A holds roadmaps, and takes nothing.
 // Ids are drawn at random, as a browser draws them, so a second roadmap does not draw the first one's id forever.
 async function device(t, { holdsRoadmaps }) {
   browserWith();

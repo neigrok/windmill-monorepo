@@ -89,7 +89,7 @@ const ready = (async () => {
           window.replicas = deviceReplicas();
           for (const session of replicas.sessions) {
             const { product, registry, storeName } = session;
-            const hello = () => ({ status: 200, body: { serverTime: Date.now(), epoch: 'test', as: 'A', composition: registry.name,
+            const hello = () => ({ status: 200, body: { serverTime: Date.now(), epoch: 'test', as: 'A', registry: registry.name,
               schema: registry.version, minSchema: registry.minVersion, holdsRecords: { [product]: false } } });
             const answer = (endpoint) => (upgrade ? { status: 426, body: {} } : endpoint === 'hello' ? hello() : { status: 503, body: {} });
             const options = { registry, limits: { SIGNOUT_FLUSH_MS: 30 },
@@ -775,7 +775,7 @@ test('Chromium: the global offline notice yields only while a room publishes off
   try {
     const page = await open(context);
     await withBrowserErrors(page, async () => {
-      const notice = page.getByText('Offline. Coach, echoes, nudges, voice and export need a connection.', { exact: true });
+      const notice = page.getByText('Offline. Coach, echoes, voice and export need a connection.', { exact: true });
       await page.evaluate(async () => {
         window.replicas.seat.publish({ online: false });
       });
@@ -872,7 +872,7 @@ test('Chromium: an anonymous owner keeps the global offline signal beside the de
         anonymousRoom.publish({ line, narrow: 'device' });
         window.replicas.seat.publish({ online: false });
       }, ANONYMOUS_OWNER);
-      const notice = page.getByText('Offline. Coach, echoes, nudges, voice and export need a connection.', { exact: true });
+      const notice = page.getByText('Offline. Coach, echoes, voice and export need a connection.', { exact: true });
       await notice.waitFor();
       assert.deepEqual(await page.evaluate(() => ({ user: auth.user, status: auth.status, lapsed: auth.lapsed })),
         { user: null, status: 'ghost', lapsed: false });

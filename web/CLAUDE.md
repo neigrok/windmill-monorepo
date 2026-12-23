@@ -397,10 +397,11 @@ of what signing out discards from the tab, and its `forgetDevice` drops it; no p
 a write: gym's Coach and roadmap's end their running turns there. Its `sync.signOutForgets(engine)` names, as the sign-out is decided, the
 device rows the finished sign-out takes from the account's replica (`finishSignOut`'s `forgetDeviceRows`), in the write
 that finishes it, so a sign-out cancelled or failed keeps them: gym's Coach names its mark and its pictures, and roadmap's its own. A product's
-`sync.seatWillChange(engine)` runs before its product's store changes seat: before a sign-in asks what the store holds and before its sign-out finishes, awaited for at most five seconds
+`sync.seatWillChange(engine)` runs before its product's store changes seat: before a sign-in asks what the store holds, and before a sign-out
+takes the first store, for every product at once, since another tab finishes the others as soon as one has left. It is awaited for at most five seconds
 (`DeviceSeat.willChange`); one that throws or outlasts that is reported and the seat changes without it. Gym saves each
-signed-out workout for adoption there, roadmap's Coach ends the turn its page runs, and the journal ends a running Talk take,
-saving what it heard. A sign-in asks one question for the work of every product, in that product's words where it is one product's alone
+signed-out workout for adoption there, roadmap's Coach ends the turn its page runs, and the journal saves what its editor
+holds unsaved and ends a running Talk take, saving what it heard. A sign-in asks one question for the work of every product, in that product's words where it is one product's alone
 (`sync.signInWords`, as roadmap's), or else in the shell's, consistency 7d's with *this browser*, around what each product counts: kind by kind,
 each with what names it (`sync.signInWork`, gym's workouts, routines, weigh-ins, movements and settings), or by its one noun
 (`sync.signedOutWork`, counted by `adoptionCount`, the journal's pages) beside its unsaved device work. It is a dialog from

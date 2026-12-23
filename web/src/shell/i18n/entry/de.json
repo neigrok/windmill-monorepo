@@ -10,7 +10,7 @@
   "shell.auth.accountChangeFailed": "Dein Konto ist auf diesem Gerät noch nicht ganz auf dem neuesten Stand. Versuch's nochmal.",
   "shell.auth.deviceOpenFailed": "Was auf diesem Gerät gespeichert ist, geht gerade nicht auf. Lade neu, dann versuchen wir's nochmal.",
   "shell.auth.fetchingUpdate": "Update kommt…",
-  "shell.auth.offline": "Offline. Coach, Stellen von früher, Erinnerungen, Talk und Export gehen nur online.",
+  "shell.auth.offline": "Offline. Coach, Stellen von früher, Talk und Export gehen nur online.",
   "shell.auth.reloadLatest": "Neueste Version laden",
   "shell.auth.signIn": "Anmelden",
   "shell.auth.signOut": "Abmelden",

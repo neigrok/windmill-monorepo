@@ -667,7 +667,7 @@ export class TalkDriver {
       committed.push(save);
     }
     // A recovery's own write of the page, made while it read, whatever part acts; an Undo's being the Undo's.
-    const rewrote = input.kind !== 'undo' && reading && committed.some((save) => save.body !== null);
+    const rewrote = input.kind !== 'undo' && reading && committed.some((save) => save.edit !== null);
     if (rewrote) this.counted.written += 1;
     this.send(step.frames);
     for (const order of step.orders) this.carryOut(order, bridgedBy);

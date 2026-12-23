@@ -10,7 +10,7 @@
   "shell.auth.accountChangeFailed": "এই ডিভাইসে তোমার অ্যাকাউন্টের আপডেটটা শেষ হলো না। আবার চেষ্টা করো।",
   "shell.auth.deviceOpenFailed": "এই ডিভাইসে সেভ করা কাজ খুলল না। রিলোড করে আবার চেষ্টা করো।",
   "shell.auth.fetchingUpdate": "আপডেট আনা হচ্ছে…",
-  "shell.auth.offline": "অফলাইন। Coach, ‘পুরোনো কথা’, রিমাইন্ডার, ভয়েস আর এক্সপোর্টের জন্য নেট লাগে।",
+  "shell.auth.offline": "অফলাইন। Coach, ‘পুরোনো কথা’, ভয়েস আর এক্সপোর্টের জন্য নেট লাগে।",
   "shell.auth.reloadLatest": "নতুন ভার্সনটা আনো",
   "shell.auth.signIn": "লগ ইন করো",
   "shell.auth.signOut": "লগ আউট করো",

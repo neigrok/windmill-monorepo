@@ -472,15 +472,12 @@ test('a sign-in, an account switch and a sign-out reach every replica of the dev
 
 test('each store opens with its own product\'s hooks alone, and a hook\'s throw reaches its engine', async (t) => {
   const broken = new Error('product hook failed');
-  journalRoutes.sync.rewriteDeviceValue = () => { throw broken; };
-  t.after(() => { delete journalRoutes.sync.rewriteDeviceValue; });
-  t.mock.method(journalRoutes.sync, 'onPushResult', () => { throw broken; });
+  gymRoutes.sync.rewriteDeviceValue = () => { throw broken; };
+  t.after(() => { delete gymRoutes.sync.rewriteDeviceValue; });
+  t.mock.method(gymRoutes.sync, 'onPushResult', () => { throw broken; });
   const { opened } = await account(t);
 
-  const ledger = { to: 't_00000000000000a1', created: true, frontier: {}, items: {}, marks: null, kept: [],
-    refusal: { notice: 'notice:g1/0', settles: true, cleared: { t_00000000000000ee: 't_00000000000000b2' } } };
   assert.deepEqual({
-    rewritten: opened.roadmap.rewriteDeviceValue('roadmap', 'carry:t_00000000000000aa', ledger, 'tree', 't_00000000000000b2', 't_00000000000000c3'),
     renamed: [
       opened.roadmap.renameDeviceKey('roadmap', 'made:t_00000000000000b2', 'tree', 't_00000000000000b2', 't_00000000000000c3'),
       opened.roadmap.renameDeviceKey('roadmap', 'landing:t_00000000000000b2', 'tree', 't_00000000000000b2', 't_00000000000000c3'),
@@ -490,13 +487,12 @@ test('each store opens with its own product\'s hooks alone, and a hook\'s throw 
     own: Object.fromEntries(Object.entries(opened).map(([product, { rewriteDeviceValue, renameDeviceKey, mergeDeviceRow, adoptDeviceRows }]) =>
       [product, Object.entries({ rewriteDeviceValue, renameDeviceKey, mergeDeviceRow, adoptDeviceRows }).filter(([, hook]) => hook).map(([name]) => name)])),
   }, {
-    rewritten: { ...ledger, refusal: { ...ledger.refusal, cleared: { t_00000000000000ee: 't_00000000000000c3' } } },
     renamed: [null, 'landing:t_00000000000000c3', 'movementOrder:session1'],
     merged: { nodes: ['a', 'b'], edges: [], revived: ['c'], names: [] },
-    own: { roadmap: ['rewriteDeviceValue', 'renameDeviceKey', 'mergeDeviceRow'], journal: ['rewriteDeviceValue', 'adoptDeviceRows'], gym: ['renameDeviceKey', 'adoptDeviceRows'] },
+    own: { roadmap: ['renameDeviceKey', 'mergeDeviceRow'], journal: [], gym: ['rewriteDeviceValue', 'renameDeviceKey', 'adoptDeviceRows'] },
   });
-  assert.throws(() => opened.journal.rewriteDeviceValue('journal', 'claim:1', {}, 'page', 'p1', 'p2'), broken);
-  assert.throws(() => opened.journal.onPushResult({}), broken);
+  assert.throws(() => opened.gym.rewriteDeviceValue('gym', 'movementOrder:session2', {}, 'session', 'session2', 'session1'), broken);
+  assert.throws(() => opened.gym.onPushResult({}), broken);
 });
 
 test('a sign-in waits through a read of the account the server failed, though sync answers, and binds with the next one, its seat-change hook run before', async (t) => {
@@ -857,7 +853,7 @@ test('the global offline notice yields only to a published offline status, inclu
   await state.auth().refresh();
   state.replicas.seat.publish({ online: false });
   const notices = () => elementsOf(state.view.tree).filter((node) => node.props.role === 'status').map(textOf);
-  const offlineNotice = ['Offline. Coach, echoes, nudges, voice and export need a connection.'];
+  const offlineNotice = ['Offline. Coach, echoes, voice and export need a connection.'];
   state.view.redraw();
   assert.deepEqual(notices(), offlineNotice);
   const { registerRoomStatus } = await loadScreen('shell/roomStatus.js');

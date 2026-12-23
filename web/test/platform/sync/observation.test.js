@@ -11,10 +11,10 @@ import { undoOffers } from '../../../../packages/api-contract/sync/reference/cli
 import { noticesOfProduct } from '../../../../packages/api-contract/sync/reference/client/refusal.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { environment, until } from './fakes.js';
+import { environment, leading, until } from './fakes.js';
 import { signIn } from './signIn.js';
 import { WholeObservation } from './oracle-adapters/wholeObservation.js';
-import { overlayScope, product, productScope, registry, row, Rng, serverState, st, treeScope } from './oracle-adapters/fixtures.js';
+import { overlayScope, product, productScope, registry, row, Rng, serverState, st, treeScope } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 
 const tree = 'tree/b_00000001', overlay = 'self/overlay/b_00000001';
 const names = ['oak', 'ash', 'elm', 'yew', 'fir', 'a-b', 'a', 'ab', 'z9'];
@@ -51,7 +51,7 @@ for (let seed = 1; seed <= 20; seed++) test(`scope observations equal the refere
   const open = async (options) => {
     const engine = await BrowserSyncEngine.open(options);
     for (const scope of [tree, overlay]) engine.observe(scope);
-    await engine.start(); await until(() => engine.leader);
+    await engine.start(); await leading(engine);
     return engine;
   };
   const sync = async (engine) => { engine.kick(); await engine.send(); engine.kickPull(); await engine.pull(); };
@@ -125,7 +125,7 @@ test('a pulled page opens only its writes, a chunk\'s and the settle\'s: no publ
   const env = environment();
   const engine = await BrowserSyncEngine.open(env.options);
   await engine.start();
-  await until(() => engine.leader);
+  await leading(engine);
   env.transport.account = 'A';
   await signIn(engine, 'A');
   env.transport.response = () => new Promise(() => {});
@@ -151,7 +151,7 @@ test('a pull chunk\'s publication reads only the rows that chunk wrote, the firs
   const env = environment();
   const engine = await BrowserSyncEngine.open(env.options);
   await engine.start();
-  await until(() => engine.leader);
+  await leading(engine);
   env.transport.account = 'A';
   await signIn(engine, 'A');
   env.transport.response = () => new Promise(() => {});
@@ -195,7 +195,7 @@ test('a product\'s notices are observed in every scope: a tree\'s scope-dead not
   }));
   peer.transport.request = (endpoint, request) => env.transport.request(endpoint, request);
   env.transport.account = 'A';
-  const open = async (options) => { const engine = await BrowserSyncEngine.open(options); await engine.start(); await until(() => engine.leader); return engine; };
+  const open = async (options) => { const engine = await BrowserSyncEngine.open(options); await engine.start(); await leading(engine); return engine; };
   const sync = async (engine) => { engine.kick(); await engine.send(); engine.kickPull(); await engine.pull(); };
   let peerIds = 100;
   const engine = await open(env.options), writer = await open({ ...peer.options, newReplicaId: () => `rp_${String(++peerIds).padStart(32, '0')}` });

@@ -40,7 +40,7 @@ const WHY_READ_MS = 2500;
 
 export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = null }) {
   const {
-    today, history, recoveries, loading, firstRun, readState,
+    today, history, loading, firstRun, readState,
     body: typedBody, mood, energy, saveState, saveTick,
     setBody, setMood, setEnergy, scalesInvitation, retire, settle,
   } = usePages();
@@ -240,26 +240,6 @@ export function Canvas({ focusDate = null, flyTo = null, echoes = null, talk = n
           <p className="journal-unread">{t('journal.canvas.unread')}</p>
         )}
 
-        {!loading && recoveries.length > 0 && (
-          <details className="journal-recoveries">
-            <summary>{t('journal.canvas.recovered', { count: recoveries.length })}</summary>
-            <p>{t('journal.canvas.recoveredNote')}</p>
-            {recoveries.map((draft, index) => (
-              <details key={draft.key}>
-                <summary>{t('journal.canvas.recoveredDraft', { day: draft.day, number: index + 1 })}</summary>
-                <textarea aria-label={t('journal.canvas.recoveredDraftLabel', { number: index + 1, day: draft.day })} readOnly value={draft.body} rows={6} />
-                <p>
-                  {t('journal.canvas.recoveredScales', {
-                    mood: draft.mood ?? t('journal.canvas.notAnswered'),
-                    energy: draft.energy ?? t('journal.canvas.notAnswered'),
-                    source: draft.source,
-                  })}
-                </p>
-              </details>
-            ))}
-          </details>
-        )}
-
         <article className="journal-day journal-today" data-date={today}>
           <DayMarker
             date={today}
@@ -351,6 +331,8 @@ const SAVE_NOTES = {
   device: t('journal.canvas.savedOnDevice'),
   offline: t('journal.canvas.offline'),
   unsaved: t('journal.canvas.unsaved'),
+  // The page's own bound, which its text passed: it stands on the screen alone until it is shorter.
+  tooLong: t('journal.talk.refused.pageFull'),
   // Settled on any refusal the server will repeat, not only on a page that is too long.
   refused: t('journal.canvas.refused'),
 };
@@ -360,8 +342,8 @@ function SavedNote({ state, tick }) {
   useEffect(() => {
     if (tick === 0) return undefined;
     setVisible(true);
-    // `refused` is the one state nothing retries, so it stays until the next save changes the answer.
-    if (state === 'refused') return undefined;
+    // Nothing retries these, so they stay until the next save changes the answer.
+    if (['refused', 'unsaved', 'tooLong'].includes(state)) return undefined;
     const timer = setTimeout(() => setVisible(false), 2200);
     return () => clearTimeout(timer);
   }, [tick, state]);

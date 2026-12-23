@@ -7,7 +7,7 @@ and lifecycle hooks, releases holds on the first tab, requests persistent storag
 the session of their replica (`session.js`); from this module they import only `ReplicaChanged`, and a declaration of rails the
 `StoreName` of `store.js`.
 
-The device syncs one replica for each product, over rails of the product's own (engine.md §2.4 Product rails). A
+The device syncs one replica for each product, over rails of the product's own (engine.md §2.4 One registry a product). A
 `SyncSession` is one of them. `SyncReplicas` holds the device's sessions in order and answers the session of a product
 (`of(product)`), the bound ones (`bound()`) and the `seat`, the first, whose copy the shell reads. The app builds them once
 at its entry; the auth provider opens every one, drives each through every account change, and provides them to the rooms
@@ -20,7 +20,7 @@ order, roadmap's first, since it holds the seat; the shell names no product's ad
 
 | Field | What it holds |
 |---|---|
-| `registry` | The composition the store speaks, whose name hello answers |
+| `registry` | The product's registry, whose name hello answers |
 | `storeName` | The store's name (`StoreName`, below) |
 | `base` | The address its transport and live socket reach, under which `/v1/sync` stands |
 | `pushedReplicaKey` | The key under which `/v1/me` names the replica the account's session last pushed for there |
@@ -30,22 +30,20 @@ A store's name (`StoreName`) names its IndexedDB database and its lock and chann
 (`rails`). What older bundles kept, the store all products shared (`wm-sync`) among it, `src/shell/oldStores.js` deletes
 as a page starts.
 
-From composition version 17 a store says hello before anything else (engine.md §2.4), once it has a scope to pull: a
-signed-out browser that holds no tree open asks the server nothing. Until a 200 hello names the composition, the store
-sends no pull, push or live upgrade, and only its leader says that hello. A hello naming another composition, or none,
-stops the whole store in memory: the snapshot's `compositionStop` says why (`{ stopped, expected, served? }`), the
-leader posts it on the store's channel so every tab's snapshot shows it, each tab files it once as `sync-composition`,
-and hello is said again on start, foreground and reconnect at once, and otherwise after the sender's backoff (§7.4). A
-hello naming the composition clears the stop in every tab and sends what waited. Below version 17 nothing waits.
-`CompositionGate` holds this wait and stop; every hello the engine says (`greet`, the sender's, the sign-in
-question's) is heard in one place (`hearHello`): stopped, upgrade, named or unnamed.
+A store says hello before anything else (engine.md §2.4), once it has a scope to pull: a signed-out browser that holds
+no tree open asks the server nothing. Until a 200 hello names its registry, the store sends no pull, push or live
+upgrade, and only its leader says that hello. A hello naming another registry, or none, stops the whole store in memory:
+the snapshot's `registryStop` says why (`{ stopped, expected, served? }`), the leader posts it on the store's channel so
+every tab's snapshot shows it, each tab files it once as `sync-registry`, and hello is said again on start, foreground
+and reconnect at once, and otherwise after the sender's backoff (§7.4). A hello naming the registry clears the stop in
+every tab and sends what waited. `RegistryGate` holds this wait and stop; every hello the engine says (`greet`, the
+sender's, the sign-in question's) is heard in one place (`hearHello`): stopped, upgrade, named or unnamed.
 
-Each product's `registry.js` composes what its store speaks: roadmap's at version 18 and gym's at 17, each from its
-composition's manifest, and journal's at 16. The deterministic
+Each product's `registry.js` reads what its store speaks, its product's own registry
+(`packages/api-contract/<product>/sync/<product>.registry.json`). The deterministic
 core and replica rules import `packages/api-contract/sync/reference/core` and `client` directly.
 The shared modules use `TextEncoder`, canonical base64url and vendored synchronous SHA-256, with no
-dependencies. `core/encoding.js` exposes the shared encoding helpers to web consumers;
-`core/content.js` holds the web content clock. IndexedDB, transport, leadership, session, telemetry
+dependencies. `core/encoding.js` exposes the shared encoding helpers to web consumers. IndexedDB, transport, leadership, session, telemetry
 and React bindings stay here. Reference server models and test oracles stay outside the shipping
 dependency graph.
 
@@ -91,7 +89,7 @@ D-17) and resolves to true; one the active replica does not hold is left alone, 
 and reports nothing.
 
 `observeEngine` and `getSnapshot` expose replica/auth/upgrade state, the active replica's `binding` and bound `account`
-(null for the anon replica), `storeCleared` (below), `compositionStop` (above, null while none stands) and `connection`: `offline` while the
+(null for the anon replica), `storeCleared` (below), `registryStop` (above, null while none stands) and `connection`: `offline` while the
 browser reports no network, `unreachable` after a request to the server got no answer or a 5xx answer
 and before one answers again, else `online`. The tab that makes a request tells the other tabs whether it
 was answered. The session owner's own requests count: `answered(answered)` takes whether one reached the server, and the
@@ -257,19 +255,14 @@ checks the stop before using the network. CI uses `VITE_RELEASE` as the build id
 bound active plus pending work to 64 frames and 1 MiB; overflow closes the socket and recovers through
 pulls. A hidden leader yields to a visible peer. Unsupported coordination fails explicitly.
 
-`npm run test:sync` claims all 63 client/all corpus files (1204 vectors/transcript steps) and runs the
+`npm run test:sync` claims every client/all corpus file and each product's `client.json`, and runs the
 persisted runtime, fake IndexedDB and real Chromium tests. Playwright is dev-only. Test/build scripts
 install Chromium automatically; Linux CI also installs its system dependencies. No browser test is
-skipped when Chromium is unavailable. `npm run test:sync:fuzz` runs 500×300 core replay, 20×80 random
-persisted replay and a 20-seed persisted fault campaign. Every campaign seed exercises the 34-event
+skipped when Chromium is unavailable. `fuzz/` runs 20×80 random persisted replay and a 20-seed persisted
+fault campaign: every campaign seed exercises the 34-event
 §11.3 fault inventory, with active-event, principal-isolation, restart, guard, terminal death,
-convergence, counters/caps, digest, existence and outbox checks.
-
-`npm run test:sync:server -- /absolute/backend/build` runs an isolated port-8090 server, creates a
-unique database, applies `schema.sql`, mints a local session, and replays gym/journal writes with a
-lost push reply. It requires `windmill_server` and Postgres client tools from `backend/RUNNING.md`
-(set `PGHOST` outside macOS). It stops its listener by port and drops its database. The repository's nightly workflow is outside web
-territory; scheduling this script there remains an integration task. `npm run build` also bundles
+convergence, counters/caps, digest, existence and outbox checks. The unit, property and replay tests of the shared
+core and client are the reference's own (`packages/api-contract/sync`, `npm test`). `npm run build` also bundles
 the browser engine separately and rejects Node builtins. The app shell caches the built room assets for offline reload; product adapters own their projections and migration.
 
 `react.js` exports hooks that each name the product whose replica they read: `useSyncSession(product)` (the product's
@@ -288,7 +281,7 @@ sign-in decision the product answers itself, what a sign-in question in the shel
 due)`, its work kind by kind (`{ items: [{ label, detail? }], total, held, onStep }`), or `signedOutWork`, the record type
 it counts with the product's own words for it (`counted(n)`, `many`), and `adoptionCount(engine)` —,
 `signInWords(engine, due)` and `signOutWords(engine, question)` for a question the product words itself, and
-`seatWillChange(engine)`, which the shell runs before the seat changes
+`seatWillChange(engine)`, which the shell runs for every product before the first store of a change of the seat moves
 (`web/CLAUDE.md`) — and the session owner composes every group into the engine options; `prepare` runs before the first
 network request.
 

@@ -1,7 +1,7 @@
 import { IndexedDBStore, StoreOpenFailure, WriterSlice, frozen } from './store.js';
 import { ProductNotices, ScopeObservation } from './observation.js';
 import { TabLeadership } from './leadership.js';
-import { CompositionGate } from './compositionGate.js';
+import { RegistryGate } from './registryGate.js';
 import { HttpTransport, LiveChannel } from './transport.js';
 import { syncTelemetry } from './telemetry.js';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
@@ -112,7 +112,7 @@ export class BrowserSyncEngine {
     pendingDeviceWork = () => [], adoptDeviceRows = () => undefined, rewriteDeviceValue = (product, key, value) => value,
     renameDeviceKey = (product, key) => key, mergeDeviceRow = (product, key, kept) => kept, onPushResult = () => {},
     endSession, base, storeName }) {
-    // The products its `registry` carries to the web, in the composition's order (engine.md §7.9).
+    // The products its `registry` carries to the web, in the registry's order (engine.md §7.9).
     this.products = Object.keys(registry.products).filter((product) => registry.products[product].surfaces.includes('web'));
     Object.assign(this, { registry, navigator, document, window, timers, now, monotonic,
       newReplicaId, newActor, draw, appVersion, liveHint, pendingDeviceWork, adoptDeviceRows, rewriteDeviceValue, renameDeviceKey,
@@ -166,7 +166,7 @@ export class BrowserSyncEngine {
     this.lifecycleGeneration = 0;
     this.started = false;
     this.upgradeRequired = false;
-    this.gate = new CompositionGate(registry, this.limits);
+    this.gate = new RegistryGate(this.limits);
     this.revision = -1;
   }
 
@@ -292,7 +292,7 @@ export class BrowserSyncEngine {
     this.snapshot = frozen({ revision, replica: replica.id, state: replica.meta.state, account: replica.meta.account ?? null,
       binding: bindingOf(replica), authPaused: replica.meta.authPaused, upgradeRequired: this.upgradeRequired,
       storeCleared: replica.meta.state === 'bound' && device.meta.storeCleared?.account === replica.meta.account,
-      connection: this.connection(), compositionStop: this.gate.stop });
+      connection: this.connection(), registryStop: this.gate.stop });
     for (const observation of [...this.views.values(), ...this.noticeViews.values()]) observation.refresh(replica);
     const unread = unreadNotices(replica, this.registry);
     if (unread === 0) this.reportedUnread = 0;
@@ -409,11 +409,11 @@ export class BrowserSyncEngine {
     this.tellStatus();
   }
 
-  // The snapshot again, where what the engine holds in memory alone changed: its connection or its composition stop.
+  // The snapshot again, where what the engine holds in memory alone changed: its connection or its registry stop.
   tellStatus() {
     if (!this.snapshot) return;
-    if (this.snapshot.connection === this.connection() && this.snapshot.compositionStop === this.gate.stop) return;
-    this.snapshot = frozen({ ...this.snapshot, connection: this.connection(), compositionStop: this.gate.stop });
+    if (this.snapshot.connection === this.connection() && this.snapshot.registryStop === this.gate.stop) return;
+    this.snapshot = frozen({ ...this.snapshot, connection: this.connection(), registryStop: this.gate.stop });
     this.notify(this.listeners);
   }
 
@@ -473,7 +473,7 @@ export class BrowserSyncEngine {
       return;
     }
     if (message.type === 'connection') { this.answered(!message.unreachable, { told: true }); return; }
-    if (message.type === 'composition') { this.heardComposition(message.stop); return; }
+    if (message.type === 'registry') { this.heardRegistry(message.stop); return; }
     const previous = ['scopes', 'bye'].includes(message.type) ? this.scopes() : [];
     if (message.type === 'scopes') this.peerScopes.set(message.tab, new Set(message.scopes));
     if (message.type === 'bye') this.peerScopes.delete(message.tab);
@@ -608,6 +608,12 @@ export class BrowserSyncEngine {
         canSupersede: replica.meta.state === 'anon' && ['held', 'ready'].includes(entry.state) && entry.n === undefined,
         isAdmitted: entry.state === 'acked',
       })),
+      // The gestures signed out that write a record, oldest first, none of which was ever sent (§7.1 step 4).
+      unsentWrites: { get: (key) => {
+        if (replica.meta.state !== 'anon') return [];
+        const writing = replica.entries(scope).filter((entry) => (entry.intent.d ?? []).some((delta) => recordKey(delta.t, delta.id) === key));
+        return [...new Set(writing.map((entry) => entry.gestureId))];
+      } },
       checkpoint: { epoch: replica.meta.serverEpoch, cleanSeq: clean ? cursor.s : null },
     };
   }
@@ -766,7 +772,7 @@ export class BrowserSyncEngine {
   }
 
   // Why a hello stopped the whole store, held in memory alone, or null.
-  get compositionStop() {
+  get registryStop() {
     return this.gate.stop;
   }
 
@@ -791,7 +797,7 @@ export class BrowserSyncEngine {
     this.helloTimer = this.timers.setTimeout(() => this.greet().catch(() => {}), Math.max(0, this.gate.dueAt() - this.monotonic()));
   }
 
-  // The hello a held store says, alone. One that names the composition ends the hold and sends what waited; one that names
+  // The hello a held store says, alone. One that names the registry ends the hold and sends what waited; one that names
   // another, or none, stops the store and applies nothing of itself. Any other answer, or none, is said again after a
   // backoff, as the sender says its own.
   async greet() {
@@ -817,13 +823,13 @@ export class BrowserSyncEngine {
   }
 
   // What a hello's answer tells the store, for every hello it says (`greet`, `send`, `askSignIn`): `stopped` when it names
-  // another composition, or none, which stops the whole store; `upgrade` when the server needs a newer bundle; `named` for
+  // another registry, or none, which stops the whole store; `upgrade` when the server needs a newer bundle; `named` for
   // any other 200, which opens the gate; `unnamed` for an answer of another status, which leaves the gate as it stands.
   async hearHello(response) {
     if (response.status === 426) return 'upgrade';
     const stop = helloStop(this.registry, response);
     if (stop) {
-      this.stopComposition(stop);
+      this.stopOnRegistry(stop);
       return 'stopped';
     }
 
@@ -834,35 +840,35 @@ export class BrowserSyncEngine {
       return 'upgrade';
     }
 
-    this.nameComposition();
+    this.registryNamed();
     return 'named';
   }
 
   // A hello stopped the whole store: the stop is filed once, as it begins, told to every tab of the store, and the store
-  // sends nothing but hello, after a backoff, until one names the composition.
-  stopComposition(stop) {
+  // sends nothing but hello, after a backoff, until one names the registry.
+  stopOnRegistry(stop) {
     const began = this.gate.stopped(stop);
     this.gate.backoff(this.monotonic(), this.draw);
     this.stopNetwork();
     this.tellStatus();
-    if (began) this.telemetry.failure('composition', stop);
-    this.coordination?.post({ type: 'composition', stop });
+    if (began) this.telemetry.failure('registry', stop);
+    this.coordination?.post({ type: 'registry', stop });
     this.scheduleHello();
   }
 
-  // A 200 hello named the composition: the gate opens, every tab hears a stop clear, and what waited is sent.
-  nameComposition() {
+  // A 200 hello named the registry: the gate opens, every tab hears a stop clear, and what waited is sent.
+  registryNamed() {
     const cleared = this.gate.stop !== null;
     const held = this.gate.named(this.monotonic());
     this.tellStatus();
-    if (cleared) this.coordination?.post({ type: 'composition', stop: null });
+    if (cleared) this.coordination?.post({ type: 'registry', stop: null });
     if (held) this.kick();
   }
 
-  // The leader's word on the store's composition: a stop its hello heard, which this tab files once as well, or its clear.
-  heardComposition(stop) {
+  // The leader's word on the store's registry: a stop its hello heard, which this tab files once as well, or its clear.
+  heardRegistry(stop) {
     if (stop === null) this.gate.named(this.monotonic());
-    else if (this.gate.stopped(stop)) this.telemetry.failure('composition', stop);
+    else if (this.gate.stopped(stop)) this.telemetry.failure('registry', stop);
     this.tellStatus();
   }
 
@@ -1130,7 +1136,7 @@ export class BrowserSyncEngine {
         }
         if (index === results.length - 1 || results.length === 0) {
           replica.meta.serverEpoch ??= response.body.epoch;
-          replica.meta.ackThrough = response.body.retry ? Math.min(response.body.lastN, response.body.retry.n - 1) : response.body.lastN;
+          replica.meta.ackThrough = results.at(-1)?.n ?? replica.meta.ackThrough;
         }
       });
     }

@@ -2631,6 +2631,6 @@ survives the suite is either a test to write or dead code to delete.
   buffer.
 - **R-12 Strict registries.** An ambiguous registry fails to load.
 - **R-13 Credentials stay the platform's.** A service accepts exactly engine.md §9.1's credentials and
-  resolves them through its `Credentials` port, whose cache never outlives the session's expiry. Product rails
-  mint no credential of their own, and a session's deletion completes only once every rails has acknowledged the
-  revocation the platform owes it (engine.md §2.4 Product rails).
+  resolves them through its `Credentials` port, whose cache never outlives the session's expiry. A product's
+  service mints no credential of its own, and a session's deletion completes only once every service has acknowledged the
+  revocation the platform owes it (engine.md §2.4 One registry a product).

@@ -11,7 +11,6 @@ import { frontPicture } from './marketing/frontPicture.js';
 import { t } from './i18n/entry/index.js';
 import { YOUR_ROADMAPS } from './identity/HeldDeletion.js';
 import { roomHashOf } from './coach/coachAddress.js';
-import { rewriteDeviceValue } from './domain/carryLedger.js';
 import { mergeDeviceRow, renameDeviceKey } from './domain/records.js';
 import { ROADMAP_RAILS } from './rails.js';
 
@@ -111,7 +110,6 @@ export const roadmapRoutes = {
   },
   rails: ROADMAP_RAILS,
   sync: {
-    rewriteDeviceValue,
     renameDeviceKey,
     mergeDeviceRow,
     adoptionAnswer: async (engine, due) => (await accountAnswers()).adoptionAnswer(engine, due),

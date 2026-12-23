@@ -5,7 +5,7 @@ import { BrowserSyncEngine } from './engine.js';
 // account it settled, null while there is none.
 export const UNOPENED_SESSION = Object.freeze({ engine: null, ready: false, signedIn: null, account: null, online: true, error: false });
 
-// One `product`'s replica on the device, over the rails the product declares: its composition's `registry`, the `storeName`
+// One `product`'s replica on the device, over the rails the product declares: its `registry`, the `storeName`
 // of its store, the `base` it syncs under, and the `pushedReplicaKey` under which `/v1/me` names the replica the account's
 // session last pushed for there. Its owner, the shell's auth provider, opens it with what it supplies: how a session ends,
 // and the product's preparation before networking starts.

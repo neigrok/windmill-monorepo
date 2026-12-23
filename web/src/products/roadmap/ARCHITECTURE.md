@@ -12,7 +12,7 @@ point for the component showcase.
 |---|---|
 | `SkillTreeView.jsx` | The room's composition: it wires the hooks in `room/` and mounts every surface below |
 | `i18n/`, `copy.js`, `resume.js`, `reportFailure.js` | The catalogs every visible string reads from; the words and count sentences several surfaces read; the newest roadmap as the home card and the landing offer it back, and the person's roadmaps it is read from; the static-name Sentry report |
-| `registry.js`, `rails.js` | Roadmap's composition, and its rails: that registry, the store `wm-sync/roadmap`, the address `/roadmap` its replica syncs under, and the key `/v1/me` names its replica by |
+| `registry.js`, `rails.js` | Roadmap's registry, and its rails: that registry, the store `wm-sync/roadmap`, the address `/roadmap` its replica syncs under, and the key `/v1/me` names its replica by |
 | `accountAnswers.js` | Roadmap's part in a sign-in, a sign-out and an account closure: the words its question asks, what it counts, and what the browser forgets |
 | `OpeningMarks.jsx` | The marks of a step that opens a tree, its subtree or the tree its pointer names: one glyph and one bar for the Board, the step, the Graph's chrome and a node's centre |
 | `markdown/` | The roadmap's Markdown (the step page's P.10): `markdown.js` reads a description, a note or a Coach answer into a tree of allowlisted blocks and inlines, into plain words (`markdownText`) and into its source cut at its marks (`sourceSegments`, for an editor that inks them lighter), and holds the rule a link's address opens by (`opensApart`); `Markdown.jsx` draws the tree with React elements only, in one root (`Markdown`) or a block in a frame of the host's (`MarkdownBlock`, read through `useMarkdownBlocks`), a web link opening apart where its address passes `opensApart` and parses, a `?step=` link through the host's `step` adapter, and reads the plain words for the Board card's excerpt and the Graph's About (`useMarkdownText`); a reading that throws shows the text as written and reports `roadmap-markdown-parse`. `md.css` gives the structure in em, the host its size. The rules and the cases every surface reproduces are `packages/api-contract/roadmap/markdown/` |
@@ -31,7 +31,7 @@ point for the component showcase.
 | `activity/`, `ceremony/` | Activity presentation and animation sequencing |
 | `paste/`, `quests/`, `demo/` | Import grammar and composition, the starter quests' shelf, read from the shared roster (`packages/api-contract/roadmap/quests/`), and the playable demo |
 | `share/`, `browse/` | Publishing, Fork (`share/forkTree.js`), portraits and the public gallery |
-| `kept/` | Kept on this browser, the one list of what cannot land (§6, flows 49 and 56): roadmap's notices in every scope read by the domain, and what the ledgers of the carry-over keep (`carry:<T>` device rows, §8.2, which nothing writes any more), each in the list's words, offered from the shell's account menu and shown as a dialog or as pages, with Copy, Discard and, for a kept sub-roadmap, Add back or Add as roadmap (`domain/carry.js`'s `AddBack`, `AddAsRoadmap` and `DiscardKeptPart`); `RoadmapSession.jsx` mounts it beside every room |
+| `kept/` | Kept on this browser, the one list of what cannot land (§6, flow 49): roadmap's notices in every scope read by the domain, each in the list's words, offered from the shell's account menu and shown as a dialog or as pages, with Copy and Discard; `RoadmapSession.jsx` mounts it beside every room |
 | `settings/` | Roadmap's section of Settings: the export of every roadmap the room reads |
 | `marketing/` | Product landing, metadata and self-playing scenes |
 
@@ -258,34 +258,19 @@ Settings' export reads the device's copy too (`settings/RoadmapSettingsSection.j
   `kept/KeptHere.jsx` beside the step draft's provider, above every room. It reads roadmap's notices in every scope through
   the engine (`useSyncNotices`), a forgotten roadmap's `scope-dead` among them, and `kept/KeptChanges.js` reads each through
   the domain's `cannotLand` into a kept change (flow 49): its reason, its title (its own words, else the name the device last
-  read of it in its roadmap) and every word it holds. The rest of the list reads the ledgers of the carry-over, which has
-  gone, so no browser holds one to show (§8.2). After the notices come the records those ledgers set aside in the active
-  replica (the domain's `carriedKept`), each named by its own words or by the step or roadmap it belonged to.
-  A refused carry's notice that a ledger names and does not settle is read part by part (flow 56): `KeptPart.read`, over
-  the engine's current views at each publication and each notice on its own, turns the domain's `KeptNotice` into
-  `KeptPart`s, each a sub-roadmap made signed out with its steps, their notes and subtasks, a Coach chat about a roadmap
-  the account does not hold with its messages, or the edits or Coach messages the carry could not apply by the name each
-  took; a notice whose read throws lists nothing and reports `roadmap-kept-read`. These lead the list. While the list shows
-  anything, the session offers the shell's account menu `Kept on this browser · N` (56.18, `useAccountRowOffer`), N the
+  read of it in its roadmap) and every word it holds. While the list shows
+  anything, the session offers the shell's account menu `Kept on this browser · N` (`useAccountRowOffer`), N the
   list's count. Choosing it opens `kept/KeptList.jsx` on the document's body, in the Instrument look the boards draw: in a
-  window of 1024px and wider a dialog below the room's head, the list beside the item it selected (56.01–56.03), Discard
-  asking in a popover anchored to it (56.04); below, a page under the shell head with the step page's bar, the list with
-  its count (56.07), a page of an item with its acts in a reach band (56.08–56.10), and Discard asking in a bottom sheet
-  (56.11). A kept sub-roadmap is added back under its step in one act (`AddBack`), or, where its roadmap is gone or its
-  step taken or past the depth limit, added as a roadmap of its own (`AddAsRoadmap`, 56.16); one made under a sub-roadmap
-  still kept offers Copy and Discard, and says to add that one first. Discard dismisses a change's notice, lets the ledger go of a carried record (`DiscardKept`),
-  or clears a part (`DiscardKeptPart`), and the notice is dismissed once its ledger says nothing is left; its question
-  goes with an item that leaves the list meanwhile. A placed
-  sub-roadmap is said by a toast whose Open closes the list and opens it (56.14, 56.19). The list closes when its last
-  item goes; opened with nothing in it, from a stale toast, it says *Nothing is kept on this browser.* (56.06, 56.13). A
-  sign-in that left work is told once by a toast whose View opens the list at it (56.05, 56.12). The boards do not draw,
-  so the list does not build: a layout for 744–1023px (the pages show there), a change with no words of its own (a mark, a
-  pointer, a link between steps) and a record the carry-over kept whole past its bound (`pastBound`, §8.2); the last two
-  are neither listed nor counted. Each change that cannot land is told once (`roadmap_write_cannot_land`), and a notice no
-  rule lists reports `roadmap-kept-unexpected` once, `kept/toldNotices.js` keeping the told ids for the page load and,
-  where the browser keeps storage, the ids of the told notices and carried records the engine still holds; the toast
-  tells a kept notice once by the same ids. A Discard the engine answers `false`, the notice no longer held, closes the
-  change quietly.
+  window of 1024px and wider a dialog below the room's head, the list beside the change it selected, Discard
+  asking in a popover anchored to it; below, a page under the shell head with the step page's bar, the list with
+  its count, a page of a change with its acts in a reach band, and Discard asking in a bottom sheet.
+  Discard dismisses the change's notice; its question goes with a change that leaves the list meanwhile. The list closes
+  when its last change goes; opened with nothing in it, it says *Nothing is kept on this browser.* The boards do not draw,
+  so the list does not build: a layout for 744–1023px (the pages show there) and a change with no words of its own (a mark,
+  a pointer, a link between steps), which is neither listed nor counted. Each change that cannot land is told once
+  (`roadmap_write_cannot_land`), and a notice no rule lists reports `roadmap-kept-unexpected` once, `kept/toldNotices.js`
+  keeping the told ids for the page load and, where the browser keeps storage, the ids of the told notices the engine
+  still holds. A Discard the engine answers `false`, the notice no longer held, closes the change quietly.
 - **Sign-in and sign-out (flow 50).** The engine's lineage rule adds the roadmaps made signed out to an account that
   holds none without asking. Where it holds some, the shell asks *Add your roadmaps?* in roadmap's words
   (`accountAnswers.js`, through the route table's `sync` group): every roadmap the signed-out work changes, as its

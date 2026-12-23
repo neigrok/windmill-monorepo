@@ -348,10 +348,10 @@ export function gymWorkoutResult(answer) {
   });
 }
 
-// A receipt takes the answer's outcome; a refusal the engine recovers from itself (a skewed clock, an unknown base) leaves it waiting.
+// A receipt takes the answer's outcome; a refusal the engine recovers from itself (a skewed clock, an unknown base, a turn not yet come) leaves it waiting.
 function settleReceipt(receipt, result, accepted) {
   if (result.s === 'ok') receipt.status = accepted;
-  if (result.s === 'refused' && !['clock-skew', 'base-unknown'].includes(result.code)) {
+  if (result.s === 'refused' && !['clock-skew', 'base-unknown', 'out-of-turn'].includes(result.code)) {
     receipt.status = 'refused'; receipt.code = result.code; receipt.detail = result.detail ?? null;
   }
 }

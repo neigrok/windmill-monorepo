@@ -731,11 +731,8 @@ test('a sign-out cut short ends no later session of its account: neither one the
   const signedIn = new Browser();
   await cutSignOut(signedIn);
   const [other, waiting] = [await signedIn.open(), await signedIn.open()];
-  let signsIn = () => other.signsIn('A');
-  waiting.seat.willChange = async () => {
-    await signsIn();
-    signsIn = async () => {};
-  };
+  let signingIn = null;
+  waiting.seat.willChange = () => (signingIn ??= other.signsIn('A'));
   await waiting.transitions.finishCutSignOut();
   const waited = { held: Object.values(await other.stores()).map(({ held }) => held), live: [...signedIn.live] };
   signedIn.close();

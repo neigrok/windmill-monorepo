@@ -495,7 +495,7 @@ The web and the iPhone keep journal in a store of its own, which starts empty an
 - **The editor writes a page's text over the text it was typed on** (`typedOver`), so two devices' words both stay.
 - **Mood and energy** are values of their own. **A delete is a blank page.**
 - **Signed-out pages** join the account at sign-in as every other record does, once the person says Add.
-- **On the web** the nudge panel, its hook, its API calls and its strings in eight languages go.
+- **On the web** the nudge panel, its hook, its API calls and its strings in eight languages are gone.
 
 ## §11 The switch
 

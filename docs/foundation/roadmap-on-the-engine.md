@@ -423,10 +423,9 @@ sync, the store all products shared (`wm-sync`), and the device index, workspace
 `localStorage` (`web/src/shell/oldStores.js`). The last place, the view, the legend and the ledgers of what the person saw
 stay, since the room reads them still.
 
-The carry-over that moved those stores into the engine is gone. What it wrote no longer has a writer: the `carry:<T>` device
-rows (engine Appendix A.1), and the rules over them that the shared vectors still hold (`carry-actions.json`; on the web
-`domain/carry.js`, `domain/carryLedger.js` and the ledger's part of the one list, §6). They leave the registry, the vectors
-and every surface together.
+The carry-over that moved those stores into the engine is gone, with the ledgers it kept and the part of the one list
+(§6) that read them. Its shared vectors (`carry-actions.json`) are the last of it: every surface and the server name the
+file, and none runs it.
 
 ### §8.3 Old bundles
 

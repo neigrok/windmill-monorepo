@@ -6,7 +6,7 @@ import vm from 'node:vm';
 import { IndexedDBStore, STORE_VERSION, StoreName, WriterSlice, sharedRows } from '../../../src/platform/sync/store.js';
 import { commit } from '../../../../packages/api-contract/sync/reference/client/commit.js';
 import { reidentify } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
-import { registry } from './oracle-adapters/fixtures.js';
+import { registry } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 
 const id = 'rp_00000000000000000000000000000001';
 const context = (device) => ({ registry, device, actor: 'r_aaaaaaaaaaaa', deviceNow: 100,

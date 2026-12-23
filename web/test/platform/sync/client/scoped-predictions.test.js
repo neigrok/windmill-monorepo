@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { nextPush } from '../../../../../packages/api-contract/sync/reference/client/sender.js';
-import { row, st } from '../oracle-adapters/fixtures.js';
-import { environment, until } from '../fakes.js';
+import { row, st } from '../../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
+import { environment, leading, until } from '../fakes.js';
 import { signIn } from '../signIn.js';
 
 for (const act of [false, true]) test(`${act ? 'act segment' : 'raw commit'} runs once when scoped predictions require later target hydration`, async () => {
@@ -82,13 +82,13 @@ test('target observers receive scoped failures while retained notice content kee
 test('a malformed private scoped receipt acknowledges its entry with no receipt and reports it with no content', async () => {
   const env = environment(), engine = await BrowserSyncEngine.open(env.options);
   try {
-    await engine.start(); await until(() => engine.leader);
+    await engine.start(); await leading(engine);
     env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
     await engine.commit('self/probe', [], { cmd: { name: 'probe.capture', args: {} } });
     await engine.write(null, (device, ctx) => nextPush(device.activeReplica, ctx));
     const reading = { wall: 1000, mono: 1000, boot: 'test' };
     const hello = { response: { status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: 1000,
-      schema: 3, minSchema: 2 } }, timing: { send: reading, recv: reading } };
+      registry: 'probe', schema: 3, minSchema: 2 } }, timing: { send: reading, recv: reading } };
     env.transport.response = (endpoint) => endpoint === 'hello' ? hello : ({ response: { status: 200, body: {
       as: 'A', epoch: 'ep-1', serverTime: 9000, lastN: 1, results: [{ n: 1, s: 'ok', seq: 0, write: [],
         detail: { windmillKit: { v: 1, effects: [{ scope: 'tree/private-record-name', beforeSeq: null, seq: null, rows: [] }] } } }],

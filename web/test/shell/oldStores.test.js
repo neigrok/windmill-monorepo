@@ -18,9 +18,9 @@ function opened(indexedDB, name) {
   });
 }
 
-test('a page’s start drops what older bundles kept, the shared store and roadmap’s own, and leaves each product’s store and every other key', async () => {
+test('a page’s start drops what older bundles kept, the shared store, roadmap’s and journal’s own, and leaves each product’s store and every other key', async () => {
   const browser = { indexedDB: new IDBFactory(), localStorage: storageOf({ 'windmill:device-trees': '[]', 'windmill:roadmap:carry-notes': '{}',
-    'windmill:workspace:t_0000000000000001': '{}', 'windmill:progress:t_0000000000000001': '{}', 'windmill:appearance': 'night', 'windmill:view:last': '{}' }) };
+    'windmill:workspace:t_0000000000000001': '{}', 'windmill:progress:t_0000000000000001': '{}', 'wm.journal.v2.pages.u.A': '{}', 'wm.journal.pages': '{}', 'windmill:appearance': 'night', 'windmill:view:last': '{}' }) };
   for (const name of ['wm-sync', 'windmill-sync', 'wm-sync/roadmap', 'wm-sync/gym', 'wm-sync/journal']) await opened(browser.indexedDB, name);
   const databases = async () => (await browser.indexedDB.databases()).map(({ name }) => name).sort();
   const reports = [];

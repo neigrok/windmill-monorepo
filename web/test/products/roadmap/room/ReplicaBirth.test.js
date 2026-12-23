@@ -23,7 +23,7 @@ import { FakeTimers, environment, until } from '../../../platform/sync/fakes.js'
 import { signIn } from '../../../platform/sync/signIn.js';
 import { browserWith } from '../../gym/harness.mjs';
 
-// A browser's engine on the composed registry, signed out until `signIn`, whose server answers only a hello, as A, an
+// A browser's engine on roadmap's registry, signed out until `signIn`, whose server answers only a hello, as A, an
 // account that holds no roadmaps; the session the shell publishes for it; and the failures its births report.
 async function browser(t) {
   browserWith();

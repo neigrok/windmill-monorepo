@@ -10,7 +10,7 @@
   "shell.auth.accountChangeFailed": "Akunmu di perangkat ini belum selesai di-update. Coba lagi.",
   "shell.auth.deviceOpenFailed": "Data yang disimpan di perangkat ini nggak bisa dibuka. Refresh buat nyoba lagi.",
   "shell.auth.fetchingUpdate": "Lagi ngambil update…",
-  "shell.auth.offline": "Lagi offline. Coach, tulisan lama, pengingat, suara, dan ekspor butuh internet.",
+  "shell.auth.offline": "Lagi offline. Coach, tulisan lama, suara, dan ekspor butuh internet.",
   "shell.auth.reloadLatest": "Refresh ke versi terbaru",
   "shell.auth.signIn": "Login",
   "shell.auth.signOut": "Logout",

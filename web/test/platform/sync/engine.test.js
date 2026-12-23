@@ -6,7 +6,7 @@ import { CommitError } from '../../../../packages/api-contract/sync/reference/cl
 import { releaseDue } from '../../../../packages/api-contract/sync/reference/client/hold.js';
 import { reidentify } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
 import { nextPush } from '../../../../packages/api-contract/sync/reference/client/sender.js';
-import { Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
+import { Cursor, bodyBytes } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { scopeDigest } from '../../../../packages/api-contract/sync/reference/core/digest.js';
 import { hashText } from '../../../src/platform/sync/core/encoding.js';
 import { IndexedDBStore, STORE_VERSION } from '../../../src/platform/sync/store.js';
@@ -14,11 +14,10 @@ import { jcs, sameJson } from '../../../../packages/api-contract/sync/reference/
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { environment, until, tick } from './fakes.js';
+import { environment, leading, until, tick } from './fakes.js';
 import { signIn } from './signIn.js';
-import { OTHER, overlayScope, product, productScope, registry, registryAt, row, serverState, st, treeScope } from './oracle-adapters/fixtures.js';
+import { OTHER, overlayScope, product, productScope, registry, row, serverState, st, treeScope } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
-import { composeRegistry } from '../../../../packages/api-contract/sync/reference/core/composition.js';
 import { Device, Replica } from '../../../../packages/api-contract/sync/reference/client/replica.js';
 
 const card = (id = 'card0001') => [{ op: 'create', t: 'card', id, f: { title: 'secret' } }];
@@ -26,26 +25,34 @@ const readyHello = (env) => {
   const now = env.timers.time;
   const reading = { wall: now, mono: now, boot: 'test' };
   return { response: { status: 200, body: { as: env.transport.account, epoch: 'ep-1', serverTime: now,
-    schema: env.options.registry.version, minSchema: env.options.registry.minVersion } }, timing: { send: reading, recv: reading } };
+    registry: env.options.registry.name, schema: env.options.registry.version, minSchema: env.options.registry.minVersion } }, timing: { send: reading, recv: reading } };
 };
 const peer = async (env) => { const engine = await BrowserSyncEngine.open(env.options); await engine.start(); return engine; };
-// The reference server's hello for a rails registry (`rails`), naming the composition `served()` serves.
-const composedHello = (env, rails, served) => {
+// The reference server's hello, naming the registry `served()` serves.
+const helloNaming = (env, served) => {
   const request = env.transport.request.bind(env.transport);
   env.transport.request = async (endpoint, body) => {
     if (endpoint !== 'hello') return request(endpoint, body);
     env.requests.push({ endpoint, request: body });
     const now = env.timers.time;
     const reading = { wall: now, mono: now, boot: 'test' };
-    const { status, body: answer } = hello({ state: env.state, registry: rails, account: env.transport.account, serverTime: now });
-    return { response: { status, body: { ...answer, composition: served() } }, timing: { send: reading, recv: reading } };
+    const { status, body: answer } = hello({ state: env.state, registry: env.options.registry, account: env.transport.account, serverTime: now });
+    return { response: { status, body: { ...answer, registry: served() } }, timing: { send: reading, recv: reading } };
   };
 };
-const open = async (env) => {
+// The engine leads and has asked the server nothing: the hello its start owes is still to be said.
+const openUngreeted = async (env) => {
   const engine = await BrowserSyncEngine.open(env.options);
   engine.observe('self/probe');
   await engine.start();
   await until(() => engine.leader);
+  return engine;
+};
+// The engine leads and the server has named its registry, so whatever the test asks next goes at once.
+const open = async (env) => {
+  const engine = await openUngreeted(env);
+  await leading(engine);
+  env.requests.length = 0;
   return engine;
 };
 
@@ -79,12 +86,10 @@ test('source10 retains exact ready work against server8 and delivers once after 
   engine.close();
 });
 
-// engine.md §7.4: a tab of an older bundle, whose registry still declared a card's `mood`, queued writes into the shared
-// store while the server's minimum shut it out. The current bundle's registry retires `mood`: it draws the writes by
-// declaration and pushes them without `mood`, stored so in the transaction that numbers them. The create lands, the
-// write that only set `mood` ends, no notice tells anything, and the confirmed `mood` the older pull left stays where the
-// view never meets it.
-test('a write an older bundle queued is drawn by declaration, and pushed and stored without the field the registry retires', async () => {
+// engine.md §7.6: a tab of an older bundle, whose registry still declared a card's `mood`, queued writes into the shared
+// store. The current bundle's registry declares no `mood`, so it draws the writes without it, and the confirmed `mood`
+// the older pull left stays where the view never meets it.
+test('a write an older bundle queued is drawn with only the fields the registry declares', async () => {
   const env = environment();
   const current = env.options.registry;
   const spec = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/sync/probe.registry.json', import.meta.url), 'utf8'));
@@ -119,13 +124,6 @@ test('a write an older bundle queued is drawn by declaration, and pushed and sto
   try {
     const drawn = Object.fromEntries(engine.observe('self/probe').getSnapshot().drawn.map(({ id, f }) => [id, f]));
     assert.deepEqual(drawn, { card0000: { title: ['New', drawn.card0000.title[1]], mood: ['tense', st(1)] }, card0001: { title: ['Kept', drawn.card0001.title[1]] } });
-    await engine.send(); await until(() => !engine.sending);
-    const [pushed] = env.requests.filter(({ endpoint }) => endpoint === 'push').map(({ request }) => request);
-    assert.deepEqual(pushed.intents.map(({ d }) => d.map(({ id, f }) => [id, Object.keys(f)])), [[['card0000', ['title']]], [['card0001', ['title']]]]);
-    const { device } = await engine.store.read([]);
-    const stored = device.activeReplica.entries();
-    assert.deepEqual(stored.map(({ state, intent }) => [state, intent.d[0].id, Object.keys(intent.d[0].f)]), [['acked', 'card0000', ['title']], ['acked', 'card0001', ['title']]]);
-    assert.deepEqual(device.activeReplica.notices, []);
     assert.deepEqual(env.failures, []);
   } finally { engine.close(); }
 });
@@ -193,13 +191,11 @@ test('only a 200 hello says the app is too old by its minSchema', async () => {
   engine.close();
 });
 
-test('from composition 17 a started engine says only hello until one names its composition; one naming another stops the whole store, filed once, until a retry names it', async () => {
-  const rails = registryAt(17);
+test('a started engine says only hello until one names its registry; one naming another stops the whole store, filed once, until a retry names it', async () => {
   const env = environment();
-  env.options.registry = rails;
   env.transport.account = 'A';
   let served = 'probe';
-  composedHello(env, rails, () => served);
+  helloNaming(env, () => served);
   const signedIn = await open(env);
   await signIn(signedIn, 'A');
   signedIn.close();
@@ -213,7 +209,7 @@ test('from composition 17 a started engine says only hello until one names its c
   await until(() => engine.leader);
   const said = [];
   env.timers.advance(0);
-  await until(() => engine.getSnapshot().compositionStop !== null);
+  await until(() => engine.getSnapshot().registryStop !== null);
   said.push(env.requests.map(({ endpoint }) => endpoint));
 
   // A hello the backoff let through would be reading the store by now.
@@ -237,32 +233,30 @@ test('from composition 17 a started engine says only hello until one names its c
   await until(() => env.requests.length === 4 && !engine.gate.greeting);
   said.push(env.requests.map(({ endpoint }) => endpoint));
 
-  assert.deepEqual({ said, stop: engine.getSnapshot().compositionStop, filed: env.failures }, {
+  assert.deepEqual({ said, stop: engine.getSnapshot().registryStop, filed: env.failures }, {
     said: [['hello'], ['hello'], ['hello', 'hello'], ['hello', 'hello', 'hello'], ['hello', 'hello', 'hello', 'hello']],
-    stop: { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' },
-    filed: ['composition'],
+    stop: { stopped: 'registry-mismatch', expected: 'probe', served: 'windmill' },
+    filed: ['registry'],
   });
 
   served = 'probe';
   env.timers.advance(60_000);
-  await until(() => engine.getSnapshot().compositionStop === null);
+  await until(() => engine.getSnapshot().registryStop === null);
   await until(() => {
     env.timers.advance(0);
     return env.requests.some(({ endpoint }) => endpoint === 'push') && !engine.sending;
   });
   const pushed = env.requests.filter(({ endpoint }) => endpoint === 'push').flatMap(({ request }) => request.intents).map(({ d }) => d.map(({ id }) => id));
 
-  assert.deepEqual({ stop: engine.getSnapshot().compositionStop, pushed, filed: env.failures },
-    { stop: null, pushed: [['card0001']], filed: ['composition'] });
+  assert.deepEqual({ stop: engine.getSnapshot().registryStop, pushed, filed: env.failures },
+    { stop: null, pushed: [['card0001']], filed: ['registry'] });
   engine.close();
 });
 
-test('from composition 17 a signed-out store that holds no tree open asks the server nothing, and says its hello as it opens one', async () => {
-  const rails = registryAt(17);
+test('a signed-out store that holds no tree open asks the server nothing, and says its hello as it opens one', async () => {
   const env = environment();
-  env.options.registry = rails;
-  composedHello(env, rails, () => 'probe');
-  const engine = await open(env);
+  helloNaming(env, () => 'probe');
+  const engine = await openUngreeted(env);
   const said = () => env.requests.map(({ endpoint }) => endpoint);
 
   await engine.commit('self/probe', card());
@@ -281,10 +275,8 @@ test('from composition 17 a signed-out store that holds no tree open asks the se
 });
 
 test('a cookie no live session holds costs a signed-out store nothing: its hello and its pull go without it, and only a sign-in\'s question sends it', async () => {
-  const rails = registryAt(17);
   const env = environment();
-  env.options.registry = rails;
-  composedHello(env, rails, () => 'probe');
+  helloNaming(env, () => 'probe');
   const served = env.transport.request;
   const answers = [];
   env.transport.request = async (endpoint, request, options) => {
@@ -293,7 +285,7 @@ test('a cookie no live session holds costs a signed-out store nothing: its hello
     answers.push(`${endpoint} ${options.anonymous ? 'alone' : 'with the cookie'} ${answer.response.status}`);
     return answer;
   };
-  const engine = await open(env);
+  const engine = await openUngreeted(env);
 
   await engine.subscribe('tree/b_00000001');
   await until(() => { env.timers.advance(0); return answers.some((answer) => answer.startsWith('pull')) && !engine.pulling; });
@@ -307,12 +299,10 @@ test('a cookie no live session holds costs a signed-out store nothing: its hello
 });
 
 test('the hello the sender says before a push stops the whole store as the gate\'s own does', async () => {
-  const rails = registryAt(17);
   const env = environment();
-  env.options.registry = rails;
   env.transport.account = 'A';
   let served = 'probe';
-  composedHello(env, rails, () => served);
+  helloNaming(env, () => served);
   const engine = await open(env);
   await signIn(engine, 'A');
   await until(() => { env.timers.advance(0); return !engine.gate.holds(); });
@@ -323,45 +313,43 @@ test('the hello the sender says before a push stops the whole store as the gate\
   await engine.send();
   await until(() => !engine.sending);
 
-  assert.deepEqual({ sent: env.requests.map(({ endpoint }) => endpoint).filter((endpoint) => endpoint !== 'pull'), stop: engine.getSnapshot().compositionStop, filed: env.failures }, {
+  assert.deepEqual({ sent: env.requests.map(({ endpoint }) => endpoint).filter((endpoint) => endpoint !== 'pull'), stop: engine.getSnapshot().registryStop, filed: env.failures }, {
     sent: ['hello'],
-    stop: { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' },
-    filed: ['composition'],
+    stop: { stopped: 'registry-mismatch', expected: 'probe', served: 'windmill' },
+    filed: ['registry'],
   });
   engine.close();
 });
 
 test('every tab of a store hears the stop its leader\'s hello heard, and its clear, and each files the stop once', async () => {
-  const rails = registryAt(17);
   const env = environment();
-  env.options.registry = rails;
   env.transport.account = 'A';
   let served = 'windmill';
-  composedHello(env, rails, () => served);
-  const leader = await open(env);
+  helloNaming(env, () => served);
+  const leader = await openUngreeted(env);
   await leader.subscribe('tree/b_00000001');
   env.timers.advance(0);
-  await until(() => leader.getSnapshot().compositionStop !== null);
+  await until(() => leader.getSnapshot().registryStop !== null);
   const follower = await BrowserSyncEngine.open({ ...env.options, newActor: () => 'r_bbbbbbbbbbbb' });
   await follower.start();
 
   env.timers.advance(60_000);
-  await until(() => follower.getSnapshot().compositionStop !== null);
+  await until(() => follower.getSnapshot().registryStop !== null);
   env.timers.advance(60_000);
   await until(() => env.requests.length === 3 && !leader.gate.greeting);
-  const stopped = [leader, follower].map((engine) => engine.getSnapshot().compositionStop);
+  const stopped = [leader, follower].map((engine) => engine.getSnapshot().registryStop);
   const filed = [...env.failures];
 
   served = 'probe';
   env.timers.advance(60_000);
-  await until(() => follower.getSnapshot().compositionStop === null);
+  await until(() => follower.getSnapshot().registryStop === null);
 
   const hellos = env.requests.filter(({ endpoint }) => endpoint === 'hello').length;
   assert.deepEqual({ leaders: [leader.leader, Boolean(follower.leader)], stopped, filed, hellos,
-    cleared: [leader, follower].map((engine) => engine.getSnapshot().compositionStop) }, {
+    cleared: [leader, follower].map((engine) => engine.getSnapshot().registryStop) }, {
     leaders: [true, false],
-    stopped: [{ stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' }, { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' }],
-    filed: ['composition', 'composition'],
+    stopped: [{ stopped: 'registry-mismatch', expected: 'probe', served: 'windmill' }, { stopped: 'registry-mismatch', expected: 'probe', served: 'windmill' }],
+    filed: ['registry', 'registry'],
     hellos: 4,
     cleared: [null, null],
   });
@@ -1101,7 +1089,7 @@ test('sign-in pins Add/Discard decisions and sign-out Keep isolates dormant acco
   const env = environment(), engine = await open(env);
   await engine.commit('self/probe', card());
   env.transport.account = 'A';
-  const response = { status: 200, body: { as: 'A', holdsRecords: { probe: true }, epoch: 'ep-1', serverTime: 1000, schema: 1, minSchema: 1 } };
+  const response = { status: 200, body: { as: 'A', holdsRecords: { probe: true }, epoch: 'ep-1', serverTime: 1000, registry: 'probe', schema: 1, minSchema: 1 } };
   env.transport.response = async () => ({ response, timing: { send: { wall: 1000, mono: 1000, boot: 'test' }, recv: { wall: 1000, mono: 1000, boot: 'test' } } });
   let result = await signIn(engine, 'A');
   assert.equal(result.complete, false);
@@ -1325,7 +1313,7 @@ for (const choice of ['add', 'discard']) test(`sign-in byte-pins a device-only d
   const engine = await BrowserSyncEngine.open({ ...env.options, pendingDeviceWork: deviceDraftWork });
   const draft = { body: 'first draft' }, changed = { body: 'newer draft' };
   await engine.commit('self/probe', [], { local: { rack: draft } });
-  const response = { status: 200, body: { as: 'A', holdsRecords: { probe: true }, epoch: 'ep-1', serverTime: 1000, schema: 1, minSchema: 1 } };
+  const response = { status: 200, body: { as: 'A', holdsRecords: { probe: true }, epoch: 'ep-1', serverTime: 1000, registry: 'probe', schema: 1, minSchema: 1 } };
   env.transport.response = async () => ({ response, timing: { send: { wall: 1000, mono: 1000, boot: 'test' }, recv: { wall: 1000, mono: 1000, boot: 'test' } } });
   const expected = (value) => ({ complete: false, due: [{ kind: 'signed-out', product: 'probe', count: {},
     counted: [`device:probe:rack:${hashText(jcs(value))}`], pending: 1 }] });
@@ -1341,6 +1329,44 @@ for (const choice of ['add', 'discard']) test(`sign-in byte-pins a device-only d
   assert.deepEqual(completed, { complete: true, due: stale.due });
   assert.deepEqual(engine.device.activeReplica.deviceRows('probe'), choice === 'add' ? { rack: changed } : {});
   assert.equal(engine.device.replicas.some((replica) => replica.meta.state === 'anon' && replica.device.probe?.rack), false);
+  engine.close();
+});
+
+// engine.md §7.4: the leave's push fits KEEPALIVE_BYTES, so its answer may carry one result while the server holds three.
+test('a leave\'s push that carries one of three landed writes acknowledges that one alone, so the others survive another lost answer', async () => {
+  const env = environment(), engine = await open(env);
+  env.transport.account = 'A'; await signIn(engine, 'A'); await until(() => engine.leader);
+  const serve = env.transport.request.bind(env.transport);
+  let answersArrive = false;
+  env.transport.request = async (endpoint, ...args) => {
+    const answer = await serve(endpoint, ...args);
+    if (endpoint === 'push' && !answersArrive) throw new Error('lost reply');
+    return answer;
+  };
+  const sent = async (options) => {
+    engine.kick();
+    await engine.send(options);
+    const [request] = env.requests.filter(({ endpoint }) => endpoint === 'push').slice(-1).map(({ request }) => request);
+    return { ackThrough: request.ackThrough, intents: request.intents.map(({ n }) => n) };
+  };
+  for (const id of ['card0001', 'card0002', 'card0003']) await engine.commit('self/probe', card(id));
+  const replica = engine.activeReplica();
+  const pushes = [await sent()];
+
+  answersArrive = true;
+  const [first] = engine.device.activeReplica.entries();
+  engine.limits = { ...engine.limits, KEEPALIVE_BYTES: bodyBytes({ replica, account: 'A', ackThrough: 0, intents: [first.intent] }) };
+  pushes.push(await sent({ leave: true }));
+
+  answersArrive = false;
+  pushes.push(await sent());
+  answersArrive = true;
+  pushes.push(await sent());
+
+  assert.deepEqual({ pushes, replica: engine.activeReplica() === replica, states: engine.device.activeReplica.entries().map(({ state }) => state), ackThrough: engine.device.activeReplica.meta.ackThrough }, {
+    pushes: [{ ackThrough: 0, intents: [1, 2, 3] }, { ackThrough: 0, intents: [1] }, { ackThrough: 1, intents: [2, 3] }, { ackThrough: 1, intents: [2, 3] }],
+    replica: true, states: ['acked', 'acked', 'acked'], ackThrough: 3,
+  });
   engine.close();
 });
 
@@ -1502,7 +1528,7 @@ test('a sign-in whose hello is delayed binds nothing once another account\'s ses
   const second = signIn(engine, 'B');
   await until(() => Boolean(answerSecond));
   const response = (as) => ({ response: { status: 200, body: { as, epoch: 'ep-1', serverTime: 1000,
-    schema: 1, minSchema: 1, holdsRecords: { probe: false } } },
+    registry: 'probe', schema: 1, minSchema: 1, holdsRecords: { probe: false } } },
     timing: { send: { wall: 1000, mono: 1000, boot: 'test' }, recv: { wall: 1000, mono: 1000, boot: 'test' } } });
   answerSecond(response('B')); assert.equal((await second).complete, true);
   answerFirst(response('A')); assert.deepEqual(await first, { complete: false, superseded: true });
@@ -2136,23 +2162,20 @@ for (const [name, arrange] of Object.entries(noClear)) test(`no cleared store is
 });
 
 test('a gym Coach round sits beside runningTurn, and a build whose registry knows no runningRound still reads and clears runningTurn over it', async () => {
-  const directory = new URL('../../../../packages/api-contract/sync/', import.meta.url);
-  const read = (name) => JSON.parse(readFileSync(new URL(name, directory), 'utf8'));
-  const composition = read('composition.json');
-  const registries = Object.fromEntries(composition.registries.map((name) => [name, read(name)]));
-  const older = structuredClone(registries);
-  delete older['gym.registry.json'].products.gym.device.runningRound;
+  const spec = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/gym/sync/gym.registry.json', import.meta.url), 'utf8'));
+  const older = structuredClone(spec);
+  delete older.products.gym.device.runningRound;
   const round = { message: 'coach0000000001', callId: 'AAAAAAAAAAAAAAAAAAAAAA', bytesBefore: 17 };
   const env = environment();
-  const reopen = async (parts) => {
-    env.options.registry = new Registry(composeRegistry(composition, parts));
+  const reopen = async (declared) => {
+    env.options.registry = new Registry(declared);
     const engine = await BrowserSyncEngine.open(env.options);
     await engine.start();
     await until(() => engine.leader);
     return engine;
   };
 
-  const current = await reopen(registries);
+  const current = await reopen(spec);
   await current.commit('self/gym', [], { local: { runningTurn: 'coach0000000001', runningRound: round } });
   const written = current.readDeviceRows('gym');
   current.close();
@@ -2163,7 +2186,7 @@ test('a gym Coach round sits beside runningTurn, and a build whose registry know
   await old.commit('self/gym', [], { local: { runningTurn: null } });
   old.close();
 
-  const again = await reopen(registries);
+  const again = await reopen(spec);
   assert.deepEqual({ written, carried, after: again.readDeviceRows('gym') }, {
     written: { runningTurn: 'coach0000000001', runningRound: round },
     carried: { runningTurn: 'coach0000000001', runningRound: round },
@@ -2176,24 +2199,21 @@ test('a gym Coach round sits beside runningTurn, and a build whose registry know
 // never in a push, and a build whose registry declares no talkTake opens the store, carries the mark untouched and
 // cannot write it.
 test('Talk\'s mark stays in device/journal: the save beside it pushes without it, and a build that knows no talkTake carries it', async () => {
-  const directory = new URL('../../../../packages/api-contract/sync/', import.meta.url);
-  const read = (name) => JSON.parse(readFileSync(new URL(name, directory), 'utf8'));
-  const composition = read('composition.json');
-  const registries = Object.fromEntries(composition.registries.map((name) => [name, read(name)]));
-  const older = structuredClone(registries);
-  delete older['journal.registry.json'].products.journal.device.talkTake;
+  const spec = JSON.parse(readFileSync(new URL('../../../../packages/api-contract/journal/sync/journal.registry.json', import.meta.url), 'utf8'));
+  const older = structuredClone(spec);
+  delete older.products.journal.device.talkTake;
   const mark = { day: '2026-11-28', bytesBefore: 120, pageDigest: '9dd9da01856b9b41',
     sessions: [{ callId: 'talkSessionOne-0000001', bytesSaved: 48, heardAt: 1795824000000 }] };
   const env = environment();
-  const reopen = async (parts) => {
-    env.options.registry = new Registry(composeRegistry(composition, parts));
+  const reopen = async (declared) => {
+    env.options.registry = new Registry(declared);
     const engine = await BrowserSyncEngine.open(env.options);
     await engine.start();
     await until(() => engine.leader);
     return engine;
   };
 
-  const current = await reopen(registries);
+  const current = await reopen(spec);
   env.transport.response = async (endpoint) => {
     if (endpoint !== 'hello') return { response: { status: 503, body: { retryAfterMs: 5000 } }, timing: {} };
     const ready = readyHello(env);
@@ -2201,6 +2221,7 @@ test('Talk\'s mark stays in device/journal: the save beside it pushes without it
     return ready;
   };
   env.transport.account = 'A'; await signIn(current, 'A'); await until(() => current.leader);
+  await current.greet();
   await current.commit('self/journal', [{ op: 'write', t: 'journalState', id: 'journalState', f: { placeholder: 'retired' } }],
     { local: { talkTake: mark } });
   await current.send();
@@ -2213,7 +2234,7 @@ test('Talk\'s mark stays in device/journal: the save beside it pushes without it
   await assert.rejects(old.commit('self/journal', [], { local: { talkTake: null } }), /device row talkTake matches no row of journal/);
   old.close();
 
-  const again = await reopen(registries);
+  const again = await reopen(spec);
   assert.deepEqual({
     written, carried, after: again.readDeviceRows('journal'),
     pushed: pushes.map((request) => request.intents.map((intent) => intent.d.map((delta) => [delta.t, Object.keys(delta.f ?? {})]))),
@@ -2416,7 +2437,7 @@ test('another tab\'s Cancel durably supersedes a sign-in whose hello is delayed,
   const delayed = signIn(a, 'A'); await until(() => !!reply);
   await b.refresh();
   assert.equal(await b.cancelSignIn(b.device.meta.session.id), true);
-  reply({ response: { status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: 1000, schema: 1, minSchema: 1, holdsRecords: { probe: false } } }, timing: {} });
+  reply({ response: { status: 200, body: { as: 'A', epoch: 'ep-1', serverTime: 1000, registry: 'probe', schema: 1, minSchema: 1, holdsRecords: { probe: false } } }, timing: {} });
   assert.deepEqual(await delayed, { complete: false, superseded: true });
   await a.refresh(); assert.equal(a.device.activeReplica.meta.state, 'anon');
   a.close(); b.close();
@@ -2476,7 +2497,7 @@ test('idle leader reconciles a committed outbox without a channel hint and honor
   env.timers.advance(1000); await tick(); await tick();
   env.timers.advance(0); await tick();
   assert.equal(env.requests.filter(({ endpoint }) => endpoint === 'push').length, pushes);
-  const successor = await peer(env); leader.close(); await until(() => successor.leader);
+  const successor = await peer(env); leader.close(); await leading(successor);
   env.timers.advance(0); await tick();
   assert.equal(env.requests.filter(({ endpoint }) => endpoint === 'push').length, pushes);
   env.timers.advance(4000); await until(() => env.requests.filter(({ endpoint }) => endpoint === 'push').length > pushes);

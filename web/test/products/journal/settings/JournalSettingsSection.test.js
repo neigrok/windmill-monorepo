@@ -5,11 +5,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
-import { savePage, SCOPE } from '../../../../src/products/journal/pages.js';
-import { EDITOR_DRAFT_KEY } from '../../../../src/products/journal/domain/page.js';
-import { environment, heldReplicas } from '../../../platform/sync/fakes.js';
+import { emptyPage, savePage, SCOPE } from '../../../../src/products/journal/pages.js';
+import { PageDocument } from '../../../../src/products/journal/domain/page.js';
+import { registry } from '../../../../src/products/journal/registry.js';
+import { environment, heldReplicas, leading } from '../../../platform/sync/fakes.js';
 import { signIn } from '../../../platform/sync/signIn.js';
-import { journalRegistry, journalProduct } from '../../../platform/sync/oracle-adapters/journal.js';
+import { JournalProduct } from '../../../../../packages/api-contract/sync/reference/journal/product.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
@@ -24,13 +25,13 @@ async function section(t, { account = null, lapsed = false } = {}) {
   const env = environment();
   env.timers.time = Date.parse(`${day}T12:00:00Z`);
   let state = ServerState.empty({ epoch: 'ep-1', accounts: { A: {} } });
-  env.options.registry = journalRegistry;
+  env.options.registry = registry;
   env.transport.request = async (endpoint, request) => {
     const at = env.timers.time;
     let response;
-    if (endpoint === 'hello') response = hello({ state, registry: journalRegistry, account: env.transport.account, serverTime: at });
+    if (endpoint === 'hello') response = hello({ state, registry, account: env.transport.account, serverTime: at });
     else {
-      const result = (endpoint === 'push' ? push : pull)({ state, registry: journalRegistry, product: journalProduct,
+      const result = (endpoint === 'push' ? push : pull)({ state, registry, product: new JournalProduct(),
         account: env.transport.account, request, serverNow: at });
       state = result.state; response = result.response;
     }
@@ -42,11 +43,12 @@ async function section(t, { account = null, lapsed = false } = {}) {
   if (account) {
     env.transport.account = account;
     await signIn(engine, account);
+    await leading(engine);
   }
   const seat = lapsed ? null : account;
   provideReplicas(t, heldReplicas(engine, { signedIn: Boolean(seat), account: seat }));
   const { JournalSettingsSection } = await loadScreen('products/journal/settings/JournalSettingsSection.jsx');
-  const write = (body) => savePage(engine, { day, body, mood: 3, energy: null, source: 'typed' });
+  const write = (body) => savePage(engine, { ...emptyPage(day), document: new PageDocument({ body, mood: 3 }) });
   const told = { events: [], reports: [] };
   const track = (name, props) => told.events.push([name, props]);
   const report = (...args) => told.reports.push(args);
@@ -68,7 +70,6 @@ async function section(t, { account = null, lapsed = false } = {}) {
       // Two clicks before the page draws the first one's: the same handler, twice.
       pressTwice: () => { const { onClick } = button().props; onClick({ detail: 1 }); onClick({ detail: 1 }); },
       redraw: () => view.redraw(),
-      unsent: () => content().find((element) => 'account' in element.props)?.props.account,
     };
   };
   return { engine, write, draw, told };
@@ -88,8 +89,8 @@ test('signed out with nothing written, the section offers no export and says the
   const { draw } = await section(t);
   const screen = draw();
   await settle();
-  assert.deepEqual({ title: screen.title(), purpose: screen.purpose(), words: screen.words(), button: screen.button(), unsent: screen.unsent() },
-    { title: 'Journal', purpose: 'The pages written in this browser.', words: ['No pages to export yet.'], button: null, unsent: null });
+  assert.deepEqual({ title: screen.title(), purpose: screen.purpose(), words: screen.words(), button: screen.button() },
+    { title: 'Journal', purpose: 'The pages written in this browser.', words: ['No pages to export yet.'], button: null });
 });
 
 test('signed out, the export takes the browser\'s own pages, waits as Preparing… and says how many it wrote to which file', async (t) => {
@@ -129,10 +130,9 @@ test('signed in, the export stands in today\'s words until the first pull says t
   const { engine, draw } = await section(t, { account: 'A' });
   const screen = draw();
   await settle();
-  assert.deepEqual({ button: screen.button(), words: screen.words(), unsent: screen.unsent() }, {
+  assert.deepEqual({ button: screen.button(), words: screen.words() }, {
     button: { label: 'Export pages', disabled: false, busy: false },
     words: ['One Markdown file, oldest page first.'],
-    unsent: 'A',
   });
   await engine.pull();
   await settle();
@@ -144,10 +144,9 @@ test('over an account\'s replica with no account settled, the section says the p
   downloads(t);
   const screen = draw();
   await settle();
-  assert.deepEqual({ button: screen.button(), words: screen.words(), unsent: screen.unsent() }, {
+  assert.deepEqual({ button: screen.button(), words: screen.words() }, {
     button: { label: 'Export pages', disabled: false, busy: false },
     words: ['One Markdown file, oldest page first.'],
-    unsent: null,
   });
   screen.press();
   await engine.pull();
@@ -174,10 +173,7 @@ test('a double click on Export pages exports once, its second click after the fi
 test('pages the section cannot count leave the export offered, and the count\'s failure is reported once', async (t) => {
   const { engine, write, draw, told } = await section(t);
   await write('written on this browser');
-  await engine.write(null, (device) => {
-    device.activeReplica.device.journal = { ...(device.activeReplica.device.journal ?? {}),
-      [EDITOR_DRAFT_KEY]: { day: 42, document: { body: 'x', mood: null, energy: null, source: 'typed', stamp: '1:0:a' } } };
-  }, [SCOPE]);
+  await engine.commit(SCOPE, [{ op: 'write', t: 'page', id: '2026-02-30', x: { body: { text: 'on no day', from: '' } } }]);
   const screen = draw();
   await settle();
   screen.redraw();
@@ -186,7 +182,7 @@ test('pages the section cannot count leave the export offered, and the count\'s 
     button: { label: 'Export pages', disabled: false, busy: false },
     words: ['One Markdown file, oldest page first.'],
   });
-  assert.deepEqual(told.reports.map(([kind, operation, stack, route, tags]) => [kind, operation, stack.startsWith('Error: editorDraft.day'), route, tags]),
+  assert.deepEqual(told.reports.map(([kind, operation, stack, route, tags]) => [kind, operation, stack.startsWith('Error: page.id'), route, tags]),
     [['journal', 'journal-export', true, '/app/settings', { step: 'count' }]]);
   screen.press();
   await settle();

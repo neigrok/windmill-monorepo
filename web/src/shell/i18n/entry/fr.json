@@ -10,7 +10,7 @@
   "shell.auth.accountChangeFailed": "La mise à jour de ton compte s’est pas finie sur cet appareil. Réessaie.",
   "shell.auth.deviceOpenFailed": "Ce qui est enregistré sur cet appareil s’ouvre pas. Recharge pour réessayer.",
   "shell.auth.fetchingUpdate": "La mise à jour arrive…",
-  "shell.auth.offline": "Pas de réseau. Coach, les échos, les rappels, Talk et l’export en ont besoin.",
+  "shell.auth.offline": "Pas de réseau. Coach, les échos, Talk et l’export en ont besoin.",
   "shell.auth.reloadLatest": "Recharger la dernière version",
   "shell.auth.signIn": "Se connecter",
   "shell.auth.signOut": "Se déconnecter",

@@ -40,8 +40,8 @@ const dayBefore = (days) => {
 
 // An earlier visit of this browser's, in this tab or another, that left \`account\`'s \`pages\`, \`daysAgo\` before today.
 window.leaveVisit = ({ account, pages }) => leaveVisit(replicas, { account, product: 'journal', rows: pages.map(({ daysAgo, text }) => ({
-  t: 'page', id: dayBefore(daysAgo), rc: 1, ru: 1, x: { body: { text, rev: 1, base: null } },
-  f: { mood: [null, stamp], energy: [null, stamp], source: ['typed', stamp], documentStamp: [{ ms: 1, counter: 0, actor: 'srv' }, stamp] } })) });
+  t: 'page', id: dayBefore(daysAgo), rc: 1, ru: 1, x: { body: { text, rev: 1, merged: false } },
+  f: { mood: [null, stamp], energy: [null, stamp], source: ['typed', stamp] } })) });
 
 function Seat() {
   const { status } = useAuth();
@@ -217,7 +217,7 @@ test('Chromium: a page restored from the back/forward cache keeps the canvas, wh
     assert.deepEqual(restored, { suspended: { closed: true, entries: 0, sameCanvas: true }, sameCanvas: true, closed: false,
       scrollTop: before, typed: 'Typed before the page was cached' });
     await page.waitForFunction(() => window.journalReplica.engine.device.activeReplica.entries('self/journal')
-      .some((entry) => entry.intent.cmd?.args.body === 'Typed before the page was cached'));
+      .some((entry) => entry.intent.d.some((change) => change.x?.body.text === 'Typed before the page was cached')));
     assert.deepEqual(await page.evaluate(() => window.issues ?? []), []);
   });
 });
@@ -243,7 +243,7 @@ test('Chromium: a save the back/forward cache held while another tab signed A ou
       await new Promise((resolve) => setTimeout(resolve, 300));
       const { device } = await engine.store.read();
       return { landed: device.replicas.flatMap((replica) => replica.entries('self/journal'))
-        .filter((entry) => entry.intent.cmd?.args.body?.includes('Typed under A')).length,
+        .filter((entry) => JSON.stringify(entry.intent).includes('Typed under A')).length,
       commits: (window.events ?? []).filter((event) => event.name === 'sync_commit').map((event) => event.props.outcome),
       issues: window.issues ?? [] };
     });

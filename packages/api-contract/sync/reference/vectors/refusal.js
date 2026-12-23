@@ -30,19 +30,30 @@ class ServerScript {
     return this;
   }
 
-  push(deviceNow) {
-    return this.add({ op: 'push', deviceNow });
+  push(deviceNow, extra = {}) {
+    return this.add({ op: 'push', deviceNow, ...extra });
   }
 
   // Answers the request of the last push step with the server's response, received at tRecv. With
   // `dieAfter`, the process dies once that many of its results are recorded.
-  respond({ serverNow, budget, tRecv = serverNow, dieAfter }) {
+  respond({ serverNow, tRecv = serverNow, dieAfter, ...given }) {
+    const { response, index } = this.serve({ serverNow, ...given });
+    return this.add({ op: 'pushResponse', response, deviceNow: tRecv, tSend: this.input.steps[index].deviceNow, tRecv, ...(dieAfter === undefined ? {} : { dieAfter }) });
+  }
+
+  // Serves the request of the last push step, whose answer never arrives.
+  loseAnswer({ serverNow }) {
+    this.serve({ serverNow });
+    return this;
+  }
+
+  serve({ serverNow, budget }) {
     const out = runSteps(this.input);
     const index = this.input.steps.map((step) => step.op).lastIndexOf('push');
     const request = out.returns[index];
     const pushed = push({ state: this.server, registry, product, account: 'A', request, serverNow, budget });
     this.server = pushed.state;
-    return this.add({ op: 'pushResponse', response: pushed.response, deviceNow: tRecv, tSend: this.input.steps[index].deviceNow, tRecv, ...(dieAfter === undefined ? {} : { dieAfter }) });
+    return { response: pushed.response, index };
   }
 
   pushRound({ deviceNow, serverNow = deviceNow, budget, tRecv = deviceNow }) {
@@ -960,6 +971,17 @@ function transports() {
       .add({ op: 'engineStart', deviceNow: 5020 }, helloStep(5020))
       .pushRound({ deviceNow: 5030 })
       .vector('a process death between result batches keeps the results recorded; the rest stay sent and ackThrough holds, and the resend is answered from the stored results'),
+    new ServerScript({ device: base(), server: server() })
+      .add(rename('card0001', 'One', 5000), rename('card0002', 'Two', 5001), rename('card0003', 'Three', 5002))
+      .push(5003)
+      .loseAnswer({ serverNow: 5010 })
+      .push(5020, { limit: 1 })
+      .respond({ serverNow: 5030 })
+      .push(5040)
+      .loseAnswer({ serverNow: 5050 })
+      .push(5060)
+      .respond({ serverNow: 5070 })
+      .vector('a push of fewer entries than the server holds results for moves ackThrough to the last result its answer carries, not to lastN, so the rest are answered from the stored results however many answers are lost'),
     unknownEpoch.pullRound({ deviceNow: 5030, scopes: ['self/probe'] })
       .pushRound({ deviceNow: 5040 })
       .vector('a replica with no epoch takes the answer\'s in its first result batch: after a death between batches, a pull from a restored server of another epoch changes epoch, and the entry acked before the restore returns to ready and is sent again'),

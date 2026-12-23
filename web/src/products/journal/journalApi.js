@@ -1,4 +1,4 @@
-// The journal's server features, over the session cookie. Pages are the browser replica's (pages.js).
+// The account's echoes, over the session cookie. Pages are the browser replica's (pages.js).
 
 import { captureError } from '../../telemetry/sentry.js';
 import { API_BASE } from '../../shell/apiBase.js';
@@ -60,13 +60,5 @@ export const journalApi = {
   // Fire-and-forget: a failed beacon must never cost the walk.
   async echoOpened(triggerDay, matchDay) {
     await sent(await call(`/echoes/${triggerDay}/${matchDay}/opened`, { method: 'POST' }));
-  },
-
-  async nudge() {
-    return json(await call('/nudge'));
-  },
-
-  async patchNudge(patch) {
-    return json(await call('/nudge', { method: 'PATCH', body: JSON.stringify(patch) }));
   },
 };

@@ -21,12 +21,11 @@ test('each product syncs a store of its own with its own service, and roadmap ho
   });
 });
 
-test('each replica speaks its product\'s composition alone, its types and commands in the order the contract lists them', () => {
-  const contract = (path) => JSON.parse(readFileSync(new URL(`../../../packages/api-contract/${path}`, import.meta.url)));
-  const contracts = { roadmap: contract('roadmap/sync/roadmap.registry.json'), journal: contract('sync/journal.registry.json'), gym: contract('gym/sync/gym.registry.json') };
+test('each replica speaks its product\'s registry alone, its types and commands in the order the contract lists them', () => {
+  const contracts = Object.fromEntries(PRODUCTS.map(({ id }) => [id, JSON.parse(readFileSync(new URL(`../../../packages/api-contract/${id}/sync/${id}.registry.json`, import.meta.url)))]));
 
-  const spoken = PRODUCTS.map(({ id, rails: { registry } }) => ({ id, composition: registry.name, products: Object.keys(registry.products), version: registry.version,
+  const spoken = PRODUCTS.map(({ id, rails: { registry } }) => ({ id, registry: registry.name, products: Object.keys(registry.products), version: registry.version,
     minVersion: registry.minVersion, types: [...registry.types.keys()], commands: [...registry.commands.keys()] }));
-  assert.deepEqual(spoken, PRODUCTS.map(({ id }) => ({ id, composition: id, products: [id], version: contracts[id].version, minVersion: contracts[id].minVersion,
+  assert.deepEqual(spoken, PRODUCTS.map(({ id }) => ({ id, registry: id, products: [id], version: contracts[id].version, minVersion: contracts[id].minVersion,
     types: contracts[id].types.map(({ type }) => type), commands: contracts[id].commands.map(({ name }) => name) })));
 });

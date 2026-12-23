@@ -20,7 +20,6 @@ import { AddStepLink, AddSubtask, ChangeStepLink, ChangeSubtask, DeleteStepLink,
 import { ClearLanding, cannotLand, landingOf } from '../../../../src/products/roadmap/domain/landing.js';
 import { RoadmapRefusals, RoadmapScopes, refusalForm } from '../../../../src/products/roadmap/domain/roadmapRules.js';
 import { Contract, VECTOR_REPLICA, momentOf, savedForm, viewRecords } from '../../../platform/domain-kit/vectors.js';
-import { AddAsRoadmap, AddBack, CarriedRoadmap, CarryRefusedRoadmap, CarryRoadmap, DiscardKeptPart, KeptNotice, RefusedRoadmap } from '../../../../src/products/roadmap/domain/carry.js';
 import { CoachMessage, CoachProposal, CoachThread, Conversation, EndTurn, FailTurn, MintProposal, OpenTurn, CoachPicture, SweepPictures, WithdrawTurn, pendingProposal } from '../../../../src/products/roadmap/domain/conversation.js';
 import { ApplyProposal, ProposalUndone, RejectProposal, ReviewProposal, SettleApplying } from '../../../../src/products/roadmap/domain/apply.js';
 import { ActDecision } from '../../../../src/platform/domain-kit/acts.js';
@@ -65,12 +64,6 @@ function actOf(input) {
   const { action, input: given } = input;
   switch (action) {
     case 'CreateRoadmap': return new CreateRoadmap(given.title, given.steps, given.kinds);
-    case 'CarryRoadmap': return new CarryRoadmap(given.tree, new CarriedRoadmap(given.tree, given.roadmap, roadmapRegistry, momentOf(input)));
-    case 'CarryRefusedRoadmap': return new CarryRefusedRoadmap(RefusedRoadmap.of(given.notice, given.old, given.steps, given.landed ?? []), given.to,
-      (/** @type {string} */ tree) => given.opened?.[tree] ?? tree);
-    case 'AddBack': return new AddBack(given.notice, given.subtree);
-    case 'AddAsRoadmap': return new AddAsRoadmap(given.notice, given.subtree);
-    case 'DiscardKeptPart': return new DiscardKeptPart(given.notice, given.part);
     case 'DeleteRoadmap': return new DeleteRoadmap(given.tree);
     case 'SetVisibility': return new SetVisibility(given.tree, given.visibility);
     case 'CreateSubtree': return new CreateSubtree(given.tree, given.step);
@@ -138,10 +131,6 @@ function noteSave(vector) {
 function readResult(vector) {
   const input = vector.input;
   if (input.read === 'cannotLand') return { result: cannotLand(input.input.notices, roadmapRegistry) };
-  if (input.read === 'keptNotice') {
-    const kept = KeptNotice.read(scopesOf(vector), input.input.notice);
-    return { result: kept === null ? null : { rows: kept.rows, left: kept.left } };
-  }
   if (input.read === 'conversation') {
     return corpus.read(vector, RoadmapScopes.account, (read) => {
       const conversation = Conversation.read(read, new Id(input.input.thread, CoachThread));
@@ -180,12 +169,6 @@ export function runAction(vector) {
  */
 export function readScope(vector, scope, body) {
   return /** @type {Json} */ (corpus.read(vector, scope, body));
-}
-
-// A reader of every scope of a case's records, as a read across scopes takes one.
-/** @param {Vector} vector */
-export function scopesOf(vector) {
-  return { inScope: (/** @type {string} */ scope, /** @type {(read: any) => any} */ body) => body(corpus.reader(vector, scope)) };
 }
 
 // An act's complete decision over a case's records, with each segment's Undo recipes as the engine journals them.

@@ -10,7 +10,7 @@
   "shell.auth.accountChangeFailed": "Não deu pra terminar de atualizar sua conta nesse aparelho. Tenta de novo.",
   "shell.auth.deviceOpenFailed": "Não deu pra abrir o que tá salvo nesse aparelho. Recarrega pra tentar de novo.",
   "shell.auth.fetchingUpdate": "Baixando a atualização…",
-  "shell.auth.offline": "Sem internet. Coach, lembranças, lembretes, voz e exportação só funcionam com ela.",
+  "shell.auth.offline": "Sem internet. Coach, lembranças, voz e exportação só funcionam com ela.",
   "shell.auth.reloadLatest": "Recarregar na versão nova",
   "shell.auth.signIn": "Entrar",
   "shell.auth.signOut": "Sair",

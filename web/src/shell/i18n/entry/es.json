@@ -10,7 +10,7 @@
   "shell.auth.accountChangeFailed": "Tu cuenta no terminó de actualizarse en este dispositivo. Prueba otra vez.",
   "shell.auth.deviceOpenFailed": "Lo guardado en este dispositivo no abre. Recarga la página y prueba otra vez.",
   "shell.auth.fetchingUpdate": "Trayendo la actualización…",
-  "shell.auth.offline": "Estás sin internet, y hace falta para Coach, los ecos, los recordatorios, la voz y exportar.",
+  "shell.auth.offline": "Estás sin internet, y hace falta para Coach, los ecos, la voz y exportar.",
   "shell.auth.reloadLatest": "Cargar la última versión",
   "shell.auth.signIn": "Entrar",
   "shell.auth.signOut": "Salir",

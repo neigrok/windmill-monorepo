@@ -1,13 +1,11 @@
-import { helloNamesComposition } from '../../../../packages/api-contract/sync/reference/core/composition.js';
 import { SenderWait } from '../../../../packages/api-contract/sync/reference/client/sender.js';
 
-// Whether a store may send more than hello, held in memory alone. From composition version 17 a start waits for a 200
-// hello that names the composition, and a hello naming another composition, or none, stops the whole store until one
-// names it. The store's hello is due at once on a start, a foreground and a reconnect, and after the sender's backoff
-// otherwise; the engine arms the timer that says it.
-export class CompositionGate {
-  constructor(registry, limits) {
-    this.registry = registry;
+// Whether a store may send more than hello, held in memory alone. A start waits for a 200 hello that names the store's
+// registry, and a hello naming another registry, or none, stops the whole store until one names it. The store's hello is
+// due at once on a start, a foreground and a reconnect, and after the sender's backoff otherwise; the engine arms the
+// timer that says it.
+export class RegistryGate {
+  constructor(limits) {
     this.retry = new SenderWait(limits);
     this.waiting = false;
     this.stop = null;
@@ -15,7 +13,7 @@ export class CompositionGate {
   }
 
   start(now) {
-    this.waiting = helloNamesComposition(this.registry);
+    this.waiting = true;
     this.retry.kick(now);
   }
 
@@ -33,14 +31,14 @@ export class CompositionGate {
     return this.retry.until;
   }
 
-  // A hello named another composition, or none: true when this begins the stop, which is filed once.
+  // A hello named another registry, or none: true when this begins the stop, which is filed once.
   stopped(stop) {
     const began = this.stop === null;
     this.stop = stop;
     return began;
   }
 
-  // A 200 hello named the composition: true when the gate held requests back, which may go now.
+  // A 200 hello named the registry: true when the gate held requests back, which may go now.
   named(now) {
     const held = this.holds();
     this.waiting = false;

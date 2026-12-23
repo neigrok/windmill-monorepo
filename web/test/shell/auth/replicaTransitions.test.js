@@ -62,6 +62,36 @@ test('a Keep that fails leaves its replica bound and fails the account change, w
   other.close();
 });
 
+test('every product hears that the seat changes before the first store leaves, and what it saves then is asked about', async () => {
+  const env = environment();
+  const roadmap = await started(env, 'roadmap');
+  const gym = await started(env, 'gym');
+  for (const engine of [roadmap, gym]) engine.setOnline(false);
+  const transitions = transitionsOver(roadmap, gym);
+  const heard = [];
+  let saves = () => gym.commit('self/probe', card('card00000001'));
+  transitions.seat.willChange = async (session) => {
+    heard.push([session.product, held(roadmap), held(gym)]);
+    if (session.product === 'gym') { await saves(); saves = async () => {}; }
+  };
+
+  const question = await transitions.beginSignOut();
+  const asked = await transitions.finishSignOut('discard', question);
+  const left = [held(roadmap), held(gym)];
+  const finished = await transitions.finishSignOut('discard', asked);
+
+  assert.deepEqual({ counted: [question.counted.length, asked.counted.length], left, finished, heard, gone: [held(roadmap), held(gym)] }, {
+    counted: [0, 1],
+    left: [['bound', 'A'], ['bound', 'A']],
+    finished: { complete: true },
+    heard: [['roadmap', ['bound', 'A'], ['bound', 'A']], ['gym', ['bound', 'A'], ['bound', 'A']],
+      ['roadmap', ['bound', 'A'], ['bound', 'A']], ['gym', ['bound', 'A'], ['bound', 'A']]],
+    gone: [['anon', null], ['anon', null]],
+  });
+  roadmap.close();
+  gym.close();
+});
+
 test('a sign-out one replica cannot begin cancels the sign-outs it began beside it, and a Cancel after it leaves another tab\'s sign-out standing', async () => {
   const env = environment();
   const roadmap = await started(env, 'roadmap');

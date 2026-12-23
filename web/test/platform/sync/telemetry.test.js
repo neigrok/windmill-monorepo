@@ -39,14 +39,14 @@ test('a failure carries how many stored records a read could not decode as a bou
   assert.deepEqual(reported, [['storage', { reads_failed: '3' }], ['storage', { reads_failed: '1000' }], ['storage', {}], ['transport', {}]]);
 });
 
-test('a composition stop carries why it stopped and the composition the server named, each a bounded label, and nothing else', () => {
+test('a registry stop carries why it stopped and the registry the server named, each a bounded label, and nothing else', () => {
   const reported = [];
   const telemetry = syncTelemetry({ event() {}, failure: (operation, tags) => reported.push([operation, tags]) });
-  telemetry.failure('composition', { stopped: 'composition-mismatch', expected: 'probe', served: 'windmill' });
-  telemetry.failure('composition', { stopped: 'composition-missing', expected: 'probe', served: null });
-  telemetry.failure('composition', { stopped: 'Secret words', served: 'Not A Name' });
-  assert.deepEqual(reported, [['composition', { stopped: 'composition-mismatch', served: 'windmill' }], ['composition', { stopped: 'composition-missing' }],
-    ['composition', {}]]);
+  telemetry.failure('registry', { stopped: 'registry-mismatch', expected: 'probe', served: 'windmill' });
+  telemetry.failure('registry', { stopped: 'registry-missing', expected: 'probe', served: null });
+  telemetry.failure('registry', { stopped: 'Secret words', served: 'Not A Name' });
+  assert.deepEqual(reported, [['registry', { stopped: 'registry-mismatch', served: 'windmill' }], ['registry', { stopped: 'registry-missing' }],
+    ['registry', {}]]);
 });
 
 test('each event and failure a store reports carries its name', () => {
@@ -56,12 +56,12 @@ test('each event and failure a store reports carries its name', () => {
 
   telemetry.event('sync-commit', { outcome: 'ok' });
   telemetry.failure('transport');
-  telemetry.failure('composition', { stopped: 'composition-mismatch', served: 'windmill' });
+  telemetry.failure('registry', { stopped: 'registry-mismatch', served: 'windmill' });
 
   assert.deepEqual(reported, [
     ['event', 'sync-commit', { outcome: 'ok', rails: 'roadmap' }],
     ['failure', 'transport', { rails: 'roadmap' }],
-    ['failure', 'composition', { stopped: 'composition-mismatch', served: 'windmill', rails: 'roadmap' }],
+    ['failure', 'registry', { stopped: 'registry-mismatch', served: 'windmill', rails: 'roadmap' }],
   ]);
 });
 

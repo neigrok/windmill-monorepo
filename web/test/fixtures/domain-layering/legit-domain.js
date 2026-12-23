@@ -4,7 +4,6 @@
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { hashText } from '../../../platform/sync/core/encoding.js';
-import { nextDocumentStamp } from '../../../platform/sync/core/content.js';
 import { registry } from '../registry.js';
 import { GymRules } from './gymRules.js';
 export * from './bodyweight.js';

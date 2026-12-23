@@ -327,8 +327,8 @@ export class Talk {
     const digest = TalkMark.digest(offer.saved);
     if (TalkMark.digest(effects.held.text) !== digest) return;
     const ended = this.recovery?.phase === 'recovering' ? this.recovery.copy() : null;
-    effects.save(new SaveSpoken({ day: offer.day, body: offer.restores?.body ?? '', source: offer.restores?.source ?? 'typed', mark: null, whilePage: digest }),
-      { kind: 'undo', offer, ended });
+    effects.save(new SaveSpoken({ day: offer.day, body: offer.restores?.body ?? '', source: offer.restores?.source ?? 'typed', mark: null, whilePage: digest,
+      typedOver: effects.held.page ?? undefined }), { kind: 'undo', offer, ended });
     this.take?.undone(effects.held.text);
     if (ended !== null) this.recovery?.end('undo');
   }

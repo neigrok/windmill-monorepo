@@ -2256,12 +2256,14 @@ loop while state = bound ∧ ¬authPaused ∧ online:
     if response epoch ≠ non-null serverEpoch → epoch recovery (below); retry
   replica-forked | replica-foreign | gap → take the epoch if serverEpoch is null; re-identify (§7.11)
   in the first batch, before its first result: if serverEpoch is null → serverEpoch := the response
-      epoch (an answer with no result takes it in the transaction that sets ackThrough)
+      epoch (an answer with no result takes it in the last batch)
   each result, in ascending n, in batches (below):
     ok      → acked, resultSeq := seq, resultEpoch := the response epoch; apply the write map (§7.7)
     refused → §7.7; after a `clock-skew` recovery, back off before the next push
   in the last batch, once every returned result is recorded:
-    ackThrough := retry ? min(lastN, retry.n - 1) : lastN
+    ackThrough := the n of the last result, unmoved with none
+        (lastN may lie past it: a leave's push, or a halved one, sends fewer entries than the server holds
+         results for, and the server prunes what ackThrough covers, §6.2 step 6)
 backoff: sleep random(0, min(ceiling, 1 s · 2^k)), then k += 1; ceiling = liveHint ? 30 s : 300 s; k resets
          on a response with results, unless one of them is `clock-skew`
          (liveHint: computed now by the product's view rule, Appendix A)
@@ -3063,7 +3065,7 @@ own order (**One sign-in over several stores**, below).
   `dropPendingSignIn(A)` in its own transaction for the attempt whose credential is still A's) clears `pendingSignIn` when it names A, leaves another account's as it was, and deletes A's
   credential: the `anon` replica stays active and nothing resumes. Once a sign-in completed, there is
   none to cancel, and a cancel refuses.
-- **One sign-in over several stores** (§2.4 Product rails), as the browser makes it: one question for the signed-out work
+- **One sign-in over several stores** (§2.4 One registry a product), as the browser makes it: one question for the signed-out work
   of every store, put before any store binds, so a Cancel has nothing to undo. Its session is the one the page's read of the
   account found (§9.1), and every step below names it by its id: one that finds a store holding that session no longer binds
   nothing, and the page reads the account again. `ReplicaTransitions` keeps the order:
@@ -3071,7 +3073,7 @@ own order (**One sign-in over several stores**, below).
      bound to A is asked, all at once, what the sign-in asks of it (`askSignIn`), which changes no replica. One with no
      signed-out work asks nothing and says no hello, so its service's fault holds no sign-in back; it binds as if A held
      records of its product, so work that comes meanwhile is asked about. One with work needs a `200` hello, served as A,
-     that names its composition. Without it the whole sign-in fails, in sight and with nothing bound, and the next read of
+     that names its registry. Without it the whole sign-in fails, in sight and with nothing bound, and the next read of
      the account tries again.
   2. **Answer.** One question counts the due work of every store, and one Add or Discard answers it all. Where other
      signed-out work joins A whatever the answer, in a product A holds no records of (`askSignIn`'s `joins`) or by its
@@ -3836,9 +3838,7 @@ as ≤200 chars is a bound in that unit, the field's, or its domain's when neste
 `self/overlay/<T>` (a person's marks; the owner's pointers and workspace). **Device scope** `device/roadmap`,
 with rows `landing:<T>` (`{nodes, edges, revived, names?}`: the device's own new steps and links, the steps its
 own changes revived, and the name of each step it linked from, until the person has been told,
-[Roadmap on the sync engine](roadmap-on-the-engine.md) §6), `carry:<T>` (the carry-over's ledger of what it carried of
-the old bundle's roadmap `T` and the words of each record it set aside, Roadmap on the sync engine §8.2; nothing
-writes it any more), `made:<T>`
+[Roadmap on the sync engine](roadmap-on-the-engine.md) §6), `made:<T>`
 (`{}`: this device made the roadmap `T`, which reads as read while its scopes boot; an account change lets it go, and a
 subtree the server joins to another loses it, §7.7 step 1), `stepDrafts:<T>` (`localOnly`: the words a person typed on the
 steps of the roadmap `T` and has not confirmed, one draft per step by the step's id, with the text each started from; pending

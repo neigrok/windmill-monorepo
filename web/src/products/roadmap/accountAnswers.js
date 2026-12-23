@@ -16,10 +16,9 @@ import { FixedZone } from '../../platform/domain-kit/time.js';
 import { FORMAT_LOCALE } from '../../platform/i18n/index.js';
 import { track as beacon } from '../../telemetry/beacon.js';
 import { countBucket } from '../../telemetry/countBucket.js';
-import { listedAs } from './domain/carry.js';
 import { CoachThread } from './domain/conversation.js';
 import { Roadmap, RoadmapMeta } from './domain/roadmaps.js';
-import { RoadmapScopes } from './domain/roadmapRules.js';
+import { HeldRecord, RoadmapScopes } from './domain/roadmapRules.js';
 import { RoadmapNames } from './kept/KeptChanges.js';
 import { forgetToldNotices } from './kept/toldNotices.js';
 import { forgetShareResidue, forgetTreeResidue } from './persistence/deviceResidue.js';
@@ -84,7 +83,7 @@ export class ChangedRoadmap {
       root,
       name: ChangedRoadmap.nameOf(runner, root),
       listed: parents.has(root),
-      deleted: runner.read(RoadmapScopes.account, (read) => listedAs(read, root)) === 'spent',
+      deleted: runner.read(RoadmapScopes.account, (read) => HeldRecord.read(read.repository(Roadmap), new Id(root, Roadmap))).absent,
       changes: gestures.size,
     }));
   }

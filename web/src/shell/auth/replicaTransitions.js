@@ -174,6 +174,8 @@ export class ReplicaTransitions {
   // changed since, or a replica bound to the account since was never asked, the joined question is asked again before any
   // replica signs out. It answers `{ complete: true }` or that question, in its products' words.
   async finishSignOut(choice, question, { next = null, navigation = null } = {}) {
+    await this.seatWillChange(this.replicas.bound());
+
     const account = this.leaving?.account;
     const bound = this.replicas.bound();
     if (!account || bound.some((session) => session.boundAccount() !== account)
@@ -236,6 +238,7 @@ export class ReplicaTransitions {
   // ends the session it owes an end and forgets the closure asked by `sessionId`.
   async finishClosure(account, sessionId) {
     const leaving = this.replicas.bound().filter((session) => session.boundAccount() === account);
+    await this.seatWillChange(leaving);
     for (const session of leaving) await this.finish(session, 'discard', undefined);
     this.leaving = null;
     for (const { engine } of this.replicas.sessions) {
@@ -260,13 +263,15 @@ export class ReplicaTransitions {
 
     const { session: known } = seat.engine.device.meta;
     if (seat.bound() || !known) return;
-    for (const { session, account, knownSession } of bound)
-      if (known.state !== 'held' || known.account !== account) await this.finish(session, 'keep', undefined, { knownSession });
+    const leaving = bound.filter(({ account }) => known.state !== 'held' || known.account !== account);
+    await this.seatWillChange(leaving.map(({ session }) => session));
+    for (const { session, knownSession } of leaving) await this.finish(session, 'keep', undefined, { knownSession });
   }
 
   // Every one of `sessions` signs out with Keep, which asks nothing: a cookie replaced or ended elsewhere leaves
   // the account's work with its dormant replica. `next` is the account the browser holds now, or null.
   async keepAndSignOut(sessions, next = null) {
+    await this.seatWillChange(sessions);
     for (const session of sessions) await this.finish(session, 'keep', undefined, { next });
   }
 
@@ -287,15 +292,20 @@ export class ReplicaTransitions {
     return begun;
   }
 
+  // The products of `sessions` hear that their seat changes (`DeviceSeat.willChange`), all of them before the first store
+  // leaves: another tab finishes the others as soon as one has.
+  async seatWillChange(sessions) {
+    await Promise.all(sessions.map((session) => this.seat.willChange(session)));
+  }
+
   // One replica's sign-out finishes with `choice` and the work its part pinned (`counted`, none for a Keep or a closure),
-  // after its products' `seatWillChange`, behind the document's fence, and owes its device cleanup. A Keep asks nothing more
+  // behind the document's fence, and owes its device cleanup. A Keep asks nothing more
   // of a replica another tab signed out meanwhile, and one given the session the replica knew (`knownSession`) leaves a
   // replica that has heard of another since.
   async finish(session, choice, counted, { next = null, navigation = null, knownSession } = {}) {
     const account = session.boundAccount();
     if (choice === 'keep' && account === null) return { complete: true };
 
-    await this.seat.willChange(session);
     const beforeSignOutCommit = this.room.signOutFence(next);
     const forgetDeviceRows = await this.questions.signOutForgets(session);
     const result = await session.engine.finishSignOut({ choice, counted, knownSession, deviceCleanup: true, forgetDeviceRows, beforeSignOutCommit }).catch(async (error) => {

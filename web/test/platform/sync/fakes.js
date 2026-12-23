@@ -1,6 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
-import { registry, product } from './oracle-adapters/fixtures.js';
+import { registry, product } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
@@ -11,6 +11,13 @@ export const tick = () => setImmediate();
 export async function until(condition, limit = 100) {
   for (let i = 0; i < limit; i++) { if (condition()) return; await tick(); }
   throw new Error('condition not reached');
+}
+
+// `engine` leads its store and the server has named its registry, as the start's own hello, due at once, asks it: what a
+// test asks next goes at once.
+export async function leading(engine) {
+  await until(() => engine.leader);
+  await engine.greet();
 }
 
 export class FakeLocks {

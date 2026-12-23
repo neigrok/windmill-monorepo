@@ -10,7 +10,7 @@
   "shell.auth.accountChangeFailed": "Couldn’t finish updating your account on this device. Try again.",
   "shell.auth.deviceOpenFailed": "Couldn’t open this device’s saved work. Reload to try again.",
   "shell.auth.fetchingUpdate": "Fetching update…",
-  "shell.auth.offline": "Offline. Coach, echoes, nudges, voice and export need a connection.",
+  "shell.auth.offline": "Offline. Coach, echoes, voice and export need a connection.",
   "shell.auth.reloadLatest": "Reload latest version",
   "shell.auth.signIn": "Sign in",
   "shell.auth.signOut": "Sign out",
