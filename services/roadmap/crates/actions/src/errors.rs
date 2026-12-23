@@ -91,6 +91,18 @@ impl fmt::Display for ReadFailure {
 
 impl Error for ReadFailure {}
 
+impl ReadFailure {
+    // The store failed the read for a moment: asked again, it may answer.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            ReadFailure::Store(fault) | ReadFailure::Account(StoredAccountError::Store(fault)) => {
+                matches!(fault, StoreFault::Transient(_))
+            }
+            ReadFailure::Account(_) | ReadFailure::NoSuchTree(_) => false,
+        }
+    }
+}
+
 impl From<StoreFault> for ReadFailure {
     fn from(fault: StoreFault) -> Self {
         ReadFailure::Store(fault)
@@ -368,18 +380,10 @@ impl Resend {
     // A call that failed once its admits began, by the parts its own plan writes, in the order they land.
     pub fn after_failure(writing: Vec<EditPart>, request: Option<&RequestId>) -> Resend {
         match (writing.len(), request) {
-            (0, _) => Resend::unwritten(request),
+            (0, _) => Resend::Same,
             (1, _) => Resend::Uncertain,
             (_, Some(_)) => Resend::Finish(writing),
             (_, None) => Resend::AfterReading(writing),
-        }
-    }
-
-    // A send that wrote nothing itself: under a request an earlier send may have written the call whole.
-    pub fn unwritten(request: Option<&RequestId>) -> Resend {
-        match request {
-            Some(_) => Resend::Uncertain,
-            None => Resend::Same,
         }
     }
 }
@@ -453,7 +457,7 @@ impl fmt::Display for EditFailure {
                 tree.text()
             ),
             EditFailure::Busy(Resend::Same) => {
-                formatter.write_str("the engine was busy before the edit wrote anything")
+                formatter.write_str("the engine was busy, and this send wrote nothing")
             }
             EditFailure::Busy(Resend::Finish(writing)) => match writing.split_last() {
                 Some((last, before)) => write!(
@@ -461,7 +465,7 @@ impl fmt::Display for EditFailure {
                     "the engine was busy and the edit may have written {}, and perhaps {last}; its request finishes it",
                     PartList(before)
                 ),
-                None => formatter.write_str("the engine was busy before the edit wrote anything"),
+                None => formatter.write_str("the engine was busy, and this send wrote nothing"),
             },
             EditFailure::Busy(Resend::AfterReading(writing)) => match writing.split_last() {
                 Some((last, before)) => write!(
@@ -469,7 +473,7 @@ impl fmt::Display for EditFailure {
                     "the engine was busy and the edit, sent without a request, may have written {}, and perhaps {last}",
                     PartList(before)
                 ),
-                None => formatter.write_str("the engine was busy before the edit wrote anything"),
+                None => formatter.write_str("the engine was busy, and this send wrote nothing"),
             },
             EditFailure::Busy(Resend::Uncertain) => formatter.write_str(
                 "the engine failed as it wrote the edit, which may have been written whole",
@@ -494,6 +498,32 @@ impl fmt::Display for EditFailure {
 impl Error for EditFailure {}
 
 impl EditFailure {
+    // Nothing was written and the same call may go through the next time: an edit reads before it writes.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            EditFailure::Busy(Resend::Same) => true,
+            EditFailure::Store(fault) | EditFailure::Account(StoredAccountError::Store(fault)) => {
+                matches!(fault, StoreFault::Transient(_))
+            }
+            EditFailure::Busy(
+                Resend::Finish(_) | Resend::AfterReading(_) | Resend::Uncertain | Resend::Running,
+            )
+            | EditFailure::NoSuchTree(_)
+            | EditFailure::NotYours(_)
+            | EditFailure::SeqConflict { .. }
+            | EditFailure::Plan(_)
+            | EditFailure::Subtree(_)
+            | EditFailure::RequestConflict
+            | EditFailure::Refused { .. }
+            | EditFailure::RefusedPartly { .. }
+            | EditFailure::RefusedEarlier { .. }
+            | EditFailure::OpenedGone { .. }
+            | EditFailure::Unanswered { .. }
+            | EditFailure::Call(_)
+            | EditFailure::Account(_) => false,
+        }
+    }
+
     // A call that failed before any answer, its last attempt's decline among them: `writing` is what its plan writes.
     pub fn failed_call(
         failure: CallFailure,
@@ -501,9 +531,8 @@ impl EditFailure {
         request: Option<&RequestId>,
     ) -> EditFailure {
         match failure {
-            CallFailure::Declined => EditFailure::Busy(Resend::Same),
-            CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
-                EditFailure::Busy(Resend::unwritten(request))
+            CallFailure::Declined | CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
+                EditFailure::Busy(Resend::Same)
             }
             CallFailure::Caller(_) => EditFailure::Call(failure),
             CallFailure::Call(_) => EditFailure::Busy(Resend::after_failure(writing, request)),

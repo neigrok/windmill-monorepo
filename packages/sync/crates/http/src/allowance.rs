@@ -12,6 +12,7 @@ use crate::errors::ShareRefusal;
 pub struct Allowance {
     held: ByteCount,
     client_held: ByteCount,
+    client_exchanges: usize,
     turns: Arc<ClientTurns>,
     taken: Mutex<Taken>,
 }
@@ -68,16 +69,18 @@ impl Allowance {
         Self {
             held,
             client_held: Self::CLIENT_HELD,
+            client_exchanges: Self::CLIENT_EXCHANGES,
             turns: Arc::new(ClientTurns::new(workers)),
             taken: Mutex::new(Taken::default()),
         }
     }
 
     // A room beside this one, its bytes and exchanges its own; a client has the same turns in both.
-    pub fn beside(&self, held: ByteCount, client_held: ByteCount) -> Self {
+    pub fn beside(&self, held: ByteCount, client_held: ByteCount, client_exchanges: usize) -> Self {
         Self {
             held,
             client_held,
+            client_exchanges,
             turns: Arc::clone(&self.turns),
             taken: Mutex::new(Taken::default()),
         }
@@ -87,8 +90,10 @@ impl Allowance {
     pub fn share(self: &Arc<Self>, client: Client) -> Result<Share, ShareRefusal> {
         let mut taken = self.taken();
         let by_client = taken.clients.entry(client.clone()).or_default();
-        if by_client.exchanges >= Self::CLIENT_EXCHANGES {
-            return Err(ShareRefusal::ClientExchanges);
+        if by_client.exchanges >= self.client_exchanges {
+            return Err(ShareRefusal::ClientExchanges {
+                most: self.client_exchanges,
+            });
         }
 
         by_client.exchanges += 1;
@@ -196,7 +201,7 @@ mod tests {
         johns.pop();
         let freed = allowance.share(john).err();
 
-        assert_eq!(past, Some(ShareRefusal::ClientExchanges));
+        assert_eq!(past, Some(ShareRefusal::ClientExchanges { most: 16 }));
         assert_eq!([other, freed], [None, None]);
 
         drop(johns);
@@ -242,11 +247,11 @@ mod tests {
     #[tokio::test]
     async fn a_room_beside_has_its_own_bytes_and_exchanges_and_the_same_turns_of_each_client() {
         let doors = Arc::new(Allowance::new(ByteCount::new(100_000_000), 4));
-        let beside = Arc::new(doors.beside(ByteCount::new(1_000), ByteCount::new(500)));
+        let beside = Arc::new(doors.beside(ByteCount::new(1_000), ByteCount::new(500), 4));
         let john = Client::Account(AccountId::new("John Doe").unwrap());
         let jane = Client::Account(AccountId::new("Jane Doe").unwrap());
 
-        let mut johns: Vec<Share> = (0..16).map(|_| beside.share(john.clone()).unwrap()).collect();
+        let mut johns: Vec<Share> = (0..4).map(|_| beside.share(john.clone()).unwrap()).collect();
         assert_eq!(johns[0].hold(400), Ok(()));
         assert_eq!(
             johns[1].hold(101),
@@ -257,7 +262,7 @@ mod tests {
         );
         assert_eq!(
             beside.share(john.clone()).err(),
-            Some(ShareRefusal::ClientExchanges)
+            Some(ShareRefusal::ClientExchanges { most: 4 })
         );
 
         let mut janes = beside.share(jane).unwrap();

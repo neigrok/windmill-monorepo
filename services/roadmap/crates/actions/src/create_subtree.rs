@@ -89,7 +89,7 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
         let call = Arc::new(SubtreeCall::new(opening, legend, sending.args()));
 
         let Some(place) = self.ceiling.take() else {
-            return Err(EditFailure::Busy(Resend::unwritten(sending.request())));
+            return Err(EditFailure::Busy(Resend::Same));
         };
         let called = self.calls.call(caller.account(), sending.request(), call, place);
         let failure = match called.await {
@@ -156,7 +156,7 @@ impl<S: Store, C: ServerCalls> CreateSubtree<S, C> {
 
         match failure {
             CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
-                Err(EditFailure::Busy(Resend::unwritten(sending.request())))
+                Err(EditFailure::Busy(Resend::Same))
             }
             CallFailure::Caller(_) => Err(EditFailure::Call(failure)),
             CallFailure::Call(_) => {

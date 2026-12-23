@@ -50,7 +50,7 @@ use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
 use crate::clock::OsEntropy;
-use crate::config::Config;
+use crate::config::{Config, HeldRooms};
 use crate::credentials::admission::{AppAdmission, McpAdmission};
 use crate::credentials::cache::CredentialCache;
 use crate::credentials::platform::PlatformCredentials;
@@ -265,7 +265,17 @@ impl Service {
         // The apps' calls and bodies count with their pushes and pulls; agents have a room apart and the same turns.
         let allowance = Arc::clone(doors.allowance());
         let held = config.held();
-        let agents_room = Arc::new(allowance.beside(held.agents(), held.account_agents()));
+        let agents_room = Arc::new(allowance.beside(
+            held.agents(),
+            held.account_agents(),
+            HeldRooms::ACCOUNT_AGENTS,
+        ));
+        // A request keeps its exchange until it is answered, so the calls it makes are counted apart from it.
+        let agents_calls = Arc::new(allowance.beside(
+            held.agents(),
+            held.account_agents(),
+            HeldRooms::ACCOUNT_AGENTS,
+        ));
 
         // Forks (both doors together) and erasures each run under a ceiling, so no long call holds every thread.
         let fork_ceiling = Arc::new(CallCeiling::new(workers.get()));
@@ -353,7 +363,7 @@ impl Service {
                 Arc::clone(&engine),
                 Arc::clone(&composed),
                 Arc::clone(&codec),
-                Arc::clone(&agents_room),
+                Arc::clone(&agents_calls),
             )
         };
         // Foundings and plantings run under their own ceiling, as forks do; ids sent with no requestId are the host's.

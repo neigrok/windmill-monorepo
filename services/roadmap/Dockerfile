@@ -44,6 +44,10 @@ RUN apt-get update \
 
 COPY --from=build /usr/local/bin/windmill-roadmap /usr/local/bin/roadmap-copy /usr/local/bin/
 
+# glibc gives threads arenas of their own and each keeps what it freed: two, so that what one call gave back the next
+# takes, and the container's sum of memory holds (RUNBOOK.md, "Memory").
+ENV MALLOC_ARENA_MAX=2
+
 ARG SENTRY_RELEASE=
 ENV SENTRY_RELEASE=${SENTRY_RELEASE} \
     ROADMAP_PUBLIC_ADDRESS=0.0.0.0:8086 \
