@@ -162,6 +162,20 @@ impl NoteId {
     }
 }
 
+// The id whoever makes a link to the log gives it, so that asking again makes no second one.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LogShareId(IdText);
+
+impl LogShareId {
+    pub fn new(value: &str) -> Result<LogShareId, IdError> {
+        IdText::new("log link", value, IdText::MINTED).map(LogShareId)
+    }
+
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

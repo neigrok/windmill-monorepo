@@ -11,5 +11,6 @@ pub mod import_workout;
 pub mod log_sets;
 pub mod propose_routine;
 pub mod save_note;
+pub mod share_log;
 pub mod start_workout;
 pub mod update_movement;

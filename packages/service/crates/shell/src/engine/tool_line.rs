@@ -1,13 +1,12 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::{
     CallRefusal, Caller, Catalogue, CatalogueError, ToolAnswer, ToolRefusal, Tools,
 };
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task_local;
-use tokio::time::timeout;
+
+use crate::line::{Line, Place};
 
 task_local! {
     static PLACE: Arc<ToolPlace>;
@@ -15,7 +14,7 @@ task_local! {
 
 // A tool call's place in its line, kept by the call and by its work on the engine's threads, whichever ends last.
 pub(crate) struct ToolPlace {
-    _permit: OwnedSemaphorePermit,
+    _place: Place,
 }
 
 impl ToolPlace {
@@ -29,13 +28,10 @@ impl ToolPlace {
 pub struct ToolLine<T: Tools> {
     tools: T,
     catalogue: Catalogue<T::Tool>,
-    places: Arc<Semaphore>,
+    line: Line,
 }
 
 impl<T: Tools> ToolLine<T> {
-    // How long a call waits for its turn, which costs an agent less than reading a refusal and sending the call again.
-    pub const PATIENCE: Duration = Duration::from_secs(10);
-
     // `at_once` calls run together, whatever accounts they are of: as many as the product's fullest answers leave room for.
     pub fn new(tools: T, at_once: usize) -> Result<ToolLine<T>, CatalogueError> {
         let catalogue = tools.catalogue()?;
@@ -43,7 +39,7 @@ impl<T: Tools> ToolLine<T> {
         Ok(ToolLine {
             tools,
             catalogue,
-            places: Arc::new(Semaphore::new(at_once)),
+            line: Line::new(at_once),
         })
     }
 }
@@ -66,12 +62,11 @@ impl<T: Tools<Tool: PartialEq>> Tools for ToolLine<T> {
             unreachable!("a call is of a tool its catalogue declares");
         };
 
-        let turn = timeout(Self::PATIENCE, Arc::clone(&self.places).acquire_owned()).await;
-        let Ok(Ok(permit)) = turn else {
+        let Ok(place) = self.line.take_place().await else {
             return Err(CallRefusal::Busy.named(declared.public_name()));
         };
 
-        let place = Arc::new(ToolPlace { _permit: permit });
+        let place = Arc::new(ToolPlace { _place: place });
         PLACE.scope(place, self.tools.call(tool, arguments, caller)).await
     }
 }
@@ -79,6 +74,7 @@ impl<T: Tools<Tool: PartialEq>> Tools for ToolLine<T> {
 #[cfg(test)]
 mod tests {
     use std::num::NonZeroUsize;
+    use std::time::Duration;
 
     use serde_json::json;
     use service_mcp::sessions::{CredentialKey, Holder};
@@ -86,9 +82,9 @@ mod tests {
     use sync_core::id::AccountId;
     use sync_http::allowance::Allowance;
     use sync_server::threads::EngineThreads;
-    use tokio::sync::watch;
+    use tokio::sync::{Semaphore, watch};
     use tokio::task::JoinHandle;
-    use tokio::time::{Instant, pause, resume, sleep};
+    use tokio::time::{Instant, pause, resume, sleep, timeout};
 
     use super::*;
     use crate::engine::turns::AccountTurns;

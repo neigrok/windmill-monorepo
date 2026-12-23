@@ -25,6 +25,8 @@ use service_mcp::sessions::{CredentialKey, Holder};
 use service_mcp::tools::{AgentName, Caller, Catalogue, ToolRefusal, Tools};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{Connection, Executor, PgConnection};
+use storage::frozen_workouts::PgFrozenWorkouts;
+use storage::log_shares::PgLogShares;
 use storage::receipts::PgReceipts;
 use storage::schema::MIGRATOR;
 use storage::sets::PgSets;
@@ -48,14 +50,14 @@ pub type Engine<'c> = CorpusEngine<
     GymCommands<PgWorkouts, PgReceipts>,
     NoInverses,
     GymElsewhere,
-    GymProjection<PgWorkouts, PgSets, PgReceipts>,
+    GymProjection<PgWorkouts, PgSets, PgReceipts, PgLogShares>,
     KeptSection,
 >;
 
 // The writes on a test engine of its own, as the service runs them on its threads.
 pub struct EngineWrites<'c> {
     engine: Engine<'c>,
-    desk: DoorDesk<PgWorkouts, PgSets, PgReceipts, PgWorkoutShares>,
+    desk: DoorDesk<PgWorkouts, PgSets, PgReceipts, PgWorkoutShares, PgLogShares>,
 }
 
 impl Writes for EngineWrites<'_> {
@@ -93,14 +95,14 @@ impl<'c> AgentGym<'c> {
     ) -> Self {
         let binding = GymBinding::new().unwrap();
         let declarations = Arc::clone(binding.declarations());
-        let tables = GymTables::new(PgWorkouts::new(), PgSets::new(), PgReceipts::new());
-        let entropy = Arc::new(MemoryEntropy::new());
-        let desk = DoorDesk::new(
-            binding.desk(&tables).unwrap(),
+        let tables = GymTables::new(
+            PgWorkouts::new(),
             PgSets::new(),
-            PgWorkoutShares::new(),
-            entropy,
+            PgReceipts::new(),
+            PgLogShares::new(PgFrozenWorkouts::new()),
         );
+        let entropy = Arc::new(MemoryEntropy::new());
+        let desk = binding.door_desk(&tables, PgWorkoutShares::new(), entropy).unwrap();
         let read_desk = binding.read_desk(&tables);
 
         let pool = PgPoolOptions::new().max_connections(1);
@@ -119,7 +121,7 @@ impl<'c> AgentGym<'c> {
             "rows": {"acct:john/gym": records},
         });
         let state = Json::parse(state.to_string().as_bytes()).unwrap();
-        let bound: BoundGym<PgWorkouts, PgSets, PgReceipts> = binding.into_binding(tables).unwrap();
+        let bound: BoundGym<_, _, _, _> = binding.into_binding(tables).unwrap();
         let clock = EpochMs::new(now).unwrap();
         let engine = CorpusEngine::new(stores, &state, bound, clock).await.unwrap();
 
@@ -131,7 +133,7 @@ impl<'c> AgentGym<'c> {
         drop(read);
 
         let mut tables = PgConnection::connect_with(options).await.unwrap();
-        let emptied = "truncate gym.sessions, gym.sets, gym.receipts, gym.session_shares";
+        let emptied = "truncate gym.sessions, gym.sets, gym.receipts, gym.session_shares, gym.log_shares cascade";
         tables.execute(emptied).await.unwrap();
         PgWorkouts::new().put(&mut tables, &john, &workouts).await.unwrap();
         PgSets::new().put(&mut tables, &john, &sets).await.unwrap();

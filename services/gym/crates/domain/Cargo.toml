@@ -9,6 +9,9 @@ publish.workspace = true
 unicode-normalization = { version = "0.1.26", default-features = false }
 
 [dev-dependencies]
+# The history a link opens is claimed against the cases every client answers, in the shape the door sends it.
+rest = { path = "../rest" }
+
 # The corpus writes estimates to their last digit, which serde_json reads to its last digit only with this feature.
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 

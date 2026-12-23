@@ -31,7 +31,7 @@ async fn the_corpus_answers_and_leaves_its_state_on_the_memory_store() {
     let file = corpus();
     let vectors: Vec<_> = file.vectors().unwrap().iter().collect();
 
-    let tables = || GymTables::new(MemoryTables, MemoryTables, MemoryTables);
+    let tables = || GymTables::new(MemoryTables, MemoryTables, MemoryTables, MemoryTables);
     let differing = claim(&file, &vectors, &InMemory, tables).await;
 
     assert_eq!(vectors.len(), 413);
@@ -63,7 +63,7 @@ async fn a_routine_coach_made_once_is_not_made_again_over_the_creation_it_left()
     let state = Log::state_beside(&[log], &[creation.to_owned()]);
     let seeds = Json::parse(Log::SEEDS.as_bytes()).unwrap();
     let admission = GymAdmission::new(&seeds, || {
-        GymTables::new(MemoryTables, MemoryTables, MemoryTables)
+        GymTables::new(MemoryTables, MemoryTables, MemoryTables, MemoryTables)
     });
     let now = EpochMs::new(Log::start(1)).unwrap();
     let engine: CorpusEngine<'_, _, _, _, _, _, _, GymSection> =
