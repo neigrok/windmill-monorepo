@@ -393,7 +393,7 @@ enum RoadmapFixture {
       // Once the launched phone holds *Learn to sail* and its proposal, the other phone rewrites *Rig the boat*'s description
       // (11.14), the launched phone deletes the step and the server answers none of what it sends (11.11c): the copy keeps
       // a step deleted on it until the server confirms the delete, and the review names it while it does; or the launched
-      // phone loses its connection once it has asked a question of its own, so its sheet is open on History (11.15).
+      // phone loses its connection once it has asked a question of its own (11.15).
       let changedSince = ["roadmap-coach-proposal-changed", "roadmap-coach-proposal-deleted", "roadmap-coach-proposal-offline"]
       if changedSince.contains(board), let sail = planted, let rig = sail.steps.first(where: { $0.key == "rig" })?.id, let runtime = model.runtime {
         Task { @MainActor in

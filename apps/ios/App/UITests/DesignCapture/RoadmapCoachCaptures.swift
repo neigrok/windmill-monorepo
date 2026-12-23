@@ -313,18 +313,15 @@ final class RoadmapCoachCaptures: DesignCapture {
     }
   }
 
-  // 11.15: a proposal applied with no connection, the bar saying Offline.
+  // 11.15: a proposal applied with no connection, once the Board's bar says Offline.
   func testAppliedOffline() {
     captureBoard("11.15-roadmap-coach-applied-offline") { look in
       let app = coach(look, board: "roadmap-coach-proposal-offline")
       ask("What’s next?", app)
       answered(app)
+      app.navigationBars["Coach"].buttons.element(boundBy: 0).tap()
       XCTAssertTrue(app.staticTexts["3 of 8 done · Offline"].waitForExistence(timeout: 30))
-      XCTAssertTrue(app.buttons["roadmap-coach-history"].waitForHittable(timeout: 30))
-      app.buttons["roadmap-coach-history"].tap()
-      let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", "Plan a supervised sail")).firstMatch
-      XCTAssertTrue(row.waitForHittable(timeout: 30))
-      row.tap()
+      history("Plan a supervised sail", app)
       review(app)
       app.buttons["roadmap-review-apply"].tap()
       _ = applied(app)
