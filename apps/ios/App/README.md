@@ -209,8 +209,9 @@ it. `Sources/Roadmap/RoadmapModel.swift` observes the
 engine's views of every record of the person's roadmaps (`RoadmapModel.Records`, one view a type in each roadmap's tree scope
 and in their overlay of it, the marks, the pointers and the workspace's subtasks, links and notes) and reads them through
 `RoadmapDomain`: the list from `RoadmapAccount.list()`, each roadmap as
-`RoadmapTree(id:listed:tree:overlay:read:)`, and the open one as `RoadmapModel.OpenRoadmap`, which holds its `BoardRead`,
-every step's row by the step's id (`OpenRoadmap.step(_:)`; `Row`: the step, its card, the kind that owns its hue, and whether
+`RoadmapTree(id:listed:tree:overlay:read:)`, and the open one as `RoadmapModel.OpenRoadmap` (`OpenRoadmap.swift`, with
+the rows, the groups, a step's page and the tree scopes it is read over), which holds its `BoardRead`, every step's row
+by the step's id (`OpenRoadmap.step(_:)`; `Row`: the step, its card, the kind that owns its hue, and whether
 the room offers Complete, Reset and Delete on it) and the person's workspace of each step (`OpenRoadmap.workspaces`, read by
 `StepWorkspace.read(_:)` from the open roadmap's overlay). That one row is what a Board group, the step's own page and a row of
 another step's page show. `OpenRoadmap.page(of:)` composes a step's page from it (`OpenStep`: the row, the rows of the steps
