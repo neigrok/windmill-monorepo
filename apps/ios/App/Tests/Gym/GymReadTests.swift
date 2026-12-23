@@ -188,6 +188,22 @@ import struct RoadmapDomain.OpenTurn
     ])
   }
 
+  // A change to a workout that still waits is judged by that workout's sets, not by every set of the log.
+  @Test func aWaitingWorkoutChangeListsNoSetAgain() async throws {
+    let phone = try await signedInPhone(), gym = phone.gym
+    let workout = try #require(gym.startWorkout(following: ID("bench-press")))
+    try await settle(phone)
+    let change = ProposeWorkout(id: ID("big-change"), sessionId: workout, entries: [RoutineEntry(exerciseId: ID("back-squat"))], summary: "Squat today.")
+    #expect(gym.run(change)?.receipt != nil)
+    try await settle(phone)
+    phone.replica.forget()
+
+    gym.refresh()
+
+    #expect(gym.workoutProposals.map(gym.coachWorkoutProposalStance) == [.open])
+    #expect(phone.replica.listed.filter { $0.value > 1 } == ["exercise drawn": 2, "exerciseName drawn": 2])
+  }
+
   @Test func routinesDrawWithoutTheStore() async throws {
     let phone = try await phone(), gym = phone.gym, routine = try bigRoutine(gym)
     #expect(gym.run(ProposeRoutine(id: ID("big-change"), routineId: routine.id, name: "Bigger routine", entries: routine.current.entries, summary: "Rename it."))?.receipt != nil)
