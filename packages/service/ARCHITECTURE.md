@@ -57,7 +57,8 @@ error enum of its own with a `From` into it.
   credential and in all, each eviction through idle-ordered indexes.
 - **`arguments.rs`:** a tool's arguments read by key, each refusal worded from what was sent and told on the call's line as
   `ArgumentRefusal::OUTCOME`, `invalid-arguments`; a product's own refusals of what was sent use the same word, so `refused`
-  is left for a sound call the product turned down. `UnknownArguments` is every
+  is left for a sound call the product turned down. A number is read as it was sent, or as whole, `5.0` too, and a
+  fraction is refused, never cut; the range it must lie in is its product's to say. `UnknownArguments` is every
   key a call sent that its schema does not declare, refused at once: the paths of the first `NAMED` (10), within
   `NAMED_BYTES` (1 KiB) unless the first alone is longer, how many more there are, and once for all the objects that take
   the same keys, what they take. The rows of a list are read in the order sent, the keys of one object by name.

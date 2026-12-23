@@ -1,3 +1,4 @@
+pub mod addresses;
 pub mod body;
 pub mod changes;
 pub mod coach;
@@ -13,6 +14,7 @@ pub mod reads;
 pub mod routine;
 pub mod rows;
 pub mod rules;
+pub mod share;
 pub mod time;
 pub mod values;
 pub mod workout;

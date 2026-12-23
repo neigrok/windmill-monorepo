@@ -48,10 +48,7 @@ pub fn refuse_sent_plan(
         return Err(Refusal::PlanAbsent(id.clone()));
     };
     if held.routine_name() != sent.routine_name() {
-        return Err(Refusal::PlanRenamed {
-            held: held.routine_name().to_owned(),
-            sent: sent.routine_name().to_owned(),
-        });
+        return Err(Refusal::PlanRenamed(id.clone()));
     }
     if stored.is_closed(now) {
         return Err(Refusal::WorkoutFinished(id.clone()));
@@ -248,11 +245,11 @@ mod tests {
             refusals.map(|refusal| refusal.to_string()),
             [
                 "workout workout-1 has no plan to revise, or would be left without one",
-                "a plan keeps its routine name \"Leg day\", and \"Push day\" is another",
+                "the plan of workout workout-1 keeps the routine name it has",
                 "the line of movement press lists no set; an open line has no list",
                 "the account has no movement unheard-of",
                 "the plan would name movement press once more than it did",
-                "a load lies within 2000 kg either way, and 2000.01 does not",
+                "a load lies within 2000 kg either way, and this one does not",
             ]
         );
     }

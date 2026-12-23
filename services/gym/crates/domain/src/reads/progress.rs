@@ -4,7 +4,7 @@ use crate::ids::{MovementId, SetId, WorkoutId};
 use crate::reads::estimate::{Estimate, EstimateScore};
 use crate::reads::standing::Bests;
 use crate::time::EpochMillis;
-use crate::values::{HeldLoad, Reps};
+use crate::values::{HeldLoad, Kg, Reps};
 use crate::workout::{LoggedSet, LoggedWorkout};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,7 +71,7 @@ pub struct MovementFact {
     heaviest: PerformedSet,
     most_reps: Vec<PerformedSet>,
     best_estimated: Option<PerformedSet>,
-    top_estimate_kg: Option<f64>,
+    top_estimate_kg: Option<Kg>,
     is_every_estimate_known: bool,
 }
 
@@ -107,7 +107,8 @@ impl MovementFact {
                 .iter()
                 .filter_map(PerformedSet::estimate)
                 .filter_map(|estimate| estimate.kg())
-                .reduce(f64::max),
+                .reduce(f64::max)
+                .map(Kg::new),
             is_every_estimate_known: sets
                 .iter()
                 .filter_map(PerformedSet::estimate)
@@ -144,7 +145,7 @@ impl MovementFact {
 
     // The highest number among its estimates. Two sets can rank the same where one's number is a hair higher.
     pub fn top_estimate_kg(&self) -> Option<f64> {
-        self.top_estimate_kg
+        self.top_estimate_kg.map(Kg::get)
     }
 
     pub fn is_every_estimate_known(&self) -> bool {
@@ -188,6 +189,17 @@ impl WorkoutProgress {
     // In the order of the movements' ids.
     pub fn movements(&self) -> &[MovementFact] {
         &self.movements
+    }
+
+    // The movement whose heaviest set is the workout's.
+    pub fn heaviest(&self) -> Option<&MovementFact> {
+        let facts = self.movements.iter();
+        facts.reduce(
+            |top, fact| match fact.heaviest.is_heavier_than(&top.heaviest) {
+                true => fact,
+                false => top,
+            },
+        )
     }
 
     // The highest estimate any of its sets earned, and none where one of them is not a number.

@@ -40,6 +40,11 @@ impl CredentialKey {
     pub fn new(id: &str) -> CredentialKey {
         CredentialKey(id.into())
     }
+
+    // For a record of which connection asked for something, which a later call of the same one may replace.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
 }
 
 // Who holds a session: the account, through the credential that opened it. A session is its holder's alone.

@@ -8,17 +8,17 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked};
 
 use crate::commands::call_args::CallArgs;
-use crate::commands::desk::CommandDesk;
 use crate::declarations::{GymLink, GymType};
+use crate::desk::GymDesk;
 use crate::wire::WireValue;
 
 // `gym.dismissWorkoutProposal`: the lifter keeps the plan of the workout they are in.
 pub struct DismissWorkoutProposal<W, C> {
-    desk: Arc<CommandDesk<W, C>>,
+    desk: Arc<GymDesk<W, C>>,
 }
 
 impl<W, C> DismissWorkoutProposal<W, C> {
-    pub fn new(desk: Arc<CommandDesk<W, C>>) -> Self {
+    pub fn new(desk: Arc<GymDesk<W, C>>) -> Self {
         Self { desk }
     }
 
@@ -30,7 +30,7 @@ impl<W, C> DismissWorkoutProposal<W, C> {
         let args = CallArgs::new(call.args());
         let id = args.required("proposalId", WireValue::workout_proposal_id)?;
 
-        let mut rows = self.desk.rows(call);
+        let mut rows = self.desk.rows(call.intent().scope());
         rows.find(
             GymType::WorkoutProposal,
             &BTreeSet::from([id.as_str()]),

@@ -1,0 +1,32 @@
+[package]
+name = "mcp"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+actions = { path = "../actions" }
+domain = { path = "../domain" }
+service_mcp = { path = "../../../../packages/service/crates/mcp" }
+
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0.154"
+
+[dev-dependencies]
+binding = { path = "../binding" }
+storage = { path = "../storage" }
+sync_conformance = { path = "../../../../packages/sync/crates/conformance" }
+sync_core = { path = "../../../../packages/sync/crates/core" }
+sync_memory = { path = "../../../../packages/sync/crates/memory" }
+sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
+sync_server = { path = "../../../../packages/sync/crates/server" }
+
+sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "runtime-tokio"] }
+tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread"] }
+
+[[test]]
+name = "postgres"
+path = "tests/postgres/main.rs"
+
+[lints]
+workspace = true

@@ -341,11 +341,10 @@ async fn the_first_workout_a_span_crosses_is_found_by_the_span_among_ones_own() 
 async fn a_receipt_is_kept_for_its_kind_and_stands_as_it_was_first_given() {
     let john = AccountId::new("john").unwrap();
     let workout = WorkoutId::new("john-workout-1").unwrap();
-    let joined = WorkoutId::new("john-workout-2").unwrap();
     let request = Json::parse(br#"{"id": "john-workout-1"}"#).unwrap();
-    let start = Receipt::start(&workout, &joined);
+    let start = Receipt::start(&workout, &request).with_result("john-workout-2");
     let import = Receipt::import(&workout, &request);
-    let later = Receipt::start(&workout, &workout);
+    let later = Receipt::start(&workout, &request);
 
     let found = with_postgres("receipts", async |stores| {
         let registry = Arc::clone(GymSection::binding().registry());

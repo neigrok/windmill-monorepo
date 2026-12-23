@@ -7,6 +7,7 @@ use domain::ids::WorkoutId;
 use domain::movement::Seeds;
 use domain::time::EpochMillis;
 use domain::workout::Span;
+use sync_core::id::{AccountId, ScopeKey};
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, OwnScope, WriteEntry};
 
@@ -17,8 +18,8 @@ use crate::log_tables::WorkoutTable;
 use crate::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use crate::stored_rows::StoredRows;
 
-// What every command works with: the rows it reads, the workouts the log finds for it, its receipt and its answer.
-pub struct CommandDesk<W, C> {
+// What every command and every door's write works with: the rows it reads, the log's workouts, its receipt, its answer.
+pub struct GymDesk<W, C> {
     declarations: Arc<Declarations>,
     deltas: ChangeDeltas,
     refusals: Arc<WireRefusals>,
@@ -27,7 +28,7 @@ pub struct CommandDesk<W, C> {
     receipts: Arc<C>,
 }
 
-impl<W, C> CommandDesk<W, C> {
+impl<W, C> GymDesk<W, C> {
     pub fn new(
         declarations: Arc<Declarations>,
         refusals: Arc<WireRefusals>,
@@ -57,8 +58,8 @@ impl<W, C> CommandDesk<W, C> {
         &self.seeds
     }
 
-    pub fn rows(&self, call: &CommandCall<'_>) -> StoredRows {
-        StoredRows::new(Arc::clone(&self.declarations), call.intent().scope())
+    pub fn rows(&self, scope: &ScopeKey) -> StoredRows {
+        StoredRows::new(Arc::clone(&self.declarations), scope)
     }
 
     pub fn now(&self, call: &CommandCall<'_>) -> EpochMillis {
@@ -95,7 +96,7 @@ impl<W, C> CommandDesk<W, C> {
     // The open workouts with their sets: the log says which, and the engine's rows what they are.
     pub async fn find_open<T, O>(
         &self,
-        call: &CommandCall<'_>,
+        account: &AccountId,
         rows: &mut StoredRows,
         own: &mut O,
     ) -> Result<(), RuleError>
@@ -103,7 +104,6 @@ impl<W, C> CommandDesk<W, C> {
         O: OwnScope<T>,
         W: WorkoutTable<T>,
     {
-        let account = call.intent().caller();
         let open = self.workouts.find_open(own.storage(), account).await?;
 
         let ids: BTreeSet<&str> = open.iter().map(WorkoutId::as_str).collect();
@@ -114,7 +114,7 @@ impl<W, C> CommandDesk<W, C> {
     // The first finished workout but its own that the span crosses, read as the engine holds it.
     pub async fn find_crossed<T, O>(
         &self,
-        call: &CommandCall<'_>,
+        account: &AccountId,
         span: Span,
         own_id: &WorkoutId,
         rows: &mut StoredRows,
@@ -124,7 +124,6 @@ impl<W, C> CommandDesk<W, C> {
         O: OwnScope<T>,
         W: WorkoutTable<T>,
     {
-        let account = call.intent().caller();
         let crossed =
             self.workouts.find_first_crossed(own.storage(), account, span, own_id).await?;
 
@@ -134,7 +133,7 @@ impl<W, C> CommandDesk<W, C> {
 
     pub async fn find_receipt<T, O>(
         &self,
-        call: &CommandCall<'_>,
+        account: &AccountId,
         kind: ReceiptKind,
         id: &str,
         own: &mut O,
@@ -143,14 +142,13 @@ impl<W, C> CommandDesk<W, C> {
         O: OwnScope<T>,
         C: ReceiptTable<T>,
     {
-        let account = call.intent().caller();
         Ok(self.receipts.find(own.storage(), account, kind, id).await?)
     }
 
     // Written beside the change it answers for, so a refusal later in the admission takes both back.
     pub async fn add_receipt<T, O>(
         &self,
-        call: &CommandCall<'_>,
+        account: &AccountId,
         receipt: Receipt,
         own: &mut O,
     ) -> Result<(), RuleError>
@@ -158,7 +156,6 @@ impl<W, C> CommandDesk<W, C> {
         O: OwnScope<T>,
         C: ReceiptTable<T>,
     {
-        let account = call.intent().caller();
         Ok(self.receipts.add(own.storage(), account, &[receipt]).await?)
     }
 }

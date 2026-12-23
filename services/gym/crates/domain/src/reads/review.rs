@@ -5,7 +5,7 @@ use crate::ids::MovementId;
 use crate::plan::PlanEntry;
 use crate::reads::progress::{Mark, PerformedSet, Progress, WorkoutProgress};
 use crate::reads::standing::{Bests, Standing};
-use crate::values::{HeldLoad, Reps};
+use crate::values::{HeldLoad, Kg, Reps};
 use crate::workout::{LoggedSet, LoggedWorkout, Workout};
 
 // What a record beat: the best estimate, the heaviest load, or the most reps at one load. The first outranks the rest.
@@ -237,7 +237,7 @@ impl Comparison {
 pub struct Review {
     length: Duration,
     set_count: usize,
-    top_estimate_kg: Option<f64>,
+    top_estimate_kg: Option<Kg>,
     is_slight: bool,
     record: Option<PersonalRecord>,
     comparison: Option<Comparison>,
@@ -251,7 +251,7 @@ impl Review {
         let totals = Review {
             length: ended_at.since(own.started_at()),
             set_count: workout.sets().len(),
-            top_estimate_kg: WorkoutProgress::new(workout).top_estimate_kg(),
+            top_estimate_kg: WorkoutProgress::new(workout).top_estimate_kg().map(Kg::new),
             is_slight: workout.is_slight(),
             record: None,
             comparison: None,
@@ -287,7 +287,7 @@ impl Review {
     }
 
     pub fn top_estimate_kg(&self) -> Option<f64> {
-        self.top_estimate_kg
+        self.top_estimate_kg.map(Kg::get)
     }
 
     pub fn is_slight(&self) -> bool {

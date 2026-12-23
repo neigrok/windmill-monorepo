@@ -134,6 +134,17 @@ impl Statistics {
         }
     }
 
+    // The whole log's weeks, and one movement's line.
+    pub fn for_movement(self, movement: &MovementId) -> Statistics {
+        let mut movements = self.movements;
+        movements.retain(|line| line.movement == *movement);
+
+        Statistics {
+            weeks: self.weeks,
+            movements,
+        }
+    }
+
     pub fn weeks(&self) -> &[TrainedWeek] {
         &self.weeks
     }
