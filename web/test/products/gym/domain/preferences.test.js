@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { GymProduct } from '../../../../../packages/api-contract/sync/reference/gym/product.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { GymRefusals } from '../../../../src/products/gym/domain/gymRules.js';
 import { Rule, RuleBook } from '../../../../src/platform/domain-kit/rules.js';
 import { ChangePreferences, Preferences, PreferencesValue, RestSettings, RestSettingsRules, RestSettingsValue, SaveRestSettings, restSettings }

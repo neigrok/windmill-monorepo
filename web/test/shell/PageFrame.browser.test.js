@@ -15,7 +15,7 @@ import { Shell } from '/src/shell/chrome/Shell.jsx';
 import { SiteFrame, SiteHeader } from '/src/shell/marketing/SiteChrome.jsx';
 import { PageFrame } from '/src/shell/PageFrame.jsx';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
-import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
+import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import { setAppearance } from '/src/shell/appearance.js';
 import { StepDraftProvider, StepDraftNotice } from '/src/products/roadmap/step/StepDraftProvider.jsx';
 import { InlineStepDraft } from '/src/products/roadmap/step/InlineStepDraft.js';

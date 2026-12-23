@@ -7,9 +7,6 @@ import { spec } from 'node:test/reporters';
 
 // `npm run build` holds production's DSN for its bundle. Tests that report inject their own, so a failure a test provokes never reaches production's Sentry project.
 delete process.env.VITE_SENTRY_DSN;
-// A suite tests the roadmap rails it names, never the build's: `npm run build` at `own` runs the same tests as at `shared`.
-delete process.env.VITE_ROADMAP_RAILS;
-delete process.env.VITE_ROADMAP_API_BASE_URL;
 
 const requestedConcurrency = process.env.WM_TEST_CONCURRENCY;
 if (requestedConcurrency !== undefined && !['1', '2', '3', '4'].includes(requestedConcurrency)) {

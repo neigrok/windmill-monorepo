@@ -17,7 +17,7 @@ import BoardView from '/src/products/roadmap/board/BoardView.jsx';
 import { StepDetail } from '/src/products/roadmap/step/StepDetail.jsx';
 import { StepDraftProvider } from '/src/products/roadmap/step/StepDraftProvider.jsx';
 import { useInlineStepEditor } from '/src/products/roadmap/step/InlineStepEditor.jsx';
-import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
+import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import { useStepAddress, stepIsStale } from '/src/products/roadmap/step/stepAddress.js';
 import { SkillTree } from '/src/products/roadmap/model/SkillTree.js';
 import { deletable } from '/src/products/roadmap/board/acts.js';
@@ -32,7 +32,7 @@ const workspaceActs = {
   toggleSubtask: (ws, id) => ({ ...ws, subtasks: ws.subtasks.map((task) => (task.id === id ? { ...task, done: !task.done } : task)) }),
   addSubtask: (ws, label) => (label.trim() ? { ...ws, subtasks: [...ws.subtasks, { id: crypto.randomUUID(), label: label.trim(), done: false }] } : ws),
   deleteSubtask: (ws, id) => ({ ...ws, subtasks: ws.subtasks.filter((task) => task.id !== id) }),
-  setNote: (ws, note) => ({ ...ws, note }),
+  setNote: (ws, { text }) => ({ ...ws, note: text }),
   addLink: (ws, value) => {
     const link = workspaceLink(value);
     return link ? { ...ws, links: [...ws.links, { id: crypto.randomUUID(), url: link.url, title: link.title || link.domain, domain: link.domain }] } : ws;

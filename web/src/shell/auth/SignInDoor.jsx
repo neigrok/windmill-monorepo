@@ -49,7 +49,7 @@ export function useSignInDoorHost() {
 }
 
 export function SignInDoorProvider({ aiServices = pageAiServices(API_BASE), children }) {
-  const { status } = useAuth();
+  const { status, endOwedSessions } = useAuth();
   const [request, setRequest] = useState(null); // null while shut; { resume, onSent, onDismissed, reason } while open
   const [hosts, setHosts] = useState([]);
   const [urlAsked, setUrlAsked] = useState(null); // null, or { reason } once `?signin` asked for the door
@@ -107,12 +107,14 @@ export function SignInDoorProvider({ aiServices = pageAiServices(API_BASE), chil
   }, [request]);
 
   // Continue with Google tells one `sign_in_google` as the browser leaves for Google's consent, a top-level navigation and
-  // not a fetch, since the OAuth redirect must leave the SPA; Google's answer comes back as a new page.
-  const google = useCallback(() => {
+  // not a fetch, since the OAuth redirect must leave the SPA; Google's answer comes back as a new page. Every session an
+  // earlier sign-out still owes its end is ended first, so no end is on its way as that page's cookie arrives.
+  const google = useCallback(async () => {
     track('sign_in_google', { outcome: 'started' });
     aiServices.signInStarts();
+    await endOwedSessions();
     window.location.href = `${API_BASE}/v1/auth/google/start`;
-  }, [aiServices]);
+  }, [aiServices, endOwedSessions]);
 
   // With several skinned surfaces mounted, the door belongs to the innermost.
   const host = useMemo(

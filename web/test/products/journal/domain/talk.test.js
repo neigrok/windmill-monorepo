@@ -5,16 +5,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { JournalProduct } from '../../../../../packages/api-contract/sync/reference/journal/product.js';
 import { utf8 } from '../../../../src/platform/sync/core/encoding.js';
-import { JOURNAL_SCOPE } from '../../../../src/products/journal/domain/page.js';
+import { JOURNAL_SCOPE, PageDocument } from '../../../../src/products/journal/domain/page.js';
 import { refusalForm } from '../../../../src/products/journal/domain/journalRules.js';
 import { PauseRule } from '../../../../src/products/journal/domain/take.js';
 import { Talk } from '../../../../src/products/journal/domain/talk.js';
 import { HeldPage, Passage, TalkMark } from '../../../../src/products/journal/domain/talkWriting.js';
 import { SavePage } from '../../../../src/products/journal/domain/writing.js';
+import { registry } from '../../../../src/products/journal/registry.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
 import { Contract, ContractError, momentOf } from '../../../platform/domain-kit/vectors.js';
-import { journalProduct, journalRegistry } from '../../../platform/sync/oracle-adapters/journal.js';
 import { corpus } from './journalCorpus.js';
 
 /** @typedef {import('../../../../src/platform/domain-kit/values.js').Json} Json */
@@ -109,19 +110,17 @@ class StoryStore {
     this.page = page;
     /** @type {any} */
     this.mark = mark;
-    /** @type {Record<string, Json>} */
-    this.devices = {};
   }
 
-  // What the journal's reader reads at an instant: the story's page as the record of the day it asks for, the mark and every device row a save wrote.
+  // What the journal's reader reads at an instant: the story's page as the record of the day it asks for, and the mark.
   /** @param {number} at @param {LocalDay} day */
   scene(at, day) {
     const stamp = '1000:0:r_aaaaaaaaaaaa';
     const rows = this.page === null ? [] : [{ t: 'page', id: day.text, seq: 10,
-      f: { mood: [null, stamp], energy: [null, stamp], source: [this.page.source, stamp], documentStamp: [{ ms: 0, counter: 0, actor: '' }, stamp] },
+      f: { mood: [null, stamp], energy: [null, stamp], source: [this.page.source, stamp] },
       x: { body: { text: this.page.body, rev: 1, merged: false } } }];
-    const devices = { ...this.devices, ...(this.mark === null ? {} : { [TalkMark.key]: this.mark }) };
-    return { records: { drawn: rows }, now: at, offsetSeconds: this.offsetSeconds, actor: 'writer:a', devices };
+    const devices = this.mark === null ? {} : { [TalkMark.key]: this.mark };
+    return { records: { drawn: rows }, now: at, offsetSeconds: this.offsetSeconds, devices };
   }
 
   // The page's text as the journal reads it: a page that holds no text is none.
@@ -144,14 +143,14 @@ class StoryStore {
     if (form.decision.unchanged !== undefined) return;
     const gesture = form.decision.write?.gesture;
     if (gesture === undefined) throw new ContractError('a save of the take was refused');
-    if (gesture.cmd !== null) {
-      const body = text(gesture.cmd.args.body);
-      this.page = Passage.holdsText(body) ? { body, source: gesture.cmd.args.source } : null;
+    // The stories' store takes a save's page whole; joining it to another hand's is the engine's, and its own corpus holds that.
+    if (gesture.changes.some((/** @type {any} */ change) => change.t === 'page')) {
+      const { body = '', source = 'typed' } = save.edit?.document ?? {};
+      this.page = Passage.holdsText(body) ? { body, source } : null;
     }
     for (const { key, value } of gesture.local) {
-      if (key === TalkMark.key) this.mark = value;
-      else if (value === null) delete this.devices[key];
-      else this.devices[key] = value;
+      if (key !== TalkMark.key) throw new ContractError('a save of the take writes another device row');
+      this.mark = value;
     }
   }
 }
@@ -199,9 +198,10 @@ class PassageWitness {
     const byTake = save.whilePage === null;
     if (byTake && save.mark !== null) for (const session of save.mark.sessions) this.calls.add(session.callId);
     const own = byTake || save.mark !== null && save.mark.sessions.every((session) => this.calls.has(session.callId));
-    this.leaves.push({ text: store.text, mark: store.mark, written: own ? save.body : null, byTake });
-    if (!own || save.body === null) return;
-    this.own = save.body;
+    const body = save.edit?.document.body ?? null;
+    this.leaves.push({ text: store.text, mark: store.mark, written: own ? body : null, byTake });
+    if (!own || body === null) return;
+    this.own = body;
     if (byTake) this.paged = true;
   }
 
@@ -401,14 +401,14 @@ test('an Undo not saved is not offered again once its day has gone', () => {
   assert.deepEqual([offeredAfterTold(midnight - 500), offeredAfterTold(midnight + 1_000)], [true, false]);
 });
 
-// The page arrives between the press and the first settled turn. Told that a step's save was lost after its page was written, the
-// take still knows the page it joined for its own save, and goes on in it.
+// The account's page arrives between the press and the first settled turn. The take goes on from the page it found, an empty one,
+// told in between that a step's save was lost after its page was written, and the account joins its words to its own.
 test('words spoken on a day not read yet join the page the account holds, once', async () => {
-  const account = await Harness.open({ registry: journalRegistry, product: journalProduct, scope: JOURNAL_SCOPE, start: 1_790_856_000_000 });
+  const account = await Harness.open({ registry, product: new JournalProduct(), scope: JOURNAL_SCOPE, start: 1_790_856_000_000 });
   await account.sync();
   const here = await account.device();
   try {
-    await account.runner.run(new SavePage({ day: account.runner.moment().today.text, document: { body: 'Account words.', mood: 7, energy: null, source: 'typed' } }));
+    await account.runner.run(new SavePage({ day: account.runner.moment().today, document: new PageDocument({ body: 'Account words.', mood: 7 }), typedOver: new PageDocument() }));
     const talk = new Talk();
     const step = async (/** @type {TakeInput} */ given) => {
       await here.advance(100);
@@ -421,15 +421,15 @@ test('words spoken on a day not read yet join the page the account holds, once',
     const pressed = await step({ kind: 'press' });
     await heard({ type: 'started' });
     await account.sync();
-    const joined = [await heard({ type: 'turn', turn: 1, text: 'Walked.' }), await step({ kind: 'unsaved' }), await heard({ type: 'turn', turn: 2, text: 'Then soup.' })];
+    const saved = [await heard({ type: 'turn', turn: 1, text: 'Walked.' }), await step({ kind: 'unsaved' }), await heard({ type: 'turn', turn: 2, text: 'Then soup.' })];
     await step({ kind: 'end' });
-    joined.push(await heard({ type: 'ended', code: null, text: 'Walked. Then soup.' }));
+    saved.push(await heard({ type: 'ended', code: null, text: 'Walked. Then soup.' }));
     await account.sync();
 
-    const page = (/** @type {string} */ words) => ({ body: `Account words.\n\n${words}`, mood: 7, energy: null, source: 'spoken' });
+    const joined = { body: 'Account words.\n\nWalked. Then soup.', mood: 7, energy: null, source: 'spoken' };
     assert.equal(pressed, null);
-    assert.deepEqual(joined, ['Walked.', 'Walked.', 'Walked. Then soup.', 'Walked. Then soup.'].map(page));
-    assert.deepEqual(account.runner.read(JOURNAL_SCOPE, HeldPage.read).page?.fields(), page('Walked. Then soup.'));
+    assert.deepEqual(saved.map((held) => held?.body), ['Walked.', 'Walked.', 'Walked. Then soup.', 'Walked. Then soup.']);
+    for (const phone of [here, account]) assert.deepEqual(phone.runner.read(JOURNAL_SCOPE, HeldPage.read).page?.fields(), joined);
   } finally { account.close(); here.close(); }
 });
 

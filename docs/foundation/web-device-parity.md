@@ -18,8 +18,7 @@ rack having been written as it changed; gym's device work and its merge, the que
 a workout the account cannot take in The log, a proposal issued again and the copies the account took let go. Gym's
 Coach takes its turn in the browser and is open during a workout, beside the rack on a desk and over it on a phone,
 where it proposes a change to the workout that the person applies on the browser's copy (§4). The browser
-counts a store it cleared (§7) once, with its event. A browser that cannot keep a copy is not supported (§7, R-7), and
-every sign-out forgets the journal's pages no account claims (R-9). The
+counts a store it cleared (§7) once, with its event. A browser that cannot keep a copy is not supported (§7, R-7). The
 boards for a workout on the web and the signed-out gym are approved (R-10). The build order lives in the Web as a device roadmap tree, which the dogfood tree
 (`t_9362d9bc883e0a1e`) opens from the node `web-device-parity`.
 
@@ -78,8 +77,8 @@ Signed out, the gym room is the room, on the browser's `anon` replica.
 - **What it says.** Nothing of where the work is kept, as on the iPhone. A browser can clear a
   site's data where a phone cannot, and the room does not say so. (R-6)
 
-**Sign-in.** Gym supplies what the engine's lineage rule asks of a product, as journal does, and
-what the phones do before the replica changes:
+**Sign-in.** Gym supplies what the engine's lineage rule asks of a product, and what the phones do
+before the replica changes:
 
 - a hook the shell runs before it signs in or finishes a sign-out: the rack is written, then each
   signed-out workout is saved for adoption, and a workout still open has its sets recorded with it;
@@ -132,14 +131,13 @@ The web logs a workout (R-2). It is no longer only a mirror.
   the site and kept by the service worker's cache of assets after first use, and its weights are
   kept in a cache the worker names. Neither joins the offline shell, whose budget they exceed many
   times. Before first use, search by meaning says it needs a connection.
-- **Writes** all go through the kit's runner. What the journal's bundle before the engine kept in a
-  browser's storage is carried into the replica each seat's pages belong to, while that replica is
-  active, as the domain's actions pinned to the engine's active binding, with a ledger in the
-  replica's device row `carry:<seat>`; a page leaves the browser's storage only once the ledger records
-  it, so it is carried once, whichever replica comes next. The pages that bundle could not attribute
-  stay in the browser's storage until Settings restores them, through the runner, which takes an
-  account, or discards those listed, signed in or out, which writes nothing to the engine; every
-  sign-out forgets them (R-9).
+- **Writes** all go through the kit's runner. An editor saves a page over the text it was typed over
+  (engine A.3), in one writing at a time. A page the rules refuse, or one the store does not keep, stays
+  with the tab, whatever room is open, and says why until a save lands. While words are not saved, the
+  browser asks before it closes, reloads or leaves the page, and saves those that only waited for a
+  pause. Words typed under one account go to another seat only with the person's next change, and then
+  only those the account had not saved.
+- **What older bundles kept** in a browser's storage is deleted unread, as every older store is.
 - Echoes and Talk are the server's by nature on every surface (§6).
 
 ## §6 What stays a backend call
@@ -163,17 +161,18 @@ A browser that refuses a store, blocks it or fills it is not supported (R-7). Th
 storage; where that is denied, nothing is shown.
 
 **Cleared.** A browser can clear a site's storage and keep its session cookie, so the page starts as a new device and
-every change it had not sent is gone. The backend remembers each session's replica, the browser counts a clear once,
+every change it had not sent is gone. The backend remembers each session's replicas, the browser counts a clear of each store once,
 and nothing tells the person (R-7; [open problems](local-first-open-problems.md) LP-4).
 
-- **What the backend keeps.** Each product's service reports the replica of every push it answered `200` as the replica of the
+- **What the backend keeps.** Each product keeps its own store, so each can be cleared, and is told, on its own.
+  Each product's service reports the replica of every push it answered `200` as the replica of the
   session it was served through, the cookie's when the request sends one, else the bearer's. `GET /v1/me` reads its caller
   from the same header lines by the same rule (engine §9.1), so it answers that session's replica of each product, as
   `roadmapReplica`, `gymReplica` and `journalReplica`, each `null` until the session's first accepted push of that product
   ([backend/AUTH.md](../../backend/AUTH.md)). A new sign-in is a new session, so all three start at `null`.
 - **What is not a clear.** A re-identify gives the active replica a new id within one session (a push answered
   `replica-forked`, `replica-foreign` or `gap`, and an epoch change; engine §7.11), and the product's field names the old id
-  until the new one's first accepted push. So the browser counts a clear of a product's store only when its field is none of the
+  until the new one's first accepted push. So a store counts a clear only when its product's field is none of the
   replica ids that store has held that a session can still name (its replicas' and the latest it let go), and
   says nothing on `null`.
 
@@ -244,5 +243,5 @@ the iPhone's gym offers no Undo for a delete, where Android and the web hold one
 | R-6 | Whether a signed-out room says its work lives in this browser only | It says nothing. (2026-11-17) |
 | R-7 | A browser that cannot keep a copy (refused, blocked, full, cleared) | Not supported: no replica in memory and no screen for those states. The problems it leaves are gathered, for every surface, in [open problems](local-first-open-problems.md). (2026-11-25) |
 | R-8 | Whether revoking a session clears that device's copy | Not built: the server would have to remember revoked sessions ([open problems](local-first-open-problems.md) LP-1). (2026-11-25) |
-| R-9 | Data no account can be shown to own | Forgotten at sign-out, as the journal's pages from before the engine that no account claims are. (2026-11-25) |
+| R-9 | Data no account can be shown to own | Forgotten at sign-out, as the journal's pages from before the engine that no account claimed were. None is left since each product's store starts empty. (2026-11-25, 2026-12-23) |
 | R-10 | The boards for a workout on the web and the gym signed out | Approved as drawn (Gym file, Web page, WD1–WD9), the drawing answering the questions on their READ ME. (2026-11-25) |

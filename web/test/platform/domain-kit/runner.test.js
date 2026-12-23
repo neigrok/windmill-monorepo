@@ -24,8 +24,9 @@ import { Remove } from '../../../src/platform/domain-kit/standardActions.js';
 import { FixedZone } from '../../../src/platform/domain-kit/time.js';
 import { Valid } from '../../../src/platform/domain-kit/validation.js';
 import { Fault, Path, Violation } from '../../../src/platform/domain-kit/values.js';
-import { environment, tick, until } from '../sync/fakes.js';
-import { OTHER, product, productScope, row, serverState, st, treeScope } from '../sync/oracle-adapters/fixtures.js';
+import { environment, leading, tick, until } from '../sync/fakes.js';
+import { signIn } from '../sync/signIn.js';
+import { OTHER, product, productScope, row, serverState, st, treeScope } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 import { Harness } from './harness.js';
 import { PROBE_SCOPE, PROBE_TREE, Probe, ProbeRefusals, probeCommand, probeValue } from './probe.js';
 import { Contract, momentOf, probeRegistry, viewRecords } from './vectors.js';
@@ -159,9 +160,9 @@ test('a follower tab reads a scope nothing holds there as the device last stored
   })));
   const leader = await BrowserSyncEngine.open(env.options);
   await leader.start();
-  await until(() => leader.leader);
+  await leading(leader);
   /** @type {any} */ (env.transport).account = 'A';
-  await leader.signIn('A');
+  await signIn(leader, 'A');
   const follower = await BrowserSyncEngine.open(env.options);
   await follower.start();
   for (let turn = 0; turn < 20; turn++) await tick();
@@ -203,9 +204,9 @@ test('reads of a scope nobody holds, on a started and signed-in engine, ask the 
   const engine = await BrowserSyncEngine.open(env.options);
   engine.observe(PROBE_SCOPE);
   await engine.start();
-  await until(() => engine.leader);
+  await leading(engine);
   /** @type {any} */ (env.transport).account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   const runner = new ActionRunner(new EngineReplica(engine), env.options.registry, new FixedZone(0));
   for (let turn = 0; turn < 20; turn++) await Promise.resolve();
   const before = { requests: env.requests.length, timers: [...env.timers.tasks.keys()], scopes: engine.scopes() };
@@ -354,6 +355,33 @@ test('anonymous command replacement and its device snapshot survive an aborted c
   assert.equal(removed.kind, 'committed');
   assert.deepEqual(removed.kind === 'committed' && { localIds: removed.receipt.localIds, superseded: removed.receipt.superseded },
     { localIds: [], superseded: [secondReceipt.gestureId] });
+  engine.close();
+});
+
+test('a copy signed out answers the writes of a record that wait to be sent, oldest first, and a copy an account holds answers none', async () => {
+  const { env, engine, runner } = await open();
+  const card = runner.mint(Probe.card);
+  const other = new Id('othercard0000001', Probe.card);
+  /** @param {Id<any>} id @param {string} title */
+  const written = (id, title) => runner.run(action(PROBE_SCOPE, (read) => read.repository(Probe.card).find(id, 'drawn'), (held) => {
+    const plan = new Plan();
+    const valid = new Valid(probeValue(Probe.card, id.record, { title }), momentOf({}));
+    if (held === null) plan.insert(valid, null);
+    else plan.update(valid, { fields: ['title'] });
+    return Decision.write(plan, held);
+  }));
+  /** @param {any} outcome */
+  const gesture = (outcome) => outcome.kind === 'committed' ? outcome.receipt.gestureId : assert.fail('not committed');
+  const waiting = () => runner.read(PROBE_SCOPE, (read) => read.unsentWrites(card));
+
+  const made = gesture(await written(card, 'Small task'));
+  await written(other, 'Another task');
+  const renamed = gesture(await written(card, 'Big task'));
+  const signedOut = waiting();
+  Object.assign(env.transport, { account: 'A' });
+  await signIn(engine, 'A');
+
+  assert.deepEqual({ signedOut, bound: waiting() }, { signedOut: [made, renamed], bound: [] });
   engine.close();
 });
 
@@ -528,11 +556,11 @@ test('dynamic drafts persist independently by scope and a scoped held removal un
 // in between, the sign-in that binds the anon replica in place included, rejects the run before the act loads.
 /** @type {Record<string, { before: (engine: any) => Promise<unknown>, change: (engine: any) => Promise<{ complete: boolean }> }>} */
 const bindingChanges = {
-  'a sign-in to a new replica': { before: async () => {}, change: (engine) => engine.signIn('A') },
+  'a sign-in to a new replica': { before: async () => {}, change: (engine) => signIn(engine, 'A') },
   'a sign-in that binds the anon replica in place': {
     before: (engine) => engine.commit(PROBE_SCOPE, [{ op: 'create', t: 'card', id: 'card0009', f: { title: 'made signed out' } }]),
-    change: (engine) => engine.signIn('A') },
-  'a sign-out': { before: (engine) => engine.signIn('A'), change: (engine) => engine.finishSignOut({ choice: 'keep' }) },
+    change: (engine) => signIn(engine, 'A') },
+  'a sign-out': { before: (engine) => signIn(engine, 'A'), change: (engine) => engine.finishSignOut({ choice: 'keep' }) },
 };
 for (const [name, { before, change }] of Object.entries(bindingChanges)) for (const run of ['runAct', 'runComposed']) {
   test(`${run} planned before ${name} throws ReplicaChanged before it loads and writes nothing, and runs under the new binding`, async () => {

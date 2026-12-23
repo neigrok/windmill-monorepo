@@ -6,7 +6,6 @@ import { LegendRead } from '../../../../src/products/roadmap/domain/reads.js';
 
 import {
   DEFAULT_KINDS,
-  GENESIS_STAMP,
   deriveLegend,
   withCounts,
   inUseCount,
@@ -45,7 +44,6 @@ test('an empty tree with no saved legend is born as the genesis seed itself', ()
   ]);
   // Returned BY REFERENCE: the genesis seed is shared byte-for-byte with the backend, never mutate it.
   assert.equal(derived, DEFAULT_KINDS);
-  assert.equal(GENESIS_STAMP, '1:0:genesis');
 });
 
 test('with no saved legend the legend is exactly the hues in use, in palette order', () => {

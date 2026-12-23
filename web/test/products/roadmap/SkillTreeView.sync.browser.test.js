@@ -69,7 +69,7 @@ for (const width of [320, 390, 744, 1440]) {
       // The server holds the rename's push until the room has said Saving.
       let answer;
       const answered = new Promise((resolve) => { answer = resolve; });
-      await page.route('**/v1/sync/push', async (route) => { await answered; await route.continue(); });
+      await page.route('**/roadmap/v1/sync/push', async (route) => { await answered; await route.continue(); });
       await page.evaluate(() => window.session.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Read gusts' }));
       // The rename stands on the device's copy, waiting for the server, before the clock moves.
       await page.waitForFunction(() => window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'));

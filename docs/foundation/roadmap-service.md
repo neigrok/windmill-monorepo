@@ -641,7 +641,7 @@ backend owns sessions, so the service resolves each token through it:
   for each of the account's grants: the transaction that raises it also records a revocation owed for each,
   and the backend calls the revoke door by each grant's id (§8.5) until it is acknowledged, as in step 2.
 
-  So no frame follows a deletion, as engine.md §6.8 requires (engine.md §2.4 Product rails). The door took a
+  So no frame follows a deletion, as engine.md §6.8 requires (engine.md §2.4 One registry a product). The door took a
   session's id, `{sid}`, until MCP credentials came through resolution; it takes any credential's id now, the
   platform keeping one id space across kinds.
 - **The session's replica.** For engine.md §6.2 step 7, a push answered `200` reports its replica to

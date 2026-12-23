@@ -20,7 +20,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
 import { CONSTANTS } from '../../../../../packages/api-contract/sync/reference/core/constants.js';
-import { Registry } from '../../../../../packages/api-contract/sync/reference/core/registry.js';
+import { registry } from '../../../../src/products/roadmap/registry.js';
 import { ServerState } from '../../../../../packages/api-contract/sync/reference/server/state.js';
 import { hello, pull } from '../../../../../packages/api-contract/sync/reference/server/pull.js';
 import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
@@ -31,8 +31,6 @@ import { scene } from '../skillTreeViewHost.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
-const registryJson = readFileSync(new URL('../../../../../packages/api-contract/sync/roadmap.registry.json', import.meta.url), 'utf8');
-const registry = new Registry(JSON.parse(registryJson));
 
 export const TREE = 't_5a11000000000001';
 export const DONE = ['course', 'parts', 'rig'];
@@ -45,11 +43,12 @@ const DESCRIPTIONS = { course: 'Book a beginner course with time on the water.',
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { Registry } from '${root}../packages/api-contract/sync/reference/core/registry.js';
+import { registry } from '/src/products/roadmap/registry.js';
 import { HttpTransport } from '/src/platform/sync/transport.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
 import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
 import { StoreName } from '/src/platform/sync/store.js';
+import { signIn } from '/test/platform/sync/signIn.js';
 import { roadmapRoutes } from '/src/products/roadmap/routes.js';
 import { roadmapCoachOf } from '/src/products/roadmap/coach/roadmapCoach.js';
 import { pageAiServices, StoredCopyOut } from '/src/platform/ai-services/aiServices.js';
@@ -60,7 +59,7 @@ import { readNavigation, subscribeNavigation } from '/src/shell/navigation.js';
 import { RoomActions, useRoomActions } from '/src/shell/roomActions.jsx';
 import { ProductSessions } from '/src/shell/ProductSessions.jsx';
 import { StepDraftProvider, StepDraftNotice } from '/src/products/roadmap/step/StepDraftProvider.jsx';
-import { DocumentDataScope } from '/src/shell/auth/accountChange.js';
+import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import { stepDraftSession } from '/src/products/roadmap/step/StepDraftSession.js';
 import '/src/styles/global.css';
 import '/src/shell/page-frame.css';
@@ -86,18 +85,17 @@ if (params.get('coach') !== 'unasked') {
 }
 pageAiServices(API_BASE).signedInAs(null);
 const boot = crypto.randomUUID();
-const transport = new HttpTransport({ schema: 13, base: '', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
+const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
   socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
   fetch: (url, options) => (online ? fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-account': account ?? '' } })
     : Promise.reject(new TypeError('Failed to fetch'))) });
-const registry = new Registry(${registryJson});
-const replicas = new SyncReplicas([new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) })]);
+const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
 const engine = await replicas.seat.open({ transport, appVersion: '1',
-  credentials: { clear: async () => {} }, telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
+  telemetry: { event() {}, failure(operation) { window.syncFailures.push(operation); } } });
 window.engine = engine;
 // The page's Coach, for a test to ask of it what no screen starts and to put it in a state no played round reaches.
 window.pageCoach = () => roadmapCoachOf(engine);
-if (account && engine.device.activeReplica.meta.state !== 'bound') await engine.signIn(account);
+if (account && engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, account);
 replicas.seat.publish({ signedIn: Boolean(account) });
 if (params.has('seed')) {
   const steps = ${JSON.stringify(learnToSailNodes.map((step, at) => ({ ...step, description: DESCRIPTIONS[step.id], ord: `a${at}` })))};
@@ -239,9 +237,9 @@ export async function startCoachRoom({ realScene = false } = {}) {
   const http = createServer(async (request, response) => {
     const url = new URL(request.url, 'http://localhost');
     const json = (status, body) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)); };
-    if (url.pathname.startsWith('/v1/sync/')) {
+    if (url.pathname.startsWith('/roadmap/v1/sync/')) {
       const account = request.headers['x-fixture-account'] || null;
-      const endpoint = url.pathname.slice('/v1/sync/'.length);
+      const endpoint = url.pathname.slice('/roadmap/v1/sync/'.length);
       let text = '';
       for await (const chunk of request) text += chunk;
       if (endpoint === 'hello') {

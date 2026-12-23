@@ -6,10 +6,11 @@ import { register } from 'node:module';
 import React from 'react';
 import { hello } from '../../../../packages/api-contract/sync/reference/server/pull.js';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
-import { registry } from '../../../src/platform/sync/schema.js';
+import { registry } from '../../../src/products/gym/registry.js';
 import { SyncReplicasContext } from '../../../src/platform/sync/react.js';
 import { goneIds, hiddenIds } from '../../../src/products/gym/withheld.js';
 import { environment, heldReplicas } from '../../platform/sync/fakes.js';
+import { signIn } from '../../platform/sync/signIn.js';
 
 const { ReactCurrentDispatcher } = React.__SECRET_INTERNALS_DO_NOT_USE_OR_YOU_WILL_BE_FIRED;
 
@@ -189,7 +190,7 @@ export async function gymAccount(t, records = []) {
     return pending;
   };
   t.after(() => engine.close());
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await engine.write(null, (device) => {
     const replica = device.activeReplica;
     records.forEach((row, index) => replica.putConfirmed('self/gym', { ...row, seq: index + 1 }));

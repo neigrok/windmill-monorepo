@@ -2,20 +2,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { environment } from './fakes.js';
+import { signIn } from './signIn.js';
 
 test('pending sign-out refuses sign-in without an auth failure or hello request', async (t) => {
   const env = environment();
   const engine = await BrowserSyncEngine.open(env.options);
   t.after(() => engine.close());
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   engine.setOnline(false);
   await engine.beginSignOut();
   const before = structuredClone(env.requests);
-  await assert.rejects(engine.signIn('A'), /finish or cancel sign-out before signing in/);
+  await assert.rejects(signIn(engine, 'A'), /finish or cancel sign-out before signing in/);
   assert.deepEqual(env.requests, before);
   assert.deepEqual(env.failures, []);
-  assert.equal(engine.authenticating, 0);
 });
 
 test('sign-out without a fence preserves completion behavior', async (t) => {
@@ -23,7 +23,7 @@ test('sign-out without a fence preserves completion behavior', async (t) => {
   const engine = await BrowserSyncEngine.open(env.options);
   t.after(() => engine.close());
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   assert.equal((await engine.finishSignOut({ choice: 'keep' })).complete, true);
   assert.equal(engine.device.activeReplica.meta.state, 'anon');
 });
@@ -33,7 +33,7 @@ test('counted mismatch and store refusal before the callback never fence', async
   const engine = await BrowserSyncEngine.open(env.options);
   t.after(() => engine.close());
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   await engine.commit('self/probe', [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'private' } }]);
   const calls = [];
   const result = await engine.finishSignOut({ choice: 'discard', counted: [], beforeSignOutCommit: () => calls.push('fence') });
@@ -51,7 +51,7 @@ test('fence sees the published bound holder while the isolated transaction has s
   const engine = await BrowserSyncEngine.open(env.options);
   t.after(() => engine.close());
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   const before = JSON.stringify(engine.device.toJSON());
   const calls = [];
   const transact = engine.store.transact.bind(engine.store);
@@ -75,7 +75,7 @@ test('throwing or asynchronous fences abort before persistence and publication',
   const engine = await BrowserSyncEngine.open(env.options);
   t.after(() => engine.close());
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   for (const callback of [() => { throw new Error('fence failed'); }, () => Promise.resolve()]) {
     await assert.rejects(engine.finishSignOut({ choice: 'keep', beforeSignOutCommit: callback }));
     assert.equal(engine.device.activeReplica.meta.account, 'A');
@@ -89,7 +89,7 @@ test('fence precedes persistence and stays visible while committed publication i
   const engine = await BrowserSyncEngine.open(env.options);
   t.after(() => engine.close());
   env.transport.account = 'A';
-  await engine.signIn('A');
+  await signIn(engine, 'A');
   const transact = engine.store.transact.bind(engine.store);
   let resume;
   let stored;

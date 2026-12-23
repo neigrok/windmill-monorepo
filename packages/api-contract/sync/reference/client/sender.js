@@ -115,8 +115,9 @@ function pushRequest(meta, intents) {
 }
 
 // A push response, its results in ascending n, in batches of any size (each result here). A replica that
-// holds no epoch takes the answer's in its first batch (with no result, in the one that sets
-// ackThrough), so no entry is acked under a null serverEpoch.
+// holds no epoch takes the answer's in its first batch (with no result, in the last), so no entry is acked under a
+// null serverEpoch. ackThrough moves to the last result the answer carries and no further: the server prunes what it
+// covers, and `lastN` may lie past a push that carried fewer entries than it holds results for.
 // After a 400 or 413 on several intents it answers {limit}, ⌈count/2⌉, which the caller's next nextPush
 // passes to resend the first half by n; otherwise nothing. Every 400, and a 200 with an unreadable receipt,
 // emits sync-push-malformed. After a 409 or an epoch change the instance takes a new actor (§7.11). A 401,
@@ -200,7 +201,8 @@ export function onPushResponse(replica, ctx, request, response, timing, { dieAft
   if (status !== 200) return undefined;
 
   let left = dieAfter;
-  for (const result of [...body.results].sort((a, b) => a.n - b.n)) {
+  const results = [...body.results].sort((a, b) => a.n - b.n);
+  for (const result of results) {
     const entry = replica.entries().find((candidate) => candidate.state === 'sent' && candidate.n === result.n);
     if (!entry) continue;
     if (left <= 0) return undefined;
@@ -208,7 +210,7 @@ export function onPushResponse(replica, ctx, request, response, timing, { dieAft
     applyPushResult(replica, ctx, result, body, unreadable);
   }
   meta.serverEpoch ??= body.epoch;
-  meta.ackThrough = body.retry ? Math.min(body.lastN, body.retry.n - 1) : body.lastN;
+  meta.ackThrough = results.at(-1)?.n ?? meta.ackThrough;
   return undefined;
 }
 

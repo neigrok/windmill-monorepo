@@ -82,7 +82,7 @@ test('loadProgress folds the server frame into the overlay to open at, credentia
   const body = {
     marks: [
       { node: 'a', status: 'complete', at: '900:0:r_phone', markedAt: 1700000000000 },
-      { node: 'b', status: 'active', at: '910:0:r_phone', markedAt: 1700000600000 },
+      { node: 'b', status: 'none', at: '910:0:r_phone', markedAt: 1700000600000 },
       { node: 'c', status: 'none', at: '920:0:r_phone', markedAt: 1700000700000 },
     ],
   };

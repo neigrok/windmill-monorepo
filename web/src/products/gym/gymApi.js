@@ -1,8 +1,8 @@
 import { API_BASE } from '../../shell/apiBase.js';
-import { registry } from '../../platform/sync/schema.js';
+import { registry } from './registry.js';
 import { GymError } from './errors.js';
 
-const base = `${API_BASE}/v1/gym`;
+const base = `${API_BASE}/gym/v1`;
 
 async function call(path, options = {}) {
   const response = await fetch(`${base}${path}`, {

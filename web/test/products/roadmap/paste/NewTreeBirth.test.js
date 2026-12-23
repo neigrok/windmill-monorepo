@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { navigationBrowser } from '../../../shell/navigationBrowser.mjs';
 import { browserWith, elementsOf, loadScreen, provideReplicas, renderHook, textOf } from '../../gym/harness.mjs';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/roadmap/registry.js';
 import { SyncReplicas, SyncSession } from '../../../../src/platform/sync/session.js';
 import { StoreName } from '../../../../src/platform/sync/store.js';
 
@@ -23,7 +23,7 @@ function door(t, { status, refused }) {
   globalThis.window.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: globalThis.window.localStorage });
 
-  const session = new SyncSession({ registry, storeName: StoreName.shared(), base: '', products: Object.keys(registry.products) });
+  const session = new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '' });
   session.publish({ error: refused });
   provideReplicas(t, new SyncReplicas([session]));
 

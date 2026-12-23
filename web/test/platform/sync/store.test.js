@@ -3,11 +3,10 @@ import test from 'node:test';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import v8 from 'node:v8';
 import vm from 'node:vm';
-import { IndexedDBStore, STORE_VERSION, StoreName, StoreOpenFailure, WriterSlice, sharedRows } from '../../../src/platform/sync/store.js';
+import { IndexedDBStore, STORE_VERSION, StoreName, WriterSlice, sharedRows } from '../../../src/platform/sync/store.js';
 import { commit } from '../../../../packages/api-contract/sync/reference/client/commit.js';
 import { reidentify } from '../../../../packages/api-contract/sync/reference/client/lifecycle.js';
-import { registry } from './oracle-adapters/fixtures.js';
-import { versionOneFixture } from './store-v1.js';
+import { registry } from '../../../../packages/api-contract/sync/reference/vectors/fixtures.js';
 
 const id = 'rp_00000000000000000000000000000001';
 const context = (device) => ({ registry, device, actor: 'r_aaaaaaaaaaaa', deviceNow: 100,
@@ -15,30 +14,31 @@ const context = (device) => ({ registry, device, actor: 'r_aaaaaaaaaaaa', device
 const gesture = (device) => commit(device.activeReplica, context(device), 'self/probe',
   [{ op: 'create', t: 'card', id: 'card0001', f: { title: 'private words' } }], { hold: true });
 
-test('the shared replica keeps today\'s database and lock names, and a replica of other rails shares none of them', async () => {
-  const names = [StoreName.shared(), new StoreName('probe')].map((name) => {
-    const locks = name.locks(4);
+test('two stores share neither a database, a lock nor a channel', async () => {
+  const names = [new StoreName('probe'), new StoreName('gym')].map((name) => {
+    const locks = name.locks(1);
     return { database: name.database(), start: locks.start, tab: locks.tab, replica: locks.replica('rp_1') };
   });
 
   assert.deepEqual(names, [
-    { database: 'wm-sync', start: 'wm-tab-start@4', tab: 'wm-tab@4', replica: 'wm-sync@4:rp_1' },
-    { database: 'wm-sync/probe', start: 'wm-tab-start/probe@4', tab: 'wm-tab/probe@4', replica: 'wm-sync/probe@4:rp_1' },
+    { database: 'wm-sync/probe', start: 'wm-tab-start/probe@1', tab: 'wm-tab/probe@1', replica: 'wm-sync/probe@1:rp_1' },
+    { database: 'wm-sync/gym', start: 'wm-tab-start/gym@1', tab: 'wm-tab/gym@1', replica: 'wm-sync/gym@1:rp_1' },
   ]);
 
   const indexedDB = new IDBFactory();
-  const shared = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => 'rp_shared' });
   const probe = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('probe'), newReplicaId: () => 'rp_probe' });
-  const held = await Promise.all([shared, probe].map(async (store) => (await store.read()).device.activeReplica.id));
+  const gym = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('gym'), newReplicaId: () => 'rp_gym' });
+  const held = await Promise.all([probe, gym].map(async (store) => (await store.read()).device.activeReplica.id));
   const databases = (await indexedDB.databases()).map((database) => database.name).sort();
 
-  assert.deepEqual({ held, databases }, { held: ['rp_shared', 'rp_probe'], databases: ['wm-sync', 'wm-sync/probe'] });
+  assert.deepEqual({ held, databases }, { held: ['rp_probe', 'rp_gym'], databases: ['wm-sync/gym', 'wm-sync/probe'] });
   assert.throws(() => new StoreName('Probe Rails'), { message: 'a store name is lowercase letters, digits and dashes: "Probe Rails"' });
-  [shared, probe].forEach((store) => store.close());
+  assert.throws(() => new StoreName(), { message: 'a store name is lowercase letters, digits and dashes: undefined' });
+  [probe, gym].forEach((store) => store.close());
 });
 
 test('concurrent read-and-commit transactions cannot overwrite each other', async () => {
-  const first = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const first = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), name: new StoreName('test'), newReplicaId: () => id });
   const stores = [first, await first.reopen()];
   await Promise.all(stores.map((store, index) => store.transact((device) => {
     const rows = device.activeReplica.deviceRows('probe');
@@ -53,7 +53,7 @@ test('concurrent read-and-commit transactions cannot overwrite each other', asyn
 });
 
 test('a write edits only copies the store owns: a value handed in, an aborted edit or a swapped object never reaches the next write', async () => {
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), name: new StoreName('test'), newReplicaId: () => id });
   const held = { label: 'kept' };
   await store.transact((device) => {
     gesture(device);
@@ -85,7 +85,7 @@ test('a write edits only copies the store owns: a value handed in, an aborted ed
 });
 
 test('re-identify keeps the replica\'s handle and its confirmed rows, through a reopen', async () => {
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), name: new StoreName('test'), newReplicaId: () => id });
   await store.transact((device) => device.activeReplica.putConfirmed('self/probe',
     { t: 'card', id: 'card0001', seq: 1, rc: 1, ru: 1, life: ['alive', '1:0:srv'], born: '1:0:srv' }));
   const before = await store.read();
@@ -97,7 +97,7 @@ test('re-identify keeps the replica\'s handle and its confirmed rows, through a 
 });
 
 test('throwing or asynchronous transaction callbacks persist nothing', async () => {
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), name: new StoreName('test'), newReplicaId: () => id });
   const before = (await store.read()).device.toJSON();
   await assert.rejects(store.transact((device) => { gesture(device); throw new Error('abort'); }));
   await assert.rejects(store.transact(async (device) => { gesture(device); }));
@@ -106,7 +106,7 @@ test('throwing or asynchronous transaction callbacks persist nothing', async () 
 });
 
 test('reads share frozen rows, and a write that leaves a scope alone keeps its rows\' identity', async () => {
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), name: new StoreName('test'), newReplicaId: () => id });
   await store.transact((device) => device.activeReplica.putConfirmed('self/probe', { t: 'card', id: 'card0001', seq: 1 }));
   const rows = (await store.read()).device.activeReplica.confirmed['self/probe'];
   assert.equal(Object.isFrozen(rows) && Object.values(rows).every(Object.isFrozen), true);
@@ -119,7 +119,7 @@ test('reads share frozen rows, and a write that leaves a scope alone keeps its r
 });
 
 test('a read\'s rows read as a plain frozen copy of their version, keys, values, JSON and clones, after later writes too, in no promised order', async () => {
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), name: new StoreName('test'), newReplicaId: () => id });
   const tag = (n, label) => ({ t: 'tag', id: `tag0000${n}`, seq: n, f: { label: [label, `${n}:0:srv`] } });
   const scope = 'tree/b_00000001';
   const write = (change) => store.transact(change, { scopes: 'all' });
@@ -168,7 +168,7 @@ test('a read\'s rows read as a plain frozen copy of their version, keys, values,
 test('a replica held across many writes keeps only the rows those writes replaced, never a copy of the scope per write', async () => {
   v8.setFlagsFromString('--expose-gc');
   const gc = vm.runInNewContext('gc');
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), name: new StoreName('test'), newReplicaId: () => id });
   const scope = 'tree/b_00000001', rows = 4000, writes = 400;
   const tag = (n, label) => ({ t: 'tag', id: `tag${String(n).padStart(6, '0')}`, seq: n + 1, f: { label: [label, `${n + 1}:0:srv`] } });
   const write = (change) => store.transact(change, { scopes: 'all' });
@@ -199,26 +199,26 @@ test('a replica held across many writes keeps only the rows those writes replace
 
 test('an aborted IndexedDB commit restores every row, clock, outbox and device change after reopen', async () => {
   const indexedDB = new IDBFactory();
-  let store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => id });
+  let store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => id });
   const before = (await store.read()).device.toJSON();
   await assert.rejects(store.transact((device) => {
     gesture(device);
     device.activeReplica.deviceRows('probe').rack = { secret: 'private words' };
   }, { beforeCommit: ({ transaction }) => transaction.abort() }));
   store.close();
-  store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => assert.fail('already initialized') });
+  store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => assert.fail('already initialized') });
   assert.deepEqual((await store.read()).device.toJSON(), before);
   await store.transact(gesture);
   const committed = (await store.read()).device.toJSON();
   store.close();
-  store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => assert.fail('already initialized') });
+  store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => assert.fail('already initialized') });
   assert.deepEqual((await store.read()).device.toJSON(), committed);
   assert.equal(committed.replicas[0].outbox[0].state, 'held');
   store.close();
 });
 
 test('an IndexedDB write the browser aborts after its callback succeeded, as a full disk does, leaves the next write none of its edits', async () => {
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), name: new StoreName('test'), newReplicaId: () => id });
   const rack = (device) => device.activeReplica.deviceRows('probe').rack;
   await store.transact((device) => {
     gesture(device);
@@ -235,7 +235,7 @@ test('an IndexedDB write the browser aborts after its callback succeeded, as a f
 
 test('a store forgets the rows it held of a generation another tab let go', async () => {
   const indexedDB = new IDBFactory();
-  const [kept, other] = await Promise.all([1, 2].map(() => IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => id })));
+  const [kept, other] = await Promise.all([1, 2].map(() => IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => id })));
   await kept.transact((device) => device.activeReplica.putConfirmed('self/probe', { t: 'card', id: 'card0001', seq: 1 }));
   const [generation] = kept.generations.keys();
   assert.equal((await kept.read(['self/probe'])).device.activeReplica.confirmedRows('self/probe').length, 1);
@@ -247,7 +247,7 @@ test('a store forgets the rows it held of a generation another tab let go', asyn
 
 test('a read right after the store\'s own commit answers what that commit wrote with no transaction, and reads IndexedDB once a later commit or another tab\'s scope leaves memory short', async () => {
   const indexedDB = new IDBFactory();
-  const [store, other] = await Promise.all([1, 2].map(() => IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => id })));
+  const [store, other] = await Promise.all([1, 2].map(() => IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => id })));
   const opened = [];
   const transaction = store.database.transaction.bind(store.database);
   store.database.transaction = (stores, mode, options) => { opened.push(mode); return transaction(stores, mode, options); };
@@ -268,7 +268,7 @@ test('a read right after the store\'s own commit answers what that commit wrote 
 });
 
 test('a cleanup with no generation to delete opens no transaction', async () => {
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), newReplicaId: () => id });
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: new IDBFactory(), name: new StoreName('test'), newReplicaId: () => id });
   const opened = [];
   const transaction = store.database.transaction.bind(store.database);
   store.database.transaction = (stores, mode, options) => { opened.push(mode); return transaction(stores, mode, options); };
@@ -282,20 +282,20 @@ test('a cleanup with no generation to delete opens no transaction', async () => 
 });
 
 test('offline storage denial fails explicitly and never replaces durable work with an empty store', async () => {
-  await assert.rejects(IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: null, newReplicaId: () => id }), /unavailable/);
-  await assert.rejects(IndexedDBStore.open({ indexedDB: new IDBFactory(), newReplicaId: () => id }), /unavailable/);
+  await assert.rejects(IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: null, name: new StoreName('test'), newReplicaId: () => id }), /unavailable/);
+  await assert.rejects(IndexedDBStore.open({ indexedDB: new IDBFactory(), name: new StoreName('test'), newReplicaId: () => id }), /unavailable/);
 });
 
 test('scoped writers read only selected rows; generation swaps and forgets do not rewrite a large cache', async (t) => {
   const indexedDB = new IDBFactory();
-  const writer = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => id });
+  const writer = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => id });
   const row = (n) => ({ t: 'card', id: `card${String(n).padStart(5, '0')}`, seq: 1, rc: 1, ru: 1, born: '1:0:srv', life: ['alive', '1:0:srv'] });
   await writer.transact((device) => {
     for (let n = 0; n < 1024; n++) device.activeReplica.putConfirmed('self/probe', row(n));
     device.activeReplica.putConfirmed('tree/b_00000001', row(0));
   });
   writer.close();
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => assert.fail('already initialized') });
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => assert.fail('already initialized') });
   const result = await store.transact((device) => {
     assert.equal(device.activeReplica.confirmedRows('self/probe').length, 1);
     assert.equal(device.activeReplica.confirmedRows('tree/b_00000001').length, 0);
@@ -332,7 +332,7 @@ test('scoped writers read only selected rows; generation swaps and forgets do no
 
 test('an aborted staging pointer swap leaves both generations usable after reopening', async () => {
   const indexedDB = new IDBFactory();
-  let store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => id });
+  let store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => id });
   await store.transact((device) => {
     device.activeReplica.confirmed['self/probe'] = { old: { t: 'card', id: 'old', seq: 1 } };
     device.activeReplica.staging['self/probe'] = { digest: 'new', rows: { replacement: { t: 'card', id: 'replacement', seq: 2 } } };
@@ -342,7 +342,7 @@ test('an aborted staging pointer swap leaves both generations usable after reope
     device.activeReplica.confirmed['self/probe'] = device.activeReplica.staging['self/probe'].rows;
     delete device.activeReplica.staging['self/probe'];
   }, { beforeCommit: ({ transaction }) => transaction.abort() }));
-  store.close(); store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => assert.fail() });
+  store.close(); store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => assert.fail() });
   assert.deepEqual((await store.read()).device.toJSON(), before);
   assert.equal(await store.cleanup(), 0);
   store.close();
@@ -350,13 +350,13 @@ test('an aborted staging pointer swap leaves both generations usable after reope
 
 test('governing-type index reads omit unrelated product rows and preserve them on commit', async () => {
   const indexedDB = new IDBFactory();
-  const writer = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => id });
+  const writer = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => id });
   await writer.transact((device) => {
     for (let n = 0; n < 100; n++) device.activeReplica.putConfirmed('self/probe', { t: 'card', id: `c${n}`, seq: 1 });
     device.activeReplica.putConfirmed('self/probe', { t: 'board', id: 'b_00000001', seq: 1 });
   });
   writer.close();
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => assert.fail('already initialized') });
+  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => assert.fail('already initialized') });
   const answer = await store.transact((device) => {
     assert.deepEqual(device.activeReplica.confirmedRows('self/probe'), [{ t: 'board', id: 'b_00000001', seq: 1 }]);
     device.activeReplica.meta.authPaused = true;
@@ -367,62 +367,34 @@ test('governing-type index reads omit unrelated product rows and preserve them o
   store.close();
 });
 
-for (const blocked of [false, true]) test(`every version-one row survives ${blocked ? 'an abandoned blocked open, retry' : 'migration'} and a second open`, async () => {
+test('an open an older tab blocks is abandoned: its upgrade aborts once that tab closes, and the store keeps its version and its work', async () => {
   const indexedDB = new IDBFactory();
-  const { records, expected } = versionOneFixture();
-  const database = await new Promise((resolve, reject) => {
-    const request = indexedDB.open(new StoreName('migration').database(), 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('records', { keyPath: 'key' });
+  const options = { keyRange: IDBKeyRange, indexedDB, name: new StoreName('blocked') };
+  const store = await IndexedDBStore.open({ ...options, name: new StoreName('test'), newReplicaId: () => id });
+  await store.transact(gesture);
+  const expected = (await store.read()).device.toJSON();
+  store.close();
+
+  const older = await new Promise((resolve, reject) => {
+    const request = indexedDB.open(options.name.database(), STORE_VERSION);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
-  await new Promise((resolve, reject) => {
-    const transaction = database.transaction('records', 'readwrite');
-    for (const record of records) transaction.objectStore('records').put(record);
-    transaction.oncomplete = resolve;
-    transaction.onabort = () => reject(transaction.error);
+  let request;
+  await assert.rejects(IndexedDBStore.open({ ...options, indexedDB: { open: (name, version) => { request = indexedDB.open(name, version); return request; } },
+    version: STORE_VERSION + 1, newReplicaId: () => assert.fail('existing device must survive') }), /sync storage blocked/);
+  const finished = new Promise((resolve) => {
+    request.addEventListener('success', () => resolve('success'));
+    request.addEventListener('error', () => resolve(request.error.name));
   });
-  if (blocked) {
-    let request, abandoned;
-    const opening = IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: { open(name, version) {
-      request = indexedDB.open(name, version);
-      request.addEventListener('upgradeneeded', () => { abandoned = request.result; });
-      return request;
-    } }, name: new StoreName('migration'), newReplicaId: () => assert.fail('existing device must survive') });
-    try {
-      await assert.rejects(opening, /sync storage blocked/);
-      const finished = new Promise((resolve) => {
-        request.addEventListener('success', () => resolve('success'));
-        request.addEventListener('error', () => resolve(request.error.name));
-      });
-      database.close();
-      assert.equal(await finished, 'AbortError');
-      assert.throws(() => abandoned.transaction('records'), { name: 'InvalidStateError' });
-      const original = await new Promise((resolve, reject) => {
-        const read = indexedDB.open(new StoreName('migration').database(), 1);
-        read.onsuccess = () => resolve(read.result);
-        read.onerror = () => reject(read.error);
-      });
-      try {
-        const retained = await new Promise((resolve, reject) => {
-          const transaction = original.transaction('records');
-          const read = transaction.objectStore('records').getAll();
-          transaction.oncomplete = () => resolve(read.result);
-          transaction.onabort = () => reject(transaction.error);
-        });
-        assert.deepEqual(retained, records.toSorted((a, b) => a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-      } finally { original.close(); }
-    } finally { database.close(); abandoned?.close(); }
-  } else database.close();
-  for (let opened = 0; opened < 2; opened++) {
-    const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('migration'), newReplicaId: () => assert.fail('existing device must survive') });
-    try {
-      assert.equal(store.database.version, 4);
-      assert.deepEqual([...store.database.transaction('rows').objectStore('rows').indexNames], ['type']);
-      assert.equal((await store.read([{ scope: 'self/probe', type: 'card' }])).measurement.rowReads, 12);
-      assert.deepEqual((await store.read()).device.toJSON(), expected);
-    } finally { store.close(); }
-  }
+  older.close();
+  const abandoned = await finished;
+
+  const reopened = await IndexedDBStore.open({ ...options, name: new StoreName('test'), newReplicaId: () => assert.fail('existing device must survive') });
+  try {
+    assert.deepEqual({ abandoned, version: reopened.version, indexes: [...reopened.database.transaction('rows').objectStore('rows').indexNames],
+      device: (await reopened.read()).device.toJSON() }, { abandoned: 'AbortError', version: STORE_VERSION, indexes: ['type'], device: expected });
+  } finally { reopened.close(); }
 });
 
 test('a rejected open closes a late successful connection without initializing it', async () => {
@@ -446,11 +418,11 @@ test('a rejected open closes a late successful connection without initializing i
 
 test('versionchange releases every open store so a later upgrade can complete', async () => {
   const indexedDB = new IDBFactory();
-  const stores = await Promise.all([1, 2].map(() => IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, newReplicaId: () => id })));
+  const stores = await Promise.all([1, 2].map(() => IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('test'), newReplicaId: () => id })));
   let upgraded;
   try {
     upgraded = await new Promise((resolve, reject) => {
-      const request = indexedDB.open('wm-sync', STORE_VERSION + 1);
+      const request = indexedDB.open(new StoreName('test').database(), STORE_VERSION + 1);
       request.onsuccess = () => { request.result.close(); resolve(request.result); };
       request.onerror = () => reject(request.error);
       request.onblocked = () => reject(new Error('open stores did not release their connections'));
@@ -459,95 +431,6 @@ test('versionchange releases every open store so a later upgrade can complete', 
     assert.deepEqual(stores.map((store) => store.closed), [true, true]);
     for (const store of stores) await assert.rejects(store.read(), /sync store closed/);
   } finally { stores.forEach((store) => store.close()); }
-});
-
-// A store of version 2 or 3 as their bundles left it: their layout, both `rows` indexes, and the records and rows this
-// version writes for one gesture, which carry the same fields.
-async function olderStore(older, indexes = ['generation', 'type']) {
-  const indexedDB = new IDBFactory();
-  const all = (database, name) => new Promise((resolve, reject) => {
-    const transaction = database.transaction(name);
-    const read = transaction.objectStore(name).getAll();
-    transaction.oncomplete = () => resolve(read.result);
-    transaction.onabort = () => reject(transaction.error);
-  });
-  const source = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('source'), newReplicaId: () => id });
-  await source.transact(gesture);
-  const expected = (await source.read()).device.toJSON();
-  const stored = { records: await all(source.database, 'records'), rows: await all(source.database, 'rows') };
-  source.close();
-  const database = await new Promise((resolve, reject) => {
-    const request = indexedDB.open(new StoreName('upgrade').database(), older);
-    request.onupgradeneeded = () => {
-      request.result.createObjectStore('records', { keyPath: 'key' });
-      const rows = request.result.createObjectStore('rows', { keyPath: 'key' });
-      for (const index of indexes) rows.createIndex(index, index);
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  await new Promise((resolve, reject) => {
-    const transaction = database.transaction(['records', 'rows'], 'readwrite');
-    for (const record of stored.records) transaction.objectStore('records').put(record);
-    for (const row of stored.rows) transaction.objectStore('rows').put(row);
-    transaction.oncomplete = resolve;
-    transaction.onabort = () => reject(transaction.error);
-  });
-  const contents = async (connection) => ({ version: connection.version,
-    indexes: [...connection.transaction('rows').objectStore('rows').indexNames], records: await all(connection, 'records'), rows: await all(connection, 'rows') });
-  return { indexedDB, database, expected, stored, contents };
-}
-
-for (const older of [2, 3]) test(`a version-${older} store upgrades to four by dropping the generation index, every record and row kept; its open tab closes, and its bundle's open is refused`, async () => {
-  const { indexedDB, database, expected, stored, contents } = await olderStore(older);
-  let olderClosed = false;
-  database.onversionchange = () => { olderClosed = true; database.close(); };
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('upgrade'), newReplicaId: () => assert.fail('existing device must survive') });
-  try {
-    assert.equal(olderClosed, true);
-    assert.deepEqual(await contents(store.database), { version: 4, indexes: ['type'], ...stored });
-    assert.deepEqual((await store.read()).device.toJSON(), expected);
-    await assert.rejects(IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('upgrade'), version: older, newReplicaId: () => assert.fail('a refused open must not initialize storage') }),
-      (error) => error instanceof StoreOpenFailure && error.operation === 'store-version' && error.cause.name === 'VersionError');
-    assert.deepEqual(await contents(store.database), { version: 4, indexes: ['type'], ...stored });
-  } finally { store.close(); }
-});
-
-test('a version-3 store already without the generation index upgrades to four, every record and row kept', async () => {
-  const { indexedDB, database, expected, stored, contents } = await olderStore(3, ['type']);
-  database.close();
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('upgrade'), newReplicaId: () => assert.fail('existing device must survive') });
-  try {
-    assert.deepEqual(await contents(store.database), { version: 4, indexes: ['type'], ...stored });
-    assert.deepEqual((await store.read()).device.toJSON(), expected);
-  } finally { store.close(); }
-});
-
-test('an aborted upgrade fails as store-upgrade and leaves the older store whole, and the next open upgrades it', async () => {
-  const { indexedDB, database, expected, stored, contents } = await olderStore(3);
-  database.close();
-  const interrupted = { open(name, version) {
-    const request = indexedDB.open(name, version);
-    request.addEventListener('upgradeneeded', () => {
-      const transaction = request.transaction;
-      transaction.objectStore('records').count().onsuccess = () => transaction.abort();
-    });
-    return request;
-  } };
-  await assert.rejects(IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB: interrupted, name: new StoreName('upgrade'), newReplicaId: () => assert.fail('existing device must survive') }),
-    (error) => error instanceof StoreOpenFailure && error.operation === 'store-upgrade' && error.cause.name === 'AbortError');
-  const retained = await new Promise((resolve, reject) => {
-    const request = indexedDB.open(new StoreName('upgrade').database());
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  try { assert.deepEqual(await contents(retained), { version: 3, indexes: ['generation', 'type'], ...stored }); }
-  finally { retained.close(); }
-  const store = await IndexedDBStore.open({ keyRange: IDBKeyRange, indexedDB, name: new StoreName('upgrade'), newReplicaId: () => assert.fail('existing device must survive') });
-  try {
-    assert.deepEqual(await contents(store.database), { version: 4, indexes: ['type'], ...stored });
-    assert.deepEqual((await store.read()).device.toJSON(), expected);
-  } finally { store.close(); }
 });
 
 test('a writer slice takes what fits half the slice at the dearest row of its last four steps, at most twice its last size and never below its start', () => {

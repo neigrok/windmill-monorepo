@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { StepDraftSession, stepDraftSession, invalidateStepDraftSession } from '../../../../src/products/roadmap/step/StepDraftSession.js';
 import { InlineStepDraft } from '../../../../src/products/roadmap/step/InlineStepDraft.js';
-import { DocumentDataScope } from '../../../../src/shell/auth/accountChange.js';
+import { DocumentDataScope } from '../../../../src/shell/auth/documentDataScope.js';
 
 test('one document slot retains one field, rejects collisions and clears only after matching adoption', () => {
   const store = new StepDraftSession();

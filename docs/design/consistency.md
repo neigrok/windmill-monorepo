@@ -258,6 +258,9 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
     any longer, a workout made and deleted, it counts its changes (*2 changes*), as iOS does for a room holding only
     unnamed kinds. Its confirmation reads *Discard 2 movements and your settings?* (`gymRuntime.js` `signInWork`).
     Designer to draw the extra rows, or rule that the phones name them too.
+  - The web's question, and its Discard confirmation, end with one more sentence where other signed-out work joins the
+    account whatever the answer, in a product the account holds nothing of or one that adds it unasked: *Either way, 1 page
+    and 1 weigh-in will join your account.* No board draws it (`productQuestions.js` `signInWords`).
 - **7g · Notes opens signed out (owner ruling, 2026-12-22).** Notes is for everyone, with no sign-in door on any surface;
   signed out the notes stay on the phone and join the account at sign-in. iOS builds it (Shell iOS S.10 `896:15385`). Still
   to follow: Android's and the web's Notes, and Coach's `save_note`, which `../foundation/mobile/gym_coach.md` Appendix C
@@ -271,9 +274,10 @@ of 2026-09-26 on its lifecycle; the entries below are where an app still differs
   device's own store fails (a full, closed or failing IndexedDB). The web gym ends the act's sentence
   with *this device couldn’t store it* (*That set is still in the log — this device couldn’t store
   it.*; `web/src/products/gym/errors.js` `failureReason`) and keeps *the log didn’t answer. Try again
-  when you have signal* for its REST doors. The journal says *not saved — no room on this device*
-  (`Canvas.jsx`) for every failed save, which claims a full store when the store may be closed or
-  failing instead. Confirm one storage sentence for both products.
+  when you have signal* for its REST doors. The journal names the cause (`editor.js`
+  `unsavedBecause`): *not saved — no room on this device* for a full store alone, *not saved —
+  Windmill was updated. Copy this, then reload* for one a newer version closed, and *not saved yet —
+  keep typing to try again* for any other failure. Confirm one storage sentence for both products.
 - **7k · A guard read beside a write.** `../foundation/domain-kit.md` §8.3 rule 2 refuses a plan in
   which two operations name one record. Android's kit counts a `guardRead` among them (`Plans.kt`);
   iOS's counts only writing operations (`Translation.swift`); no iOS plan guards and writes one

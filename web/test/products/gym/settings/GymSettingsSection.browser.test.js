@@ -9,7 +9,7 @@ import { hello, pull } from '../../../../../packages/api-contract/sync/reference
 import { push } from '../../../../../packages/api-contract/sync/reference/server/push.js';
 import { Draft } from '../../../../src/platform/domain-kit/drafts.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
-import { registry } from '../../../../src/platform/sync/schema.js';
+import { registry } from '../../../../src/products/gym/registry.js';
 import { Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals } from '../../../../src/products/gym/domain/gymRules.js';
 import { ChangePreferences, Preferences, SaveRestSettings, restSettings } from '../../../../src/products/gym/domain/preferences.js';
@@ -18,7 +18,7 @@ import { SeedExercises } from '../../../../src/products/gym/domain/seedExercises
 import { Session } from '../../../../src/products/gym/domain/training.js';
 import { StartSession } from '../../../../src/products/gym/domain/trainingActions.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
-import { beacon } from '../../roadmap/browserFixture.js';
+import { beacon, nobodySignedIn } from '../../roadmap/browserFixture.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
 
 // Settings · Gym on the web (WD10), in Chromium: the real account provider and shell over the browser's own
@@ -44,6 +44,7 @@ import '/src/styles/global.css';
 
 // The page's replicas, as the app's entry builds them.
 const replicas = deviceReplicas();
+const gymReplica = replicas.of('gym');
 
 function BrowsersOwn() {
   return React.createElement(AccountChrome, { width: 540, bare: true }, React.createElement(GymSettingsSection, { id: 'gym', title: 'Gym' }));
@@ -55,13 +56,13 @@ window.mount = (signedIn) => {
       React.createElement(SignInDoorProvider, null,
         React.createElement(Shell, { location: { pathname: '/app/settings', hash: '', search: '' }, neutral })))));
 };
-window.replica = () => replicas.seat.engine?.getSnapshot() ?? null;
-window.outbox = () => replicas.seat.engine.device.activeReplica.outbox.length;
-window.pulled = () => replicas.seat.engine.observe('self/gym').getSnapshot().firstPullComplete;
-window.prefs = () => replicas.seat.engine.observe('self/gym').getSnapshot().drawn.find((record) => record.t === 'prefs')?.f ?? null;
+window.replica = () => gymReplica.engine?.getSnapshot() ?? null;
+window.outbox = () => gymReplica.engine.device.activeReplica.outbox.length;
+window.pulled = () => gymReplica.engine.observe('self/gym').getSnapshot().firstPullComplete;
+window.prefs = () => gymReplica.engine.observe('self/gym').getSnapshot().drawn.find((record) => record.t === 'prefs')?.f ?? null;
 window.unit = () => weightUnit();
 // This tab's engine writes break from here on, as a bug in one would.
-window.breakCommits = () => { replicas.seat.engine.commit = async () => { throw new Error('the write broke'); }; };
+window.breakCommits = () => { gymReplica.engine.commit = async () => { throw new Error('the write broke'); }; };
 window.entryReady = true;
 `;
 
@@ -127,12 +128,12 @@ async function visit(t, phone, { signedIn, width = 1440, height = 1000, pullsWai
     const path = new URL(request.url()).pathname;
     const json = (status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
     const account = signedIn ? 'A' : null;
-    if (path === '/v1/me') return json(200, { user: account ? { id: 'A', name: 'Ann', email: 'ann@example.com' } : null });
-    if (path === '/v1/sync/hello') {
+    if (path === '/v1/me') return account ? json(200, { user: { id: 'A', name: 'Ann', email: 'ann@example.com' }, session: 's1' }) : json(401, { error: 'sign in' });
+    if (path === '/gym/v1/sync/hello') {
       const answer = hello({ state: phone.world.server, registry, account, serverTime: Date.now() });
       return json(answer.status, answer.body);
     }
-    if (path === '/v1/sync/push' || path === '/v1/sync/pull') {
+    if (path === '/gym/v1/sync/push' || path === '/gym/v1/sync/pull') {
       if (path.endsWith('pull')) await pullsWaitFor;
       const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry, product: phone.world.product, account,
         request: request.postDataJSON(), serverNow: Date.now() });
@@ -144,7 +145,7 @@ async function visit(t, phone, { signedIn, width = 1440, height = 1000, pullsWai
   const page = await context.newPage();
   const failures = [];
   page.on('pageerror', (error) => failures.push(error.message));
-  page.on('console', (message) => { if (message.type() === 'error') failures.push(message.text()); });
+  page.on('console', (message) => { if (message.type() === 'error' && !nobodySignedIn(message)) failures.push(message.text()); });
   t.after(() => assert.deepEqual(failures, [], 'the page logged no error'));
   await page.goto(`${origin}/gym-settings`);
   await page.waitForFunction(() => window.entryReady);
