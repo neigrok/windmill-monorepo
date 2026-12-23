@@ -1726,7 +1726,7 @@ words centred beneath in balanced lines.
   room's own line once three reads in a row of the page a take left have failed, *Your words are saved. To write,
   close Windmill and open it again.* (owner 2026-12-13, [journal-talk.md](../foundation/journal-talk.md) R-23), and
   the usual failed read's line before it. No board of Talk you can see or of 03 draws either over Talk's held page.
-  Draw both under today's page, with Write and Talk disabled and no band, beside 03T.17.
+  Draw both under today's page, with Write and Talk disabled and no Undo, beside J.4.
 - **Talk · the timed Stop's element.** The NOTE names a `Label` with `.titleAndIcon`; the system's bottom bar draws a
   Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
   Bring the NOTE to the build.
@@ -1748,15 +1748,12 @@ words centred beneath in balanced lines.
   separately. Owner ruling (2026-11-29): the label stays at the page's level and is reworded so it is true of a
   page that holds a voice note, on the iPhone and the web. The words are a designer's to draft and the owner's to
   approve; the work is tracked on the dogfood node `echoes-voice-note-label-is-per-page`.
-- **iOS journal first run · R117.** AX3 keeps the longer privacy fact in a scrollable page.
 - **iOS journal without mood and energy (owner, 2026-11-08).** The iOS room draws no scale rows, no
   invitation and no ratings on earlier pages; the stored values and sync keep them, and the web still draws
   all three.
-- **iOS echo count while its sheet stands.** Journal · iOS 02.3P–02.6P draw the open count as
-  `.borderedProminent`, a filled lamp capsule; the calm-and-private ruling admits no `.borderedProminent`
-  and no filled accent button in the room, so the count is the same lamp-soft capsule in both states, in a
-  44 pt target a stock mini capsule cannot hold, and its VoiceOver value says Open. Redraw the open count,
-  or rule the exception.
+- **iOS echo answers' ground.** J.5 and J.6 draw *Useful* and *Not useful* straight on the sheet. The build seats them
+  on the band every sheet shares (`reachBand(onSurface: true)`), whose hard scroll edge draws a line and a lighter strip
+  behind them, so a long list never reads through the answers. Redraw them on the band, or rule a soft edge here.
 
 - **Mood and energy entry.** [Input alternatives](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=204-1159)
   compare quiet rails, a folded picker and a number ribbon. The folded picker is the recommendation,

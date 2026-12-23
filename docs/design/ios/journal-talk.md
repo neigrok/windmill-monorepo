@@ -1,6 +1,7 @@
 # Talk — iOS Journal
 
-Status: 🚀 In production, in the TestFlight beta from 0.2.0 (56); approved by the owner on 2026-12-12. The iPhone runs
+Status: 🚀 In production, in the TestFlight beta from 0.2.0 (56); approved by the owner on 2026-12-12; the top bar
+away during a take and Undo in the bar 🔨 In dev. The iPhone runs
 it: the take's state beside the thumb with no state word, a tap, a hold and a lock, and the microphone opening at the
 press (Journal Talk R-19, R-21, R-22).
 Behaviour is [Journal Talk](../../foundation/journal-talk.md)'s; this
@@ -12,8 +13,10 @@ lock 03T.21–03T.27, endings and refusals 03T.31–03T.33, accessibility 03T.41
 03T.51–03T.56. Their [NOTE](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=434-9234)
 names the SwiftUI element of every part, and their
 [motion board](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=433-9482) gives every transition.
-The band is unchanged, and 03 draws the rest of its sentences over the bar as built: a take that ended by
-itself 03.20P–03.22P, the page full 03.24P and 03.32P, who may talk 03.25P–03.27P and 03.33P, an Undo that
+[Journal · lighter](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=471-10863), approved on
+2026-12-22, draws the screen around a take: the page with the Talk line and Stop alone J.3, and Undo in the bar
+after it J.4 and J.13, in place of 03T.17 and 03T.27. 03 draws the band's sentences over the bar as built: a take
+that ended by itself 03.20P–03.22P, the page full 03.24P and 03.32P, who may talk 03.25P–03.27P and 03.33P, an Undo that
 changed nothing 03.34P, and a refused microphone and offline 03.2Pb and 03.7Pb. The parts are three components
 on the file's Components page: the bottom bar through a take (`415:401`), the lock (`415:421`) and the band
 (`336:168`).
@@ -26,9 +29,11 @@ the park. The light was low and gold, and for once I didn't reach for my phone.*
 minutes goes on *Then soup, and the radio on low. Tomorrow I want to walk it again.* The allowance
 returns on 1 October. The words are made up.
 
-## Four parts
+## Five parts
 
-Talk draws four things and no sheet of its own.
+Talk draws five things and no sheet of its own. While a take runs the room menu is away from the top bar, so the page, the
+Talk line and Stop stand alone (J.3); it comes back once the last words have settled, and the foot of the page does not
+move for either.
 
 - **The button.** Talk stands beside Write in the bottom bar's one glass capsule, signed in or out
   (03T.01, 03T.02), as the `mic` symbol. It takes a tap and a hold, and both begin when the finger
@@ -47,12 +52,15 @@ Talk draws four things and no sheet of its own.
 - **The lock.** A glass pill above Talk, on screen only while a hold is down past half a second
   (03T.21–03T.24): `lock.open` over a chevron, a ring in the lamp that fills as the finger rises, and
   `lock.fill` in the lamp when it locks. It takes no touch of its own.
+- **Undo.** After a take the person ended, *Undo* in the bottom bar, in a glass capsule of its own beside Talk and
+  Write (J.4), with no sentence: the lit passage shows what it removes. It leaves with the light at a tap, a keystroke
+  or a new take, and stays through a scroll.
 - **The band.** The room's `RoomTransient`, above the bottom bar as 02.2P draws it. Talk says here
-  what it says when no take runs: why it cannot start, why a take ended, and Undo. One sentence in
-  ink and at most one control. It leaves by its control, a swipe down, the next press of Talk or
+  what a take cannot show: why it cannot start, why it ended by itself, with its Undo, and why an Undo
+  changed nothing. One sentence in ink and at most one control. It leaves by its control, a swipe down, the next press of Talk or
   Write, or when the room is left, and runs no timer. When the day changes the band goes, but for a take
   the day's end itself ended, whose sentence stays on the new day's page. The band and the Talk line
-  are never on screen together: the band enters when the line has left.
+  are never on screen together, and neither are the band and the bar's Undo: the band enters when the line has left.
 
 Doors are sheets and are not Talk's. Signed out, a press opens the Shell's sign-in door when the
 finger lifts, which says first that Talk is part of Windmill One (03T.02), and Talk goes on to the
@@ -123,9 +131,10 @@ A press begins when the finger touches Talk (R-21).
   Talk and Write are back, disabled, until they have. Leaving the journal room, or a sheet rising
   over it, ends a take as Stop does, since Talk listens only while its Stop is on screen or the
   finger holds Talk (R-15).
-- **Ended** (03T.17, 03T.27). The take's words are lit with `journal/lamp-soft` for as long as the band
-  offers Undo, so a person sees what Undo removes. Undo returns the page to exactly what it was
-  before the take. It is offered once, until the person writes or talks again or leaves the room.
+- **Ended** (J.4, J.13). The take's words are lit with `journal/lamp-soft` for as long as Undo is
+  offered, so a person sees what Undo removes. Undo returns the page to exactly what it was
+  before the take. It is offered once, until the person taps the page, writes or talks again or leaves the room; reading
+  back and VoiceOver's exploring keep it.
 - **Ended by itself** (03T.31; each cause 03.20P–03.22P, 03.24P). The words stay, lit, and the band
   says why with Undo. A take that wrote nothing has the dismiss xmark and no Undo. A finger still
   holding Talk does nothing more when it lifts.
@@ -175,11 +184,11 @@ state (R-19).
 
 ### When a take ends
 
-The band, with *Undo* when the take wrote words.
+A take the person ended, with Stop, a hold's lift or a sheet over the room, says nothing on screen when it wrote words:
+*Undo* stands in the bar. The band says every other end, with *Undo* when the take wrote words.
 
 | Cause | Sentence |
 |---|---|
-| The person pressed Stop or lifted a hold, or a sheet covered the room, said once it closes | *Added to today* |
 | Ten minutes | *Talk stops at ten minutes. Tap Talk to go on.* |
 | 15 seconds before the take's day's end | *Talk stops just before midnight.* |
 | The app left the foreground, said on return | *Talk stopped when you left Windmill.* |
@@ -266,13 +275,15 @@ read succeeds. No board draws either line over Talk yet.
 | Stop | *Stop* | |
 | The Talk line | the state, *Connecting*, *Listening* or *Finishing*, as one element | value the time, *42 seconds*, then *42 seconds left*; read on focus, never each second |
 | The lock | hidden | |
+| Undo in the bar | *Undo* | |
 | The band | its sentence, then its control | |
 
 - A double tap on Talk starts a take as a tap does. Magic Tap starts and ends a take.
 - Unsettled words are hidden from VoiceOver; settled words are the page's text.
 - Nothing is announced while the microphone is open, since the take captures with echo cancellation
   off and a spoken announcement could be written on the page. Haptics carry the start, the lock, the
-  last minute and the end. Once the microphone has closed, the band's sentence is announced.
+  last minute and the end. Once the microphone has closed, the band's sentence is announced, or
+  *Added to today* where Undo stands in the bar.
 
 ## Haptics
 
@@ -296,4 +307,5 @@ One rule: the medium impact means the microphone is open.
 The [motion board](https://www.figma.com/design/pC6ciOUnfLmI42oMihd7l3?node-id=433-9482) gives each
 transition its duration, easing, haptic and Reduce Motion form, in the
 [motion language](../guidelines/motion-language.md)'s own values. Nothing waits for motion: a change
-of state is applied at once and the animation follows it.
+of state is applied at once and the animation follows it. The room menu leaves and returns on the system's curve, and
+with Reduce Motion as a fade; the bar's Undo and the passage's light leave together in 200 ms.

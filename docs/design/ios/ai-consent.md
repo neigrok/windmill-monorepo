@@ -173,7 +173,7 @@ redrawn.
 **The journal (36c, 36d).** As the journal opens while Echoes is unasked, whatever Coach and Talk hold: on the
 first open, on a new phone signed out, or on the first open after this ships for someone who wrote before. It does
 not ask when the account already answered about Echoes on another device or on the web. It comes before first
-open's ink notes (05.8P), which draw in after the answer.
+open's ink note (J.7), which draws in after the answer.
 
 ## After the answer
 
