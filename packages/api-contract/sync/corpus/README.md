@@ -894,7 +894,7 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
 | `reconcile` | `scopes?` | §7.9: first forget the `not-found` record of every tree no `subscribe` step holds open and no entry writes, either of them in the tree or its overlay, given `scopes` or not; then unsubscribe scopes outside `scopes`, which is the subscription set from then on, with the scopes later `subscribe` steps add. Without `scopes`, the set is the replica's own: bound `self/probe` and, per `board` alive in `drawn` or in `stored`, its tree and overlay, plus explicit opens and each bound open tree's own overlay, less known scopes. Anonymous replicas resolve only explicitly open trees. Before any `reconcile`, every scope a vector pulls or a frame names is in the set unless the replica knows it | `null` |
 | `signIn` | `account, holdsRecords, decisions?, counted?` | §7.10 | `{complete, due: [{kind, product, count, counted}]}` |
 | `cancelSignIn` | `account` | §7.10: clears `pendingSignIn` when it names `account` and leaves another account's as it was; the anon replica stays active with its work. Throws while the active replica is not `anon`: a completed sign-in leaves nothing to cancel | `{credential: account}`, the credential the caller deletes, whichever sign-in is pending |
-| `signOut` | `choice?` (`keep` or `discard`), `counted?` | §7.10 | `{complete, unsent, ready, sent, counted}` |
+| `signOut` | `choice?` (`keep` or `discard`), `counted?` | §7.10 | `{complete, unsent, ready, sent, counted, pending?, refused?}`, the last two where there are any |
 | `discardUnsent` | `replica` | §7.10 | `null` |
 | `reidentify` | — | §7.11 | `null`; the instance takes the next actor |
 | `epochChange` | `epoch` | §7.5 step 1 | `null` |
