@@ -1,5 +1,7 @@
+use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 use std::sync::Arc;
+use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
 use sync_conformance::relay::Relay;
@@ -9,7 +11,7 @@ use sync_core::id::{AccountId, AccountName, RecordId, RecordKey, ReplicaId, Requ
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
-use sync_core::seq::{IntentNumber, Seq};
+use sync_core::seq::{IntentNumber, NameOrder, Seq};
 use sync_postgres::store::PgStore;
 use sync_server::ports::store::{
     Account, Batch, BootPosition, Epoch, FeedMark, LockMode, ReadTransaction, Replica,
@@ -17,6 +19,7 @@ use sync_server::ports::store::{
     Revision, RevisionKey, RevisionRepository, RowAddress, RowRepository, RowWrite, ScopeHead,
     ScopeLocks, ScopeRepository, SerialGroup, Store, StoredResult, TextField, WriteTransaction,
 };
+use sync_server::revisions::{BudgetPrune, RevisionBudget, RevisionPrune};
 
 use crate::database::{probe_registry, probe_scope, row_write, with_store, writable};
 
@@ -96,15 +99,16 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
         batch.put_row(RowWrite::new(scope.clone(), &first_lap));
         batch.put_row(RowWrite::new(scope.clone(), &second_lap));
         batch.put_row(row_write(&registry, &overlay_key, oak));
-        batch.keep_revision(Revision::new(first_title.clone(), "Big task", Object::default()));
-        batch.keep_revision(Revision::new(first_body.clone(), "Big body", Object::default()));
+        for (key, text) in [(&first_title, "Big task"), (&first_body, "Big body")] {
+            batch.keep_revision(Revision::new(key.clone(), text, Object::default(), started_at));
+        }
         batch.put_replica(Replica::new(replica, john.clone(), started_at));
         batch.put_result(StoredResult::new(result_key, digest, Some(Json::Null), 0));
         batch.put_request(Request::new(request_key.clone(), digest, started_at));
 
         let mut seeding = store.maintain().await.unwrap();
         seeding.meta().insert(&Epoch::new("ep-1").unwrap()).await.unwrap();
-        seeding.accounts().put(&[Account::new(john.clone(), AccountName::new("John Doe").unwrap())]).await.unwrap();
+        seeding.accounts().put(&[Account::new(john.clone(), AccountName::new("John Doe").unwrap(), NameOrder::ZERO)]).await.unwrap();
         seeding.commit(batch).await.unwrap();
 
         let relay = Relay::new(&pool.connect_options()).await.unwrap();
@@ -196,14 +200,31 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
             batch.put_row(RowWrite::new(scope.clone(), &second_lap));
             batch.put_row(row_write(&registry, &overlay_key, oak));
             batch.drop_revision(first_title.clone());
-            batch.prune_revisions(title.clone(), 1);
-            batch.prune_revisions(body.clone(), 1);
+            batch.prune_revisions(RevisionPrune::Latest(BTreeMap::from([
+                (title.clone(), 1),
+                (body.clone(), 1),
+            ])));
             batch.put_replica(bound.replica().clone().with_last_n(IntentNumber::new(2).unwrap()));
             batch.prune_results(replica, IntentNumber::new(1).unwrap());
             batch.put_request(done);
             write.commit(batch).await.unwrap();
             let committed = relay.take().trips();
             counted.push(format!("commit six tables with serials and prunes: {committed}"));
+            let released = relay.take_once_idle(&counted_pool).await.unwrap().trips();
+            counted.push(format!("return the connection: {released}"));
+
+            let ten = RevisionBudget::new(10, 10, budget, Duration::from_secs(1));
+            let replaced = BTreeSet::from([title.clone()]);
+            let small_task = Revision::new(first_title.clone(), "Small task", Object::default(), started_at);
+
+            let mut batch = Batch::new();
+            batch.keep_revision(small_task);
+            batch.prune_revisions(RevisionPrune::Within(BudgetPrune::new(ten, replaced, started_at)));
+
+            let replacing = counted_store.maintain().await.unwrap();
+            replacing.commit(batch).await.unwrap();
+            counted.push(format!("begin and commit a replaced text and its budget's prune: {}", relay.take().trips()));
+
             let released = relay.take_once_idle(&counted_pool).await.unwrap().trips();
             counted.push(format!("return the connection: {released}"));
 
@@ -318,6 +339,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "lock a request: 2",
                     "commit six tables with serials and prunes: 13",
                     "return the connection: 1",
+                    "begin and commit a replaced text and its budget's prune: 4",
+                    "return the connection: 1",
                     "begin and commit nothing: 2",
                     "return the connection: 1",
                     "begin and roll back: 2",
@@ -366,6 +389,8 @@ async fn every_port_call_is_one_round_trip_once_its_statement_is_prepared() {
                     "find results: 1",
                     "lock a request: 1",
                     "commit six tables with serials and prunes: 7",
+                    "return the connection: 1",
+                    "begin and commit a replaced text and its budget's prune: 3",
                     "return the connection: 1",
                     "begin and commit nothing: 2",
                     "return the connection: 1",

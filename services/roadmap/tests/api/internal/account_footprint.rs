@@ -25,7 +25,7 @@ async fn an_account_holds_roadmap_data_from_its_first_roadmap_or_request_until_i
         let unknown = footprint("u-john-doe").await;
 
         let put = served.internal(Method::PUT, "/internal/accounts/u-john-doe");
-        put.json(&json!({"name": "John Doe"})).send().await.unwrap();
+        put.json(&json!({"name": "John Doe", "order": 1})).send().await.unwrap();
         let named = footprint("u-john-doe").await;
 
         served
@@ -42,7 +42,7 @@ async fn an_account_holds_roadmap_data_from_its_first_roadmap_or_request_until_i
         let erased = footprint("u-john-doe").await;
 
         let put = served.internal(Method::PUT, "/internal/accounts/u-jane-doe");
-        put.json(&json!({"name": "Jane Doe"})).send().await.unwrap();
+        put.json(&json!({"name": "Jane Doe", "order": 2})).send().await.unwrap();
         sqlx::query(
             "insert into sync.requests (account, request_id, digest, state, started_at, parts, parts_hash)
              values ('u-jane-doe', 'Big request', sha256('null'), 'running', 1000, '[]', sha256('[]'))",

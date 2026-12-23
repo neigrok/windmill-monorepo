@@ -18,8 +18,8 @@ const FIXTURES = path.join(WEB, 'test', 'fixtures', 'domain-layering');
 
 const NAME = '[\\w-]+';
 // A domain file `depth` folders below its product's `domain/` reaches the kit, the shared core, the schema and its own
-// product's caps (`packages/api-contract/<product>/limits.json`, data and nothing else) through as many more `../`, and its
-// own domain through at most that many, never above it.
+// product's data (`packages/api-contract/<product>/`: its caps, `limits.json`, and its seed movements, `movements.json`)
+// through as many more `../`, and its own domain through at most that many, never above it.
 const IMPORTS = {
   kit: () => [
     new RegExp(`^(?:\\.\\./){4}packages/api-contract/sync/reference/core/${NAME}\\.js$`),
@@ -34,7 +34,7 @@ const IMPORTS = {
       new RegExp(`^${up}(?:\\.\\./){5}packages/api-contract/sync/reference/core/${NAME}\\.js$`),
       new RegExp(`^${up}\\.\\./\\.\\./\\.\\./platform/sync/core/(?:encoding|content)\\.js$`),
       new RegExp(`^${up}\\.\\./\\.\\./\\.\\./platform/sync/schema\\.js$`),
-      new RegExp(`^${up}(?:\\.\\./){5}packages/api-contract/${product}/limits\\.json$`),
+      new RegExp(`^${up}(?:\\.\\./){5}packages/api-contract/${product}/(?:limits|movements)\\.json$`),
       new RegExp(`^${own}(?:${NAME}/)*${NAME}\\.js$`),
     ];
   },
@@ -150,7 +150,7 @@ function sourceFiles(directory) {
 }
 
 // A domain file is named by its path below its product's `domain/`, so its depth sets what its imports may reach, and its
-// product which caps it may read.
+// product whose data it may read.
 const scan = (layer, file, root = path.dirname(file)) => findings({ layer, name: path.relative(root, file).split(path.sep).join('/'),
   text: fs.readFileSync(file, 'utf8'), directory: path.dirname(file), product: layer === 'domain' ? path.basename(path.dirname(root)) : null });
 

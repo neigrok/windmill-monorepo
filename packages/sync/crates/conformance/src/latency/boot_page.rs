@@ -8,7 +8,7 @@ use sync_core::digest::Digest;
 use sync_core::id::{AccountId, AccountName, ProductName, TreeId};
 use sync_core::json::Json;
 use sync_core::row::Row;
-use sync_core::seq::Seq;
+use sync_core::seq::{NameOrder, Seq};
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
 use sync_memory::credentials::MemoryCredentials;
 use sync_memory::publisher::MemoryPublisher;
@@ -63,7 +63,11 @@ impl BootPage {
         let registry = Arc::clone(binding.registry());
         let john = AccountId::new("John Doe")?;
         let mut accounts = AccountTable::default();
-        accounts.insert(Account::new(john.clone(), AccountName::new("John Doe")?));
+        accounts.insert(Account::new(
+            john.clone(),
+            AccountName::new("John Doe")?,
+            NameOrder::ZERO,
+        ));
         let epoch = Epoch::new("Epoch one")?;
         let mut tables = Tables::new(epoch.clone(), accounts, MemoryProbeTables::default());
         tables.apply(&Self::tree(&registry, &john, Self::ROWS)?);

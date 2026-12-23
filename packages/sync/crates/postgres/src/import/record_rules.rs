@@ -69,6 +69,12 @@ impl<'r> RecordRules<'r> {
         self.skew.is_past(ms).then_some(ImportRule::TimePastNow { what, ms, now })
     }
 
+    // A server's own clock dates a revision, so one after the import's is refused by any time at all.
+    pub fn find_revision_time_fault(&self, archived_at: EpochMs) -> Option<ImportRule> {
+        let now = self.now;
+        (archived_at > now).then_some(ImportRule::RevisionAhead { archived_at, now })
+    }
+
     // Its times and what a dead row keeps; an ru may precede its rc, as one written after a clock was set back does.
     fn find_row_faults(&self, row: &Row) -> Vec<ImportRule> {
         let record = row.record();

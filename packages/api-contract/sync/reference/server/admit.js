@@ -271,9 +271,9 @@ class Admission {
     return state;
   }
 
-  // What a product's commands and checks read: the origin's kind, the intent's own deltas, the intent
-  // scope's rows, and another tree's rows when its scope is readable by the origin (a command that reads
-  // another scope, INV-7(e)).
+  // What a product's commands and checks read: the origin's kind, the intent's own deltas and the op each
+  // names (§4.1), the intent scope's rows, and another tree's rows when its scope is readable by the
+  // origin (a command that reads another scope, INV-7(e)).
   context(scopeKey = this.scopeKey) {
     const { work, registry } = this;
     return {
@@ -284,6 +284,7 @@ class Admission {
       account: this.origin.account,
       origin: this.fromServer ? 'server' : 'replica',
       deltas: this.intent.d ?? [],
+      op: (delta) => opOf(registry.type(delta.t), delta),
       guards: this.intent.guard ?? [],
       productState: work.product,
       intent: this.intent,
@@ -677,10 +678,10 @@ class Admission {
       scope.digest = replaceRow(scope.digest, typedBefore, typedAfter);
     }
     this.writes.push({ key: scopeKey, rows });
-    if (this.product.pruneRevisions && changed.some((record) => record.revisions.length > 0)) {
+    if (this.product.pruneRevisions) {
       this.work.revisions[scopeKey] = this.product.pruneRevisions({
         ...this.context(scopeKey), revisions: this.work.revisions[scopeKey] ?? [],
-        archived: changed.flatMap((record) => record.revisions),
+        archived: changed.flatMap((record) => record.revisions), written: rows,
       });
     }
   }

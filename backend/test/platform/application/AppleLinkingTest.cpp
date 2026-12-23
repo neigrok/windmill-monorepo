@@ -149,7 +149,7 @@ TEST(apple_attachment_moves_only_an_empty_account_and_reports_its_revoked_sessio
     f.session(other, "s-old");
     f.repo.bindIdentity(Provider::apple, f.identity().subject, other.id, f.identity().email.value);
     if (data) f.footprint.withData.insert(other.id.str());
-    const auto result = f.auth->attachIdentity(mine.id, f.identity());
+    const auto result = f.auth->attachIdentity(mine.id, f.identity()).outcome;
     if (data) {
       CHECK(result == AuthService::AttachOutcome::takenByAnother);
       CHECK(f.repo.findUserById(other.id));
@@ -160,7 +160,7 @@ TEST(apple_attachment_moves_only_an_empty_account_and_reports_its_revoked_sessio
       CHECK(!f.repo.findUserById(other.id));
       CHECK(!f.repo.findSession(f.tokens.digestOf("s-old")));
       CHECK_EQ(f.revocations.digests, (std::vector<std::string>{f.tokens.digestOf("s-old")}));
-      CHECK(f.auth->attachIdentity(mine.id, f.identity()) == AuthService::AttachOutcome::alreadyMine);
+      CHECK(f.auth->attachIdentity(mine.id, f.identity()).outcome == AuthService::AttachOutcome::alreadyMine);
     }
   }
 }
@@ -172,12 +172,12 @@ TEST(apple_takeover_recheck_can_refuse_without_mutation_and_removal_keeps_email_
   f.session(mine, "s-mine");
   f.repo.bindIdentity(Provider::apple, f.identity().subject, other.id, f.identity().email.value);
   f.repo.refuseTakeOver = true;
-  CHECK(f.auth->attachIdentity(mine.id, f.identity()) == AuthService::AttachOutcome::takenByAnother);
+  CHECK(f.auth->attachIdentity(mine.id, f.identity()).outcome == AuthService::AttachOutcome::takenByAnother);
   CHECK(!f.auth->removeApple(mine.id));
   CHECK(f.auth->removeApple(other.id));
   CHECK(f.repo.findUserById(other.id));
   CHECK(f.repo.findSession(f.tokens.digestOf("s-mine")));
-  CHECK(f.auth->attachIdentity(mine.id, f.identity()) == AuthService::AttachOutcome::attached);
+  CHECK(f.auth->attachIdentity(mine.id, f.identity()).outcome == AuthService::AttachOutcome::attached);
   const auto methods = f.auth->signInMethods(mine.id);
   REQUIRE_EQ(methods.size(), std::size_t{1});
   CHECK_EQ(methods[0].email, f.identity().email.value);
@@ -195,7 +195,7 @@ TEST(apple_subject_only_attachment_reuses_or_moves_existing_doors_but_cannot_bin
     if (state == 2) f.repo.tryBindIdentity(f.identity(), f.user("other@example.com").id);
     f.verifier->identity->email = Email{""};
     f.verifier->identity->emailVerified = false;
-    const auto result = f.auth->attachIdentity(mine.id, f.identity());
+    const auto result = f.auth->attachIdentity(mine.id, f.identity()).outcome;
     CHECK(result == (state == 0 ? AuthService::AttachOutcome::refused :
                     state == 1 ? AuthService::AttachOutcome::alreadyMine : AuthService::AttachOutcome::attached));
   }

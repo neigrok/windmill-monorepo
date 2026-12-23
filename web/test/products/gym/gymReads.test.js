@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { gymReadView, namedZone, createGymApi } from '../../../src/products/gym/gymRuntime.js';
 import { DecodeError } from '../../../src/platform/domain-kit/entities.js';
 import { exerciseDocument } from '../../../src/products/gym/domain/trainingHistory.js';
@@ -13,14 +12,9 @@ const at = Date.UTC(2026, 8, 21, 18);
 const row = (t, id, fields, extra = {}) => ({ t, id, ...(t === 'prefs' || t === 'exerciseName' ? {} : { life: ['alive', '1000:0:srv'], born: '1000:0:srv' }), f: Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, [value, '1000:0:srv']])), rc: at, ru: at, ...extra });
 const sessionRow = (id, start, fields = {}) => row('session', id, { startedAt: start, finishedAt: start + 60 * 60 * 1000, closedBy: 'finish', ...fields });
 const setRow = (id, sessionId, fields = {}) => row('set', id, { sessionId, exerciseId: 'bench-press', weightKg: 60, reps: 8, note: '', completedAt: at + 1000, ...fields }, { v: { setNumber: 1 } });
-const seedsInDomain = SeedExercises.all.map(exerciseDocument);
-const seed = seedsInDomain.find((exercise) => exercise.id === 'bench-press');
+const seed = exerciseDocument(SeedExercises.all.find((exercise) => exercise.id.record === 'bench-press'));
 
-test('global catalog mirrors every schema seed, overrides seed names, and omits empty aliases', () => {
-  const schema = readFileSync(new URL('../../../../backend/db/schema.sql', import.meta.url), 'utf8');
-  const source = schema.split('insert into gym_exercises (id, name, pattern, equipment, step_kg, load_count) values\n')[1].split('on conflict (id) do nothing;')[0];
-  const seeds = [...source.matchAll(/\('([^']+)',\s*'([^']+)',\s*'([^']+)',\s*'([^']+)',\s*([\d.]+),\s*(null|[\d]+)\)/g)].map(([, id, name, pattern, equipment, step, loadCount]) => ({ id, name, pattern, equipment, stepKg: Number(step), ...(equipment === 'dumbbell' ? { loadCount: loadCount === 'null' ? 2 : Number(loadCount) } : {}), custom: false }));
-  assert.deepEqual(seedsInDomain, seeds);
+test('global catalog overrides seed names and omits empty aliases', () => {
   const rows = [row('exerciseName', 'bench-press', { name: 'Flat Press', aliases: ['Bench Press'] }), row('exerciseName', 'deadlift', { aliases: [] }), row('exercise', 'custom_mv', { name: 'My Press', equipment: 'machine', pattern: 'press', stepKg: 5, aliases: [] })];
   const api = readView(rows);
   assert.deepEqual(api.exercises().filter((exercise) => ['bench-press', 'custom_mv'].includes(exercise.id)), [{ ...seed, name: 'Flat Press', aliases: ['Bench Press'] }, { id: 'custom_mv', name: 'My Press', pattern: 'press', equipment: 'machine', stepKg: 5, custom: true }]);

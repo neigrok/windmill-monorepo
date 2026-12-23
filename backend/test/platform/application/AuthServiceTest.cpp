@@ -338,14 +338,14 @@ TEST(a_subject_only_apple_identity_opens_only_its_existing_binding) {
   CHECK_EQ(signIn->signedIn.user.id.str(), account.str());
   CHECK_FALSE(signIn->created);
   CHECK(signIn->privateEmail);
-  CHECK(h.service.attachIdentity(account, returning) == AuthService::AttachOutcome::alreadyMine);
+  CHECK(h.service.attachIdentity(account, returning).outcome == AuthService::AttachOutcome::alreadyMine);
   ProviderIdentity unverified = appleId("a-1", kRelay);
   unverified.emailVerified = false;
   CHECK_FALSE(completed(h.service.completeProvider(unverified)).has_value());
-  CHECK(h.service.attachIdentity(account, unverified) == AuthService::AttachOutcome::refused);
+  CHECK(h.service.attachIdentity(account, unverified).outcome == AuthService::AttachOutcome::refused);
   returning.subject = "unknown";
   CHECK_FALSE(completed(h.service.completeProvider(returning)).has_value());
-  CHECK(h.service.attachIdentity(account, returning) == AuthService::AttachOutcome::refused);
+  CHECK(h.service.attachIdentity(account, returning).outcome == AuthService::AttachOutcome::refused);
   CHECK_EQ(h.repo.usersById.size(), std::size_t{1});
 }
 
@@ -366,14 +366,14 @@ TEST(a_provider_sign_in_while_signed_in_attaches_rather_than_resolving) {
   h.requestLink("sam@example.com");
   const UserId account = completed(h.service.completeLink("s1")).signedIn->user.id;
 
-  CHECK(h.service.attachIdentity(account, appleId("a-1", kRelay)) == AuthService::AttachOutcome::attached);
+  CHECK(h.service.attachIdentity(account, appleId("a-1", kRelay)).outcome == AuthService::AttachOutcome::attached);
   CHECK_EQ(h.repo.usersById.size(), 1u);
   CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), account.str());
 
-  CHECK(h.service.attachIdentity(account, appleId("a-1", kRelay)) == AuthService::AttachOutcome::alreadyMine);
+  CHECK(h.service.attachIdentity(account, appleId("a-1", kRelay)).outcome == AuthService::AttachOutcome::alreadyMine);
   const UserId other = completed(h.service.completeProvider(googleId("g-9", "other@example.com")))->signedIn.user.id;
   h.footprint.withData.insert(account.str());
-  CHECK(h.service.attachIdentity(other, appleId("a-1", kRelay)) == AuthService::AttachOutcome::takenByAnother);
+  CHECK(h.service.attachIdentity(other, appleId("a-1", kRelay)).outcome == AuthService::AttachOutcome::takenByAnother);
   CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), account.str());
 }
 

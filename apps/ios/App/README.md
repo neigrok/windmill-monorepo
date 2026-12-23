@@ -1083,9 +1083,10 @@ or *Get the update*; then Windmill One's row, whose line is `WindmillOneLine`, o
 buy. Signed out it says what this phone holds in one line (`AppModel.phoneHoldings`) over the Apple and email doors
 (disabled offline, with *Sign-in needs a connection.* as their footer). The second card is the same signed in or out:
 Appearance, AI services, Connected tools and About Windmill, each value beside its name while it fits and under it when it
-does not (`SettingRow`). *Sign in again* raises the sign-in steps over You (`AppModel.signInAgain`), which stands until the
-account is back; only then do the questions a sign-in asks rise. The gym's Notes opens from Coach's bar beside History,
-signed in or out. A sign-in link is offered only on the code step.
+does not (`SettingRow`). *Sign in again* raises the sign-in steps over You (`AppModel.signInAgain`). The step leaves once the
+account's pause has cleared, 3 seconds after its sign-in at most, and You stands under it and under the question that sign-in
+may end in, which rises once the step has gone. The gym's Notes opens from Coach's bar beside History, signed in or out. A
+sign-in link is offered only on the code step.
 
 When the server needs a newer app — the engine's `status.upgradeRequired`, or a 426 at sign-in — one *Update
 required* alert speaks when the flag flips, and once more per cold launch while it holds; a sign-in refused for it
@@ -1840,12 +1841,14 @@ earlier export, and a `capture-manifest.json` linking each PNG to its test and r
 name in a result fail the export.
 
 The Windmill One screens are captured from the unit tests, since an automated launch has no StoreKit product and no
-subscription service: `Tests/PlanCaptures.swift` hosts the Windmill One screen, over a room and pushed from You, its row in You, and Delete account over a played store
-and service, and writes one `<state>.png` per state into the folder `WM_PLAN_CAPTURE` names. Without that variable the
-suite is skipped. The captures are Dark; `WM_PLAN_CAPTURE_LOOK=daylight` writes `<state>-daylight.png`, and `ax5` writes
-`<state>-ax5.png` at the largest text size with `<state>-ax5-whole.png`, the same screen on a window tall enough to show
-what that size scrolls to. The screens speak the simulator's language, which `-testLanguage` does not set for the unit
-tests, so boot the simulator and set its language before each run:
+subscription service: `Tests/PlanCaptures.swift` hosts the Windmill One screen, over a room and pushed from You, its row in You,
+You with it on, free and unpaid, and Delete account over a played store and service, and writes one `<state>.png` per state
+into the folder `WM_PLAN_CAPTURE` names. Without that variable the suite is skipped. The captures are Dark unless
+`WM_PLAN_CAPTURE_LOOK` names other looks, with commas between them: `daylight` writes `<state>-daylight.png`; `ax5` writes
+`<state>-ax5.png` at the largest text size and `<state>-ax5-whole.png`, the same screen on a window tall enough to show
+what that size scrolls to; `320` writes `<state>-320.png` on a screen that many points wide; and `ax5-daylight` joins two.
+The screens speak the simulator's language, which `-testLanguage` does not set for the unit tests, so boot the simulator
+and set its language before each run:
 
 ```sh
 xcrun simctl bootstatus "$SIMULATOR_ID" -b
@@ -1868,7 +1871,7 @@ SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw i
 ## TestFlight releases
 
 TestFlight releases run through [`.github/workflows/ios-release.yml`](../../../.github/workflows/ios-release.yml).
-The workflow uses the repository's signing credentials, builds with Xcode 27.1 (the iOS 27 SDK) and uploads to
+The workflow uses the repository's signing credentials, builds with Xcode 27.3 (the iOS 27 SDK) and uploads to
 App Store Connect. Normal uploads do not require an interactive App Store Connect login. Separate
 Apple processing or distribution troubleshooting may require App Store Connect access.
 
@@ -1879,6 +1882,31 @@ before dispatching. The workflow is manual and does not run on push:
 gh run list --workflow ios-release.yml --limit 5
 gh api repos/neigrok/windmill-monorepo/git/ref/heads/main --jq '.object.sha'
 gh workflow run ios-release.yml --ref main
+```
+
+GitHub sometimes has no `xcode-27` Mac to give, and the job ends after 15 minutes with *The job was not acquired by
+Runner of type hosted*. No step ran, so dispatching again is safe. A Mac of ours registered as a
+[self-hosted runner](https://docs.github.com/en/actions/reference/runners/self-hosted-runners) can take the job instead.
+It needs Xcode 27.3 with its iOS platform and first launch done; the job brings its own XcodeGen:
+
+```sh
+gh api repos/neigrok/windmill-monorepo/actions/runners --jq '.runners[] | "\(.name) \(.status) busy=\(.busy)"'
+gh workflow run ios-release.yml --ref main -f runner=self-hosted -f xcode=/Applications/Xcode.app
+```
+
+The job holds the repository's signing secrets, so a runner stays registered only while the repository is private. For
+one job on any other Mac, or on a public repository, use an ephemeral runner, which GitHub removes after its job: give it
+one random label and none of the default ones, dispatch first, and start it once the job waits.
+
+```sh
+LABEL="windmill-mac-$(openssl rand -hex 8)"
+gh workflow run ios-release.yml --ref main -f runner="$LABEL" -f xcode=/Applications/Xcode.app
+# In an empty folder holding GitHub's runner, its checksum verified:
+./config.sh --unattended --ephemeral --disableupdate --no-default-labels --labels "$LABEL" --name "$LABEL" \
+  --url https://github.com/neigrok/windmill-monorepo \
+  --token "$(gh api -X POST repos/neigrok/windmill-monorepo/actions/runners/registration-token --jq .token)"
+env -i HOME="$HOME" USER="$USER" PATH="$PATH" LANG=en_US.UTF-8 ./run.sh
+gh api repos/neigrok/windmill-monorepo/actions/runners --jq '.runners[].name' # without it once the job is over
 ```
 
 Find the newly created run explicitly:

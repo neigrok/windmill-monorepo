@@ -4,8 +4,8 @@ name: Contract CI
 # property and replay tests pass (the replay fuzz at engine.md §11.3's first coverage tier), and the replay fuzz
 # holds at the second tier's size for a fixed seed. The C++ and Swift runners replay the same corpus in backend.yml
 # and ios.yml. Beside its own tree the reference reads gym's Coach message shapes and roadmap's genesis kinds,
-# and it reads roadmap's rails registry and writes their corpus (packages/api-contract/roadmap/sync), so a change
-# to any of them runs it too.
+# and it reads the rails registries of roadmap and gym and writes their corpora (packages/api-contract/roadmap/sync
+# and packages/api-contract/gym/sync), so a change to any of them runs it too.
 
 on:
   push:
@@ -15,18 +15,22 @@ on:
       - 'packages/api-contract/gym/domain/coach-message.schema.json'
       - 'packages/api-contract/genesis.js'
       - 'packages/api-contract/roadmap/sync/**'
+      - 'packages/api-contract/gym/sync/**'
       - '.github/workflows/contract.yml'
       - '!packages/api-contract/sync/**/*.md'
       - '!packages/api-contract/roadmap/sync/**/*.md'
+      - '!packages/api-contract/gym/sync/**/*.md'
   pull_request:
     paths:
       - 'packages/api-contract/sync/**'
       - 'packages/api-contract/gym/domain/coach-message.schema.json'
       - 'packages/api-contract/genesis.js'
       - 'packages/api-contract/roadmap/sync/**'
+      - 'packages/api-contract/gym/sync/**'
       - '.github/workflows/contract.yml'
       - '!packages/api-contract/sync/**/*.md'
       - '!packages/api-contract/roadmap/sync/**/*.md'
+      - '!packages/api-contract/gym/sync/**/*.md'
   workflow_dispatch:
 
 concurrency:

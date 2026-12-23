@@ -48,7 +48,8 @@ enum ServerHandlers {
           metadata: ["archivedAt": try row.member("archivedAt")])
       }
       let days = try Set(input.member("days").asArray().map { RecordID(try $0.asString()) })
-      return ["kept": .array(JournalServerRules.prune(rows, days: days, serverNow: try input.member("serverNow").asInteger()).map { JSON($0.rev) })]
+      let emptied = try Set(input.member("emptied").asArray().map { RecordID(try $0.asString()) })
+      return ["kept": .array(JournalServerRules.prune(rows, days: days, emptied: emptied, serverNow: try input.member("serverNow").asInteger()).map { JSON($0.rev) })]
     },
     "gym/admit.json": { try admit($0, registry: gym, rules: GymServerRules()) },
     "roadmap/admit.json": { try admit($0, registry: roadmap, rules: RoadmapServerRules()) },

@@ -5,13 +5,13 @@ use std::time::Duration;
 use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer};
 use sentry::transports::ReqwestHttpTransportOptions;
 use sentry::{ClientInitGuard, ClientOptions, Transport, TransportFactory, TransportOptions};
-use tracing::Subscriber;
+use tracing::subscriber::SetGlobalDefaultError;
+use tracing::{Event, Level, Subscriber};
 use tracing_subscriber::Layer;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt::MakeWriter;
-use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::layer::{Context, SubscriberExt};
 use tracing_subscriber::registry::LookupSpan;
-use tracing_subscriber::util::SubscriberInitExt;
 
 use crate::config::TelemetryConfig;
 
@@ -35,17 +35,8 @@ impl Telemetry {
     pub const FLUSH: Duration = Duration::from_secs(2);
     pub const SEND: Duration = Duration::from_secs(2);
 
-    pub fn start(config: &TelemetryConfig) -> Self {
-        let kept = Targets::new().with_targets(Self::CRATES.map(|name| (name, LevelFilter::INFO)));
-        let reported =
-            Targets::new().with_targets(Self::CRATES.map(|name| (name, LevelFilter::ERROR)));
-        let breadcrumbs =
-            Targets::new().with_targets(Self::CRATES.map(|name| (name, LevelFilter::WARN)));
-        tracing_subscriber::registry()
-            .with(Self::json_lines(io::stdout).with_filter(kept))
-            .with(ErrorLayer::new().with_filter(reported))
-            .with(BreadcrumbLayer::new().with_filter(breadcrumbs))
-            .init();
+    pub fn start(config: &TelemetryConfig) -> Result<Self, SetGlobalDefaultError> {
+        tracing::subscriber::set_global_default(Self::subscriber(io::stdout))?;
 
         let mut options = ClientOptions::new();
         options.dsn = config.dsn().cloned();
@@ -67,7 +58,22 @@ impl Telemetry {
             tracing::error!(location, "a thread panicked");
         }));
 
-        Self { sentry }
+        Ok(Self { sentry })
+    }
+
+    // Whose lines are kept is decided once, for every layer, so no layer holds a verdict of its own between a question and its line.
+    pub fn subscriber<W>(writer: W) -> impl Subscriber + Send + Sync
+    where
+        W: for<'writer> MakeWriter<'writer> + Send + Sync + 'static,
+    {
+        let kept = Targets::new().with_targets(Self::CRATES.map(|name| (name, LevelFilter::INFO)));
+        tracing_subscriber::registry()
+            .with(Self::json_lines(writer))
+            .with(SentryReports::new(
+                ErrorLayer::new(),
+                BreadcrumbLayer::new(),
+            ))
+            .with(kept)
     }
 
     pub fn json_lines<S, W>(writer: W) -> impl Layer<S>
@@ -134,6 +140,37 @@ impl<'writer> MakeWriter<'writer> for CapturedLines {
     }
 }
 
+// Sentry's share of the kept lines, told by each line's own level: an ERROR is a report, and an ERROR or a WARN a breadcrumb for the reports after it.
+pub struct SentryReports {
+    errors: ErrorLayer,
+    breadcrumbs: BreadcrumbLayer,
+}
+
+impl SentryReports {
+    pub fn new(errors: ErrorLayer, breadcrumbs: BreadcrumbLayer) -> Self {
+        Self {
+            errors,
+            breadcrumbs,
+        }
+    }
+}
+
+impl<S> Layer<S> for SentryReports
+where
+    S: Subscriber + for<'span> LookupSpan<'span>,
+{
+    fn on_event(&self, event: &Event<'_>, context: Context<'_, S>) {
+        let level = *event.metadata().level();
+        if level == Level::ERROR {
+            self.errors.on_event(event, context.clone());
+        }
+
+        if level <= Level::WARN {
+            self.breadcrumbs.on_event(event, context);
+        }
+    }
+}
+
 // Sentry's sends, each bounded, so a slow Sentry holds no report open past `Telemetry::SEND`.
 struct BoundedSends;
 
@@ -144,5 +181,101 @@ impl TransportFactory for BoundedSends {
             Ok(client) => Arc::new(transport.with_client(client).build()),
             Err(_) => Arc::new(transport.build()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    #[test]
+    fn a_fault_right_after_a_question_with_no_line_is_written_and_reported() {
+        let captured = CapturedLines::new();
+
+        let reports = sentry::test::with_captured_events(|| {
+            let _installed =
+                tracing::subscriber::set_default(Telemetry::subscriber(captured.clone()));
+
+            let asked = tracing::enabled!(Level::INFO);
+            tracing::error!(
+                operation = "roadmap.page.gallery",
+                outcome = "fault",
+                asked,
+                "the store failed"
+            );
+        });
+
+        let written: Vec<Value> = captured
+            .lines()
+            .lines()
+            .map(|line| {
+                let mut event: Value = serde_json::from_str(line).unwrap();
+                event.as_object_mut().unwrap().remove("timestamp");
+                event
+            })
+            .collect();
+        assert_eq!(
+            written,
+            [json!({
+                "level": "ERROR",
+                "message": "the store failed",
+                "operation": "roadmap.page.gallery",
+                "outcome": "fault",
+                "asked": true,
+            })]
+        );
+
+        let reported: Vec<(sentry::Level, Option<String>)> =
+            reports.into_iter().map(|report| (report.level, report.message)).collect();
+        assert_eq!(
+            reported,
+            [(sentry::Level::Error, Some("the store failed".to_owned()))]
+        );
+    }
+
+    #[test]
+    fn a_dependencys_lines_go_nowhere_and_our_warning_is_told_with_the_fault_after_it() {
+        let captured = CapturedLines::new();
+
+        let reports = sentry::test::with_captured_events(|| {
+            let _installed =
+                tracing::subscriber::set_default(Telemetry::subscriber(captured.clone()));
+
+            tracing::error!(target: "sqlx::query", "select title from steps");
+            tracing::info!("the service serves");
+            tracing::warn!("the store is slow");
+            tracing::error!("the store failed");
+        });
+
+        let written: Vec<Value> = captured
+            .lines()
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["message"].clone())
+            .collect();
+        assert_eq!(
+            written,
+            [
+                "the service serves",
+                "the store is slow",
+                "the store failed"
+            ]
+        );
+
+        let reported: Vec<(Option<String>, Vec<Option<String>>)> = reports
+            .into_iter()
+            .map(|report| {
+                let before = report.breadcrumbs.into_iter().map(|breadcrumb| breadcrumb.message);
+                (report.message, before.collect())
+            })
+            .collect();
+        assert_eq!(
+            reported,
+            [(
+                Some("the store failed".to_owned()),
+                vec![Some("the store is slow".to_owned())]
+            )]
+        );
     }
 }

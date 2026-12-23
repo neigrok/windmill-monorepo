@@ -3,6 +3,7 @@
 #include "platform/adapters/json/JsonText.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace wm::roadmap_service {
 
@@ -12,6 +13,7 @@ std::string_view kindName(CallKind kind) {
     case CallKind::eraseAccount: return "erase-account";
     case CallKind::revokeCredential: return "revoke-credential";
     case CallKind::plantSignupFork: return "plant-signup-fork";
+    case CallKind::releaseFence: return "release-fence";
   }
   return "";
 }
@@ -21,12 +23,13 @@ std::optional<CallKind> kindFrom(std::string_view name) {
   if (name == "erase-account") return CallKind::eraseAccount;
   if (name == "revoke-credential") return CallKind::revokeCredential;
   if (name == "plant-signup-fork") return CallKind::plantSignupFork;
+  if (name == "release-fence") return CallKind::releaseFence;
   return std::nullopt;
 }
 
 std::vector<CallKind> kindsOf(Lane lane) {
   switch (lane) {
-    case Lane::prompt: return {CallKind::putAccount, CallKind::revokeCredential};
+    case Lane::prompt: return {CallKind::putAccount, CallKind::revokeCredential, CallKind::releaseFence};
     case Lane::plants: return {CallKind::plantSignupFork};
     case Lane::erasures: return {CallKind::eraseAccount};
   }
@@ -57,12 +60,26 @@ std::string OwedRoadmapCall::plantTargetPrefix(const UserId& account) {
   return account.str() + "/";
 }
 
+std::string OwedRoadmapCall::fenceBody(FenceOrder order) {
+  Json::Value body(Json::objectValue);
+  body["order"] = Json::Int64{order.value};
+  return dump(body);
+}
+
+FenceOrder OwedRoadmapCall::fenceOrder() const {
+  const std::optional<Json::Value> read = parseWhole(body);
+  if (kind != CallKind::releaseFence || !read || !read->isObject() || !(*read)["order"].isInt64())
+    throw std::logic_error("an owed call that is no fence's release carries no fence order");
+  return FenceOrder{(*read)["order"].asInt64()};
+}
+
 std::int64_t OwedRoadmapCall::deadlineMs() const {
   switch (kind) {
     case CallKind::eraseAccount: return 30'000;
     case CallKind::plantSignupFork: return kPlantDeadlineMs;
     case CallKind::putAccount:
-    case CallKind::revokeCredential: return 2'000;
+    case CallKind::revokeCredential:
+    case CallKind::releaseFence: return 2'000;
   }
   return 2'000;
 }
@@ -85,6 +102,7 @@ Verdict OwedRoadmapCall::verdictOn(const DoorAnswer& answer) const {
       if (status == 400) return Verdict::stopped;
       return Verdict::fault;
     case CallKind::eraseAccount:
+    case CallKind::releaseFence:
       if (status == 204) return Verdict::done;
       if (status == 400) return Verdict::stopped;
       return Verdict::fault;

@@ -10,7 +10,7 @@ use crate::live::inbox::Inbox;
 use crate::live::outbox::Outbox;
 use crate::live::subscriber::Subscriber;
 use crate::ports::principal::Credentials;
-use crate::ports::store::{ReadTransaction, Store};
+use crate::ports::store::{AccountState, ReadTransaction, Store};
 
 // `GET /v1/sync/live`: registered before credentials and erasure are checked, so no revocation passes it by.
 pub struct OpenLive<'a, S, C> {
@@ -74,11 +74,17 @@ impl<'a, S: Store, C: Credentials> OpenLive<'a, S, C> {
         let Some(account) = served else {
             return Ok(Upgrade::Open(inbox, subscriber, outbox));
         };
-        if self.store.read().await?.is_erased(&account).await? {
-            tracing::info!("an upgrade is refused: its account is erased");
-            return self.refused(ErrorCode::Unauthenticated, server_now).await;
+        let state = self.store.read().await?.find_account_state(&account).await?;
+        match state {
+            AccountState::Open => Ok(Upgrade::Open(inbox, subscriber, outbox)),
+            AccountState::Fenced | AccountState::Erased => {
+                tracing::info!(
+                    state = state.name(),
+                    "an upgrade is refused: its account is closed"
+                );
+                self.refused(ErrorCode::Unauthenticated, server_now).await
+            }
         }
-        Ok(Upgrade::Open(inbox, subscriber, outbox))
     }
 
     async fn refused(&self, code: ErrorCode, server_now: EpochMs) -> Result<Upgrade, ActionFault> {

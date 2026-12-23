@@ -1,5 +1,6 @@
 // gym/admit.json: §6.1 admission of one intent against a gym server state, under gym.registry.json and
-// gym's binding (A.2).
+// gym's binding (A.2). Gym's rails (gym-service.md §6.1) run every case again under their own composition, with the cases
+// of the conversation a proposal names and of a seed's first name.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -10,9 +11,10 @@ import { compactRow, isAlive } from '../core/rows.js';
 import { GymProduct } from '../gym/product.js';
 import { admit } from '../server/admit.js';
 import { ServerState } from '../server/state.js';
-import { ACTOR, vector } from './fixtures.js';
+import { ACTOR, composedRegistry, vector } from './fixtures.js';
 
 export const gymRegistry = new Registry(JSON.parse(readFileSync(new URL('../../gym.registry.json', import.meta.url), 'utf8')));
+export const gymRailsRegistry = composedRegistry(new URL('../../../gym/sync/', import.meta.url));
 export const gymProduct = new GymProduct();
 
 const H = 3_600_000;
@@ -55,10 +57,12 @@ function gymState({ rows = {}, spent = {}, product = {} } = {}) {
   return new ServerState(json).toJSON();
 }
 
-function admitted(name, { state, origin = A, intent, serverNow = NOW }) {
-  const outcome = admit({ state: new ServerState(state), registry: gymRegistry, product: gymProduct, origin, intent, serverNow, limits: CONSTANTS });
+function admittedUnder(registry, name, { state, origin = A, intent, serverNow = NOW }) {
+  const outcome = admit({ state: new ServerState(state), registry, product: gymProduct, origin, intent, serverNow, limits: CONSTANTS });
   return vector(name, { state, origin, intent, serverNow }, { result: outcome.result, state: outcome.state.toJSON() });
 }
+
+const admitted = (name, input) => admittedUnder(gymRegistry, name, input);
 
 const gym = (d, extra = {}) => ({ scope: 'self/gym', ...(d ? { d } : {}), ...extra });
 const cmd = (name, args, extra) => gym(undefined, { cmd: { name, args }, ...extra });
@@ -923,8 +927,64 @@ function loadBounds() {
   ];
 }
 
+// The conversation a proposal names (A.2 `proposal`, `workoutProposal`): from version 17 its threadId is a ref and no
+// parent, so a conversation deleted, or never held here, refuses no write of the proposal; an id no thread could have does.
+function proposalConversations() {
+  const ELSEWHERE = 'thread000404';
+  const asked = { door: 'ask', connection: '', agent: '' };
+  const inFlight = (...a) => base({ a: [openWorkout(), SQUATTED, ...a] });
+  const mint = (values, stamp = null) => gym([create('proposal', 'proposal003', stamp, {
+    routineId: 'routine0001', intent: 'revise', proposedName: 'Lower A', summary: 'Heavier squat', changes: CHANGES, ...asked, ...values })]);
+  const mintWorkout = (values) => gym([create('workoutProposal', 'wproposal02', null, {
+    sessionId: 'session0002', summary: 'Assisted dips', changes: WORKOUT_CHANGES, ...asked, ...values })]);
+  const deleted = { [GYM_A]: [{ t: 'thread', id: 'thread000001', born: s(T + 6), lifeStamp: s(T + H), seq: 6 }] };
+  const thread = rec('thread', 'thread000001', { stamp: s(T + 6), seq: 6, f: { title: 'How heavy today?' } });
+  const minted = proposalRow('proposal002', 9, { ...asked, threadId: ELSEWHERE });
+  const mintedWorkout = workoutProposalRow('wproposal01', 9, { ...asked, threadId: ELSEWHERE });
+  const linking = (threadId) => gym([update('proposal', 'proposal002', minted.born, null, { threadId })]);
+  return [
+    admitted('a proposal minted in a conversation the account never held is admitted', { state: base(), origin: SERVER_A, intent: mint({ threadId: ELSEWHERE }) }),
+    admitted('a workout proposal minted in a conversation the account never held is admitted', { state: inFlight(), origin: SERVER_A, intent: mintWorkout({ threadId: ELSEWHERE }) }),
+    admitted('a proposal minted in a deleted conversation is admitted', { state: base({ spent: deleted }), origin: SERVER_A, intent: mint({ threadId: 'thread000001' }) }),
+    admitted('a proposal minted in no conversation is admitted', { state: base(), origin: SERVER_A, intent: mint({ threadId: null }) }),
+    admitted('apply of a proposal whose conversation is gone writes its document', { state: base({ a: [minted] }), intent: cmd('gym.applyProposal', { proposalId: 'proposal002' }) }),
+    admitted('dismiss of a proposal whose conversation is gone settles it', { state: base({ a: [minted] }), intent: cmd('gym.dismissProposal', { proposalId: 'proposal002' }) }),
+    admitted('apply of a workout proposal whose conversation is gone writes the plan', { state: inFlight(mintedWorkout), intent: cmd('gym.applyWorkoutProposal', { proposalId: 'wproposal01' }) }),
+    admitted('dismiss of a workout proposal whose conversation is gone settles it', { state: inFlight(mintedWorkout), intent: cmd('gym.dismissWorkoutProposal', { proposalId: 'wproposal01' }) }),
+    admitted('a routine edit supersedes a proposal whose conversation is gone', { state: base({ a: [minted] }),
+      intent: gym([update('routine', 'routine0001', s(T + 1), s(T + 9 * H), { name: 'Legs' })]) }),
+    admitted('a conversation delete leaves a proposal naming another as it stands', { state: base({ a: [thread, minted] }),
+      intent: gym([{ t: 'thread', id: 'thread000001', born: s(T + 6), life: ['dead', s(T + 9)] }]) }),
+    admitted('a server write unlinks a proposal whose conversation is gone', { state: base({ a: [minted] }), origin: SERVER_A, intent: linking(null) }),
+    admitted('a server write links a proposal to a conversation the account never held', { state: base({ a: [minted] }), origin: SERVER_A, intent: linking('thread000405') }),
+    ...[['too short', 'thread1'], ['too long', 't'.repeat(65)], ['with a space', 'thread 00001'], ['ending in a line break', 'thread000001\n'], ['empty', ''], ['a number', 1]].flatMap(([shape, threadId]) => [
+      admitted(`a proposal whose threadId is no thread's id, ${shape}, is refused invalid`, { state: base(), origin: SERVER_A, intent: mint({ threadId }) }),
+      admitted(`a workout proposal whose threadId is no thread's id, ${shape}, is refused invalid`, { state: inFlight(), origin: SERVER_A, intent: mintWorkout({ threadId }) }),
+    ]),
+    admitted('a replica cannot write a proposal\'s threadId', { state: base({ a: [thread] }), intent: { ...mint({ threadId: 'thread000001' }, s(T + 9 * H)), guard: ROUTINE_GUARDS } }),
+  ];
+}
+
+// A seed's line that holds a loading and no name (A.2 display names): its first name is a change, so a blank one is invalid.
+function firstSeedNames() {
+  const loaded = rec('exerciseName', 'dumbbell-bench-press', { stamp: s(T + 5), seq: 6, born: false, life: false, f: { loadCount: 1 } });
+  const naming = (name) => gym([{ t: 'exerciseName', id: loaded.id, f: regs(s(T + 9 * H), { name }) }]);
+  return [
+    admitted('a seed the account only loads takes its first name', { state: base({ a: [loaded] }), intent: naming('Flat Press') }),
+    admitted('a blank first name for a seed the account only loads is refused invalid', { state: base({ a: [loaded] }), intent: naming(' ') }),
+  ];
+}
+
+function admissions() {
+  return [...weighins(), ...catalog(), ...sets(), ...routines(), ...proposals(), ...sessions(), ...notes(), ...names(), ...historicalNames(), ...adversarial(), ...metadata(), ...conversations(), ...workoutPlans(), ...workoutProposals(), ...lastSets(), ...loadFloors(), ...loadBounds()];
+}
+
 export function files() {
-  return {
-    'gym/admit.json': [...weighins(), ...catalog(), ...sets(), ...routines(), ...proposals(), ...sessions(), ...notes(), ...names(), ...historicalNames(), ...adversarial(), ...metadata(), ...conversations(), ...workoutPlans(), ...workoutProposals(), ...lastSets(), ...loadFloors(), ...loadBounds()],
-  };
+  return { 'gym/admit.json': admissions() };
+}
+
+// Gym's rails corpus (gym/sync/corpus): every shared case's input answered again under the rails registry, then its own.
+export function railsFiles() {
+  const cases = [...admissions(), ...proposalConversations(), ...firstSeedNames()];
+  return { 'admit.json': cases.map(({ name, input }) => admittedUnder(gymRailsRegistry, name, input)) };
 }

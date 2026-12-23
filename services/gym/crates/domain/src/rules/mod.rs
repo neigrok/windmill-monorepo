@@ -1,0 +1,11 @@
+pub mod coach;
+pub mod consequences;
+pub mod entered_lines;
+pub mod movements;
+pub mod notes;
+pub mod routine_proposals;
+pub mod routines;
+pub mod sets;
+pub mod weigh_ins;
+pub mod workout_proposals;
+pub mod workouts;

@@ -24,6 +24,24 @@ import SyncTesting
     #expect(primary() == "Sign in first")
   }
 
+  // Notes is everyone's, signed out too; while an account changes, an open note saves nothing and no note moves.
+  @Test func notesStandStillWhileTheAccountChanges() throws {
+    let harness = Harness(holdRemovals: false, registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
+                          rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
+    let gym = GymModel(runner: harness.runner, aiServices: .answered(on: []))
+    for title in ["First note", "Second note"] {
+      var draft = Draft(new: Note(id: gym.runner.mint(Note.self), title: title), placed: .bottom)
+      guard case .saved = gym.save(&draft) else { Issue.record("\(title) was not saved"); return }
+    }
+    let third = NoteEditor(gym: gym, identity: NoteEditorIdentity(note: Note(id: gym.runner.mint(Note.self), title: "Third note"), isNew: true))
+    #expect(gym.isAnonymous && third.savable)
+    #expect(gym.coachMoveNote(gym.notes[1], to: 0) && gym.notes.map(\.title) == ["Second note", "First note"])
+
+    gym.accountChanging = true
+    #expect(!third.savable)
+    #expect(!gym.coachMoveNote(gym.notes[1], to: 0) && gym.notes.map(\.title) == ["Second note", "First note"])
+  }
+
   // Each typed text, the title and body it stores, and the text it reads back as: what was typed, composed and trimmed.
   @Test func aNotesOneTextStoresATitleTheDomainTakesAndReadsBackAsTyped() throws {
     let cases: [(typed: String, title: String, body: String, reads: String)] = [

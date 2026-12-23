@@ -6,6 +6,7 @@ use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use sync_core::id::AccountId;
+use sync_server::ports::store::Footprint;
 
 use crate::errors::InternalError;
 use crate::internal::accounts::Accounts;
@@ -18,9 +19,11 @@ pub struct FootprintOut {
     holds: bool,
 }
 
-impl FootprintOut {
-    pub fn new(holds: bool) -> Self {
-        Self { holds }
+impl From<Footprint> for FootprintOut {
+    fn from(footprint: Footprint) -> Self {
+        Self {
+            holds: footprint.holds(),
+        }
     }
 }
 
@@ -34,8 +37,8 @@ pub async fn account_footprint<A: Accounts, F: SignupForks>(
     let answered: Result<Response, InternalError> = async {
         let account = AccountId::new(&id).map_err(InternalError::AccountId)?;
 
-        let holds = doors.accounts().holds_data(&account).await?;
-        Ok(Json(FootprintOut::new(holds)).into_response())
+        let footprint = doors.accounts().footprint(&account).await?;
+        Ok(Json(FootprintOut::from(footprint)).into_response())
     }
     .await;
 

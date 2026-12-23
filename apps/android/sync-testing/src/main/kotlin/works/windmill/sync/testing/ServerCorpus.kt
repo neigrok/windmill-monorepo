@@ -88,7 +88,7 @@ object ServerCorpus {
             "roadmap/admit.json" to { input -> admit(input, registry("roadmap"), RoadmapServerRules()) },
             "journal/revisions.json" to { input ->
                 val rows = input.member("revisions").arr().map { row -> Json.objectOf("t" to Json.of("page"), "id" to row.member("day"), "field" to Json.of("body"), "rev" to row.member("rev"), "text" to Json.of("x".repeat(row.member("bytes").long().toInt())), "archivedAt" to row.member("archivedAt")) }
-                Json.objectOf("kept" to Json.Arr(JournalServerRules.prune(rows, input.member("days").arr().map(::RecordID).toSet(), input.member("serverNow").long()).map { it.member("rev") }))
+                Json.objectOf("kept" to Json.Arr(JournalServerRules.prune(rows, input.member("days").arr().map(::RecordID).toSet(), input.member("emptied").arr().map(::RecordID).toSet(), input.member("serverNow").long()).map { it.member("rev") }))
             },
             "admit/requests.json" to { input ->
                 val s = server(input); val results = input.member("calls").arr().map { call ->
@@ -181,6 +181,6 @@ internal class EffectPlanRules(val plan: Json) : ServerRules {
             texts = json["x"]?.obj()?.mapValues { (_, write) -> require(write.obj().size == 2); TextWrite(write) }.orEmpty(),
             serials = json["v"]?.obj().orEmpty())
     } catch (_: IllegalArgumentException) { throw Refusal("invalid") }
-    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, now: Long, scope: ScopeKey, context: ServerState) =
-        probe.pruneRevisions(revisions, archived, now, scope, context)
+    override fun pruneRevisions(revisions: List<Json>, archived: List<Json>, written: List<Row>, now: Long, scope: ScopeKey, context: ServerState) =
+        probe.pruneRevisions(revisions, archived, written, now, scope, context)
 }

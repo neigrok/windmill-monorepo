@@ -66,7 +66,12 @@ impl Kept {
         let mut batch = Batch::new();
         batch.put_scope(head);
         batch.put_row(card);
-        batch.keep_revision(Revision::new(self.revision.clone(), "Big task", archive));
+        batch.keep_revision(Revision::new(
+            self.revision.clone(),
+            "Big task",
+            archive,
+            now,
+        ));
         batch.put_replica(Replica::new(*self.result.replica(), john, now));
         batch.put_result(StoredResult::new(self.result, digest, Some(answer), 0));
         batch.put_request(request);

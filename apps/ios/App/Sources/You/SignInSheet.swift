@@ -9,7 +9,7 @@ struct SignInSheet: View {
   @State var signInLink = ""
   @Environment(\.accessibilityReduceMotion) var reduceMotion
   @Environment(\.dynamicTypeSize) var typeSize
-  var receipt: Bool { model.sheet == .appleAdded || ((model.sheet == .adoption || model.sheet == .discardAdoption) && model.appleLinkedReceipt) }
+  var receipt: Bool { model.sheet == .appleAdded || (model.sheet?.asks == true && model.appleLinkedReceipt) }
   var inputStep: Bool { [.code, .address, .appleAddress].contains(model.sheet) }
   var inputSurface: Color { ShellPalette.raised }
   var ink: Color { ShellPalette.ink }
@@ -26,7 +26,7 @@ struct SignInSheet: View {
         .toolbar {
           ToolbarItem(placement: .cancellationAction) { backOrClose }
           ToolbarItem(placement: .confirmationAction) {
-            if model.sheet == .adoption || model.sheet == .discardAdoption {
+            if model.sheet?.asks == true {
               Button("Done") { model.choose("close", screen: "you"); model.closeSheet() }.tint(brand)
             } else if inputStep {
               Button("Close", role: .cancel, action: closeSignIn)

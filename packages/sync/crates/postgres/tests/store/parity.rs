@@ -27,6 +27,7 @@ use sync_server::ports::store::{
     RowWrite, ScopeHead, ScopeLocks, ScopeRepository, SerialGroup, Store, StoredRow, TextField,
     WriteTransaction,
 };
+use sync_server::revisions::RevisionPrune;
 
 use crate::database::{
     probe_registry, probe_scope, probe_tree, row_serials_table, row_write, serial_registry,
@@ -196,7 +197,7 @@ async fn holds_in_each<S: Store>(store: &S, accounts: &[AccountId]) -> Vec<bool>
     let mut read = store.read().await.unwrap();
     let mut holds = Vec::new();
     for account in accounts {
-        holds.push(read.holds_account_data(account).await.unwrap());
+        holds.push(read.find_footprint(account).await.unwrap().holds());
     }
     holds
 }
@@ -236,7 +237,8 @@ async fn the_ports_admission_added_answer_as_the_memory_store_does_for_one_store
         let revision_key =
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64, text: &str| {
-            Revision::new(revision_key(field, rev), text, Object::default())
+            let archived_at = EpochMs::new(1000 * rev).unwrap();
+            Revision::new(revision_key(field, rev), text, Object::default(), archived_at)
         };
 
         let seeded = || {
@@ -401,7 +403,8 @@ async fn a_commits_prunes_keep_each_fields_latest_revisions_as_the_memory_store_
         let key =
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64| {
-            Revision::new(key(field, rev), &format!("Text {rev}"), Object::default())
+            let archived_at = EpochMs::new(1000 * rev).unwrap();
+            Revision::new(key(field, rev), &format!("Text {rev}"), Object::default(), archived_at)
         };
         let every_key: Vec<RevisionKey> = (1..=5)
             .flat_map(|rev| [key(&title, rev), key(&body, rev), key(&other_title, rev)])
@@ -418,15 +421,19 @@ async fn a_commits_prunes_keep_each_fields_latest_revisions_as_the_memory_store_
             let mut pruned_with_writes = Batch::new();
             pruned_with_writes.keep_revision(revision(&title, 5));
             pruned_with_writes.drop_revision(key(&title, 4));
-            pruned_with_writes.prune_revisions(title.clone(), 2);
-            pruned_with_writes.prune_revisions(body.clone(), 3);
             pruned_with_writes.keep_revision(revision(&other_title, 1));
             pruned_with_writes.keep_revision(revision(&other_title, 2));
-            pruned_with_writes.prune_revisions(other_title.clone(), 1);
+            pruned_with_writes.prune_revisions(RevisionPrune::Latest(BTreeMap::from([
+                (title.clone(), 2),
+                (body.clone(), 3),
+                (other_title.clone(), 1),
+            ])));
 
             let mut pruned_alone = Batch::new();
-            pruned_alone.prune_revisions(title.clone(), 1);
-            pruned_alone.prune_revisions(body.clone(), 9);
+            pruned_alone.prune_revisions(RevisionPrune::Latest(BTreeMap::from([
+                (title.clone(), 1),
+                (body.clone(), 9),
+            ])));
 
             vec![kept, pruned_with_writes, pruned_alone]
         };
@@ -879,7 +886,13 @@ async fn prunes_and_finds_keep_apart_the_scopes_holding_one_card() {
         let key =
             |field: &TextField, rev: u64| RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let revision = |field: &TextField, rev: u64| {
-            Revision::new(key(field, rev), &format!("Text {rev}"), Object::default())
+            let archived_at = EpochMs::new(1000 * rev).unwrap();
+            Revision::new(
+                key(field, rev),
+                &format!("Text {rev}"),
+                Object::default(),
+                archived_at,
+            )
         };
         let every_key: Vec<RevisionKey> =
             (1..=6).flat_map(|rev| [key(&johns, rev), key(&janes, rev)]).collect();
@@ -896,12 +909,15 @@ async fn prunes_and_finds_keep_apart_the_scopes_holding_one_card() {
             let mut johns_pruned = Batch::new();
             johns_pruned.keep_revision(revision(&johns, 5));
             johns_pruned.drop_revision(key(&janes, 4));
-            johns_pruned.prune_revisions(johns.clone(), 2);
+            johns_pruned
+                .prune_revisions(RevisionPrune::Latest(BTreeMap::from([(johns.clone(), 2)])));
 
             let mut both_pruned = Batch::new();
             both_pruned.keep_revision(revision(&janes, 6));
-            both_pruned.prune_revisions(johns.clone(), 1);
-            both_pruned.prune_revisions(janes.clone(), 3);
+            both_pruned.prune_revisions(RevisionPrune::Latest(BTreeMap::from([
+                (johns.clone(), 1),
+                (janes.clone(), 3),
+            ])));
 
             vec![kept, johns_pruned, both_pruned]
         };

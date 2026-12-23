@@ -18,8 +18,8 @@ corpus for its role.
 Run from this directory. `.github/workflows/contract.yml` runs the last three on every change here.
 
 ```sh
-node reference/generate.mjs           # regenerate corpus/ and roadmap's rails corpus, ../roadmap/sync/corpus/
-node reference/generate.mjs --check   # exit 1 when either differs from what the reference generates
+node reference/generate.mjs           # regenerate corpus/ and the rails corpora, ../{roadmap,gym}/sync/corpus/
+node reference/generate.mjs --check   # exit 1 when any differs from what the reference generates
 node --test reference/test/           # unit, property, replay-fuzz and regeneration tests
 FUZZ_N=500 FUZZ_SEED=1 FUZZ_STEPS=300 node --test reference/test/fuzz/
 ```
@@ -56,8 +56,8 @@ files: after editing a composed registry or `composition.json`, run `swift run S
 its effective version is the version those registries share, not a second version stored on the
 composition manifest. From version 17 (`HELLO_COMPOSITION_SCHEMA` in `reference/core/composition.js`) hello names
 the composition, its manifest's `composition`, and a replica at that version says hello first and stops its whole
-store on a hello naming another or none (engine.md §2.4 Product rails): roadmap's rails
-(`../roadmap/sync/composition.json`) start there.
+store on a hello naming another or none (engine.md §2.4 Product rails): the rails of roadmap
+(`../roadmap/sync/composition.json`) and of gym (`../gym/sync/composition.json`) start there.
 
 ## What the reference does not model
 
@@ -145,4 +145,4 @@ bundle.
 | `client/subscriptions.js` | §7.9, scopes in doubt included |
 | `client/lifecycle.js` | §7.10, §7.11, engine start (§7.3 releases, the per-store fork guard, a fresh actor), §7.12's `activeReplicaChanged` |
 | `vectors/` | corpus builders, one per corpus directory; `steps.js` is the client-step language |
-| `test/fuzz/` | §11.3 the replay simulator |
+| `test/fuzz/` | §11.3 the replay simulator, journal's whole-page histories, and gym's judged at version 16 and 17 |
