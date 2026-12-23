@@ -1,4 +1,4 @@
-#include "platform/roadmap_service/RoadmapDoorsClient.h"
+#include "platform/product_services/ServiceDoorsClient.h"
 
 #include "platform/adapters/json/JsonText.h"
 #include "platform/domain/Origin.h"
@@ -16,7 +16,7 @@
 #include <stdexcept>
 #include <string_view>
 
-namespace wm::roadmap_service {
+namespace wm::product_services {
 
 namespace {
 
@@ -55,26 +55,10 @@ std::string segment(const std::string& id) {
 
 }
 
-std::optional<RoadmapServiceAddress> RoadmapServiceAddress::from(const char* url, const char* secret) {
-  const bool hasUrl = url && *url;
-  const bool hasSecret = secret && *secret;
-  if (!hasUrl && !hasSecret) return std::nullopt;
-  if (!hasSecret) throw std::invalid_argument("ROADMAP_INTERNAL_SECRET is required with ROADMAP_INTERNAL_URL");
-  if (!hasUrl) throw std::invalid_argument("ROADMAP_INTERNAL_URL is required with ROADMAP_INTERNAL_SECRET");
+ServiceDoorsClient::ServiceDoorsClient(ProductService service, const ServiceAddress& address)
+    : service_(service), url_(normalizedOrigin(address.url)), secret_(address.secret) {}
 
-  const std::optional<std::string> origin = serviceOrigin(url);
-  if (!origin) throw std::invalid_argument("ROADMAP_INTERNAL_URL must be an http or https origin, such as http://roadmap:8098");
-
-  const std::string_view key(secret);
-  if (std::any_of(key.begin(), key.end(), [](unsigned char c) { return c <= ' ' || c == 0x7f; }))
-    throw std::invalid_argument("ROADMAP_INTERNAL_SECRET must hold no whitespace or control characters");
-  return RoadmapServiceAddress{*origin, std::string(key)};
-}
-
-RoadmapDoorsClient::RoadmapDoorsClient(const RoadmapServiceAddress& address)
-    : url_(normalizedOrigin(address.url)), secret_(address.secret) {}
-
-DoorAnswer RoadmapDoorsClient::call(const OwedRoadmapCall& owed) {
+DoorAnswer ServiceDoorsClient::call(const OwedCall& owed) {
   switch (owed.kind) {
     case CallKind::putAccount:
       return send("PUT", "/internal/accounts/" + segment(owed.target), owed.body, owed.deadlineMs());
@@ -86,42 +70,44 @@ DoorAnswer RoadmapDoorsClient::call(const OwedRoadmapCall& owed) {
       return send("POST", "/internal/signup-forks", owed.body, owed.deadlineMs());
     case CallKind::releaseFence:
       return send("DELETE", "/internal/accounts/" + segment(owed.target) + "/fence", owed.body, owed.deadlineMs());
+    case CallKind::putEchoes:
+      return send("PUT", "/internal/accounts/" + segment(owed.target) + "/echoes", owed.body, owed.deadlineMs());
   }
   return DoorAnswer::unanswered("network");
 }
 
-DoorAnswer RoadmapDoorsClient::describe(const std::string& source) {
+DoorAnswer ServiceDoorsClient::describe(const std::string& source) {
   Json::Value asked(Json::objectValue);
   asked["source"] = source;
 
   return send("POST", "/internal/signup-forks/describe", dump(asked), kDescribeDeadlineMs);
 }
 
-bool RoadmapDoorsClient::anyData(const UserId& account) {
+bool ServiceDoorsClient::anyData(const UserId& account) {
   const DoorAnswer footprint =
       send("GET", "/internal/accounts/" + segment(account.str()) + "/footprint", "", kFootprintDeadlineMs);
   return holdsIn(footprint, "footprint");
 }
 
-LockedFootprint RoadmapDoorsClient::fenceUnlessHolding(const UserId& account, FenceOrder order) {
+FenceAnswer ServiceDoorsClient::fenceUnlessHolding(const UserId& account, FenceOrder order) {
   const auto began = std::chrono::steady_clock::now();
   const DoorAnswer fence = send("POST", "/internal/accounts/" + segment(account.str()) + "/fence",
-                                OwedRoadmapCall::fenceBody(order), kFenceDeadlineMs);
+                                OwedCall::fenceBody(order), kFenceDeadlineMs);
   char took[32];
   std::snprintf(took, sizeof took, "%.1f",
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - began).count());
-  const std::string line =
-      "roadmap call=fence-account order=" + std::to_string(order.value) + " answer=" + fence.word() + " outcome=";
+  const std::string line = productServiceName(service_) + " call=fence-account order=" + std::to_string(order.value) +
+                           " answer=" + fence.word() + " outcome=";
 
   if (fence.status == 409 && fence.code() == "fence-superseded") {
     LOG_WARN << line << "superseded " << took << "ms";
-    return LockedFootprint::superseded;
+    return FenceAnswer::superseded;
   }
 
   try {
     const bool holds = holdsIn(fence, "fence");
     LOG_INFO << line << (holds ? "holds" : "fenced") << " " << took << "ms";
-    return holds ? LockedFootprint::holds : LockedFootprint::empty;
+    return holds ? FenceAnswer::holds : FenceAnswer::fenced;
   } catch (const FootprintUnanswered&) {
     LOG_WARN << line << "unanswered " << took << "ms";
     throw;
@@ -131,26 +117,25 @@ LockedFootprint RoadmapDoorsClient::fenceUnlessHolding(const UserId& account, Fe
   }
 }
 
-bool RoadmapDoorsClient::holdsIn(const DoorAnswer& answer, const std::string& door) {
-  if (!answer.status)
-    throw FootprintUnanswered("the roadmap service did not answer the " + door + ": " + answer.fault);
-  if (answer.status == 503)
-    throw FootprintUnanswered("the roadmap service is busy or stopping and did not answer the " + door);
+bool ServiceDoorsClient::holdsIn(const DoorAnswer& answer, const std::string& door) const {
+  const std::string service = "the " + productServiceName(service_) + " service";
+  if (!answer.status) throw FootprintUnanswered(service + " did not answer the " + door + ": " + answer.fault);
+  if (answer.status == 503) throw FootprintUnanswered(service + " is busy or stopping and did not answer the " + door);
   if (answer.status != 200)
-    throw std::runtime_error("the roadmap service's " + door + " door answered " + answer.word() + ", not 200");
+    throw std::runtime_error(service + "'s " + door + " door answered " + answer.word() + ", not 200");
 
   Json::Value read;
   try {
     read = sync::parseJson(answer.body);
   } catch (const sync::JsonError&) {
-    throw std::runtime_error("the roadmap service's " + door + " door answered 200 with no JSON object");
+    throw std::runtime_error(service + "'s " + door + " door answered 200 with no JSON object");
   }
   if (!read.isObject() || !read["holds"].isBool())
-    throw std::runtime_error("the roadmap service's " + door + " door answered 200 with no boolean holds");
+    throw std::runtime_error(service + "'s " + door + " door answered 200 with no boolean holds");
   return read["holds"].asBool();
 }
 
-DoorAnswer RoadmapDoorsClient::send(const char* method, const std::string& path, const std::string& body,
+DoorAnswer ServiceDoorsClient::send(const char* method, const std::string& path, const std::string& body,
                                     long deadlineMs) const {
   if (stopping_) return DoorAnswer::unanswered("stopping");
   const auto handle = std::unique_ptr<CURL, decltype(&curl_easy_cleanup)>(curl_easy_init(), curl_easy_cleanup);

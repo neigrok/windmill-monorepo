@@ -5,10 +5,13 @@
 namespace wm {
 
 CredentialResolution::CredentialResolution(AuthService& sessions, McpKeyService& keys, OAuthService& oauth,
-                                           std::string mcpResource)
-    : sessions_(sessions), keys_(keys), oauth_(oauth), mcpResource_(std::move(mcpResource)) {}
+                                           std::shared_ptr<Entitlements> entitlements,
+                                           std::map<ProductService, std::string> mcpResources)
+    : sessions_(sessions), keys_(keys), oauth_(oauth), entitlements_(std::move(entitlements)),
+      mcpResources_(std::move(mcpResources)) {}
 
-std::optional<ResolvedCredential> CredentialResolution::resolve(const std::string& token, Audience audience) {
+std::optional<ResolvedCredential> CredentialResolution::resolve(ProductService asker, const std::string& token,
+                                                                Audience audience) {
   if (token.empty()) return std::nullopt;
 
   const std::string sessionDigest = sessions_.digestOf(token);
@@ -21,9 +24,13 @@ std::optional<ResolvedCredential> CredentialResolution::resolve(const std::strin
       session = sessions_.liveSession(sessionDigest);
       break;
   }
-  if (session)
+  if (session) {
+    const std::optional<bool> owner = asker == ProductService::journal
+                                          ? std::optional(entitlements_->isOwner(session->user.email.value))
+                                          : std::nullopt;
     return ResolvedCredential{ResolvedCredential::Kind::session, session->id, session->user.id, ToolScope{},
-                              session->expiresAt};
+                              session->expiresAt, owner};
+  }
 
   switch (audience) {
     case Audience::app:
@@ -32,18 +39,21 @@ std::optional<ResolvedCredential> CredentialResolution::resolve(const std::strin
       break;
   }
 
+  const auto mcpResource = mcpResources_.find(asker);
+  if (mcpResource == mcpResources_.end()) return std::nullopt;
+
   if (const std::optional<ActiveKey> key = keys_.useKey(token)) {
     const std::optional<UnixMs> expiresAt =
         key->expiresMs ? std::optional(static_cast<UnixMs>(*key->expiresMs)) : std::nullopt;
     return ResolvedCredential{ResolvedCredential::Kind::mcpKey, key->id, key->user, parseToolScope(key->scope),
-                              expiresAt};
+                              expiresAt, std::nullopt};
   }
 
-  const std::optional<AccessToken> access = oauth_.useAccessToken(token, mcpResource_);
+  const std::optional<AccessToken> access = oauth_.useAccessToken(token, mcpResource->second);
   if (!access || !access->grantId) return std::nullopt;
   const StoredToken& issued = access->token;
   return ResolvedCredential{ResolvedCredential::Kind::oauthToken, *access->grantId, issued.user,
-                            parseToolScope(issued.scope), issued.expiresAt};
+                            parseToolScope(issued.scope), issued.expiresAt, std::nullopt};
 }
 
 }

@@ -331,9 +331,12 @@ alter table sessions add column if not exists sync_replica text;
 -- The replica this session last pushed roadmap for, which the roadmap service reports through the internal door
 -- (roadmap-service.md §8.2) and GET /v1/me answers beside sync_replica; null until its first. It goes with the session's row.
 alter table sessions add column if not exists roadmap_replica text;
--- When the session was revoked while a roadmap service is configured (roadmap-service.md §8.2): from then on it is gone to
--- every reader and no refresh revives it, and its row is deleted once the service acknowledges the revocation. Null while
--- the session is usable; with no roadmap service a session is deleted at once and never revoked so.
+-- The same for journal, which the journal service reports (journal-service.md §8.4); GET /v1/me answers it once it has one.
+-- Gym's service reports into sync_replica, whose engine it takes over (gym-service.md §8.1).
+alter table sessions add column if not exists journal_replica text;
+-- When the session was revoked while a product service is configured (roadmap-service.md §8.2): from then on it is gone to
+-- every reader and no refresh revives it, and its row is deleted once every service acknowledged the revocation. Null while
+-- the session is usable; with no product service a session is deleted at once and never revoked so.
 alter table sessions add column if not exists revoked_ms bigint;
 
 -- Immutable closure receipts survive account erasure until their own bounded expiry.
@@ -432,8 +435,8 @@ create unique index if not exists mcp_keys_id on mcp_keys (id);
 
 -- What the key's bearer may reach: space-delimited `<product>:<level>`. '' is account-wide.
 alter table mcp_keys add column if not exists scope text not null default '';
--- When the key was revoked while a roadmap service is configured, as sessions.revoked_ms: gone to every reader, deleted once
--- the service acknowledges the revocation.
+-- When the key was revoked while a product service is configured, as sessions.revoked_ms: gone to every reader, deleted once
+-- every service acknowledged the revocation.
 alter table mcp_keys add column if not exists revoked_ms bigint;
 
 -- deleted_at is the close stamp, and authenticate refuses any session whose user carries it.
@@ -466,8 +469,8 @@ alter table oauth_grants add column if not exists scope text not null default ''
 -- rotation of the grant's tokens, so one revocation names them all. A grant revoked and approved again is a new row.
 alter table oauth_grants add column if not exists id uuid not null default gen_random_uuid();
 create unique index if not exists oauth_grants_id on oauth_grants (id);
--- When the grant was revoked while a roadmap service is configured, as sessions.revoked_ms: its codes and tokens go with the
--- revocation, no token of it serves, and the row is deleted once the service acknowledges the revocation by the grant's id.
+-- When the grant was revoked while a product service is configured, as sessions.revoked_ms: its codes and tokens go with the
+-- revocation, no token of it serves, and the row is deleted once every service acknowledged the revocation by the grant's id.
 alter table oauth_grants add column if not exists revoked_ms bigint;
 
 -- OAuth 2.1 for the MCP resource server. Only digests are at rest.
@@ -517,21 +520,9 @@ create index if not exists oauth_tokens_refresh on oauth_tokens (refresh_hash);
 -- detectable and revokes the grant.
 alter table oauth_tokens add column if not exists rotated_ms bigint;
 
--- The calls the backend owes the roadmap service (roadmap-service.md §8.5) while one is configured, each written in the
--- transaction of the change that owes it: an account's name on sign-up and rename (`put-account`, its `body` the JSON the
--- door takes, its `order` drawn from roadmap_name_orders), an account's erasure (`erase-account`), a revoked credential's
--- revocation (`revoke-credential`, its `target` the credential's id), the plant of a fork a sign-in followed
--- (`plant-signup-fork`, owed with the sign-in's session, its `target` `<account>/<source>` and its `body` the JSON the door
--- takes), and the release of the fence a link asked (`release-fence`, its `body` `{"order":N}`, the order the link's
--- fence carries, drawn from roadmap_fence_orders; owed in a transaction of its own before the link asks the fence, due
--- after a hold, and again at once by every end of the link but the drop that owes the erasure in its place).
--- `target` is otherwise the account's or the credential's id; one owed call of each kind per target, so one plant an
--- account and source, and a later name replaces a PUT not yet acknowledged. A call is due once `next_at_ms` has come,
--- owed at 0 so at once; a call that stopped (a 400) has none and waits for an operator. `attempts` counts the answers
--- that left it owed, `last_outcome` is the last one's word (`503`, `timeout`, …), and `version` moves with every write,
--- so a sweep that claimed a call finishes it only while no other has claimed it since. No row keeps a name or a plant
--- past its acknowledgement or its account's erasure, owed in its place. The kind check is named, so a later image that
--- owes another kind replaces it by name; this one leaves a kind it does not call alone.
+-- The calls an image before owed_service_calls owed the roadmap service. This image writes none here: as it starts with
+-- roadmap configured it moves whatever stands into owed_service_calls. Kept for the older images that still write it, and
+-- dropped once the rollback floor passes this change.
 create table if not exists owed_roadmap_calls (
   id           bigint generated always as identity primary key,
   kind         text not null
@@ -555,16 +546,57 @@ do $$ begin
       check (kind in ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork', 'release-fence'));
   end if;
 end $$;
--- The order every owed name carries, drawn each time a name is owed, so the service keeps the latest name of an account
--- whichever PUT lands last. A name an image before the order owed is given one once: the service refuses a PUT without.
+-- The order every owed name carries, drawn each time a name is owed and shared by every service it is owed to, so each
+-- keeps the latest name of an account whichever PUT lands last. A name an image before the order owed is given one once:
+-- the service refuses a PUT without.
 create sequence if not exists roadmap_name_orders;
 update owed_roadmap_calls
   set body = jsonb_set(body::jsonb, '{order}', to_jsonb(nextval('roadmap_name_orders')))::text,
       version = version + 1
   where kind = 'put-account' and not (body::jsonb ? 'order');
--- The order a link's fence and its release both carry, drawn once a link, so the service never lets a late fence or
--- release undo a later link's. No image before it owed a release, so no row waits for one.
+-- The order a link's fences and their releases all carry, drawn once a link and shared by every service, so none lets a
+-- late fence or release undo a later link's. No image before it owed a release, so no row waits for one.
 create sequence if not exists roadmap_fence_orders;
+
+-- The calls the backend owes each product service that is configured (roadmap-service.md §8.5, gym-service.md §8.4,
+-- journal-service.md §8.4), one row a service, each written in the transaction of the change that owes it: an account's
+-- name on sign-up and rename (`put-account`, its `body` the JSON the door takes, its `order` drawn from
+-- roadmap_name_orders), an account's erasure (`erase-account`), a revoked credential's revocation (`revoke-credential`, its
+-- `target` the credential's id), the release of the fence a link asked (`release-fence`, its `body` `{"order":N}`, the
+-- order the link's fences carry, drawn from roadmap_fence_orders; owed in a transaction of its own before the link asks a
+-- fence, due after a hold, and again at once by every end of the link but the drop that owes the erasure in its place), to
+-- roadmap alone the plant of a fork a sign-in followed (`plant-signup-fork`, owed with the sign-in's session, its `target`
+-- `<account>/<source>` and its `body` the JSON the door takes), and to journal alone the account's answer about Echoes
+-- (`put-echoes`, its `body` the JSON the door takes, not due while the account's name is owed to journal).
+-- `target` is otherwise the account's or the credential's id; one owed call of each kind per service and target, so one
+-- plant an account and source, and a later name or answer replaces one not yet acknowledged. A call is due once
+-- `next_at_ms` has come, owed at 0 so at once; a call that stopped (a 400) has none and waits for an operator. `attempts`
+-- counts the answers that left it owed, `last_outcome` is the last one's word (`503`, `timeout`, …), and `version` moves
+-- with every write, so a sweep that claimed a call finishes it only while no other has claimed it since. An erasure or a
+-- revocation its service took is `acknowledged`, due no more, and stands until every service's of the same target is: the
+-- account's or credential's own rows go then, and these with them. No row keeps a name, an answer or a plant past its
+-- acknowledgement or its account's erasure, owed in its place. The unique key leads with the kind and the target, by
+-- which an ending finds every service's call. The checks are named, so a later image that owes another service or kind
+-- replaces them by name; this one leaves a kind it does not call alone.
+create table if not exists owed_service_calls (
+  id           bigint generated always as identity primary key,
+  service      text not null
+               constraint owed_service_calls_service_check check (service in ('roadmap', 'gym', 'journal')),
+  kind         text not null
+               constraint owed_service_calls_kind_check
+               check (kind in ('put-account', 'erase-account', 'revoke-credential', 'plant-signup-fork', 'release-fence',
+                               'put-echoes')),
+  target       text not null,
+  body         text not null default '',
+  attempts     integer not null default 0 check (attempts >= 0),
+  next_at_ms   bigint,
+  last_outcome text not null default '',
+  version      bigint not null default 0,
+  acknowledged boolean not null default false,
+  unique (kind, target, service)
+);
+create index if not exists owed_service_calls_due on owed_service_calls (service, next_at_ms, id)
+  where next_at_ms is not null;
 
 -- Append-only. A client batch's session_key is the client-minted per-browser id and its user_id is
 -- resolved server-side, never trusted from the body, null for a ghost. An event the server records

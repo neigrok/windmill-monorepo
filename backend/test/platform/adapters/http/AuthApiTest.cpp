@@ -475,7 +475,8 @@ TEST(auth_a_link_whose_fence_release_moved_or_whose_footprint_gave_no_answer_ans
   CHECK_EQ(answer(erasing), std::string("503 retry=1 unavailable: this account is being erased, so this request "
                                         "was rolled back; try again in a moment"));
   CHECK_EQ(answer(unanswered),
-           std::string("503 retry=1 unavailable: the roadmap service did not answer the footprint: timeout"));
+           std::string("503 retry=1 unavailable: the roadmap service did not answer the footprint: timeout; try again "
+                       "in a moment"));
   CHECK_EQ(linked->getStatusCode(), drogon::k200OK);
   CHECK((*linked->getJsonObject())["linked"].asBool());
 }

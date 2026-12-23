@@ -1,9 +1,10 @@
 #include "platform/application/WorkerPool.h"
-#include "platform/roadmap_service/RoadmapCallAttempts.h"
-#include "platform/roadmap_service/RoadmapCallSweep.h"
-#include "platform/roadmap_service/RoadmapCalls.h"
-#include "platform/roadmap_service/RoadmapDoorsClient.h"
-#include "platform/roadmap_service/ServiceSignupFork.h"
+#include "platform/product_services/CallAttempts.h"
+#include "platform/product_services/CallSweep.h"
+#include "platform/product_services/OwedCalls.h"
+#include "platform/product_services/RoadmapSignupFork.h"
+#include "platform/product_services/ServiceDoorsClient.h"
+#include "platform/product_services/ServiceSettings.h"
 
 #include "test/PlayedDoor.h"
 #include "test/testing.h"
@@ -28,10 +29,11 @@
 #include <utility>
 #include <vector>
 
-// The calls owed to the roadmap service: their backoff and status classes, the client over a played door, the sweep over
-// fakes of the store, the doors and the platform's follow-ups, and the sign-up fork the service describes and plants.
+// The calls owed to a product service: their backoff and status classes, the settings that configure each service, the
+// client over a played door, the sweep over fakes of the store, the doors and the platform's follow-ups, and the sign-up
+// fork the roadmap service describes and plants.
 using namespace wm;
-using namespace wm::roadmap_service;
+using namespace wm::product_services;
 
 namespace {
 
@@ -51,55 +53,77 @@ struct FakeClock : Clock {
 };
 
 // The owed calls in memory, each written only over the version it was read at, as Postgres writes them.
-struct FakeCalls : OwedRoadmapCalls {
-  std::map<std::int64_t, OwedRoadmapCall> rows;
+struct FakeCalls : OwedCalls {
+  std::map<std::int64_t, OwedCall> rows;
   std::vector<std::string> otherKinds;
 
-  std::vector<OwedRoadmapCall> due(Lane lane, std::int64_t nowMs, int limit) override {
-    const std::vector<CallKind> kinds = kindsOf(lane);
-    std::vector<OwedRoadmapCall> found;
+  std::vector<OwedCall> due(ProductService service, Lane lane, std::int64_t nowMs, int limit) override {
+    const std::vector<CallKind> kinds = calledKinds(service, lane);
+    std::vector<OwedCall> found;
     for (const auto& [id, call] : rows)
-      if (call.nextAtMs && *call.nextAtMs <= nowMs && static_cast<int>(found.size()) < limit &&
+      if (call.service == service && call.nextAtMs && *call.nextAtMs <= nowMs && static_cast<int>(found.size()) < limit &&
           std::find(kinds.begin(), kinds.end(), call.kind) != kinds.end())
         found.push_back(call);
     return found;
   }
-  std::vector<std::string> otherKindsDue(std::int64_t) override { return otherKinds; }
-  std::optional<OwedRoadmapCall> claimUnclaimedPlant(const UserId& account, const std::string& source,
+  std::vector<std::string> otherKindsDue(ProductService, std::int64_t) override { return otherKinds; }
+  std::optional<OwedCall> claimUnclaimedPlant(const UserId& account, const std::string& source,
                                                      std::int64_t nowMs) override {
     for (auto& [id, call] : rows)
-      if (call.kind == CallKind::plantSignupFork && call.target == OwedRoadmapCall::plantTarget(account, source) &&
+      if (call.kind == CallKind::plantSignupFork && call.target == OwedCall::plantTarget(account, source) &&
           call.version == 0) {
-        OwedRoadmapCall claimed = call.claimed(nowMs);
+        OwedCall claimed = call.claimed(nowMs);
         claimed.version = call.version + 1;
         call = claimed;
         return claimed;
       }
     return std::nullopt;
   }
-  std::optional<OwedRoadmapCall> update(const OwedRoadmapCall& call) override {
+  std::optional<OwedCall> update(const OwedCall& call) override {
     const auto row = rows.find(call.id);
     if (row == rows.end() || row->second.version != call.version) return std::nullopt;
-    OwedRoadmapCall written = call;
+    OwedCall written = call;
     written.version = call.version + 1;
     row->second = written;
     return written;
   }
-  bool remove(const OwedRoadmapCall& call) override {
+  bool remove(const OwedCall& call) override {
     const auto row = rows.find(call.id);
     if (row == rows.end() || row->second.version != call.version) return false;
     rows.erase(row);
+    return true;
+  }
+  Acknowledgement acknowledge(const OwedCall& call) override {
+    const auto row = rows.find(call.id);
+    if (row == rows.end() || row->second.version != call.version) return Acknowledgement::moved;
+
+    std::vector<OwedCall> ending;
+    for (const auto& [id, owed] : rows)
+      if (owed.kind == call.kind && owed.target == call.target) ending.push_back(owed);
+    if (call.completes(ending)) return Acknowledgement::last;
+
+    row->second.acknowledged = true;
+    row->second.nextAtMs = std::nullopt;
+    ++row->second.version;
+    return Acknowledgement::awaited;
+  }
+  bool removeEnding(const OwedCall& call) override {
+    const auto row = rows.find(call.id);
+    if (row == rows.end() || row->second.version != call.version) return false;
+    std::erase_if(rows, [&call](const auto& entry) {
+      return entry.second.kind == call.kind && entry.second.target == call.target;
+    });
     return true;
   }
 };
 
 // The service, answering each call with the next answer queued and keeping what it was asked, as kind and target. Where
 // `meanwhile` is set it runs inside the first call or description, as another backend would while this one waits.
-struct FakeDoors : RoadmapDoors {
+struct FakeDoors : ServiceDoors, SignupForkDoor {
   std::deque<DoorAnswer> answers;
   std::vector<std::string> asked;
   std::function<void()> meanwhile;
-  DoorAnswer call(const OwedRoadmapCall& owed) override {
+  DoorAnswer call(const OwedCall& owed) override {
     asked.push_back(std::string(kindName(owed.kind)) + " " + owed.target);
     if (meanwhile) std::exchange(meanwhile, {})();
     DoorAnswer answer = answers.front();
@@ -116,14 +140,15 @@ struct FakeDoors : RoadmapDoors {
   }
 };
 
-struct FakeAcknowledgements : RoadmapAcknowledgements {
+struct FakeAcknowledgements : ServiceAcknowledgements {
   std::vector<std::string> finished;
   void accountErased(const UserId& account, UnixMs) override { finished.push_back("erased " + account.str()); }
   void credentialRevoked(const std::string& id) override { finished.push_back("revoked " + id); }
 };
 
-OwedRoadmapCall owed(std::int64_t id, CallKind kind, const std::string& target, std::int64_t nextAtMs) {
-  return OwedRoadmapCall{id, kind, target, "", 0, nextAtMs, "", 0};
+OwedCall owed(std::int64_t id, CallKind kind, const std::string& target, std::int64_t nextAtMs,
+              ProductService service = ProductService::roadmap) {
+  return OwedCall{id, service, kind, target, "", 0, nextAtMs, "", 0};
 }
 
 // Every answer a sign-in's plant hands on, as the copy or `none`, in order.
@@ -196,8 +221,8 @@ const std::string kSession = "9387ec65-ab17-4b8c-b145-fd0d622966db";
 
 }
 
-TEST(roadmap_call_an_owed_call_waits_a_second_doubling_to_five_minutes) {
-  OwedRoadmapCall call = owed(1, CallKind::revokeCredential, kSession, 0);
+TEST(owed_call_an_owed_call_waits_a_second_doubling_to_five_minutes) {
+  OwedCall call = owed(1, CallKind::revokeCredential, kSession, 0);
   std::vector<std::int64_t> waits;
   for (int attempt = 0; attempt < 11; ++attempt) {
     call = call.retried(DoorAnswer::unanswered("timeout"), 0);
@@ -210,14 +235,14 @@ TEST(roadmap_call_an_owed_call_waits_a_second_doubling_to_five_minutes) {
   CHECK_EQ(call.lastOutcome, std::string("timeout"));
 }
 
-TEST(roadmap_call_each_kind_reads_its_doors_status_classes) {
+TEST(owed_call_each_kind_reads_its_doors_status_classes) {
   const std::vector<DoorAnswer> answers{DoorAnswer::answered(200), DoorAnswer::answered(204), DoorAnswer::answered(404),
                                         DoorAnswer::answered(409), DoorAnswer::answered(410), DoorAnswer::answered(400),
                                         DoorAnswer::answered(503), DoorAnswer::answered(401), DoorAnswer::answered(500),
                                         DoorAnswer::unanswered("timeout")};
   std::vector<std::string> read;
   for (const CallKind kind : {CallKind::putAccount, CallKind::eraseAccount, CallKind::revokeCredential,
-                              CallKind::plantSignupFork, CallKind::releaseFence}) {
+                              CallKind::plantSignupFork, CallKind::releaseFence, CallKind::putEchoes}) {
     std::string line(kindName(kind));
     for (const DoorAnswer& answer : answers) line += " " + answer.word() + "=" + verdictWord(owed(1, kind, kAda, 0).verdictOn(answer));
     read.push_back(line);
@@ -233,19 +258,37 @@ TEST(roadmap_call_each_kind_reads_its_doors_status_classes) {
                      "plant-signup-fork 200=done 204=fault 404=done 409=done 410=fault 400=done 503=transient 401=fault "
                      "500=fault timeout=transient",
                      "release-fence 200=fault 204=done 404=fault 409=fault 410=fault 400=stopped 503=transient 401=fault "
+                     "500=fault timeout=transient",
+                     "put-echoes 200=fault 204=done 404=fault 409=fault 410=done 400=stopped 503=transient 401=fault "
                      "500=fault timeout=transient"}));
   CHECK_EQ(owed(1, CallKind::eraseAccount, kAda, 0).deadlineMs(), std::int64_t{30'000});
   CHECK_EQ(owed(1, CallKind::plantSignupFork, kAda, 0).deadlineMs(), std::int64_t{5'000});
   CHECK_EQ(owed(1, CallKind::putAccount, kAda, 0).deadlineMs(), std::int64_t{2'000});
   CHECK_EQ(owed(1, CallKind::revokeCredential, kAda, 0).deadlineMs(), std::int64_t{2'000});
   CHECK_EQ(owed(1, CallKind::releaseFence, kAda, 0).deadlineMs(), std::int64_t{2'000});
+  CHECK_EQ(owed(1, CallKind::putEchoes, kAda, 0).deadlineMs(), std::int64_t{2'000});
   CHECK(kindFrom("release-fence") == std::optional<CallKind>{CallKind::releaseFence});
-  CHECK(kindsOf(Lane::prompt) ==
-        (std::vector<CallKind>{CallKind::putAccount, CallKind::revokeCredential, CallKind::releaseFence}));
+  CHECK(kindFrom("put-echoes") == std::optional<CallKind>{CallKind::putEchoes});
+}
+
+TEST(owed_call_each_service_is_called_only_for_what_it_takes) {
+  std::vector<std::string> called;
+  for (const ProductService service : kProductServices)
+    for (const Lane lane : kLanes) {
+      std::string line = productServiceName(service);
+      for (const CallKind kind : calledKinds(service, lane)) line += " " + std::string(kindName(kind));
+      called.push_back(line);
+    }
+
+  CHECK_EQ(called, (std::vector<std::string>{"roadmap put-account revoke-credential release-fence",
+                                             "roadmap plant-signup-fork", "roadmap erase-account",
+                                             "gym put-account revoke-credential release-fence", "gym", "gym erase-account",
+                                             "journal put-account revoke-credential release-fence put-echoes", "journal",
+                                             "journal erase-account"}));
 }
 
 // Both fork doors send the secret and JSON and keep a whole answer's body; a cut body is a fault, a hang ends at 2 s.
-TEST(roadmap_call_the_client_plants_and_describes_a_fork_and_keeps_only_a_whole_answers_body) {
+TEST(owed_call_the_client_plants_and_describes_a_fork_and_keeps_only_a_whole_answers_body) {
   Json::Value receipt(Json::objectValue);
   receipt["tree"] = "t_0000000000000002";
   Json::Value words(Json::objectValue);
@@ -253,8 +296,8 @@ TEST(roadmap_call_the_client_plants_and_describes_a_fork_and_keeps_only_a_whole_
   words["meta"] = "2 steps";
   const std::string cut = "HTTP/1.1 200 Played\r\nContent-Length: 40\r\nConnection: close\r\n\r\n{\"tree\"";
   PlayedDoor door{{PlayedDoor::reply(200, receipt), cut, PlayedDoor::reply(200, words), std::nullopt}};
-  RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
-  OwedRoadmapCall plant = owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", 0);
+  ServiceDoorsClient client{ProductService::roadmap, ServiceAddress{door.url(), "played-secret"}};
+  OwedCall plant = owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", 0);
   plant.body = R"({"account":")" + kAda + R"(","source":"t_0000000000000001"})";
 
   const DoorAnswer planted = client.call(plant);
@@ -269,7 +312,7 @@ TEST(roadmap_call_the_client_plants_and_describes_a_fork_and_keeps_only_a_whole_
   CHECK_EQ(cutShort.word() + " " + cutShort.body, std::string("cut "));
   CHECK_EQ(described.word() + " " + described.body, std::string(R"(200 {"meta":"2 steps","title":"Big task"})"));
   CHECK_EQ(hung.word() + " " + hung.body, std::string("timeout "));
-  CHECK(waited < std::chrono::milliseconds(RoadmapDoorsClient::kDescribeDeadlineMs + 1'000));
+  CHECK(waited < std::chrono::milliseconds(ServiceDoorsClient::kDescribeDeadlineMs + 1'000));
   REQUIRE_EQ(requests.size(), std::size_t{4});
   CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")), std::string("post /internal/signup-forks http/1.1"));
   CHECK((requests[0].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
@@ -282,29 +325,33 @@ TEST(roadmap_call_the_client_plants_and_describes_a_fork_and_keeps_only_a_whole_
   CHECK_EQ(requests[2].body, std::string(R"({"source":"t_0000000000000001"})"));
 }
 
-TEST(roadmap_call_the_client_calls_each_door_with_the_secret_and_reads_every_answer_in_turn) {
+TEST(owed_call_the_client_calls_each_door_with_the_secret_and_reads_every_answer_in_turn) {
   const std::string cut = "HTTP/1.1 503 Played\r\nContent-Length: 40\r\nConnection: close\r\n\r\nPRIVATE";
   PlayedDoor door{{PlayedDoor::raw(204, ""), PlayedDoor::raw(410, ""), PlayedDoor::raw(400, "PRIVATE_BODY"),
                    PlayedDoor::raw(503, ""), PlayedDoor::raw(500, "PRIVATE_BODY"), std::nullopt, cut,
-                   PlayedDoor::raw(204, ""), PlayedDoor::raw(204, ""), PlayedDoor::raw(204, "")}};
-  RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
-  OwedRoadmapCall put = owed(1, CallKind::putAccount, kAda, 0);
+                   PlayedDoor::raw(204, ""), PlayedDoor::raw(204, ""), PlayedDoor::raw(204, ""), PlayedDoor::raw(204, "")}};
+  ServiceDoorsClient client{ProductService::journal, ServiceAddress{door.url(), "played-secret"}};
+  OwedCall put = owed(1, CallKind::putAccount, kAda, 0);
   put.body = R"({"name":"Ada Lovelace"})";
 
   std::vector<std::string> answers;
   for (int asked = 0; asked < 7; ++asked) answers.push_back(client.call(put).word());
   const DoorAnswer erased = client.call(owed(2, CallKind::eraseAccount, kAda, 0));
   const DoorAnswer revoked = client.call(owed(3, CallKind::revokeCredential, kSession, 0));
-  OwedRoadmapCall release = owed(4, CallKind::releaseFence, kAda, 0);
-  release.body = OwedRoadmapCall::fenceBody(FenceOrder{5});
+  OwedCall release = owed(4, CallKind::releaseFence, kAda, 0);
+  release.body = OwedCall::fenceBody(FenceOrder{5});
   const DoorAnswer released = client.call(release);
+  OwedCall echoes = owed(5, CallKind::putEchoes, kAda, 0, ProductService::journal);
+  echoes.body = OwedCall::echoesBody(true, 1'798'761'600'000);
+  const DoorAnswer answered = client.call(echoes);
   const std::vector<PlayedDoor::Request> requests = door.requests();
 
   CHECK_EQ(answers, (std::vector<std::string>{"204", "410", "400", "503", "500", "timeout", "cut"}));
   CHECK_EQ(erased.word(), std::string("204"));
   CHECK_EQ(revoked.word(), std::string("204"));
   CHECK_EQ(released.word(), std::string("204"));
-  REQUIRE_EQ(requests.size(), std::size_t{10});
+  CHECK_EQ(answered.word(), std::string("204"));
+  REQUIRE_EQ(requests.size(), std::size_t{11});
   CHECK_EQ(requests[0].head.substr(0, requests[0].head.find("\r\n")), "put /internal/accounts/" + kAda + " http/1.1");
   CHECK((requests[0].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
   CHECK(requests[0].head.find("\r\ncontent-type: application/json") != std::string::npos);
@@ -318,16 +365,19 @@ TEST(roadmap_call_the_client_calls_each_door_with_the_secret_and_reads_every_ans
   CHECK((requests[9].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
   CHECK(requests[9].head.find("\r\ncontent-type: application/json") != std::string::npos);
   CHECK_EQ(requests[9].body, std::string(R"({"order":5})"));
+  CHECK_EQ(requests[10].head.substr(0, requests[10].head.find("\r\n")), "put /internal/accounts/" + kAda + "/echoes http/1.1");
+  CHECK((requests[10].head + "\r\n").find("\r\nauthorization: bearer played-secret\r\n") != std::string::npos);
+  CHECK_EQ(requests[10].body, std::string(R"({"answeredAt":1798761600000,"on":true})"));
 }
 
-TEST(roadmap_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
+TEST(owed_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
   Json::Value holds(Json::objectValue);
   holds["holds"] = true;
   Json::Value empty(Json::objectValue);
   empty["holds"] = false;
   PlayedDoor door{{PlayedDoor::reply(200, holds), PlayedDoor::reply(200, empty), PlayedDoor::raw(500, ""),
                    PlayedDoor::raw(200, "PRIVATE not json"), PlayedDoor::raw(200, R"({"holds":"no"})")}};
-  RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
+  ServiceDoorsClient client{ProductService::roadmap, ServiceAddress{door.url(), "played-secret"}};
 
   const bool first = client.anyData(UserId{kAda});
   const bool second = client.anyData(UserId{kAda});
@@ -355,7 +405,7 @@ TEST(roadmap_call_a_footprint_reads_holds_only_from_a_whole_200_answer) {
 // The fence is the footprint's question asked by POST under the link's order, read as strictly: a link's locked ask,
 // never its pre-check. Only the service's refusal of the order answers superseded; a busy service and an ask nobody
 // answered throw unanswered, worded from it.
-TEST(roadmap_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_from_a_whole_200_answer) {
+TEST(owed_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_from_a_whole_200_answer) {
   Json::Value holds(Json::objectValue);
   holds["holds"] = true;
   Json::Value fenced(Json::objectValue);
@@ -370,11 +420,11 @@ TEST(roadmap_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_
   PlayedDoor door{{PlayedDoor::reply(200, fenced), PlayedDoor::reply(200, holds), PlayedDoor::reply(409, superseded),
                    PlayedDoor::reply(409, conflict), PlayedDoor::reply(503, busy), PlayedDoor::raw(404, ""),
                    PlayedDoor::raw(200, R"({"holds":"no"})"), std::nullopt}};
-  RoadmapDoorsClient client{RoadmapServiceAddress{door.url(), "played-secret"}};
+  ServiceDoorsClient client{ProductService::roadmap, ServiceAddress{door.url(), "played-secret"}};
 
-  const LockedFootprint first = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{5});
-  const LockedFootprint second = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{6});
-  const LockedFootprint third = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{7});
+  const FenceAnswer first = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{5});
+  const FenceAnswer second = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{6});
+  const FenceAnswer third = client.fenceUnlessHolding(UserId{kAda}, FenceOrder{7});
   std::vector<std::string> failures;
   for (int asked = 0; asked < 5; ++asked) {
     try {
@@ -388,9 +438,9 @@ TEST(roadmap_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_
   }
   const std::vector<PlayedDoor::Request> requests = door.requests();
 
-  CHECK(first == LockedFootprint::empty);
-  CHECK(second == LockedFootprint::holds);
-  CHECK(third == LockedFootprint::superseded);
+  CHECK(first == FenceAnswer::fenced);
+  CHECK(second == FenceAnswer::holds);
+  CHECK(third == FenceAnswer::superseded);
   CHECK_EQ(failures, (std::vector<std::string>{
                          "the roadmap service's fence door answered 409, not 200",
                          "unanswered: the roadmap service is busy or stopping and did not answer the fence",
@@ -405,37 +455,63 @@ TEST(roadmap_call_a_fence_is_asked_by_post_under_its_order_and_reads_holds_only_
            std::string(R"({"order":5} {"order":6} {"order":7})"));
 }
 
-TEST(roadmap_call_an_address_is_both_variables_or_neither_and_a_refusal_names_a_variable) {
+TEST(owed_call_each_service_has_an_address_of_two_variables_or_none_and_a_platform_secret_of_its_own) {
+  const ServiceSettings off = ServiceSettings::from({{ProductService::roadmap, nullptr, "", ""}, {ProductService::gym}});
+  const ServiceSettings answeredOnly =
+      ServiceSettings::from({{ProductService::roadmap, nullptr, nullptr, "roadmap-platform"}});
+  const ServiceSettings all = ServiceSettings::from(
+      {{ProductService::roadmap, "http://roadmap:8098/", "roadmap-internal", "roadmap-platform"},
+       {ProductService::gym, "http://gym:8098", "gym-internal", "gym-platform"},
+       {ProductService::journal, "https://journal:8098", "journal-internal", "journal-platform"}});
+
+  CHECK(off.called().empty());
+  CHECK(off.platformSecrets.empty());
+  CHECK(answeredOnly.called().empty());
+  CHECK(answeredOnly.platformSecrets == (std::map<ProductService, std::string>{{ProductService::roadmap, "roadmap-platform"}}));
+  CHECK(all.called() == (std::vector<ProductService>{ProductService::roadmap, ProductService::gym, ProductService::journal}));
+  CHECK_EQ(all.addresses.at(ProductService::roadmap).url + " " + all.addresses.at(ProductService::gym).secret + " " +
+               all.platformSecrets.at(ProductService::journal),
+           std::string("http://roadmap:8098 gym-internal journal-platform"));
+}
+
+TEST(owed_call_a_half_configured_service_a_malformed_value_and_two_equal_secrets_are_refused_naming_only_variables) {
   std::vector<std::string> refusals;
-  const auto refusal = [&](const char* url, const char* secret) {
+  const auto refuse = [&](const std::vector<ServiceVariables>& variables) {
     try {
-      RoadmapServiceAddress::from(url, secret);
+      ServiceSettings::from(variables);
       refusals.push_back("accepted");
     } catch (const std::invalid_argument& refused) {
       refusals.push_back(refused.what());
     }
   };
 
-  const std::optional<RoadmapServiceAddress> off = RoadmapServiceAddress::from(nullptr, "");
-  const std::optional<RoadmapServiceAddress> on = RoadmapServiceAddress::from("http://roadmap:8098/", "s3cret");
-  refusal("http://roadmap:8098", nullptr);
-  refusal("", "PRIVATE_SECRET");
-  refusal("roadmap:8098", "PRIVATE_SECRET");
-  refusal("http://roadmap:8098/internal", "PRIVATE_SECRET");
-  refusal("http://roadmap:8098", "PRIVATE SECRET");
+  refuse({{ProductService::roadmap, "http://roadmap:8098"}});
+  refuse({{ProductService::gym, "", "PRIVATE_SECRET"}});
+  refuse({{ProductService::roadmap, "roadmap:8098", "PRIVATE_SECRET"}});
+  refuse({{ProductService::journal, "http://journal:8098/internal", "PRIVATE_SECRET"}});
+  refuse({{ProductService::roadmap, "http://roadmap:8098", "PRIVATE SECRET"}});
+  refuse({{ProductService::gym, nullptr, nullptr, "PRIVATE\nSECRET"}});
+  refuse({{ProductService::roadmap, nullptr, nullptr, "PRIVATE_SECRET"}, {ProductService::gym, nullptr, nullptr, "PRIVATE_SECRET"}});
+  refuse({{ProductService::roadmap, "http://roadmap:8098", "PRIVATE_SECRET"},
+          {ProductService::journal, "http://journal:8098", "PRIVATE_SECRET"}});
+  refuse({{ProductService::journal, "http://journal:8098", "PRIVATE_SECRET", "PRIVATE_SECRET"}});
 
-  CHECK(!off);
-  REQUIRE(on.has_value());
-  CHECK_EQ(on->url, std::string("http://roadmap:8098"));
   CHECK_EQ(refusals, (std::vector<std::string>{
                          "ROADMAP_INTERNAL_SECRET is required with ROADMAP_INTERNAL_URL",
-                         "ROADMAP_INTERNAL_URL is required with ROADMAP_INTERNAL_SECRET",
+                         "GYM_INTERNAL_URL is required with GYM_INTERNAL_SECRET",
                          "ROADMAP_INTERNAL_URL must be an http or https origin, such as http://roadmap:8098",
-                         "ROADMAP_INTERNAL_URL must be an http or https origin, such as http://roadmap:8098",
-                         "ROADMAP_INTERNAL_SECRET must hold no whitespace or control characters"}));
+                         "JOURNAL_INTERNAL_URL must be an http or https origin, such as http://journal:8098",
+                         "ROADMAP_INTERNAL_SECRET must hold no whitespace or control characters",
+                         "GYM_PLATFORM_SECRET must hold no whitespace or control characters",
+                         "ROADMAP_PLATFORM_SECRET and GYM_PLATFORM_SECRET hold one secret: each door must open to a secret of "
+                         "its own",
+                         "ROADMAP_INTERNAL_SECRET and JOURNAL_INTERNAL_SECRET hold one secret: each door must open to a "
+                         "secret of its own",
+                         "JOURNAL_INTERNAL_SECRET and JOURNAL_PLATFORM_SECRET hold one secret: each door must open to a "
+                         "secret of its own"}));
 }
 
-TEST(roadmap_call_the_sweep_finishes_what_an_answer_ended_and_moves_what_it_left_owed_erasures_in_their_own_lane) {
+TEST(owed_call_the_sweep_finishes_what_an_answer_ended_and_moves_what_it_left_owed_erasures_in_their_own_lane) {
   FakeClock clock;
   const auto now = static_cast<std::int64_t>(clock.now);
   FakeCalls calls;
@@ -448,8 +524,8 @@ TEST(roadmap_call_the_sweep_finishes_what_an_answer_ended_and_moves_what_it_left
   doors.answers = {DoorAnswer::answered(204), DoorAnswer::answered(400), DoorAnswer::unanswered("cut"),
                    DoorAnswer::answered(503)};
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
-  RoadmapCallSweep sweep{calls, attempts, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallSweep sweep{ProductService::roadmap, calls, attempts, clock};
 
   sweep.pass(Lane::prompt);
   sweep.pass(Lane::erasures);
@@ -466,7 +542,7 @@ TEST(roadmap_call_the_sweep_finishes_what_an_answer_ended_and_moves_what_it_left
                                   "revoke-credential later attempts=0 next=" + std::to_string(now + 1) + " last="}));
 }
 
-TEST(roadmap_call_a_call_another_backend_moved_meanwhile_is_neither_finished_nor_moved_here) {
+TEST(owed_call_a_call_another_backend_moved_meanwhile_is_neither_finished_nor_moved_here) {
   FakeClock clock;
   const auto now = static_cast<std::int64_t>(clock.now);
   FakeCalls calls;
@@ -475,15 +551,15 @@ TEST(roadmap_call_a_call_another_backend_moved_meanwhile_is_neither_finished_nor
   doors.answers = {DoorAnswer::answered(204)};
   doors.meanwhile = [&] { calls.rows.at(1).version += 1; };
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
-  RoadmapCallSweep sweep{calls, attempts, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallSweep sweep{ProductService::roadmap, calls, attempts, clock};
 
   sweep.pass(Lane::erasures);
 
-  CHECK_EQ(acknowledgements.finished, (std::vector<std::string>{"erased " + kAda}));
+  CHECK(acknowledgements.finished.empty());
   CHECK_EQ(calls.rows.size(), std::size_t{1});
   CHECK_EQ(calls.rows.at(1).attempts, 0);
-  CHECK_EQ(*calls.rows.at(1).nextAtMs, now + 30'000 + OwedRoadmapCall::kLeaseSlackMs);
+  CHECK_EQ(*calls.rows.at(1).nextAtMs, now + 30'000 + OwedCall::kLeaseSlackMs);
 }
 
 namespace {
@@ -510,14 +586,14 @@ struct Logged {
 
 // A kind this image does not call is reported in the first pass that meets it, and never again by this process, however
 // often the sweep passes it by.
-TEST(roadmap_call_the_sweep_reports_each_kind_it_does_not_call_once) {
+TEST(owed_call_the_sweep_reports_each_kind_it_does_not_call_once) {
   FakeClock clock;
   FakeCalls calls;
   calls.otherKinds = {"release-fence"};
   FakeDoors doors;
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
-  RoadmapCallSweep sweep{calls, attempts, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallSweep sweep{ProductService::roadmap, calls, attempts, clock};
 
   std::string logged;
   {
@@ -561,7 +637,7 @@ std::vector<std::string> callLines(const std::string& logged, const std::string&
 }
 
 // Every refusal ends a plant, logged by its code: a bug of ours as an error, a copy the person never gets as a warning.
-TEST(roadmap_call_plants_run_in_a_lane_of_their_own_and_end_on_a_receipt_or_a_refusal) {
+TEST(owed_call_plants_run_in_a_lane_of_their_own_and_end_on_a_receipt_or_a_refusal) {
   FakeClock clock;
   const auto now = static_cast<std::int64_t>(clock.now);
   FakeCalls calls;
@@ -578,8 +654,8 @@ TEST(roadmap_call_plants_run_in_a_lane_of_their_own_and_end_on_a_receipt_or_a_re
                    DoorAnswer::answered(409, R"({"code":"fork-failed","error":"PRIVATE"})"),
                    DoorAnswer::answered(503, R"({"code":"busy","error":"PRIVATE"})"), DoorAnswer::unanswered("timeout")};
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
-  RoadmapCallSweep sweep{calls, attempts, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallSweep sweep{ProductService::roadmap, calls, attempts, clock};
 
   std::string logged;
   {
@@ -610,13 +686,13 @@ TEST(roadmap_call_plants_run_in_a_lane_of_their_own_and_end_on_a_receipt_or_a_re
 }
 
 // Only a receipt names the copy: a 503, a 200 with no tree, a refusal naming a tree, a claimed plant and none owed do not.
-TEST(roadmap_call_a_sign_in_makes_its_owed_plant_once_and_names_the_copy_only_from_a_receipt) {
+TEST(owed_call_a_sign_in_makes_its_owed_plant_once_and_names_the_copy_only_from_a_receipt) {
   FakeClock clock;
   const auto now = static_cast<std::int64_t>(clock.now);
   FakeCalls calls;
   calls.rows.emplace(1, owed(1, CallKind::plantSignupFork, kAda + "/t_0000000000000001", now + 15'000));
   calls.rows.emplace(2, owed(2, CallKind::plantSignupFork, kAda + "/t_0000000000000002", now + 15'000));
-  OwedRoadmapCall attempted = owed(3, CallKind::plantSignupFork, kAda + "/t_0000000000000003", now + 1'000);
+  OwedCall attempted = owed(3, CallKind::plantSignupFork, kAda + "/t_0000000000000003", now + 1'000);
   attempted.attempts = 1;
   attempted.version = 2;
   calls.rows.emplace(3, attempted);
@@ -627,12 +703,12 @@ TEST(roadmap_call_a_sign_in_makes_its_owed_plant_once_and_names_the_copy_only_fr
                    DoorAnswer::answered(200, "PRIVATE not a receipt"),
                    DoorAnswer::answered(409, R"({"code":"id-taken","tree":"t_0000000000000008"})")};
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
   WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 8};
   WorkerPool plantWorkers{"sign-in-plants-test", 1, 8};
   trantor::EventLoopThread deadlines;
   deadlines.run();
-  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+  RoadmapSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
                          std::chrono::milliseconds{5'000}};
 
   std::vector<std::string> planted;
@@ -656,7 +732,7 @@ TEST(roadmap_call_a_sign_in_makes_its_owed_plant_once_and_names_the_copy_only_fr
 }
 
 // A sign-in the plant workers cannot take answers plain at once, its plant left unclaimed for the sweep.
-TEST(roadmap_call_a_sign_in_the_plant_workers_cannot_take_answers_plain_at_once_and_leaves_its_plant_owed) {
+TEST(owed_call_a_sign_in_the_plant_workers_cannot_take_answers_plain_at_once_and_leaves_its_plant_owed) {
   FakeClock clock;
   const auto now = static_cast<std::int64_t>(clock.now);
   FakeCalls calls;
@@ -670,12 +746,12 @@ TEST(roadmap_call_a_sign_in_the_plant_workers_cannot_take_answers_plain_at_once_
                    DoorAnswer::answered(200, R"({"tree":"t_0000000000000009"})")};
   doors.meanwhile = [released] { released.wait(); };
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
   WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 1};
   WorkerPool plantWorkers{"sign-in-plants-test", 1, 1};
   trantor::EventLoopThread deadlines;
   deadlines.run();
-  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+  RoadmapSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
                          std::chrono::milliseconds{5'000}};
 
   std::string logged;
@@ -706,7 +782,7 @@ TEST(roadmap_call_a_sign_in_the_plant_workers_cannot_take_answers_plain_at_once_
 }
 
 // A sign-in its deadline answered is answered once: its plant ending after hands nothing on, though it planted a copy.
-TEST(roadmap_call_a_sign_in_its_deadline_answered_is_never_answered_again_by_its_plant) {
+TEST(owed_call_a_sign_in_its_deadline_answered_is_never_answered_again_by_its_plant) {
   FakeClock clock;
   const auto now = static_cast<std::int64_t>(clock.now);
   FakeCalls calls;
@@ -719,12 +795,12 @@ TEST(roadmap_call_a_sign_in_its_deadline_answered_is_never_answered_again_by_its
   doors.meanwhile = [released] { released.wait(); };
 
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
   WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 1};
   WorkerPool plantWorkers{"sign-in-plants-test", 1, 1};
   trantor::EventLoopThread deadlines;
   deadlines.run();
-  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+  RoadmapSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
                          std::chrono::milliseconds{100}};
 
   std::string logged;
@@ -752,7 +828,7 @@ TEST(roadmap_call_a_sign_in_its_deadline_answered_is_never_answered_again_by_its
 }
 
 // A plant that reaches a worker after its deadline answered its sign-in never claims, so the sweep makes it unclaimed.
-TEST(roadmap_call_a_plant_that_reaches_a_worker_after_its_sign_in_was_answered_is_never_claimed) {
+TEST(owed_call_a_plant_that_reaches_a_worker_after_its_sign_in_was_answered_is_never_claimed) {
   FakeClock clock;
   const auto now = static_cast<std::int64_t>(clock.now);
   FakeCalls calls;
@@ -767,12 +843,12 @@ TEST(roadmap_call_a_plant_that_reaches_a_worker_after_its_sign_in_was_answered_i
   doors.meanwhile = [released] { released.wait(); };
 
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
   WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 1};
   WorkerPool plantWorkers{"sign-in-plants-test", 1, 2};
   trantor::EventLoopThread deadlines;
   deadlines.run();
-  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+  RoadmapSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
                          std::chrono::milliseconds{100}};
 
   std::string logged;
@@ -807,7 +883,7 @@ TEST(roadmap_call_a_plant_that_reaches_a_worker_after_its_sign_in_was_answered_i
 }
 
 // A fork is described on a worker, never on the asking thread; the gate opens itself after 5 s, so a block fails here.
-TEST(roadmap_call_a_fork_is_described_on_a_worker_and_never_on_the_thread_that_asks) {
+TEST(owed_call_a_fork_is_described_on_a_worker_and_never_on_the_thread_that_asks) {
   FakeClock clock;
   FakeCalls calls;
 
@@ -818,12 +894,12 @@ TEST(roadmap_call_a_fork_is_described_on_a_worker_and_never_on_the_thread_that_a
   doors.meanwhile = [released] { released.wait_for(std::chrono::seconds{5}); };
 
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
   WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 1};
   WorkerPool plantWorkers{"sign-in-plants-test", 1, 1};
   trantor::EventLoopThread deadlines;
   deadlines.run();
-  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+  RoadmapSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
                          std::chrono::milliseconds{5'000}};
 
   AnsweredDescription answered;
@@ -842,7 +918,7 @@ TEST(roadmap_call_a_fork_is_described_on_a_worker_and_never_on_the_thread_that_a
 }
 
 // A fork link the description workers cannot take is described as nothing at once, and each description comes once.
-TEST(roadmap_call_a_fork_link_the_description_workers_cannot_take_is_described_as_nothing_at_once) {
+TEST(owed_call_a_fork_link_the_description_workers_cannot_take_is_described_as_nothing_at_once) {
   FakeClock clock;
   FakeCalls calls;
 
@@ -854,12 +930,12 @@ TEST(roadmap_call_a_fork_link_the_description_workers_cannot_take_is_described_a
   doors.meanwhile = [released] { released.wait_for(std::chrono::seconds{5}); };
 
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
   WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 1};
   WorkerPool plantWorkers{"sign-in-plants-test", 1, 1};
   trantor::EventLoopThread deadlines;
   deadlines.run();
-  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+  RoadmapSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
                          std::chrono::milliseconds{5'000}};
 
   std::string logged;
@@ -891,7 +967,7 @@ TEST(roadmap_call_a_fork_link_the_description_workers_cannot_take_is_described_a
 }
 
 // Only a 200 with both words describes a fork; every other answer is one line naming neither the source nor the words.
-TEST(roadmap_call_a_fork_is_described_only_by_the_services_words_and_every_other_answer_is_one_line) {
+TEST(owed_call_a_fork_is_described_only_by_the_services_words_and_every_other_answer_is_one_line) {
   FakeClock clock;
   FakeCalls calls;
   FakeDoors doors;
@@ -899,12 +975,12 @@ TEST(roadmap_call_a_fork_is_described_only_by_the_services_words_and_every_other
                    DoorAnswer::answered(400), DoorAnswer::answered(503), DoorAnswer::unanswered("timeout"),
                    DoorAnswer::answered(500), DoorAnswer::answered(200, R"({"title":"Big task"})")};
   FakeAcknowledgements acknowledgements;
-  RoadmapCallAttempts attempts{calls, doors, acknowledgements, clock};
+  CallAttempts attempts{calls, doors, acknowledgements, clock};
   WorkerPool descriptionWorkers{"fork-descriptions-test", 1, 8};
   WorkerPool plantWorkers{"sign-in-plants-test", 1, 8};
   trantor::EventLoopThread deadlines;
   deadlines.run();
-  ServiceSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
+  RoadmapSignupFork fork{attempts, doors, descriptionWorkers, plantWorkers, *deadlines.getLoop(),
                          std::chrono::milliseconds{5'000}};
 
   std::string logged;

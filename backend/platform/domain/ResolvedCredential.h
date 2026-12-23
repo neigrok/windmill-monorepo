@@ -24,6 +24,8 @@ struct ResolvedCredential {
   UserId account;
   ToolScope grants;
   std::optional<UnixMs> expiresAt;
+  // Whether a session's account is an owner's (WINDMILL_OWNER_EMAILS), for a service whose rules ask it: journal's.
+  std::optional<bool> owner;
 };
 
 }

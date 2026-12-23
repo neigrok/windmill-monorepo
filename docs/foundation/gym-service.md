@@ -484,7 +484,9 @@ One window for gym and journal.
 
 1. **Stop** the C++ engine, by one setting (journal-service.md C-6). The server answers `503` on `/v1/sync`, `/v1/gym`,
    `/v1/journal`, `/v1/admin/journal` and `/mcp`, and its background work for both products stands still. Sign-in and roadmap
-   stay up. Apps go on working on the device.
+   stay up. Apps go on working on the device. The stop MUST be set with both services' `*_INTERNAL_URL` and
+   `*_INTERNAL_SECRET`, and the server refuses to start without them: a service that lacks them is never told of an
+   account erased during the window, and would keep its copy for good.
 2. **Dump** the C++ database, and keep the dump apart from `~/windmill/backups`, whose dumps go after 30 days.
 3. **Copy** both products and read both reports, then start both services.
 4. **Smoke** each service at its own port, on accounts made for it: a hello, a pull and a write; one share link; one MCP read;

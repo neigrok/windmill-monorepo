@@ -204,7 +204,7 @@ jobs:
         suites:
           - adapters|period_grants
           - sync|mcp
-          - domain|sync_epoch|subtree_inventory|roadmap_seed_demo|retired_routes|internal_listener|roadmap_calls|server_stop|apple_settings
+          - domain|sync_epoch|subtree_inventory|roadmap_seed_demo|retired_routes|internal_listener|service_calls|service_settings|server_stop|apple_settings
     services:
       postgres:
         image: postgres:16

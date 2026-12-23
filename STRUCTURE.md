@@ -7,6 +7,7 @@ repository groups code by surface, then product.
 backend/                    C++20 modular monolith
   platform/                 product-neutral auth, OAuth, subscriptions, MCP, email, telemetry, AI usage and
                             the sync engine server
+    product_services/       what the platform owes the product services (roadmap, gym, journal) and calls on them
     infra/                  the server's composition root and its maintenance binaries
     ai_passes/              optional Ed25519 pass issuer for the AI service
   products/
