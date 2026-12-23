@@ -3,7 +3,7 @@ import XCTest
 // Roadmap Coach against a local stack (tools/coach-e2e/room_stack.py): the backend signing passes and serving roadmap
 // through the sync engine, the AI service and a provider the stack plays, one origin in front. Signed in to the account a
 // browser seeded, the phone opens the browser's conversation from History, asks from the Board and has its answer stream
-// into the sheet, and a direct write lands on the phone's copy with its receipt; and a
+// into its chat, and a direct write lands on the phone's copy with its receipt; and a
 // proposal the browser's domain minted opens from History and applies on the phone, which the stack's read-back then has a
 // second browser read applied by sync. Against tools/roadmap-e2e/drive_stack.py, each case with accounts of its own: Coach's
 // direct write reaches a browser; a proposal applied away from the server lands once the phone is back; and a conversation
@@ -47,7 +47,7 @@ import XCTest
     app.openRoadmapCoach()
     field.typeText("What’s next?\n")
     let answer = app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch
-    XCTAssertTrue(answer.waitForExistence(timeout: 90), "the turn's answer streams into the sheet")
+    XCTAssertTrue(answer.waitForExistence(timeout: 90), "the turn's answer streams into its chat")
     // The answer streams in word by word, so it is read once its words have come.
     let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "open now"), object: answer)
     XCTAssertEqual(XCTWaiter().wait(for: [said], timeout: 30), .completed)
@@ -58,7 +58,7 @@ import XCTest
     XCTAssertTrue(browsers.waitForExistence(timeout: 30), "the conversation begun in a browser is in History")
     browsers.tap()
     XCTAssertTrue(app.staticTexts["Choose a sailing course comes first."].waitForExistence(timeout: 10))
-    app.buttons["roadmap-coach-close"].tap()
+    app.closeRoadmapCoach()
 
     let row = app.roadmapStep("Read the wind")
     XCTAssertTrue(row.waitForHittable(timeout: 10))
@@ -81,13 +81,12 @@ import XCTest
     let card = app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["2 suggested changes"].waitForExistence(timeout: 10))
-    card.swipeUp()
     XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable(timeout: 10))
     app.buttons["roadmap-coach-review"].firstMatch.tap()
     XCTAssertTrue(app.buttons["roadmap-review-apply"].waitForHittable(timeout: 30))
     app.buttons["roadmap-review-apply"].tap()
     XCTAssertTrue(applied(in: app).waitForExistence(timeout: 30), "the browser's proposal applies on the phone")
-    app.buttons["roadmap-coach-close"].tap()
+    app.closeRoadmapCoach()
     XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForExistence(timeout: 30), "its new step stands on the Board")
   }
 
@@ -126,7 +125,6 @@ import XCTest
     browsers.tap()
     let card = app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch
     XCTAssertTrue(card.waitForExistence(timeout: 10) && app.staticTexts["2 suggested changes"].waitForExistence(timeout: 10))
-    card.swipeUp()
     XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable(timeout: 10))
     app.buttons["roadmap-coach-review"].firstMatch.tap()
     XCTAssertTrue(app.buttons["roadmap-review-apply"].waitForHittable(timeout: 30))
@@ -134,7 +132,7 @@ import XCTest
     try stack.away()
     app.buttons["roadmap-review-apply"].tap()
     XCTAssertTrue(applied(in: app).waitForExistence(timeout: 30), "the proposal applies on the phone's copy")
-    app.buttons["roadmap-coach-close"].tap()
+    app.closeRoadmapCoach()
     XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForExistence(timeout: 30))
     XCTAssertNil(try stack.read().roadmaps.first { $0.step("Sail with an instructor") != nil }, "nothing reached the server while away")
     try stack.back()
@@ -164,7 +162,7 @@ import XCTest
     app.openRoadmapCoach()
     field.typeText("What’s next?\n")
     XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-answer").firstMatch.waitForExistence(timeout: 90), "Coach answers signed out")
-    app.buttons["roadmap-coach-close"].tap()
+    app.closeRoadmapCoach()
 
     try stack.signIn(app)
     let question = app.alerts["Add to your account?"]

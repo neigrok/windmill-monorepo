@@ -12,7 +12,7 @@ struct RoadmapFoot<Control: View>: ViewModifier {
   let typing: Bool
   // The foot stands in a sheet the room raised, in front of the room's own screens.
   let inSheet: Bool
-  // The foot holds Coach's composer, a field whose focus opens Coach.
+  // The foot holds Coach's composer.
   let holdsComposer: Bool
   let control: Control
   @Environment(\.openURL) private var openURL
@@ -114,7 +114,7 @@ struct RefusedHere: ViewModifier {
 }
 
 // A sheet's close (Roadmap · iOS 12.10): the system's close button on iOS 26, and before it the sheet's word, Done, or
-// Close on Coach's sheets.
+// Close on Coach's review.
 struct SheetClose: View {
   let word: LocalizedStringResource
   let action: () -> Void

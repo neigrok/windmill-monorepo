@@ -98,10 +98,9 @@ nonisolated enum TelemetryPrivacy {
     "phase": Set(TalkRefusal.Phase.allCases.map(\.rawValue)),
     // How a take of Talk ended, or a recovery of its mark: the logic's causes and a change of seat, the driver's; its length
     // in seconds as a bucket; and what began each of its bridges.
-    // A question Roadmap Coach could not ask for its own wiring: from a composer Coach never opened, or with a profile that
-    // cannot be built.
+    // A question Roadmap Coach could not ask for its own wiring: with a profile that cannot be built.
     "cause": Set(TakeEnd.Cause.allCases.map(\.rawValue) + RecoveryEnd.Cause.allCases.map(\.rawValue)
-                 + ["seat", "unopened", "profile", "not_turned_on"]),
+                 + ["seat", "profile", "not_turned_on"]),
     // The ask before an AI service is used (ai-consent.md): the feature, the choice that answered it, its new position and where.
     "feature": Set(AiFeature.allCases.map(\.rawValue)),
     "answer": Set(AiAskChoice.allCases.map(\.rawValue)),
@@ -121,8 +120,10 @@ nonisolated enum TelemetryPrivacy {
     "cap": ["daily", "ceiling", "allowance"],
     "state": ["shown", "opened", "completed", "declined", "failed", "stopped", "interrupted"],
     "seat": ["anon", "bound"],
-    // Roadmap Coach (roadmap-coach.md §13): where a person opened it, and whether a turn's answer was cut at its output cap.
+    // Roadmap Coach (roadmap-coach.md §13): where a person opened it and what its chat held for them, and whether a turn's
+    // answer was cut at its output cap.
     "entry": ["foot", "step", "row"],
+    "finds": ["ask", "turn", "ready", "failed"],
     "truncated": ["true", "false"],
     // A proposal decided (§13): the state a person's Apply or Reject, or the review's opening, left it in; and where a photo
     // for Coach came from.

@@ -752,8 +752,8 @@ import Synchronization
     ])
   }
 
-  // Roadmap · iOS 14.7 and §10: in a roadmap where one step owns a subtree and another's pointer opens it, going in is told
-  // by the step gone through, and a proposal's review brings the subtree up through the step that owns it.
+  // Roadmap · iOS 14.7: in a roadmap where one step owns a subtree and another's pointer opens it, going in is told by the
+  // step gone through.
   @Test func aSubtreeOwnedAndOpenedInOneRoadmapIsGoneIntoByTheStepGoneThrough() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
@@ -777,12 +777,9 @@ import Synchronization
     model.path = [.step(learn.id, by: .card)]
     model.goIn(learn, by: .foot)
     model.path = []
-    model.bringUp(sail)
-    #expect(model.path == [.roadmap(sail, through: learn.id, by: .card)])
     #expect(told(telemetry, ["roadmap_tree_open", "roadmap_tree_back", "roadmap_subtree_open", "roadmap_subtree_back"]) == [
       "roadmap_tree_open door=foot view=board", "roadmap_tree_back ",
       "roadmap_subtree_open door=foot role=owner view=board", "roadmap_subtree_back role=owner",
-      "roadmap_subtree_open door=card role=owner view=board",
     ])
   }
 

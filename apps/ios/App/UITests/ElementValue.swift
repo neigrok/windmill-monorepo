@@ -37,14 +37,22 @@ extension XCUIElement {
 extension XCUIApplication {
   // Coach's conversation in Gym.
   var coachTranscript: XCUIElement { collectionViews["coach-transcript"] }
-  // Coach, asked from the room's foot: its sheet, with its field ready to type in.
+  // Coach, asked from a foot of the roadmap: the chat's page, with its field ready to type in.
   func openRoadmapCoach(file: StaticString = #filePath, line: UInt = #line) {
     XCTAssertTrue(buttons["roadmap-ask-coach"].waitForHittable(timeout: 30), file: file, line: line)
     buttons["roadmap-ask-coach"].tap()
     XCTAssertTrue(descendants(matching: .any)["roadmap-coach-field"].waitForHittable(timeout: 30), file: file, line: line)
   }
 
-  // Coach's conversation in Roadmap's sheet.
+  // Back from the chat to the screen it was opened from.
+  func closeRoadmapCoach(file: StaticString = #filePath, line: UInt = #line) {
+    let chat = navigationBars["Coach"]
+    XCTAssertTrue(chat.buttons.firstMatch.waitForHittable(timeout: 10), file: file, line: line)
+    chat.buttons.firstMatch.tap()
+    XCTAssertTrue(chat.waitForNonExistence(timeout: 10), "the chat closed", file: file, line: line)
+  }
+
+  // Coach's conversation in Roadmap.
   var roadmapCoachTranscript: XCUIElement { collectionViews["roadmap-coach-transcript"] }
   // The conversation builds only the rows near the screen, so an earlier one is scrolled back to before it is read.
   func scrollBack(to element: XCUIElement, in transcript: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {

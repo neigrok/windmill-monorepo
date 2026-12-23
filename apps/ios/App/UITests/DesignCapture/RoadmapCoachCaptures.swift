@@ -1,8 +1,9 @@
 import XCTest
 
-// Roadmap Coach in the room (Roadmap · iOS section 11), on *Learn to sail* with a turn played by the service a Debug launch
-// plays: the boards of part 1, then part 2's proposals, their review and a photo, and section 12's review at the largest
-// text and answer on iOS 18.
+// Roadmap Coach over the whole screen (Roadmap · iOS F.11 to F.17 and F.30, and section 11 where section F draws nothing
+// else), on *Learn to sail* with a turn played by the service a Debug launch plays: the chat, the foot while a turn runs and
+// once it has ended, History, the access states, proposals with their review, a photo, and section 12's review at the largest
+// text.
 final class RoadmapCoachCaptures: DesignCapture {
   // The Board read, which shows once Up next heads it: at the largest text the groups below it stand past the fold.
   func coach(_ look: Look, board: String = "roadmap-learn-to-sail", arguments: [String] = []) -> XCUIApplication {
@@ -13,7 +14,7 @@ final class RoadmapCoachCaptures: DesignCapture {
 
   func field(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["roadmap-coach-field"] }
 
-  // A question typed into the composer on screen, or into the sheet Ask Coach opens where the room's foot stands.
+  // A question typed into the composer on screen, or into the chat Ask Coach opens where a foot stands.
   func ask(_ question: String, _ app: XCUIApplication) {
     if !field(app).exists && app.buttons["roadmap-ask-coach"].exists { app.openRoadmapCoach() }
     XCTAssertTrue(field(app).waitForHittable(timeout: 10))
@@ -32,11 +33,16 @@ final class RoadmapCoachCaptures: DesignCapture {
     app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-receipt", words)).firstMatch
   }
 
-  // 11.1: Ask Coach opened Coach, its composer focused under its suggestions.
-  func testComposerFocused() {
-    captureBoard("11.1-roadmap-coach-composer-focused") { look in
+  // F.11: Ask Coach opened the roadmap's chat, to be typed in, its suggestions over the field; F.14: a step's, from its page.
+  func testAskCoach() {
+    captureBoard("F.11-roadmap-coach-ask", in: Look.both + Look.bothAtAX5) { look in
       let app = coach(look)
       app.openRoadmapCoach()
+      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-suggestion"].waitForExistence(timeout: 10))
+      return app
+    }
+    captureBoard("F.14-roadmap-coach-ask-about-a-step") { look in
+      let app = stepPage(look)
       XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-suggestion"].waitForExistence(timeout: 10))
       return app
     }
@@ -52,63 +58,47 @@ final class RoadmapCoachCaptures: DesignCapture {
     }
   }
 
-  // 11.3: a subtask added from Read the wind's page, its receipt in the conversation.
-  func testDirectWrite() {
-    captureBoard("11.3-roadmap-coach-direct-write") { look in
-      let app = stepPage(look)
-      ask("add a subtask: note the wind direction", app)
-      XCTAssertTrue(receipt("Subtask added · Note the wind direction", app).waitForExistence(timeout: 30))
+  // F.16: the chat of a turn that runs closed, the foot saying what Coach is doing; F.17: its answer waiting there.
+  func testTurnOutOfSight() {
+    captureBoard("F.16-roadmap-coach-works") { look in
+      let app = closedOverATurn(look)
+      XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForLabel("Reading your roadmap…", timeout: 10))
+      return app
+    }
+    captureBoard("F.17-roadmap-coach-answer-ready") { look in
+      let app = closedOverATurn(look)
+      XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForLabel("Answer ready", timeout: 60))
       return app
     }
   }
 
+  func closedOverATurn(_ look: Look) -> XCUIApplication {
+    let app = coach(look)
+    ask("What’s next? Take your time.", app)
+    XCTAssertTrue(app.buttons["roadmap-coach-stop"].waitForExistence(timeout: 5))
+    app.closeRoadmapCoach()
+    return app
+  }
+
+  // The chat about Read the wind, opened from its page by the circle beside Complete.
   func stepPage(_ look: Look) -> XCUIApplication {
     let app = coach(look)
     app.roadmapStep("Read the wind").tap()
     XCTAssertTrue(app.roadmapStepPage("Read the wind"))
-    circle(app)
+    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-ask-coach"].tap()
     return app
   }
 
-  // The sheet's grabber, above the middle of its title bar, dragged to the top: the sheet at large.
-  func large(_ app: XCUIApplication) {
-    let close = app.buttons["roadmap-coach-close"].firstMatch
-    let grabber = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: 0, dy: close.frame.minY - 20))
-    grabber.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.05)))
-    let large = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in close.frame.minY < app.frame.height / 4 }, object: nil)
-    XCTAssertEqual(XCTWaiter().wait(for: [large], timeout: 10), .completed)
-  }
-
-  // 11.3: on an Up next page the composer is a circle beside Complete until it is tapped.
-  func circle(_ app: XCUIApplication) {
-    XCTAssertTrue(app.buttons["roadmap-ask-coach"].waitForHittable(timeout: 10))
-    app.buttons["roadmap-ask-coach"].tap()
-  }
-
-  // 11.5: an answer in the sheet at medium over the live Board; 11.6: the thread at large with a second question; 11.6b: New
-  // Chat; 11.8: What Coach Read; 11.7: History.
+  // F.12: a conversation of two questions; 11.8: What Coach Read; 11.7: History.
   func testConversation() {
-    captureBoard("11.5-roadmap-coach-answer") { look in
-      let app = coach(look)
-      ask("What’s next?", app)
-      answered(app)
-      return app
-    }
-    captureBoard("11.6-roadmap-coach-thread-at-large") { look in
+    captureBoard("F.12-roadmap-coach-conversation") { look in
       let app = coach(look)
       ask("What’s next?", app)
       answered(app)
       ask("Is this realistic?", app)
       XCTAssertTrue(app.staticTexts.matching(identifier: "roadmap-coach-answer").element(boundBy: 1).waitForExistence(timeout: 30))
-      large(app)
-      return app
-    }
-    captureBoard("11.6b-roadmap-coach-new-chat") { look in
-      let app = coach(look)
-      ask("What’s next?", app)
-      answered(app)
-      app.buttons["roadmap-coach-new-chat"].tap()
-      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-suggestion"].waitForExistence(timeout: 10))
+      app.putCoachKeyboardAway()
       return app
     }
     captureBoard("11.8-roadmap-coach-what-coach-read") { look in
@@ -125,7 +115,6 @@ final class RoadmapCoachCaptures: DesignCapture {
       let app = coach(look, board: "roadmap-coach-history")
       ask("What’s next?", app)
       answered(app)
-      large(app)
       app.buttons["roadmap-coach-history"].tap()
       XCTAssertTrue(app.navigationBars["History"].waitForExistence(timeout: 10))
       XCTAssertTrue(app.staticTexts["Yesterday"].waitForExistence(timeout: 10) && app.staticTexts["Other conversations"].exists)
@@ -133,28 +122,15 @@ final class RoadmapCoachCaptures: DesignCapture {
     }
   }
 
-  // 11.6c: the thread keeps the direct writes, asked on Read the wind's page.
-  func testThreadKeepsDirectWrites() {
-    captureBoard("11.6c-roadmap-coach-thread-keeps-direct-writes") { look in
+  // F.15: a direct write's receipt, and a rewrite of the step suggested after it, in the step's chat.
+  func testReceiptAndSuggestion() {
+    captureBoard("F.15-roadmap-coach-receipt") { look in
       let app = stepPage(look)
-      for subtask in ["check the tide", "note the wind direction"] {
-        ask("add a subtask: \(subtask)", app)
-        XCTAssertTrue(receipt("Subtask added · \(subtask.prefix(1).uppercased() + subtask.dropFirst())", app).waitForExistence(timeout: 30))
-      }
-      ask("How do I start?", app)
-      answered(app)
-      return app
-    }
-  }
-
-  // 11.17: Ask Coach on a Board row opens the composer about the step.
-  func testAskFromARow() {
-    captureBoard("11.17-roadmap-coach-from-a-step") { look in
-      let app = coach(look)
-      app.roadmapStep("Read the wind").press(forDuration: 1)
-      XCTAssertTrue(app.buttons["roadmap-row-ask-coach"].waitForHittable(timeout: 10))
-      app.buttons["roadmap-row-ask-coach"].tap()
-      XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-suggestion"].waitForExistence(timeout: 10))
+      ask("Add a subtask: note the wind direction", app)
+      XCTAssertTrue(receipt("Subtask added · Note the wind direction", app).waitForExistence(timeout: 30))
+      ask("Now rewrite the step for a gusty day", app)
+      card(app)
+      app.putCoachKeyboardAway()
       return app
     }
   }
@@ -200,18 +176,17 @@ final class RoadmapCoachCaptures: DesignCapture {
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch.waitForExistence(timeout: 30))
   }
 
-  // The review of the pending card, opened from it once a scroll of the thread has put the keyboard away.
+  // The review of the pending card, opened from it.
   func review(_ app: XCUIApplication) {
-    app.descendants(matching: .any)["roadmap-coach-proposal"].firstMatch.swipeUp()
+    app.putCoachKeyboardAway()
     XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable(timeout: 30))
     app.buttons["roadmap-coach-review"].firstMatch.tap()
     XCTAssertTrue(app.descendants(matching: .any)["roadmap-review-graph"].waitForExistence(timeout: 30))
   }
 
-  // A conversation History lists, opened in the sheet a question raised.
+  // A conversation History lists, opened in its chat.
   func history(_ question: String, _ app: XCUIApplication) {
-    ask("What’s next?", app)
-    answered(app)
+    app.openRoadmapCoach()
     XCTAssertTrue(app.buttons["roadmap-coach-history"].waitForHittable(timeout: 30))
     app.buttons["roadmap-coach-history"].tap()
     let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", question)).firstMatch
@@ -226,14 +201,18 @@ final class RoadmapCoachCaptures: DesignCapture {
     return app
   }
 
-  // 11.9: the card in the sheet; 11.9b: a newer proposal replaces it.
+  // F.13: a proposal's card; 11.9b: a newer proposal replaces it.
   func testProposalCard() {
-    captureBoard("11.9-roadmap-coach-proposal") { look in proposed(look) }
+    captureBoard("F.13-roadmap-coach-proposal", in: Look.both + Look.bothAtAX5) { look in
+      let app = proposed(look)
+      app.putCoachKeyboardAway()
+      return app
+    }
     captureBoard("11.9b-roadmap-coach-proposal-replaced") { look in
       let app = proposed(look)
       ask("Add a night sail too", app)
       XCTAssertTrue(app.staticTexts["Sail solo follows both"].waitForExistence(timeout: 30))
-      large(app)
+      app.putCoachKeyboardAway()
       app.scrollBack(to: app.staticTexts["A newer suggestion replaced this one. Nothing was applied."], in: app.roadmapCoachTranscript)
       return app
     }
@@ -368,20 +347,19 @@ final class RoadmapCoachCaptures: DesignCapture {
       XCTAssertTrue(app.descendants(matching: .any)["roadmap-coach-photo"].waitForExistence(timeout: 10))
       field(app).typeText("Turn this into steps\n")
       card(app)
-      large(app)
+      app.putCoachKeyboardAway()
       return app
     }
   }
 
-  // 11.7b: Delete under History's swipe asks once on the conversation's row.
+  // F.30: Delete under History's swipe asks once on the conversation's row, naming the suggested changes that go with it.
   func testHistoryDelete() {
-    captureBoard("11.7b-roadmap-coach-history-delete-question") { look in
+    captureBoard("F.30-roadmap-coach-history-delete-question", in: Look.both + Look.bothAtAX5) { look in
       let app = coach(look, board: "roadmap-coach-history")
-      ask("What’s next?", app)
-      answered(app)
-      large(app)
+      ask("Plan a supervised sail", app)
+      card(app)
       app.buttons["roadmap-coach-history"].tap()
-      let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", "What’s next?")).firstMatch
+      let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", "Plan a supervised sail")).firstMatch
       XCTAssertTrue(row.waitForHittable(timeout: 10))
       row.swipeLeft()
       XCTAssertTrue(app.buttons["Delete"].waitForHittable(timeout: 10))
@@ -391,7 +369,7 @@ final class RoadmapCoachCaptures: DesignCapture {
     }
   }
 
-  // MARK: - Section 12: the largest text and iOS 18
+  // MARK: - Section 12: the largest text
 
   // 12.4: the review on Changes at the largest text, Apply over Reject at its foot, each at the full width; and on its Graph,
   // which no board draws at that size, its legend one mark to a line.
@@ -409,17 +387,6 @@ final class RoadmapCoachCaptures: DesignCapture {
       app.buttons["Changes"].tap()
       XCTAssertTrue(app.staticTexts["Sail with an instructor"].waitForExistence(timeout: 10))
       targets([app.buttons["roadmap-review-apply"], app.buttons["roadmap-review-reject"]])
-      return app
-    }
-  }
-
-  // 12.10: 11.5's answer as iOS 18 draws the sheet at medium: full width and opaque, its Close a word.
-  func testAnswerOnIOS18() throws {
-    try requireIOS18(board: "12.10")
-    captureBoard("12.10-roadmap-coach-answer") { look in
-      let app = coach(look)
-      ask("What’s next?", app)
-      answered(app)
       return app
     }
   }

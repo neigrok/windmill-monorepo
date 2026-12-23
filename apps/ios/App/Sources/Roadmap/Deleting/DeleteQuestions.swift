@@ -67,12 +67,15 @@ struct DeleteQuestion: ViewModifier {
       count += belongings.links
     }
 
-    guard count > 0 else { return nil }
-    let listed = things.formatted(.list(type: .and).locale(.app))
+    return count > 0 ? goes(things.formatted(.list(type: .and).locale(.app)), count: count) : nil
+  }
+
+  // What goes with the thing a question deletes, listed, as one sentence.
+  static func goes(_ listed: String, count: Int) -> String {
     if count == 1 {
-      return String(localized: "Its \(listed) goes with it.", comment: "A step's delete question: the one thing that goes with the step, its note, or its one subtask, link or step")
+      return String(localized: "Its \(listed) goes with it.", comment: "A delete question: the one thing that goes with the step or the conversation, as its note, or 1 suggested change")
     }
-    return String(localized: "Its \(listed) go with it.", comment: "A step's delete question: what goes with the step, as its note and 2 subtasks")
+    return String(localized: "Its \(listed) go with it.", comment: "A delete question: what goes with the step or the conversation, as its note and 2 subtasks, or 3 suggested changes")
   }
 
   // The steps elsewhere that open a step's subtree, which show Not found once it goes, the roadmaps that hold them named

@@ -194,7 +194,7 @@ final class StepEditor: Identifiable {
     guard write(written, leaving: isNew ? nil : StepDraft(of: step, holding: written.held)), isNew else { return }
 
     room.creating = nil
-    room.reading.bring([step.description], to: .centre)
+    room.reading.bring([step.description], intoView: true)
     room.feel(.success)
   }
 

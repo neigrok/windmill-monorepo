@@ -25,7 +25,7 @@ SMOKE = {
     ],
     "JournalTalkFlowTests": ["testAPressWritesTheWordsOnTodaysPageAndStopKeepsThemForTypingAfter"],
     "RoadmapFlowTests": ["testTheBarShowsTheGraphATapSelectsAStepAndItsRowOpensItsPage"],
-    "RoadmapCoachFlowTests": ["testAQuestionFromTheBoardStreamsItsAnswerIntoTheSheet"],
+    "RoadmapCoachFlowTests": ["testAQuestionFromTheBoardStreamsItsAnswerIntoItsChat"],
 }
 
 # Median minutes over five runs on the xcode-27 image: gym-journal holds 42 of UI and the unit tests' 16, roadmap-shell 58 of UI

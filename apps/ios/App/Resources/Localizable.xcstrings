@@ -25192,6 +25192,53 @@
         }
       }
     },
+    "Answer ready" : {
+      "comment" : "The foot of the roadmap, once Coach has answered while its chat was closed; a tap opens the answer",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "উত্তর তৈরি"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Antwort ist da"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Respuesta lista"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réponse prête"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jawaban siap"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resposta pronta"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ответ готов"
+          }
+        }
+      }
+    },
     "Answering" : {
       "localizations" : {
         "bn" : {
@@ -26526,6 +26573,53 @@
         }
       }
     },
+    "Ask about %@…" : {
+      "comment" : "The Coach composer's prompt in a chat about one step: the step's name",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ নিয়ে জিজ্ঞেস করুন…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frag etwas zu „%@“…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pregunta sobre %@…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pose une question sur %@…"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanya soal %@…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pergunte sobre %@…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Спроси о шаге «%@»…"
+          }
+        }
+      }
+    },
     "Ask about your training" : {
       "localizations" : {
         "bn" : {
@@ -26568,53 +26662,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Спроси о своих тренировках"
-          }
-        }
-      }
-    },
-    "Ask or add a subtask…" : {
-      "comment" : "The Coach composer's prompt in a conversation about one step",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "জিজ্ঞেস করুন বা সাবটাস্ক যোগ করুন…"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frag oder füge eine Teilaufgabe hinzu…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pregunta o añade una subtarea…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pose une question ou ajoute une sous-tâche…"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tanya atau tambah subtugas…"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pergunte ou adicione uma subtarefa…"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Спроси или добавь подзадачу…"
           }
         }
       }
@@ -29483,6 +29530,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "У Coach не получилось ответить на это. Черновик сохранён."
+          }
+        }
+      }
+    },
+    "Coach couldn’t finish" : {
+      "comment" : "The foot of the roadmap, once Coach's turn ended with no answer while its chat was closed; a tap opens the chat",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach শেষ করতে পারেনি"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach konnte nicht zu Ende antworten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach no pudo terminar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach n’a pas pu terminer"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach tidak bisa menyelesaikan jawabannya"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Coach não conseguiu terminar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ответ не завершён"
           }
         }
       }
@@ -33742,6 +33836,52 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Delete Conversation" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "কথোপকথন মুছুন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unterhaltung löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar conversación"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la conversation"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hapus percakapan"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir conversa"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить разговор"
           }
         }
       }
@@ -40998,7 +41138,7 @@
       }
     },
     "Its %@ go with it." : {
-      "comment" : "A step's delete question: what goes with the step, as its note and 2 subtasks",
+      "comment" : "A delete question: what goes with the step or the conversation, as its note and 2 subtasks, or 3 suggested changes",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -41045,7 +41185,7 @@
       }
     },
     "Its %@ goes with it." : {
-      "comment" : "A step's delete question: the one thing that goes with the step, its note, or its one subtask, link or step",
+      "comment" : "A delete question: the one thing that goes with the step or the conversation, as its note, or 1 suggested change",
       "localizations" : {
         "bn" : {
           "stringUnit" : {

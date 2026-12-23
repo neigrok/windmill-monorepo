@@ -46,7 +46,7 @@ final class PastedSteps: Identifiable {
       let planted = result.last as? [(key: String, id: DomainKit.ID<RoadmapStep>)] ?? []
       room.telemetry.event("roadmap_board_create", properties: ["step": "saved", "door": "paste", "view": room.view(of: open).rawValue,
                                                                 "count": RoadmapModel.bucket(landing.count)])
-      room.reading.bring(planted.map(\.id.description), to: nil)
+      room.reading.bring(planted.map(\.id.description), intoView: false)
     case .refused(let refusal):
       self.refusal = refusal
       room.telemetry.event("roadmap_board_create", properties: ["step": "refused", "door": "paste", "refusal": refusal.label])

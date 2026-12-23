@@ -150,7 +150,7 @@ followed roadmap link sends the roadmap's ask away unanswered with the room's ot
 Every use waits for a read of the account's answers in flight (`AiServicesModel.readInFlight`), since the account may have
 answered on another device:
 - gym Coach (`CoachConversation.ask(over:)`, the Coach tab or Coach over the workout) and roadmap Coach
-  (`RoadmapCoach.send`, Coach's sheet) ask at Send and at a photo's send while
+  (`RoadmapCoach.send`, over its chat) ask at Send and at a photo's send while
   Coach is not on; the question stays in the field on Not now and goes with no second press after Turn on. `GymCoach.send`
   and `RoadmapCoach.send` refuse before the installation credential or any request, and again after the credential is
   taken; a turn asks `TurnRuntime.mayShare` before its upload and each round (coach-engine.md R-7), and
@@ -300,31 +300,33 @@ roadmap's order, then each hue steps wear that no kind claims, called by the hue
 ones steps wear, none where steps wear one hue alone (`filters`); the hue Add Kind takes, the first no entry has
 (`free`); and only a kind no step wears may be removed (`removable`, which `onRemoveKind` reads). A step an act made is
 brought into view and washed once the phone's copy holds it, Find letting go of what alone hides it, and ending once it
-looks for nothing (`BoardReading.bring(_:to:)`).
+looks for nothing (`BoardReading.bring(_:intoView:)`); under a chat it waits until the chat closes.
 
 `Coach/` is Roadmap Coach in the room (roadmap-ios.md §8), which every build carries, signed in and signed out, made with
-the room (`AppModel`) and bound to the engine's change of seat (`RoadmapBinding`): `RoadmapCoach` is the room's Coach,
-its composer's words and what they are about (`About`: the roadmap of the room the composer stands in, a roadmap gone
-into among them, or what a conversation's record says, and whether Coach writes there), a turn sent, stopped,
+the room (`AppModel`) and bound to the engine's change of seat (`RoadmapBinding`). A chat and a turn belong to no screen:
+`CoachChat.swift` holds the seat's chats, one for each thing asked about (`About`: a roadmap, one step of it, or every
+roadmap), each with the conversation open in it and its draft; which of them a door opens, to be typed in or to be read;
+and how a turn ended out of sight (`Ended`), which a foot says until the chat is opened and a relaunch forgets.
+`RoadmapCoach` is the room's Coach: a turn sent, stopped,
 recovered by its mark and a turn nobody ends ended stale, holding a question in the field while a turn is read back or the
-seat changes, each direct write told by its receipt in the conversation, which rises for it, the conversation, History and
-its delete, which asks once, read from the phone's copy, a photo in the draft, and each proposal: its card and review read
+seat changes, each direct write told by its receipt in the conversation, the conversation, History and
+its delete, which asks once, read from the phone's copy, a photo in a draft, and each proposal: its card and review read
 from the domain's
-`ProposalReview`, read once a revision, the review opened over the proposal's roadmap, which the room brings up first, a
-subtree through its parent's step (`bringUp`), the opening marking a proposal that no longer folds out of date and keeping
+`ProposalReview`, read once a revision, the review a large sheet over the chat, the opening marking a proposal that no
+longer folds out of date and keeping
 why a roadmap still arriving or a roadmap gone stop it, and run again where the copy changes under it, Apply as one act
 and then settled, Reject, a row found applying settled and stray photo
-rows swept as Coach starts, and the draft cleared as the seat changes; `RoadmapTurnHost` is the Coach
+rows swept as Coach starts, and the chats closed and forgotten as the seat changes; `RoadmapTurnHost` is the Coach
 engine's tool host over the room's runner and `RoadmapToolHost`, writing the turn's records as roadmap's acts under the
 turn's lease, the text at most once a second, a proposal through the tool host's propose route, and at the end the facts of
 its calls and receipts; `CoachProfile` reads the words the bundle carries
 from `packages/api-contract/roadmap/coach/` and the catalog; `CoachWords` words a receipt and a proposal, as `receipts.json` and `changes.json` hold them; `CoachComposer`
-is the composer in the shared `CoachCapsule`, its suggestions, its attach menu and the photo in its draft, Stop, the turn's
-step line where no conversation shows it, and the notice
-above it; `CoachSheet` is the
-conversation sheet, drawn by the shared `CoachTranscript`, with History and What Coach Read, which takes the review's place while a proposal is reviewed,
-an answer that ended with nothing to show saying how it ended, a turn an earlier version left in its New Step form among them, and whose close, as the review's, says *Close* before iOS 26 (12.10); `CoachReview` is the card
-and the review sheet, whose Graph seats the review's union on the room's `RoadmapGraph` and draws its marks
+is the composer in the shared `CoachCapsule`, its suggestions, its attach menu and the photo in its draft, Stop, and the
+notice above it; `RoadmapCoachPage` is a chat's page on the room's stack (`Visit.coach`), drawn by the shared
+`CoachTranscript`, with History and What Coach Read pushed over it, a receipt that opens its step, and
+an answer that ended with nothing to show saying how it ended, a turn an earlier version left in its New Step form among them; `ChatZoom`
+grows it out of the foot's *Ask Coach* and back into it, a crossfade with Reduce Motion; `CoachReview` is the card
+and the review sheet, whose close says *Close* before iOS 26, whose Graph seats the review's union on the room's `RoadmapGraph` and draws its marks
 (`GraphMarks`), and whose Apply stands over Reject at the accessibility sizes, as the card's Review over Reject (12.4);
 `Sources/Coach/CoachPhoto.swift` prepares a photo for either room;
 `Sources/Coach/Transcript/` is the chat both rooms draw, ported in look and timing from opencode's iPhone app (MIT, its notice
@@ -355,7 +357,7 @@ says: its variables, the run and the evidence each case leaves.
 roadmap in the view the room shows of it (`RoadmapViews`, which a roadmap gone into and a reader's cover draw too), its
 name and progress over its title menu, one button at the bar's end for the other view, whose symbol is that view, and the
 foot (`Components/RoomFoot.swift`). The foot is one row of glass: *Ask Coach*, or a reader's *Fork Roadmap*, as a capsule
-that says what Coach is doing while a turn runs; one circle the view asks for, Find on a Board of more than thirty steps,
+that says what Coach is doing while a turn runs and *Answer ready* once one ended out of sight; one circle the view asks for, Find on a Board of more than thirty steps,
 *Next* on the Graph while no Up next step is in view, *Fit* while part of the roadmap is out of it; and + at the end. A
 band, or the step selected on the Graph, takes the capsule's place, and Coach, or Fork, is then the one circle beside it.
 The foot leaves while Find is up and while several steps are selected. The bar's button and the foot's circles keep the

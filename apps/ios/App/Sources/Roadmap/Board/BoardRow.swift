@@ -30,7 +30,7 @@ struct BoardRow: View {
 
   var body: some View {
     let settling = roadmap.reading.settling
-    let (completed, washed) = (settling.completed[row.id] != nil, settling.washed.contains(row.id) || asked || told)
+    let (completed, washed) = (settling.completed[row.id] != nil, settling.washed.contains(row.id) || told)
     let selecting = roadmap.selection != nil
     let acts = roadmap.owns && !selecting && !completed
     let done = row.card.column == .done
@@ -82,12 +82,6 @@ struct BoardRow: View {
       }
       // The Board's row stands under a list pushed over it with the same step, so only the list on screen asks.
       .modifier(DeleteQuestion(roadmap: roadmap, step: row.id, by: roadmap.path.last == list ? [.swipe, .menu] : []))
-  }
-
-  // Coach is asked about the step, in the sheet over the Board (11.17).
-  var asked: Bool {
-    guard let coach = roadmap.root.coach, coach.focused, let about = coach.about else { return false }
-    return about.treeId == open.id.description && about.step == row.id
   }
 
   // The foot tells of the step, which a sync has just landed or brought back (F.10).
@@ -164,7 +158,7 @@ struct BoardRow: View {
     Button("Add Next Step", systemImage: "plus") { roadmap.newStep(from: .menu, after: row.id) }.tint(RoadmapPalette.ink)
       .accessibilityIdentifier("roadmap-add-next")
     if let coach = roadmap.coach {
-      Button("Ask Coach", systemImage: "bubble.left.and.bubble.right") { coach.ask(in: roadmap, about: (row.id, row.step.label), from: .row) }
+      Button("Ask Coach", systemImage: "bubble.left.and.bubble.right") { coach.ask(in: roadmap, about: row.id, from: .row) }
         .tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-row-ask-coach")
     }
     Button("Edit", systemImage: "pencil") { if let page = roadmap.shown?.page(of: row.id) { roadmap.edit(page, from: .menu) } }.tint(RoadmapPalette.ink)

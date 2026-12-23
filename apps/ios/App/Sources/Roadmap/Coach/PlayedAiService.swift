@@ -12,7 +12,8 @@ import WindmillPlatform
 // to the step the conversation is about, or the roadmap's first, and says nothing; "I finished <step>" marks it done; "take
 // your time" begins its words six seconds late and answers slowly enough to Stop; "plan a supervised sail" proposes the
 // boards' three changes to Learn to sail (11.9), "add a night sail too" a fourth with them (11.9b), "remove rig the boat"
-// that step's removal (11.11b), and a question with a photo four new steps after Leave the dock (11.16c), each then answering
+// that step's removal (11.11b), "rewrite the step for a gusty day" that of the step the conversation is about (F.15), and a
+// question with a photo four new steps after Leave the dock (11.16c), each then answering
 // in words, and to the roadmap "in t_<id>" names where the question names one; anything else answers in words that name the
 // roadmap's first steps.
 @MainActor final class PlayedAiService: AiTransport {
@@ -148,6 +149,10 @@ import WindmillPlatform
     }
     if question.contains("remove rig the boat") {
       return ([["op": "remove_step", "nodeId": .string(step("Rig the boat"))]], "Rig the boat is folded into Leave the dock already. Here is its removal.")
+    }
+    if question.contains("rewrite the step for a gusty day") {
+      return ([["op": "describe", "nodeId": .string(step(nil)), "description": "Read the gusts first: the dark patches on the water, then the flag."]],
+              "This one starts with the gusts: read the dark patches on the water, then the flag.")
     }
     guard question.contains("supervised sail") else { return nil }
     return ([instructor, ["op": "connect", "nodeId": .string(step("Sail solo")), "prerequisiteId": "new:instructor"],

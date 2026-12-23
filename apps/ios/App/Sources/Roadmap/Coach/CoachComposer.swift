@@ -4,14 +4,17 @@ import UniformTypeIdentifiers
 import DomainKit
 import RoadmapDomain
 
-// The composer (Roadmap · iOS 11T, 11.16a, 11.16b, 11.17, 11.19a to 11.21), at the foot of Coach's sheet: one glass capsule
+// The composer (Roadmap · iOS 11T, 11.16a, 11.16b, 11.17, 11.19a to 11.21), at the foot of a chat's page: one glass capsule
 // of attach, the field and Send, with up to three suggestions as small glass buttons above it while it is focused, and the
 // draft's photo in it over the words; while a turn runs, Stop in Send's place. A notice of what the AI service lets this
 // phone ask stands in the band slot right above it, until the question is sent, the field is cleared or the state changes.
 struct CoachComposer: View {
-  @Bindable var coach: RoadmapCoach
+  let coach: RoadmapCoach
+  @Bindable var chat: RoadmapCoach.Chat
+  // The name of the step the chat is about.
+  let step: String?
+  let typing: FocusState<Bool>.Binding
   @Environment(AppModel.self) private var app
-  @FocusState private var focus: Bool
   @State private var library: PhotosPickerItem?
   @State private var choosingFile = false
   @State private var takingPhoto = false
@@ -19,16 +22,16 @@ struct CoachComposer: View {
   var body: some View {
     VStack(alignment: .leading, spacing: RoomSpace.related) {
       if let notice = coach.notice { CoachNoticeBand(notice: notice, coach: coach, app: app) }
-      if coach.focused, coach.running == nil, coach.field.isEmpty { suggestions }
-      CoachCapsule(isTyping: coach.focused) {
-        if let picture = coach.picture { draft(picture) }
+      if typing.wrappedValue, coach.running == nil, chat.field.isEmpty { suggestions }
+      CoachCapsule(isTyping: typing.wrappedValue) {
+        if let picture = chat.picture { draft(picture) }
       } attach: {
         attach
       } words: {
         words
       } action: {
         action
-      }.onTapGesture { focus = true }
+      }.onTapGesture { typing.wrappedValue = true }
     }
       .onChange(of: library) { _, item in
         guard let item else { return }
@@ -36,7 +39,7 @@ struct CoachComposer: View {
           defer { library = nil }
           do {
             guard let data = try await item.loadTransferable(type: Data.self) else { return coach.photoFailed(from: .library, unexpected: false) }
-            await coach.attach(data, from: .library)
+            await coach.attach(data, from: .library, to: chat)
           } catch { coach.photoFailed(from: .library, unexpected: true) }
         }
       }
@@ -45,14 +48,12 @@ struct CoachComposer: View {
         let opened = url.startAccessingSecurityScopedResource()
         defer { if opened { url.stopAccessingSecurityScopedResource() } }
         guard let data = try? Data(contentsOf: url) else { return coach.photoFailed(from: .file, unexpected: true) }
-        Task { await coach.attach(data, from: .file) }
+        Task { await coach.attach(data, from: .file, to: chat) }
       }
       .fullScreenCover(isPresented: $takingPhoto) {
-        CameraPicker(took: { data in Task { await coach.attach(data, from: .camera) } }, failed: { coach.photoFailed(from: .camera, unexpected: true) },
+        CameraPicker(took: { data in Task { await coach.attach(data, from: .camera, to: chat) } }, failed: { coach.photoFailed(from: .camera, unexpected: true) },
                      close: { takingPhoto = false }).ignoresSafeArea()
       }
-      .onChange(of: coach.focused, initial: true) { _, focused in focus = focused }
-      .onChange(of: focus) { _, focused in coach.focused = focused }
   }
 
   // 11.16a: the attach circle, a menu over the composer of the photo library, the camera where the phone has one, and a file,
@@ -67,7 +68,7 @@ struct CoachComposer: View {
           Button("Choose File", systemImage: "folder") {
             #if DEBUG && targetEnvironment(simulator)
             if let handed = PlayedAiService.photo() {
-              Task { await coach.attach(handed, from: .file) }
+              Task { await coach.attach(handed, from: .file, to: chat) }
               return
             }
             #endif
@@ -99,7 +100,7 @@ struct CoachComposer: View {
     }
     .frame(width: 56, height: 56).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
     .overlay(alignment: .topTrailing) {
-      Button { coach.removePhoto() } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(RoadmapPalette.ink, RoadmapPalette.raised) }
+      Button { coach.removePhoto(from: chat) } label: { Image(systemName: "xmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(RoadmapPalette.ink, RoadmapPalette.raised) }
         .accessibilityLabel(Text("Remove photo")).offset(x: 6, y: -6).accessibilityIdentifier("roadmap-coach-photo-remove")
     }
     .padding(.leading, 16).padding(.top, 14).accessibilityIdentifier("roadmap-coach-photo")
@@ -108,14 +109,14 @@ struct CoachComposer: View {
   // The field, which sends on return. A field that grows takes return as a new line, so return is caught here and sends what
   // was typed before it.
   var words: some View {
-    TextField(placeholder, text: $coach.field, prompt: Text(placeholder).foregroundStyle(RoadmapPalette.inkDim), axis: .vertical)
-      .lineLimit(1...5).focused($focus).submitLabel(.send)
-      .onChange(of: coach.field) { _, typed in
+    TextField(placeholder, text: $chat.field, prompt: Text(placeholder).foregroundStyle(RoadmapPalette.inkDim), axis: .vertical)
+      .lineLimit(1...5).focused(typing).submitLabel(.send)
+      .onChange(of: chat.field) { _, typed in
         guard typed.contains("\n") else { return }
-        coach.field = typed.replacingOccurrences(of: "\n", with: "")
-        Task { await coach.send() }
+        chat.field = typed.replacingOccurrences(of: "\n", with: "")
+        Task { await coach.send(in: chat) }
       }
-      .padding(.top, coach.focused ? 14 : 0).accessibilityIdentifier("roadmap-coach-field")
+      .padding(.top, typing.wrappedValue ? 14 : 0).accessibilityIdentifier("roadmap-coach-field")
   }
 
   // Send, dimmed with nothing to send, and Stop in its exact place while Coach works.
@@ -124,33 +125,32 @@ struct CoachComposer: View {
       CoachCapsuleAction(title: "Stop", symbol: "stop.fill", fill: RoadmapPalette.accent, ink: RoadmapPalette.onAccent) { coach.stop() }
         .accessibilityIdentifier("roadmap-coach-stop")
     } else {
-      let isEmpty = TextSpec.isBlank(coach.field) && coach.picture == nil
-      CoachCapsuleAction(title: "Send", symbol: "arrow.up", fill: RoadmapPalette.accent, ink: RoadmapPalette.onAccent, isDimmed: isEmpty) {
-        Task { await coach.send() }
-      }.disabled(isEmpty).accessibilityIdentifier("roadmap-coach-send")
+      CoachCapsuleAction(title: "Send", symbol: "arrow.up", fill: RoadmapPalette.accent, ink: RoadmapPalette.onAccent, isDimmed: chat.isBlank) {
+        Task { await coach.send(in: chat) }
+      }.disabled(chat.isBlank).accessibilityIdentifier("roadmap-coach-send")
     }
   }
 
-  // The field's prompt: of a conversation about a step, the change it most often makes there (11.6c).
+  // The field's prompt, which names the step the chat is about (F.14).
   var placeholder: String {
-    guard coach.about?.stepLabel != nil else { return String(localized: "Ask or make a change…", comment: "The Coach composer's prompt") }
-    return String(localized: "Ask or add a subtask…", comment: "The Coach composer's prompt in a conversation about one step")
+    guard let step else { return String(localized: "Ask or make a change…", comment: "The Coach composer's prompt") }
+    return String(localized: "Ask about \(step)…", comment: "The Coach composer's prompt in a chat about one step: the step's name")
   }
 
   // Up to three suggestions, which send their words as the question (11.1, 11.17).
   var suggestions: some View {
     ScrollView(.horizontal, showsIndicators: false) {
       HStack(spacing: RoomSpace.related) {
-        ForEach(Self.suggestions(about: coach.about?.step != nil), id: \.self) { words in
-          Button(words) { Task { await coach.send(words) } }.modifier(GlassSuggestion())
+        ForEach(Self.suggestions(aboutStep: chat.about.step != nil), id: \.self) { words in
+          Button(words) { Task { await coach.send(words, in: chat) } }.modifier(GlassSuggestion())
             .accessibilityIdentifier("roadmap-coach-suggestion")
         }
       }
     }.scrollClipDisabled()
   }
 
-  static func suggestions(about step: Bool) -> [String] {
-    step ? [String(localized: "How do I start?"), String(localized: "Add a subtask"), String(localized: "What does it open?")]
+  static func suggestions(aboutStep: Bool) -> [String] {
+    aboutStep ? [String(localized: "How do I start?"), String(localized: "Add a subtask"), String(localized: "What does it open?")]
       : [String(localized: "What’s next?"), String(localized: "Is this realistic?"), String(localized: "Review links")]
   }
 }

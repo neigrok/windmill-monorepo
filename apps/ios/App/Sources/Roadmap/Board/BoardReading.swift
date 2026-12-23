@@ -8,7 +8,7 @@ import SyncEngine
 // domain's `BoardRead`. The order lasts the visit, as the web's room keeps its query, and Find's words and kinds last as
 // long as Find; nothing of them is stored. The words typed change at every key, so only the Board's list reads them. The
 // room tells it each read of the open roadmap and the view it shows: Find is the Board's, so it ends once the Graph is
-// shown, and a step an act made is brought into view once the phone's copy holds it.
+// shown, and a step an act made is brought into view once the phone's copy holds it and no chat stands over the Board.
 @Observable @MainActor
 final class BoardReading {
   // The Board as it is drawn: every part of it reads this one value, so held, nothing on the Board moves (`BoardSettling`).
@@ -20,16 +20,6 @@ final class BoardReading {
 
     // Nothing is Up next or Locked: the Board says so, and Done stands on the Board itself, so it is never blank.
     var everyStepDone: Bool { open.everyStepDone && !finding }
-  }
-
-  // Where in the list a step brought into view stands.
-  enum Place {
-    case top, centre
-  }
-
-  struct Brought: Equatable {
-    let step: String
-    let place: Place
   }
 
   // How many of Locked's steps the Board lists at rest, the nearest to Up next (F.23).
@@ -64,7 +54,7 @@ final class BoardReading {
     didSet { if kinds != oldValue { settling.settle() } }
   }
   // The step last brought into view, which the list scrolls to.
-  private(set) var brought: Brought?
+  private(set) var brought: String?
   // The words Find last looked for, kept as the field empties, which the system's close may do before it closes Find;
   // and the words last told as searched, so a search is told once.
   @ObservationIgnored private var looked = ""
@@ -79,7 +69,7 @@ final class BoardReading {
   }
   // The steps an act made, which the Board washes once the phone's copy holds one of them, bringing the first into view
   // where the act asks for it.
-  @ObservationIgnored private var arriving: (steps: [String], place: Place?)?
+  @ObservationIgnored private var arriving: (steps: [String], intoView: Bool)?
 
   init(telemetry: any Telemetry, wait: @escaping RoadmapModel.Wait) {
     self.telemetry = telemetry
@@ -113,7 +103,7 @@ final class BoardReading {
   // view where it is none of these, so a step just made is always on the Board.
   func nearest(of locked: RoadmapModel.Group) -> [RoadmapModel.Row] {
     let nearest = Array(locked.rows.prefix(Self.nearest))
-    guard let step = brought?.step, !nearest.contains(where: { $0.id == step }), let row = locked.rows.first(where: { $0.id == step }) else { return nearest }
+    guard let step = brought, !nearest.contains(where: { $0.id == step }), let row = locked.rows.first(where: { $0.id == step }) else { return nearest }
     return nearest + [row]
   }
 
@@ -138,29 +128,30 @@ final class BoardReading {
     telemetry.event("roadmap_board_search", properties: ["what": "words"])
   }
 
-  // An act made these steps, the first of them the one to bring into view.
-  func bring(_ steps: [String], to place: Place?) {
+  // An act made these steps, the first of them brought into view where the act asks for it.
+  func bring(_ steps: [String], intoView: Bool) {
     guard !steps.isEmpty else { return }
-    arriving = (steps, place)
+    arriving = (steps, intoView)
   }
 
-  // The room read the open roadmap, which it shows in `lens`. Steps an act made that the copy now holds arrive on the Board.
+  // The room read the open roadmap, which it shows in `lens`, or the chat that covered it closed. Steps an act made that the
+  // copy now holds arrive on the Board, once it is in sight.
   // Where one is brought into view, each part of Find's query that alone hides it is cleared, as the domain reads them
   // (`BoardRead.revealing`), and Find left with nothing to look for ends.
-  func read(_ open: RoadmapModel.OpenRoadmap, shown lens: RoadmapModel.Lens) {
+  func read(_ open: RoadmapModel.OpenRoadmap, shown lens: RoadmapModel.Lens, underChat: Bool) {
     self.lens = lens
     settling.read(open)
-    guard let arriving, let first = arriving.steps.first(where: { open.step($0) != nil }) else { return }
+    guard !underChat, let arriving, let first = arriving.steps.first(where: { open.step($0) != nil }) else { return }
     self.arriving = nil
     guard lens == .board else { return }
 
     settling.settle()
-    if let place = arriving.place {
+    if arriving.intoView {
       let hiding = BoardRead.revealing(open.graph, BoardQuery(kinds: kinds, search: needle, reveal: first)) ?? []
       if hiding.contains(.kinds) { kinds = [] }
       if hiding.contains(.search) { finding = "" }
       if !narrows { finds = false }
-      brought = Brought(step: first, place: place)
+      brought = first
     }
     settling.wash(arriving.steps)
   }

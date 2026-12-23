@@ -44,8 +44,9 @@ final class RoadmapModel {
   // A screen on the room's stack over the Board: All Roadmaps; every step of one of the Board's groups, Locked's or
   // Done's; a step's page with what opened it as its event names it, a Board row, the web's card, a row of another step's
   // page, the Graph's capsule of the selected step, a row of Activity, or the line the foot tells once; a step's History;
-  // the list a roadmap is attached to a step from; or the roadmap a step opens, gone into through that step by a Board row's
-  // swipe or its page's foot.
+  // the list a roadmap is attached to a step from; the roadmap a step opens, gone into through that step by a Board row's
+  // swipe or its page's foot; the chat with Coach about something, with the step whose page's foot it grows out of, none for
+  // the Board's or the Graph's; Coach's History; or what Coach read for one answer.
   enum Visit: Hashable {
     enum Door: String {
       case card, step, graph, activity, link, swipe, foot, band
@@ -57,11 +58,14 @@ final class RoadmapModel {
     case history(of: String)
     case attach(to: String)
     case roadmap(String, through: String, by: Door)
+    case coach(RoadmapCoach.About, on: String?)
+    case coachHistory
+    case coachRead(ID<CoachMessage>)
 
     // The step whose page, History or attach list the screen is.
     var step: String? {
       switch self {
-      case .roadmaps, .group, .roadmap: nil
+      case .roadmaps, .group, .roadmap, .coach, .coachHistory, .coachRead: nil
       case .step(let step, _), .history(let step), .attach(let step): step
       }
     }
@@ -72,11 +76,25 @@ final class RoadmapModel {
       return roadmap
     }
 
+    // What the chat the screen shows is about.
+    var chat: RoadmapCoach.About? {
+      guard case .coach(let about, _) = self else { return nil }
+      return about
+    }
+
+    // Whether the screen is the one another visit asks for, by whatever door each is made.
+    func shows(_ asked: Visit) -> Bool {
+      if case .step(let step, _) = self, case .step(let other, _) = asked { return step == other }
+      if let chat { return chat == asked.chat }
+      return self == asked
+    }
+
     // Whether the screen still has what it shows in the roadmap the room has open: a group's list a step in it, a step's
-    // screens their step, and a roadmap gone into the step gone through, while it still leads into it.
+    // screens their step, and a roadmap gone into the step gone through, while it still leads into it. A chat keeps the
+    // person's words, whatever goes.
     func stands(in open: OpenRoadmap) -> Bool {
       switch self {
-      case .roadmaps: true
+      case .roadmaps, .coach, .coachHistory, .coachRead: true
       case .group(let group): open.groups.contains { $0.id == group }
       case .step(let step, _), .history(let step), .attach(let step): open.step(step) != nil
       case .roadmap(let roadmap, let step, _): open.step(step)?.opening.map { $0.leads && $0.tree.utf8.elementsEqual(roadmap.utf8) } == true
@@ -138,10 +156,10 @@ final class RoadmapModel {
     }
   }
 
-  // Where a gesture on a roadmap is made, as its event names it: the title menu, Roadmap Details, All Roadmaps, the room
-  // that holds no roadmap, or a Coach proposal's Review.
+  // Where a gesture on a roadmap is made, as its event names it: the title menu, Roadmap Details, All Roadmaps, or the room
+  // that holds no roadmap.
   enum Place: String {
-    case menu, details, list, empty, card
+    case menu, details, list, empty
   }
 
   // What the room's foot tells for six seconds, in place of what stands there: a change of the person's that met one made
@@ -199,11 +217,11 @@ final class RoadmapModel {
   // What the Board measures of itself, where a launch asks for it.
   let boardFrames: BoardFrames
   // A step that goes while its page or its History is open, deleted here or by another device, takes the stack back to the
-  // Board, and so does a group's list left with no step, or the last roadmap going while All Roadmaps is open; a page that
-  // holds words of a step deleted elsewhere stays with them. The steps being written follow the copy, and New Step and
-  // Details go once what they stand over has gone, their words kept. Roadmap Details stays on what it last read where its
-  // guide holds the person's words, and else closes. A selected step that is gone is selected no longer. The Board's reading
-  // follows what the room shows.
+  // Board, or to the chat it was opened over, and so does a group's list left with no step, or the last roadmap going while
+  // All Roadmaps is open; a page that holds words of a step deleted elsewhere stays with them. The steps being written
+  // follow the copy, and New Step and Details go once what they stand over has gone, their words kept. Roadmap Details
+  // stays on what it last read where its guide holds the person's words, and else closes. A selected step that is gone is
+  // selected no longer. The Board's reading follows what the room shows.
   private(set) var phase = Phase.unread {
     didSet {
       for editor in openEditors { editor.follow() }
@@ -213,18 +231,11 @@ final class RoadmapModel {
         if share.gone { root.share = nil } else { share.follow() }
       }
       if let selected, shown?.step(selected) == nil { self.selected = nil }
-      if let shown { reading.read(shown, shown: view(of: shown)) }
+      readBoard()
       activities = [:]
       completions = nil
-      guard !path.isEmpty else { return }
-      if case .open(let open) = phase {
-        let written = editors.filter { $0.isGone && $0.tree == open.id }.map(\.step.description)
-        if path.allSatisfy({ (visit: Visit) -> Bool in
-          if case .step(let step, _) = visit, written.contains(step) { return true }
-          return visit.stands(in: open)
-        }) { return }
-      }
-      path = []
+      let standing = standing(of: path)
+      if standing != path { path = standing }
     }
   }
   // The screens open over the Board, the one on screen last. A step's page has the step's editor while it stands. A screen
@@ -234,10 +245,17 @@ final class RoadmapModel {
     didSet {
       if let inside, !path.contains(where: { $0.roadmap != nil }) { cameBack(from: inside) }
       seatEditors()
-      guard path.count > oldValue.count, let pushed = path.last else { return }
+      guard path.count > oldValue.count, let pushed = path.last else {
+        // Back from a chat to a screen that lost what it showed meanwhile.
+        if standing(of: path) != path { path = [] }
+        readBoard()
+        root.coach?.followScreen()
+        return
+      }
+      root.coach?.followScreen()
       switch pushed {
       case .roadmap(let tree, let step, let door): wentIn(tree, through: step, by: door)
-      case .attach: return
+      case .attach, .coach, .coachHistory, .coachRead: return
       case .roadmaps: telemetry.event("roadmap_sheet", properties: ["step": "open"])
       case .group(let group): telemetry.event("roadmap_board_group", properties: ["column": group.rawValue])
       case .step(let step, let door):
@@ -265,7 +283,7 @@ final class RoadmapModel {
   // The view the bar's button chose of the open roadmap: its own on this phone, the Board until it is switched (the
   // web's `ViewPrefs`). The Board's reading follows the view the room then shows.
   private(set) var lens = Lens.board {
-    didSet { if let shown { reading.read(shown, shown: view(of: shown)) } }
+    didSet { readBoard() }
   }
   // The step selected on the Graph, which leads its captions.
   private(set) var selected: String? {
@@ -297,9 +315,13 @@ final class RoadmapModel {
   // (`Landing/`).
   let landed = Landed()
   // The room stands before the person, on screen in an app in the foreground with no sheet of the shell's over it: only
-  // then is a line offered to the band.
+  // then is a line offered to the band, and is an answer of Coach's read.
   var faces = false {
-    didSet { if faces { offerLanding() } }
+    didSet {
+      guard faces else { return }
+      offerLanding()
+      coach?.followScreen()
+    }
   }
   // Every roadmap the phone holds as the domain last read them together, which says what opens what. A screen that counts
   // from it, as a delete question counts the steps elsewhere that open what goes, draws again once it is read again.
@@ -327,7 +349,7 @@ final class RoadmapModel {
 
   // What a sheet or a cover the room raises over its screens is, by the room on the stack that raised it.
   enum Raised {
-    case newRoadmap, share, setAside, cover, coach, aiAsk, review
+    case newRoadmap, share, setAside, cover, aiAsk, review
     case paste(RoadmapModel), step(RoadmapModel), kinds(RoadmapModel), details(RoadmapModel), exporter(RoadmapModel)
   }
 
@@ -351,9 +373,6 @@ final class RoadmapModel {
   // was gone into from.
   var inside: RoadmapModel?
   @ObservationIgnored weak var outside: RoadmapModel?
-  // The roadmaps still to go into, one under the other, on the way `bringUp` set to a Coach proposal's roadmap; none while
-  // the room is not on its way to one.
-  @ObservationIgnored var bringing: [String]?
   // The observation now live; one begun later ends the one before it.
   @ObservationIgnored var watch = 0
   @ObservationIgnored var reportedFailures: Set<String> = []
@@ -470,8 +489,8 @@ final class RoadmapModel {
   }
 
   // What the room raises over its screens: New Roadmap, Share, Set Aside, a shared roadmap's cover, the ask to turn Coach on,
-  // Coach's conversation or review, and of any room on the stack Paste Steps, New Step or a step's Details, their Kinds,
-  // Roadmap Details or the system's exporter.
+  // a review of Coach's, and of any room on the stack Paste Steps, New Step or a step's Details, their Kinds, Roadmap Details
+  // or the system's exporter.
   var raised: [Raised] {
     var raised: [Raised] = []
     if coach?.raisedAsk != nil { raised.append(.aiAsk) }
@@ -479,7 +498,6 @@ final class RoadmapModel {
     if share != nil { raised.append(.share) }
     if landed.listOpen { raised.append(.setAside) }
     if links?.cover != nil { raised.append(.cover) }
-    if coach?.sheet == true { raised.append(.coach) }
     if coach?.reviewing != nil { raised.append(.review) }
     for room in rooms {
       if room.pasting != nil { raised.append(.paste(room)) }
@@ -509,7 +527,6 @@ final class RoadmapModel {
       case .setAside: landed.listOpen = false
       case .cover: break
       case .aiAsk: coach?.withdrawAsk()
-      case .coach: coach?.sheet = false
       case .review: coach?.closeReview()
       case .paste(let room): room.pasting?.cancel()
       case .step(let room): room.putStepAway()
@@ -565,11 +582,9 @@ final class RoadmapModel {
     if root === self, let coach {
       // Coach's records are read with the room's, so a conversation shows what the copy holds of it as it changes.
       for type in [CoachThread.type, CoachMessage.type, CoachProposal.type, CoachWriteFate.type] { _ = try? snapshot(CoachThread.scope, type) }
-      coach.revision += 1
-      coach.reviewAgain()
+      coach.readAgain()
     }
     inside?.observe()
-    root.goOnBringing()
     links?.followPending(in: self)
     // Whether Windmill can be reached is read too: a reader's cover says it needs a connection, and a link waiting for the
     // person's list is followed once the list cannot come, as soon as the engine pulls no more.
@@ -679,6 +694,26 @@ final class RoadmapModel {
       return
     }
     present(open, in: (phone.dictionary(forKey: Self.lastLens)?[tree] as? String).flatMap { Lens(rawValue: $0) } ?? .board)
+  }
+
+  // The Board's reading follows the open roadmap, the view the room shows of it, and whether a chat stands over it.
+  func readBoard() {
+    guard let shown else { return }
+    reading.read(shown, shown: view(of: shown), underChat: path.contains { $0.chat != nil })
+  }
+
+  // The screens that stay as what they show is read again, or the roadmap closes: every one while each still has it, a step's
+  // page that holds words of a step deleted elsewhere among them; else none, but for the chats with the screens under them
+  // and what still stands over the last of them.
+  func standing(of path: [Visit]) -> [Visit] {
+    let written = editors.filter { $0.isGone && $0.tree == shown?.id }.map(\.step.description)
+    let stands = { (visit: Visit) -> Bool in
+      guard let open = self.shown else { return visit.chat != nil }
+      return visit.stands(in: open) || visit.step.map(written.contains) == true
+    }
+    guard !path.allSatisfy(stands) else { return path }
+    guard let chat = path.lastIndex(where: { $0.chat != nil }) else { return [] }
+    return path[...chat] + path[(chat + 1)...].prefix(while: stands)
   }
 
   // A roadmap read to be shown. Another opens with its Board at rest, asking nothing and choosing no steps, in the view it

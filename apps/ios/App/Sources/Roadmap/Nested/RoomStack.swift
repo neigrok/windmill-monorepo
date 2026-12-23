@@ -74,49 +74,36 @@ extension RoadmapModel {
     return shown?.id.description
   }
 
-  // §10, a Coach proposal's review: the room comes to show the proposal's roadmap on top, as its own navigation reaches it,
-  // its deepest room compared. A root of the person's list is opened, and a subtree gone into from its root down, each through
-  // the step that owns it, never a step whose pointer opens it, the rooms already on that way kept and those past them let
-  // go. A roadmap the room cannot reach leaves the room as it stands.
-  func bringUp(_ treeId: String) {
-    let root = self.root
-    guard root.deepest.standing.map({ !$0.utf8.elementsEqual(treeId.utf8) }) ?? true else { return }
-    let tree = { (id: String) in root.account.trees.first { $0.id.utf8.elementsEqual(id.utf8) } }
-    var way: [String] = []
-    var next = tree(treeId)
-    while let each = next, !way.contains(each.id) {
-      way.insert(each.id, at: 0)
-      next = each.parent.flatMap { tree($0.tree) }
-    }
-    guard let first = way.first, root.roadmaps.contains(where: { $0.id.utf8.elementsEqual(first.utf8) }) else { return }
-    root.overtakeArrival()
-    if root.shown.map({ !$0.id.description.utf8.elementsEqual(first.utf8) }) ?? true { root.open(first, from: .card) }
-    root.bringing = Array(way.dropFirst())
-    root.goOnBringing()
+  // The room goes to a screen: a step's page or a chat already on the stack is gone back to, the screens over it let go, and
+  // any other screen is pushed on this room's own.
+  func go(to visit: Visit) {
+    let stack = root.stack
+    guard let at = stack.lastIndex(where: { $0.visit.shows(visit) }) else { return path.append(visit) }
+    root.stack = Array(stack[...at])
   }
 
-  // The way `bringUp` set, gone on with: the rooms past the way let go, and the next roadmap on it gone into from the deepest
-  // room on the way through the step that owns it, once that room has read its roadmap.
-  func goOnBringing() {
-    guard let way = bringing else { return }
-    let rooms = self.rooms
-    var depth = 0
-    while depth < way.count, depth + 1 < rooms.count, rooms[depth + 1].standing.map({ $0.utf8.elementsEqual(way[depth].utf8) }) == true { depth += 1 }
-    let room = rooms[depth]
-    if room.inside != nil, depth == way.count || room.inside?.standing.map({ !$0.utf8.elementsEqual(way[depth].utf8) }) ?? true { room.path = [] }
-    guard depth < way.count else { return bringing = nil }
-    guard let shown = room.shown else { return }
-    let owner = room.account.trees.first { $0.id.utf8.elementsEqual(way[depth].utf8) }?.parent?.step
-    guard let row = owner.flatMap({ shown.step($0) }), row.opening?.owned == true else { return bringing = nil }
-    room.goIn(row, by: .card)
-    guard room.inside != nil else { return bringing = nil }
-    goOnBringing()
+  // History opened a conversation: its chat stands in place of the one History was opened from, or is gone back to where it
+  // is on the stack already.
+  func showChat(about: RoadmapCoach.About) {
+    let chat = Visit.coach(about, on: nil)
+    if root.stack.contains(where: { $0.visit.shows(chat) }) { return go(to: chat) }
+    guard let at = path.lastIndex(where: { $0.chat != nil }), case .coach(_, let page) = path[at] else { return }
+    path = path[..<at] + [.coach(about, on: page)]
+  }
+
+  // The chats leave with their seat: the stack goes back to the screen the first of them was opened from.
+  func closeChats() {
+    root.stack = Array(root.stack.prefix { $0.visit.chat == nil })
   }
 
   // Back from a roadmap gone into, however many rooms it passes: each room leaves with its screens, the deepest first, a
-  // note open on one saved and its Back told once. The band is the root's, so it stands on for its time; the
-  // lines of the roadmap left go with it, and one of the roadmap now on top is offered.
+  // note open on one saved and its Back told once, and what was typed to Coach in a roadmap deleted meanwhile goes on in the
+  // chat about this one. The band is the root's, so it stands on for its time; the lines of the roadmap left go with it, and
+  // one of the roadmap now on top is offered.
   func cameBack(from room: RoadmapModel) {
+    if let chat = room.path.last(where: { $0.chat != nil })?.chat, let standing, !account.trees.contains(where: { $0.id == room.standing }) {
+      root.coach?.roadmapGone(under: chat, into: standing)
+    }
     room.path = []
     inside = nil
     root.landed.keep(Set(root.rooms.compactMap { $0.shown?.id }))

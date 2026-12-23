@@ -8,21 +8,17 @@ import RoadmapDomain
 // under how many match, and before anything is looked for the kinds in use to narrow by; its field stands at the foot.
 // With no step yet, or with every step done, the Board says so. A step an act made is brought into view once the list
 // holds it, and again as it moves to another section: an Apply's step can be read before the links that lock it (11.12).
-// A proposal's goes to the top, over the conversation sheet standing at the Board's foot; while Coach's sheet stands the
-// list keeps room under its last row for the half the sheet covers, so a row behind it can be brought above it. While
-// several steps are selected the list is in the system's edit mode, its circles in the accent, and holds every step. On a
-// reader's cover the same list offers no act.
+// While several steps are selected the list is in the system's edit mode, its circles in the accent, and holds every step.
+// On a reader's cover the same list offers no act.
 struct RoadmapBoard: View {
   // A step just added that the list brings into view, with the section it stands in, which the scroll follows.
   struct Made: Equatable {
-    let brought: BoardReading.Brought
+    let step: String
     let section: BoardRead.Column.Name?
   }
 
   let roadmap: RoadmapModel
   let open: RoadmapModel.OpenRoadmap
-  // The height the Board stands in, half of which Coach's sheet covers at medium.
-  @State private var height: CGFloat = 0
 
   var body: some View {
     if open.board.overall.total == 0 && !roadmap.owns {
@@ -57,8 +53,8 @@ struct RoadmapBoard: View {
   }
 
   func list(_ shown: BoardReading.Shown) -> some View {
-    let made = roadmap.reading.brought.map { (brought: BoardReading.Brought) -> Made in
-      Made(brought: brought, section: shown.groups.first { $0.rows.contains { $0.id == brought.step } }?.id)
+    let made = roadmap.reading.brought.map { (step: String) -> Made in
+      Made(step: step, section: shown.groups.first { $0.rows.contains { $0.id == step } }?.id)
     }
     let selection = roadmap.selection
     let chosen = selection.map { (selection: BoardSelection) -> Binding<Set<String>> in
@@ -72,8 +68,6 @@ struct RoadmapBoard: View {
         if shown.everyStepDone && roadmap.owns { Section {} header: { everyStepDone(shown.open.board.overall.total) } }
         ForEach(shown.groups) { group in section(group, of: shown, whole: whole) }
       }.listStyle(.insetGrouped).scrollContentBackground(.hidden)
-        .contentMargins(.bottom, roadmap.root.coach.map { $0.sheet || $0.reviewing != nil } == true ? height / 2 : 0, for: .scrollContent)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .environment(\.editMode, .constant(selection == nil ? .inactive : .active)).tint(RoadmapPalette.accent)
         .roomMotion(shown.groups.map { (group: RoadmapModel.Group) -> [String] in group.rows.map(\.id) })
         .onChange(of: kept) { _, shown in selection?.keep(shown) }
@@ -81,7 +75,7 @@ struct RoadmapBoard: View {
         .onScrollPhaseChange { _, phase in roadmap.boardFrames.scroll(moving: phase.isScrolling, steps: open.board.overall.total) }
         .onChange(of: made, initial: true) { _, made in
           guard let made else { return }
-          withAnimation { list.scrollTo(made.brought.step, anchor: made.brought.place == .top ? .top : .center) }
+          withAnimation { list.scrollTo(made.step, anchor: .center) }
         }
     }
   }

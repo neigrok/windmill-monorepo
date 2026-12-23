@@ -5,9 +5,9 @@ import RoadmapDomain
 // The Roadmap room (Roadmap · iOS F.1 to F.6, F.10, F.18, 01.5, 01.5b, 01.5c, 10.5b): one stack, the open roadmap under
 // its name, its Board or its Graph, with one button in the bar for the other, and at the foot Coach and New Step. All
 // Roadmaps, a group's list, a step's page and its History, the list a roadmap is attached from, and each roadmap gone into
-// with its own screens are pushed on the stack; New Roadmap, Share, Set Aside, Paste Steps, New Step, a step's Details,
-// Kinds over either and Roadmap Details are its sheets, and a reader's cover of a roadmap someone else shared stands over
-// it full screen. What the band says is announced once, whichever screen stands over it, and the room offers the
+// with its own screens are pushed on the stack, and so is a chat with Coach; New Roadmap, Share, Set Aside, Paste Steps, New
+// Step, a step's Details, Kinds over either, Roadmap Details and the review of a proposal are its sheets, and a reader's
+// cover of a roadmap someone else shared stands over it full screen. What the band says is announced once, whichever screen stands over it, and the room offers the
 // band a change of theirs that met one made elsewhere only while it stands before them, on screen in the foreground with
 // no sheet of the shell's over it. While several steps are selected the bar and the bottom toolbar are the selection's.
 struct RoadmapRoom: View {
@@ -15,6 +15,7 @@ struct RoadmapRoom: View {
   let app: AppModel
   @Environment(\.scenePhase) private var scenePhase
   @State private var onScreen = false
+  @Namespace private var chatZoom
 
   var body: some View {
     NavigationStack(path: Binding(get: { roadmap.stack }, set: { roadmap.stack = $0 })) {
@@ -37,12 +38,14 @@ struct RoadmapRoom: View {
     }
       .onDisappear { onScreen = false }
       .onChange(of: onScreen && scenePhase == .active && app.sheet == nil, initial: true) { _, faces in roadmap.faces = faces }
-      .environment(app)
+      .environment(app).environment(\.chatZoom, chatZoom)
       .sheet(item: Binding(get: { roadmap.newRoadmap }, set: { if $0 == nil { roadmap.newRoadmap?.cancel() } })) { NewRoadmap(draft: $0) }
       .sheet(item: Binding(get: { roadmap.share }, set: { roadmap.share = $0 })) { RoadmapShare(share: $0, app: app) }
       .sheet(isPresented: Binding(get: { roadmap.landed.listOpen }, set: { roadmap.landed.listOpen = $0 })) { SetAsideSheet(roadmap: roadmap) }
       .modifier(RoomSheets(roadmap: roadmap.deepest, app: app))
-      .modifier(CoachSheets(roadmap: roadmap, app: app))
+      .sheet(isPresented: Binding(get: { roadmap.coach?.reviewing != nil }, set: { if !$0 { roadmap.coach?.closeReview() } })) {
+        if let coach = roadmap.coach { CoachReviewSheet(coach: coach, roadmap: roadmap).presentationDetents([.large]) }
+      }
       .fullScreenCover(item: Binding(get: { roadmap.links?.cover }, set: { if $0 == nil { roadmap.links?.cover?.close(.closed) } })) { cover in
         RoadmapCoverScreen(cover: cover, app: app)
       }
@@ -135,6 +138,13 @@ struct RoadmapScreen: View {
     case .history(let step): StepHistory(roadmap: roadmap, step: step)
     case .attach(let step): AttachRoadmap(roadmap: roadmap, step: step)
     case .roadmap: RoadmapInside(roadmap: roadmap, app: app)
+    case .coach(let about, let page):
+      if let coach = roadmap.coach {
+        RoadmapCoachPage(coach: coach, roadmap: roadmap, chat: coach.chat(about: about))
+          .modifier(GrowsFromFoot(foot: ChatFoot(depth: stacked.depth, step: page)))
+      }
+    case .coachHistory: if let coach = roadmap.coach { CoachHistoryView(coach: coach, roadmap: roadmap) }
+    case .coachRead(let message): if let coach = roadmap.coach { WhatCoachRead(coach: coach, roadmap: roadmap, message: message) }
     }
   }
 }

@@ -33,22 +33,15 @@ import XCTest
     app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", words)).firstMatch
   }
 
-  // The keyboard put away by a scroll of the thread, so the card's decisions are in reach.
-  func settleThread(in app: XCUIApplication) {
-    card(in: app).swipeUp()
-    let away = XCTNSPredicateExpectation(predicate: NSPredicate(format: "count == 0"), object: app.keyboards)
-    XCTAssertEqual(XCTWaiter().wait(for: [away], timeout: 10), .completed)
-  }
-
   // The review of the pending card, opened from it.
   func review(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    settleThread(in: app)
+    app.putCoachKeyboardAway()
     XCTAssertTrue(app.buttons["roadmap-coach-review"].firstMatch.waitForHittable(timeout: 30), file: file, line: line)
     app.buttons["roadmap-coach-review"].firstMatch.tap()
     XCTAssertTrue(element("roadmap-review-graph", in: app).waitForExistence(timeout: 30), file: file, line: line)
   }
 
-  // A conversation History lists, opened in Coach's sheet.
+  // A conversation History lists, opened in its chat.
   func history(_ question: String, in app: XCUIApplication) {
     app.openRoadmapCoach()
     XCTAssertTrue(app.buttons["roadmap-coach-history"].waitForHittable(timeout: 30))
@@ -56,6 +49,8 @@ import XCTest
     let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-history-row", question)).firstMatch
     XCTAssertTrue(row.waitForHittable(timeout: 30))
     row.tap()
+    XCTAssertTrue(app.navigationBars["Coach"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the person came to read")
   }
 
   // The card once it says what became of its proposal.
@@ -75,12 +70,10 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Requires changed"].waitForExistence(timeout: 10))
     XCTAssertTrue(saying("Link from Sail a triangle", in: app).waitForExistence(timeout: 10))
     app.buttons["roadmap-review-apply"].tap()
-    // 11.12: the Board behind the sheet brings the new step above it.
-    let added = app.roadmapStep("Sail with an instructor")
-    XCTAssertTrue(added.waitForExistence(timeout: 30))
-    let above = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in added.frame.maxY <= self.element("roadmap-coach-close", in: app).frame.minY }, object: nil)
-    XCTAssertEqual(XCTWaiter().wait(for: [above], timeout: 10), .completed, "the new step stands above the sheet")
-    XCTAssertTrue(outcome("Applied", in: app).waitForExistence(timeout: 10), "the card reads Applied")
+    XCTAssertTrue(outcome("Applied", in: app).waitForExistence(timeout: 30), "the card reads Applied")
+    // 11.12: the chat closed, the Board brings the new step into view.
+    app.closeRoadmapCoach()
+    XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForHittable(timeout: 30))
   }
 
   func testANewerProposalReplacesThePendingOneAndRejectWritesNothing() {
@@ -91,7 +84,7 @@ import XCTest
     ask("Add a night sail too", in: app)
     XCTAssertTrue(app.staticTexts["Sail solo follows both"].waitForExistence(timeout: 30))
     XCTAssertTrue(app.staticTexts["and 1 more"].waitForExistence(timeout: 10))
-    settleThread(in: app)
+    app.putCoachKeyboardAway()
     app.scrollBack(to: app.staticTexts["A newer suggestion replaced this one. Nothing was applied."], in: app.roadmapCoachTranscript)
     app.reach(app.buttons["roadmap-coach-reject"].firstMatch).tap()
     XCTAssertTrue(app.staticTexts["Rejected"].waitForExistence(timeout: 30))
@@ -121,6 +114,7 @@ import XCTest
     review(in: app)
     app.buttons["roadmap-review-apply"].tap()
     XCTAssertTrue(outcome("Applied", in: app).waitForExistence(timeout: 30))
+    app.closeRoadmapCoach()
     XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForExistence(timeout: 30), "the new step stands on the Board")
   }
 

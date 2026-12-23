@@ -192,7 +192,7 @@ import SyncTesting
     await reads(model, on: engine) { $0.shown?.board.overall.total == 9 }
     #expect(try listed() == ["Two", "Three", "Four", "Five", "Six", "Nine"])
     let nine = try step("Nine", in: model)
-    #expect(model.reading.brought?.step == nine && model.reading.settling.washed == [nine])
+    #expect(model.reading.brought == nine && model.reading.settling.washed == [nine])
   }
 
   // The query lasts the visit, as the web's room keeps it: another roadmap opening asks nothing of it.

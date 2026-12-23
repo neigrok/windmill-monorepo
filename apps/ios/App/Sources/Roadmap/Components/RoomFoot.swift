@@ -170,33 +170,44 @@ struct RoomFoot: ViewModifier {
 }
 
 // Ask Coach at a foot of the room, about the step the foot stands under where there is one: the capsule that leads the row,
-// or the circle beside what does. The capsule says what Coach is doing while a turn of its runs, and opens that turn's
-// conversation.
+// or the circle beside what does. While a turn of Coach's runs (F.16) the capsule says what it is doing and the circle's
+// symbol moves, and once one ended with its chat closed (F.17) the door says how, each in the accent; it then leads to that
+// chat, which grows out of it.
 struct AskCoach: View {
   let coach: RoadmapCoach
   let roadmap: RoadmapModel
   var about: RoadmapModel.Row?
   let from: RoadmapCoach.Entry
   let fills: Bool
+  @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
   var body: some View {
-    let largeContent = Label("Ask Coach", systemImage: "bubble.left.and.bubble.right")
+    let works = coach.running != nil
+    let waits = coach.ended != nil
+    let words = coach.running?.line ?? coach.ended?.outcome.words ?? String(localized: "Ask Coach")
     Group {
       if fills {
         Button(action: ask) {
           HStack(spacing: 12) {
-            Image(systemName: "bubble.left.and.bubble.right").accessibilityHidden(true)
-            Text(coach.running?.line ?? String(localized: "Ask Coach")).lineLimit(1).minimumScaleFactor(0.7).contentTransition(.opacity)
-          }.foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, alignment: .leading)
-        }.buttonStyle(FootCapsule()).accessibilityShowsLargeContentViewer { largeContent }
+            Image(systemName: works ? "ellipsis" : Self.symbol).foregroundStyle(works || waits ? RoadmapPalette.accent : RoadmapPalette.inkDim)
+              .contentTransition(RoomMotion.symbol(reduceMotion: reduceMotion)).symbolEffect(.variableColor.iterative, isActive: works && !reduceMotion)
+              .accessibilityHidden(true)
+            Text(words).fontWeight(waits ? .semibold : .regular).foregroundStyle(waits ? RoadmapPalette.ink : RoadmapPalette.inkDim)
+              .lineLimit(1).minimumScaleFactor(0.7).contentTransition(.opacity)
+          }.frame(maxWidth: .infinity, alignment: .leading)
+        }.buttonStyle(FootCapsule()).accessibilityShowsLargeContentViewer { Label(words, systemImage: Self.symbol) }
       } else {
-        Button("Ask Coach", systemImage: "bubble.left.and.bubble.right", action: ask)
-          .buttonStyle(CapsuleCircle(ink: RoadmapPalette.ink)).heldAtBarSize(largeContent)
+        Button(action: ask) {
+          Label(words, systemImage: Self.symbol).symbolEffect(.breathe, isActive: works && !reduceMotion)
+        }.buttonStyle(CapsuleCircle(ink: works || waits ? RoadmapPalette.accent : RoadmapPalette.ink)).heldAtBarSize(Label(words, systemImage: Self.symbol))
       }
-    }.accessibilityIdentifier("roadmap-ask-coach")
+    }.modifier(OpensChat(foot: ChatFoot(depth: roadmap.depth, step: from == .step ? about?.id : nil)))
+      .accessibilityAddTraits(works ? .updatesFrequently : []).accessibilityIdentifier("roadmap-ask-coach")
   }
 
-  func ask() { coach.ask(in: roadmap, about: about.map { ($0.id, $0.step.label) }, from: from) }
+  static let symbol = "bubble.left.and.bubble.right"
+
+  func ask() { coach.ask(in: roadmap, about: about?.id, from: from) }
 }
 
 // The foot's leading capsule: the system's glass, as tall as the circles beside it, filled where it is the screen's one act.

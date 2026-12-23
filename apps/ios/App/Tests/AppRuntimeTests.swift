@@ -35,9 +35,9 @@ import SyncTesting
     let room = try #require(model.roadmap)
     let coach = try #require(room.coach)
     #expect(coach.room === room && runtime.roadmapBinding.coach === coach)
-    coach.field = "What’s next?"
+    coach.chat(about: .init(treeId: nil)).field = "What’s next?"
     try await model.signIn(identity)
-    #expect(coach.field.isEmpty)
+    #expect(coach.chat(about: .init(treeId: nil)).field.isEmpty)
   }
 
   // An earlier version of the app held a step's delete for its Undo. This one, opened on the store it left, lets the delete

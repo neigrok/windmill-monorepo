@@ -112,7 +112,8 @@ struct CoachReviewSheet: View {
         }
       }
       .background(RoadmapPalette.canvas)
-      .modifier(CoachSheetTitle(title: proposal.map { roadmap.title(of: $0.record.treeId ?? "") } ?? "", subtitle: ProposalWords.count(proposal?.rows.count ?? 0)))
+      .navigationBarTitleDisplayMode(.inline)
+      .roomTitle(proposal.map { roadmap.title(of: $0.record.treeId ?? "") } ?? "", subtitle: ProposalWords.count(proposal?.rows.count ?? 0))
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           SheetClose(word: "Close") { coach.closeReview() }.tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-review-close")
