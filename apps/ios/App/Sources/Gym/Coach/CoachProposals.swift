@@ -133,6 +133,7 @@ extension GymModel {
     }
     publish(\.proposals, visible)
     publish(\.outOfDateProposals, read.outOfDate)
+    queuedCoachDecisions = read.queued; queuedWorkoutDecisions = read.workoutQueued
     // A removal's answer is its receipt, recorded once: the receipt keeps that it was, across launches, until it is seen.
     if coachRemovalReceipts.contains(where: { $0.outcome != .pending && !$0.recorded }) {
       do {
@@ -207,7 +208,7 @@ extension GymModel {
     else if !ok || !receipted {
       telemetry.event("gym_proposal_outcome", properties: ["screen": "coach", "target": "routine", "action": decision.rawValue, "outcome": proposalOutcome(outcome?.refusal, ok: ok)])
     }
-    if ok, let runtime { Task { await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground(); refresh() } }
+    if ok, let runtime { Task { await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground() } }
     return ok
   }
   func coachRoutine(_ proposal: Proposal) -> Routine? { routines.first { $0.id == proposal.routineId } }
@@ -283,7 +284,7 @@ extension GymModel {
       // Offline when nothing reached the log, no network or no answer; failed when the log answered with a failure.
       let outcome = taken ? "ok" : coachDecisionUnreached ? "offline" : "failed"
       telemetry.event("gym_proposal_outcome", properties: ["screen": "coach", "target": "routine", "action": "retry", "outcome": outcome])
-      runtime.gymEngine.foreground(); refresh()
+      runtime.gymEngine.foreground()
     }
   }
 
@@ -309,7 +310,7 @@ extension GymModel {
     } catch { report("gym_read", error); queuedIn = nil }
     if ok, let queuedIn { awaitedWorkoutDecisions[queuedIn, default: [:]][proposal.id] = decision }
     else { telemetry.event("gym_proposal_outcome", properties: ["screen": "coach", "target": "workout", "action": decision.rawValue, "outcome": proposalOutcome(outcome?.refusal, ok: ok)]) }
-    if ok, let runtime { Task { await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground(); refresh() } }
+    if ok, let runtime { Task { await runtime.gymEngine.flushOnLeave(); runtime.gymEngine.foreground() } }
     return ok
   }
   // A decision's outcome label: decided when the phone queued it, refused when the rules refuse it (a target under its

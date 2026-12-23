@@ -62,6 +62,8 @@ final class GymModel {
   // The workouts Finish ended here that the log has not settled: their refusals are told, a discard's are not.
   @ObservationIgnored private var phoneFinishes = PhoneFinishes()
   var coachUnavailable = false
+  // Whether the app is on screen, as the app says: a receipt counts as seen only while it is.
+  var sceneActive = true
   var isAnonymous = true
   var account: String?
   var authPaused = false
@@ -85,6 +87,9 @@ final class GymModel {
   @ObservationIgnored var proposalReadReplica: String?
   var coachRemovalReceipts: [RoutineRemovalReceipt] = []
   var outOfDateProposals: [ID<Proposal>: CoachOutOfDate] = [:]
+  // The proposals whose Apply or Reject the log has yet to answer, and the workout proposals.
+  @ObservationIgnored var queuedCoachDecisions: Set<ID<Proposal>> = []
+  @ObservationIgnored var queuedWorkoutDecisions: Set<ID<WorkoutProposal>> = []
   @ObservationIgnored var shownCoachRemovals: [String: Proposal] = [:]
   @ObservationIgnored var awaitedCoachDecisions: [ID<Proposal>: CoachQueuedDecision] = [:]
   // The Applies this phone sent this launch: on their way to the log, then landed or refused once its answer arrives. One
@@ -194,13 +199,18 @@ final class GymModel {
       }
     } catch { failRead(error); return }
     observationGeneration += 1
-    observeScopes(observationGeneration)
+    followRecords(observationGeneration)
+    followStatus(observationGeneration)
     coach?.start()
     let events = runtime.gymEngine.events()
     observationTask = Task { [weak self] in
-      for await _ in events {
-        guard !Task.isCancelled else { return }
-        self?.refresh()
+      for await event in events {
+        guard let self, !Task.isCancelled else { return }
+        switch event {
+        case .activeReplicaChanged: self.refresh()
+        case .ended: if self.awaitsLog { self.readChange() }
+        case .digestMismatch, .pushMalformed, .orphanOriginGone, .inverseSettled, .adoptionGaveUp, .compositionCleared: break
+        }
       }
     }
     // Day labels, record windows and a stale workout's close move with the clock, never faster than a minute.
@@ -211,27 +221,54 @@ final class GymModel {
         self.refresh()
       }
     }
-    refresh()
+    readChange()
   }
 
-  func observeScopes(_ generation: Int) {
+  // The log's records and the room's refusals.
+  func followRecords(_ generation: Int) {
     guard observationGeneration == generation, let runtime else { return }
     withObservationTracking {
       for view in scopeViews { _ = view.state }
-      let status = runtime.gymEngine.status
-      _ = status.account; _ = status.authPaused; _ = status.pendingSignIn; _ = status.ready; _ = status.sent
-      _ = status.failedPushes; _ = status.online; _ = status.upgradeRequired
       _ = runtime.gymEngine.notices("gym").notices
     } onChange: { [weak self] in
       Task { @MainActor [weak self] in
         guard let self, self.observationGeneration == generation else { return }
-        self.observeScopes(generation)
-        // The views land a change one by one, after the store holds it; the first landing reads it all. A status the
-        // store does not hold (the connection, a failed push, the update) moves only what is unsent, which the views read
-        // as they draw; the Live Activity reconciles here, since the account it serves is a status too.
-        if self.runtime?.gymEngine.lastChange != self.readThrough { self.refresh() } else { self.existingWorkoutActivity?.schedule() }
+        self.followRecords(generation)
+        self.readChange()
       }
     }
+  }
+
+  // The account and its pause are read with the log. The rest of the status, the connection and what waits to be sent among
+  // it, moves only what is unsent, which the views read as they draw. The Live Activity serves the account and follows it all.
+  func followStatus(_ generation: Int) {
+    guard observationGeneration == generation, let runtime else { return }
+    withObservationTracking {
+      let status = runtime.gymEngine.status
+      _ = status.account; _ = status.authPaused; _ = status.pendingSignIn
+      _ = status.failedPushes; _ = status.online; _ = status.upgradeRequired
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self, self.observationGeneration == generation, let status = self.runtime?.gymEngine.status else { return }
+        self.followStatus(generation)
+        self.existingWorkoutActivity?.schedule()
+        if status.account != self.account || status.authPaused != self.authPaused { self.refresh() }
+      }
+    }
+  }
+
+  // What the last read left waiting on the log's answer. A finish queued without its prediction, a decision, a removal's
+  // receipt and a saved workout can each settle with no record of the log changed, so while one waits every answer is read.
+  var awaitsLog: Bool {
+    !queuedFinishes.isEmpty || !queuedCoachDecisions.isEmpty || !queuedWorkoutDecisions.isEmpty || !adoptionWorkouts.isEmpty
+      || coachRemovalReceipts.contains { $0.outcome == .pending }
+  }
+
+  // One change reaches the room by each record it touched and by its events, all after the store holds it: the first to
+  // arrive reads it whole.
+  func readChange() {
+    guard runtime?.gymEngine.lastChange != readThrough else { return }
+    refresh()
   }
 
   func stop() {
@@ -371,7 +408,7 @@ final class GymModel {
     guard !readFailed else { return false }
     guard let runtime else { return !readFailed }
     defer { runtime.gymEngine.foreground() }
-    do { try runtime.gymEngine.leave(); error = nil; refresh(); return !readFailed }
+    do { try runtime.gymEngine.leave(); error = nil; readChange(); return !readFailed }
     catch { self.error = String(localized: "Gym could not keep pending changes. Try again."); report("gym_flush", error); return false }
   }
 
@@ -391,7 +428,7 @@ final class GymModel {
   func background() {
     workout.flushRack()
     rest.cancel()
-    do { try runtime?.gymEngine.leave(); refresh() }
+    do { try runtime?.gymEngine.leave(); readChange() }
     catch { self.error = String(localized: "Gym could not keep pending changes. Try again."); report("gym_flush", error) }
   }
 

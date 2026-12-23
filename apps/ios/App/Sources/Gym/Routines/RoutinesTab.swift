@@ -175,7 +175,7 @@ struct RoutineDetail: View {
     let exists = await gym.routineExists(id)
     guard owner == gym.account, !Task.isCancelled else { return }
     confirmedAbsent = exists == false
-    gym.runtime?.gymEngine.foreground(); gym.refresh()
+    gym.runtime?.gymEngine.foreground()
   }
 }
 
@@ -190,7 +190,7 @@ struct RoutineSummarySheet: View {
     NavigationStack { RoutineDetail(gym: gym, id: id, start: start, awaitSync: awaitSync) }
       .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.62), .large])
       .presentationDragIndicator(.visible)
-      .onAppear { if awaitSync { gym.runtime?.gymEngine.foreground(); gym.refresh() } }
+      .onAppear { if awaitSync { gym.runtime?.gymEngine.foreground() } }
   }
 }
 
