@@ -269,17 +269,13 @@ Both are one pull request in `packages/sync`, where changes go one at a time (§
 
 - **L-4.** A write can drop a record's revisions. A save or claim that leaves a page with no writing erases every revision
   of its day in the same batch and archives nothing (the owner, 2026-12-23). A budget cannot say this, and no binding can
-  do it: `sync.*` is closed to a product's SQL ([sync-server.md](sync-server.md)). So the product says it in the write it
-  returns, and the store carries it out.
+  do it: `sync.*` is closed to a product's SQL. So the product says it in the write it returns, a replacement's
+  `HistoryWrite::Forget`, which leaves every other day's revisions ([sync-server.md](sync-server.md) §6.4, Forgotten texts).
 
-L-4 is a unit of its own after `revision-budget`. Without it a deleted page's text would outlive the switch, so
-`revisions.json` and `admit.json` gate it.
+Without L-4 a deleted page's text would outlive the switch, so `revisions.json` and `admit.json` gate the binding.
 
 No door reads a revision: it is the operator's way to give someone back a page that was overwritten.
 R-9 offers a simpler rule.
-
-- **L-4.** A budget cannot say that a day's revisions go, so the write does: a replacement's `HistoryWrite::Forget`
-  drops them in the same batch, archives nothing and leaves every other day's (sync-server.md §6.4, Forgotten texts).
 
 ### §6.4 Projection
 

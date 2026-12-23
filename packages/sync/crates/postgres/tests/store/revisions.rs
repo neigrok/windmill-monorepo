@@ -44,12 +44,12 @@ async fn held_by_both(
     [in_memory, in_postgres]
 }
 
-// A case of the journal's own vectors: what its account held, one text just replaced, and the revs it keeps.
+// A case of the journal's own vectors: what its account held, the texts one save replaced or emptied, and the revs it keeps.
 struct JournalCase {
     name: Box<str>,
     revisions: Vec<Revision>,
     replaced: BTreeSet<TextField>,
-    empties_a_day: bool,
+    emptied: BTreeSet<TextField>,
     server_now: EpochMs,
     kept: Vec<u64>,
 }
@@ -79,13 +79,13 @@ impl JournalCase {
             name: case.get("name").and_then(Json::as_str).unwrap().into(),
             revisions: revisions.collect(),
             replaced: days.iter().map(day_body).collect(),
-            empties_a_day: !emptied.is_empty(),
+            emptied: emptied.iter().map(day_body).collect(),
             server_now: EpochMs::new(count(input.get("serverNow").unwrap())).unwrap(),
             kept: kept.iter().map(count).collect(),
         }
     }
 
-    // All but the first told stand, and one admission adds that one and prunes.
+    // All but the first told stand, and one admission adds that one, forgets what it emptied and prunes.
     fn batches(&self, head: &ScopeHead, budget: RevisionBudget) -> Vec<Batch> {
         let (added, standing) = self.revisions.split_first().unwrap();
         let mut seeded = Batch::new();
@@ -96,6 +96,10 @@ impl JournalCase {
 
         let mut admitted = Batch::new();
         admitted.keep_revision(added.clone());
+        for text in &self.emptied {
+            admitted.forget_text(text.clone());
+        }
+
         let prune = BudgetPrune::new(budget, self.replaced.clone(), self.server_now);
         admitted.prune_revisions(RevisionPrune::Within(prune));
 
@@ -119,14 +123,8 @@ async fn both_stores_keep_of_a_journals_replaced_texts_what_its_vectors_keep() {
     with_registry_store("journal_revisions", registry, async |store, pool| {
         let mut kept = Vec::new();
         let mut expected = Vec::new();
-        let mut left_to_the_binding = Vec::new();
         for case in cases.as_array().unwrap() {
             let case = JournalCase::new(store.registry(), &head, case);
-            if case.empties_a_day {
-                left_to_the_binding.push(case.name.into_string());
-                continue;
-            }
-
             let memory = empty_memory(&store);
             sqlx::raw_sql("truncate sync.text_revisions").execute(&pool).await.unwrap();
 
@@ -141,12 +139,8 @@ async fn both_stores_keep_of_a_journals_replaced_texts_what_its_vectors_keep() {
             }
         }
 
-        assert_eq!(kept.len(), 12);
+        assert_eq!(kept.len(), 14);
         assert_eq!(kept, expected);
-        assert_eq!(
-            left_to_the_binding,
-            ["an emptied day keeps none and every other day keeps all it had"]
-        );
     })
     .await;
 }

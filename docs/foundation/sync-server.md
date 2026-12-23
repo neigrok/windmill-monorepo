@@ -1138,7 +1138,9 @@ pub trait Projection<T>: Send + Sync {
 - **Forgotten texts.** What a binding keeps is a policy; that a text's history goes is a write's to say. A
   command's replacement says it by `HistoryWrite::Forget`, whatever the policy, and no rule can.
   - It holds for the field's whole history: every revision kept before, and the head this admission replaced,
-    whichever of its writes came first. A text written after it in the same admission starts a new history.
+    whichever of its writes came first. A text written after it in the same admission starts a new history. A
+    `CommandDelta` holds one write a field and the last given stands, so to forget a text and write it again
+    takes two.
   - It goes in the batch that writes the row (§6.1). An admission that only forgets prunes nothing. One that
     also replaces another text prunes for that text, and its budget weighs no revision of the forgotten one.
   - A refused intent, a record whose values stay as they were and an answer given again forget nothing.
