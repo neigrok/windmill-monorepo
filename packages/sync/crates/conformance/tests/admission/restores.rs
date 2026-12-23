@@ -17,15 +17,14 @@ use sync_core::seq::IntentNumber;
 use sync_core::versions::Slot;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
-    Binding, Change, Declared, Discovery, Effects, IntentView, Locked, Origin, ResolvedPart, Rules,
-    ServerDelta, WriteStamp,
+    Binding, Change, Declared, Discovery, Effects, IntentView, Locked, NothingElsewhere, Origin,
+    ResolvedPart, Rules, ServerDelta, WriteStamp,
 };
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 use tokio::sync::Mutex;
@@ -294,7 +293,7 @@ fn an_inverse_reads_no_row_twice_and_none_of_a_tree_its_caller_cannot_read_whate
                 ProbeRules::new(&registry).unwrap(),
                 ProbeCommands::new(&registry).unwrap(),
                 rummaging,
-                ProbeElsewhere::new(),
+                NothingElsewhere,
                 ProbeProjection::new(&registry).unwrap(),
                 ProbeBinding::REVISIONS_KEPT,
             )
@@ -378,7 +377,7 @@ fn an_inverse_sent_in_an_overlay_holds_the_tree_still_only_where_its_caller_owns
                 ProbeRules::new(&registry).unwrap(),
                 ProbeCommands::new(&registry).unwrap(),
                 rummaging,
-                ProbeElsewhere::new(),
+                NothingElsewhere,
                 ProbeProjection::new(&registry).unwrap(),
                 ProbeBinding::REVISIONS_KEPT,
             )
@@ -571,7 +570,7 @@ fn a_rule_declares_the_scopes_a_restore_reaches_as_it_does_for_the_deltas_of_an_
             rules,
             ProbeCommands::new(&registry).unwrap(),
             ProbeInverses::new(&registry).unwrap(),
-            ProbeElsewhere::new(),
+            NothingElsewhere,
             ProbeProjection::new(&registry).unwrap(),
             ProbeBinding::REVISIONS_KEPT,
         )
@@ -1230,7 +1229,7 @@ async fn answered_as_its_owner_retitles(database: &str, at: &'static str) -> Str
                 ProbeRules::new(&registry).unwrap(),
                 ProbeCommands::new(&registry).unwrap(),
                 rereading,
-                ProbeElsewhere::new(),
+                NothingElsewhere,
                 ProbeProjection::new(&registry).unwrap(),
                 ProbeBinding::REVISIONS_KEPT,
             ).unwrap()

@@ -226,7 +226,7 @@ alone.
   `BindError::Binding` for a projection whose codec resolved another registry, naming the part and both
   fingerprints. Each part answers the registry its codec resolved (`ResolvedPart`), the declarations it reads by;
   `RoadmapCommands` and `RoadmapInverses` build their command tables from their codec's registry, so the two cannot
-  disagree, and `RoadmapElsewhere` holds no declaration and answers none. `RoadmapProjection::new`
+  disagree, and the library's `NothingElsewhere` holds no declaration and answers none. `RoadmapProjection::new`
   takes the codec and the read models' tables, built at the composition root. It decodes each commit into the
   domain's `Commit` (`project`, pure), then reads the gesture's activity rows and the ended forks, and writes the
   commit's `Batch` in the admitting transaction; a purge writes its own, and an erasure reads the account's forks

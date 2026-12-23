@@ -5,10 +5,9 @@ use std::io;
 use sync_core::clock::EpochMs;
 use sync_core::digest::RowHash;
 use sync_core::errors::{
-    AccountNameError, DigestError, FoundValue, JsonError, RecordError, ValueError,
+    AccountNameError, DigestError, FoundName, JsonError, RecordError, ValueError,
 };
 use sync_core::id::{AccountId, ScopeKey};
-use sync_core::json::Json;
 use sync_core::limits::{IMPORT_LINE_BYTES, MAX_RECORD_BYTES};
 use sync_server::errors::StoreFault;
 
@@ -149,7 +148,7 @@ pub enum ImportRule {
     NotOneEntry(usize),
     AccountName(AccountNameError),
     Member(RecordError),
-    NotACount(&'static str, Json),
+    NotACount(&'static str, &'static str),
     NotADigest(DigestError),
     NotAState {
         state: Box<str>,
@@ -308,14 +307,14 @@ impl fmt::Display for ImportRule {
             Self::Member(error) => write!(formatter, "{error}"),
             Self::NotACount(member, found) => write!(
                 formatter,
-                "{member}: {} is not a count from 0 to 2^53 - 1",
-                FoundValue::new(found)
+                "{member}: {found} is not a count from 0 to 2^53 - 1"
             ),
             Self::NotADigest(error) => write!(formatter, "digest: {error}"),
             Self::NotAState { state, dated: true } => {
                 write!(
                     formatter,
-                    "state: {state:?} with a deadAt, where dead or purged has one"
+                    "state: {} with a deadAt, where dead or purged has one",
+                    FoundName::new(state)
                 )
             }
             Self::NotAState {
@@ -324,7 +323,8 @@ impl fmt::Display for ImportRule {
             } => {
                 write!(
                     formatter,
-                    "state: {state:?} without a deadAt, where alive alone has none"
+                    "state: {} without a deadAt, where alive alone has none",
+                    FoundName::new(state)
                 )
             }
             Self::WrittenOtherwise { at } => write!(

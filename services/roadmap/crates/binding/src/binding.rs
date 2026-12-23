@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::future::{Future, ready};
 use std::sync::Arc;
 
 use domain::batch::Batch;
@@ -10,11 +9,11 @@ use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
 use domain::time::EpochMillis;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RegistryFingerprint;
-use sync_core::id::{AccountId, RecordKey, ScopeKey, ScopePlace};
+use sync_core::id::{AccountId, ScopeKey, ScopePlace};
 use sync_core::json::Json;
 use sync_server::errors::StoreFault;
 use sync_server::ports::product::{
-    Binding, Change, Committed, Elsewhere, Locked, Projection, ResolvedPart, RevisionsKept,
+    Binding, Change, Committed, NothingElsewhere, Projection, ResolvedPart, RevisionsKept,
 };
 
 use crate::codec::{RecordCodec, RoadmapType};
@@ -83,7 +82,7 @@ impl RoadmapBinding {
         self,
         projection: P,
     ) -> Result<
-        Binding<RoadmapRules, RoadmapCommands, RoadmapInverses, RoadmapElsewhere, P>,
+        Binding<RoadmapRules, RoadmapCommands, RoadmapInverses, NothingElsewhere, P>,
         BindError,
     > {
         let binding = Binding::new(
@@ -91,30 +90,11 @@ impl RoadmapBinding {
             self.rules,
             self.commands,
             self.inverses,
-            RoadmapElsewhere,
+            NothingElsewhere,
             projection,
             Self::REVISIONS_KEPT,
         )?;
         Ok(binding)
-    }
-}
-
-// Roadmap holds no global id outside its scopes.
-pub struct RoadmapElsewhere;
-
-impl ResolvedPart for RoadmapElsewhere {
-    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
-        None
-    }
-}
-
-impl<T> Elsewhere<T> for RoadmapElsewhere {
-    fn held<L: Locked<T>>(
-        &self,
-        _keys: &[RecordKey],
-        _locked: &mut L,
-    ) -> impl Future<Output = Result<Vec<RecordKey>, StoreFault>> + Send {
-        ready(Ok(Vec::new()))
     }
 }
 

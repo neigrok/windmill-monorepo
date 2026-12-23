@@ -32,7 +32,11 @@ pub fn store_fault(error: sqlx::Error) -> StoreFault {
     match error {
         sqlx::Error::Database(database) => {
             let code = database.code().unwrap_or_default();
-            let report = AdapterReport::new(ADAPTER, &format!("{code} {}", database.message()));
+            let report = match code.as_ref() {
+                // The message of a data exception quotes the value it refused, which may be a person's.
+                class_22 if class_22.starts_with("22") => AdapterReport::new(ADAPTER, class_22),
+                _ => AdapterReport::new(ADAPTER, &format!("{code} {}", database.message())),
+            };
             match code.as_ref() {
                 "40001" => StoreFault::Transient(TransientCause::Serialization(report)),
                 "40P01" => StoreFault::Transient(TransientCause::Deadlock(report)),
@@ -284,7 +288,7 @@ impl UnreadColumn {
         }
     }
 
-    // With the value quoted: a closed set's name, an id or a number, and never a text a person wrote.
+    // With the value quoted: a closed set's name, an id or a count of the product's own, never what a person gave.
     pub fn quoted(product: &'static str, column: &'static str, value: &str) -> Self {
         Self {
             product,
@@ -838,6 +842,33 @@ mod tests {
             [
                 r#"UnreadColumn { product: "desk", column: "desk.tasks.note", held: "15 bytes" }"#,
                 r#"UnreadColumn { product: "desk", column: "desk.tasks.state", held: "\"Big state\"" }"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn a_data_exception_is_told_by_its_code_since_its_message_quotes_the_value() {
+        let errors = [
+            (
+                "22P02",
+                r#"invalid input syntax for type bigint: "Had tea.""#,
+            ),
+            (
+                "23505",
+                r#"duplicate key value violates unique constraint "tasks""#,
+            ),
+        ];
+
+        let faults = errors.map(|(code, message)| {
+            let error = ServerError { code, message };
+            store_fault(sqlx::Error::Database(Box::new(error))).to_string()
+        });
+
+        assert_eq!(
+            faults,
+            [
+                "fault: postgres: 22P02",
+                r#"fault: postgres: 23505 duplicate key value violates unique constraint "tasks""#,
             ]
         );
     }

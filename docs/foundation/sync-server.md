@@ -1092,13 +1092,16 @@ pub trait Projection<T>: Send + Sync {
     `not-found`, come before the guards and before the targets step 8 judges in their order.
   - **A product says it has no inverse.** The binding takes the inverses as a part of their own, with no
     default, so a product that forgets them does not compile. `NoInverses` stands for none, and
-    `NoInverses::new(&Registry)` refuses a registry that declares one.
+    `NoInverses::new(&Registry)` refuses a registry that declares one. `NoCommands` does the same for commands,
+    and `NothingElsewhere` stands for a product that holds no global id outside its scopes.
   - **Two readings of the arguments.** `CommandCall::args` are engine.md §6.1 step 2's, a time past the
     clock's bound clamped to it, and are what a command writes. `sent_args` are the ones sent, for a product
     whose replay rule compares a call with the one its receipt keeps: a clamped time differs at every send.
 - **Projections.** `project` is pure and turns `Committed`, the admission's caller, origin, gesture, server
-  time, changes and created scopes, into the product's writes. `write` puts them through the
-  product's storage in the admitting transaction, so the statement budget counts them. `scopes_purged`
+  time, changes, forgotten texts and created scopes, into the product's writes. `write` puts them through the
+  product's storage in the admitting transaction, so the statement budget counts them. A text is told as
+  forgotten where its older versions went (engine.md §6.11 step 5), of a record the admission left as it was
+  too: a product that keeps anything made from those words has to let it go. `scopes_purged`
   deletes what the product keeps of scopes whose rows are purged, in the purging transaction (§9.3), and
   an erasure's (§9.4). `account_erased(account, storage)` deletes what the product keeps by the account
   alone, in the erasure's first transaction, at each call: it is idempotent. A listing of the account's
@@ -2222,11 +2225,15 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   `cut`, and one a panic ended `panicked`.
   It names no account, address, scope or token.
 - **Logs.** Each decision a client cannot see is a structured `tracing` event naming the values that
-  made it. Of what a request's body, cursor or frame holds, a line prints a count or a number and the id of a
-  replica it refuses, and no other text: a fault is told by its kind and its place. A value of a stored row is
-  told by its kind where it may hold a person's words (`FoundValue`), as are a stamp and an unknown member, a
-  name or an id is quoted up to 40 bytes (`FoundName`, `FoundId`), and a panic's message up to
-  `Panic::MAX_CHARS`, so no client sets the length of a line:
+  made it. Of what a request's body, cursor or frame holds, a line prints the id of a replica it refuses, and no
+  other text: a fault is told by its kind and its place. **An error never holds a value that was sent or stored**,
+  text or number, since a rating or a lift is a person's as much as a sentence is. It holds the value's kind and
+  the bound it broke (`a number above 10`), so neither its message nor its `Debug` can tell more. The numbers it
+  prints are the engine's own, a seq, a time, a count or a length, and those of a registry's declaration
+  (`DeclaredValue`). A name or an id is quoted up to 40 bytes (`FoundName`, `FoundId`), and a panic's message up to
+  `Panic::MAX_CHARS`, so no client sets the length of a line. A product quotes a column it cannot read
+  (`UnreadColumn::quoted`) only where the column holds a closed set's name, an id or a count of its own. A data
+  exception of PostgreSQL (class 22) is told by its code, since its message quotes the value:
   - a refused or failed `beforePull` run: `warn`, its scope, command and the answer or the `CallError`;
   - a push body that is not a push request: `info`, the `PushRequestError`;
   - a push that names another account than it is served as: `warn`; one whose replica is bound to another

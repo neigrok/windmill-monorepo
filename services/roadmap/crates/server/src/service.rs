@@ -8,7 +8,7 @@ use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
 use actions::read_shared_roadmap::ReadSharedRoadmap;
 use axum::Router;
-use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
+use binding::binding::{RoadmapBinding, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use domain::addresses::AppOrigin;
@@ -21,6 +21,7 @@ use storage::forks::PgForks;
 use storage::listings::PgListings;
 use storage::schema::MIGRATOR;
 use sync_server::ports::clock::Clock;
+use sync_server::ports::product::NothingElsewhere;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
@@ -43,7 +44,7 @@ pub type RoadmapHost<'s> = Host<
     RoadmapRules,
     RoadmapCommands,
     RoadmapInverses,
-    RoadmapElsewhere,
+    NothingElsewhere,
     RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
 >;
 

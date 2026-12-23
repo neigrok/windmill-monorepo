@@ -17,7 +17,6 @@ use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::postgres::MIGRATOR;
 use sync_probe::projection::ProbeProjection;
@@ -28,6 +27,7 @@ use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::envelope::Received;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::principal::{Session, SessionId};
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::store::{Account, Batch, Epoch, RowWrite, ScopeHead, Store};
 use sync_server::runtimes::InlineRuntime;
 
@@ -43,7 +43,7 @@ pub struct BootPage {
         ProbeRules,
         ProbeCommands,
         ProbeInverses,
-        ProbeElsewhere,
+        NothingElsewhere,
         ProbeProjection,
         InlineRuntime,
     >,

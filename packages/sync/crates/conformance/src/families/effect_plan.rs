@@ -112,7 +112,7 @@ impl EffectPlan {
             };
             let text = write.get("text").unwrap_or(&Json::Null);
             let Some(text) = text.as_str() else {
-                let fault = RecordFault::NotAString(text.clone());
+                let fault = RecordFault::NotAString(text.kind());
                 return Err(RecordError::new("text", fault));
             };
             command = command.with_replacement(field, TextReplacement::new(text))?;

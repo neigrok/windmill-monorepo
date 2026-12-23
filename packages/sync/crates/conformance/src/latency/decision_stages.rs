@@ -11,7 +11,6 @@ use sync_memory::store::MemoryStore;
 use sync_memory::tables::{AccountTable, Tables};
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
@@ -19,6 +18,7 @@ use sync_server::admission::gates::{Gates, RandomKeyHash};
 use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::ports::clock::Clock;
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::store::{Account, Epoch};
 use sync_server::runtimes::InlineRuntime;
 
@@ -33,7 +33,7 @@ pub struct DecisionStages {
         ProbeRules,
         ProbeCommands,
         ProbeInverses,
-        ProbeElsewhere,
+        NothingElsewhere,
         ProbeProjection,
         InlineRuntime,
     >,

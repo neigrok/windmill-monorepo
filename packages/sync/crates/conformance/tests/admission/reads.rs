@@ -10,15 +10,14 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, Origin, OwnScope, ReadScope, ResolvedPart, RevisionsKept, Rules,
-    ServerDelta,
+    IntentView, Locked, NothingElsewhere, Origin, OwnScope, ReadScope, ResolvedPart, RevisionsKept,
+    Rules, ServerDelta,
 };
 use sync_server::runtimes::InlineRuntime;
 
@@ -328,7 +327,7 @@ fn asked(at: AskedAt, named: &str, tree: &str) -> String {
         asking.clone(),
         asking,
         ProbeInverses::new(&registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         RevisionsKept::Latest(1),
     )
@@ -527,7 +526,7 @@ fn a_read_by_ref_answers_in_one_store_read_the_alive_rows_naming_the_ids_and_any
         ProbeRules::new(&registry).unwrap(),
         ProbeCommands::new(&registry).unwrap(),
         ProbeInverses::new(&registry).unwrap(),
-        ProbeElsewhere::new(),
+        NothingElsewhere,
         ProbeProjection::new(&registry).unwrap(),
         ProbeBinding::REVISIONS_KEPT,
     )

@@ -1,6 +1,5 @@
 pub mod binding;
 pub mod commands;
-pub mod elsewhere;
 pub mod errors;
 pub mod fields;
 pub mod memory;
