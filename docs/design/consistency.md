@@ -1675,7 +1675,7 @@ words centred beneath in balanced lines.
   and the email door in the Shell's brand. Talk's reason over it is as drawn. Redraw 03.12P on the Shell's door, or rule
   the door's chrome for every room.
 - **Talk · the lit passage's colour in the NOTE.** The NOTE of 03 · Talk is live names
-  `JournalPalette.uiHighlight`, the lamp at 24 %, for the passage lit while Undo stands; the design's words and the
+  `JournalPalette.uiHighlight`, the lamp at 24 %, for the passage a take leaves lit; the design's words and the
   drawn 03.18P, 03.20P, 03.24P and 03.30P use `journal/lamp-soft` in a block radius 8, which the iPhone builds. Bring
   the NOTE to the boards.
 - **Talk · VoiceOver and the open microphone.** A take captures with echo cancellation off (§5.2), so VoiceOver's
@@ -1687,7 +1687,7 @@ words centred beneath in balanced lines.
   room's own line once three reads in a row of the page a take left have failed, *Your words are saved. To write,
   close Windmill and open it again.* (owner 2026-12-13, [journal-talk.md](../foundation/journal-talk.md) R-23), and
   the usual failed read's line before it. No board of Talk you can see or of 03 draws either over Talk's held page.
-  Draw both under today's page, with Write and Talk disabled and no Undo, beside J.4.
+  Draw both under today's page, with Write and Talk disabled, beside J.4.
 - **Talk · the timed Stop's element.** The NOTE names a `Label` with `.titleAndIcon`; the system's bottom bar draws a
   Label's icon alone whatever its style, so the iPhone sets `stop.fill` and the time side by side in the Button.
   Bring the NOTE to the build.
