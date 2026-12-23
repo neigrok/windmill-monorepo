@@ -7,8 +7,10 @@ use binding::page_codec::PageCodec;
 use echoes::ports::BatchWriter;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::echo_tables::PgEchoTables;
+use storage::schema::MIGRATOR;
 use sync_core::clock::EpochMs;
 use sync_postgres::import::import_store::ImportStore;
+use sync_postgres::migrate::migrate;
 use sync_postgres::store::{PgStore, PgWrite};
 use sync_server::ports::product::TypeTable;
 use sync_server::ports::store::{Batch, Store, WriteTransaction};
@@ -16,11 +18,11 @@ use sync_server::ports::store::{Batch, Store, WriteTransaction};
 use crate::errors::{CopyError, StartError};
 use crate::import::JournalImport;
 use crate::pulls::PulledScopes;
-use crate::report::{CopyReport, Mode, Step};
+use crate::report::{CopyReport, Step};
 use crate::source::SourceDatabase;
 use crate::verification::VerifyCopy;
 
-// Copies the journal from the C++ server, by its own answers to a pull, into the service's empty database.
+// Copies the journal from the C++ server, by its own answers to a pull, into a new database it makes the service's.
 pub struct CopyJournal {
     source: SourceDatabase,
     target: PgStore,
@@ -55,6 +57,9 @@ impl CopyJournal {
 
     // The report names the step it is in; the target's one transaction opens once every record is read and proven.
     pub async fn run(&self, pulls: &[u8], report: &mut CopyReport) -> Result<(), CopyError> {
+        report.enter(Step::Open);
+        self.open().await?;
+
         report.enter(Step::Read);
         let pulled = PulledScopes::read(pulls)?;
         let source = self.source.read().await?;
@@ -75,10 +80,19 @@ impl CopyJournal {
         let verify = VerifyCopy::new(self.binding.registry(), &source, &kept);
         verify.run(&mut write).await?;
 
-        report.enter(Step::End);
-        match report.mode() {
-            Mode::Copy => write.commit(Batch::new()).await?,
-            Mode::Rehearsal => write.rollback().await?,
+        report.enter(Step::Commit);
+        write.commit(Batch::new()).await?;
+        Ok(())
+    }
+
+    // The target made the service's store as its first start makes it; one that was made before is refused.
+    pub async fn open(&self) -> Result<(), CopyError> {
+        migrate(self.target.pool()).await?;
+        MIGRATOR.run(self.target.pool()).await?;
+
+        let created = self.target.create().await?;
+        if !created {
+            return Err(CopyError::TargetUsed);
         }
         Ok(())
     }

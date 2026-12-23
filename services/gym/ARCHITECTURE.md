@@ -107,10 +107,10 @@ Gym's tools behind the shared protocol of [`service_mcp`](../../packages/service
 
 ### `tools/copy`
 
-The one-off copy of the specification's §9, deleted once the switch is checked. `old_server/pull.py` writes a C++
-server's answers to a file, one a line. `gym-copy --pulls <file> --report <file> [--rehearse]` reads it, with
-`SOURCE_DATABASE_URL` and `DATABASE_URL` set:
-- `copy.rs` is the copy, step by step; `report.rs` names the step it reached, and how it ended.
+The one-off copy of the specification's §9, deleted once the switch is checked. `gym-copy` reads a C++ server's answers from
+its stdin, one a line, as [pull.py](../../tools/products-copy/README.md) writes them, with `SOURCE_DATABASE_URL` and
+`DATABASE_URL` set, and writes its report to stdout:
+- `copy.rs` is the copy, step by step; `report.rs` names the step it reached, how it ended, and what it leaves behind.
 - `pulls.rs` reads the pulls and `source.rs` the C++ tables beside them, which `counts.rs` counts by type;
   `SourceGym::prove` holds one to the other.
 - `import.rs` reads each record by the service's registry and writes the library's import form.

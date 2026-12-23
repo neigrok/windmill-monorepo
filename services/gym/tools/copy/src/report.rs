@@ -1,87 +1,79 @@
-use sync_core::json::{Json, ObjectBuilder};
+use std::collections::BTreeMap;
+
+use sync_core::json::{Json, Object, ObjectBuilder};
+use sync_core::number::Number;
 
 use crate::errors::CopyError;
 use crate::pulls::PulledScopes;
-
-// Whether a copy keeps what it wrote, or rolls it back once every check has passed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Mode {
-    Copy,
-    Rehearsal,
-}
-
-impl Mode {
-    pub fn name(self) -> &'static str {
-        match self {
-            Mode::Copy => "copy",
-            Mode::Rehearsal => "rehearsal",
-        }
-    }
-}
+use crate::source::UnstampedColumn;
 
 // The steps of a copy, in the order it takes them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Step {
+    #[default]
+    Open,
     Read,
     Prove,
     Map,
     Write,
     Verify,
-    End,
+    Commit,
 }
 
 impl Step {
     pub fn name(self) -> &'static str {
         match self {
+            Step::Open => "open",
             Step::Read => "read",
             Step::Prove => "prove",
             Step::Map => "map",
             Step::Write => "write",
             Step::Verify => "verify",
-            Step::End => "end",
+            Step::Commit => "commit",
         }
     }
 }
 
 // One copy's account of itself, in scopes, types, ids, counts, digests and rules, never a record's value.
+#[derive(Default)]
 pub struct CopyReport {
-    mode: Mode,
     step: Step,
     error: Option<(&'static str, String)>,
-    scopes: Json,
+    unstamped: Object,
+    scopes: Object,
 }
 
 impl CopyReport {
-    pub fn new(mode: Mode) -> CopyReport {
-        CopyReport {
-            mode,
-            step: Step::Read,
-            error: None,
-            scopes: ObjectBuilder::new().object(),
-        }
-    }
-
-    pub fn mode(&self) -> Mode {
-        self.mode
+    pub fn new() -> CopyReport {
+        CopyReport::default()
     }
 
     pub fn enter(&mut self, step: Step) {
         self.step = step;
     }
 
+    // Tells how many values of each column the copy leaves behind for want of a stamp.
+    pub fn tell_unstamped(&mut self, columns: &[UnstampedColumn]) {
+        let counted = columns.iter().map(|column| {
+            let values = Json::Number(Number::count(column.values()));
+            (column.place(), values)
+        });
+        self.unstamped = Object::new(counted.collect());
+    }
+
     // Tells the head and the counts of every scope the pulls were proven by.
     pub fn prove(&mut self, pulled: &PulledScopes) {
         let counts = pulled.counts();
-        let mut scopes = ObjectBuilder::new();
+        let mut scopes = BTreeMap::new();
         for (key, scope) in pulled.scopes() {
             let proven = ObjectBuilder::new()
                 .count("seq", scope.seq().get())
                 .str("digest", &scope.digest().to_string())
                 .json("types", counts.scope_json(key))
                 .object();
-            scopes = scopes.json(key.as_str(), proven);
+            scopes.insert(key.as_str().into(), proven);
         }
-        self.scopes = scopes.object();
+        self.scopes = Object::new(scopes);
     }
 
     // Stopped at the step it was in, by the error the copy ends with.
@@ -91,19 +83,18 @@ impl CopyReport {
 
     // How the copy ended, told once it has.
     pub fn outcome(&self) -> &'static str {
-        match (&self.error, self.mode) {
-            (Some(_), Mode::Copy | Mode::Rehearsal) => "stopped",
-            (None, Mode::Copy) => "committed",
-            (None, Mode::Rehearsal) => "rehearsed",
+        match self.error {
+            Some(_) => "stopped",
+            None => "committed",
         }
     }
 
     pub fn to_json(&self) -> Json {
         let report = ObjectBuilder::new()
-            .str("mode", self.mode.name())
             .str("outcome", self.outcome())
             .str("step", self.step.name())
-            .json("scopes", self.scopes.clone());
+            .json("unstamped", Json::Object(self.unstamped.clone()))
+            .json("scopes", Json::Object(self.scopes.clone()));
 
         let Some((code, text)) = &self.error else {
             return report.object();

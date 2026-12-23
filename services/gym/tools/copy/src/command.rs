@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::PathBuf;
+use std::io::{self, Read, Write};
 use std::str::FromStr;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -10,14 +9,11 @@ use sync_core::jcs::Canonical;
 
 use crate::copy::CopyGym;
 use crate::errors::{CopyError, StartError};
-use crate::report::{CopyReport, Mode};
+use crate::report::CopyReport;
 
-// One run as its arguments and environment tell it; the URLs come from the environment, never a process list.
+// One run as its environment tells it; the URLs come from there, never from a process list.
 pub struct CopyCommand {
     copy: CopyGym,
-    pulls: PathBuf,
-    report: PathBuf,
-    mode: Mode,
 }
 
 impl CopyCommand {
@@ -25,21 +21,9 @@ impl CopyCommand {
         arguments: &[String],
         variables: &BTreeMap<String, String>,
     ) -> Result<CopyCommand, StartError> {
-        let mut values: BTreeMap<&str, &str> = BTreeMap::new();
-        let mut mode = Mode::Copy;
-        let mut unread = arguments.iter();
-        while let Some(argument) = unread.next() {
-            match argument.as_str() {
-                "--rehearse" => mode = Mode::Rehearsal,
-                "--pulls" | "--report" => {
-                    let value = unread.next().ok_or(StartError::Usage)?;
-                    values.insert(argument, value);
-                }
-                _ => return Err(StartError::Usage),
-            }
+        if !arguments.is_empty() {
+            return Err(StartError::Usage);
         }
-        let pulls = values.get("--pulls").ok_or(StartError::Usage)?;
-        let report = values.get("--report").ok_or(StartError::Usage)?;
 
         let connect = |variable: &'static str| {
             let url = variables.get(variable).ok_or(StartError::NoVariable(variable))?;
@@ -54,24 +38,26 @@ impl CopyCommand {
 
         Ok(CopyCommand {
             copy: CopyGym::new(source, target, server_now)?,
-            pulls: PathBuf::from(pulls),
-            report: PathBuf::from(report),
-            mode,
         })
     }
 
-    // Copies, then writes the report however the copy ended; a report it cannot write names that ending.
+    // The pulls from stdin, the report to stdout however the copy ended; one it cannot write names that ending.
     pub async fn run(&self) -> Result<(), CopyError> {
-        let mut report = CopyReport::new(self.mode);
-        let copied = match fs::read(&self.pulls) {
-            Ok(pulls) => self.copy.run(&pulls, &mut report).await,
+        let mut report = CopyReport::new();
+        let mut pulls = Vec::new();
+        let copied = match io::stdin().lock().read_to_end(&mut pulls) {
+            Ok(_) => self.copy.run(&pulls, &mut report).await,
             Err(cause) => Err(CopyError::NoPulls(cause)),
         };
         if let Err(error) = &copied {
             report.stop(error);
         }
 
-        let written = fs::write(&self.report, Canonical::new(&report.to_json()).as_str());
+        let written = writeln!(
+            io::stdout(),
+            "{}",
+            Canonical::new(&report.to_json()).as_str()
+        );
         written.map_err(|cause| CopyError::Report {
             outcome: report.outcome(),
             cause,

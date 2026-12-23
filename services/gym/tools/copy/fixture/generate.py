@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Seeds a throwaway C++ backend with gym as production holds it, then writes the copy's fixture from it: pulls.jsonl, each
-# account's gym scope as the server's own pull answers it (../old_server/pull.py), and source.sql, the tables the copy
+# account's gym scope as the server's own pull answers it (tools/products-copy), and source.sql, the tables the copy
 # reads by SQL. Every gym record is written through the server's doors: /v1/sync as a phone, MCP as an agent, and the log's
 # share route; only a routine creation, whose one writer was the server's own Coach, is written by SQL. A refused write
 # stops the run.
@@ -26,9 +26,8 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-COPY = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(COPY.parents[2] / "roadmap/tools/copy/cpp_answers"))
-sys.path.insert(0, str(COPY / "old_server"))
+REPOSITORY = Path(__file__).resolve().parents[5]
+sys.path.insert(0, str(REPOSITORY / "tools/products-copy/old_server"))
 from doors import Mcp, Refused, Server  # noqa: E402
 from pull import SCHEMA, OldServer  # noqa: E402
 

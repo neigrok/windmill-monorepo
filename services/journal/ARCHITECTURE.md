@@ -90,9 +90,9 @@ port of them.
 
 ### `tools/copy`
 
-The one-off copy of the specification's §9, deleted once the switch is checked. `journal-copy --pulls <file> --report <file>
-[--rehearse]` reads the answers of a C++ server, which gym's [pull.py](../gym/tools/copy/old_server/pull.py) writes for the
-scope `self/journal`, with `SOURCE_DATABASE_URL` and `DATABASE_URL` set:
+The one-off copy of the specification's §9, deleted once the switch is checked. `journal-copy` reads a C++ server's answers
+for the scope `self/journal` from its stdin, one a line, as [pull.py](../../tools/products-copy/README.md) writes them, with
+`SOURCE_DATABASE_URL` and `DATABASE_URL` set, and writes its report to stdout:
 
 - `copy.rs` is the copy, step by step; `report.rs` names the step it reached, and how it ended.
 - `pulls.rs` reads the pulls, and takes a field out of them by its name; `source.rs` reads the C++ tables beside them, and

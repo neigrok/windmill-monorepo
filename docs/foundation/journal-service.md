@@ -496,8 +496,8 @@ The journal service calls, on the platform:
 
 ## §9 The copy
 
-`tools/copy` fills the empty database once, on the day of the switch, as gym's does (gym-service.md §9): `pull.py` asks a
-scratch C++ server over the restored dump, and the Rust program `journal-copy` does the rest in one transaction of the target.
+`tools/copy` fills a new database once, on the day of the switch, as gym's does (gym-service.md §9): `pull.py` asks a
+scratch C++ server over the restore, and the Rust program `journal-copy` does the rest in one transaction of the target.
 
 1. **Read** each account's journal scope through that server's own sync address. By SQL the program reads what a pull does
    not say: the accounts' names, and each person's answer about Echoes, one who has written nothing included.
@@ -510,7 +510,7 @@ scratch C++ server over the restored dump, and the Rust program `journal-copy` d
 4. **Write** the records through the library's import, then the answers and the pages as Echoes knows them.
 5. **Verify** what was written, read back: each head and row against the pull without that field, which the library's
    digest audit alone would not show; each account and answer against the source; what Echoes knows of each page against
-   the pull. Then commit, or roll back for a rehearsal.
+   the pull. Then commit.
 
 **A page comes to Echoes as saved when it was last saved,** not at the copy. So it is owed, and waits with the backlog: the
 newest day first, 100 cuts a month and 120 judgements a day at the most (§7.5). Were it saved at the copy, every page would

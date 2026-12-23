@@ -128,7 +128,7 @@ impl PulledScope {
     }
 }
 
-// Every scope the C++ server was pulled for, from the file `old_server/pull.py` writes: an answer a line.
+// Every scope the C++ server was pulled for, as `tools/products-copy/old_server/pull.py` writes them: an answer a line.
 pub struct PulledScopes {
     scopes: BTreeMap<ScopeKey, PulledScope>,
 }

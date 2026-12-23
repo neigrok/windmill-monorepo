@@ -4,17 +4,19 @@ use binding::audit::LogAudit;
 use binding::binding::GymBinding;
 use binding::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use storage::schema::MIGRATOR;
 use storage::sets::PgSets;
 use storage::workouts::PgWorkouts;
 use sync_core::clock::EpochMs;
 use sync_postgres::import::import_store::ImportStore;
+use sync_postgres::migrate::migrate;
 use sync_postgres::store::{PgStore, PgWrite};
 use sync_server::ports::store::{Batch, Store, WriteTransaction};
 
 use crate::errors::{CopyError, StartError};
 use crate::import::GymImport;
 use crate::pulls::PulledScopes;
-use crate::report::{CopyReport, Mode, Step};
+use crate::report::{CopyReport, Step};
 use crate::source::{SourceDatabase, SourceGym};
 use crate::verification::VerifyCopy;
 
@@ -46,16 +48,19 @@ impl CopyGym {
 
     // The report names the step it is in; the target's one transaction opens once every record is read and proven.
     pub async fn run(&self, pulls: &[u8], report: &mut CopyReport) -> Result<(), CopyError> {
+        report.enter(Step::Open);
+        self.open().await?;
+
         report.enter(Step::Read);
         let pulled = PulledScopes::read(pulls)?;
         let source = self.source.read().await?;
+        report.tell_unstamped(source.unstamped());
 
         report.enter(Step::Prove);
         source.prove(&pulled)?;
         report.prove(&pulled);
 
         report.enter(Step::Map);
-        source.refuse_links()?;
         let import = GymImport::new(self.binding.registry(), &source, &pulled)?;
 
         report.enter(Step::Write);
@@ -65,10 +70,20 @@ impl CopyGym {
         let verify = VerifyCopy::new(self.binding.declarations(), &source, &pulled);
         verify.run(&mut write).await?;
 
-        report.enter(Step::End);
-        match report.mode() {
-            Mode::Copy => write.commit(Batch::new()).await?,
-            Mode::Rehearsal => write.rollback().await?,
+        report.enter(Step::Commit);
+        source.refuse_links()?;
+        write.commit(Batch::new()).await?;
+        Ok(())
+    }
+
+    // The target made the service's store as its first start makes it; one that was made before is refused.
+    pub async fn open(&self) -> Result<(), CopyError> {
+        migrate(self.target.pool()).await?;
+        MIGRATOR.run(self.target.pool()).await?;
+
+        let created = self.target.create().await?;
+        if !created {
+            return Err(CopyError::TargetUsed);
         }
         Ok(())
     }

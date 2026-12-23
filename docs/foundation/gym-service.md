@@ -335,17 +335,19 @@ credential. An account's deletion completes only when every service has acknowle
 
 ## §9 The copy
 
-`tools/copy` fills the empty database once, on the day of the switch, from the dump restored on a scratch PostgreSQL
-and a scratch C++ server over it. `old_server/pull.py` asks that server; the Rust program `gym-copy` does the rest in
-one transaction of the target:
+`tools/copy` fills a new database once, on the day of the switch, from what the C++ database holds restored on a scratch
+PostgreSQL, and a scratch C++ server over it. [tools/products-copy](../../tools/products-copy/README.md) runs it with
+roadmap's and journal's: its `pull.py` asks that server, and the Rust program `gym-copy` reads the answers from its stdin.
+It opens the database as the service's first start does, refusing one that was opened before, and does the rest in one
+transaction of it:
 1. **Read** each account's gym scope through that server's own sync address, with a session minted for it there. A
    pull gives every row as the engine holds it, with its `seq`, `rc`, `ru` and stamps, and every spent id, so no typed
-   table is mapped a second time. The script writes the answers to a file, untouched: it holds the training log in the
-   clear, and is kept and destroyed as the dump is. By SQL the program reads what a pull does not say: the accounts'
-   names, and the share links.
+   table is mapped a second time. The answers are the training log in the clear, so they go down a pipe, untouched, and are
+   in no file. By SQL the program reads what a pull does not say: the accounts' names, and the share links.
 2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. The digest
    covers no spent id, and a pull hides a row the engine never took, so the rows and the spent ids are also counted,
-   type by type, in the C++ tables.
+   type by type, in the C++ tables. A value the engine never stamped is in no pull and stays behind: the report counts
+   those by table and column.
 3. **Map** to this service's registry. Version 17 keeps every field of version 16 under the same rule, so gym drops
    nothing and its digests stay as they were. A field it does not declare, or a value off its field's rule, stops the
    copy, named by record and field and never by the value.
@@ -353,11 +355,10 @@ one transaction of the target:
    an empty store alone. Then gym's own tables: workouts and sets projected from the rows just written, and the share
    links from their C++ tables, so every link sent keeps working.
 5. **Verify** what was written, read back: each head, row and spent id against the pull, each account against the
-   source, the library's digest audit and gym's audit of its own tables (§6.3). Then commit, or roll back for a
-   rehearsal.
+   source, the library's digest audit and gym's audit of its own tables (§6.3). Then commit.
 
-Whatever does not hold stops the copy with the target as empty as it was. The share links wait for their tables: until
-they land, a source that holds a link is refused.
+Whatever does not hold stops the copy with nothing written. The share links wait for their tables: until they land, a
+source that holds a link is refused, as the last thing before the commit, so a rehearsal tells of everything else first.
 
 **Not copied:** receipts, since a call begun before the switch is not repeated after it.
 

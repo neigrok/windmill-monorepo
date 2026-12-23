@@ -422,8 +422,7 @@ per tool. Its answers are held to the MCP transcript by the functional tests, wh
 ### `rest`
 
 The REST routes' answers as the web and the iPhone parse them (roadmap-service.md §8.3), one file per route:
-`ProgressOut`, `ActivityOut`, `GalleryOut` and `ForkOut`, each built `From` the domain's answer. The server ships
-them and the copy's verification compares them with what C++ answered, so the two never drift apart.
+`ProgressOut`, `ActivityOut`, `GalleryOut` and `ForkOut`, each built `From` the domain's answer. The server ships them.
 
 ### `server`
 
@@ -453,7 +452,7 @@ roadmap adds.
   `gallery.rs` (`GET /v1/gallery?limit&cursor`). The shell's `AppAdmission` tells whose request it is. A route maps each failure to `ApiError` once (`errors.rs`), a shared
   `Failure` with where the roadmap asked for hangs if it had to be a root, and `AppRoute` answers and logs it once, as
   `roadmap.rest.<route>`, every refusal `{error, code}` as C++ did. The answers' shapes, `ProgressOut`, `ActivityOut`,
-  `GalleryOut` and `ForkOut`, live in the `rest` crate, so the copy's verification compares the very wire the routes ship.
+  `GalleryOut` and `ForkOut`, live in the `rest` crate.
 - **The pages** (`public/pages/`): roadmap-service.md §8.4's pages, whole in one feature module. `routes/` holds one
   file per page: `share.rs` (`GET /t/{id}`), `gallery.rs` (`GET /gallery`) and `og_card.rs` (`GET /og/{id}.png`,
   a `302` to the site's card, reading nothing; a name that is no tree id and `.png` is `404 no-such-card`).
@@ -537,7 +536,7 @@ the token resolved again after it.
 
 ## What is to come
 
-In the order of the design: the sign-up fork doors and the copy from the C++ database (`tools/copy`).
+In the order of the design: the sign-up fork doors.
 
 ## Dependency rule
 
@@ -550,7 +549,7 @@ In the order of the design: the sign-up fork doors and the copy from the C++ dat
 | `mcp` | `domain`, `actions`, `service_mcp` |
 | `rest` | `domain` |
 | `server` | every crate above, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `rest`, `service_mcp`, `sync_core`, `sync_server`, `sync_postgres` |
+| `tools/copy` | `domain`, `binding`, `storage`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` reads `cargo metadata` and fails, naming each offending edge, in two cases of edges:
 - a normal or build dependency between the service's crates, the shared service package's and the sync-server library's is

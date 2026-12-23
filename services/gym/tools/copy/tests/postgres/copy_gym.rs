@@ -1,7 +1,7 @@
 use binding::binding::GymBinding;
 use copy::import::GymImport;
 use copy::pulls::PulledScopes;
-use copy::report::{CopyReport, Mode};
+use copy::report::CopyReport;
 use copy::verification::VerifyCopy;
 use sqlx::Executor;
 use sync_core::json::Json;
@@ -13,12 +13,16 @@ use crate::support::with_databases;
 async fn the_service_holds_what_the_cpp_server_answered() {
     with_databases("fixture", async |databases| {
         databases.drop_links().await;
-        let mut report = CopyReport::new(Mode::Copy);
+        let mut report = CopyReport::new();
 
         databases.copy().run(databases.pulls().as_bytes(), &mut report).await.unwrap();
 
         let expected = r#"{
-            "mode": "copy", "outcome": "committed", "step": "end",
+            "outcome": "committed", "step": "commit",
+            "unstamped": {
+                "gym_exercise_names.aliases": 1, "gym_preferences.confirm_haptic": 2,
+                "gym_preferences.confirm_sound": 1, "gym_preferences.rest_sound": 2, "gym_proposals.state": 1
+            },
             "scopes": {
                 "acct:00000000-0000-4000-8000-00000000000a/gym": {
                     "seq": 55,
@@ -115,17 +119,27 @@ async fn the_service_holds_what_the_cpp_server_answered() {
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs GYM_TEST_DATABASE_URL")]
-async fn a_rehearsal_makes_every_check_and_leaves_nothing() {
-    with_databases("rehearsal", async |databases| {
+async fn a_target_a_copy_filled_is_refused() {
+    with_databases("used", async |databases| {
         databases.drop_links().await;
-        let mut report = CopyReport::new(Mode::Rehearsal);
+        let pulls = databases.pulls().as_bytes();
+        databases.copy().run(pulls, &mut CopyReport::new()).await.unwrap();
 
-        databases.copy().run(databases.pulls().as_bytes(), &mut report).await.unwrap();
+        let mut report = CopyReport::new();
+        let refused = databases.copy().run(pulls, &mut report).await.unwrap_err();
+        report.stop(&refused);
 
-        assert_eq!(report.outcome(), "rehearsed");
+        let expected = r#"{
+            "outcome": "stopped", "step": "open", "unstamped": {}, "scopes": {},
+            "error": {
+                "code": "target-used",
+                "text": "the target was opened as the service's before; a copy fills a new database"
+            }
+        }"#;
+        assert_eq!(report.to_json(), Json::parse(expected.as_bytes()).unwrap());
         assert_eq!(
             databases.held().await,
-            "0 accounts, 0 scopes, 0 rows, 0 sessions, 0 sets"
+            "3 accounts, 3 scopes, 59 rows, 7 sessions, 12 sets"
         );
     })
     .await;
@@ -137,12 +151,6 @@ async fn a_rehearsal_makes_every_check_and_leaves_nothing() {
 async fn whatever_the_pull_and_the_source_do_not_agree_on_stops_the_copy() {
     with_databases("spoiled", async |databases| {
         let pulls = databases.pulls();
-
-        assert_eq!(
-            databases.refusal(pulls).await,
-            "the source holds 4 share links, and the service has no table to take one"
-        );
-        databases.drop_links().await;
 
         let edited = pulls.replacen(r#""reps":[7,"#, r#""reps":[8,"#, 1);
         assert_eq!(
@@ -180,6 +188,11 @@ async fn whatever_the_pull_and_the_source_do_not_agree_on_stops_the_copy() {
         );
         databases.change_source("delete from gym_bodyweight where date_local = '2025-01-01'").await;
 
+        assert_eq!(
+            databases.refusal(pulls).await,
+            "the source holds 4 share links, and the service has no table to take one"
+        );
+
         databases
             .change_source(
                 "update sync_scopes set seq = seq + 1
@@ -207,7 +220,10 @@ async fn what_was_written_otherwise_is_named_before_it_commits() {
         let pulled = PulledScopes::read(databases.pulls().as_bytes()).unwrap();
         let source = databases.source().read().await.unwrap();
         let import = GymImport::new(binding.registry(), &source, &pulled).unwrap();
-        let mut write = databases.copy().write(&import, &source).await.unwrap();
+
+        let copy = databases.copy();
+        copy.open().await.unwrap();
+        let mut write = copy.write(&import, &source).await.unwrap();
 
         let changes = [
             "update sync.accounts set name = 'Jack Doe' where name = 'Jane Doe'",

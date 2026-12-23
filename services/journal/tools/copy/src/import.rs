@@ -225,7 +225,7 @@ mod tests {
     #[test]
     fn one_field_of_the_cpp_servers_registry_is_not_the_services() {
         let binding = JournalBinding::new().unwrap();
-        let old = include_bytes!("../../../../gym/tools/copy/old_server/journal.registry.json");
+        let old = include_bytes!("../old_server/journal.registry.json");
         let old = Registry::load(&Json::parse(old).unwrap()).unwrap();
         let fields = |registry: &Registry| -> BTreeSet<String> {
             let types = registry.types().iter();

@@ -5,7 +5,7 @@ use binding::declarations::JournalType;
 use binding::page_codec::PageCodec;
 use copy::import::JournalImport;
 use copy::pulls::PulledScopes;
-use copy::report::{CopyReport, Mode};
+use copy::report::CopyReport;
 use copy::verification::VerifyCopy;
 use sqlx::Executor;
 use sync_core::json::Json;
@@ -17,12 +17,12 @@ use crate::support::with_databases;
 #[cfg_attr(not(postgres_tests), ignore = "needs JOURNAL_TEST_DATABASE_URL")]
 async fn the_service_holds_what_the_cpp_server_answered() {
     with_databases("fixture", async |databases| {
-        let mut report = CopyReport::new(Mode::Copy);
+        let mut report = CopyReport::new();
 
         databases.copy().run(databases.pulls().as_bytes(), &mut report).await.unwrap();
 
         let expected = r#"{
-            "mode": "copy", "outcome": "committed", "step": "end", "echoAnswers": 3,
+            "outcome": "committed", "step": "commit", "echoAnswers": 3,
             "scopes": {
                 "acct:00000000-0000-4000-8000-00000000000a/journal": {
                     "seq": 8,
@@ -90,16 +90,26 @@ async fn the_service_holds_what_the_cpp_server_answered() {
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs JOURNAL_TEST_DATABASE_URL")]
-async fn a_rehearsal_makes_every_check_and_leaves_nothing() {
-    with_databases("rehearsal", async |databases| {
-        let mut report = CopyReport::new(Mode::Rehearsal);
+async fn a_target_a_copy_filled_is_refused() {
+    with_databases("used", async |databases| {
+        let pulls = databases.pulls().as_bytes();
+        databases.copy().run(pulls, &mut CopyReport::new()).await.unwrap();
 
-        databases.copy().run(databases.pulls().as_bytes(), &mut report).await.unwrap();
+        let mut report = CopyReport::new();
+        let refused = databases.copy().run(pulls, &mut report).await.unwrap_err();
+        report.stop(&refused);
 
-        assert_eq!(report.outcome(), "rehearsed");
+        let expected = r#"{
+            "outcome": "stopped", "step": "open", "scopes": {}, "echoAnswers": 0,
+            "error": {
+                "code": "target-used",
+                "text": "the target was opened as the service's before; a copy fills a new database"
+            }
+        }"#;
+        assert_eq!(report.to_json(), Json::parse(expected.as_bytes()).unwrap());
         assert_eq!(
             databases.held().await,
-            "0 accounts, 0 scopes, 0 rows, 0 answers, 0 echo pages"
+            "3 accounts, 3 scopes, 7 rows, 3 answers, 6 echo pages"
         );
     })
     .await;
@@ -191,7 +201,10 @@ async fn what_was_written_otherwise_is_named_before_it_commits() {
         // Every mood lost on the way. The digests are worked out without them, so the library's own audit finds nothing.
         let unrated = kept.without_register("page", "mood");
         let import = JournalImport::new(registry, &codec, &source, &unrated).unwrap();
-        let mut write = databases.copy().write(&import).await.unwrap();
+        let copy = databases.copy();
+        copy.open().await.unwrap();
+        let mut write = copy.write(&import).await.unwrap();
+
         let verify = VerifyCopy::new(registry, &source, &kept);
         assert_eq!(verify.audit_digests(&mut write).await.unwrap(), []);
 

@@ -7,6 +7,7 @@ use sync_core::digest::Digest;
 use sync_core::id::ScopeKey;
 use sync_core::limits::TOOL_FINDINGS;
 use sync_core::seq::Seq;
+use sync_postgres::errors::MigrateError;
 use sync_postgres::import::errors::ImportError;
 use sync_server::errors::StoreFault;
 
@@ -41,6 +42,8 @@ impl fmt::Display for Finding {
 // Why a copy stopped, worded from ids, counts and rules, never a record's value.
 #[derive(Debug)]
 pub enum CopyError {
+    TargetUnmigrated(MigrateError),
+    TargetUsed,
     NoPulls(io::Error),
     UnreadPulls {
         line: usize,
@@ -93,6 +96,16 @@ pub enum CopyError {
 impl fmt::Display for CopyError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::TargetUnmigrated(cause) => {
+                write!(
+                    formatter,
+                    "the target could not be made the service's: {cause}"
+                )
+            }
+            Self::TargetUsed => write!(
+                formatter,
+                "the target was opened as the service's before; a copy fills a new database"
+            ),
             Self::NoPulls(cause) => write!(formatter, "the pulls cannot be read: {cause}"),
             Self::UnreadPulls { line, member } => write!(
                 formatter,
@@ -196,6 +209,8 @@ impl CopyError {
     // The code a report names it by.
     pub fn code(&self) -> &'static str {
         match self {
+            Self::TargetUnmigrated(_) => "target-unmigrated",
+            Self::TargetUsed => "target-used",
             Self::NoPulls(_) | Self::UnreadPulls { .. } | Self::CutPull { .. } => "unread-pulls",
             Self::Source(_) | Self::UnreadHead { .. } => "unread-source",
             Self::NotPulled { .. } => "not-pulled",
@@ -230,6 +245,12 @@ impl From<sqlx::Error> for CopyError {
     }
 }
 
+impl From<MigrateError> for CopyError {
+    fn from(error: MigrateError) -> Self {
+        Self::TargetUnmigrated(error)
+    }
+}
+
 impl From<ImportError> for CopyError {
     fn from(error: ImportError) -> Self {
         Self::Import(error)
@@ -257,7 +278,7 @@ impl fmt::Display for StartError {
         match self {
             Self::Usage => write!(
                 formatter,
-                "usage: gym-copy --pulls <file> --report <file> [--rehearse], with SOURCE_DATABASE_URL and DATABASE_URL set"
+                "usage: gym-copy < <pulls> > <report>, with SOURCE_DATABASE_URL and DATABASE_URL set"
             ),
             Self::NoVariable(variable) => write!(formatter, "{variable} is not set"),
             Self::UnreadUrl(variable) => write!(formatter, "{variable} is no PostgreSQL URL"),

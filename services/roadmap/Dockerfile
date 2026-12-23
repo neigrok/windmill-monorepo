@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 #
 # The roadmap service: the binary `windmill-roadmap` on a slim Debian, run as a user of its own, beside `roadmap-copy`,
-# the one-off copy of roadmap's data from the C++ database that Ops · roadmap copy runs at the cut-over. The context is
+# the one-off copy of roadmap's data that Ops · roadmap copy runs on the day of the switch. The context is
 # services/roadmap; the sync-server library its crates build against comes as the named context `sync`, what every
 # product's service shares as `service`, and the contract whose rails registry the binding embeds as `contract`:
 #   docker build --build-context sync=packages/sync --build-context service=packages/service \

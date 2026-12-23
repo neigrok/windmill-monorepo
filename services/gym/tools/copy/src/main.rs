@@ -4,7 +4,7 @@ use std::process::ExitCode;
 
 use copy::command::CopyCommand;
 
-// A failure is printed once, worded, to stderr, and the process exits 1; the report is written either way.
+// The report goes to stdout however the copy ended; a failure is told once more, worded, on stderr.
 #[tokio::main(flavor = "current_thread")]
 async fn main() -> ExitCode {
     let arguments: Vec<String> = env::args().skip(1).collect();

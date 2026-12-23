@@ -61,6 +61,7 @@ impl SourceDatabase {
         Ok(SourceGym {
             scopes: SourceDatabase::read_scopes(&mut read).await?,
             counts: SourceDatabase::read_counts(&mut read).await?,
+            unstamped: SourceDatabase::count_unstamped(&mut read).await?,
             links: SourceDatabase::count_links(&mut read).await?,
         })
     }
@@ -128,6 +129,31 @@ impl SourceDatabase {
         Ok(counts)
     }
 
+    // Each column's values beside no stamp, which no pull shows; `text_stamp` has no `text`, so every row counts there.
+    pub async fn count_unstamped(
+        connection: &mut PgConnection,
+    ) -> Result<Vec<UnstampedColumn>, CopyError> {
+        let unstamped = SourceDatabase::TYPED_TABLES.map(|(_, table, owner)| {
+            format!(
+                "select '{table}', left(stamp.key, -6), count(*)
+                 from {table} typed, jsonb_each(to_jsonb(typed)) stamp
+                 where {owner} is not null and stamp.key like '%\\_stamp' and stamp.value in ('null', '\"\"')
+                   and coalesce(to_jsonb(typed) -> left(stamp.key, -6), '\"\"') <> 'null'
+                 group by stamp.key"
+            )
+        });
+        let counting = format!("{} order by 1, 2", unstamped.join(" union all "));
+        let counted: Vec<(String, String, i64)> =
+            sqlx::query_as(AssertSqlSafe(counting)).fetch_all(connection).await?;
+
+        let columns = counted.into_iter().map(|(table, column, values)| UnstampedColumn {
+            table: table.into(),
+            column: column.into(),
+            values: values.cast_unsigned(),
+        });
+        Ok(columns.collect())
+    }
+
     // Every share link, ended or expired too: one that was revoked still says so to whoever opens it.
     pub async fn count_links(connection: &mut PgConnection) -> Result<u64, CopyError> {
         let links: i64 = sqlx::query_scalar(
@@ -139,16 +165,39 @@ impl SourceDatabase {
     }
 }
 
+// How many values of one column the engine never stamped, so the copy leaves them behind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnstampedColumn {
+    table: Box<str>,
+    column: Box<str>,
+    values: u64,
+}
+
+impl UnstampedColumn {
+    pub fn place(&self) -> Box<str> {
+        format!("{}.{}", self.table, self.column).into()
+    }
+
+    pub fn values(&self) -> u64 {
+        self.values
+    }
+}
+
 // What the C++ server's tables say of gym beside the pulls, which are held to it.
 pub struct SourceGym {
     scopes: BTreeMap<ScopeKey, SourceScope>,
     counts: RecordCounts,
+    unstamped: Vec<UnstampedColumn>,
     links: u64,
 }
 
 impl SourceGym {
     pub fn scopes(&self) -> &BTreeMap<ScopeKey, SourceScope> {
         &self.scopes
+    }
+
+    pub fn unstamped(&self) -> &[UnstampedColumn] {
+        &self.unstamped
     }
 
     // Every scope pulled and no other, each pull summing to the digest the server keeps, no row or spent id left out.

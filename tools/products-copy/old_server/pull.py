@@ -2,11 +2,11 @@
 # One product scope of each account, pulled whole from the C++ server's own sync address: what a copy reads in place of
 # that server's typed tables.
 #
-#   python3 pull.py --origin http://<server>:8080 --scope self/gym --out <file> < sessions.json
+#   python3 pull.py --origin http://<server>:8080 --scope self/gym < sessions.json > pulls.jsonl
 #
 # sessions.json is an array of session tokens, one for each account that holds the scope. The first cursor is a live one
-# at seq 0 (engine.md §9.4), so the pages carry every row and, thin, every spent id; a boot's leave the dead out. The file
-# holds each answer on a line of its own, byte for byte as the server sent it, and each answer names its account in `as`.
+# at seq 0 (engine.md §9.4), so the pages carry every row and, thin, every spent id; a boot's leave the dead out. Each
+# answer is written on a line of its own, byte for byte as the server sent it, and names its account in `as`.
 
 import argparse
 import base64
@@ -14,7 +14,6 @@ import json
 import sys
 import urllib.error
 import urllib.request
-from pathlib import Path
 
 # The one version of every registry that server's last build serves.
 SCHEMA = 16
@@ -63,14 +62,12 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Pull one product scope of each account from the C++ server.")
     parser.add_argument("--origin", required=True)
     parser.add_argument("--scope", required=True)
-    parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
 
     server = OldServer(args.origin)
-    with args.out.open("wb") as out:
-        for session in json.load(sys.stdin):
-            for answer in server.pull(session, args.scope):
-                out.write(answer + b"\n")
+    for session in json.load(sys.stdin):
+        for answer in server.pull(session, args.scope):
+            sys.stdout.buffer.write(answer + b"\n")
     return 0
 
 

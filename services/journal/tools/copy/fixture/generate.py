@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Seeds a throwaway C++ backend with a journal as production holds it, then writes the copy's fixture from it:
-# pulls.jsonl, each account's journal scope as the server's own pull answers it (gym's old_server/pull.py), and
+# pulls.jsonl, each account's journal scope as the server's own pull answers it (tools/products-copy), and
 # source.sql, the tables the copy reads by SQL. Everything is written through the server's doors: /v1/sync as a device,
 # and the settings' door for the answer about Echoes. A refused write stops the run.
 #
@@ -25,9 +25,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-SERVICES = Path(__file__).resolve().parents[4]
-sys.path.insert(0, str(SERVICES / "roadmap/tools/copy/cpp_answers"))
-sys.path.insert(0, str(SERVICES / "gym/tools/copy/old_server"))
+REPOSITORY = Path(__file__).resolve().parents[5]
+sys.path.insert(0, str(REPOSITORY / "tools/products-copy/old_server"))
 from doors import Refused, Server  # noqa: E402
 from pull import SCHEMA, OldServer  # noqa: E402
 

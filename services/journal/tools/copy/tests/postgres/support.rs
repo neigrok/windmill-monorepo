@@ -1,25 +1,19 @@
-use std::sync::Arc;
-
-use binding::binding::JournalBinding;
 use copy::copy::CopyJournal;
-use copy::report::{CopyReport, Mode};
+use copy::report::CopyReport;
 use copy::source::SourceDatabase;
-use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use sqlx::postgres::PgConnectOptions;
 use sqlx::{Connection, Executor, PgConnection};
-use storage::schema::MIGRATOR;
 use sync_conformance::scratch_database::ScratchDatabase;
 use sync_core::clock::EpochMs;
-use sync_postgres::migrate::migrate;
-use sync_postgres::store::PgStore;
 
-// The C++ server's database as the fixture holds it, and an empty target as the service migrates it.
+// The C++ server's database as the fixture holds it, and a new target.
 pub struct CopyDatabases {
     source: PgConnectOptions,
     target: PgConnectOptions,
 }
 
 impl CopyDatabases {
-    // What gym's `old_server/pull.py` was answered beside the fixture's rows.
+    // What `tools/products-copy/old_server/pull.py` was answered beside the fixture's rows.
     pub fn pulls(&self) -> &'static str {
         include_str!("../../fixture/pulls.jsonl")
     }
@@ -57,15 +51,18 @@ impl CopyDatabases {
         self.target_lines(counts).await.remove(0)
     }
 
-    // The words a copy of these pulls stops with, once the target is seen to be as empty as it was.
+    // The words a copy of these pulls stops with, once the target is seen to hold nothing; it is made new again after.
     pub async fn refusal(&self, pulls: &str) -> String {
-        let copied = self.copy().run(pulls.as_bytes(), &mut CopyReport::new(Mode::Copy)).await;
+        let copied = self.copy().run(pulls.as_bytes(), &mut CopyReport::new()).await;
         let refusal = copied.unwrap_err().to_string();
 
         assert_eq!(
             self.held().await,
             "0 accounts, 0 scopes, 0 rows, 0 answers, 0 echo pages"
         );
+        let mut target = PgConnection::connect_with(&self.target).await.unwrap();
+        target.execute("drop schema sync, journal cascade").await.unwrap();
+        target.close().await.unwrap();
         refusal
     }
 }
@@ -91,14 +88,6 @@ pub async fn with_databases<T>(test_name: &str, test: impl AsyncFnOnce(&CopyData
             for sql in [schema, old_tables, rows] {
                 databases.change_source(sql).await;
             }
-
-            let registry = Arc::clone(JournalBinding::new().unwrap().registry());
-            let pool = PgPoolOptions::new().max_connections(1);
-            let store = PgStore::new(target.clone(), pool, registry);
-            migrate(store.pool()).await.unwrap();
-            MIGRATOR.run(store.pool()).await.unwrap();
-            store.create().await.unwrap();
-            store.pool().close().await;
 
             test(&databases).await
         });
