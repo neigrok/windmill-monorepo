@@ -116,19 +116,26 @@ enum ProposalWords {
     return Section(line: line, subtitle: row.removed && row.parts.isEmpty ? removed : subtitle, details: details(row, removes: removed), footer: nil)
   }
 
-  // The words a record shows of a row, to read and copy: a rewritten description before and now, and of each step that went,
-  // removed or folded into another, its description, its note, its subtasks and its links.
+  // The words a record shows of a row, to read and copy: a rewritten description before and now, the links a change of them
+  // replaced, and of each step that went, removed or folded into another, its description, its note, its subtasks and its
+  // links, each by its name and its address.
   static func passages(_ row: ProposalReview.Row, _ words: ReplacedWords?) -> [Passage] {
+    let before = String(localized: "Before", comment: "A record's section: the description as it stood before the change")
+    let links = { (links: [Step.Link]) in links.flatMap { [$0.label, $0.url] }.filter { !$0.isEmpty }.joined(separator: "\n") }
+
     var passages: [Passage] = []
     if let described = row.described {
-      passages.append(Passage(label: String(localized: "Before", comment: "A record's section: the description as it stood before the change"), text: described.from, isEarlier: true))
+      passages.append(Passage(label: before, text: described.from, isEarlier: true))
       passages.append(Passage(label: String(localized: "Now", comment: "A record's section: the description the change wrote"), text: described.to, isEarlier: false))
+    }
+    if !row.removed, let held = words?.step(row.id) {
+      passages.append(Passage(label: "\(String(localized: "Links")) · \(before)", text: links(held.shared), isEarlier: true))
     }
 
     let gone = row.removed ? [row.id] : row.merged.map(\.id)
     for held in gone.compactMap({ words?.step($0) }) {
       let parts = [(String(localized: "Description"), held.description), (String(localized: "Note"), held.note),
-                   (String(localized: "Subtasks"), held.subtasks.joined(separator: "\n")), (String(localized: "Links"), held.links.joined(separator: "\n"))]
+                   (String(localized: "Subtasks"), held.subtasks.joined(separator: "\n")), (String(localized: "Links"), links(held.shared + held.links))]
       passages += parts.map { Passage(label: row.removed ? $0 : "\(held.label) · \($0)", text: $1, isEarlier: true) }
     }
     return passages.filter { !$0.text.isEmpty }

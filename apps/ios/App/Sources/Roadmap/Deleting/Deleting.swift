@@ -133,7 +133,7 @@ extension RoadmapModel {
 }
 
 extension RoadmapModel.Belongings {
-  // Those of a step a proposal removes, which owns no subtree.
+  // Those of a step a proposal removes, which owns no subtree: its links are the person's own, as a delete counts them.
   init(of held: ReplacedWords.Held) {
     self.init(subtree: .none, note: !held.note.isEmpty, subtasks: held.subtasks.count, links: held.links.count)
   }

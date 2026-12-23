@@ -952,6 +952,20 @@ import WindmillPlatform
     #expect(try kept(phone).isEmpty)
   }
 
+  // The links a change of them replaced are among the earlier words, each by its name and its address.
+  @Test func theRecordKeepsTheLinksAChangeReplaced() async throws {
+    let phone = try await phone()
+    let minted = try proposal([["op": "describe", "nodeId": .string(step("read", of: phone).id), "links": [["url": "https://example.com/wind", "label": "Wind"]]]],
+                              about: phone.planted.tree, on: phone)
+    phone.coach.review(minted)
+    phone.coach.apply(minted.id)
+
+    let record = try #require(phone.coach.proposal(try shown(minted.id, on: phone)))
+    #expect(record.rows.flatMap { ProposalWords.passages($0, record.words) }.map { [$0.label, $0.text] } == [
+      ["Links · Before", "Beaufort wind scale\nhttps://metoffice.gov.uk/weather/guides/coast-and-sea/beaufort-scale"],
+    ])
+  }
+
   // 11.9b: a newer proposal about the roadmap replaces the pending one, whose card stays as the record with no buttons.
   @Test func aNewerProposalReplacesThePendingOne() async throws {
     let phone = try await phone()

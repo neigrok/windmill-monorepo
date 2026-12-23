@@ -4,20 +4,23 @@ import SyncCore
 import SyncSchema
 
 // The person's own words a proposal's Apply replaces or removes (Roadmap · iOS F.34): each step it renames, rewrites or
-// removes as it stood before, with the note, the subtasks and the links of one that goes, and each kind's name before it is
-// renamed. Apply cannot be taken back on the phone, so its record is where these words are read and copied. The device that
-// applied keeps them in one row of the proposal's, written in the act itself (`ApplyKeepingWords`), and no other device has
-// them. The row goes with the conversation, with the roadmap and with the seat (`ForgetReplacedWords`).
+// removes as it stood before, with the links it changes, with the note, the subtasks and every link of one that goes, and
+// each kind's name before it is renamed. Apply cannot be taken back on the phone, so its record is where these words are read
+// and copied. The device that applied keeps them in one row of the proposal's, written in the act itself (`ApplyKeepingWords`),
+// and no other device has them. The row goes with the conversation and with the roadmap, whichever device deleted them
+// (`ForgetReplacedWords`), and with the seat.
 public struct ReplacedWords: Equatable, Sendable {
-  // A step or a kind by its id and the name it had. A step that stays keeps its note, its subtasks and its links, so none of
-  // them is told of it.
+  // A step or a kind by its id and the name it had. A step that stays keeps its note, its subtasks and the person's own links,
+  // so none of them is told of it, and the links it shares are where the change replaced them.
   public struct Held: Equatable, Sendable {
     public let id: String
     public let label: String
     public var description = ""
     public var note = ""
     public var subtasks: [String] = []
-    public var links: [String] = []
+    // The links the step shared, and the person's own.
+    public var shared: [Step.Link] = []
+    public var links: [Step.Link] = []
   }
 
   static let keyPrefix = "replaced:"
@@ -35,7 +38,7 @@ public struct ReplacedWords: Equatable, Sendable {
   public init(by rows: [ProposalReview.Row], of treeId: String, over standing: StandingRoadmaps, reading read: some CopyReading) throws {
     let kinds = rows.filter { $0.subject == .kind }.compactMap { row in row.renamed.map { Held(id: row.id, label: $0) } }
     let gone = rows.filter { $0.subject == .step && $0.removed }.map(\.id) + rows.flatMap(\.merged).map(\.id)
-    let rewritten = rows.filter { $0.subject == .step && !$0.removed && ($0.renamed != nil || $0.described != nil) }.map(\.id)
+    let rewritten = rows.filter { $0.subject == .step && !$0.removed && ($0.renamed != nil || $0.described != nil || $0.linksChanged) }
     guard let tree = standing.account.byId[treeId], !gone.isEmpty || !rewritten.isEmpty else {
       self.init(steps: [], kinds: kinds)
       return
@@ -45,13 +48,15 @@ public struct ReplacedWords: Equatable, Sendable {
       (notes: try overlay.repository(StepNote.self).all(in: .drawn), subtasks: try overlay.repository(Subtask.self).all(in: .drawn),
        links: try overlay.repository(WorkspaceLink.self).all(in: .drawn))
     }
-    let kept = rewritten.compactMap { tree.step($0) }.map { Held(id: $0.id, label: $0.label, description: $0.description) }
+    let kept = rewritten.compactMap { row in
+      tree.step(row.id).map { Held(id: $0.id, label: $0.label, description: $0.description, shared: row.linksChanged ? $0.links : []) }
+    }
     let lost = gone.compactMap { tree.step($0) }.map { step in
       let id = ID<RoadmapStep>(RecordID(step.id))
       return Held(id: step.id, label: step.label, description: step.description,
                   note: workspace.notes.first { $0.id.record == id.record }?.text ?? "",
                   subtasks: workspace.subtasks.filter { $0.step == id }.map(\.label),
-                  links: workspace.links.filter { $0.step == id }.map(\.url))
+                  shared: step.links, links: workspace.links.filter { $0.step == id }.map { Step.Link(url: $0.url, label: $0.title) })
     }
     self.init(steps: kept + lost, kinds: kinds)
   }
@@ -80,13 +85,19 @@ extension ReplacedWords {
 extension ReplacedWords.Held {
   var json: JSON {
     ["id": .string(id), "label": .string(label), "description": .string(description), "note": .string(note),
-     "subtasks": .array(subtasks.map(JSON.string)), "links": .array(links.map(JSON.string))]
+     "subtasks": .array(subtasks.map(JSON.string)), "shared": .array(shared.map(\.json)), "links": .array(links.map(\.json))]
   }
 
   init(json: JSON) throws {
     self.init(id: try json.member("id").asString(), label: try json.member("label").asString(), description: try json.member("description").asString(),
               note: try json.member("note").asString(), subtasks: try json.member("subtasks").asArray().map { try $0.asString() },
-              links: try json.member("links").asArray().map { try $0.asString() })
+              shared: try json.member("shared").asArray().map(Step.Link.init(json:)), links: try json.member("links").asArray().map(Step.Link.init(json:)))
+  }
+}
+
+private extension Step.Link {
+  init(json: JSON) throws {
+    self.init(url: try json.text("url"), label: try json.text("label"))
   }
 }
 
