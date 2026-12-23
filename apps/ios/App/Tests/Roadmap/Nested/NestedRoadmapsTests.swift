@@ -620,8 +620,8 @@ import Synchronization
     #expect(pasted.state == .reading && pasted.refusal == nil)
 
     engine.failReads(false)
-    engine.advance(ms: 3_200)
     for _ in 0..<100 where pasted.state == .reading {
+      engine.advance(ms: 3_200)
       await engine.settleViews()
       pasted.read()
     }
