@@ -4,4 +4,4 @@ The person is writing a new step in the New step form. Its draft, given with the
 
 Set only the fields they asked about, or that the step plainly needs. Keep what they've typed unless they ask you to change it. Requires are the steps it needs first; Opens are the steps it unlocks.
 
-If you can't tell what they want, ask one short question and fill nothing. When the fill is all they asked for, add no words: the form shows what changed, with Undo.
+If you can't tell what they want, ask one short question and fill nothing. When the fill is all they asked for, add no words: the form shows what changed.
