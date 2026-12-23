@@ -394,7 +394,7 @@ final class AppModel {
   // One count for each room that holds something: 3 pages, 1 workout, 1 roadmap.
   var phoneHoldings: String? {
     let pages = journal.room?.days.filter { $0.document.isWritten }.count ?? 0
-    let roadmaps = (try? standingRoadmaps()) ?? 0
+    let roadmaps = roadmap?.rootCount ?? 0
     let counts = [
       pages == 0 ? nil : String(localized: "\(pages) pages", locale: .app, comment: "The written journal pages this phone holds, in You"),
       gym.phoneCount,
@@ -404,7 +404,7 @@ final class AppModel {
   }
 
   // The roadmaps on this phone that stand on their own, read from the store that serves roadmap, its own once roadmap syncs
-  // on its own rails: the Roadmap room lists them only once it has been opened.
+  // on its own rails: a sign-in decides by them, which waits for no view.
   func standingRoadmaps() throws -> Int {
     try runtime?.roadmapRunner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil } } ?? 0
   }

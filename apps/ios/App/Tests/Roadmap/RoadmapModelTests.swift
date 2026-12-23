@@ -182,6 +182,42 @@ import SyncTesting
     #expect(reopened.roadmaps.map(\.id) == [newer.description, older.tree.description])
   }
 
+  // The room counts the person's roadmaps as the store does: none, two and a subtree while the room has yet to read what any
+  // holds, and one under a delete that can still be undone.
+  @Test func theRoomCountsThePersonsRoadmapsAsTheStoreDoes() async throws {
+    let (engine, runner, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let model = room(engine, runner, memory)
+    let counts = { () async throws -> [Int] in
+      await engine.settleViews()
+      model.observe()
+      let stored = try runner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil } }
+      return [model.rootCount, stored, model.roadmaps.count]
+    }
+    model.roomOpened()
+    #expect(try await counts() == [0, 0, 0])
+
+    let sail = try learnToSail(on: engine, runner)
+    let solo = try #require(sail.steps.first { $0.key == "solo" }?.id)
+    let basics = ImportedSteps(steps: [ImportedStep(key: "first", RoadmapStep.Changes(label: "Basics"))])
+    guard case .committed = try runner.runAct(CreateSubtree(tree: sail.tree, step: solo)),
+          case .committed(let rust, _) = try runner.runAct(CreateRoadmap(title: "Learn Rust", steps: basics)) else {
+      Issue.record("no subtree or no roadmap")
+      return
+    }
+    var read = try await counts()
+    #expect(read == [2, 2, 0])
+    for _ in 0..<100 where read != [2, 2, 2] { read = try await counts() }
+    #expect(read == [2, 2, 2])
+
+    let holding = ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
+    guard case .committed = try holding.runAct(DeleteRoadmap(tree: rust.tree)) else {
+      Issue.record("Learn Rust was not deleted")
+      return
+    }
+    #expect(try await counts() == [1, 1, 1])
+  }
+
   // The roadmaps made on this phone are asked for once their views have landed, and not at each landing before.
   @Test func aFirstOpeningReadsTheMadeRowsOnce() async throws {
     let (engine, planting, memory, suite) = phone()
