@@ -728,9 +728,9 @@ A joined page may repeat lines both texts hold, and a text cut mid-word shows tw
 
 ### §10.4 In each app
 
-- **Both shells name roadmap's rails today.** Products come to declare their rails (name, base, registry), and the shells
-  build their stores from that list (§16, `rails-declared`). Roadmap's build flag may stay as it is.
-- **Web:** `replicas.js`, `apiBase.js`, `AuthClient`'s `pushedReplicas` and the schema bundle gain journal. The nudge panel, its
+- **The iPhone's shell names roadmap's rails today.** Products come to declare their rails (name, base, registry), and the
+  shells build their stores from that list (§16, `rails-declared`), as the web's does. Roadmap's build flag may stay as it is.
+- **Web:** journal declares its rails (`products/journal/rails.js`). The nudge panel, its
   hook, its API calls and its strings in eight languages go. The first version 17 tab to open the store runs the carry
   under the store's start lock, before any engine starts, and tells the others over the store's channel.
 - **iPhone:** a schema target for `journal`, its store and Keychain service. `AppRuntime` gives gym and journal one engine

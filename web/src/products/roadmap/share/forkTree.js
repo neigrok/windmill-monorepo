@@ -1,5 +1,5 @@
 import { AuthError } from '../../../shell/auth/AuthClient.js';
-import { ROADMAP_API_BASE } from '../../../shell/apiBase.js';
+import { ROADMAP_API_BASE } from '../rails.js';
 
 // Forks a shared roadmap → { treeId }. The server mints the id; progress starts cleared. `requestId` names the fork:
 // sent again with it — after a lost answer, or a copy the server cut short — the call answers the same copy.
