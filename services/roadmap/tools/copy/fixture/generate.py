@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Seeds a throwaway C++ backend database the way production holds roadmap, then writes the copy tool's fixture from it:
-# source.sql, the data of the tables the copy reads, and the C++ server's read answers as each roadmap's owner gets them.
+# source.sql, the rows of the tables the copy reads as data-only INSERTs, each table's sorted.
 #
 # It runs in two phases around the server's start, against a fresh database (the accounts' ids are fixed):
 #
@@ -8,7 +8,7 @@
 #   into tree_ops, then `windmill_roadmap_seed_demo`, which adopts the demo from the rows db/schema.sql seeds into the
 #   engine's tables under the house account, as production's move did.
 # - `seed`, against the running server: accounts and sessions minted in SQL, every roadmap record written through the
-#   server's doors (MCP, /v1/sync, the fork route, the account's close), then the captures and the dump.
+#   server's doors (MCP, /v1/sync, the fork route, the account's close), then the dump.
 #
 # From the repository root of 1780c9250, the last commit whose backend/ still builds that server:
 #
@@ -23,14 +23,7 @@
 #     --database 'postgresql:///wm_verify_copy_fixture?host=/tmp' --out services/roadmap/tools/copy/fixture
 #   lsof -ti tcp:8391 -sTCP:LISTEN | xargs kill; dropdb -h /tmp wm_verify_copy_fixture
 #
-# What it writes:
-#
-# - the C++ server's read answers as each roadmap's owner and nobody read them, captured by ../cpp_answers/capture.py,
-#   the capture Ops · roadmap copy runs over production's restore; that file describes them.
-# - source.sql: the dumped tables' rows as data-only INSERTs, each table's sorted.
-#
-# The closing account's answers are captured before it closes: the close revokes its sessions and keys, and the server
-# refuses them from then on. A refused write stops the run.
+# A refused write stops the run.
 
 import argparse
 import hashlib
@@ -45,11 +38,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cpp_answers"))
-from capture import ANONYMOUS, Answers, Reader, capture_reader, gallery_pages  # noqa: E402
-from doors import Mcp, Refused, Server  # noqa: E402
-
 REPOSITORY = Path(__file__).resolve().parents[5]
+sys.path.insert(0, str(REPOSITORY / "tools/products-copy/old_server"))
+from doors import Mcp, Refused, Server  # noqa: E402
 
 DUMPED_TABLES = [
     "users",
@@ -664,26 +655,6 @@ def long_description() -> str:
     return text
 
 
-# ── Captures: the C++ server's answers as each owner reads them ───────────────────────────────────────────────────────
-
-
-def owned_alive_trees(database: str, owner: Account) -> list[str]:
-    return psql(database, f"select substr(key, 6) from sync_scopes where kind = 'tree' and state = 'alive' "
-                          f"and owner = '{owner.id}' order by key").split()
-
-
-def capture_owner(server: Server, database: str, owner: Account, answers: Answers):
-    reader = Reader(owner.id, owner.session, owner.mcp)
-    capture_reader(server, reader, owned_alive_trees(database, owner), answers)
-
-
-def check_every_alive_tree_captured(database: str, answers: Answers):
-    alive = set(psql(database, "select substr(key, 6) from sync_scopes where kind = 'tree' and state = 'alive'").split())
-    missed = alive - set(answers.get_tree)
-    if missed:
-        raise Refused(f"no owner the fixture signs in owns the alive trees {sorted(missed)}")
-
-
 def dump_source(database: str, out: Path):
     tables = [argument for table in DUMPED_TABLES for argument in ("--table", f"public.{table}")]
     dumped = subprocess.run(["pg_dump", "--data-only", "--column-inserts", "--no-owner", "--no-privileges",
@@ -773,16 +744,9 @@ def seed(args) -> int:
     delete_tree(JOHN, trees["bake_bread"], "john-delete-bake-bread")
     delete_tree(JANE, trees["make_tomato_sauce"], "jane-delete-make-tomato-sauce")
 
-    answers = Answers()
-    capture_owner(server, args.database, RICHARD, answers)
     close_account(server, RICHARD)
-    for owner in (JOHN, JANE, NAMELESS, HOUSE):
-        capture_owner(server, args.database, owner, answers)
-    answers.gallery[ANONYMOUS] = gallery_pages(server, None)
-    check_every_alive_tree_captured(args.database, answers)
 
     args.out.mkdir(parents=True, exist_ok=True)
-    answers.write(args.out)
     dump_source(args.database, args.out)
     print(json.dumps(trees, indent=2))
     return 0
@@ -797,7 +761,7 @@ def main() -> int:
     adopting.add_argument("--seed-demo", required=True, type=Path)
     adopting.set_defaults(run=adopt)
 
-    seeding = phases.add_parser("seed", help="roadmaps through the running server's doors, the captures and the dump")
+    seeding = phases.add_parser("seed", help="roadmaps through the running server's doors, then the dump")
     seeding.add_argument("--origin", required=True)
     seeding.add_argument("--database", required=True)
     seeding.add_argument("--out", required=True, type=Path)

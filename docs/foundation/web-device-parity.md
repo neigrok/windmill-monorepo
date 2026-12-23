@@ -132,10 +132,11 @@ The web logs a workout (R-2). It is no longer only a mirror.
   kept in a cache the worker names. Neither joins the offline shell, whose budget they exceed many
   times. Before first use, search by meaning says it needs a connection.
 - **Writes** all go through the kit's runner. An editor saves a page over the text it was typed over
-  (engine A.3), in one writing at a time. A page the rules refuse, or one the store does not keep, stands
-  on the screen alone and says so until the next save. While words are not saved, the browser asks
-  before it closes, reloads or leaves the page, and staying saves them. Words typed under one account
-  go to another seat only with the person's next change, and then only those the account had not saved.
+  (engine A.3), in one writing at a time. A page the rules refuse, or one the store does not keep, stays
+  with the tab, whatever room is open, and says why until a save lands. While words are not saved, the
+  browser asks before it closes, reloads or leaves the page, and saves those that only waited for a
+  pause. Words typed under one account go to another seat only with the person's next change, and then
+  only those the account had not saved.
 - **What older bundles kept** in a browser's storage is deleted unread, as every older store is.
 - Echoes and Talk are the server's by nature on every surface (§6).
 
