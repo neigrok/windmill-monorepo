@@ -504,7 +504,10 @@ A phone Coach requires a gym replica per [the engine](../engine.md) with:
 
 ## Appendix C: The catalog
 
-`save_note` is `bound`, so a signed-out Coach saves none, though Notes itself opens signed out on iOS (ledger 7g).
+`save_note` is `bound` here, and the iPhone offers it signed out: its Notes opens signed out (ledger 7g), so its Coach
+saves there too. `CatalogGen` names it (`opensSignedOut`) and writes its seats `any` into the iPhone's catalogue, and
+fails where the catalog has no such ability or already gives it `any`. Android and the web follow with their Notes; the
+row then reads `any`, and the name leaves `CatalogGen`.
 
 | Ability | Class | Agent | Seats | UI |
 |---|---|---|---|---|

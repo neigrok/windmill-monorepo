@@ -60,11 +60,6 @@ proposal pass ([iOS 08 · Coach](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJ
 10. **Pending proposals.** One pending proposal per roadmap; a newer one replaces it.
 11. **Tending's API and meter.** Retired ahead of web Coach: `/v1/trees/{id}/tend`, `/v1/tending` and the AI settings meter are gone (owner, 2026-12-05).
 
-Ruling 6 is not how Gym Coach behaves today. Signed out, Gym Coach can mint a proposal on the phone, but it
-refuses the decision: `coachDecideProposal` and `coachDecideWorkoutProposal` in
-`apps/ios/App/Sources/Gym/Coach/CoachProposals.swift` require an account and show "Sign in to review this
-proposal."
-
 ## Rules
 
 **What Coach knows.** A conversation is about one roadmap or about all of them. Its subtitle names which; the room's current roadmap is the default.

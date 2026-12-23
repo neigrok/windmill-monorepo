@@ -70,7 +70,7 @@ What gym gives the engine, for each seat. Its name is `gym.coach` and its versio
 | Effort | `medium` | `low` |
 | Output cap and floor | 2,000 and 1,024 tokens | 2,000 and 1,024 tokens |
 | Label | `coach` | `coach` |
-| Tools | every ability of the catalog whose `agent` is `runs` or `proposes` and which the server declares | the same, less those whose `seats` is `bound` |
+| Tools | every ability of the catalog whose `agent` is `runs` or `proposes` and which the server declares | the same, less those whose `seats` is `bound`; the iPhone offers `save_note` too ([gym Coach](mobile/gym_coach.md) Appendix C) |
 
 - **The words** are files in `packages/api-contract/gym/coach/`, which every app ships:
   - `prompt.md`, the system prompt of every device's turn, with nothing put into it at run time;
