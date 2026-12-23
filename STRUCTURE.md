@@ -68,7 +68,7 @@ tools/                     standalone operational tools
   lift-import/              imports Lift training history over the gym API
   resend-webhook-probe/     sends a signed synthetic bounce to verify webhook configuration
   coach-e2e/                drives the device engines through local pass and AI services
-  mac-build-slots/          lets two builds at a time run on the Mac that every session shares
+  mac-build-slots/          lets two builds at a time run on the Mac that every session shares, and sends iOS jobs to a second Mac
 docs/                       product strategy, current contracts, design canon and unresolved work
 .github/workflows/          build, test, release-input and deployment workflows
 ```

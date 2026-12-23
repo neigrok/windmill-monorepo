@@ -89,8 +89,9 @@ TOOLS = {
 
 
 class Slots:
-    def __init__(self, home: Path):
+    def __init__(self, home: Path, count: int):
         self.home = home
+        self.count = count
 
     def take(self, label: str) -> IO[str]:
         self.home.mkdir(parents=True, exist_ok=True)
@@ -106,7 +107,7 @@ class Slots:
 
     def first_free(self, label: str, announced: bool) -> IO[str]:
         while True:
-            for number in range(1, SLOT_COUNT + 1):
+            for number in range(1, self.count + 1):
                 slot = open(self.home / f"slot{number}", "a+")
                 if self.try_lock(slot):
                     slot.truncate(0)
@@ -169,13 +170,14 @@ class WaitLog:
 
 
 def real_program(name: str) -> str:
-    wrapper = Path(__file__).resolve()
+    # Another copy of this wrapper is no real program either: the two would start each other for ever.
+    wrapper = Path(__file__).resolve().name
     for folder in os.get_exec_path():
         candidate = Path(folder, name)
-        if candidate.is_file() and os.access(candidate, os.X_OK) and candidate.resolve() != wrapper:
+        if candidate.is_file() and os.access(candidate, os.X_OK) and candidate.resolve().name != wrapper:
             return str(candidate)
 
-    print(f"build-slot: no {name} on PATH other than this wrapper", file=sys.stderr)
+    print(f"build-slot: no {name} on PATH other than these wrappers", file=sys.stderr)
     sys.exit(127)
 
 
@@ -206,8 +208,8 @@ def run(command: list[str], environment: dict[str, str]) -> int:
     return child.wait()
 
 
-def run_in_slot(home: Path, label: str, command: list[str], environment: dict[str, str]) -> int:
-    waits = WaitLog(home / "waits.jsonl")
+def run_in_slot(slots: Slots, label: str, command: list[str], environment: dict[str, str]) -> int:
+    waits = WaitLog(slots.home / "waits.jsonl")
     asked_at = time.time()
 
     # A caller's `alarm` limits the work, not the wait, so it stands still until the slot is taken.
@@ -218,7 +220,7 @@ def run_in_slot(home: Path, label: str, command: list[str], environment: dict[st
 
     on_stop_signals(give_up)
     try:
-        slot = Slots(home).take(label)
+        slot = slots.take(label)
     except GaveUp as stop:
         waits.add(label, asked_at, time.time() - asked_at, ran=None)
         return 128 + stop.signum
@@ -272,7 +274,7 @@ def main() -> int:
     if not takes_slot or HELD in os.environ:
         become(command, environment)
 
-    return run_in_slot(home, label, command, environment)
+    return run_in_slot(Slots(home, SLOT_COUNT), label, command, environment)
 
 
 if __name__ == "__main__":
