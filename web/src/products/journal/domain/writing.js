@@ -19,7 +19,7 @@ import { ClaimPageSpecs, JournalRefusals, JournalRules, SavePageSpecs } from './
 /** @typedef {import('./page.js').DocumentFields} DocumentFields */
 /** @typedef {import('./journalRules.js').JournalRefusal} JournalRefusal */
 /** @typedef {LocalDay | string} DayInput */
-/** @typedef {{ day: DayInput, document: PageDocument | DocumentFields, retiring?: string[] }} SaveInput */
+/** @typedef {{ day: DayInput, document: PageDocument | DocumentFields, retiring?: string[], typedOver?: PageDocument | DocumentFields | null }} SaveInput */
 
 /** @param {DayInput} value */
 function dayOf(value) {
@@ -88,24 +88,33 @@ export class ClaimPageCommand {
   }
 }
 
+// Typing kept until a save takes it, and the page it was typed over: null where that was the account's own. A row that
+// says none, an older build's included, was typed over an empty page, so its words join whatever page stands.
 export class EditorDraft {
   static key = EDITOR_DRAFT_KEY;
   static recoveryPrefix = EDITOR_RECOVERY_PREFIX;
 
-  /** @param {{ day: DayInput, document: PageDocument | DocumentFields }} input */
-  constructor({ day, document: doc }) {
+  /** @param {{ day: DayInput, document: PageDocument | DocumentFields, typedOver?: PageDocument | DocumentFields | null }} input */
+  constructor({ day, document: doc, typedOver = new PageDocument() }) {
     this.day = dayOf(day);
     this.document = documentOf(doc);
+    this.typedOver = typedOver === null ? null : documentOf(typedOver);
     Object.freeze(this);
   }
 
   /** @param {Json} json */
   static fromJSON(json) {
     const fields = Fields.object(json, 'editorDraft');
-    return new EditorDraft({ day: fields.string('day'), document: PageDocument.fromJSON(fields.present('document')) });
+    const typedOver = fields.json('typedOver');
+    return new EditorDraft({ day: fields.string('day'), document: PageDocument.fromJSON(fields.present('document')),
+      ...(typedOver === undefined ? {} : { typedOver: typedOver === null ? null : PageDocument.fromJSON(typedOver) }) });
   }
 
-  get json() { return { day: this.day.text, document: this.document.fields() }; }
+  // What tells one draft from another.
+  get words() { return { day: this.day.text, document: this.document.fields() }; }
+  get json() {
+    return this.typedOver?.equals(new PageDocument()) ? this.words : { ...this.words, typedOver: this.typedOver?.fields() ?? null };
+  }
 
   /** @param {EditorDraft | null} incoming @param {EditorDraft | null} current */
   static adopt(incoming, current) {
@@ -114,7 +123,7 @@ export class EditorDraft {
     return { current: current ?? incoming, recovered: distinct ? incoming : null };
   }
 
-  get recoveryKey() { return `${EditorDraft.recoveryPrefix}${hashText(jcs(this.json))}`; }
+  get recoveryKey() { return `${EditorDraft.recoveryPrefix}${hashText(jcs(this.words))}`; }
 
   /** @param {Record<string, Json>} rows @param {EditorDraft} draft */
   static retain(rows, draft) { rows[draft.recoveryKey] = draft.json; }
@@ -124,7 +133,7 @@ export class PreserveEditorDraft {
   scope = JOURNAL_SCOPE;
   refusals = JournalRefusals;
 
-  /** @param {{ day: DayInput, document: PageDocument | DocumentFields }} input */
+  /** @param {{ day: DayInput, document: PageDocument | DocumentFields, typedOver?: PageDocument | DocumentFields | null }} input */
   constructor(input) { this.draft = new EditorDraft(input); }
   /** @param {Reader} read */
   load(read) { return null; }
@@ -187,9 +196,7 @@ export class PendingClaim {
   /** @param {PageDocument | DocumentFields} value @param {Record<string, Json>} [retiring] */
   edit(value, retiring = {}) {
     const doc = documentOf(value);
-    const latest = this.latest.fields();
-    const changed = Object.entries(doc.fields()).filter(([name, next]) => next !== /** @type {Record<string, Json>} */ (latest)[name]).map(([name]) => name);
-    this.touched = uniqueInByteOrder([...this.touched, ...changed]);
+    this.touched = uniqueInByteOrder([...this.touched, ...doc.changedFrom(this.latest)]);
     this.latest = doc;
     this.retirements = { ...this.retirements, ...retiring };
     return this;
@@ -202,6 +209,20 @@ export class PendingClaim {
     if (base.trim() !== '' && joined.endsWith(suffix)) return claimBody(joined.slice(0, -suffix.length), latest);
     return claimBody(joined, latest);
   }
+
+  // The page the account's day holds with a claim's edits worked in: the words joined account first, each other field as it was
+  // touched here, `latest`'s differences from `base` unless told, or as the account has it. A page left without words is the
+  // emptied one.
+  /** @param {PageDocument} account @param {{ base: PageDocument, latest: PageDocument, touched?: string[] }} edits */
+  static reconcile(account, { base, latest, touched = latest.changedFrom(base) }) {
+    const reconciled = new PageDocument({
+      body: touched.includes('body') ? PendingClaim.reconcileBody(account.body, base.body, latest.body) : account.body,
+      mood: touched.includes('mood') ? latest.mood : account.mood,
+      energy: touched.includes('energy') ? latest.energy : account.energy,
+      source: touched.includes('source') ? latest.source : account.source,
+    });
+    return reconciled.hasText ? reconciled.keepingSpoken(account) : new PageDocument();
+  }
 }
 
 export class JournalWriteState {
@@ -210,7 +231,6 @@ export class JournalWriteState {
     this.moment = read.moment;
     this.actor = read.actor;
     this.anonymous = read.isAnonymous;
-    this.firstPullComplete = read.firstPullComplete();
     this.clock = read.device('contentClock');
     this.page = read.confirmed(Page, Id.ofDay(day, Page));
     this.state = read.repository(JournalState).find(new Id('journalState', JournalState), 'drawn') ?? new JournalStateValue();
@@ -219,22 +239,64 @@ export class JournalWriteState {
     // The day's page as the device holds it: its pending claim's latest, else the drawn page.
     this.held = this.pending.find((claim) => claim.day.text === day.text)?.latest
       ?? read.repository(Page).find(Id.ofDay(day, Page), 'drawn')?.document ?? null;
-    const draft = devices[EditorDraft.key];
-    this.hasEditorDraft = draft !== undefined && EditorDraft.fromJSON(draft).day.text === day.text;
+    const draft = devices[EditorDraft.key] === undefined ? null : EditorDraft.fromJSON(devices[EditorDraft.key] ?? null);
+    this.editorDraft = draft?.day.text === day.text ? draft : null;
+    this.claimStands = this.pending.some((claim) => claim.day.text === day.text);
+    // Whether a save of the day is a contribution the account joins to its own page: written signed out, or on a day the first
+    // pull has not brought yet and this device holds nothing for, no save of its own on the way included.
+    this.contributes = this.anonymous || (!read.firstPullComplete() && this.held === null);
     this.commands = read.commands();
     this.checkpoint = read.checkpoint();
   }
+
+  // The day's page as an editor draws it where it is not the account's own: its claim's, or one the account has yet to join.
+  /** @returns {PageDocument | null} */
+  get claimed() { return this.claimStands || this.contributes ? this.held ?? new PageDocument() : null; }
+
+  // The page what is typed next in an editor of the day stands over, null where that is the account's own: the one its kept
+  // draft was typed over, else the claimed page it draws.
+  /** @returns {PageDocument | null} */
+  get typedOver() { return this.editorDraft === null ? this.claimed : this.editorDraft.typedOver; }
 }
 
+// The day's claims written signed out, none sent, which a newer claim replaces and a delete takes back.
+class UnsentClaims {
+  /** @param {LocalDay} day @param {JournalWriteState} loaded */
+  constructor(day, loaded) {
+    const queued = loaded.commands.filter(({ command }) => command.name === ClaimPageCommand.command && command.args.day === day.text);
+    if (queued.some((entry) => !entry.canSupersede)) throw new Violation('journal.claim', new Path('day'), { kind: 'custom', custom: 'claimInFlight' });
+    this.gestures = queued.map((entry) => entry.gestureId);
+    this.claims = loaded.pending.filter((claim) => claim.day.text === day.text);
+  }
+
+  // The invitations the claims retired, which outlive them.
+  /** @returns {Record<string, Json>} */
+  get retirements() { return Object.assign({}, ...this.claims.map((claim) => claim.retirements)); }
+
+  /** @param {Plan} plan */
+  withdraw(plan) {
+    plan.supersede(this.gestures);
+    for (const claim of this.claims) plan.device(claim.key, null);
+  }
+}
+
+// What a save of a day's page answers: the claim that holds its words, null where the account's page takes them, and the page
+// the next words are typed over, these words themselves, null where that is the account's own.
+/** @typedef {{ claimId: string | null, typedOver: PageDocument | null }} SavedPage */
+
+// The day's page saved whole. `typedOver` is the page the words were typed over where that was not the account's own; they
+// are worked into the page that stands now as edits of that one, so a page the editor never showed, the account's read only
+// now or another claim's, keeps its words.
 export class SavePage {
   scope = JOURNAL_SCOPE;
   refusals = JournalRefusals;
 
   /** @param {SaveInput} input */
-  constructor({ day, document: doc, retiring = [] }) {
+  constructor({ day, document: doc, retiring = [], typedOver = null }) {
     this.day = dayOf(day);
     this.document = documentOf(doc);
     this.retiring = [...retiring];
+    this.typedOver = typedOver === null ? null : documentOf(typedOver);
   }
 
   /** @param {Reader} read */
@@ -243,59 +305,61 @@ export class SavePage {
   /** @param {JournalWriteState} loaded @param {IDSource} ids */
   decide(loaded, ids) {
     if (this.day.text !== loaded.moment.today.text) throw new Violation('journal.day', new Path('day'), { kind: 'custom', custom: 'readOnlyDay' });
-    const contribution = loaded.anonymous || (!loaded.firstPullComplete && loaded.page === null);
-    const normalized = this.document.hasText ? this.document : new PageDocument();
-    JournalRules.check(normalized, contribution ? ClaimPageSpecs : SavePageSpecs);
+    const typed = this.document.hasText ? this.document : new PageDocument();
+    const joined = this.typedOver === null || loaded.held === null ? null
+      : PendingClaim.reconcile(loaded.held, { base: this.typedOver, latest: typed });
+    const normalized = joined ?? typed;
+    /** @param {string | null} claimId @returns {SavedPage} */
+    const saved = (claimId) => ({ claimId, typedOver: loaded.claimed === null && this.typedOver === null ? null : typed });
+    JournalRules.check(normalized, loaded.contributes ? ClaimPageSpecs : SavePageSpecs);
     const retiring = Object.fromEntries(Object.entries(loaded.state.fields()).filter(([, value]) => value === 'retired'));
     for (const field of this.retiring) {
       if (!STATE_FIELDS.includes(field)) throw new Violation('journalState', new Path(field), { kind: 'custom', custom: 'unknownState' });
       retiring[field] = 'retired';
     }
+    // Nothing to save: words that leave the page they join as it is, emptied again before it was read, or none over a day this
+    // device holds none for, which would only write over another device's, not yet pulled.
+    const joinsNothing = loaded.claimed === null && loaded.held !== null && joined?.equals(loaded.held) === true;
+    const nothingOverNothing = !normalized.isWritten && loaded.held?.isWritten !== true && !loaded.claimStands
+      && !loaded.commands.some(({ command }) => command.args.day === this.day.text);
+    if (joinsNothing || nothingOverNothing) {
+      const plan = new Plan();
+      if (loaded.editorDraft !== null) plan.device(EditorDraft.key, null);
+      JournalWriting.retire(retiring, plan, loaded.moment);
+      return JournalWriting.write(plan, saved(null));
+    }
+
     if (normalized.hasText) retiring.placeholder = 'retired';
     if (normalized.isWritten) { retiring.privacyLine = 'retired'; retiring.firstPage = 'retired'; }
     if (normalized.mood !== null || normalized.energy !== null) retiring.scales = 'retired';
-    if (!normalized.isWritten && loaded.page === null && !loaded.pending.some((claim) => claim.day.text === this.day.text)
-      && !loaded.commands.some(({ command }) => command.args.day === this.day.text)) {
-      const plan = new Plan();
-      if (loaded.hasEditorDraft) plan.device(EditorDraft.key, null);
-      JournalWriting.retire(retiring, plan, loaded.moment);
-      return JournalWriting.write(plan, null);
-    }
     const pending = loaded.pending.find((claim) => claim.day.text === this.day.text);
     if (!loaded.anonymous && pending) {
       pending.edit(normalized, retiring);
       const plan = new Plan();
       plan.device(pending.key, pending.json);
-      if (loaded.hasEditorDraft) plan.device(EditorDraft.key, null);
-      return JournalWriting.write(plan, pending.claimId);
+      if (loaded.editorDraft !== null) plan.device(EditorDraft.key, null);
+      return JournalWriting.write(plan, saved(pending.claimId));
     }
-    if (contribution) {
-      const prior = loaded.commands.filter(({ command }) => command.name === ClaimPageCommand.command && command.args.day === this.day.text);
-      if (prior.some((entry) => !entry.canSupersede)) throw new Violation('journal.claim', new Path('day'), { kind: 'custom', custom: 'claimInFlight' });
-      const replaced = loaded.pending.filter((claim) => claim.day.text === this.day.text);
-      for (const claim of replaced) Object.assign(retiring, claim.retirements);
+    if (loaded.contributes) {
+      const unsent = new UnsentClaims(this.day, loaded);
+      Object.assign(retiring, unsent.retirements);
       if (!normalized.isWritten) {
         const plan = new Plan();
-        plan.supersede(prior.map((entry) => entry.gestureId));
-        for (const claim of replaced) plan.device(claim.key, null);
-        if (loaded.hasEditorDraft) plan.device(EditorDraft.key, null);
+        unsent.withdraw(plan);
+        if (loaded.editorDraft !== null) plan.device(EditorDraft.key, null);
         JournalWriting.retire(retiring, plan, loaded.moment);
-        return JournalWriting.write(plan, null);
+        return JournalWriting.write(plan, saved(null));
       }
       const claimId = ids.opaqueID();
       const plan = JournalWriting.claimPlan({ day: this.day, document: normalized, claimId, retirements: retiring }, loaded.moment);
-      plan.supersede(prior.map((entry) => entry.gestureId));
-      for (const claim of replaced) plan.device(claim.key, null);
-      if (loaded.hasEditorDraft) plan.device(EditorDraft.key, null);
-      return JournalWriting.write(plan, claimId);
+      unsent.withdraw(plan);
+      if (loaded.editorDraft !== null) plan.device(EditorDraft.key, null);
+      return JournalWriting.write(plan, saved(claimId));
     }
-    const stamp = JournalWriting.stamp(loaded, loaded.page?.f?.documentStamp?.[0] ?? null);
-    const plan = Plan.running(new SavePageCommand({ day: this.day, ...normalized.fields(), stamp }),
-      [JournalWriting.prediction(this.day, normalized, stamp)]);
-    plan.device('contentClock', ContentClock.pair(stamp));
-    if (loaded.hasEditorDraft) plan.device(EditorDraft.key, null);
+    const plan = JournalWriting.savePlan(this.day, normalized, loaded);
+    if (loaded.editorDraft !== null) plan.device(EditorDraft.key, null);
     JournalWriting.retire(retiring, plan, loaded.moment);
-    return JournalWriting.write(plan, null);
+    return JournalWriting.write(plan, saved(null));
   }
 }
 
@@ -304,12 +368,13 @@ export class SaveWords {
   scope = JOURNAL_SCOPE;
   refusals = JournalRefusals;
 
-  /** @param {{ day: DayInput, body: string, source?: string, retiring?: string[] }} input */
-  constructor({ day, body, source = 'typed', retiring = [] }) {
+  /** @param {{ day: DayInput, body: string, source?: string, retiring?: string[], typedOver?: PageDocument | DocumentFields | null }} input */
+  constructor({ day, body, source = 'typed', retiring = [], typedOver = null }) {
     this.day = dayOf(day);
     this.body = body;
     this.source = source;
     this.retiring = [...retiring];
+    this.typedOver = typedOver;
   }
 
   /** @param {Reader} read */
@@ -319,7 +384,52 @@ export class SaveWords {
   decide(loaded, ids) {
     const { held } = loaded;
     const doc = new PageDocument({ body: this.body, mood: held?.mood ?? null, energy: held?.energy ?? null, source: this.source }).keepingSpoken(held);
-    return new SavePage({ day: this.day, document: doc, retiring: this.retiring }).decide(loaded, ids);
+    return new SavePage({ day: this.day, document: doc, retiring: this.retiring, typedOver: this.typedOver }).decide(loaded, ids);
+  }
+}
+
+// A day's page removed whole, today's or an earlier day's: to the account, the save of an emptied page (engine A.3).
+export class DeletePage {
+  scope = JOURNAL_SCOPE;
+  refusals = JournalRefusals;
+
+  /** @param {{ day: DayInput }} input */
+  constructor({ day }) { this.day = dayOf(day); }
+  /** @param {Reader} read */
+  load(read) { return new JournalWriteState(read, this.day); }
+
+  /** @param {JournalWriteState} loaded @param {IDSource} ids */
+  decide(loaded, ids) {
+    if (LocalDay.compare(this.day, loaded.moment.today) > 0) throw new Violation('journal.day', new Path('day'), { kind: 'custom', custom: 'future' });
+    const pageStands = loaded.held?.isWritten === true;
+    if (!pageStands && loaded.editorDraft === null) return Decision.unchanged(null);
+
+    const claims = loaded.pending.filter((claim) => claim.day.text === this.day.text);
+    let plan = new Plan();
+    /** @type {Record<string, Json>} */
+    const retiring = {};
+    if (loaded.anonymous) {
+      const unsent = new UnsentClaims(this.day, loaded);
+      unsent.withdraw(plan);
+      Object.assign(retiring, unsent.retirements);
+    } else if (claims.length === 0) {
+      if (pageStands) plan = JournalWriting.savePlan(this.day, new PageDocument(), loaded);
+    } else {
+      // Words the account refused stand on this device alone, so they go with their claim.
+      for (const claim of claims.filter(({ refusal }) => refusal !== null)) {
+        plan.device(claim.key, null);
+        Object.assign(retiring, claim.retirements);
+      }
+      // A claim on its way to the account keeps its record, edited to the emptied page its reconciliation saves.
+      for (const claim of claims.filter(({ refusal }) => refusal === null)) {
+        claim.edit(new PageDocument());
+        plan.device(claim.key, claim.json);
+      }
+    }
+
+    if (loaded.editorDraft !== null) plan.device(EditorDraft.key, null);
+    JournalWriting.retire(retiring, plan, loaded.moment);
+    return JournalWriting.write(plan, null);
   }
 }
 
@@ -338,18 +448,31 @@ export class ClaimPage {
   }
 }
 
+// A claim the account has answered, worked into its day's page. Typing no save has taken, `unsaved` in the editor or kept as
+// the day's draft, is the claim's own: the claim stays until it is saved.
 export class ReconcileClaim {
   scope = JOURNAL_SCOPE;
   refusals = JournalRefusals;
 
-  /** @param {{ day: DayInput, claimId: string }} input */
-  constructor({ day, claimId }) { this.day = dayOf(day); this.claimId = claimId; }
+  /** @param {{ day: DayInput, claimId: string, unsaved?: boolean }} input */
+  constructor({ day, claimId, unsaved = false }) { this.day = dayOf(day); this.claimId = claimId; this.unsaved = unsaved; }
   /** @param {Reader} read */
   load(read) { return new JournalWriteState(read, this.day); }
   /** @param {JournalWriteState} loaded @param {IDSource} ids */
   decide(loaded, ids) {
     const pending = loaded.pending.find((claim) => claim.claimId === this.claimId && claim.day.text === this.day.text);
-    if (!pending || pending.refusal !== null || pending.claimResult === null) return Decision.unchanged(false);
+    if (!pending) return Decision.unchanged(false);
+    const unsaved = this.unsaved || loaded.editorDraft !== null;
+    if (pending.refusal !== null) {
+      // A refused claim holds its day for the words this device alone keeps; emptied, it holds none, and leaves.
+      if (!JournalWriting.editorTakesPage(pending.latest, unsaved)) return Decision.unchanged(false);
+      const plan = new Plan();
+      JournalWriting.retire(pending.retirements, plan, loaded.moment);
+      plan.device(pending.key, null);
+      return JournalWriting.write(plan, true);
+    }
+
+    if (unsaved || pending.claimResult === null) return Decision.unchanged(false);
     const { epoch, seq } = pending.claimResult;
     if (loaded.checkpoint.epoch !== null && loaded.checkpoint.epoch !== epoch) {
       const outstanding = loaded.commands.some(({ command }) => command.name === ClaimPageCommand.command && command.args.claimId === pending.claimId);
@@ -362,18 +485,8 @@ export class ReconcileClaim {
     if (loaded.checkpoint.epoch !== epoch || loaded.checkpoint.cleanSeq === null || loaded.checkpoint.cleanSeq < seq || row === null) return Decision.unchanged(false);
     let plan = new Plan();
     if (pending.touched.length) {
-      const confirmed = Page.decode(Fields.record(row)).document;
-      const reconciled = new PageDocument({
-        body: pending.touched.includes('body') ? PendingClaim.reconcileBody(confirmed.body, pending.base.body, pending.latest.body) : confirmed.body,
-        mood: pending.touched.includes('mood') ? pending.latest.mood : confirmed.mood,
-        energy: pending.touched.includes('energy') ? pending.latest.energy : confirmed.energy,
-        source: pending.touched.includes('source') ? pending.latest.source : confirmed.source,
-      });
-      const doc = reconciled.hasText ? reconciled.keepingSpoken(confirmed) : new PageDocument();
-      JournalRules.check(doc);
-      const stamp = JournalWriting.stamp(loaded, row.f?.documentStamp?.[0] ?? null);
-      plan = Plan.running(new SavePageCommand({ day: this.day, ...doc.fields(), stamp }), [JournalWriting.prediction(this.day, doc, stamp)]);
-      plan.device('contentClock', ContentClock.pair(stamp));
+      const doc = PendingClaim.reconcile(Page.decode(Fields.record(row)).document, pending);
+      plan = JournalWriting.savePlan(this.day, doc, loaded);
     }
     JournalWriting.retire(pending.retirements, plan, loaded.moment);
     plan.device(pending.key, null);
@@ -432,11 +545,21 @@ export const JournalWriting = Object.freeze({
     }
     return plan;
   },
-  /** @param {JournalWriteState} loaded @param {Json | null} observed */
-  stamp(loaded, observed) {
-    try { return ContentClock.advance({ clock: loaded.clock, observed, now: loaded.moment.now.ms, actor: loaded.actor }); }
-    catch { throw new Violation('journal.contentClock', new Path('stamp'), { kind: 'custom', custom: 'exhausted' }); }
+  // The day's page saved whole to the account, stamped past the page and the clock this device has observed.
+  /** @param {LocalDay} day @param {PageDocument} doc @param {JournalWriteState} loaded */
+  savePlan(day, doc, loaded) {
+    let stamp;
+    try {
+      stamp = ContentClock.advance({ clock: loaded.clock, observed: loaded.page?.f?.documentStamp?.[0] ?? null, now: loaded.moment.now.ms, actor: loaded.actor });
+    } catch { throw new Violation('journal.contentClock', new Path('stamp'), { kind: 'custom', custom: 'exhausted' }); }
+    const plan = Plan.running(new SavePageCommand({ day, ...doc.fields(), stamp }), [JournalWriting.prediction(day, doc, stamp)]);
+    plan.device('contentClock', ContentClock.pair(stamp));
+    return plan;
   },
+  // An editor takes the page the store holds for its day exactly when it holds no writing and nothing typed in it is unsaved.
+  // What is typed next is saved over the whole page, so an account's page that stands is the one on the screen.
+  /** @param {PageDocument} doc @param {boolean} unsaved */
+  editorTakesPage(doc, unsaved) { return !unsaved && !doc.hasText; },
   // A refused claim's notice keeps speaking after a later save of its day: the account has not taken those words.
   /** @param {Record<string, Json>} rows the journal's device rows @param {DayInput} day */
   keepsRefusalNotices(rows, day) {

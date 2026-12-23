@@ -18,9 +18,10 @@ keeps the screen awake while it runs and saves through the engine; `talk/finger.
 a lock; and `talk/Talk.jsx` the rail's Talk, its lock and Stop, the Talk line in the band's place and the band.
 
 Only a body with non-whitespace text makes a journal day. Mood and energy alone never make a
-page. Blank drafts normalize before validation; a new blank draft queues no page command, and
-erasing anonymous writing cancels its claim while preserving invitation state. Clearing an account
-page keeps an invisible sync ordering marker so older offline saves cannot revive it.
+page. Blank drafts normalize before validation; one over a day the browser holds no writing for, its
+page absent or blank, queues no page command, and erasing anonymous writing cancels its claim while
+preserving invitation state. Clearing an account page's words keeps an invisible sync ordering marker
+so older offline saves cannot revive it.
 
 The canvas draws the replica this tab draws (`useSyncReplica`): while the shell has settled an account the engine's
 replica is not bound to, as when another tab signed someone else in, it draws nothing of that replica until the shell
@@ -28,18 +29,23 @@ catches up. A page restored from the back/forward cache keeps the canvas, what w
 due while the page was suspended lands once the engine is restored, unless another tab moved the seat meanwhile: what is
 typed belongs to the seat it was typed under (its binding, which a re-identify keeps), so that save is refused
 (`ReplicaChanged`) and lands in no other seat. `test/products/journal/boot.browser.test.js` boots the shell over a seeded
-browser copy in Chromium and proves all three. A save a seat change refuses, this tab's own sign-in included, leaves its
-words on the screen, unsaved: only the person's next change saves them, under the seat that stands
-(`test/products/journal/browser.test.js`).
+browser copy in Chromium and proves all three. What becomes of a refused save's words depends on who held the replica they
+were typed in. Typed while no account did, as in the moment before the shell knows who is signed in, they are saved by
+themselves into the seat that stands, as everything that replica held goes with a sign-in. Typed under an account, they stay
+on the screen, unsaved, and only the person's next change saves them there. Either way they join the page of the day the seat
+holds, account first, and never replace it (`test/products/journal/browser.test.js`).
+A tab cannot tell whether another tab's sign-in added or discarded the signed-out writing, so words typed here in the 600 ms
+before one that discarded it are saved into the account with the rest of their page.
 
 Typing shows at once and commits 600 ms after the last keystroke, one save for the burst. A mood or
 energy change, the page hiding and the editor unmounting save a staged body at once; a local day
-change carries it into today and saves it.
+change carries it into today and saves it. Typing on yesterday's words, their save still on its way, joins them to the page
+today already holds.
 The editor saves what it holds as typed: a page the device holds as `spoken` stays spoken under it
 (`PageDocument.keepingSpoken`), and a page emptied of words goes as typed. Words carried into a new day are
 typed on its page, which is `spoken` only when Talk has written into it.
 
-An anonymous save, or typing before an account's first read without a confirmed page, queues a
+An anonymous save, or one before an account's first read on a day this browser holds nothing for, queues a
 receipt-protected contribution claim. Anonymous replacements retain cumulative retirements.
 Binding and terminal refusals retain edits under the original receipt; they cannot enqueue a new
 claim. Reconciliation requires both the result and a same-epoch, digest-checked covering pull; one a sign-in or a sign-out
@@ -50,7 +56,17 @@ in one transaction. Invalid writing stays in an editor draft; failed transaction
 durable state and the editor keeps newer input available for retry. Pending text takes precedence
 over older refusal notices; a save dismisses its day's earlier notices in one write through the
 runner's replica port (`dismissNotices`), which reads the journal's device rows and keeps them all while
-a refused claim of that day still speaks for its words. Not now retires only the invitation.
+a refused claim of that day still speaks for its words. A refused claim whose page has been emptied leaves, its notice
+dismissed with it, and the account's own page stands again. No claim leaves while the editor of the page that reconciles it
+holds typing no save has taken, a staged body included (`holdClaims`): that typing is saved into the claim first. Another
+tab cannot see it, so a save says which page it was typed over where that was not the account's own (`SavePage`'s `typedOver`),
+and where another page stands since its words join that one, which comes first, and never replace it. Each save hands the page
+the next words are typed over to the save after it (`savePage`), so words typed while a joining save is under way join once.
+A key that comes before a page that came is drawn is an edit of the words the field still shows (`usePages`' `change`), and
+joins that page too.
+The editor draft keeps that page too, so what a reload finds joins the same way; a draft that names none, as an older build's,
+joins whatever page stands.
+Not now retires only the invitation.
 
 Sign-in counts written days and preserves device-only drafts; the engine pins their bytes before
 Add or Discard. Device work without writing adopts automatically, including invitation state and

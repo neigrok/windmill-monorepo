@@ -15,6 +15,7 @@ mod proven_texts;
 mod races;
 mod reads;
 mod retention;
+mod revisions;
 mod round_trips;
 mod serials;
 mod tools;

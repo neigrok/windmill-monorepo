@@ -270,8 +270,6 @@ struct UpdateFailure: View {
 // name that syncing is paused while it waits on the person. It stays at the bar's size at every text size.
 struct RoomMenu: View {
   @Bindable var app: AppModel
-  var inkEnabled = false
-  var inkFrames: Binding<[String: CGRect]> = .constant([:])
   var body: some View {
     Menu {
       Picker("Room", selection: Binding(get: { app.selectedRoom }, set: { app.switchRoom($0) })) {
@@ -286,20 +284,9 @@ struct RoomMenu: View {
         Image(systemName: "person.crop.circle")
       }.disabled(app.gym.accountTransition).accessibilityIdentifier("you")
     } label: {
-      Image(systemName: app.selectedRoom.symbol).inkAnchor("you", enabled: inkEnabled, frames: inkFrames)
+      Image(systemName: app.selectedRoom.symbol)
     }.accessibilityLabel(app.selectedRoom.title).accessibilityIdentifier("room-menu")
       .heldAtBarSize(Label(app.selectedRoom.title, systemImage: app.selectedRoom.symbol))
       .disabled(app.editorReadOnly)
-  }
-}
-
-extension View {
-  // Records a control's frame for the first-run ink notes while they are up.
-  func inkAnchor(_ name: String, enabled: Bool, frames: Binding<[String: CGRect]>) -> some View {
-    onGeometryChange(for: CGRect.self) { geometry in
-      enabled ? geometry.frame(in: .global) : .zero
-    } action: { frame in
-      if enabled { frames.wrappedValue[name] = frame }
-    }
   }
 }

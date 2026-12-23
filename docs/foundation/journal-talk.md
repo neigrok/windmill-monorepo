@@ -294,7 +294,8 @@ fails.
    writes only while the page's text is as the take or its recovery last saved it, a recovery being
    the take's only while every session it reads is one of the take's, and it ends a recovery under
    way. An Undo the store did not take is offered again while the page is still that one. A press
-   that begins another take ends the offer.
+   that begins another take ends the offer, and so does a tap on the page while the iPhone's bottom bar holds it
+   ([Talk on the iPhone](../design/ios/journal-talk.md#five-parts)).
 
 A session the service ends is read the same way: its `text` is placed and saved.
 
@@ -308,7 +309,7 @@ failed, the read as the take let go and the two after it, within a second: a fai
 gone by then, and one that stays, as a record that will not decode, stays until a read succeeds or the
 app is started again. Then the room says, in place of its usual line, which tells a person to try
 again where nothing can be tried: *Your words are saved. To write, close Windmill and open it again.*
-The band and its Undo are not shown while the page is held. A room opened over a store it still cannot
+The band and Undo are not shown while the page is held. A room opened over a store it still cannot
 read takes no typing until a read succeeds, since it shows no page it has read. (R-23)
 
 **Its day.** A take's own saves end at its day's end, `DAY_MARGIN` before the phone's midnight: a
@@ -388,6 +389,8 @@ the phone's account is changing or the room is held for it, a discard of a close
 - It writes only while the page's text has the mark's digest; the mark's lengths then say where
   each part stands. Otherwise it changes nothing but the mark. A mark whose head, blank line and
   parts do not give that page back byte for byte is no take's: it is cleared and nothing is written.
+- A take's words that have joined the account's page (engine A.3) stand in a page of another digest: what a take cut
+  off then had saved stays, and the words still arriving are not recovered.
 - A session's answer is stepped over the page as the editor has it saved (R-16): typing that waits
   unsaved is saved first, taking no hold and leaving the keyboard alone, so typing wins. Where that
   save does not commit, the answer is read again after `RESULT_POLL`. A write of the page is read
@@ -409,7 +412,8 @@ the phone's account is changing or the room is held for it, a discard of a close
 - **INV-2.** On the device that runs a take, nothing but the take changes the page's text while it
   runs, and only settled words are saved, but for the words §5.4 steps 2 and 3 and §5.5 step 5 save
   as they arrived. A change another device makes to the same page meanwhile meets the take's saves
-  as it would meet typing: the later save stands.
+  as it would meet typing: the later save stands. A page this device has yet to read, or whose claim the
+  account has yet to answer, is no such change: the take's words join it (engine A.3).
 - **INV-3.** A device sends audio only while a take is running and the app is in the foreground.
 - **INV-4.** Nothing of a take is logged or reported: no audio, no level, no word, no `callId` and
   no pass.

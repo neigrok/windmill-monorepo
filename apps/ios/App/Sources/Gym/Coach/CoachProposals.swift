@@ -290,8 +290,10 @@ extension GymModel {
     guard coachAccountAvailable, !authPaused else { error = String(localized: "Sign in to review this proposal."); return false }
     start()
     let decision: CoachQueuedDecision = apply ? .apply : .reject
-    let outcome = apply ? run(ApplyWorkoutProposal(proposal.id)) : run(DismissWorkoutProposal(proposal.id))
+    let outcome = apply ? run(ChangeWorkoutPlan(sessionId: proposal.sessionId, change: ApplyWorkoutProposal(proposal.id)))
+      : run(DismissWorkoutProposal(proposal.id))
     let ok = outcome != nil && outcome?.refusal == nil
+    if ok, apply { workout.reconcile() }
     // The replica whose queue holds the decision, nil once the log has answered it or when the queue cannot be read.
     let queuedIn: String?
     do {

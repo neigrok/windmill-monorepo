@@ -327,6 +327,9 @@ extension Contract {
            preferences: UserDefaults = UserDefaults(suiteName: UUID().uuidString)!, services: AiServicesModel = .answered(on: [.talk])) throws -> Rig {
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: start, rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
                                deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    // A phone that has read its journal: on a day it has not read, a page written is a claim (engine A.3).
+    engine.sync()
+
     let replica = InterleavedReplica(engine.replica)
     let zone = PlayedZone(offsetSeconds)
     let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: zone)

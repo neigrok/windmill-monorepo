@@ -69,6 +69,9 @@ where
                     match self.store.write(&owner, &epoch).await {
                         Ok(write) => (write, refreshed),
                         Err(OpenError::Erased) => (self.store.maintain().await?, refresh.unlist()),
+                        Err(OpenError::Fenced) => {
+                            unreachable!("a fence stands only over an account that owns no tree")
+                        }
                         Err(OpenError::Store(fault)) => return Err(fault.into()),
                     }
                 }

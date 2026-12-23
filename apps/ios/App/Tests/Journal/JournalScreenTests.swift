@@ -10,6 +10,7 @@ import SyncCore
 import SyncModelServer
 import SyncSchema
 import SyncTesting
+import WindmillPlatform
 @testable import Windmill
 
 // The engine as the journal reads it, counting each read of the clock.
@@ -106,7 +107,32 @@ nonisolated final class ClockCountingReplica: Replica {
   // The date line keeps the design's order in English, the weekday, the day and the month, its names from the formatter.
   @Test func theDateLineReadsWeekdayDayMonthInCapitals() throws {
     try #require(Locale.app.language.languageCode == "en")
-    #expect(["2026-09-23", "2026-12-01"].map { JournalScreen.date(LocalDay($0)!) } == ["WED 23 SEP", "TUE 1 DEC"])
+    #expect(["2026-09-23", "2026-12-01"].map { JournalDateStamp.text(LocalDay($0)!) } == ["WED 23 SEP", "TUE 1 DEC"])
+  }
+
+  // The question before a delete names the page's day, with its year once that is not this year (J.9).
+  @Test func theDeleteQuestionNamesTheDay() throws {
+    let thisYear = try #require(LocalDay("2026-09-24")), lastYear = try #require(LocalDay("2025-09-24"))
+    let style = Date.FormatStyle.app(in: .gmt).day().month(.wide)
+    #expect([thisYear, lastYear].map { JournalPageMenu.question($0, today: thisYear) } == [
+      "Delete \(JournalDateStamp.noon(thisYear).formatted(style))?", "Delete \(JournalDateStamp.noon(lastYear).formatted(style.year()))?"
+    ])
+  }
+
+  // A tap on the canvas lets go of words selected on a page that is only read, but one on that page leaves them to UIKit.
+  @Test func selectedWordsAreLetGoOnceAndNotByTheirOwnPage() {
+    let selection = PageSelection()
+    let (first, second) = (UITextView(), UITextView())
+    (first.text, second.text) = ("Monday words", "Tuesday words")
+    first.selectedRange = NSRange(location: 0, length: 6)
+    selection.hold(first, day: "2026-09-21")
+
+    #expect(!selection.clear(besides: "2026-09-21") && first.selectedRange.length == 6)
+    second.selectedRange = NSRange(location: 0, length: 7)
+    selection.hold(second, day: "2026-09-22")
+    #expect(first.selectedRange.length == 0 && second.selectedRange.length == 7)
+    #expect(selection.clear() && second.selectedRange.length == 0)
+    #expect(!selection.clear())
   }
 
   @Test func inkFontIsRegisteredFromTheAppBundle() throws {
@@ -118,8 +144,7 @@ nonisolated final class ClockCountingReplica: Replica {
   @Test(arguments: [140.0, 160, 180, 200, 220, 240, 320], [24.0, 32, 40])
   func inkLetteringPreservesCompleteGlyphOutlines(width: Double, size: Double) throws {
     let font = CTFontCreateWithName("Caveat-Regular" as CFString, size, nil)
-    for text in ["Your journal", "You, and settings", "Today’s page", "Saves as you go.",
-                 "Just start typing", "Just start\ntyping", "Tap to write"] {
+    for text in ["Just start typing", "Just start\ntyping"] {
       let words = text.split(whereSeparator: \.isWhitespace).map(String.init)
       var renderedTexts: Set<String> = [text]
       for start in words.indices {
@@ -148,47 +173,47 @@ nonisolated final class ClockCountingReplica: Replica {
   }
 
   func renderedInkBounds(_ text: String, size: Double, width: Double) throws -> CGRect {
-    let renderer = ImageRenderer(content: InkLabel(text: text, size: size, width: width, index: 0, dim: false, visible: true).lettering)
+    let renderer = ImageRenderer(content: InkLabel(text: text, size: size, width: width, visible: true).lettering)
     renderer.proposedSize = ProposedViewSize(width: width, height: nil)
     renderer.scale = 3
     let image = try #require(renderer.cgImage)
     return try paintedInkBounds(image, scale: renderer.scale)
   }
 
-  @Test(arguments: [24.0, 40]) func nativeInkLetteringPreservesCompleteGlyphOutlines(size: Double) async throws {
+  // The note as the page draws it: one line, and broken over two at the largest text.
+  @Test(arguments: [("Just start typing", 24.0), ("Just start\ntyping", 40.0)])
+  func nativeInkLetteringPreservesCompleteGlyphOutlines(text: String, size: Double) async throws {
     let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
     let font = CTFontCreateWithName("Caveat-Regular" as CFString, size, nil)
-    for text in ["Your journal", "Just start\ntyping"] {
-      let window = UIWindow(windowScene: scene)
-      window.frame = CGRect(x: 0, y: 0, width: 300, height: 180)
-      window.backgroundColor = .clear
-      let host = UIHostingController(rootView: InkLabel(text: text, size: size, width: 240, index: 0, dim: false, visible: true).lettering
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).ignoresSafeArea())
-      host.view.backgroundColor = .clear
-      host.view.isOpaque = false
-      window.rootViewController = host
-      defer { window.isHidden = true; window.rootViewController = nil }
-      window.isHidden = false
-      host.view.layoutIfNeeded()
-      try await Task.sleep(for: .milliseconds(100))
-      host.view.layoutIfNeeded()
-      let format = UIGraphicsImageRendererFormat()
-      format.scale = 3; format.opaque = false
-      let snapshot = UIGraphicsImageRenderer(size: host.view.bounds.size, format: format).image { _ in
-        #expect(host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true))
-      }
-      let actual = try paintedInkBounds(#require(snapshot.cgImage), scale: snapshot.scale)
-      let outlines = text.split(separator: "\n").map { line in
-        CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(NSAttributedString(string: String(line),
-          attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])), .useGlyphPathBounds)
-      }
-      let expected = outlines.reduce(CGRect.null) { $0.union($1) }
-      #expect(actual.width + 2.0 / 3 >= expected.width,
-              "Native Caveat clipping: \(text), size \(size); painted \(actual.width), glyph paths \(expected.width)")
-      #expect(actual.width <= expected.width + 2,
-              "Native ink snapshot contains unexpected paint: \(text), size \(size); painted \(actual.width), glyph paths \(expected.width)")
-      if !text.contains("\n") { #expect(actual.height + 2.0 / 3 >= expected.height) }
+    let window = UIWindow(windowScene: scene)
+    window.frame = CGRect(x: 0, y: 0, width: 300, height: 180)
+    window.backgroundColor = .clear
+    let host = UIHostingController(rootView: InkLabel(text: text, size: size, width: 240, visible: true).lettering
+      .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).ignoresSafeArea())
+    host.view.backgroundColor = .clear
+    host.view.isOpaque = false
+    window.rootViewController = host
+    defer { window.isHidden = true; window.rootViewController = nil }
+    window.isHidden = false
+    host.view.layoutIfNeeded()
+    try await Task.sleep(for: .milliseconds(100))
+    host.view.layoutIfNeeded()
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 3; format.opaque = false
+    let snapshot = UIGraphicsImageRenderer(size: host.view.bounds.size, format: format).image { _ in
+      #expect(host.view.drawHierarchy(in: host.view.bounds, afterScreenUpdates: true))
     }
+    let actual = try paintedInkBounds(#require(snapshot.cgImage), scale: snapshot.scale)
+    let outlines = text.split(separator: "\n").map { line in
+      CTLineGetBoundsWithOptions(CTLineCreateWithAttributedString(NSAttributedString(string: String(line),
+        attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font])), .useGlyphPathBounds)
+    }
+    let expected = outlines.reduce(CGRect.null) { $0.union($1) }
+    #expect(actual.width + 2.0 / 3 >= expected.width,
+            "Native Caveat clipping: \(text), size \(size); painted \(actual.width), glyph paths \(expected.width)")
+    #expect(actual.width <= expected.width + 2,
+            "Native ink snapshot contains unexpected paint: \(text), size \(size); painted \(actual.width), glyph paths \(expected.width)")
+    if !text.contains("\n") { #expect(actual.height + 2.0 / 3 >= expected.height) }
   }
 
   func paintedInkBounds(_ image: CGImage, scale: CGFloat) throws -> CGRect {
@@ -278,12 +303,10 @@ nonisolated final class ClockCountingReplica: Replica {
       defer { view.resignFirstResponder(); editor.removeFromSuperview() }
       var published = "aaaa", reports = [String?]()
       var reportedBeforePublication = false
-      let binding = Binding(get: { published }, set: { value in
+      let coordinator = JournalBodyText(text: published, focused: .constant(edit.focused), fontSize: 17, didType: { text, _ in
         reportedBeforePublication = !reports.isEmpty
-        published = value
-      })
-      let coordinator = JournalBodyText(text: binding, focused: .constant(edit.focused), fontSize: 17,
-                                        didEditAtEnd: { reports.append($0) }).makeCoordinator()
+        published = text
+      }, didEditAtEnd: { reports.append($0) }).makeCoordinator()
       coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
       view.delegate = coordinator
       if edit.focused { #expect(view.becomeFirstResponder()) }
@@ -350,15 +373,165 @@ nonisolated final class ClockCountingReplica: Replica {
     }
   }
 
-  @Test func reentrantBindingUpdateCannotRewindTyping() {
+  // A pause in the middle of a composition saves the words as they stand and the account takes their claim: the page waits for
+  // the input method, then the finished words, or the marked ones accepted as they stand, are in the page they joined.
+  @Test(arguments: [nil, "\u{65E5}\u{672C}"]) func aPageJoinedWhileWordsAreComposedWaitsForThem(_ committed: String?) throws {
+    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
+                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let writer = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let today = try writer.moment().today
+    _ = try writer.run(SavePage(day: today, document: PageDocument(body: "Account words.")))
+
+    let here = elsewhere.device()
+    let written = PendingClaim(day: today, claimId: "early-words", document: PageDocument(body: "Early words. "), retirements: [:])
+    let claim = try ClaimPageCommand(day: today, document: written.latest, claimId: written.claimId)
+    _ = try here.replica.commit(Journal.scope, Gesture(changes: [], command: Command(name: ClaimPageCommand.name,
+      args: .object(JSON.Object(uniqueKeysWithValues: claim.args.map { ($0.key, $0.value) }))), local: [DeviceWrite(key: written.key, value: written.json)]))
+
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
+    let app = try AppModel(runner: ActionRunner(replica: here.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+                           preferences: preferences)
+    app.openJournal(); app.journal.editing = true
+    #expect(app.journal.document.body == "Early words. ")
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+    let window = UIWindow(windowScene: scene)
+    let host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app))
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer {
+      app.journal.saveTask?.cancel()
+      window.isHidden = true
+      window.rootViewController = nil
+      previousKeyWindow?.makeKeyAndVisible()
+    }
+    host.view.layoutIfNeeded()
+    func descendants(_ view: UIView) -> [UIView] {
+      view.subviews.flatMap { [$0] + descendants($0) }
+    }
+    let text = try #require(descendants(host.view).compactMap { $0 as? JournalTextView }.first)
+    #expect(text.becomeFirstResponder())
+    text.selectedRange = NSRange(location: text.textStorage.length, length: 0)
+
+    text.setMarkedText("\u{306B}", selectedRange: NSRange(location: 1, length: 0))
+    #expect(app.journal.save())
+    elsewhere.sync(); app.journal.refresh()
+    host.view.layoutIfNeeded()
+    #expect(text.text == "Early words. \u{306B}" && app.journal.document.body == "Early words. \u{306B}")
+
+    if let committed { text.insertText(committed) } else { text.unmarkText() }
+    #expect(app.journal.save())
+    host.view.layoutIfNeeded()
+    let joined = "Account words.\n\nEarly words. " + (committed ?? "\u{306B}")
+    #expect(text.text == joined && app.journal.document.body == joined)
+    elsewhere.sync(); app.journal.refresh()
+    #expect(app.journal.room?.days.map(\.document.body) == [joined] && app.journal.room?.days.first?.backup == .backedUp)
+  }
+
+  // The page takes other words in and the next keys come before the text view has drawn it: two changes in one turn, as an
+  // autocorrected word and its space are, or a composition, which keeps the view from drawing until it ends. What the keys
+  // leave joins the page and never replaces it, whether the first key of the new day brought its page, the room's own read
+  // did, over yesterday's page left blank, or the day's page was only now read.
+  @Test(arguments: ["the day turns", "the day turns on a composition", "the day turns on a blank page", "the page is read"])
+  func keysBeforeAJoinedPageIsDrawnJoinItToo(_ order: String) throws {
+    let elsewhere = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "account-a",
+                                  rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+                                  deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let account = ActionRunner(replica: elsewhere.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    elsewhere.sync()
+    let phone = elsewhere.device()
+    let turns = order != "the page is read", blank = order == "the day turns on a blank page"
+    if turns { elsewhere.sync() }
+
+    let preferences = UserDefaults(suiteName: UUID().uuidString)!
+    AiServicesModel.keep(answeredOn: AiFeature.allCases, in: preferences)
+    let app = try AppModel(runner: ActionRunner(replica: phone.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+                           preferences: preferences)
+    app.openJournal(); app.journal.editing = true
+    if !blank { app.journal.type("Early words"); #expect(app.journal.save()) }
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let previousKeyWindow = scene.windows.first(where: \.isKeyWindow)
+    let window = UIWindow(windowScene: scene)
+    let host = UIHostingController(rootView: JournalScreen(model: app.journal, app: app))
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer {
+      app.journal.saveTask?.cancel()
+      window.isHidden = true
+      window.rootViewController = nil
+      previousKeyWindow?.makeKeyAndVisible()
+    }
+    host.view.layoutIfNeeded()
+    func descendants(_ view: UIView) -> [UIView] {
+      view.subviews.flatMap { [$0] + descendants($0) }
+    }
+    let text = try #require(descendants(host.view).compactMap { $0 as? JournalTextView }.first)
+    #expect(text.becomeFirstResponder())
+    text.selectedRange = NSRange(location: text.textStorage.length, length: 0)
+
+    if turns { elsewhere.advance(ms: 43_260_000) }
+    _ = try account.run(SavePage(day: try account.moment().today, document: PageDocument(body: "Account words.")))
+    elsewhere.sync()
+    if blank || !turns { app.journal.refresh() }
+
+    let typed: String
+    switch order {
+    case "the day turns on a composition":
+      text.setMarkedText("\u{306B}", selectedRange: NSRange(location: 1, length: 0)); host.view.layoutIfNeeded()
+      text.setMarkedText("\u{306B}\u{307B}", selectedRange: NSRange(location: 2, length: 0)); host.view.layoutIfNeeded()
+      text.insertText("\u{65E5}\u{672C}")
+      typed = "Early words\u{65E5}\u{672C}"
+    case "the day turns on a blank page":
+      text.insertText("Late"); text.insertText(" words")
+      typed = "Late words"
+    default:
+      text.insertText(" and"); text.insertText(" more")
+      typed = "Early words and more"
+    }
+    #expect(app.journal.save())
+    host.view.layoutIfNeeded()
+
+    let joined = "Account words.\n\n" + typed
+    #expect(text.text == joined && app.journal.document.body == joined)
+    elsewhere.sync(); app.journal.refresh(); elsewhere.sync()
+    #expect(try account.read(Journal.scope) { try JournalRoom($0).days.map(\.document.body) } == (turns && !blank ? ["Early words", joined] : [joined]))
+  }
+
+  // A text view that leaves in the middle of a composition tells no end of it; the next one's session begins without it.
+  @Test func anEditingSessionBeginsWithNothingComposed() throws {
+    let (_, app) = try JournalModelTests().fixture()
+    app.openJournal(); app.journal.editing = true
+    func shown() -> (view: JournalTextView, coordinator: JournalBodyText.Coordinator) {
+      let view = editor(app.journal.document.body).textView
+      let coordinator = JournalBodyText(text: app.journal.document.body, focused: .constant(true), fontSize: 17,
+                                        didType: { app.journal.type($0, over: $1) }, didCompose: { app.journal.composing = $0 }).makeCoordinator()
+      view.delegate = coordinator
+      return (view, coordinator)
+    }
+
+    let left = shown()
+    left.view.setMarkedText("\u{306B}", selectedRange: NSRange(location: 1, length: 0))
+    #expect(app.journal.save() && app.journal.typingUnsaved)
+    left.view.delegate = nil
+
+    let next = shown()
+    next.coordinator.textViewDidBeginEditing(next.view)
+    #expect(!app.journal.typingUnsaved && app.journal.document.body == "\u{306B}")
+  }
+
+  @Test func anUpdateReenteredByAChangeCannotRewindTyping() {
     let view = editor("A page.").textView
     var published = view.text ?? ""
-    let coordinator = JournalBodyText(text: .constant(published), focused: .constant(true), fontSize: 17).makeCoordinator()
-    let text = Binding(get: { published }, set: { value in
+    let coordinator = JournalBodyText(text: published, focused: .constant(true), fontSize: 17).makeCoordinator()
+    coordinator.parent = JournalBodyText(text: published, focused: .constant(true), fontSize: 17, didType: { text, shown in
+      #expect(shown == published)
       coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
-      published = value
+      published = text
     })
-    coordinator.parent = JournalBodyText(text: text, focused: .constant(true), fontSize: 17)
     coordinator.updateText(view, text: published, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
     view.selectedRange = NSRange(location: published.utf16.count, length: 0)
     view.delegate = coordinator
@@ -391,7 +564,7 @@ nonisolated final class ClockCountingReplica: Replica {
     let view = JournalTextView()
     view.frame = CGRect(x: 0, y: 0, width: 320, height: 300)
     controller.view.addSubview(view)
-    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(false), fontSize: 17).makeCoordinator()
+    let coordinator = JournalBodyText(text: "", focused: .constant(false), fontSize: 17).makeCoordinator()
 
     let arriving = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [NSRange(location: 11, length: 9), NSRange(location: 21, length: 4)], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to Then", styling: arriving, fades: true)
@@ -422,7 +595,7 @@ nonisolated final class ClockCountingReplica: Replica {
   // of the words the recovery put in place, and the next keystroke lands after them (R-16).
   @Test func aPageReadIntoTheEditorKeepsTheCaretAtItsOffset() {
     let view = editor("").textView
-    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(true), fontSize: 17).makeCoordinator()
+    let coordinator = JournalBodyText(text: "", focused: .constant(true), fontSize: 17).makeCoordinator()
     let styling = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to", styling: styling, fades: false)
     view.selectedRange = NSRange(location: 20, length: 0)
@@ -444,7 +617,7 @@ nonisolated final class ClockCountingReplica: Replica {
                     (NSRange(location: 0, length: 43), NSRange(location: 0, length: 44))])
   func aTextReplacedUnderASelectionKeepsItsPlaceInTheText(_ selection: NSRange, _ kept: NSRange) {
     let view = editor("").textView
-    let coordinator = JournalBodyText(text: .constant(""), focused: .constant(true), fontSize: 17).makeCoordinator()
+    let coordinator = JournalBodyText(text: "", focused: .constant(true), fontSize: 17).makeCoordinator()
     let styling = JournalBodyText.Coordinator.Styling(fontSize: 17, unsettled: [], underlined: false)
     coordinator.updateText(view, text: "Up early.\n\nWalked to the shop. Home by six.", styling: styling, fades: false)
     view.selectedRange = selection
@@ -486,7 +659,7 @@ nonisolated final class ClockCountingReplica: Replica {
     let initial = "An e\u{301} before. I remembered the cafe\u{301} by the river."
     let revised = initial.precomposedStringWithCanonicalMapping
     let view = editor(initial).textView
-    let coordinator = JournalBodyText(text: .constant(initial), focused: .constant(false), fontSize: 17).makeCoordinator()
+    let coordinator = JournalBodyText(text: initial, focused: .constant(false), fontSize: 17).makeCoordinator()
     coordinator.updateText(view, text: initial, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
     coordinator.updateText(view, text: revised, styling: .init(fontSize: 17, unsettled: [], underlined: false), fades: false)
     #expect((view.text ?? "").utf8.elementsEqual(revised.utf8))

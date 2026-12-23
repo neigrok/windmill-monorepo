@@ -79,6 +79,7 @@
       "days": [
         "2026-10-01"
       ],
+      "emptied": [],
       "serverNow": 1760000000000
     },
     "expect": {
@@ -3116,6 +3117,7 @@
       "days": [
         "day0"
       ],
+      "emptied": [],
       "serverNow": 1760000000000
     },
     "expect": {
@@ -4021,6 +4023,7 @@
       "days": [
         "day0"
       ],
+      "emptied": [],
       "serverNow": 1760000000000
     },
     "expect": {
@@ -4112,6 +4115,7 @@
       "days": [
         "2026-10-01"
       ],
+      "emptied": [],
       "serverNow": 1760000000000
     },
     "expect": {
@@ -4140,6 +4144,7 @@
       "days": [
         "2026-10-01"
       ],
+      "emptied": [],
       "serverNow": 1760000000000
     },
     "expect": {
@@ -4229,6 +4234,7 @@
       "days": [
         "2026-10-01"
       ],
+      "emptied": [],
       "serverNow": 1760000000000
     },
     "expect": {
@@ -4245,6 +4251,118 @@
         3,
         2,
         1
+      ]
+    }
+  },
+  {
+    "name": "an emptied day keeps none and every other day keeps all it had",
+    "input": {
+      "revisions": [
+        {
+          "day": "2026-10-01",
+          "rev": 14,
+          "bytes": 4,
+          "archivedAt": 1760000000000
+        },
+        {
+          "day": "untouched",
+          "rev": 13,
+          "bytes": 4,
+          "archivedAt": 1759999999999
+        },
+        {
+          "day": "untouched",
+          "rev": 12,
+          "bytes": 4,
+          "archivedAt": 1759999999998
+        },
+        {
+          "day": "untouched",
+          "rev": 11,
+          "bytes": 4,
+          "archivedAt": 1759999999997
+        },
+        {
+          "day": "untouched",
+          "rev": 10,
+          "bytes": 4,
+          "archivedAt": 1759999999996
+        },
+        {
+          "day": "untouched",
+          "rev": 9,
+          "bytes": 4,
+          "archivedAt": 1759999999995
+        },
+        {
+          "day": "untouched",
+          "rev": 8,
+          "bytes": 4,
+          "archivedAt": 1759999999994
+        },
+        {
+          "day": "untouched",
+          "rev": 7,
+          "bytes": 4,
+          "archivedAt": 1759999999993
+        },
+        {
+          "day": "untouched",
+          "rev": 6,
+          "bytes": 4,
+          "archivedAt": 1759999999992
+        },
+        {
+          "day": "untouched",
+          "rev": 5,
+          "bytes": 4,
+          "archivedAt": 1759999999991
+        },
+        {
+          "day": "untouched",
+          "rev": 4,
+          "bytes": 4,
+          "archivedAt": 1759999999990
+        },
+        {
+          "day": "untouched",
+          "rev": 3,
+          "bytes": 4,
+          "archivedAt": 1759999999989
+        },
+        {
+          "day": "untouched",
+          "rev": 2,
+          "bytes": 4,
+          "archivedAt": 1752137600000
+        },
+        {
+          "day": "2026-10-01",
+          "rev": 1,
+          "bytes": 4,
+          "archivedAt": 1752051200000
+        }
+      ],
+      "days": [],
+      "emptied": [
+        "2026-10-01"
+      ],
+      "serverNow": 1760000000000
+    },
+    "expect": {
+      "kept": [
+        13,
+        12,
+        11,
+        10,
+        9,
+        8,
+        7,
+        6,
+        5,
+        4,
+        3,
+        2
       ]
     }
   }

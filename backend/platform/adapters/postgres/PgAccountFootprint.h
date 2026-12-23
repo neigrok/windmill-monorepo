@@ -1,6 +1,7 @@
 #pragma once
 
 #include "platform/adapters/postgres/PgPool.h"
+#include "platform/adapters/postgres/RoadmapOwing.h"
 #include "platform/ports/AccountFootprint.h"
 
 #include <memory>
@@ -26,17 +27,20 @@ public:
   // Identifiers cannot be bound as parameters, so they are spliced — and validated here at
   // construction against [a-z_][a-z0-9_]*. A malformed probe takes the server down at boot.
   PgAccountFootprint(std::shared_ptr<PgPool> pool, std::vector<OwnedTable> probes,
-                     std::shared_ptr<AccountFootprint> elsewhere = nullptr);
+                     std::shared_ptr<ServiceFootprint> elsewhere = nullptr);
 
-  // Unlocked: a link's pre-check, before it spends anything.
+  // Unlocked: a link's pre-check, before it spends anything, which fences nothing.
   bool anyData(const UserId& userId) override;
-  // The account's row locked in `txn` first, so nothing of its own is written here before `txn` ends.
-  bool lockAndCheck(pqxx::transaction_base& txn, const UserId& userId);
+  // The account's row locked in `txn` first, so nothing of its own is written here before `txn` ends; only an account the
+  // probes find empty is asked of `elsewhere`, under that lock and the order of the release its link holds, which fences
+  // it there where it holds nothing.
+  LockedFootprint lockAndCheck(pqxx::transaction_base& txn, const UserId& userId,
+                               const RoadmapOwing::HeldRelease& held);
 
 private:
   std::shared_ptr<PgPool> pool_;
   std::string query_;
-  std::shared_ptr<AccountFootprint> elsewhere_;
+  std::shared_ptr<ServiceFootprint> elsewhere_;
 };
 
 }

@@ -191,13 +191,11 @@ enum AppProject {
     let settings = entry.settings, kind = settings["PRODUCT_TYPE"] ?? ""
     guard targetTypes.contains(kind) else { return ["\(entry.place): a \(kind)"] }
     let groups = settings["SWIFT_WARNINGS_AS_WARNINGS_GROUPS"] ?? "", toolchain = settings["TOOLCHAINS"] ?? ""
-    // The flags Xcode itself supplies to a test bundle: the testing plugin (to a unit test bundle from Xcode 27), with the
-    // alias that keeps Swift Testing out of a UI test bundle. Written project flags remain forbidden.
+    // The flag Xcode itself supplies to a test bundle: the testing plugin. Written project flags remain forbidden.
     let testingPlugin = "-plugin-path \(settings["TOOLCHAIN_DIR"] ?? "")/usr/lib/swift/host/plugins/testing"
     let xcodeSwiftFlags: String? =
       switch kind {
-      case "com.apple.product-type.bundle.ui-testing": "-module-alias Testing=_Testing_Unavailable \(testingPlugin)"
-      case "com.apple.product-type.bundle.unit-test": testingPlugin
+      case "com.apple.product-type.bundle.ui-testing", "com.apple.product-type.bundle.unit-test": testingPlugin
       default: nil
       }
     let unset = ["OTHER_SWIFT_FLAGS", "SWIFT_EXEC", "SWIFT_USE_INTEGRATED_DRIVER"].map { key in

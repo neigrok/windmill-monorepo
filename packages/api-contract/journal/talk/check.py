@@ -76,6 +76,9 @@ PINS = {
         '§5.6 writes only while the page has the digest': ['a guarded save writes while the page has the digest',
                                                          'a guarded save changes nothing once the page has changed',
                                                          'the mark is cleared on a page that has changed'],
+        'engine A.3, a day not yet read': ['words spoken before the day was read join the page the account holds',
+                                           'the next settled turn takes the place of the words that joined the page',
+                                           'a passage emptied after it joined the page leaves the account its words'],
         'domain kit Appendix C, pending edits': ['a bound day with a pending claim keeps the words in its claim, with the mark'],
     },
     'takes': {
@@ -264,6 +267,14 @@ def check_pauses(document):
     return len(document)
 
 
+# The page `drawn` once words saved before as `over` are `body`: in their place at its end, else after it (engine A.3).
+def joined(drawn, over, body):
+    if drawn == over: return body
+    suffix = '\n\n' + over.lstrip(WHITESPACE)
+    head = drawn[:-len(suffix)] if over.strip(WHITESPACE) and drawn.endswith(suffix) else drawn
+    return '\n\n'.join(part for part in (head.rstrip(WHITESPACE), body.lstrip(WHITESPACE)) if part)
+
+
 def check_saves(document, shape):
     for case in vectors(document, PINS['saves.json']):
         try:
@@ -271,7 +282,7 @@ def check_saves(document, shape):
             wire.fields({key: value for key, value in scene.items() if key != 'devices'}, 'action input records ids now offsetSeconds actor')
             require(scene['action'] == 'SaveSpoken', 'unknown save action')
             given = scene['input']
-            wire.fields(given, 'day body source mark whilePage')
+            wire.fields({key: value for key, value in given.items() if key != 'typedOver'}, 'day body source mark whilePage')
             require(given['source'] in {'typed', 'spoken'} and (given['body'] is None or isinstance(given['body'], str)), 'a save holds a body or null, and a source')
             row = next((record for record in scene['records']['drawn'] if record['t'] == 'page' and record['id'] == given['day']), None)
             drawn = row['x']['body']['text'] if row else ''
@@ -296,10 +307,13 @@ def check_saves(document, shape):
                 if given['body'] is None:
                     require(gesture['cmd'] is None and gesture['predict'] == [] and keys == ['talkTake'], 'the mark alone wrote more than the mark')
                 elif gesture['cmd'] is not None:
-                    args, hasText = gesture['cmd']['args'], given['body'].strip(WHITESPACE) != ''
-                    require(gesture['cmd']['name'] == 'journal.savePage' and args['day'] == given['day'] and args['body'] == given['body'], 'the command saves another page')
-                    require(args['source'] == (given['source'] if hasText else 'typed'), 'the command saves another source')
-                    require(gesture['predict'][0]['x']['body']['text'] == given['body'] and 'contentClock' in keys, 'the prediction or the clock differs')
+                    over = given.get('typedOver')
+                    body = given['body'] if over is None else joined(drawn, over['body'], given['body'])
+                    source = 'spoken' if over is not None and row['f']['source'][0] == 'spoken' else given['source']
+                    args, hasText = gesture['cmd']['args'], body.strip(WHITESPACE) != ''
+                    require(gesture['cmd']['name'] == 'journal.savePage' and args['day'] == given['day'] and args['body'] == body, 'the command saves another page')
+                    require(args['source'] == (source if hasText else 'typed'), 'the command saves another source')
+                    require(gesture['predict'][0]['x']['body']['text'] == body and 'contentClock' in keys, 'the prediction or the clock differs')
         except (KeyError, IndexError, TypeError) as error:
             raise ValueError(case['name'] + ': malformed scene') from error
         except ValueError as error:
@@ -454,6 +468,8 @@ def negative_probes(documents, reasons=None):
         'a guarded save that writes over a changed page': lambda docs: scene(docs, 'a guarded save changes nothing once the page has changed')['expect'].update(
             decision=scene(docs, 'a guarded save writes while the page has the digest')['expect']['decision']),
         'a clear of the mark that a changed page stops': lambda docs: scene(docs, 'the mark is cleared on a page that has changed')['expect'].update(decision={'unchanged': {'result': None}}),
+        'a save that writes over a page the phone had not read': lambda docs: scene(docs, 'words spoken before the day was read join the page the account holds')['expect'].update(
+            decision=scene(docs, 'spoken words on a day with no page create it')['expect']['decision']),
         'a save into another day': lambda docs: scene(docs, 'a day that is no longer today is refused and nothing is written')['expect'].update(decision={'unchanged': {'result': None}}),
         'a mark written with no session': lambda docs: out(docs, 'open-and-end', 0)['mark'].update(sessions=[]),
         'a mark written for a text delta': lambda docs: out(docs, 'open-and-end', 3)['mark']['sessions'][0].update(heardAt=story(docs, 'open-and-end')['steps'][3]['at']),

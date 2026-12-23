@@ -2,7 +2,7 @@
   "roadmap.export.action": "Экспорт деревьев",
   "roadmap.export.detail": "Архив .zip с Markdown, по файлу на дерево, с инструкциями.",
   "roadmap.export.done": "{count, plural, one {Экспортирована # карта.} few {Экспортировано # карты.} many {Экспортировано # карт.} other {Экспортировано # карты.}}",
-  "roadmap.export.failed": "Сейчас не удалось собрать экспорт — попробуй ещё раз.",
+  "roadmap.export.failed": "Не удалось подготовить экспорт — попробуй ещё раз.",
   "roadmap.export.label": "Экспорт",
   "roadmap.export.nothing": "Карт для экспорта пока нет.",
   "roadmap.export.partial": "Экспортировано {count} из {total, plural, one {# карты} few {# карт} many {# карт} other {# карты}}.",

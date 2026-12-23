@@ -1,12 +1,13 @@
 # Deploying windmill-backend
 
-Backend CI publishes the server, embedder, subscription, AI and analytics service images. The deploy
+Backend CI publishes the server, embedder, subscription, AI, analytics and roadmap service images. The deploy
 workflow runs the stack on one VPS under `docker compose`. That second workflow runs itself, and refuses to run on
 anything but a SUCCESSFUL `push`-triggered Backend CI/CD on `main` — a red `ctest`, a branch, or a
 pull request all stop at the image. It deploys the sha that passed, never `:latest`, so two pushes in
 a row cannot ship each other's binary. A manual dispatch runs from `main` and requires a full image
-commit SHA. The server, migration, subscription, AI and analytics services are pinned to the inspected Docker
-content IDs before promotion, the analytics service only while it is deployed ([below](#the-analytics-service)). The
+commit SHA. The server, migration, subscription, AI, analytics and roadmap services are pinned to the inspected Docker
+content IDs before promotion, the analytics service only while it is deployed ([below](#the-analytics-service)), and
+the roadmap service likewise ([below](#the-roadmap-service)). The
 backend and each service get a new image only from a commit that changes what it is built from; a commit that changes
 only a service replaces that service's container alone ([What a deploy replaces](#what-a-deploy-replaces)).
 Every candidate carries `sync-compatibility.json`, generated from the same composed registries as its
@@ -36,7 +37,7 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 ```
  push to main ─▶ build (the builder image, compiled once)
                    └▶ test (ctest in that image), postgres and e2e (against it)
-                        └▶ build-and-push (server, embedder, subscriptions, AI and analytics images ─▶ ghcr.io)
+                        └▶ build-and-push (server, embedder, subscriptions, AI, analytics and roadmap images ─▶ ghcr.io)
                              └▶ deploy.yml, automatically, on that run's success
 
  (or by hand) run deploy.yml ─▶ render ~/windmill/.env ─▶ ship compose + Caddyfile ─▶ prune + pull + up + migrate
@@ -47,12 +48,15 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
  │       │          ─▶  subscriptions :8082 (/v1/stores/* only)              │
  │       │          ─▶  ai :8084 (/v1/calls/* and /v1/allowance)               │
  │       │          ─▶  /srv/windmill-web (the rsynced SPA, file_server)     │
- │       │              subscriptions :8083 (internal-doors: server only)    │
+ │       │              subscriptions :8083 (internal-doors only)           │
  │       │              ai :8085 (internal; this network only)               │
  │       │              analytics (no listener; its own database alone)      │
+ │       │  (off)   ─▶  roadmap :8086 (roadmap's paths, once switched on)    │
+ │       │              roadmap :8087, server :8081 (internal-doors only)    │
  │       │              embedder :8081  (journal echo vectors; model mount)  │
  │       │              migrate (one-shot: applies db/schema.sql)            │
- │       │              subscriptions-db, ai-db, analytics-db (one-shots)    │
+ │       │              subscriptions-db, ai-db, analytics-db, roadmap-db   │
+ │       │              (one-shots, one database each)                       │
  │       │              db     :5432   postgres 16  (volume: pgdata)         │
  └───────┴──────────────────────────────────────────────────────────────────┘
    only :80/:443 are exposed, and only to Cloudflare's ranges
@@ -67,11 +71,13 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | The AI service image and its own checks | `/services/ai/Dockerfile`, `/.github/workflows/ai.yml` |
 | The subscription service's image and its own checks | `/services/subscriptions/Dockerfile`, `/.github/workflows/subscriptions.yml` |
 | The analytics service's image and its own checks | `/services/analytics/Dockerfile`, `/.github/workflows/analytics.yml` |
+| The roadmap service's image and its own checks | `/services/roadmap/Dockerfile`, `/.github/workflows/roadmap.yml` |
 | Deploy to the VPS (automatic on a green Backend CI/CD; renders `~/windmill/.env`) | `/.github/workflows/deploy.yml` |
 | VPS runtime topology | `deploy/docker-compose.yml` |
 | Promote the candidate files, prove Caddy loaded them, verify the ledger databases and start their services (runs on the VPS) | `deploy/deploy-production.sh` |
 | Disk report, and by choice a clean of unused images, build cache and the journal beyond 200 MB (by hand) | `/.github/workflows/ops-disk.yml` |
 | Count the roadmaps by owner and visibility and the pointers alive with no `opens` (by hand, never during a deploy; reads only) | `/.github/workflows/ops-subtree-inventory.yml` |
+| Count what gym and journal hold, for their move to services of their own (by hand, from `main`, never during a deploy; reads only, sealed) | `/.github/workflows/ops-gym-journal-census.yml`, `/.github/ops/gym-journal-census.sql` |
 | Read the AI service's operator door: a principal, the calls that carry a callId, one call, the calls since an instant, or the shared budgets (by hand; reads only, sealed) | `/.github/workflows/ops-ai-ledger.yml` |
 | Copy roadmap's data from the C++ database into the roadmap service's, or rehearse it, or start the roadmap service a copy left stopped (by hand, from `main`, never beside a deploy; sealed) | `/.github/workflows/ops-roadmap-copy.yml`, `/services/roadmap/tools/copy/host/` |
 | Pause the site or lift the pause (by hand) | `/.github/workflows/ops-maintenance.yml` |
@@ -81,6 +87,8 @@ newer one has deployed: nothing holds a re-run behind a newer release, and its b
 | The subscription service's database, its role and its `pg_hba.conf` rules (the `subscriptions-db` one-shot; shipped as `subscriptions-db.next` and promoted with the compose file), and `provision.sh`, the script every ledger one-shot runs | `deploy/subscriptions-db/` |
 | The AI ledger's `pg_hba.conf` rules, provisioned by the `ai-db` one-shot after subscription provisioning; shipped as `ai-db.next` and promoted with the compose file | `deploy/ai-db/` |
 | The analytics database's `pg_hba.conf` rules, and the rules and SQL of its reader of the backend's database (`reader.pg_hba.conf`, `reader.sql`), provisioned by the `analytics-db` one-shot after AI provisioning; shipped as `analytics-db.next` and promoted with the compose file | `deploy/analytics-db/` |
+| The roadmap database's `pg_hba.conf` rules, provisioned by the `roadmap-db` one-shot after AI provisioning; shipped as `roadmap-db.next` and promoted with the compose file | `deploy/roadmap-db/` |
+| Whether a rendered `.env` deploys the roadmap service, and what is wrong with its settings where they are not whole | `deploy/roadmap_settings.py` |
 | Env keys the deploy renders | `deploy/.env.example` |
 
 ## One-time VPS bootstrap
@@ -138,6 +146,7 @@ there before dispatching again.
 | `ANALYTICS_READER_DB_PASSWORD` | Optional: the password of `windmill_analytics_reader`, the analytics service's reader of the backend's database, 64 lowercase hex characters; empty provisions no reader ([below](#the-reader-of-the-backends-database)) |
 | `ANALYTICS_TIME_ZONE` | Optional: the owner's time zone as Postgres names it (`Europe/Berlin`, no abbreviation such as `CET`), in which the reader's functions count days and the analytics service makes its daily report at 09:00; empty provisions no reader and makes no report ([below](#the-reader-of-the-backends-database)) |
 | `ANALYTICS_TELEGRAM_TOKEN`, `ANALYTICS_TELEGRAM_CHAT_ID`, `ANALYTICS_TELEGRAM_OWNER_ID` | Optional, all three or none: the analytics service's bot token, the chat its alerts go to and the owner's Telegram user id; none leaves it sending nothing, and a set with one unset or malformed renders all three empty with a warning ([below](#the-analytics-service); [how to find each](../../services/analytics/RUNBOOK.md#connect-it-to-telegram)) |
+| `ROADMAP_DB_PASSWORD`, `ROADMAP_PLATFORM_SECRET`, `ROADMAP_INTERNAL_SECRET` | Optional, all three or none, each 64 lowercase hex characters and a value of its own: the roadmap database role's password, the bearer of the server's internal doors and the bearer of the service's own. None leaves the roadmap service undeployed; any other set refuses the deploy ([below](#the-roadmap-service)) |
 | `APPLE_TEAM_ID` | The ten-character Apple team identifier, which the web build writes into the iPhone app's association file ([below](#frontend)) |
 | `ACME_EMAIL` | Let's Encrypt contact address |
 
@@ -152,6 +161,7 @@ there before dispatching again.
 | `AI_PASS_KID`, `AI_PASS_MIN_VERSIONS` | Optional backend issuer key ID and JSON profile minimum versions; required when its seed is set. Compose fixes its environment to production. The pass door signs for the uses the object lists and answers any other `invalid_request`: production lists `gym.coach`, `journal.talk` and `roadmap.coach`, each at 1. The render does not check the object, and a server given one it cannot read does not start: read the variable before changing it and keep every key |
 | `AI_PASS_KEYS` | JSON object mapping key IDs to 32-byte public keys encoded as unpadded base64url; `{}` keeps public AI admission dark |
 | `WINDMILL_MCP_ALLOWED_ORIGINS` | comma-separated Origins, or empty for all |
+| `ROADMAP_ROUTES` | Optional: `on` sends roadmap's paths to the roadmap service; `off`, or unset, sends it nothing. It stays off until the cut-over ([below](#the-roadmap-service)) |
 
 Those two tables are the minimum that makes the deploy run, not the whole set. Every other key —
 vendor credentials, admin bearers, the reminder and nudge arming pairs — is read by `deploy.yml`'s
@@ -193,7 +203,8 @@ must be public.
   variables — only `POSTGRES_PASSWORD` is preserved from the host, beside the commit and image pins of
   each unit it keeps ([What a deploy replaces](#what-a-deploy-replaces)) — and refuses before touching the
   box if `DOMAIN_APP`, `DOMAIN_API`, `ACME_EMAIL`, `POSTGRES_PASSWORD`, `SUBSCRIPTIONS_DB_PASSWORD` or
-  `RESEND_FROM`, `AI_DB_PASSWORD`, `AI_CARRY_KEY`, `AI_FUNDING_SECRET` or `AI_OPERATOR_SECRET` is unset.
+  `RESEND_FROM`, `AI_DB_PASSWORD`, `AI_CARRY_KEY`, `AI_FUNDING_SECRET` or `AI_OPERATOR_SECRET` is unset, or where the
+  roadmap service's settings are not whole ([below](#the-roadmap-service)).
   `CF_IPS` is configured nowhere: the job fetches Cloudflare's live edge list, falls back to the
   committed default in `deploy/docker-compose.yml`, and refuses on the same guard if both come back
   empty — an empty allow-list would make Caddy 403 the whole site.
@@ -206,12 +217,13 @@ must be public.
   pass ([below](#the-subscription-database)) and the subscription service must turn healthy on its pinned
   image ([below](#the-subscription-service)). Then, whether or not that service turned healthy, AI provisioning
   and its service must pass ([below](#the-ai-service)), and then, while `ANALYTICS_DB_PASSWORD` is set, analytics
-  provisioning and its service ([below](#the-analytics-service)); a failure of any turns the run red once each has had
+  provisioning and its service ([below](#the-analytics-service)), and last, while its three secrets are set, roadmap
+  provisioning and its service ([below](#the-roadmap-service)); a failure of any turns the run red once each has had
   its turn, ending on `FAIL deploy: … did not pass`. Credentials and failed command output are never
   dumped. This proves configuration reached PID 1 and the selected
   image serves HTTP; output-cap enforcement requires a binary that supports that setting.
 - **Logs**: `cd ~/windmill && docker compose logs -f server` (or `caddy`, `db`, `embedder`, `subscriptions`, `ai`,
-  `analytics`).
+  `analytics`, `roadmap`).
 - **Status**: `docker compose ps`.
 - **Rollback**: dispatch the deploy workflow with `image_tag` set to the chosen commit SHA. Each unit
   whose inputs at that commit differ from the live deployment's goes back to that commit's image, and
@@ -262,7 +274,10 @@ must be public.
   `~/windmill/backups/` on the VPS, checks that `pg_restore --list` names each one's database, and
   records each sha256.
   Dumps made before the cutover-copy purge retain those copies. The repository defines no scheduled
-  database backup or backup rotation; this workflow keeps each dump until it is removed manually.
+  database backup. Actions → Ops · backup retention → `list` names the dumps older than 30 days, and
+  `delete` removes them; the newest dump of each database that still has its recorded sha256 always
+  stays. `delete` passes over a file no backup job names, such as an old cutover's dump, and prints it as
+  `left`: a person judges it, and `delete-left` with a dump's name removes that dump.
   The cutover evidence purge does not touch this directory. Host-managed cron jobs and provider
   backup policies must be checked on the host and with the provider.
 - **DB shell**: `docker compose exec db psql -U windmill windmill`.
@@ -289,7 +304,7 @@ neither passes in `Sec-WebSocket-Protocol` nor caller IDs in URLs enter those lo
 `windmill_ai` is a separate database owned by the nonsuperuser role `windmill_ai`. The `ai-db`
 one-shot runs after `subscriptions-db`, giving the shared HBA file one writer at a time, and runs the
 same script with `AI_DB_PASSWORD` and the rules in `deploy/ai-db/pg_hba.conf`, through the same steps
-([The subscription database](#the-subscription-database)): the two blocks lead the file, `windmill_ai`
+([The subscription database](#the-subscription-database)): the ledgers' blocks lead the file, `windmill_ai`
 first, so a deploy that changes neither set of rules prints `rules unchanged` for both. Its rules admit
 only that role to its ledger, reject every other role (including the backend's superuser), and deny its
 role access to all other databases. Both TCP and local socket paths use these rules. It ends in
@@ -539,6 +554,101 @@ request that changes the column fails first; it changes `reader.sql` with it. On
 `pg_hba.conf`, a `provision.sh` that does not know `windmill_analytics_reader` fails every ledger's one-shot on that
 block, so a revert keeps it known, or first removes the block from `pg_hba.conf` by hand.
 
+## The roadmap service
+
+The roadmap service ([services/roadmap/RUNBOOK.md](../../services/roadmap/RUNBOOK.md)) is roadmap's backend in Rust. It
+stands dark until the cut-over ([roadmap-service.md §11](../../docs/foundation/roadmap-service.md)): it runs beside the
+server on an empty database of its own, no route of Caddy's leads to it, and the server is not told of it, so roadmap is
+served by the server exactly as without it.
+
+**Its settings.** A deploy runs it only while its three GitHub secrets are set, each 64 lowercase hex characters from
+`openssl rand -hex 32` and each a value of its own:
+
+| Secret | What it is | Who holds it |
+| --- | --- | --- |
+| `ROADMAP_DB_PASSWORD` | the password of the role `windmill_roadmap` | `roadmap-db`, which sets it, and `roadmap`, in `ROADMAP_DATABASE_URL` |
+| `ROADMAP_PLATFORM_SECRET` | the bearer of the server's internal doors, where a token is resolved | `server`, which opens its internal listener only with it, and `roadmap` |
+| `ROADMAP_INTERNAL_SECRET` | the bearer of the service's own internal doors | `roadmap`; the server once the cut-over gives it to it |
+
+`roadmap_settings.py` reads them from the rendered `.env`, in the workflow before anything reaches the host and in
+`deploy-production.sh` before anything there changes:
+- **None set:** the deploy goes on without the service. It pins no roadmap image, runs neither `roadmap-db` nor
+  `roadmap`, leaves the server's internal listener off, and prints `NOTE roadmap service: its secrets are not set, so
+  its database is not provisioned and the service is not started`. A container an earlier deploy started keeps running
+  until it is stopped by hand (`docker compose stop roadmap`).
+- **Some set, one malformed or two alike, `ROADMAP_ROUTES` neither `on` nor `off`, or `on` with none set:** the whole
+  deploy is refused with a line for each fault, `FAIL roadmap service: …`, which names the variables and never a value.
+
+**A deploy** pins `roadmap-<sha>` as it pins the AI service ([What a deploy replaces](#what-a-deploy-replaces)). Once
+every other unit has had its turn, and only when `ai-db` exited 0, it runs `roadmap-db`, which provisions
+`windmill_roadmap` and its role with `provision.sh` and the rules in `deploy/roadmap-db/pg_hba.conf`
+([The subscription database](#the-subscription-database)): the server's role and every other ledger's are refused the
+database, and its role every other. Then it starts `roadmap` and waits up to 60 s for it to turn healthy on its pinned
+image.
+
+**A roadmap service that fails stops nothing else.** An image that cannot be pinned, provisioning that fails or a
+service that does not turn healthy is named in a `FAIL` line, after every other unit is deployed and verified, and the
+run ends red with `FAIL deploy: the roadmap service did not pass; the backend is deployed and serving`. Nothing is rolled
+back, as for the other services: the container restarts until it can start, and while it is dark nobody waits for it.
+With no image to pin, the live `.env` keeps every `ROADMAP_` line it has.
+
+**Its network.** The container has no host port. Its public listener, 8086, is on `default`, where Caddy is, and on
+`internal-doors`. The two internal listeners answer on `internal-doors` alone, each bound to an alias that resolves on
+that network and nowhere else: the server's at `server-internal:8081` and the service's at `roadmap-internal:8087`. From
+a container on `default`, Caddy's among them, the aliases do not resolve and both ports refuse.
+`test/deploy/roadmap_compose_test.py`, which Roadmap CI runs, shows it for the service.
+
+**The switch.** The Caddyfile holds the service's paths, `/roadmap/v1/*`, `/roadmap/mcp`,
+`/.well-known/oauth-protected-resource/roadmap/mcp`, `/v1/trees/*`, `/v1/gallery`, `/t/*`, `/gallery` and `/og/*`, on
+both hosts. The GitHub variable `ROADMAP_ROUTES` says whether they are on: unset or `off`, the configuration Caddy loads
+is the one it would load without them. Turning it takes a deploy, which recreates Caddy
+([What a deploy does to the running server](#what-a-deploy-does-to-the-running-server)). Do not turn it on by itself: the
+cut-over is one deploy that does it with the rest of §11's step 3.
+
+The container has a read-only root, a 1 MiB memory-backed `/tmp`, no Linux capabilities, no privilege escalation, core
+dumps disabled and a limit of 512 MiB, worked out with its workers and what its doors hold in
+[its runbook](../../services/roadmap/RUNBOOK.md#memory). The deployed web, `~/windmill/web`, is mounted read-only: the
+service serves its pages from it and does not start on a host where the web was never deployed.
+
+- **Healthy** means the image's `HEALTHCHECK` reads `{"status":"ready"}` from the internal listener's `/health`: the
+  service opened its store, holds its claim on it and its database answers. It does not ask the server, so with the
+  server down, or the two holding different platform secrets, it stays healthy and answers `503` where a credential must
+  be resolved.
+- **DB shell**: `docker compose exec db psql -U windmill_roadmap windmill_roadmap`, which asks for the role's
+  password, `ROADMAP_DB_PASSWORD` in `.env`.
+- **Backup**: `gym-backup.yml` does not dump `windmill_roadmap`, which holds nobody's data until the cut-over's copy.
+  The cut-over adds it.
+- **A plain `docker compose up -d`** with the secrets unset exits 1 at `roadmap-db`, as it does at `analytics-db`.
+
+**When something goes wrong.** Each command runs in `~/windmill`:
+
+- **The server does not start and its log names `WINDMILL_INTERNAL_ADDRESS`:** its alias does not resolve, and the site
+  answers `502`. No deploy repairs it, not even one that takes the secrets or the commit back: a deploy first asks the
+  running server for its hello. Put the alias back:
+
+  ```sh
+  docker compose up -d --force-recreate --no-deps --pull never server
+  ```
+
+  If that does not help, close the listener. Then delete the three GitHub secrets, or the next deploy opens it again:
+
+  ```sh
+  sed -i 's/^ROADMAP_PLATFORM_SECRET=.*/ROADMAP_PLATFORM_SECRET=/' .env
+  docker compose up -d --no-deps --pull never server
+  ```
+- **A deploy was cut off and left the server `Created`:** `docker compose up -d --no-deps --pull never server`, then
+  deploy again.
+- **To take the service away while the server serves:** delete the three secrets, deploy, then
+  `docker compose stop roadmap`. It needs no revert.
+- **To take the commit back:** a `provision.sh` whose ledger list lacks `windmill_roadmap` fails every ledger's one-shot
+  on its block in `pg_hba.conf`, so each deploy ends red and leaves subscriptions, AI and analytics as they were. A
+  revert keeps the name in the list, or first removes the block, and after it the two containers no compose file names:
+
+  ```sh
+  docker compose exec -T db sed -i '/^# BEGIN windmill_roadmap/,/^# END windmill_roadmap/d' /var/lib/postgresql/data/pg_hba.conf
+  docker rm -f windmill-roadmap-1 windmill-roadmap-db-1
+  ```
+
 ## The host's lock
 
 `~/windmill/.vps-ops.lock` keeps three operations apart. Each takes it with `flock` and holds it to its end:
@@ -559,7 +669,7 @@ apart on the host once a copy's connection is lost, its job cancelled or out of 
 ## What a deploy replaces
 
 Backend CI builds every image again for each commit it runs on, and no two builds share a content ID,
-so the deploy decides what to replace from what each image is built from. Four units deploy apart:
+so the deploy decides what to replace from what each image is built from. Five units deploy apart:
 
 | Unit | Its images | Built from |
 | --- | --- | --- |
@@ -567,17 +677,18 @@ so the deploy decides what to replace from what each image is built from. Four u
 | subscription service | `subscriptions-<sha>` | `services/subscriptions/` |
 | AI service | `ai-<sha>` | `services/ai/` |
 | analytics service, while `ANALYTICS_DB_PASSWORD` is set | `analytics-<sha>` | `services/analytics/` |
+| roadmap service, while its three secrets are set | `roadmap-<sha>` | `services/roadmap/`; the sync-server library, `packages/sync/`; the two registries of `packages/api-contract/` it compiles in |
 
 `.github/workflows/backend.yml`, which builds them all, counts for every unit, and Markdown for none;
 `deploy/image_inputs.py` holds the rules. The deploy workflow renders each unit's fingerprint at the
-commit it deploys, `BACKEND_INPUTS`, `SUBSCRIPTIONS_INPUTS`, `AI_INPUTS` and `ANALYTICS_INPUTS`: the
+commit it deploys, `BACKEND_INPUTS`, `SUBSCRIPTIONS_INPUTS`, `AI_INPUTS`, `ANALYTICS_INPUTS` and `ROADMAP_INPUTS`: the
 sha256 of the git tree entries the unit counts there. A unit is unchanged when its fingerprint is the live `.env`'s and
-the image it is pinned to (`SERVER_IMAGE`, `SUBSCRIPTIONS_IMAGE`, `AI_IMAGE`, `ANALYTICS_IMAGE`) is still on the host,
+the image it is pinned to (`SERVER_IMAGE`, `SUBSCRIPTIONS_IMAGE`, `AI_IMAGE`, `ANALYTICS_IMAGE`, `ROADMAP_IMAGE`) is still on the host,
 which the prune leaves any image a container uses; the backend also needs the live `.env` to name its
 commit, `BACKEND_TAG`. An unchanged unit keeps its pin, and the backend its `BACKEND_TAG`; nothing
 pinned is pulled for it, and the run prints `NOTE backend: nothing it is built from changed, so it keeps
-its image, built at <sha>`, or `NOTE subscription service: …`, `NOTE AI service: …` and `NOTE analytics service:
-…, sha256:…`. A kept backend still pulls every image of its services that no content ID pins (its embedder's at
+its image, built at <sha>`, or `NOTE subscription service: …`, `NOTE AI service: …`, `NOTE analytics service: …`
+and `NOTE roadmap service: …, sha256:…`. A kept backend still pulls every image of its services that no content ID pins (its embedder's at
 `BACKEND_TAG`, Caddy's, and PostgreSQL's at its digest), so a compose file that names another one
 finds it. Every other unit is pulled at the commit and pinned to the content ID it was pulled as, and
 the run says why: `NOTE <unit>: pulls this commit's image, since` this commit changes what it is built
@@ -596,9 +707,10 @@ Compose recreates a container whose resolved configuration changed, on the image
 a secret or variable a kept unit reads that changed in GitHub, or a change to its own definition in
 `docker-compose.yml`, recreates that unit's container, which the run then verifies like any other; one
 it does not read leaves it running. The one-shots `migrate`, `subscriptions-db` and `ai-db` run again, and
-`analytics-db` while `ANALYTICS_DB_PASSWORD` is set, and Caddy follows the rule below. An empty
-`ANALYTICS_DB_PASSWORD` leaves the analytics unit out of all of this: no pin, no pull, no `up`
-([The analytics service](#the-analytics-service)).
+`analytics-db` while `ANALYTICS_DB_PASSWORD` is set and `roadmap-db` while the roadmap service's secrets are, and Caddy
+follows the rule below. An empty `ANALYTICS_DB_PASSWORD` leaves the analytics unit out of all of this: no pin, no pull,
+no `up` ([The analytics service](#the-analytics-service)). Empty roadmap secrets leave out the roadmap unit the same way
+([The roadmap service](#the-roadmap-service)).
 
 A rollback fingerprints the commit it names, so it returns each unit whose inputs there differ from
 the live ones to that commit's image ([Rollback](#day-to-day)).
@@ -867,8 +979,8 @@ alone, and 404s every other path; no App Store Connect setting sends notificatio
   as it reads the site's pause: the door closed by hand for a check (Ops · subscriptions `door-close`, `door-drill`,
   in the service's [runbook](../../services/subscriptions/RUNBOOK.md)). The internal port,
   8083, is published nowhere and no Caddy route names it. The internal listener binds `subscriptions-internal`,
-  the service's alias on `internal-doors`, an `internal: true` network only the server shares, so Caddy and
-  the embedder cannot reach it; its doors also ask for `SUBSCRIPTIONS_INTERNAL_TOKEN`
+  the service's alias on `internal-doors`, an `internal: true` network it shares with the server and the roadmap service
+  alone, so Caddy and the embedder cannot reach it; its doors also ask for `SUBSCRIPTIONS_INTERNAL_TOKEN`
   ([below](#windmill-one-the-entitlement-copy)).
 - **Healthy** means the image's `HEALTHCHECK`, a `curl` of the internal listener's `/health` every 10 s,
   answers 200 `{"status":"ready"}`: the service opened and migrated its ledger before it listened, and the
@@ -905,19 +1017,19 @@ The subscription service keeps its ledger in `windmill_subscriptions`, a databas
 cluster, owned by a role of the same name. The `subscriptions-db` one-shot provisions the database on
 every `docker compose up`, so on every deploy and against the existing volume, as `migrate` applies the
 schema. It runs `deploy/subscriptions-db/provision.sh` with the ledger's name, the variable holding its
-role's password and its rules; `ai-db` runs the same script for `windmill_ai`, and `analytics-db` for
-`windmill_analytics`, with three more for its reader ([The reader of the backend's
+role's password and its rules; `ai-db` runs the same script for `windmill_ai`, `roadmap-db` for `windmill_roadmap`, and
+`analytics-db` for `windmill_analytics`, with three more for its reader ([The reader of the backend's
 database](#the-reader-of-the-backends-database)). The script lives in the folder every ledger one-shot mounts, among those the deploy ships
 and promotes with the compose file, so no folder of its own has to travel with them. Its `psql` connects as the
 backend does, as `windmill` over the network to the backend's database.
 
 1. It puts the rules in `deploy/subscriptions-db/pg_hba.conf` between lines starting
    `# BEGIN windmill_subscriptions` and `# END windmill_subscriptions` that each run replaces. The
-   ledgers' blocks (this one, `ai-db`'s `windmill_ai` and `analytics-db`'s `windmill_analytics`, with its reader's
-   `windmill_analytics_reader`) lead the cluster's `pg_hba.conf` in the order of their names, so `windmill_ai`
+   ledgers' blocks (this one, `ai-db`'s `windmill_ai`, `roadmap-db`'s `windmill_roadmap` and `analytics-db`'s
+   `windmill_analytics`, with its reader's `windmill_analytics_reader`) lead the cluster's `pg_hba.conf` in the order of their names, so `windmill_ai`
    stands first and any of the one-shots, run again with its rules as they are, writes the file it found. A marker
    names its block whole, so `windmill_analytics` never names `windmill_analytics_reader`. A live file holding a
-   block with no end, or a block marked as any name but those four, stops the run with the file as it was. The rewrite is written beside the live
+   block with no end, or a block marked as any name but those five, stops the run with the file as it was. The rewrite is written beside the live
    file and read by a Postgres the one-shot starts in its own `/tmp`, never the cluster's, with the
    rewrite as its `hba_file`; that Postgres's `pg_hba_file_rules` is what the checks below read, so
    comments, continued lines and included files count as they do for a connection. Every rule ahead
@@ -1041,7 +1153,7 @@ docker compose exec -T db psql -U windmill windmill -XAtc 'select 1'
 ```
 
 Until the next deploy puts the ledgers' rules back, `windmill` reaches `windmill_subscriptions`,
-`windmill_ai` and `windmill_analytics`, and `windmill_analytics_reader` signs in to every database it may connect to,
+`windmill_ai`, `windmill_analytics` and `windmill_roadmap`, and `windmill_analytics_reader` signs in to every database it may connect to,
 `postgres` among them, with no more than its privileges.
 
 ### Run it locally
@@ -1151,6 +1263,38 @@ docker compose exec -T server windmill_subtree_inventory
 
 Exit 0 means the counts were printed, 2 means `DATABASE_URL` is unset, and 1 means the read failed or
 stdout did not take the counts.
+
+## Count what gym and journal hold
+
+The census counts what gym and journal hold in production, for their move to services of their own
+(`docs/foundation/gym-service.md`, `docs/foundation/journal-service.md`): whom the switch meets, when it is quiet, what the
+copy carries and which rules of the import it breaks, and which app builds still sync. What it prints explains itself: every
+heading asks a question and names the decision its numbers make.
+
+Dispatch **Ops · gym and journal census** (`ops-gym-journal-census.yml`) from `main`. It refuses any other branch, since it
+sends its queries to production, and it refuses while a deploy runs or waits to, as the subtree inventory does. It runs
+`.github/ops/gym-journal-census.sql` through `psql` in the live `db` container, after asking Docker for each container's
+memory. The queries read one snapshot as a role that can only read. A query that runs for 30 seconds, or that waits 2
+seconds for a table, ends the census. Ops CI (`ops-ci.yml`) runs its test, `.github/ops/gym_journal_census_test.py`, on a
+synthetic database.
+
+Where few accounts exist a count is one person's private fact, so the counts are sealed to
+`.github/ops/inventory-recipient.pem` on the runner and padded to one size. The job log shows the sealed file's sha256 and
+nothing else. A query that fails shows its SQLSTATE alone, since PostgreSQL's message can quote a value, and then nothing
+is sealed.
+
+The artifact `gym-journal-census-<run id>-<attempt>` keeps `counts.pem` for a day, and this repository's artifacts are
+public: download it, delete it at once, check its sha256 against the log's, and open it with the private key that belongs
+to the certificate:
+
+```sh
+cd "$(mktemp -d)"
+gh run download <run id> -R <owner>/<repo> -n gym-journal-census-<run id>-<attempt>
+gh api repos/<owner>/<repo>/actions/runs/<run id>/artifacts --jq '.artifacts[].id'
+gh api -X DELETE repos/<owner>/<repo>/actions/artifacts/<artifact id>
+shasum -a 256 counts.pem
+openssl smime -decrypt -binary -inform PEM -inkey <key> -in counts.pem
+```
 
 ## Open the roadmap copy's bundle
 

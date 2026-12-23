@@ -177,7 +177,6 @@ add_library(windmill_journal
   products/journal/application/EchoSweep.cpp
   products/journal/application/EchoExplain.cpp
   products/journal/application/EchoDerivations.cpp
-  products/journal/application/WarmEchoRepository.cpp
   products/journal/sync/JournalRules.cpp
   products/journal/sync/JournalProduct.cpp
   products/journal/sync/PgJournal.cpp)
@@ -337,7 +336,6 @@ add_executable(windmill_domain_tests
   test/products/journal/application/EchoSweepTest.cpp
   test/products/journal/application/EchoDerivationsTest.cpp
   test/products/journal/application/EchoConsentTest.cpp
-  test/products/journal/application/WarmEchoRepositoryTest.cpp
   test/products/gym/sync/GymRulesTest.cpp
   test/products/journal/sync/JournalRulesTest.cpp
   test/products/journal/sync/JournalFeedTest.cpp

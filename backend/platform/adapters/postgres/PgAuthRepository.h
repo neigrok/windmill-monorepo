@@ -69,15 +69,15 @@ public:
       const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) override;
   std::vector<SignInMethod> signInMethods(const UserId& userId) override;
   bool unbindIdentity(Provider provider, const UserId& userId) override;
-  std::optional<std::vector<std::string>> takeOverIdentity(
-      const ProviderIdentity& identity, const UserId& from, const UserId& to) override;
+  TakeOverOutcome takeOverIdentity(const ProviderIdentity& identity, const UserId& from, const UserId& to,
+                                   UnixMs now) override;
   void insertAppleTicket(const std::string& digest, const StoredAppleTicket& ticket) override;
   std::optional<StoredAppleTicket> findAppleTicket(const std::string& digest, UnixMs now) override;
   void spendAppleTicketsOnDoor(const std::string& subject, UnixMs now) override;
   AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") override;
-  FoldOutcome foldAccount(const UserId& from, const UserId& to) override;
+  FoldOutcome foldAccount(const UserId& from, const UserId& to, const std::string& linkDigest, UnixMs now) override;
 
   void insertLink(const std::string& digest, const std::string& codeDigest, const Email& email,
                   UnixMs createdAt, UnixMs expiresAt, const std::string& forkSource) override;
@@ -112,6 +112,11 @@ private:
   std::vector<std::string> endSessions(pqxx::work& txn, const pqxx::result& selected);
   // Both accounts of a fold or a takeover locked in `txn`: the first found gone, nullopt where both stand.
   std::optional<UserId> lockFold(pqxx::work& txn, const UserId& from, const UserId& to);
+  // `drop`, the transaction of a door that drops the account `dropped` at `now`, run between the two halves of its
+  // fence's release: owed under this link's order before `drop` asks the fence, and owed again due at once by every end
+  // of `drop` but Folded, a throw included, once its transaction has ended.
+  template <typename Outcome, typename Drop>
+  Outcome fenced(const UserId& dropped, UnixMs now, const Drop& drop);
   // The account `userId` names ended as `owing` answers, in one transaction under its row's lock, once its close is final
   // at `now`: erased, or its erasure owed and nothing erased.
   AccountEnd endFinalClose(const UserId& userId, UnixMs now, RoadmapOwing& owing);

@@ -33,8 +33,9 @@ enum OnboardingFixture {
 enum ShellFixture {
   static func prepare(_ board: String, model: AppModel) async -> Bool {
     #if DEBUG && targetEnvironment(simulator)
-    guard ["keep-gym", "update-required", "update-sign-in"].contains(board), let runtime = model.runtime, let server = runtime.auth.fake else { return false }
+    guard ["keep-gym", "auth-paused", "update-required", "update-sign-in"].contains(board), let runtime = model.runtime, let server = runtime.auth.fake else { return false }
     if board == "keep-gym" { model.openRoom(.gym); model.keep(); return true }
+    if board == "auth-paused" { await endSession(model, runtime: runtime, server: server); return true }
     if board == "update-required" { try? await model.signIn(server.identity(email: "update@example.com")) }
     model.openJournal(); model.journal.type("A page on this phone."); model.journal.done()
     server.state.withLock { $0.upgradeRequired = true }
@@ -44,6 +45,21 @@ enum ShellFixture {
     return false
     #endif
   }
+
+  #if DEBUG && targetEnvironment(simulator)
+  // Sam's journal, backed up, whose session then ended: the page written since waits on this phone.
+  static func endSession(_ model: AppModel, runtime: AppRuntime, server: JournalModelTransport) async {
+    let identity = server.identity(email: "sam@example.com")
+    model.openJournal()
+    try? await model.signIn(identity)
+    model.journal.type("A page in Sam's account."); model.journal.done()
+    await runtime.replicas.start(); try? await AppScenario.backedUp(model)
+
+    try? await runtime.auth.logout(token: identity.token)
+    model.journal.type("A page in Sam's account, and a line since."); model.journal.done()
+    await runtime.replicas.start()
+  }
+  #endif
 }
 
 // A board or scenario launch starts with every feature answered on, as given on this phone signed out, but the features `-ai-services-unasked` names.

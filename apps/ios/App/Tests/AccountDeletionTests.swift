@@ -49,6 +49,45 @@ import SyncSchema
     #expect(recorder.entries.withLock { $0.filter { $0.name == "account_delete" }.map(\.properties) } == [["state": "shown"], ["outcome": "ok"]])
   }
 
+  // Sign in again closed while Apple attaches, then the account deleted in the same You: the phone is signed out with nothing
+  // of that sign-in left, so the email door goes back to no one's return and signs the next person in.
+  @Test func deletingAnAccountThatSignedInAgainLeavesNothingOfThatSignIn() async throws {
+    let server = JournalModelTransport(), model = try LineageFlowTests().fixture(server)
+    defer { model.gym.stop() }
+    let identity = server.identity(email: "leaving@example.com")
+    try await model.signIn(identity)
+    let runtime = try #require(model.runtime)
+    try await runtime.auth.logout(token: identity.token); await runtime.replicas.start()
+    for _ in 0..<100 where !model.authPaused { try await Task.sleep(for: .milliseconds(20)) }
+    model.sheet = .you; model.signInAgain()
+
+    var attaching = false
+    await model.authenticateApple { token in
+      if token != nil {
+        attaching = true
+        try await Task.sleep(for: .seconds(20))
+      }
+      return try runtime.auth.authorizeFakeApple(token: token)
+    }
+    await model.sendCode(); model.code = "482913"
+    model.performAuthentication { await model.verifyCode() }
+    for _ in 0..<200 where !attaching { try await Task.sleep(for: .milliseconds(20)) }
+    model.closeSignInAgain()
+    #expect(attaching && model.sheet == .you && model.signInPending && model.signsInOverYou)
+
+    await model.deleteAccount()
+    #expect(model.account == nil && model.sheet == .you && !model.signInPending && model.appleAuthorization == nil)
+    model.sheet = .address
+    SignInSheet(model: model).goBack()
+    #expect(model.sheet == .keep, "Back returns to a sign-in, never to Sign in again")
+
+    model.sheet = .address; model.email = "next@example.com"
+    await model.sendCode()
+    #expect(model.sheet == .code)
+    model.code = "482913"; await model.verifyCode()
+    #expect(model.account != nil && model.sheet == nil && !model.welcome)
+  }
+
   // The account's change ends the Roadmap room's band, and once the account is deleted the room keeps nothing of it:
   // neither the ids of the notices it told nor, in memory, a roadmap's name.
   @Test func deletingTheAccountLeavesNothingInTheRoadmapRoom() async throws {

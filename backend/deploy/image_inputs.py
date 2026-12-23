@@ -24,11 +24,21 @@ UNITS = {
     "SUBSCRIPTIONS_INPUTS": {"services/subscriptions/": True, RECIPE: True},
     "AI_INPUTS": {"services/ai/": True, RECIPE: True},
     "ANALYTICS_INPUTS": {"services/analytics/": True, RECIPE: True},
+    # Beside its own folder, services/roadmap/Dockerfile copies the sync-server library and two registries: the rails'
+    # own, which the service embeds, and the C++ server's, which roadmap-copy reads its source by.
+    "ROADMAP_INPUTS": {
+        "services/roadmap/": True,
+        "services/roadmap/crates/mcp/src/quickstart.md": True,
+        "packages/sync/": True,
+        "packages/api-contract/roadmap/sync/roadmap.registry.json": True,
+        "packages/api-contract/sync/roadmap.registry.json": True,
+        RECIPE: True,
+    },
 }
 
 
 def counts(rules, path):
-    if path.endswith(".md"):
+    if path.endswith(".md") and path not in rules:
         return False
     naming = [rule for rule in rules if path == rule or (rule.endswith("/") and path.startswith(rule))]
     return bool(naming) and rules[max(naming, key=len)]

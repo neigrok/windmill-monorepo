@@ -84,7 +84,7 @@ struct JournalDomainTests {
     #expect(recorded.result?["epoch"] == "ep-1")
     #expect(recorded.result?["seq"] == 1)
     let runner = ActionRunner(replica: device.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
-    #expect(Self.value(try runner.run(ReconcileClaim(day: Self.day, claimId: pending.claimId))) == true)
+    #expect(Self.value(try runner.run(ReconcileClaim(day: Self.day, claimId: pending.claimId, unsaved: false))) == true)
     #expect(try runner.read(Journal.scope) { try $0.device(pending.key) } == nil)
   }
 
@@ -149,7 +149,7 @@ struct JournalDomainTests {
   @Test func clearingASyncedPageKeepsOnlyItsOrderingMarkerAndAllowsWritingAgain() throws {
     let d = try Device()
     var server = Self.server()
-    try d.bind()
+    try d.bind(); try d.pull(&server)
     for document in [PageDocument(body: "Words", mood: 4), PageDocument(body: "\n\u{a0}", mood: 4), PageDocument(body: "  New words\n")] {
       _ = try d.runner.run(SavePage(day: Self.day, document: document))
       let (request, response) = try d.push(&server)
@@ -163,6 +163,112 @@ struct JournalDomainTests {
         #expect(marker?.texts["body"]?.text == "" && marker?.values["mood"] == .null && marker?.values["energy"] == .null)
       }
     }
+  }
+
+  @Test func deletingAnEarlierPageWrittenSignedOutLeavesNothingToJoin() throws {
+    let d = try Device()
+    _ = try d.runner.run(SavePage(day: Self.day, document: PageDocument(body: "Words", mood: 4)))
+    d.clock.advance(ms: 86_400_000)
+
+    #expect(try d.runner.run(DeletePage(day: Self.day)).refusal == nil)
+    #expect(try d.pending().isEmpty)
+    #expect(try d.outbox().allSatisfy { $0.intent.command == nil })
+    let room = try d.runner.read(Journal.scope, JournalRoom.init)
+    #expect(room.days.isEmpty && room.state.firstPage == "retired" && !room.keepDue)
+
+    try d.bind(); try d.restart()
+    #expect(try d.runner.read(Journal.scope) { try JournalRoom($0).days.isEmpty })
+  }
+
+  @Test func deletingAPageWhileItsClaimIsOnItsWayEmptiesItInTheAccount() throws {
+    let d = try Device()
+    var server = Self.server()
+    let claimId = try #require(Self.value(try d.runner.run(SavePage(day: Self.day, document: PageDocument(body: "Words", mood: 4))))?.claimId)
+    try d.bind()
+    let request = try #require(d.store.number(at: Self.now).value)
+    d.clock.advance(ms: 86_400_000)
+
+    _ = try d.runner.run(DeletePage(day: Self.day))
+    #expect(try d.runner.read(Journal.scope) { try JournalRoom($0).days.isEmpty })
+
+    let response = server.push(request.json, credential: .account("A"), at: d.clock.nowMs()).json
+    try d.result(request, response); try d.pull(&server)
+    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == true)
+    let (save, saveResponse) = try d.push(&server)
+    try d.result(save, saveResponse); try d.pull(&server)
+    #expect(try d.pending().isEmpty)
+    #expect(try d.runner.read(Journal.scope) { try JournalRoom($0).days.isEmpty })
+    let marker = try d.runner.read(Journal.scope) { try $0.confirmed(Page.self, ID(Self.day)) }
+    #expect(marker?.texts["body"]?.text == "" && marker?.values["mood"] == .null)
+  }
+
+  // The words the account refused are gone from this phone too, so nothing of them is left to hide its page or to send.
+  @Test func aClaimRefusedAfterItsPageWasDeletedLeavesTheAccountsPageStanding() throws {
+    let d = try Device()
+    var server = Self.server()
+    let accountsPage = PageDocument(body: String(repeating: "a", count: 131_000))
+    try d.bind(); try d.pull(&server)
+    _ = try d.runner.run(SavePage(day: Self.day, document: accountsPage))
+    let (save, saveResponse) = try d.push(&server)
+    try d.result(save, saveResponse)
+
+    let phone = try Device()
+    let claimId = try #require(Self.value(try phone.runner.run(SavePage(day: Self.day, document: PageDocument(body: String(repeating: "b", count: 1_000)))))?.claimId)
+    try phone.bind()
+    let request = try #require(phone.store.number(at: Self.now).value)
+    _ = try phone.runner.run(DeletePage(day: Self.day))
+    let response = server.push(request.json, credential: .account("A"), at: phone.clock.nowMs()).json
+    try phone.result(request, response); try phone.pull(&server)
+    #expect(try phone.pending().map(\.refusal) == ["too-large"])
+
+    #expect(Self.value(try phone.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == true)
+    #expect(try phone.runner.read(Journal.scope) { try JournalRoom($0).days.map(\.document) } == [accountsPage])
+    #expect(try phone.runner.read(Journal.scope) { JournalWriting.pendingWork("journal", try $0.devices(prefix: "pendingClaim:")) }.isEmpty)
+  }
+
+  // A page has no life: a delete made offline and another phone's words of the same day are both saves, and the later one stands.
+  @Test(arguments: [true, false])
+  func aDeleteMadeOfflineGivesWayOnlyToWordsWrittenAfterIt(_ writtenAfter: Bool) throws {
+    let first = SteppedEngine(registry: SyncSchema.registry, startMs: Self.now, account: "A",
+      rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+      deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let second = first.device()
+    let deleting = ActionRunner(replica: first.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let writing = ActionRunner(replica: second.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    first.sync()
+    _ = try deleting.run(SavePage(day: Self.day, document: PageDocument(body: "Morning.")))
+    first.sync()
+
+    if writtenAfter { _ = try deleting.run(DeletePage(day: Self.day)); first.advance(ms: 60_000) }
+    _ = try writing.run(SavePage(day: Self.day, document: PageDocument(body: "Morning. Evening.")))
+    if !writtenAfter { first.advance(ms: 60_000); _ = try deleting.run(DeletePage(day: Self.day)) }
+    first.sync()
+
+    let left = [deleting, writing].map { runner in try? runner.read(Journal.scope) { try JournalRoom($0).days.map(\.document.body) } }
+    #expect(left == (writtenAfter ? [["Morning. Evening."], ["Morning. Evening."]] : [[], []]))
+  }
+
+  // The phone that cleared its page has not pulled the other's words, so a rating tapped there sends nothing over them.
+  @Test func aRatingTappedOnAClearedPageLeavesWordsWrittenElsewhere() throws {
+    let first = SteppedEngine(registry: SyncSchema.registry, startMs: Self.now, account: "A",
+      rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+      deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+    let second = first.device()
+    let clearing = ActionRunner(replica: first.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    let writing = ActionRunner(replica: second.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+    first.sync()
+    _ = try clearing.run(SavePage(day: Self.day, document: PageDocument(body: "Morning.")))
+    first.sync()
+    _ = try clearing.run(SavePage(day: Self.day, document: PageDocument()))
+    first.sync()
+
+    _ = try writing.run(SavePage(day: Self.day, document: PageDocument(body: "Evening.")))
+    first.advance(ms: 60_000)
+    _ = try clearing.run(SavePage(day: Self.day, document: PageDocument(mood: 4)))
+    first.sync()
+
+    let left = [clearing, writing].map { runner in try? runner.read(Journal.scope) { try JournalRoom($0).days.map(\.document.body) } }
+    #expect(left == [["Evening."], ["Evening."]])
   }
 
   @Test(arguments: ["anonymous", "bound", "pending"])
@@ -204,28 +310,28 @@ struct JournalDomainTests {
     let d = try Device()
     var server = Self.server()
     let first = try d.runner.run(SavePage(day: Self.day, document: PageDocument(body: "first")))
-    let claimId = try #require(Self.value(first) ?? nil)
+    let claimId = try #require(Self.value(first)?.claimId)
     try d.bind()
     let request = try #require(d.store.number(at: Self.now).value)
     _ = try d.runner.run(SavePage(day: Self.day, document: PageDocument(body: "new words", mood: 0)))
     #expect(try d.outbox().count == 1)
-    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == false)
+    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == false)
     try d.restart()
     #expect(try d.pending().first?.latest == PageDocument(body: "new words", mood: 0))
     d.clock.advance(ms: 100_000)
     let response = server.push(request.json, credential: .account("A"), at: d.clock.nowMs()).json
     if pullFirst { try d.pull(&server) }
     try d.result(request, response)
-    if !pullFirst { #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == false); try d.pull(&server) }
+    if !pullFirst { #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == false); try d.pull(&server) }
     #expect(try d.pending().first?.result?["seq"] != nil)
     try d.restart()
     let before = try d.pending().first?.json
     let claimStamp = try d.runner.read(Journal.scope) { try $0.confirmed(Page.self, ID(Self.day))?.values["documentStamp"] }
     d.faults.failNextCommit()
-    #expect(throws: CommitFailure.self) { try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId)) }
+    #expect(throws: CommitFailure.self) { try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false)) }
     #expect(try d.pending().first?.json == before)
     #expect(try d.runner.read(Journal.scope) { try $0.device("contentClock") } == nil)
-    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == true)
+    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == true)
     #expect(try d.pending().isEmpty)
     let save = try d.outbox().first!.intent.command!
     #expect(ContentClock.compare(save.args["stamp"]!, try #require(claimStamp)) > 0)
@@ -249,7 +355,7 @@ struct JournalDomainTests {
     let d = try Device()
     var server = Self.server()
     let first = try d.runner.run(SavePage(day: Self.day, document: PageDocument(body: "First words.")))
-    let claimId = try #require(Self.value(first) ?? nil)
+    let claimId = try #require(Self.value(first)?.claimId)
     try d.bind()
     let request = try #require(d.store.number(at: Self.now).value)
     let latest = PageDocument(body: "First words. New signed-in words.", mood: 0)
@@ -275,7 +381,7 @@ struct JournalDomainTests {
       try d.result(retry, response)
     }
     try d.pull(&server)
-    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId))) == true)
+    #expect(Self.value(try d.runner.run(ReconcileClaim(day: Self.day, claimId: claimId, unsaved: false))) == true)
     #expect(try d.pending().isEmpty)
     #expect(try d.outbox().first?.intent.command?.args["body"] == .string(latest.body))
     let (save, response) = try d.push(&server)

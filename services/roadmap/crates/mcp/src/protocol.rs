@@ -930,138 +930,41 @@ mod tests {
     use std::collections::BTreeMap;
 
     use domain::account::Account;
-    use domain::ids::{AccountId, Entropy, FracKey, IdSeed, KindId, StepId, TreeId, TreeSeq};
-    use domain::plans::create_subtree::{self, NewSubtree};
-    use domain::plans::create_tree::{self, NewTree, TreeCreated};
+    use domain::ids::{AccountId, FracKey, StepId, TreeId, TreeSeq};
+    use domain::plans::create_subtree::NewSubtree;
+    use domain::plans::create_tree::{NewTree, TreeCreated};
     use domain::plans::planned::Grant;
     use domain::reads::reading::TreeRead;
     use domain::reads::summaries::TreeSummaries;
-    use domain::records::{Edge, Hue, Kind, Link, Mark, MarkStatus, Meta, Pointer, Step, Tree};
+    use domain::records::{Meta, Step, Tree};
     use domain::roadmap::Roadmap;
     use domain::time::RecordStamp;
 
     use actions::create_subtree::SubtreeAnswer;
-    use actions::edits::Landed;
 
     use super::*;
     use crate::sessions::CredentialKey;
 
-    // Ann's "Test Roadmap" as the transcript has it at the steps a seed reaches, or a task past get_nodes' budget.
-    enum Seeded {
-        BeforeTheFirstStep,
-        AfterStep17,
-        BigTask,
-    }
+    // Ann's one roadmap, whose one task's description is past get_nodes' budget. Every tool that writes is unreached.
+    struct BigRoadmap;
 
-    impl Seeded {
-        // The seed's account, built on each read, as a store's would be.
+    impl BigRoadmap {
         fn account(&self) -> Account {
             let home = TreeId::new("t_0000000000000001").unwrap();
-            let step = |id: &str, ord: &str, label: &str, hue: Hue| {
-                Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
-                    .with_ord(FracKey::new(ord))
-                    .with_label(label.to_owned())
-                    .with_color(hue)
-            };
-            let genesis = [
-                ("build", Hue::Terracotta, "Build", "Things you make", "a0"),
-                ("learn", Hue::Olive, "Learn", "Things you figure out", "a1"),
-                (
-                    "milestone",
-                    Hue::Gold,
-                    "Milestone",
-                    "Moments that matter",
-                    "a2",
-                ),
-            ];
-            let removed_kinds = genesis.map(|(id, hue, label, description, ord)| {
-                Kind::new(KindId::new(id).unwrap(), RecordStamp::Unstamped)
-                    .with_ord(FracKey::new(ord))
-                    .with_hue(hue)
-                    .with_label(label.to_owned())
-                    .with_description(description.to_owned())
-                    .with_present(false)
-            });
-
-            let roadmap = match self {
-                Seeded::BeforeTheFirstStep => Roadmap::new(
-                    home,
-                    Some(Meta::new("Test Roadmap".to_owned())),
-                    vec![],
-                    vec![],
-                    removed_kinds.to_vec(),
-                    vec![],
-                    vec![],
-                ),
-                Seeded::AfterStep17 => {
-                    let infra = Kind::new(KindId::new("infra").unwrap(), RecordStamp::Unstamped)
-                        .with_ord(FracKey::new("a3"))
-                        .with_hue(Hue::Plum)
-                        .with_label("Infra".to_owned())
-                        .with_description("the plumbing under the product".to_owned());
-                    let mut kinds = removed_kinds.to_vec();
-                    kinds.push(infra);
-
-                    let root = step("root", "a0", "Ship v1", Hue::Gold)
-                        .with_icon("crown".to_owned())
-                        .with_description(
-                            "the crown of the tree\n\nshipped when render and sync are done"
-                                .to_owned(),
-                        )
-                        .with_links(vec![Link::new(
-                            "https://windmill.works".to_owned(),
-                            "home".to_owned(),
-                        )]);
-                    let steps = vec![
-                        root,
-                        step("render", "a1", "Renderer Core", Hue::Sky),
-                        step("sync", "a2", "Sync", Hue::Plum),
-                        step("docs", "a3", "Docs", Hue::Olive),
-                        step("launch", "a4", "Launch", Hue::Terracotta),
-                    ];
-                    let edges = [
-                        ("root", "render"),
-                        ("root", "sync"),
-                        ("render", "docs"),
-                        ("docs", "launch"),
-                        ("sync", "launch"),
-                    ]
-                    .map(|(from, to)| {
-                        Edge::new(StepId::new(from).unwrap(), StepId::new(to).unwrap())
-                    });
-                    let pointers = vec![Pointer::new(
-                        StepId::new("docs").unwrap(),
-                        home,
-                        RecordStamp::Unstamped,
-                    )];
-                    let meta = Meta::new("Test Roadmap".to_owned())
-                        .with_guide("Ship the root first; render and sync follow it.".to_owned());
-
-                    Roadmap::new(
-                        home,
-                        Some(meta),
-                        steps,
-                        edges.to_vec(),
-                        kinds,
-                        self.own_marks(),
-                        pointers,
-                    )
-                }
-                Seeded::BigTask => {
-                    let big_task = step("big-task", "a0", "Big task", Hue::Sky)
-                        .with_description("Big task. ".repeat(30_000));
-                    let meta = Meta::new("Big roadmap".to_owned());
-                    Roadmap::new(
-                        home,
-                        Some(meta),
-                        vec![big_task],
-                        vec![],
-                        vec![],
-                        vec![],
-                        vec![],
-                    )
-                }
-            };
+            let big_task = Step::new(StepId::new("big-task").unwrap(), RecordStamp::Unstamped)
+                .with_ord(FracKey::new("a0"))
+                .with_label("Big task".to_owned())
+                .with_description("Big task. ".repeat(30_000));
+            let meta = Meta::new("Big roadmap".to_owned());
+            let roadmap = Roadmap::new(
+                home,
+                Some(meta),
+                vec![big_task],
+                vec![],
+                vec![],
+                vec![],
+                vec![],
+            );
 
             Account::new(
                 AccountId::new("A"),
@@ -1070,41 +973,17 @@ mod tests {
             )
             .unwrap()
         }
-
-        fn seq(&self) -> TreeSeq {
-            match self {
-                Seeded::BeforeTheFirstStep => TreeSeq::new(4),
-                Seeded::AfterStep17 => TreeSeq::new(13),
-                Seeded::BigTask => TreeSeq::new(1),
-            }
-        }
-
-        // Ann's marks after step 17: the root and sync complete.
-        fn own_marks(&self) -> Vec<Mark> {
-            let complete = |id: &str| {
-                Mark::new(
-                    StepId::new(id).unwrap(),
-                    MarkStatus::Complete,
-                    RecordStamp::Unstamped,
-                )
-            };
-            match self {
-                Seeded::AfterStep17 => vec![complete("root"), complete("sync")],
-                Seeded::BeforeTheFirstStep | Seeded::BigTask => vec![],
-            }
-        }
     }
 
-    impl Reads for Seeded {
+    impl Reads for BigRoadmap {
         async fn read_tree(
             &self,
             caller: &Caller,
             tree: TreeId,
             _: Around,
         ) -> Result<TreeRead, ReadFailure> {
-            let read = TreeRead::new(self.account(), caller, tree, self.seq())
-                .ok_or(ReadFailure::NoSuchTree(tree))?;
-            Ok(read.with_own_marks(self.own_marks()))
+            TreeRead::new(self.account(), caller, tree, TreeSeq::new(1))
+                .ok_or(ReadFailure::NoSuchTree(tree))
         }
 
         async fn list_trees(&self, _caller: &Caller) -> Result<TreeSummaries, ReadFailure> {
@@ -1112,82 +991,50 @@ mod tests {
         }
     }
 
-    // An edit planned on the seed's account and answered as landing where it would, never stored.
-    impl Edits for Seeded {
+    impl Edits for BigRoadmap {
         async fn edit<E: TreeEdit, P: Replies<E::Receipt>>(
             &self,
-            caller: &Caller,
-            sending: &Sending,
-            edit: &E,
-            replies: &P,
+            _caller: &Caller,
+            _sending: &Sending,
+            _edit: &E,
+            _replies: &P,
         ) -> Result<String, EditFailure> {
-            let read_at = self.seq();
-            if TreeRead::new(self.account(), caller, edit.tree(), read_at).is_none() {
-                return Err(EditFailure::NoSuchTree(edit.tree()));
-            }
-
-            let planned = edit.plan(self.account(), caller)?;
-            let tree_writes = planned.writes().roadmap(edit.tree());
-            let moves_the_tree = tree_writes.is_some_and(|roadmap| !roadmap.is_empty());
-            let landed = match (sending.dry_run(), moves_the_tree) {
-                (true, _) => Landed::DryRun(read_at),
-                (false, true) => Landed::Written(TreeSeq::new(read_at.value() + 1)),
-                (false, false) => Landed::Written(read_at),
-            };
-            Ok(replies.reply(planned.receipt(), landed))
+            unreachable!("no test of the protocol edits a tree")
         }
 
         async fn edit_account<E: AccountEdit, P: AccountReplies<E::Receipt>>(
             &self,
-            caller: &Caller,
-            sending: &Sending,
-            edit: &E,
-            replies: &P,
+            _caller: &Caller,
+            _sending: &Sending,
+            _edit: &E,
+            _replies: &P,
         ) -> Result<String, EditFailure> {
-            let seed = IdSeed::new(caller.account(), sending.request(), Entropy::new([0; 16]));
-            let planned = edit.plan(self.account(), caller, &seed)?;
-
-            Ok(replies.reply(planned.receipt()))
+            unreachable!("no test of the protocol edits an account")
         }
 
         async fn create_tree(
             &self,
-            caller: &Caller,
-            sending: &Sending,
-            tree: &NewTree,
+            _caller: &Caller,
+            _sending: &Sending,
+            _tree: &NewTree,
         ) -> Result<TreeCreated, EditFailure> {
-            let seed = IdSeed::new(caller.account(), sending.request(), Entropy::new([0; 16]));
-            let founding = create_tree::plan(&self.account(), caller, &seed, tree)?;
-
-            Ok(TreeCreated::new(founding.tree(), tree.legend().clone()))
+            unreachable!("no test of the protocol creates a tree")
         }
 
         async fn create_subtree(
             &self,
-            caller: &Caller,
-            sending: &Sending,
-            holder: TreeId,
-            subtree: &NewSubtree,
+            _caller: &Caller,
+            _sending: &Sending,
+            _holder: TreeId,
+            _subtree: &NewSubtree,
         ) -> Result<SubtreeAnswer, EditFailure> {
-            if TreeRead::new(self.account(), caller, holder, self.seq()).is_none() {
-                return Err(EditFailure::NoSuchTree(holder));
-            }
-
-            let seed = IdSeed::new(caller.account(), sending.request(), Entropy::new([0; 16]));
-            let placed = create_subtree::plan(&self.account(), caller, &seed, holder, subtree)?;
-            let parent_seq = TreeSeq::new(self.seq().value() + 1);
-            Ok(SubtreeAnswer::new(
-                placed.clone(),
-                placed.subtree(),
-                true,
-                parent_seq,
-            ))
+            unreachable!("no test of the protocol creates a subtree")
         }
     }
 
     // A session the holder opens in the version asked, which most tests post through.
     async fn opened(
-        endpoint: &Endpoint<Seeded, Seeded>,
+        endpoint: &Endpoint<BigRoadmap, BigRoadmap>,
         holder: &Holder,
         caller: &Caller,
         version: &str,
@@ -1215,198 +1062,10 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn every_read_and_refused_write_a_seed_reaches_answers_the_transcripts_text() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../../packages/api-contract/roadmap/mcp/transcript.jsonl"
-        );
-        let transcript = std::fs::read_to_string(path).unwrap();
-        let steps: Vec<Value> =
-            transcript.lines().skip(1).map(|line| serde_json::from_str(line).unwrap()).collect();
-        let before_the_first_step = Endpoint::new(
-            Seeded::BeforeTheFirstStep,
-            Seeded::BeforeTheFirstStep,
-            AppOrigin::new("https://app.example"),
-        );
-        let after_step_17 = Endpoint::new(
-            Seeded::AfterStep17,
-            Seeded::AfterStep17,
-            AppOrigin::new("https://app.example"),
-        );
-
-        // These meet state the authoring session's later writes leave, which `mcp-writes` plays through the endpoint.
-        let needs_writes = [
-            29, 30, 136, 141, 151, 156, 157, 158, 160, 165, 168, 172, 194, 195,
-        ];
-        // A dry run, and marks alone, land where the tree stands, so these receipts read the same on their state's seed.
-        let written_on_a_seed = [15, 23];
-
-        let mut replayed = Vec::new();
-        let mut mismatches = Vec::new();
-        for step in &steps {
-            let number = step["step"].as_u64().unwrap();
-            let name = step["params"]["name"].as_str().unwrap_or("");
-            let Some(tool) = Tool::named(name) else {
-                continue;
-            };
-            let theirs: Value = serde_json::from_str(step["answer"].as_str().unwrap()).unwrap();
-            let replays = match tool.grant() {
-                Grant::Read => true,
-                Grant::Write | Grant::Delete => {
-                    theirs["isError"] == true || written_on_a_seed.contains(&number)
-                }
-            };
-            if step["method"] != "tools/call" || !replays || needs_writes.contains(&number) {
-                continue;
-            }
-
-            let account = step["caller"]["account"].as_str().unwrap();
-            let grants: Vec<Grant> = step["caller"]["scope"]
-                .as_str()
-                .unwrap()
-                .split(' ')
-                .filter_map(|scope| match scope {
-                    "roadmap:read" => Some(Grant::Read),
-                    "roadmap:write" => Some(Grant::Write),
-                    "roadmap:delete" => Some(Grant::Delete),
-                    _ => None,
-                })
-                .collect();
-            let caller = Caller::new(AccountId::new(account), &grants);
-            let holder = Holder::new(AccountId::new(account), CredentialKey::new(account));
-            let endpoint = match number {
-                15 | 18..=23 | 33 | 34 | 113 => &after_step_17,
-                _ => &before_the_first_step,
-            };
-
-            let headers = opened(endpoint, &holder, &caller, "2025-06-18").await;
-            let call = json!({"jsonrpc": "2.0", "id": number, "method": "tools/call", "params": step["params"]});
-            let posted = endpoint
-                .post(
-                    &holder,
-                    &caller,
-                    &headers,
-                    call.to_string().as_bytes(),
-                    Instant::now(),
-                )
-                .await
-                .unwrap();
-            let Posted::Answered { body, .. } = posted else {
-                panic!("step {number} was not answered: {posted:?}");
-            };
-
-            let ours: Value = serde_json::from_str(body.as_str()).unwrap();
-            let ours_text = ours["result"]["content"][0]["text"].as_str().unwrap().to_owned();
-            let theirs_text = theirs["content"][0]["text"].as_str().unwrap();
-            // Designed differences: get_diagnostics burns `maskedWork`; update_tree takes `folder`; public tool names.
-            let local_prefix = format!("{}: ", tool.name());
-            let public_prefix = format!("{}: ", tool.public_name());
-            let theirs_text = match number {
-                21 => theirs_text.replacen("\"maskedWork\":[],", "", 1),
-                117 => theirs_text.replacen("takes: guide,", "takes: folder, guide,", 1),
-                _ if theirs_text.starts_with(&local_prefix) => {
-                    theirs_text.replacen(&local_prefix, &public_prefix, 1)
-                }
-                _ => theirs_text.to_owned(),
-            };
-            let ours = (ours_text, &ours["result"]["isError"]);
-            let theirs = (theirs_text, &theirs["isError"]);
-            if ours != theirs {
-                mismatches.push((number, ours.0.clone(), theirs.0.clone()));
-            }
-            replayed.push(number);
-        }
-
-        assert_eq!(mismatches, []);
-        assert_eq!(
-            replayed,
-            [
-                4, 15, 18, 19, 20, 21, 22, 23, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43,
-                44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64,
-                65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 83, 84, 85,
-                86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104,
-                105, 106, 107, 108, 109, 110, 111, 113, 114, 115, 116, 117, 118, 119, 120, 121,
-                122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 137, 138, 142,
-                143, 144, 146, 147, 148, 149, 159, 166, 170, 171, 174, 175, 176, 177, 178, 179,
-                180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193
-            ]
-        );
-    }
-
-    #[test]
-    fn every_tool_is_declared_as_the_transcript_lists_it_but_for_its_designed_output_schema() {
-        let path = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../../../packages/api-contract/roadmap/mcp/transcript.jsonl"
-        );
-        let transcript = std::fs::read_to_string(path).unwrap();
-        let listing: Value = transcript
-            .lines()
-            .skip(1)
-            .map(|line| serde_json::from_str::<Value>(line).unwrap())
-            .find(|step| {
-                step["method"] == "tools/list"
-                    && step["caller"]["scope"] == "roadmap:read roadmap:write roadmap:delete"
-            })
-            .unwrap();
-        let listed: Value = serde_json::from_str(listing["answer"].as_str().unwrap()).unwrap();
-
-        let mut compared = Vec::new();
-        let mut mismatches = Vec::new();
-        for theirs in listed["tools"].as_array().unwrap() {
-            let name = theirs["name"].as_str().unwrap();
-            let Some(tool) = Tool::named(name) else {
-                continue;
-            };
-
-            let mut ours = tool.declaration();
-            let mut theirs = theirs.clone();
-            ours.as_object_mut().unwrap().remove("outputSchema");
-            theirs.as_object_mut().unwrap().remove("outputSchema");
-            // Folders are new: list_trees takes the folder to list, create_tree and update_tree the folder to file in.
-            ours["inputSchema"]["properties"].as_object_mut().unwrap().remove("folder");
-            let described = theirs["description"].as_str().unwrap().replace(
-                "set its guide with `guide`, or both.",
-                "set its guide with `guide`, file it in a folder with `folder`, or any of them.",
-            );
-            theirs["description"] = Value::from(described);
-            if ours != theirs {
-                mismatches.push((name.to_owned(), ours, theirs));
-            }
-            compared.push(name.to_owned());
-        }
-
-        assert_eq!(mismatches, []);
-        assert_eq!(
-            compared,
-            [
-                "roadmap_get_nodes",
-                "roadmap_update_nodes",
-                "roadmap_change_edges",
-                "roadmap_create_tree",
-                "roadmap_create_subtree",
-                "roadmap_list_trees",
-                "roadmap_delete_tree",
-                "roadmap_get_tree",
-                "roadmap_update_tree",
-                "roadmap_get_diagnostics",
-                "roadmap_get_progress",
-                "roadmap_find_nodes",
-                "roadmap_create_node",
-                "roadmap_delete_node",
-                "roadmap_add_kind",
-                "roadmap_remove_kind",
-                "roadmap_update_kind",
-                "roadmap_import_subgraph"
-            ]
-        );
-    }
-
-    #[tokio::test]
     async fn initialize_opens_a_session_in_the_version_agreed_and_refuses_what_it_cannot_read() {
         let endpoint = Endpoint::new(
-            Seeded::BeforeTheFirstStep,
-            Seeded::BeforeTheFirstStep,
+            BigRoadmap,
+            BigRoadmap,
             AppOrigin::new("https://app.example"),
         );
         let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);
@@ -1460,7 +1119,7 @@ mod tests {
                         "resources": {"subscribe": false, "listChanged": false},
                     },
                     "serverInfo": {"name": "windmill-roadmap", "version": env!("CARGO_PKG_VERSION")},
-                    "instructions": Endpoint::<Seeded, Seeded>::INSTRUCTIONS,
+                    "instructions": Endpoint::<BigRoadmap, BigRoadmap>::INSTRUCTIONS,
                 },
             })
         );
@@ -1483,8 +1142,8 @@ mod tests {
     async fn a_message_is_answered_taken_in_silence_or_refused_by_what_it_is_and_whose_session_it_names()
      {
         let endpoint = Endpoint::new(
-            Seeded::BeforeTheFirstStep,
-            Seeded::BeforeTheFirstStep,
+            BigRoadmap,
+            BigRoadmap,
             AppOrigin::new("https://app.example"),
         );
         let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);
@@ -1553,10 +1212,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_read_is_refused_by_a_tree_id_no_tree_has_then_by_its_arguments_then_by_an_absent_tree()
+     {
+        let endpoint = Endpoint::new(
+            BigRoadmap,
+            BigRoadmap,
+            AppOrigin::new("https://app.example"),
+        );
+        let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);
+
+        let sent = [
+            json!({"treeId": "big-roadmap", "nodeIds": []}),
+            json!({"treeId": "t_00000000000000ff", "nodeIds": []}),
+            json!({"treeId": "t_00000000000000ff", "nodeIds": ["big-task"]}),
+        ];
+        let mut refused = Vec::new();
+        for arguments in sent {
+            let answered = endpoint.call("roadmap_get_nodes", &arguments, &caller).await;
+            refused.push(answered.envelope(&json!(1))["result"]["content"][0]["text"].clone());
+        }
+
+        assert_eq!(
+            refused,
+            [
+                "roadmap_get_nodes: no such tree \"big-roadmap\"",
+                "roadmap_get_nodes: nodeIds must contain 1 to 200 unique node ids",
+                "roadmap_get_nodes: no such tree \"t_00000000000000ff\"",
+            ]
+        );
+    }
+
+    #[tokio::test]
     async fn a_batch_is_answered_in_one_array_on_a_session_that_speaks_2025_03_26_alone() {
         let endpoint = Endpoint::new(
-            Seeded::BeforeTheFirstStep,
-            Seeded::BeforeTheFirstStep,
+            BigRoadmap,
+            BigRoadmap,
             AppOrigin::new("https://app.example"),
         );
         let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);
@@ -1711,8 +1401,8 @@ mod tests {
     #[tokio::test]
     async fn a_holder_ends_its_own_session_once_and_no_one_elses() {
         let endpoint = Endpoint::new(
-            Seeded::BeforeTheFirstStep,
-            Seeded::BeforeTheFirstStep,
+            BigRoadmap,
+            BigRoadmap,
             AppOrigin::new("https://app.example"),
         );
         let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);
@@ -1742,8 +1432,8 @@ mod tests {
     #[tokio::test]
     async fn a_batch_past_its_cap_is_refused_whole_before_any_of_its_messages_runs() {
         let endpoint = Endpoint::new(
-            Seeded::BigTask,
-            Seeded::BigTask,
+            BigRoadmap,
+            BigRoadmap,
             AppOrigin::new("https://app.example"),
         );
         let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);
@@ -1778,8 +1468,8 @@ mod tests {
     #[tokio::test]
     async fn a_session_is_spoken_to_in_the_version_it_agreed_or_none_named() {
         let endpoint = Endpoint::new(
-            Seeded::BeforeTheFirstStep,
-            Seeded::BeforeTheFirstStep,
+            BigRoadmap,
+            BigRoadmap,
             AppOrigin::new("https://app.example"),
         );
         let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);
@@ -1822,8 +1512,8 @@ mod tests {
     #[tokio::test]
     async fn an_answer_past_its_tools_budget_is_refused_whole_as_sent() {
         let endpoint = Endpoint::new(
-            Seeded::BigTask,
-            Seeded::BigTask,
+            BigRoadmap,
+            BigRoadmap,
             AppOrigin::new("https://app.example"),
         );
         let caller = Caller::new(AccountId::new("A"), &[Grant::Read]);

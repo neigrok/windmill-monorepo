@@ -1,12 +1,12 @@
 {
-  "roadmap.export.action": "গাছগুলো এক্সপোর্ট করুন",
-  "roadmap.export.detail": "Markdown-এর একটি .zip, প্রতিটি গাছের জন্য একটি ফাইল, গাইডসহ।",
+  "roadmap.export.action": "রোডম্যাপ এক্সপোর্ট করুন",
+  "roadmap.export.detail": "Markdown-এর একটি .zip। প্রতিটি রোডম্যাপের আলাদা ফাইল, গাইডসহ।",
   "roadmap.export.done": "{count, plural, one {#টি রোডম্যাপ এক্সপোর্ট হয়েছে।} other {#টি রোডম্যাপ এক্সপোর্ট হয়েছে।}}",
-  "roadmap.export.failed": "এই মুহূর্তে আপনার এক্সপোর্ট তৈরি করা যায়নি — আবার চেষ্টা করুন।",
+  "roadmap.export.failed": "এখন এক্সপোর্ট ফাইল তৈরি করা গেল না। আবার চেষ্টা করুন।",
   "roadmap.export.label": "এক্সপোর্ট",
   "roadmap.export.nothing": "এক্সপোর্ট করার মতো এখনো কোনো রোডম্যাপ নেই।",
   "roadmap.export.partial": "{total, plural, one {#টি রোডম্যাপের} other {#টি রোডম্যাপের}} মধ্যে {count}টি এক্সপোর্ট হয়েছে।",
   "roadmap.export.preparing": "তৈরি হচ্ছে…",
-  "roadmap.settings.purpose": "ফাইল হিসেবে আপনার গাছগুলো।",
-  "roadmap.settings.purposeSignedOut": "এই ব্রাউজারে থাকা আপনার গাছগুলো, ফাইল হিসেবে।"
+  "roadmap.settings.purpose": "আপনার রোডম্যাপগুলো, ফাইল হিসেবে।",
+  "roadmap.settings.purposeSignedOut": "এই ব্রাউজারে থাকা আপনার রোডম্যাপগুলো, ফাইল হিসেবে।"
 }

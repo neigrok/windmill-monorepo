@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::sync::Arc;
 
+use sync_core::clock::EpochMs;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{ScopeKey, ScopePlace};
 use sync_core::json::{Json, Object};
@@ -21,11 +22,15 @@ use crate::typed_tables::RebuiltRow;
 // The rails registry the C++ rows are mapped into: fields it retires dropped, any other undeclared one refused.
 pub struct RailsMap {
     registry: Arc<Registry>,
+    copied_at: EpochMs,
 }
 
 impl RailsMap {
-    pub fn new(registry: Arc<Registry>) -> RailsMap {
-        RailsMap { registry }
+    pub fn new(registry: Arc<Registry>, copied_at: EpochMs) -> RailsMap {
+        RailsMap {
+            registry,
+            copied_at,
+        }
     }
 
     pub fn registry(&self) -> &Arc<Registry> {
@@ -183,7 +188,7 @@ impl RailsMap {
         Ok(ImportedScope::new(head, held))
     }
 
-    // The kept revisions of one record, by field and rev, as the import reads them after it.
+    // The kept revisions of one record, by field and rev, each dated by the copy: C++ kept no time of a replaced text.
     pub fn record_revisions(
         &self,
         scope: &SourceScope,
@@ -203,6 +208,10 @@ impl RailsMap {
         for revision in kept {
             let revision = BTreeMap::from([
                 ("archive".into(), Json::Object(Object::default())),
+                (
+                    "archivedAt".into(),
+                    Json::Number(Number::count(self.copied_at.get())),
+                ),
                 ("field".into(), Json::String(revision.field().into())),
                 (
                     "rev".into(),

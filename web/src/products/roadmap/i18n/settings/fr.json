@@ -2,7 +2,7 @@
   "roadmap.export.action": "Exporter les arbres",
   "roadmap.export.detail": "Un .zip de Markdown, un fichier par arbre, guides compris.",
   "roadmap.export.done": "{count, plural, one {# parcours exporté.} many {# de parcours exportés.} other {# parcours exportés.}}",
-  "roadmap.export.failed": "Impossible de préparer ton export pour l’instant — réessaie.",
+  "roadmap.export.failed": "Impossible de préparer ton export pour l’instant. Réessaie.",
   "roadmap.export.label": "Export",
   "roadmap.export.nothing": "Aucun parcours à exporter pour l’instant.",
   "roadmap.export.partial": "Exportés : {count} sur {total, plural, one {# parcours} many {# de parcours} other {# parcours}}.",

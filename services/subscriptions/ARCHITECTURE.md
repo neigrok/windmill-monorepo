@@ -823,7 +823,8 @@ The image listens on 8082 (public) and 8083 (internal), beside the backend's 808
 8081, and speaks HTTP/1.1. Each listener builds its own router, so a route on the internal listener
 does not exist on the public one and answers 404 there. In production Caddy forwards `/v1/stores/*` to
 the public port and nothing else, and the internal listener binds the service's address on
-`internal-doors`, a compose network only the backend shares, so no other container reaches it.
+`internal-doors`, a compose network that holds the backend and the roadmap service beside it, so no other container
+reaches it, and the backend alone holds its secret.
 
 | Listener | Route | Answer |
 |---|---|---|

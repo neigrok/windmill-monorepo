@@ -107,33 +107,9 @@ import XCTest
     XCTAssertFalse(app.descendants(matching: .any)["gym-movement-creation"].exists)
   }
 
-  func testReceiptOptionsKeepsMinimumNativeTouchTarget() {
-    let app = XCUIApplication()
-    app.launchArguments = ["-model-server", "-board", "workout-planned", "-onboarding-appearance", "dark"]
-    app.launch()
-    XCTAssertTrue(app.buttons["workout-finish"].waitForExistence(timeout: 10))
-    app.buttons["workout-finish"].tap()
-    XCTAssertTrue(app.staticTexts["Ended early."].waitForExistence(timeout: 10))
-    let menu = app.buttons["workout-receipt-options"]
-    XCTAssertTrue(menu.exists)
-    for (edge, offset) in [
-      ("top", CGVector(dx: 0, dy: -21.5)),
-      ("bottom", CGVector(dx: 0, dy: 21.5)),
-      ("leading", CGVector(dx: -21.5, dy: 0)),
-      ("trailing", CGVector(dx: 21.5, dy: 0)),
-    ] {
-      XCTContext.runActivity(named: "Native options target: \(edge) edge of 44-point area") { _ in
-        menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(offset).tap()
-        let discard = app.buttons["Discard workout"]
-        XCTAssertTrue(discard.waitForExistence(timeout: 5))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(discard.waitForNonExistence(timeout: 5))
-        XCTAssertTrue(app.staticTexts["Ended early."].exists)
-      }
-    }
-  }
-
-  func testReceiptMenuPreservesNormalEarlyAndFirstReceipts() {
+  // The receipt tells a full, an early and a phone's first workout: one line of facts, a line per movement, and Coach beside
+  // Done in thumb reach. Nothing on it discards.
+  func testReceiptTellsAFullAnEarlyAndAFirstWorkout() {
     for (board, extraSets, title, keep) in [
       ("workout-planned", 2, "Well done.", false),
       ("workout-planned", 0, "Ended early.", false),
@@ -145,32 +121,22 @@ import XCTest
       XCTAssertTrue(app.buttons["workout-log"].waitForExistence(timeout: 10))
       for _ in 0..<extraSets { app.buttons["workout-log"].tap() }
       app.buttons["workout-finish"].tap()
+
       XCTAssertTrue(app.staticTexts[title].waitForExistence(timeout: 10))
-      let share = app.buttons["workout-share-coach"], done = app.buttons["workout-done"]
-      XCTAssertEqual(share.label, "👑 Share with Coach")
-      XCTAssertEqual(share.frame.height, 52, accuracy: 1)
-      XCTAssertEqual(done.frame.height, 52, accuracy: 1)
-      XCTAssertEqual(done.frame.minY - share.frame.maxY, 12, accuracy: 1)
-      XCTAssertEqual(share.frame.width, app.frame.width - 32, accuracy: 1)
+      XCTAssertTrue(app.staticTexts["workout-receipt-facts"].label.contains("\(extraSets + 2) sets"))
+      XCTAssertEqual(app.descendants(matching: .any)["workout-receipt-movement-romanian-deadlift"].label, "Romanian Deadlift, Not started")
       XCTAssertEqual(app.buttons["workout-keep"].exists, keep)
-      let menu = app.buttons["workout-receipt-options"]
-      XCTAssertTrue(menu.exists); XCTAssertGreaterThanOrEqual(menu.frame.height, 43.99)
-      XCTAssertLessThan(menu.frame.maxY, share.frame.minY)
       XCTAssertFalse(app.buttons["Discard workout"].exists)
-      menu.tap()
-      XCTAssertTrue(app.buttons["Discard workout"].waitForExistence(timeout: 5))
-      app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-      XCTAssertTrue(app.buttons["Discard workout"].waitForNonExistence(timeout: 5))
-      XCTAssertTrue(app.staticTexts[title].exists)
-      menu.tap()
-      XCTAssertTrue(app.buttons["Discard workout"].waitForExistence(timeout: 5)); app.buttons["Discard workout"].tap()
-      let question = app.alerts["Discard this workout?"]
-      XCTAssertTrue(question.waitForExistence(timeout: 5))
-      XCTAssertTrue(question.staticTexts["This deletes the workout and its \(extraSets + 2) sets. You can’t undo this."].exists)
-      question.buttons["Cancel"].tap()
-      XCTAssertTrue(question.waitForNonExistence(timeout: 5))
-      XCTAssertTrue(app.staticTexts[title].exists)
-      XCTAssertEqual(app.buttons["workout-keep"].exists, keep)
+
+      let coach = app.buttons["workout-share-coach"], done = app.buttons["workout-done"]
+      XCTAssertEqual(coach.label, "Coach")
+      XCTAssertEqual(coach.frame.height, 52, accuracy: 1)
+      XCTAssertEqual(done.frame.height, 52, accuracy: 1)
+      XCTAssertEqual(coach.frame.midY, done.frame.midY, accuracy: 1)
+      XCTAssertEqual(coach.frame.minX, 16, accuracy: 1)
+      XCTAssertEqual(done.frame.minX - coach.frame.maxX, 12, accuracy: 1)
+      XCTAssertEqual(done.frame.maxX, app.frame.width - 16, accuracy: 1)
+
       done.tap()
       XCTAssertTrue(app.descendants(matching: .any)["gym-session-detail"].waitForExistence(timeout: 5))
       app.terminate()
@@ -179,7 +145,7 @@ import XCTest
 
   // This workout's plan end to end (Gym · iOS 03.26–03.32): Pull-up's menu opens Edit sets, its first set takes 12.5 kg and
   // the ledger shows it; Face Pull joins from the menu and takes two sets of 15 × 15; a logged movement's menu holds no plan
-  // item; the receipt lists both changes and its switch saves them to Upper A.
+  // item; the receipt says each change under its movement and its switch saves them to Upper A.
   func testPlanEditsFromTheMenuReachTheLedgerTheReceiptAndTheRoutine() {
     let app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", "workout-inflight", "-onboarding-appearance", "dark"]
@@ -222,10 +188,10 @@ import XCTest
     XCTAssertTrue(app.buttons["Add movement"].waitForNonExistence(timeout: 5))
 
     app.buttons["workout-finish"].tap()
-    let changes = app.descendants(matching: .any)["workout-receipt-plan-changes"]
-    XCTAssertTrue(changes.waitForExistence(timeout: 15))
-    XCTAssertEqual(changes.label, "Plan changes, 2 changes")
-    XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Added, Face Pull, Sets, 2, Reps, 15, Load, 15 kg")).firstMatch.exists)
+    let changed = app.descendants(matching: .any)["workout-receipt-movement-pull-up"]
+    XCTAssertTrue(changed.waitForExistence(timeout: 15))
+    XCTAssertEqual(changed.label, "Pull-up, Not started, Set 1, 10 kilograms to 12.5 kilograms")
+    XCTAssertEqual(app.reach(app.descendants(matching: .any)["workout-receipt-movement-face-pull"]).label, "Face Pull, Not started, Added")
     let save = app.switches["workout-receipt-save-plan"]
     XCTAssertTrue(save.waitForExistence(timeout: 5)); XCTAssertEqual(save.value as? String, "0")
     save.switches.firstMatch.tap()
@@ -311,17 +277,25 @@ import XCTest
     XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 10)); button.tap()
   }
 
-  func testReceiptDiscardConfirmationReturnsToLog() {
+  // Discard Workout, in the menu under the workout's name, asks first; taken, it closes the workout with no receipt and leaves
+  // nothing running or logged.
+  func testDiscardingFromTheWorkoutsNameLeavesNothingBehind() {
     let app = XCUIApplication()
     app.launchArguments = ["-model-server", "-board", "workout-planned", "-onboarding-appearance", "dark"]
     app.launch()
-    XCTAssertTrue(app.buttons["workout-finish"].waitForExistence(timeout: 10)); app.buttons["workout-finish"].tap()
-    XCTAssertTrue(app.buttons["workout-receipt-options"].waitForExistence(timeout: 10)); app.buttons["workout-receipt-options"].tap()
-    XCTAssertTrue(app.buttons["Discard workout"].waitForExistence(timeout: 5)); app.buttons["Discard workout"].tap()
     let question = app.alerts["Discard this workout?"]
+
+    app.chooseFromWorkoutTitle("Discard Workout")
+    XCTAssertTrue(question.waitForExistence(timeout: 5))
+    XCTAssertTrue(question.staticTexts["This deletes the workout and its 2 sets. You can’t undo this."].exists)
+    question.buttons["Cancel"].tap()
+    XCTAssertTrue(question.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(app.buttons["workout-log"].isHittable)
+
+    app.chooseFromWorkoutTitle("Discard Workout")
     XCTAssertTrue(question.waitForExistence(timeout: 5)); question.buttons["Discard"].tap()
-    XCTAssertTrue(app.descendants(matching: .any)["gym-log"].waitForExistence(timeout: 5))
-    XCTAssertFalse(app.buttons["workout-done"].exists)
+    XCTAssertTrue(app.buttons["workout-log"].waitForNonExistence(timeout: 10))
+    XCTAssertFalse(app.buttons["workout-done"].exists || app.buttons["gym-hidden-workout"].exists)
   }
 
   func launchTypingTheRack() -> XCUIApplication {

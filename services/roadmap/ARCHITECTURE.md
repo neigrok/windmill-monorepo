@@ -20,7 +20,7 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `FracKey::after` the order key after the last valid one, the key a created step or kind takes. `IdSeed` is the
   one place a plan's minted ids derive (§5.4): from the caller and the call's `RequestId`, or from injected
   `Entropy`; it answers the tree a create plants, a fork's copy of each source tree and a folder per row, each
-  the first 16 hex digits of a SHA-256. `time.rs` holds
+  the first 16 hex digits of a SHA-256, but for the tree of a drawn seed, which is the draw's last eight bytes. `time.rs` holds
   the hybrid-clock `Stamp`; `RecordStamp`, a record's stamp, `Minted` or `Unstamped` (a record a plan builds, or
   one read without a stamp, which sorts first as an unset clock does and which the action stamps when it writes
   it); the wall-clock `EpochMillis`; and a stamp dated by one, `DatedStamp`.
@@ -42,7 +42,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
   a later one. `Writes::touches_openings` says whether a gesture writes a register the account's stages read (a
   tree's life or parent, a step's life or branch, a mark, a pointer), and `described_trees` names the trees whose
   meta it writes.
-  `OverlayRecord` and `MessageRegister` say the rest.
+  `OverlayRecord` and `MessageRegister` say the rest. `Revived` names the steps and kinds an intent revives, all that
+  `revive` reads of it: a create is another op of the engine's, so the rule never sees one.
 - **Changes** (`changes.rs`): what the rules append, one `Change` per thing said, and `Changes`, which says each
   once so outcomes merge in order.
 - **Folders** (`folders.rs`): `Folder`; `FolderName`, the name as written with its key (trimmed of JavaScript's
@@ -417,8 +418,8 @@ the `Sessions` (`sessions.rs`), each bound to the credential that opened it and 
 `catalogue.rs` declares the tools and their schemas, `gate.rs` checks a tool's grant before its arguments,
 `arguments.rs` reads them and words each refusal from what was sent, `shapes.rs` shapes the domain's answers (its
 links by the domain's `AppOrigin`), and
-`tools/` holds one file per tool. `resources.rs` serves `quickstart.md`, which the crate embeds. Its tests
-replay the C++ transcript's read steps byte for byte.
+`tools/` holds one file per tool. `resources.rs` serves `quickstart.md`, which the crate embeds. Its answers are
+held to the MCP transcript by the functional tests, which replay it whole.
 
 ### `rest`
 
@@ -431,13 +432,15 @@ them and the copy's verification compares them with what C++ answered, so the tw
 The binary `windmill-roadmap` (`main.rs` only starts it) and the library it starts (§4, §8, §12). Each module
 reads one concern; the composition root hands each part only its piece of the config.
 
-- **Config** (`config.rs`): the environment read once into typed pieces: the two listeners' addresses, the
+- **Config** (`config.rs`): the environment read once into typed pieces: the two listeners' addresses (a
+  `ListenAddress`: a host, by its IP or a name the listener resolves as it binds, and a port), the
   internal doors' secret (a `Secret`, which `admits` a presented one in constant time), the
   `DatabaseConfig` with its two pools (8 engine connections, so 8 workers, and 4 for the doors' reads), the
   `AllowedOrigins`, the `PlatformConfig` (the C++ internal listener and its secret, a `Secret` that prints
   nowhere) and the `TelemetryConfig`. A refused variable, one that is not UTF-8 among them, is named with what
-  it must hold, never with its value. What the doors may hold comes with the binding, which hands it to them.
-  The variables are in [RUNBOOK.md](RUNBOOK.md).
+  it must hold, never with its value. What the doors may hold is one of the pieces, `doors_held()`: with the workers it
+  is what the container's memory is chosen by, and less than the longest answer is refused.
+  The variables are in [RUNBOOK.md](RUNBOOK.md), and what production sets them to in its "Memory".
 - **Service** (`service.rs`): `Service::run` listens for `SIGTERM` and `SIGINT`, which stop the start as well
   as the serving, and logs once the failure it ends by; `main` prints it once to stderr and exits `1`.
   `Service::start` composes the `CredentialCache` over `PlatformCredentials`, opens the engine's threads, the
@@ -450,7 +453,7 @@ reads one concern; the composition root hands each part only its piece of the co
   `RoadmapBinding`'s registry. After the claim, `start` reads the store's epoch and clock floor, composes the
   engine on its threads (`RandomKeyHash` gates, `OsEntropy`, `TokioRuntime`, the `LiveHub` it publishes to)
   and mounts the library's doors at `SYNC_BASE`, `/roadmap/v1/sync/hello`, `push`, `pull` and `live`, over
-  `EngineActions` with the `CredentialCache` and `PlatformSessionReplicas`, holding at most `DOORS_HELD`. The
+  `EngineActions` with the `CredentialCache` and `PlatformSessionReplicas`, holding at most `Config::doors_held()`. The
   internal router it builds there over the same engine, cache and hub.
 - **The host** (`clock.rs`): `WallClock`, the host's time as the library's `Clock`, and `OsEntropy`, its
   random source as the library's `Entropy`.
@@ -538,23 +541,31 @@ reads one concern; the composition root hands each part only its piece of the co
     work is the engine's admitting of the built call behind `ToolCalls`, which the engine implements; its unit test
     holds a gated one on the library's real threads, drops the caller mid-work, and sees the place kept until the
     work ends. The doors' tests answer it with a fake.
-  - `accounts.rs`: `Accounts`, the port of what the doors ask of an account (`put`, `erase`, `holds_data`), and
+  - `accounts.rs`: `Accounts`, the port of what the doors ask of an account (`put`, `erase`, `footprint`, `fence`,
+    `release_fence`), and
     `EngineAccounts`, which runs each on the engine's threads: the library's `put_account`, its `erase_account`,
     whose acts write roadmap's own rows through the binding's projection in their own commits and close the
     account's sockets as the first commits, one at a time per account through `ErasureTurns` (`erasures.rs`: 64
     stripes picked by a per-process `RandomState`, each turn waited for off the engine's threads), and
-    the store's `holds_account_data`, anything the engine holds of the account being roadmap data as the platform
-    counts it. An erasure first takes a place under the erasures' own `CallCeiling` (`max(1, workers / 4)`; past it,
+    the store's `find_footprint`, anything the engine holds of the account being roadmap data as the platform
+    counts it, and the library's `fence_account` and `release_fence` at the link's `FenceOrder`, the footprint and
+    the fence decided in one write under the account's key (`FenceFailure::Superseded` for an order at or below the
+    one kept). An erasure first takes a place under the erasures' own `CallCeiling` (`max(1, workers / 4)`; past it,
     `EngineFailure::Crowded`, `503`), held by its work to its end. The doors' tests answer it with a fake.
-  - `put_account.rs` (`PUT /internal/accounts/{id}`, `AccountIn`), `erase_account.rs` (`DELETE`),
-    `account_footprint.rs` (`GET …/footprint`, `FootprintOut`) and `revoke_credential.rs`
+  - `put_account.rs` (`PUT /internal/accounts/{id}`, `AccountIn` with the name's positive `order`, a name sent
+    before the kept one dropped with a `WARN` naming both orders), `erase_account.rs` (`DELETE`),
+    `account_footprint.rs` (`GET …/footprint`, `FootprintOut` from a `Footprint`), `fence_account.rs` (`POST
+    …/fence`, `FenceIn` with the link's order, answering a `FootprintOut` or `409 fence-superseded`),
+    `release_fence.rs` (`DELETE …/fence`, the same `FenceIn`, `204` once decided) and `revoke_credential.rs`
     (`POST /internal/credentials/{id}/revoke`), `signup_forks_describe.rs` (`POST /internal/signup-forks/describe`)
     and `signup_forks.rs` (`POST /internal/signup-forks`): each parses its id or body at the edge and maps its failure
     once through `InternalError`, whose `InternalCode` gives its status and how it is told. The revoke door answers
     once its `Revocation` has run.
 - **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of the service's and the library's
   crates, errors to Sentry where a DSN is set, and a panic one `ERROR` line by its location alone, which is
-  its one Sentry report.
+  its one Sentry report. One filter over the whole subscriber decides whose lines are kept, and no layer has a
+  filter of its own: a layer's filter remembers a question asked with no line after it, as sqlx asks after a slow
+  statement, and drops the next `ERROR` for it.
 - **Listing worker** (`listing_worker.rs`): `ListingWorker` runs its `ListingPass` one after another while the
   service serves, and rests while no listing is stale, for the rest it is given (`Service::LISTING_REST`). A pass
   that fails or panics is logged, and the worker rests and goes on. A stop lets the pass under way finish, then ends
@@ -594,7 +605,9 @@ each page's line, the two faults at error level, and finds the roadmaps' identif
 long fork on an engine of two workers holds the one fork place, so a second account's fork is busy, and its caller's
 one turn, so his own pushes wait it out, while another account's pushes go on beside it, each in under a quarter of
 the fork's time; the second account asks once a push of the forker's stalls on his held turn.
-`tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put and a rename,
+`tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put, a rename and a
+late older put that leaves the newer name, two links' fences that refuse the account's push, a late POST refused
+`409` and a late DELETE that lifts nothing, until the last link's release lets it land,
 the footprint from an account's first roadmap to its erasure and of an account holding a request alone, an erasure
 twice that closes the account's live socket and leaves every table the catalog lists in `sync` and `roadmap`, read
 by primary key, holding the other account's rows and the erasure's mark alone, then a fork's death that leaves no

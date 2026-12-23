@@ -20,7 +20,7 @@ use storage::schema::MIGRATOR;
 use sync_core::clock::EpochMs;
 use sync_postgres::migrate::migrate;
 use sync_postgres::store::PgStore;
-use sync_server::ports::store::{ScopeState, Store};
+use sync_server::ports::store::{ScopeState, Store, TableWrite};
 
 // The fixture's C++ database and an empty target migrated as the service starts it, each the test's own.
 pub struct CopyDatabases {
@@ -66,6 +66,17 @@ impl CopyDatabases {
             ScopeState::Alive | ScopeState::Purged { .. } => None,
         });
         dead.collect()
+    }
+
+    // When each superseded text the target holds was replaced.
+    pub async fn replaced_at(&self) -> Vec<u64> {
+        let written = self.target().read().await.unwrap().find_all().await.unwrap();
+
+        let replaced = written.revisions().values().filter_map(|write| match write {
+            TableWrite::Put(revision) => Some(revision.archived_at().get()),
+            TableWrite::Delete => None,
+        });
+        replaced.collect()
     }
 
     // Each dead scope the source holds, by key, with the time the C++ server dated its death, read with no copy code.

@@ -544,306 +544,55 @@
       },
       "shouldTranslate" : false
     },
-    "%@ %@ kg × %lld — %@." : {
+    "%@ %@ at %@" : {
+      "comment" : "A record of reps at a load, after the movement's name: Pull-up 10 reps at 12.5",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@: %2$@ kg × %3$lld — %4$@।"
+            "value" : "%1$@: %3$@ kg-এ %2$@"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@: %2$@ kg × %3$lld — %4$@."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ %2$@ kg × %3$lld — %4$@."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %2$@ kg × %3$lld — %4$@."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ %2$@ kg × %3$lld — %4$@."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ %2$@ kg × %3$lld — %4$@."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ %2$@ kg × %3$lld — %4$@."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %2$@ кг × %3$lld — %4$@."
-          }
-        }
-      }
-    },
-    "%@ %lld reps at %@ kg — %@." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %3$@ kg-এ %2$#@reps@ — %4$@।"
-          },
-          "substitutions" : {
-            "reps" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg রেপ"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg রেপ"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %2$#@reps@ mit %3$@ kg — %4$@."
-          },
-          "substitutions" : {
-            "reps" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg Wiederholung"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg Wiederholungen"
-                    }
-                  }
-                }
-              }
-            }
+            "value" : "%1$@: %2$@ mit %3$@ kg"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ %2$#@reps@ at %3$@ kg — %4$@."
-          },
-          "substitutions" : {
-            "reps" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg rep"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg reps"
-                    }
-                  }
-                }
-              }
-            }
+            "value" : "%1$@ %2$@ at %3$@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@: %2$#@reps@ con %3$@ kg — %4$@."
-          },
-          "substitutions" : {
-            "reps" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg rep"
-                    }
-                  },
-                  "many" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg de reps"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg reps"
-                    }
-                  }
-                }
-              }
-            }
+            "value" : "%1$@: %2$@ con %3$@ kg"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ %2$#@reps@ à %3$@ kg — %4$@."
-          },
-          "substitutions" : {
-            "reps" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg rép."
-                    }
-                  },
-                  "many" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg rép."
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg rép."
-                    }
-                  }
-                }
-              }
-            }
+            "value" : "%1$@ %2$@ à %3$@ kg"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ %2$#@reps@ dengan %3$@ kg — %4$@."
-          },
-          "substitutions" : {
-            "reps" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg rep"
-                    }
-                  }
-                }
-              }
-            }
+            "value" : "%1$@ %2$@ dengan %3$@ kg"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@ %2$#@reps@ com %3$@ kg — %4$@."
-          },
-          "substitutions" : {
-            "reps" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg repetição"
-                    }
-                  },
-                  "many" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg de repetições"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg repetições"
-                    }
-                  }
-                }
-              }
-            }
+            "value" : "%1$@ %2$@ com %3$@ kg"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%1$@: %2$#@reps@ с весом %3$@ кг — %4$@."
-          },
-          "substitutions" : {
-            "reps" : {
-              "argNum" : 2,
-              "formatSpecifier" : "lld",
-              "variations" : {
-                "plural" : {
-                  "one" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg повторение"
-                    }
-                  },
-                  "few" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg повторения"
-                    }
-                  },
-                  "many" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg повторений"
-                    }
-                  },
-                  "other" : {
-                    "stringUnit" : {
-                      "state" : "translated",
-                      "value" : "%arg повторения"
-                    }
-                  }
-                }
-              }
-            }
+            "value" : "%1$@: %2$@ с весом %3$@ кг"
           }
         }
       }
@@ -1227,58 +976,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Готово: %@"
-          }
-        }
-      }
-    },
-    "%@ e1RM %@ kg — %@." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: e1RM %2$@ kg — %3$@।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: e1RM %2$@ kg — %3$@."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@ e1RM %2$@ kg — %3$@."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: e1RM %2$@ kg — %3$@."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ 1RM est. %2$@ kg — %3$@."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ e1RM %2$@ kg — %3$@."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ e1RM %2$@ kg — %3$@."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: 1ПМ %2$@ кг — %3$@."
           }
         }
       }
@@ -2949,53 +2646,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ИИ на %@ в месяц"
-          }
-        }
-      }
-    },
-    "%@ on" : {
-      "comment" : "The AI services row's value as VoiceOver reads it: the features that are on, as Coach and Talk",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ চালু"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ an"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@: activado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ : activé"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ aktif"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@: ativado"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включено: %@"
           }
         }
       }
@@ -4790,58 +4440,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@. %2$@"
-          }
-        }
-      }
-    },
-    "%@: %@" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %2$@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "%1$@: %2$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %2$@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ : %@"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %2$@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %2$@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@: %2$@"
           }
         }
       }
@@ -20021,7 +19619,7 @@
       }
     },
     "Account" : {
-      "comment" : "A term in Coach's greeting: the person's Windmill account",
+      "comment" : "The person's Windmill account: a term in Coach's greeting, and the page behind their name in You",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -20386,6 +19984,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Добавить следующий шаг"
+          }
+        }
+      }
+    },
+    "Add Movement" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ব্যায়াম যোগ করুন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Übung hinzufügen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añadir ejercicio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajouter un exercice"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tambah gerakan"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Adicionar exercício"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Добавить упражнение"
           }
         }
       }
@@ -21223,144 +20867,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Добавление…"
-          }
-        }
-      }
-    },
-    "Against last %@" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "তুলনা: গতবারের %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gegenüber %@ zuletzt"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frente a la última sesión de %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Par rapport à la dernière séance %@"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dibanding %@ sebelumnya"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comparado ao último treino de %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "По сравнению с прошлым разом · %@"
-          }
-        }
-      }
-    },
-    "Against last time" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "তুলনা: গতবার"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gegenüber dem letzten Mal"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frente a la última vez"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Par rapport à la dernière fois"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dibanding sebelumnya"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comparado à última vez"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "По сравнению с прошлым разом"
-          }
-        }
-      }
-    },
-    "Against plan" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "তুলনা: পরিকল্পনা"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gegenüber dem Plan"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frente al plan"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Par rapport au plan"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dibanding rencana"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comparado ao plano"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "По сравнению с планом"
           }
         }
       }
@@ -27081,52 +26587,6 @@
         }
       }
     },
-    "Best e1RM" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "সেরা e1RM"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bestes e1RM"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mejor e1RM"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Meilleur 1RM est."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "e1RM terbaik"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Melhor e1RM"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Лучший 1ПМ"
-          }
-        }
-      }
-    },
     "Best in 12 weeks: %@, from %@." : {
       "localizations" : {
         "bn" : {
@@ -28244,6 +27704,53 @@
         }
       }
     },
+    "Chats, photos, roadmap, log, notes" : {
+      "comment" : "What Coach shares with its AI service, in one line of You's AI services page",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "চ্যাট, ছবি, রোডম্যাপ, লগ, নোট"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, Fotos, Roadmap, Protokoll, Notizen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, fotos, hoja de ruta, registro, notas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Discussions, photos, parcours, carnet, notes"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Obrolan, foto, roadmap, log, catatan"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversas, fotos, roteiro, registro, notas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чаты, фото, карта, журнал, заметки"
+          }
+        }
+      }
+    },
     "Check my last workout." : {
       "localizations" : {
         "bn" : {
@@ -29349,52 +28856,6 @@
         }
       }
     },
-    "Coach can read your weigh-ins but cannot change them." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coach আপনার ওজন এন্ট্রিগুলো পড়তে পারে, কিন্তু বদলাতে পারে না।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coach kann deine Gewichtseinträge lesen, aber nicht ändern."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coach puede leer tus pesajes, pero no cambiarlos."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coach peut lire tes pesées mais pas les modifier."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coach bisa membaca catatan berat badanmu tetapi tidak bisa mengubahnya."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "O Coach pode ler suas pesagens, mas não pode alterá-las."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coach может читать твои взвешивания, но не может их менять."
-          }
-        }
-      }
-    },
     "Coach can’t plan with that equipment yet. Your draft is kept." : {
       "localizations" : {
         "bn" : {
@@ -30361,52 +29822,6 @@
         }
       }
     },
-    "Comparison" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "তুলনা"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vergleich"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comparación"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comparaison"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Perbandingan"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comparação"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сравнение"
-          }
-        }
-      }
-    },
     "Complete" : {
       "localizations" : {
         "bn" : {
@@ -30737,48 +30152,48 @@
         }
       }
     },
-    "Connected log" : {
+    "Connected tools" : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "যুক্ত লগ"
+            "value" : "যুক্ত টুল"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verbundenes Protokoll"
+            "value" : "Verbundene Tools"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Registro conectado"
+            "value" : "Herramientas conectadas"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Carnet connecté"
+            "value" : "Outils connectés"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Log terhubung"
+            "value" : "Alat yang terhubung"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Registro conectado"
+            "value" : "Ferramentas conectadas"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Подключённый журнал"
+            "value" : "Подключённые инструменты"
           }
         }
       }
@@ -32118,6 +31533,52 @@
         }
       }
     },
+    "Couldn’t delete the page. Try again." : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "পাতাটি মোছা যায়নি। আবার চেষ্টা করুন।"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Seite ließ sich nicht löschen. Versuch es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo eliminar la página. Vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de supprimer la page. Réessaie."
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Halaman tidak bisa dihapus. Coba lagi."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível excluir a página. Tente de novo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось удалить страницу. Попробуй ещё раз."
+          }
+        }
+      }
+    },
     "Couldn’t delete your account. Check your connection and try again." : {
       "localizations" : {
         "bn" : {
@@ -32206,6 +31667,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Не удалось скопировать карту себе. Попробуй ещё раз."
+          }
+        }
+      }
+    },
+    "Couldn’t load" : {
+      "comment" : "The Plan row's value in You, when the account's plan could not be read",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "লোড করা যায়নি"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht geladen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo cargar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chargement impossible"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tidak bisa dimuat"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível carregar"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось загрузить"
           }
         }
       }
@@ -33792,6 +33300,52 @@
         }
       }
     },
+    "Delete Page" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "পাতা মুছুন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seite löschen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar página"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la page"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hapus halaman"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir página"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить страницу"
+          }
+        }
+      }
+    },
     "Delete Roadmap" : {
       "localizations" : {
         "bn" : {
@@ -35013,6 +34567,52 @@
         }
       }
     },
+    "Discard Workout" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ওয়ার্কআউট বাদ দিন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Training verwerfen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descartar entrenamiento"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abandonner la séance"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buang latihan"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descartar treino"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить тренировку"
+          }
+        }
+      }
+    },
     "Discard all of it?" : {
       "localizations" : {
         "bn" : {
@@ -35844,52 +35444,6 @@
         }
       }
     },
-    "Earlier records" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আগের রেকর্ড"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Frühere Rekorde"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Récords anteriores"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Records précédents"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rekor sebelumnya"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recordes anteriores"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Прежние рекорды"
-          }
-        }
-      }
-    },
     "Earlier weigh-in" : {
       "localizations" : {
         "bn" : {
@@ -36255,52 +35809,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Доступ к редактированию закрыт."
-          }
-        }
-      }
-    },
-    "Either one opens this account." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "যেকোনোটি দিয়েই এই অ্যাকাউন্ট খোলে।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beide öffnen dieses Konto."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cualquiera de los dos abre esta cuenta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "L’un ou l’autre ouvre ce compte."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keduanya bisa dipakai untuk masuk ke akun ini."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Qualquer um dos dois abre esta conta."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Любой из них открывает этот аккаунт."
           }
         }
       }
@@ -37041,48 +36549,49 @@
         }
       }
     },
-    "Estimated strength" : {
+    "Estimated best · %@" : {
+      "comment" : "Under a movement's best estimated load: Estimated best · Fri, 23 Oct",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "আনুমানিক শক্তি"
+            "value" : "আনুমানিক সেরা · %@"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Geschätzte Kraft"
+            "value" : "Geschätzte Bestleistung · %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fuerza estimada"
+            "value" : "Mejor estimado · %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Force estimée"
+            "value" : "Meilleur estimé · %@"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Perkiraan kekuatan"
+            "value" : "Perkiraan terbaik · %@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Força estimada"
+            "value" : "Melhor estimado · %@"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Расчётная сила"
+            "value" : "Расчётный максимум · %@"
           }
         }
       }
@@ -38980,52 +38489,6 @@
         }
       }
     },
-    "Got it" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "বুঝেছি"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verstanden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entendido"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compris"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mengerti"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entendi"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Понятно"
-          }
-        }
-      }
-    },
     "Graph" : {
       "localizations" : {
         "bn" : {
@@ -39890,48 +39353,49 @@
         }
       }
     },
-    "Heaviest" : {
+    "Heaviest · %@" : {
+      "comment" : "The heaviest load of a movement, and when it was lifted: Heaviest · 9 Oct",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "সবচেয়ে ভারী"
+            "value" : "সবচেয়ে ভারী · %@"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schwerstes"
+            "value" : "Schwerstes · %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Peso máximo"
+            "value" : "Peso máximo · %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La plus lourde"
+            "value" : "La plus lourde · %@"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Terberat"
+            "value" : "Terberat · %@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Maior carga"
+            "value" : "Maior carga · %@"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Макс. вес"
+            "value" : "Макс. вес · %@"
           }
         }
       }
@@ -40074,7 +39538,7 @@
         }
       }
     },
-    "Hide workout" : {
+    "Hide Workout" : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -41370,6 +40834,53 @@
         }
       }
     },
+    "Journal by voice, more from Coach" : {
+      "comment" : "What Windmill One gives, under its name in You",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "কথা বলে জার্নাল, Coach-এর কাছ থেকে আরও"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tagebuch per Stimme, mehr von Coach"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diario por voz y más de Coach"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Journal à la voix, davantage de Coach"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jurnal lewat suara, lebih banyak dari Coach"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diário por voz, mais do Coach"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Дневник голосом, больше от Coach"
+          }
+        }
+      }
+    },
     "Journal pages, after you save" : {
       "localizations" : {
         "bn" : {
@@ -42379,6 +41890,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Прошлый раз"
+          }
+        }
+      }
+    },
+    "Last time %@" : {
+      "comment" : "The finish receipt: the same movement in the workout before, Last time 3 × 8 · 16",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "গতবার %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letztes Mal %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La última vez %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dernière fois %@"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Terakhir kali %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Última vez %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прошлый раз %@"
           }
         }
       }
@@ -44646,48 +44204,48 @@
         }
       }
     },
-    "Manage or cancel it anytime in You › Plan." : {
+    "Manage or cancel it anytime in You › Windmill One." : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "যেকোনো সময় “আপনি › প্ল্যান” থেকে এটি পরিচালনা বা বাতিল করুন।"
+            "value" : "যেকোনো সময় “আপনি › Windmill One” থেকে এটি পরিচালনা বা বাতিল করুন।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Verwalte oder kündige es jederzeit unter Profil › Tarif."
+            "value" : "Verwalte oder kündige es jederzeit unter Profil › Windmill One."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gestiónalo o cancélalo cuando quieras en Tú › Plan."
+            "value" : "Gestiónalo o cancélalo cuando quieras en Tú › Windmill One."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gère-le ou résilie-le à tout moment dans Profil › Offre."
+            "value" : "Gère-le ou résilie-le à tout moment dans Profil › Windmill One."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kelola atau batalkan kapan saja di Kamu › Paket."
+            "value" : "Kelola atau batalkan kapan saja di Kamu › Windmill One."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gerencie ou cancele quando quiser em Você › Plano."
+            "value" : "Gerencie ou cancele quando quiser em Você › Windmill One."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Управлять подпиской или отменить её можно в любой момент: «Профиль › Тариф»."
+            "value" : "Управлять подпиской или отменить её можно в любой момент: «Профиль › Windmill One»."
           }
         }
       }
@@ -46445,6 +46003,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Новая карта"
+          }
+        }
+      }
+    },
+    "New Routine" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "নতুন রুটিন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neue Routine"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nueva rutina"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvelle routine"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rutinitas baru"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nova rotina"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новый комплекс"
           }
         }
       }
@@ -48974,6 +48578,53 @@
         }
       }
     },
+    "Not started" : {
+      "comment" : "The finish receipt: a planned movement with no set logged",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "শুরু হয়নি"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht gestartet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sin empezar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pas commencé"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Belum dimulai"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não começou"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не начато"
+          }
+        }
+      }
+    },
     "Not useful" : {
       "localizations" : {
         "bn" : {
@@ -49114,7 +48765,7 @@
       }
     },
     "Notes" : {
-      "comment" : "The notes Coach keeps: a term in Coach's greeting, a settings row and its screen's title",
+      "comment" : "The notes Coach keeps: a term in Coach's greeting, the button in Coach's bar and its screen's title",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -49156,52 +48807,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Заметки"
-          }
-        }
-      }
-    },
-    "Notes live with your account, so they need you signed in." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "নোট আপনার অ্যাকাউন্টের সঙ্গে থাকে, তাই এর জন্য সাইন ইন করা দরকার।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notizen gehören zu deinem Konto, deshalb musst du angemeldet sein."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las notas van con tu cuenta, así que necesitas iniciar sesión."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les notes vivent avec ton compte, il faut donc te connecter."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Catatan tersimpan bersama akunmu, jadi kamu perlu masuk."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As notas ficam na sua conta, então é preciso entrar."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Заметки хранятся в аккаунте, поэтому для них нужно войти."
           }
         }
       }
@@ -49531,48 +49136,48 @@
         }
       }
     },
-    "Older lines that echo what you wrote today. Only you see them; they cost nothing." : {
+    "Older lines that echo what you wrote today." : {
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "আজ যা লিখেছেন, তার প্রতিধ্বনি তোলা আগের লাইনগুলো। শুধু আপনিই দেখেন; এর জন্য কোনো খরচ নেই।"
+            "value" : "আজ যা লিখেছেন, তার প্রতিধ্বনি তোলা আগের লাইনগুলো।"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ältere Zeilen, in denen nachklingt, was du heute geschrieben hast. Nur du siehst sie; sie kosten nichts."
+            "value" : "Ältere Zeilen, in denen nachklingt, was du heute geschrieben hast."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Líneas antiguas que hacen eco de lo que escribiste hoy. Solo tú las ves, y no cuestan nada."
+            "value" : "Líneas antiguas que hacen eco de lo que escribiste hoy."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Des lignes plus anciennes qui font écho à ce que tu as écrit aujourd’hui. Personne d’autre que toi ne les voit ; elles ne coûtent rien."
+            "value" : "Des lignes plus anciennes qui font écho à ce que tu as écrit aujourd’hui."
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Baris lama yang menggemakan tulisanmu hari ini. Hanya kamu yang melihatnya, dan gratis."
+            "value" : "Baris lama yang menggemakan tulisanmu hari ini."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linhas antigas que ecoam o que você escreveu hoje. Só você vê; não custam nada."
+            "value" : "Linhas antigas que ecoam o que você escreveu hoje."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Старые строки, в которых отзывается написанное сегодня. Их видишь только ты, и они бесплатны."
+            "value" : "Старые строки, в которых отзывается написанное сегодня."
           }
         }
       }
@@ -50265,52 +49870,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Эту карту видишь только ты."
-          }
-        }
-      }
-    },
-    "Only you. No prompts, no fields, nothing to fill in — write a line or a page." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "শুধু আপনি। কোনো প্রশ্ন নেই, কোনো ঘর নেই, পূরণ করার কিছু নেই — এক লাইন লিখুন বা এক পাতা।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur du. Keine Schreibimpulse, keine Felder, nichts auszufüllen — schreib eine Zeile oder eine Seite."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solo tú. Sin preguntas guía, sin campos, nada que rellenar: escribe una línea o una página."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rien que pour toi. Pas de consignes, pas de champs, rien à remplir — écris une ligne ou une page."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hanya kamu. Tanpa pertanyaan, tanpa kolom, tanpa yang harus diisi — tulis satu baris atau satu halaman."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Só você. Sem perguntas, sem campos, nada para preencher — escreva uma linha ou uma página."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Только ты. Никаких подсказок, полей и анкет — напиши строчку или страницу."
           }
         }
       }
@@ -51747,6 +51306,59 @@
         }
       }
     },
+    "Past %@ from %@" : {
+      "comment" : "The record a set beat: Past 100 from Sep 23, or Past 100 from yesterday",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আগের সেরা %1$@ (%2$@) ছাড়িয়ে গেছে"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zuvor %1$@ (%2$@)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Past %1$@ from %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supera %1$@ (%2$@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dépasse %1$@ (%2$@)"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melewati %1$@ dari %2$@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Superou %1$@, de %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прежний рекорд %1$@ (%2$@)"
+          }
+        }
+      }
+    },
     "Paste Steps" : {
       "localizations" : {
         "bn" : {
@@ -52024,48 +51636,49 @@
         }
       }
     },
-    "Payment issue" : {
+    "Payment didn’t go through" : {
+      "comment" : "Windmill One's row in You, while its payment fails or it is on hold",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "পেমেন্টে সমস্যা"
+            "value" : "পেমেন্ট সম্পন্ন হয়নি"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zahlungsproblem"
+            "value" : "Zahlung fehlgeschlagen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Problema con el pago"
+            "value" : "El pago no se completó"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Problème de paiement"
+            "value" : "Le paiement a échoué"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Masalah pembayaran"
+            "value" : "Pembayaran tidak berhasil"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Problema no pagamento"
+            "value" : "O pagamento não foi concluído"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Проблема с оплатой"
+            "value" : "Оплата не прошла"
           }
         }
       }
@@ -52112,53 +51725,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Проблема с платежом"
-          }
-        }
-      }
-    },
-    "Performed" : {
-      "comment" : "A section of the finish receipt: the movements as performed",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "করা হয়েছে"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Absolviert"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Realizado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réalisé"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dilakukan"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Realizado"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выполнено"
           }
         }
       }
@@ -52440,7 +52006,7 @@
       }
     },
     "Plan" : {
-      "comment" : "The account sheet's row for the person's subscription: Free or Windmill One",
+      "comment" : "You's row for the subscription of a person who cannot buy one here: Free",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -52532,48 +52098,49 @@
         }
       }
     },
-    "Plan changes" : {
+    "Planned %@" : {
+      "comment" : "The finish receipt: the plan a movement fell short of, Planned 3 × 8 · 16",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "পরিকল্পনায় পরিবর্তন"
+            "value" : "পরিকল্পনা %@"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Planänderungen"
+            "value" : "Geplant %@"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cambios del plan"
+            "value" : "Previsto %@"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Modifications du plan"
+            "value" : "Prévu %@"
           }
         },
         "id" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Perubahan rencana"
+            "value" : "Rencana %@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alterações no plano"
+            "value" : "Planejado %@"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Изменения плана"
+            "value" : "По плану %@"
           }
         }
       }
@@ -54061,6 +53628,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Переподключаемся…"
+          }
+        }
+      }
+    },
+    "Records" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "রেকর্ড"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rekorde"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Récords"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Records"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rekor"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recordes"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Рекорды"
           }
         }
       }
@@ -56050,6 +55663,59 @@
         }
       }
     },
+    "Rest %@ → %@" : {
+      "comment" : "What a workout changed in a movement's rest: Rest 1:30 → 2:00",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "বিশ্রাম %1$@ → %2$@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause %1$@ → %2$@"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rest %1$@ → %2$@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descanso %1$@ → %2$@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Repos %1$@ → %2$@"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Istirahat %1$@ → %2$@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descanso %1$@ → %2$@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отдых %1$@ → %2$@"
+          }
+        }
+      }
+    },
     "Restore purchase" : {
       "localizations" : {
         "bn" : {
@@ -57198,52 +56864,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Заметка сохранена"
-          }
-        }
-      }
-    },
-    "Saves as you go." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "লিখতে লিখতেই সেভ হয়।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Speichert beim Schreiben."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se guarda sobre la marcha."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "S’enregistre au fur et à mesure."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tersimpan otomatis."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Salva enquanto você escreve."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сохраняется по ходу."
           }
         }
       }
@@ -58978,52 +58598,6 @@
         }
       }
     },
-    "Share with Coach" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Coach-এর সঙ্গে শেয়ার করুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mit Coach teilen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compartir con Coach"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Partager avec Coach"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bagikan ke Coach"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Compartilhar com o Coach"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показать Coach"
-          }
-        }
-      }
-    },
     "Shared roadmap · %@" : {
       "comment" : "A shared roadmap's cover: under its name, how far its owner is",
       "localizations" : {
@@ -59619,6 +59193,52 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Войти"
+          }
+        }
+      }
+    },
+    "Sign in again" : {
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আবার সাইন ইন করুন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erneut anmelden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a iniciar sesión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se reconnecter"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masuk lagi"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrar de novo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Войти снова"
           }
         }
       }
@@ -60264,52 +59884,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Войди в тот же аккаунт, чтобы возобновить резервное копирование. Твои страницы остаются в этом аккаунте."
-          }
-        }
-      }
-    },
-    "Sign in to the same account. Your writing stays on this phone." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "একই অ্যাকাউন্টে সাইন ইন করুন। আপনার লেখা এই ফোনেই থাকে।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Melde dich beim selben Konto an. Dein Text bleibt auf diesem iPhone."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inicia sesión en la misma cuenta. Lo que escribiste se queda en este teléfono."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Connecte-toi au même compte. Ton texte reste sur ce téléphone."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masuk ke akun yang sama. Tulisanmu tetap di ponsel ini."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Entre na mesma conta. O que você escreveu fica neste celular."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Войди в тот же аккаунт. Твои записи остаются на этом телефоне."
           }
         }
       }
@@ -62923,98 +62497,6 @@
         }
       }
     },
-    "Syncing paused · sign in again" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "সিঙ্ক থেমে আছে · আবার সাইন ইন করুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Synchronisierung pausiert · melde dich erneut an"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sincronización en pausa · vuelve a iniciar sesión"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Synchronisation en pause · reconnecte-toi"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sinkronisasi dijeda · masuk lagi"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sincronização pausada · entre de novo"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Синхронизация на паузе · войди снова"
-          }
-        }
-      }
-    },
-    "Syncing paused · update Windmill" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "সিঙ্ক থেমে আছে · Windmill আপডেট করুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Synchronisierung pausiert · aktualisiere Windmill"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sincronización en pausa · actualiza Windmill"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Synchronisation en pause · mets à jour Windmill"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sinkronisasi dijeda · perbarui Windmill"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sincronização pausada · atualize o Windmill"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Синхронизация на паузе · обнови Windmill"
-          }
-        }
-      }
-    },
     "System" : {
       "localizations" : {
         "bn" : {
@@ -63886,52 +63368,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Talk для твоего дневника"
-          }
-        }
-      }
-    },
-    "Tap to write" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "লিখতে ট্যাপ করুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zum Schreiben tippen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toca para escribir"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Touche pour écrire"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ketuk untuk menulis"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toque para escrever"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нажми, чтобы писать"
           }
         }
       }
@@ -69698,52 +69134,6 @@
         }
       }
     },
-    "Today’s page" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আজকের পাতা"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seite von heute"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La página de hoy"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La page du jour"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Halaman hari ini"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Página de hoje"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сегодняшняя страница"
-          }
-        }
-      }
-    },
     "Today’s page is full." : {
       "localizations" : {
         "bn" : {
@@ -73753,7 +73143,7 @@
       }
     },
     "Window" : {
-      "comment" : "The chart's window picker, read by VoiceOver: the stretch of time the chart shows",
+      "comment" : "The chart's window menu, read by VoiceOver: the stretch of time the chart shows",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -73887,52 +73277,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Тренировка недоступна."
-          }
-        }
-      }
-    },
-    "Workout options" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ওয়ার্কআউটের অপশন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trainingsoptionen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opciones del entrenamiento"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Options de la séance"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opsi latihan"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opções do treino"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Действия с тренировкой"
           }
         }
       }
@@ -74862,52 +74206,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Вместо этого ты будешь входить через %@. Apple не будет открывать этот аккаунт."
-          }
-        }
-      }
-    },
-    "You, and settings" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আপনি, আর সেটিংস"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil und Einstellungen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tú y ajustes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Profil et réglages"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kamu, dan pengaturan"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Você e configurações"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Профиль и настройки"
           }
         }
       }
@@ -76232,52 +75530,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Чтобы все данные о тренировках синхронизировались до конца, нужна связь."
-          }
-        }
-      }
-    },
-    "Your journal" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আপনার জার্নাল"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein Tagebuch"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu diario"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ton journal"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Jurnalmu"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seu diário"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Твой дневник"
           }
         }
       }
@@ -78950,6 +78202,60 @@
         }
       }
     },
+    "gym-readout.default-rest" : {
+      "comment" : "The rest the app sets by default, inside a line: Rest default → 2:00",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ডিফল্ট"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Standard"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "default"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "predeterminado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "par défaut"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bawaan"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "padrão"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "по умолчанию"
+          }
+        }
+      }
+    },
     "gym-readout.last" : {
       "comment" : "A load a plan leaves to last time's: last × 5, 60–last",
       "extractionState" : "extracted_with_value",
@@ -79209,6 +78515,60 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@, %2$@ %3$@"
+          }
+        }
+      }
+    },
+    "journal.delete-page.question" : {
+      "comment" : "The question before an earlier journal page is deleted. It names the page's day, already in your language: 24 September, or 24 September 2025.",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@-এর পাতা মুছবেন?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seite vom %@ löschen?"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Delete %@?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Eliminar la página del %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la page du %@ ?"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hapus halaman %@?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Excluir a página de %@?"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить страницу за %@?"
           }
         }
       }
@@ -79617,100 +78977,6 @@
                 }
               }
             }
-          }
-        }
-      }
-    },
-    "last 12 weeks · %@" : {
-      "comment" : "A chart's window line: last 12 weeks · 28 workouts",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "গত 12 সপ্তাহ · %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "letzte 12 Wochen · %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "últimas 12 semanas · %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "12 dernières semaines · %@"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "12 minggu terakhir · %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "últimas 12 semanas · %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "последние 12 недель · %@"
-          }
-        }
-      }
-    },
-    "last 90 days · %@" : {
-      "comment" : "A chart's window line: last 90 days · 14 weigh-ins",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "গত 90 দিন · %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "letzte 90 Tage · %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "últimos 90 días · %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "90 derniers jours · %@"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "90 hari terakhir · %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "últimos 90 dias · %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "последние 90 дней · %@"
           }
         }
       }
@@ -80502,52 +79768,6 @@
         }
       }
     },
-    "not started" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "শুরু হয়নি"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "nicht gestartet"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sin empezar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "pas commencé"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "belum dimulai"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "não começou"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "не начато"
-          }
-        }
-      }
-    },
     "note" : {
       "comment" : "Inside a step's delete question, after Its: the person's note of the step",
       "localizations" : {
@@ -81001,59 +80221,6 @@
         }
       }
     },
-    "past %@ from %@" : {
-      "comment" : "The record a set beat: past 100 from Sep 23, or past 100 from yesterday",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "আগের সেরা %1$@ (%2$@) ছাড়িয়ে গেছে"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "zuvor %1$@ (%2$@)"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "past %1$@ from %2$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "supera %1$@ (%2$@)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "dépasse %1$@ (%2$@)"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "melewati %1$@ dari %2$@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "superou %1$@, de %2$@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "прежний рекорд %1$@ (%2$@)"
-          }
-        }
-      }
-    },
     "plan %@" : {
       "comment" : "What a movement's plan holds: plan 3 × 5, or plan open",
       "localizations" : {
@@ -81097,58 +80264,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "план %@"
-          }
-        }
-      }
-    },
-    "planned %@ — did %@" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "পরিকল্পনা %1$@ — করেছেন %2$@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "geplant %1$@ — geschafft %2$@"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "planned %1$@ — did %2$@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "previsto %1$@ — hecho %2$@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "prévu %@ — fait %@"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "rencana %1$@ — dilakukan %2$@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "planejado %1$@ — feito %2$@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "по плану %1$@ — сделано %2$@"
           }
         }
       }
@@ -81412,114 +80527,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "чтение"
-          }
-        }
-      }
-    },
-    "receipt-basis.performed" : {
-      "comment" : "What the finish receipt compares a set against: nothing, only what was lifted",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "করা হয়েছে"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Absolviert"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Performed"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Realizado"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réalisé"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dilakukan"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Realizado"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выполнено"
-          }
-        }
-      }
-    },
-    "receipt-basis.plan" : {
-      "comment" : "What the finish receipt compares a set against: the routine's plan",
-      "extractionState" : "extracted_with_value",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "পরিকল্পনা"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plan"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "new",
-            "value" : "Plan"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plan"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plan"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rencana"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plano"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "План"
           }
         }
       }
@@ -82416,53 +81423,6 @@
         }
       }
     },
-    "the whole series · %@" : {
-      "comment" : "A chart's window line: the whole series · 14 weigh-ins",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "পুরো সিরিজ · %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "die ganze Reihe · %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "todo el historial · %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "toute la série · %@"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "seluruh rangkaian · %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "toda a série histórica · %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "весь период · %@"
-          }
-        }
-      }
-    },
     "this workout" : {
       "localizations" : {
         "bn" : {
@@ -83194,52 +82154,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Файл «%@» слишком большой."
-          }
-        }
-      }
-    },
-    "👑 Share with Coach" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "👑 Coach-এর সঙ্গে শেয়ার করুন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "👑 Mit Coach teilen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "👑 Compartir con Coach"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "👑 Partager avec Coach"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "👑 Bagikan ke Coach"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "👑 Compartilhar com o Coach"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "👑 Показать Coach"
           }
         }
       }

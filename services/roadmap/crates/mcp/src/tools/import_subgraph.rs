@@ -186,12 +186,7 @@ impl ImportSubgraph {
             ("complete", MarkStatus::Complete),
             ("none", MarkStatus::Unmarked),
         ];
-        // `active` is the C++ door's old word for no mark, still taken and never listed.
-        let status = match row.value("status") {
-            Some(Value::String(old)) if old == "active" => Some(MarkStatus::Unmarked),
-            Some(_) | None => row.optional_one_of("status", &statuses)?,
-        };
-        let Some(status) = status else {
+        let Some(status) = row.optional_one_of("status", &statuses)? else {
             return Err(Refusal::MissingArgument {
                 path: row.path("status"),
             });

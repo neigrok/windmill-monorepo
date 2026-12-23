@@ -3,13 +3,72 @@ import DomainKit
 import JournalDomain
 import SyncCore
 
-// What the room's band says for Talk (docs/design/ios/journal-talk.md, When a take ends and When Talk cannot start): one
-// sentence and at most one control, read from what the driver published. A refusal is what the last press met and wins
-// over an earlier take's end; one that opens a door at the lift, the sign-in door, the ask to turn Talk on or the store
-// door, leaves the band saying nothing. An Undo that wrote takes the band with it; one that wrote nothing and is no longer
-// offered met a page changed elsewhere, and says so. A take the person ended before it wrote a word says nothing; any
-// other take that wrote nothing says why with the dismiss, and one that wrote offers Undo. A take that ended before its
-// first `started` is answered as at the press.
+// What the room answers Talk with (docs/design/ios/journal-talk.md, When a take ends and When Talk cannot start), read from
+// what the driver published: words the person's own Stop added, which the bar's Undo stands for with nothing said, or a
+// band that says a sentence. A refusal is what the last press met and wins over an earlier take's end; one that opens a
+// door at the lift, the sign-in door, the ask to turn Talk on or the store door, has no answer. An Undo that wrote takes
+// the answer with it; one that wrote nothing and is no longer offered met a page changed elsewhere, and a band says so. A
+// take the person ended before it wrote a word has none; any other take that wrote nothing says why with the dismiss, and
+// one that wrote says why with Undo. A take that ended before its first `started` is answered as at the press.
+nonisolated enum TalkAnswer: Equatable, Sendable {
+  case added
+  case says(TalkBand)
+
+  // How the last take ended, as the answer reads it: its cause and code, and whether its first session said `started`.
+  struct Ending: Equatable {
+    let cause: TakeEnd.Cause
+    let code: String?
+    let started: Bool
+
+    init(_ cause: TakeEnd.Cause, code: String? = nil, started: Bool = true) { self.cause = cause; self.code = code; self.started = started }
+
+    @MainActor init(_ ended: TalkDriver.Ended) { self.init(ended.end.cause, code: ended.end.code, started: ended.started) }
+  }
+
+  init?(refusal: TalkRefusal?, lift: TalkLift?, ending: Ending?, endedWhy: TalkRefusal?, stop: CaptureStop?, offersUndo: Bool,
+        undone: Bool? = nil) {
+    if let refusal {
+      guard lift == nil, let band = TalkBand.refused(refusal) else { return nil }
+      self = .says(band)
+      return
+    }
+    if undone == true { return nil }
+    if undone == false && !offersUndo {
+      self = .says(TalkBand(String(localized: "Couldn’t undo. The page changed."), .dismiss))
+      return
+    }
+    guard let ending else { return nil }
+    if !ending.started, let band = TalkBand.atThePress(ending.cause) {
+      self = .says(band)
+      return
+    }
+    // An Undo still offered over a take that never started is the take's before it, which this answer does not speak for.
+    let undoes = offersUndo && ending.started
+    guard let why = TalkBand.why(ending, endedWhy: endedWhy, stop: stop) else {
+      guard undoes else { return nil }
+      self = .added
+      return
+    }
+    self = .says(TalkBand(why, undoes ? .undo : .dismiss))
+  }
+
+  var offersUndo: Bool {
+    switch self {
+    case .added: true
+    case .says(let band): band.control == .undo
+    }
+  }
+
+  // What VoiceOver says once the answer stands: the bar's Undo draws no sentence.
+  var spoken: String {
+    switch self {
+    case .added: String(localized: "Added to today")
+    case .says(let band): band.sentence
+    }
+  }
+}
+
+// The room's band above the bar: one sentence and at most one control.
 nonisolated struct TalkBand: Equatable, Sendable {
   enum Control: Equatable {
     case undo, dismiss, update, openSettings
@@ -24,44 +83,10 @@ nonisolated struct TalkBand: Equatable, Sendable {
     }
   }
 
-  // How the last take ended, as the band reads it: its cause and code, and whether its first session said `started`.
-  struct Ending: Equatable {
-    let cause: TakeEnd.Cause
-    let code: String?
-    let started: Bool
-
-    init(_ cause: TakeEnd.Cause, code: String? = nil, started: Bool = true) { self.cause = cause; self.code = code; self.started = started }
-
-    @MainActor init(_ ended: TalkDriver.Ended) { self.init(ended.end.cause, code: ended.end.code, started: ended.started) }
-  }
-
   let sentence: String
   let control: Control
 
   init(_ sentence: String, _ control: Control) { self.sentence = sentence; self.control = control }
-
-  init?(refusal: TalkRefusal?, lift: TalkLift?, ending: Ending?, endedWhy: TalkRefusal?, stop: CaptureStop?, offersUndo: Bool,
-        undone: Bool? = nil) {
-    if let refusal {
-      guard lift == nil, let band = Self.refused(refusal) else { return nil }
-      self = band
-      return
-    }
-    if undone == true { return nil }
-    if undone == false && !offersUndo {
-      self.init(String(localized: "Couldn’t undo. The page changed."), .dismiss)
-      return
-    }
-    guard let ending else { return nil }
-    if !ending.started, let band = Self.atThePress(ending.cause) {
-      self = band
-      return
-    }
-    // An Undo still offered over a take that never started is the take's before it, which this band does not speak for.
-    let undoes = offersUndo && ending.started
-    if ending.cause == .person && !undoes { return nil }
-    self.init(Self.why(ending, endedWhy: endedWhy, stop: stop), undoes ? .undo : .dismiss)
-  }
 
   // Why Talk cannot start, by the row of §4 that held, where no door opens in the band's place.
   static func refused(_ refusal: TalkRefusal) -> TalkBand? {
@@ -90,11 +115,11 @@ nonisolated struct TalkBand: Equatable, Sendable {
     }
   }
 
-  // Why a take ended, by its cause; for a take the service ended, by the row its code reads as, and after a bridge that
-  // failed, by that cause whatever its code.
-  static func why(_ end: Ending, endedWhy: TalkRefusal?, stop: CaptureStop?) -> String {
+  // Why a take ended, by its cause, none for one the person ended; for a take the service ended, by the row its code reads
+  // as, and after a bridge that failed, by that cause whatever its code.
+  static func why(_ end: TalkAnswer.Ending, endedWhy: TalkRefusal?, stop: CaptureStop?) -> String? {
     switch end.cause {
-    case .person: String(localized: "Added to today")
+    case .person: nil
     case .limit: String(localized: "Talk stops at ten minutes. Tap Talk to go on.")
     case .dayEnd: String(localized: "Talk stops just before midnight.")
     case .background: String(localized: "Talk stopped when you left Windmill.")
