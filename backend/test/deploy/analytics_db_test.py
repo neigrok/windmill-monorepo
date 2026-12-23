@@ -24,8 +24,6 @@ class AnalyticsDbTest(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.project = Path(directory.name)
         shutil.copy(DEPLOY / "docker-compose.yml", self.project)
-        # A host's own file, which compose reads into the server (README.md, "Roadmap's switch onto the sync engine").
-        (self.project / "roadmap-engine.env").write_text("")
         for folder in ("subscriptions-db", "ai-db", "analytics-db"):
             shutil.copytree(DEPLOY / folder, self.project / folder)
         self.name = "analytics-db-test-" + secrets.token_hex(4)

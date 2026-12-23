@@ -41,7 +41,7 @@ The product measures activation as a tree with at least three nodes and a first 
 48 hours. Retention focuses on return visits and further completions. Share-link visits, forks and
 claimed forks form the distribution loop. Numeric targets require real funnel data.
 
-Current system contracts are in [roadmap backend](../backend/SPEC.md),
+Current system contracts are in [roadmap's service](foundation/roadmap-service.md),
 [roadmap on the engine](foundation/roadmap-on-the-engine.md) and
 [roadmap architecture](../web/src/products/roadmap/ARCHITECTURE.md).
 
@@ -51,7 +51,7 @@ Give daily writing a quiet home. Search helps the writer find their own words; E
 related passages. Talk transcribes audio where the account and configured service allow it.
 
 Current behavior and privacy boundaries are in
-[journal architecture](../backend/products/journal/ARCHITECTURE.md) and Journal's principles in
+[journal's service](foundation/journal-service.md) and Journal's principles in
 [brand foundations](design/brand-foundations.md).
 
 ## Gym
@@ -73,6 +73,6 @@ Gym activation means returning: at least two sessions of five sets within seven 
 set. Useful measures are prefill acceptance, week-one and week-four return, and correction rate.
 A weight increased by one program step can be a successful prefill.
 
-Current data rules are in [gym architecture](../backend/products/gym/ARCHITECTURE.md),
+Current data rules are in [gym's service](foundation/gym-service.md),
 [the phone Coach](foundation/mobile/gym_coach.md) and Gym's principles in
 [brand foundations](design/brand-foundations.md).

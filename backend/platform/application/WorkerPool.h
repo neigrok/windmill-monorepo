@@ -8,7 +8,6 @@
 #include <functional>
 #include <memory>
 #include <mutex>
-#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -16,12 +15,7 @@
 
 namespace wm {
 
-// Thrown by a job that sees stopping() and gives up: shutdown is transient to the sync engine (§6.6), never a fault.
-struct WorkerPoolStopping : std::runtime_error {
-  using std::runtime_error::runtime_error;
-};
-
-// The threads push, pull and server-origin admission block on (engine.md §6), apart from every IO loop.
+// Threads that may block on Postgres or another service, apart from every IO loop.
 class WorkerPool {
 public:
   // `saturated`, when given, hears a refusal for a full queue once per its window, the pool named in its detail.
@@ -45,21 +39,6 @@ public:
   // Closed, then joined after every queued job: drain while the jobs' referenced state is still alive.
   void stopAndJoin();
 
-  // Serial on the pool: one job at a time, in post order, and its jobs still run after the Strand is gone.
-  class Strand {
-  public:
-    explicit Strand(WorkerPool& pool);
-    // False when the pool is stopping or refuses the job that would carry the strand's next turn.
-    bool post(std::function<void()> job);
-
-  private:
-    struct Backlog;
-    static void turn(WorkerPool& pool, const std::shared_ptr<Backlog>& backlog);
-
-    WorkerPool& pool_;
-    std::shared_ptr<Backlog> backlog_;
-  };
-
 private:
   void work();
 
@@ -75,21 +54,5 @@ private:
 
 // What became of an offered job, as a log line words it: `queued`, `full` or `stopping`.
 std::string_view offeredName(WorkerPool::Offered offered);
-
-// A thread that may block on Postgres: every WorkerPool thread and every Heartbeat pass. Drogon IO threads never are.
-struct BlockingThread {
-  static bool here();
-
-  // Marks the calling thread for the Mark's lifetime; Marks nest.
-  struct Mark {
-    Mark();
-    ~Mark();
-    Mark(const Mark&) = delete;
-    Mark& operator=(const Mark&) = delete;
-  };
-};
-
-// Throws std::logic_error naming engine.md §6 when the calling thread is not a BlockingThread.
-void requireBlockingThread();
 
 }

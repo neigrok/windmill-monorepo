@@ -420,29 +420,28 @@ The ability and the host check first:
    about, or is refused as `out-of-scope`. A conversation about all roadmaps is offered no direct
    write.
 4. **The server will take it.** The write is inside the caps of `limits.json`, or it is refused on
-   the device as `over-limit` and never sent. Each cap names the constant of the backend's
-   `domain/Command.h` that holds it where one does, the declaration of the sync registry the engine
-   admits it by, and the web domain's spec of it where there is one, and the Coach contracts
-   workflow fails when any of them, or `limits.json`, differs from this table:
+   the device as `over-limit` and never sent. Each cap names the declaration of the sync registry
+   the engine admits it by, and the web domain's spec of it where there is one, and the Coach
+   contracts workflow fails when any of them, or `limits.json`, differs from this table:
 
-   | Cap | Max | Counts | Backend | Registry | Web |
-   |---|---|---|---|---|---|
-   | `id` | 128 | characters | `kMaxIdLength` | `node.id`, `kind.id` | |
-   | `label` | 200 | characters | `kMaxNodeLabelLength` | `node.label` | `label` |
-   | `description` | 16000 | characters | `kMaxNodeDescriptionLength` | `node.description` | `description` |
-   | `steps` | 10000 | items | `kMaxNodes` | `node` | |
-   | `links` | 20000 | items | `kMaxEdges` | `edge` | |
-   | `webLinks` | 32 | items | `kMaxNodeLinks` | `node.links` | `links` |
-   | `webLinkLabel` | 200 | characters | `kMaxLinkLabelLength` | `node.links.label` | `linkLabel` |
-   | `webLinkAddress` | 2048 | characters | `kMaxLinkUrlLength` | `node.links.url` | `linkUrl` |
-   | `subtaskLabel` | 200 | characters | | `subtask.label` | `subtask` |
-   | `subtasks` | 20000 | items | | `subtask` | |
-   | `kinds` | 6 | items | `kMaxKinds` | `kind` | |
-   | `kindLabel` | 24 | characters | `kMaxKindLabelLength` | `kind.label` | `kindLabel` |
-   | `kindDescription` | 80 | characters | `kMaxKindDescriptionLength` | `kind.description` | `kindDescription` |
-   | `proposalChanges` | 100 | items | | `coachProposal.changes` | |
-   | `proposalChangesBytes` | 65536 | bytes | | `coachProposal.changes` | |
-   | `proposalBaseBytes` | 262144 | bytes | | `coachProposal.base` | |
+   | Cap | Max | Counts | Registry | Web |
+   |---|---|---|---|---|
+   | `id` | 128 | characters | `node.id`, `kind.id` | |
+   | `label` | 200 | characters | `node.label` | `label` |
+   | `description` | 16000 | characters | `node.description` | `description` |
+   | `steps` | 10000 | items | `node` | |
+   | `links` | 20000 | items | `edge` | |
+   | `webLinks` | 32 | items | `node.links` | `links` |
+   | `webLinkLabel` | 200 | characters | `node.links.label` | `linkLabel` |
+   | `webLinkAddress` | 2048 | characters | `node.links.url` | `linkUrl` |
+   | `subtaskLabel` | 200 | characters | `subtask.label` | `subtask` |
+   | `subtasks` | 20000 | items | `subtask` | |
+   | `kinds` | 6 | items | `kind` | |
+   | `kindLabel` | 24 | characters | `kind.label` | `kindLabel` |
+   | `kindDescription` | 80 | characters | `kind.description` | `kindDescription` |
+   | `proposalChanges` | 100 | items | `coachProposal.changes` | |
+   | `proposalChangesBytes` | 65536 | bytes | `coachProposal.changes` | |
+   | `proposalBaseBytes` | 262144 | bytes | `coachProposal.base` | |
 
    Characters are Unicode code points, and bytes those of a value's canonical text, as the engine
    measures a field that is not text. A value is measured as the domain stores it: an address after

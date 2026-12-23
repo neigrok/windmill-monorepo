@@ -337,10 +337,10 @@ on the server, never some of each.
    shows as a Windmill without Coach. (R-5)
 4. The server's Coach, its tables and its tests are deleted (§9). The tombstones stay.
 
-The server's Coach has passed steps 3 and 4 in all three forms. The web's: `POST /v1/gym/ask` and its threads routes.
+The server's Coach has passed steps 3 and 4 in all three forms, and the tombstones went with gym from the server, so each
+route below answers `404`. The web's: `POST /v1/gym/ask` and its threads routes.
 The phones' turn wire: `POST /v1/gym/coach/turns` with its resume, results and stop routes. Anonymous onboarding:
-`POST /v1/gym/coach/onboarding` and its read. Each route answers 410
-`client-update-required`, and the code, the tables and the tests behind them are deleted.
+`POST /v1/gym/coach/onboarding` and its read. The code, the tables and the tests behind them are deleted.
 
 The AI service's ledger alone meters Coach: no backend route runs a Coach round, and the backend keeps no ledger.
 (R-5)
@@ -354,12 +354,12 @@ service; the backend holds no ledger and no provider client.
 
 Each of these is retired:
 
-- **The turn wire:** `POST /v1/gym/coach/turns`, its resume, results and stop routes are tombstones (§8). The
-  server's loop and gate that were in `backend/products/gym/coach/`, the tombstones of stopped turns, the sweep and
+- **The turn wire:** `POST /v1/gym/coach/turns`, its resume, results and stop routes are gone (§8). The
+  server's loop and gate, the tombstones of stopped turns, the sweep and
   the server-origin door `interrupt` are deleted, and so is `AbilityCatalog`. MCP lists catalog/3 through
   `GymToolCatalog`, and `CatalogContractTest` holds what it lists to `catalog-3.json`.
 - **The web's server Coach:** `POST /v1/gym/ask` and the threads, attachments, stop and routine-confirm
-  routes are tombstones (§8), and its code, its question ration, its tests and its tables with the conversations in
+  routes are gone (§8), and its code, its question ration, its tests and its tables with the conversations in
   them (R-6) are deleted. Nothing sets a proposal's `threadId`. The receipts of a saved note and of an edited movement
   stay: MCP writes them too.
 - **Anonymous onboarding:** `POST /v1/gym/coach/onboarding` and its read are tombstones, and what it stored, the

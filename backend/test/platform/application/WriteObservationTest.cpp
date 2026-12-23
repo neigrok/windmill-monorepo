@@ -102,30 +102,6 @@ TEST(WriteObservation_nested_failure_reports_one_compiled_type_without_message) 
   CHECK(recording.lines[1].severity == wm::WriteSeverity::error);
 }
 
-// A failure with a name of its own is still a failure: its line is ERROR under that name, the request's one Issue
-// carries the name, and a later failure in the same request files nothing more.
-TEST(WriteObservation_a_named_failure_finishes_at_error_under_its_name_and_is_the_requests_one_issue) {
-  Recording recording;
-  wm::WriteObservation request("roadmap.DELETE.v1.trees.id", "roadmap", "rest");
-  wm::WriteContext context(request);
-  const std::runtime_error error("SECRET_TREE_TITLE");
-  wm::WriteObservation unsaved("roadmap.tree.remove.cascade", "roadmap", "rest");
-  unsaved.fail(error, "unsaved");
-  wm::WriteObservation failed("roadmap.tree.remove.cascade", "roadmap", "rest");
-  failed.fail(error);
-  request.finish();
-  REQUIRE(recording.lines.size() == 3);
-  CHECK(recording.lines[0].outcome == "unsaved");
-  CHECK(recording.lines[0].severity == wm::WriteSeverity::error);
-  CHECK(recording.lines[1].outcome == "failed");
-  CHECK(recording.lines[1].severity == wm::WriteSeverity::error);
-  CHECK(recording.lines[2].outcome == "ok");
-  REQUIRE(recording.reporter->issues.size() == 1);
-  CHECK(recording.reporter->issues[0]["tags"]["outcome"] == "unsaved");
-  CHECK(recording.reporter->issues[0]["transaction"] == "roadmap.tree.remove.cascade");
-  CHECK(recording.reporter->issues[0].toStyledString().find(error.what()) == std::string::npos);
-}
-
 // A consequence met beneath the door settles the line of the write in progress: it completes under that outcome
 // whatever its door finishes it with, at WARN and with no Issue. A failure still names the line, and so does a door
 // that finishes it failed; a write nobody settled is finished as its door says.
@@ -162,7 +138,7 @@ TEST(WriteObservation_a_settled_outcome_names_the_line_its_door_finishes_unless_
   CHECK(recording.reporter->issues.size() == 1);
 }
 
-TEST(WriteObservation_nested_engine_successes_emit_one_info_for_the_outer_request) {
+TEST(WriteObservation_nested_successes_emit_one_info_for_the_outer_request) {
   Recording recording;
   wm::WriteObservation request("gym.save", "gym", "rest");
   wm::WriteContext requestContext(request);
@@ -254,33 +230,6 @@ TEST(WriteObservation_auth_refresh_housekeeping_is_debug_and_does_not_claim_requ
   CHECK_EQ(recording.lines[1].severity, wm::WriteSeverity::debug);
   CHECK_EQ(recording.lines[2].severity, wm::WriteSeverity::info);
   CHECK_EQ(recording.lines[1].requestId, recording.lines[2].requestId);
-}
-
-// A write that refused parts of itself and applied the rest says how many on its line, whatever its outcome; one that
-// refused none carries no such key.
-TEST(WriteObservation_a_write_that_refused_parts_of_itself_counts_them_on_its_line) {
-  Recording recording;
-  {
-    wm::WriteObservation write("roadmap.ws.subgraph", "roadmap", "websocket");
-    wm::WriteContext context(write);
-    wm::countCurrentWriteRefused(2);
-    wm::countCurrentWriteRefused(1);
-    write.finish();
-  }
-  wm::WriteObservation plain("roadmap.ws.subgraph", "roadmap", "websocket");
-  plain.finish("unchanged");
-  REQUIRE_EQ(recording.lines.size(), 2u);
-  CHECK_EQ(recording.lines[0].refused, 3u);
-  CHECK_EQ(recording.lines[1].refused, 0u);
-  Json::CharReaderBuilder builder;
-  const auto reader = std::unique_ptr<Json::CharReader>(builder.newCharReader());
-  for (const auto& [line, refused] : {std::pair{0, Json::Value(3)}, {1, Json::Value()}}) {
-    const std::string json = wm::writeCompletionJson(recording.lines[line]);
-    Json::Value parsed;
-    std::string errors;
-    REQUIRE(reader->parse(json.data(), json.data() + json.size(), &parsed, &errors));
-    CHECK_EQ(parsed["refused"], refused);
-  }
 }
 
 TEST(WriteObservation_a_code_says_more_of_the_outcome_on_its_line_and_a_tagged_failure_is_an_error_event) {
@@ -391,11 +340,11 @@ TEST(WriteObservation_metadata_requires_a_schema_and_cannot_replace_reserved_fie
   const wm::WriteMetadataField schema[] = {
       {"mode", {"fast", "slow"}}, {"revision", {}, 3, true}, {"label", {}},
       {"operation", {}}, {"product", {}}, {"door", {}}, {"outcome", {}},
-      {"duration_ms", {}}, {"request_id", {}}, {"refused", {}}, {"code", {}}};
+      {"duration_ms", {}}, {"request_id", {}}, {"code", {}}};
   wm::WriteObservation observation("test.metadata", "platform", "rest");
   observation.metadata(schema, {{"mode", "fast"}, {"revision", "12"}, {"label", "bounded-label"},
       {"private", "secret"}, {"operation", "forged"}, {"product", "forged"}, {"door", "forged"},
-      {"outcome", "forged"}, {"duration_ms", "1"}, {"request_id", "forged"}, {"refused", "1"}, {"code", "forged"}});
+      {"outcome", "forged"}, {"duration_ms", "1"}, {"request_id", "forged"}, {"code", "forged"}});
   observation.metadata(schema, {{"mode", "unknown"}, {"revision", "1234"}, {"label", std::string(65, 'x')}});
   observation.metadata(schema, {{"revision", "1.2"}, {"label", "PRIVATE email@example.test"}});
   observation.finish();
@@ -423,31 +372,4 @@ TEST(WriteObservation_a_count_bucket_carries_its_label_never_the_count_and_canno
     CHECK(recording.lines.back().metadata == (std::map<std::string, std::string>{{"revoked_keys", label}}));
   }
   CHECK_EQ(recording.lines.size(), buckets.size());
-}
-
-TEST(WriteObservation_the_requests_info_line_carries_the_tallies_of_its_writes_that_succeeded) {
-  Recording recording;
-  wm::WriteObservation request("mcp.roadmap_delete_tree", "roadmap", "mcp");
-  wm::WriteContext requestContext(request);
-  std::thread worker([&] {
-    wm::WriteContext workerContext(request);
-    for (const std::uint64_t taken : {2u, 3u}) {
-      wm::WriteObservation admission("sync.admit", "roadmap", "server-origin");
-      wm::WriteContext admissionContext(admission);
-      wm::labelCurrentWriteCount("openers_deleted", taken);
-      admission.finish();
-    }
-    wm::WriteObservation refused("sync.admit", "roadmap", "server-origin");
-    wm::WriteContext refusedContext(refused);
-    wm::labelCurrentWriteCount("openers_deleted", 40);
-    refused.finish("scope-dead");
-  });
-  worker.join();
-  request.finish();
-  std::vector<std::string> told;
-  for (const wm::WriteCompletion& line : recording.lines)
-    told.push_back(line.operation + " " + line.outcome + " " + (line.metadata.contains("openers_deleted") ? line.metadata.at("openers_deleted") : "-"));
-  CHECK(told == (std::vector<std::string>{"sync.admit ok 2-5", "sync.admit ok 2-5", "sync.admit scope-dead -",
-                                          "mcp.roadmap_delete_tree ok 2-5"}));
-  CHECK_EQ(recording.lines.back().severity, wm::WriteSeverity::info);
 }

@@ -31,7 +31,7 @@ The C++ roadmap went through several changes of direction, and each one left its
 - the socket-era CRDT room now plans MCP writes;
 - a legacy command algebra still drives the activity feed;
 - two loaders feed one read domain, and they already disagree;
-- reminders, adoption and the legacy tables are still built and deployed;
+- reminders, adoption and the legacy tables were still built and deployed;
 - gallery reads scan every owner's roadmaps under time budgets.
 
 The owner ruled on 2026-12-12:
@@ -159,7 +159,7 @@ answers is a read of it:
 - **Guides:** the folder's guide first, then the eight nearest non-empty guides, farthest first
   (§5.5).
 
-The shapes and caps of these reads are today's (`backend/products/roadmap/domain/read`). They are pinned
+The shapes and caps of these reads are those roadmap had in C++. They are pinned
 by the shared vectors in `packages/api-contract/roadmap/domain`, which this crate claims.
 
 ### §5.3 Rules
@@ -525,14 +525,13 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
 `Authorization` untouched, as engine.md §9.1 requires of an edge.
 
 **What the service gives the doors** (sync-server.md §7.5, §8.1):
-- **Two pools:** 8 connections for the engine, which makes 8 workers, and 4 for hello and the doors' own
+- **Two pools:** 4 connections for the engine, which makes 4 workers, and 4 for hello and the doors' own
   reads. PostgreSQL allows 100 connections (the compose file sets no other number), 3 of them kept for a
   superuser. In use at most: the C++ backend 20, subscriptions 9 (its pool of 8 and its health check), AI 8,
   analytics 8 (one for each loop that asks the database, and one that reads the backend's). This service
-  holds 13: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
-  no pool lends since the claim lives as long as that session. That is 58 of 97. Dark, it makes 2 workers
-  and holds 7.
-- **What they may hold:** 256 MiB to start with, set by the container's memory (`ROADMAP_DOORS_HELD_MIB`), in two rooms.
+  holds 9: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
+  no pool lends since the claim lives as long as that session. That is 54 of 97.
+- **What they may hold:** 256 MiB (`ROADMAP_DOORS_HELD_MIB`), set by the container's memory, in two rooms.
   - **The agents' room** is a quarter: the bodies of `/roadmap/mcp` (§7.3), one account's at most 4 and half of it. The
     exchanges of its calls are counted apart, 4 at once too. So agents can shut out other agents, and never a phone,
     their own account's included.
@@ -542,13 +541,12 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
   - **A client's turns on the engine are the same in both**, so an account's phones and agents together hold at most
     half of them.
 - **Beside it** the container
-  needs room for the answers being made (at worst one of 68 MiB for each of 8 workers) and for
-  the connections' buffers (128 MiB at worst). The worst of it measured 934 MiB for the whole container
-  (sync-server.md §11), with 63 MiB of the 256 not taken, and neither live sockets nor this service's own
-  routes in it, so 1 GiB leaves no room. The host also carries PostgreSQL, the C++ backend, the AI service
-  (1 280 MiB) and the others, so a smaller container takes fewer workers, not less room for each. Dark, the
-  service has 2 workers, 128 MiB and a container of 512 MiB. The host has no room for 8 workers beside the AI
-  service at its limit; 4 workers, 256 MiB and 768 MiB fit
+  needs room for the answers being made (at worst one of 68 MiB for each worker) and for
+  the connections' buffers (128 MiB at worst). With 8 workers the worst of it measured 934 MiB for the whole
+  container (sync-server.md §11), with 63 MiB of the 256 not taken, and neither live sockets nor this service's
+  own routes in it, so 1 GiB leaves them no room. The host also carries PostgreSQL, the C++ backend, the AI
+  service (1 280 MiB) and the others, so a smaller container takes fewer workers, not less room for each. The
+  service has 4 workers and a container of 768 MiB; 8 workers do not fit beside the AI service at its limit
   ([RUNBOOK.md](../../services/roadmap/RUNBOOK.md#memory) has the sums and what was measured).
 - **The client's address:** `CF-Connecting-IP`. It can be trusted because Caddy refuses whatever does not
   come from Cloudflare (`cloudflare_only`), Cloudflare writes it over a client's own, and only Caddy reaches

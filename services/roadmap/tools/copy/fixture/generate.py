@@ -10,7 +10,7 @@
 # - `seed`, against the running server: accounts and sessions minted in SQL, every roadmap record written through the
 #   server's doors (MCP, /v1/sync, the fork route, the account's close), then the captures and the dump.
 #
-# From the repository root:
+# From the repository root of 1780c9250, the last commit whose backend/ still builds that server:
 #
 #   cmake -S backend -B <build> && cmake --build <build> --target windmill_server windmill_roadmap_seed_demo -j6
 #   createdb -h /tmp wm_verify_copy_fixture

@@ -26,8 +26,7 @@ struct PassFixture {
   OpenSslTokenGenerator tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
-  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, footprint, revocations, "https://windmill.works");
+  std::shared_ptr<AuthService> auth = std::make_shared<AuthService>(accounts, email, authTokens, clock, footprint, "https://windmill.works");
   FakeEntitlementCopy subscriptions;
   std::shared_ptr<Entitlements> entitlements = std::make_shared<Entitlements>(subscriptions, clock);
   FakeAiInstallationRepository rows;
@@ -57,7 +56,7 @@ struct PassFixture {
         "Content-Length: " + std::to_string(body.size()) + "\r\n" + headers + "\r\n" + body).request;
     if (!request) throw std::runtime_error("pass request did not parse");
     last = request;
-    beginWriteRequest(request, {"/v1/ai/passes", "ai.pass.sign", "platform", "rest", {drogon::Post}, false, kAiPassRoutePolicy});
+    beginWriteRequest(request, {"/v1/ai/passes", "ai.pass.sign", "platform", "rest", {drogon::Post}, kAiPassRoutePolicy});
     drogon::HttpResponsePtr response;
     observeHttpWork(request, [&] { api.sign(request, [&](const auto& result) { response = result; }); });
     finishWriteRequest(request, response);

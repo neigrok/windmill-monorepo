@@ -1,5 +1,6 @@
 #include "platform/adapters/oidc/AppleOAuthClient.h"
 
+#include "platform/adapters/crypto/Sha256.h"
 #include "platform/adapters/http/VendorCall.h"
 #include "platform/adapters/json/JsonText.h"
 #include "platform/adapters/oidc/IdToken.h"
@@ -16,10 +17,8 @@
 #include <openssl/objects.h>
 #include <openssl/pem.h>
 #include <openssl/rsa.h>
-#include <openssl/sha.h>
 #include <trantor/utils/Logger.h>
 
-#include <array>
 #include <cctype>
 #include <chrono>
 #include <memory>
@@ -386,15 +385,7 @@ std::optional<ProviderIdentity> AppleIdentityTokenVerifier::verifiedIdentity(con
   if (expires <= nowSeconds || issued > nowSeconds + 60 || issued >= expires ||
       (claims->isMember("nbf") && (!(*claims)["nbf"].isUInt64() || (*claims)["nbf"].asUInt64() > nowSeconds)))
     return std::nullopt;
-  std::array<unsigned char, SHA256_DIGEST_LENGTH> digest{};
-  SHA256(reinterpret_cast<const unsigned char*>(nonce.data()), nonce.size(), digest.data());
-  const char* hex = "0123456789abcdef";
-  std::string nonceHash;
-  for (const auto byte : digest) {
-    nonceHash.push_back(hex[byte >> 4]);
-    nonceHash.push_back(hex[byte & 15]);
-  }
-  if (stringClaim(*claims, "nonce") != nonceHash) return std::nullopt;
+  if (stringClaim(*claims, "nonce") != sha256Hex(nonce)) return std::nullopt;
   const std::string subject = stringClaim(*claims, "sub");
   if (subject.empty() || subject.size() > 255) return std::nullopt;
   ProviderIdentity identity{Provider::apple, subject, Email{""}, "", false, false};

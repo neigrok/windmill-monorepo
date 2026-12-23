@@ -1,9 +1,9 @@
 # Operating the roadmap service
 
 The [architecture](ARCHITECTURE.md) describes the crates; the [specification](../../docs/foundation/roadmap-service.md)
-the doors, the store and the cut-over. Production runs it dark while its three secrets are set: on an empty database of
-its own, with no route of Caddy's to it. How it is deployed, its secrets, its database and the switch that routes to it
-are in [backend/deploy/README.md](../../backend/deploy/README.md#the-roadmap-service).
+the doors, the store and the cut-over. Production runs it on a database of its own, and Caddy routes roadmap's paths to it.
+How it is deployed, its secrets and its database are in
+[backend/deploy/README.md](../../backend/deploy/README.md#the-product-services).
 
 Never paste a session token, a cookie, `ROADMAP_PLATFORM_SECRET`, `ROADMAP_INTERNAL_SECRET` or a client's address
 into tickets, chat or logs. The service's own lines name none of them, nor any roadmap text.
@@ -41,8 +41,8 @@ docker build --build-context sync=packages/sync --build-context contract=package
 | `ROADMAP_DATABASE_URL` | required | `postgres://` or `postgresql://` URL of the service's database. Never a pooler that pools by transaction: the store's claim is its session's |
 | `ROADMAP_PUBLIC_ADDRESS` | `0.0.0.0:8086` | the public listener, which only Caddy reaches |
 | `ROADMAP_INTERNAL_ADDRESS` | `0.0.0.0:8087` | the internal listener. Production names the service's alias on the `internal-doors` network, `roadmap-internal:8087`, so it answers there only |
-| `ROADMAP_ENGINE_CONNECTIONS` | `8` | the engine's pool, one worker for each connection. Production sets `2` ([Memory](#memory)) |
-| `ROADMAP_DOORS_HELD_MIB` | `256` | the MiB requests may hold: a quarter for the bodies of `/roadmap/mcp`, the rest for the sync doors' bodies and answers and the REST fork's bodies. `91` or more, so the doors' part holds the longest answer, 68. Production sets `128` ([Memory](#memory)) |
+| `ROADMAP_ENGINE_CONNECTIONS` | `8` | the engine's pool, one worker for each connection. Production sets `4` ([Memory](#memory)) |
+| `ROADMAP_DOORS_HELD_MIB` | `256` | the MiB requests may hold: a quarter for the bodies of `/roadmap/mcp`, the rest for the sync doors' bodies and answers and the REST fork's bodies. `91` or more, so the doors' part holds the longest answer, 68. Production sets the default, by name ([Memory](#memory)) |
 | `ROADMAP_DOOR_CONNECTIONS` | `4` | the pool of hello and the doors' own reads |
 | `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists, and the one the pages and MCP's answers link to: a share page's address and the site's card, `<origin>/og-image.png` |
 | `WINDMILL_WEB_ROOT` | required | the deployed web, mounted read-only (`/srv/windmill-web`, the deployment's `./web`, as the C++ server mounts it): the pages serve its `index.html` and `gallery.html`, read as each page is asked. The service does not start unless both are there, each holding its markers; one that loses a marker later, or a store that fails a share page's read, is served the shell as read, `200 no-store`; a store that fails the gallery's read answers `503 no-store` with `Retry-After: 60` and a notice that the wall didn't load; each with a `fault` line at error level |
@@ -63,7 +63,7 @@ same way, never read altered. The platform's door is not asked at start; a platf
 first as `503`s once the doors are bound.
 
 The service holds at most 13 connections: the two pools and the session of the store's claim. In production, with
-`ROADMAP_ENGINE_CONNECTIONS` at `2`, it holds at most 7.
+`ROADMAP_ENGINE_CONNECTIONS` at `4`, it holds at most 9.
 
 ## Memory
 
@@ -72,34 +72,33 @@ So three numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml
 (`ROADMAP_ENGINE_CONNECTIONS`), what requests may hold (`ROADMAP_DOORS_HELD_MIB`) and the limit. The most they can
 take is a sum ([sync-server.md](../../docs/foundation/sync-server.md) §11), in MiB:
 
-| | Dark, as deployed | Proposed for the cut-over | The defaults |
-|---|---|---|---|
-| at rest | 7 | 7 | 7 |
-| held by the doors: three quarters of the setting | 96 | 192 | 192 |
-| held by agents: the other quarter | 32 | 64 | 64 |
-| an answer each worker makes, 68 each | 136, for 2 | 272, for 4 | 544, for 8 |
-| buffers of 1 024 connections, 128 KiB each | 128 | 128 | 128 |
-| **the most** | **399** | **663** | **935** |
-| `mem_limit` | 512 | 768 | over 1 024 |
+| | As deployed | The defaults |
+|---|---|---|
+| at rest | 7 | 7 |
+| held by the doors: three quarters of the setting | 192 | 192 |
+| held by agents: the other quarter | 64 | 64 |
+| an answer each worker makes, 68 each | 272, for 4 | 544, for 8 |
+| buffers of 1 024 connections, 128 KiB each | 128 | 128 |
+| **the most** | **663** | **935** |
+| `mem_limit` | 768 | over 1 024 |
 
 `backend/test/deploy/deploy_production_test.py` holds the deployed column to the compose file and the library's limits.
 
-Measured on 2026-12-23 in the container as compose runs it, by the cgroup's `memory.peak`:
+Measured on 2026-12-23 in the container as compose runs it, by the cgroup's `memory.peak`, with the settings deployed
+and with smaller ones, 2 workers and 128 MiB held in a limit of 512:
 
 | Under way | Settings | Peak |
 |---|---|---|
-| nothing | dark | 9 MiB |
-| 4 accounts pulling 64 MiB each, three times | dark | 201 MiB |
-| 1 000 heads of 60 KB that never end, an answer of 64 MiB no one reads, 6 accounts pulling 64 MiB twice | dark | 279 MiB |
-| the same with 3 such answers no one reads | cut-over | 537 MiB |
+| nothing | smaller | 9 MiB |
+| 4 accounts pulling 64 MiB each, three times | smaller | 201 MiB |
+| 1 000 heads of 60 KB that never end, an answer of 64 MiB no one reads, 6 accounts pulling 64 MiB twice | smaller | 279 MiB |
+| the same with 3 such answers no one reads | deployed | 537 MiB |
 
 A pull that finds no room is answered `503 unavailable` and asked again by the client.
 
 **The host** has 3 814 MiB and no swap. On 2026-12-04 it had 2 394 MiB available with the AI service idle, so 1 114 MiB
-with that service at its limit of 1 280 MiB. Of those 1 114:
-- the dark limit leaves 602 MiB, and the service at rest takes about 10 MiB of it;
-- the cut-over's 768 MiB leaves 346 MiB;
-- the defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
+with that service at its limit of 1 280 MiB. Of those 1 114, this service's limit of 768 leaves 346 MiB, and at rest it
+takes about 10. The defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
 
 **The bodies of `/roadmap/mcp` and the REST fork** are in the sums. A post's caller is known before its body is read; a
 refused one's body is thrown away as it arrives, and an admitted one's is held until it is answered: an agent's in the
@@ -108,10 +107,10 @@ same day and way, each body as long as its route takes, sent but for its last by
 
 | Under way | Settings | Peak |
 |---|---|---|
-| 250 forks of 2 MiB without a credential, then each answered `401` | dark | 58 MiB |
-| 1 000 of them | dark | 157 MiB |
-| the same 1 000 | cut-over | 158 MiB |
-| 200 accounts' signed-in forks: 64 held of 128 MiB, before the agents' room was split off | dark | 193 MiB |
+| 250 forks of 2 MiB without a credential, then each answered `401` | smaller | 58 MiB |
+| 1 000 of them | smaller | 157 MiB |
+| the same 1 000 | deployed | 158 MiB |
+| 200 accounts' signed-in forks: 64 held of 128 MiB, before the agents' room was split off | smaller | 193 MiB |
 
 **What a request makes of its message and of the store is in none of the sums.** An account's agents have four requests
 in hand at once, each of 1 MiB at most and of four calls. The densest 1 MiB of JSON takes 112 MiB once it is parsed, 16
@@ -121,7 +120,7 @@ estimate), and Docker restarts it on the same store: a call it cut off is sent a
 once.
 
 **glibc keeps to two arenas** (`MALLOC_ARENA_MAX` in the image). By itself it gives each thread one, up to eight a
-processor, and each keeps what it freed: 16 imports at once with the cut-over's settings peaked at 244 MiB on a machine
+processor, and each keeps what it freed: 16 imports at once with the deployed settings peaked at 244 MiB on a machine
 of 11 processors, and with two arenas at 87 and 101 in two runs. What two cost in speed was not measured.
 
 ## Start and stop
@@ -221,7 +220,7 @@ secrets.
 
 Every public answer carries `Vary: Origin`, and a listed origin's also `Access-Control-Allow-Origin` and
 `Access-Control-Allow-Credentials: true`. A preflight answers `204`. `/roadmap/mcp` keeps a CORS policy of its
-own, as the C++ backend's MCP does, so the layer dresses none of its answers and counts none of its preflights.
+own, so the layer dresses none of its answers and counts none of its preflights.
 Each address in `CF-Connecting-IP` may send 25 requests a second in bursts of 50; past it the answer is `429
 {"code":"rate_limited","error":"rate limited"}` and a `roadmap.public.rate_limit` line. A request without the
 header is served uncounted and leaves a line with `addressed=false`: in production that means Caddy or
@@ -281,7 +280,7 @@ On the host, `services/roadmap/tools/copy/host/copy-roadmap.sh` runs from `~/win
      hello holds roadmap records for no owner: an image that withholds roadmap whatever the switch says;
    - removes the server, the clone and the role, whatever the server wrote.
 7. For `scratch`, starts the service once on a new database in the run's Postgres until it answers ready, then stops
-   it, which migrates the store and creates it as a dark launch does. For `service`, stops the `roadmap` service if it
+   it, which migrates the store and creates it as a first start does. For `service`, stops the `roadmap` service if it
    runs: the import takes the store's claim, and refuses `Claimed` while a service holds it. A service it finds
    stopped it leaves stopped, and says so in the sealed log.
 8. Runs `roadmap-copy` with the restore as its source.
@@ -354,7 +353,7 @@ workflow that reaches the host names it.
 ### At the cut-over
 
 1. Any time before: rehearse into `scratch`. Its report must read `rehearsed`, with no difference and no audit finding.
-2. Once the service is deployed dark: rehearse into `service`, which also proves its store is empty and migrated.
+2. Once the service is deployed: rehearse into `service`, which also proves its store is empty and migrated.
 3. With the window open (§11, step 3): `rehearse: false`, `target: service`, and the confirmation. A report reading
    `committed` means every check of §9 passed in the transaction that committed. A copy that stopped wrote nothing; a
    second copy into a store that holds one refuses before it stops the service.
