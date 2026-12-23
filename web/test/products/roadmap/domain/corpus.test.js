@@ -13,14 +13,12 @@ const ACTIONS = ['roadmaps', 'steps', 'kinds', 'progress', 'workspace', 'landing
 const TURN = ['turn-records-actions.json'];
 const SCENES = ['undo.json'];
 const PINNED = ['rules.json', 'values.json'];
-// What a browser's old bundle once carried over: named and never run, since nothing carries anything over any more (§8.2).
-const RETIRED = ['carry-actions.json'];
 // §7 the review of a proposal's record over the copy as it stands.
 const REVIEW = ['proposal-review.json'];
 
 test('every file of the roadmap corpus is claimed', () => {
   const files = readdirSync(new URL('../../../../../packages/api-contract/roadmap/domain/', import.meta.url)).filter((name) => name.endsWith('.json')).sort();
-  assert.deepEqual(files, [...READS, ...ACTIONS, ...TURN, ...SCENES, ...PINNED, ...RETIRED, ...REVIEW].sort());
+  assert.deepEqual(files, [...READS, ...ACTIONS, ...TURN, ...SCENES, ...PINNED, ...REVIEW].sort());
 });
 
 for (const file of READS) {

@@ -85,18 +85,11 @@ test('the same model id in two rounds is two calls, each saving under its own or
   const turn = await open(a);
   answered(await call(a, turn, 'toolu_same', 'save_note', note('Knee'), 'roundAAAAAAAAAAAAAAAAA'));
   answered(await call(a, turn, 'toolu_same', 'save_note', note('Shoulder'), 'roundBBBBBBBBBBBBBBBBB'));
-  const read = await a.runner.run(new RunAbility(AbilityRequest.context('list_notes', {}), turn.coach, 'bound', catalog, ''));
-  assert.equal(answered(read).kind, 'result');
-  answered(await call(a, turn, 'context-list_notes', 'save_note', note('Hip'), 'roundBBBBBBBBBBBBBBBBB'));
   await a.sync();
-  assert.deepEqual(b.drawn(Note).map((value) => [value.id.record, value.title]),
-    [[`${turn.coach.record}-1`, 'Knee'], [`${turn.coach.record}-2`, 'Shoulder'], [`${turn.coach.record}-3`, 'Hip']]);
+  assert.deepEqual(b.drawn(Note).map((value) => [value.id.record, value.title]), [[`${turn.coach.record}-1`, 'Knee'], [`${turn.coach.record}-2`, 'Shoulder']]);
   assert.deepEqual(coach(b, turn).calls.map((each) => [each.round, each.callId, each.name, each.outcome, each.created.map((ref) => ref.id)]), [
     ['roundAAAAAAAAAAAAAAAAA', 'toolu_same', 'save_note', 'ok', [`${turn.coach.record}-1`]],
-    ['roundBBBBBBBBBBBBBBBBB', 'toolu_same', 'save_note', 'ok', [`${turn.coach.record}-2`]],
-    [null, 'context-list_notes', 'list_notes', 'ok', []],
-    ['roundBBBBBBBBBBBBBBBBB', 'context-list_notes', 'save_note', 'ok', [`${turn.coach.record}-3`]]]);
-  assert.deepEqual(coach(b, turn).calls.map((each) => each.isContext), [false, false, true, false]);
+    ['roundBBBBBBBBBBBBBBBBB', 'toolu_same', 'save_note', 'ok', [`${turn.coach.record}-2`]]]);
 });
 
 test('two calls of one round, made before either ran, take an ordinal each', async (t) => {

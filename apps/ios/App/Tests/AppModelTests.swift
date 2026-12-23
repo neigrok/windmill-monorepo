@@ -19,8 +19,9 @@ import WindmillPlatform
 @testable import Windmill
 
 @Suite @MainActor struct AppModelTests {
-  // Where to start?'s Roadmap window opens the room and reports the choice, and a launch after it reopens the room.
-  @Test func theRoadmapWindowOpensTheRoomAndALaunchReopensIt() throws {
+  // Where to start?'s Roadmap window opens the room and reports the choice, each switch after it is told in order, the one
+  // left before its frame with no time, and a launch reopens the room.
+  @Test func theRoadmapWindowOpensTheRoomAndALaunchReopensIt() async throws {
     let suite = "roadmap-room-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
@@ -31,8 +32,15 @@ import WindmillPlatform
     model.openRoom(.roadmap)
     #expect(model.selectedRoom == .roadmap && !model.welcome && preferences.string(forKey: "lastRoom") == "roadmap")
     model.switchRoom(.gym); model.switchRoom(.roadmap)
-    let rooms = telemetry.entries.withLock { $0.filter { ["first_run_choice", "room_switched"].contains($0.name) }.map { "\($0.name) \($0.properties["action"] ?? $0.properties["room"] ?? "")" } }
-    #expect(rooms == ["first_run_choice open_roadmap", "room_switched gym", "room_switched roadmap"])
+    func rooms() -> [String] {
+      telemetry.entries.withLock { $0.filter { ["first_run_choice", "room_switched"].contains($0.name) }.map {
+        "\($0.name) \($0.properties["action"] ?? $0.properties["room"] ?? "")\($0.durationMs == nil ? "" : " timed")"
+      } }
+    }
+    for _ in 0..<250 where rooms().count < 3 { try await Task.sleep(for: .milliseconds(20)) }
+    model.switchRoom(.gym); model.scenePhaseChanged(.background)
+    #expect(rooms() == ["first_run_choice open_roadmap", "room_switched gym", "room_switched roadmap timed", "room_switched gym"])
+    model.switchRoom(.roadmap)
     #expect(try AppModel(runtime: runtime, preferences: preferences).selectedRoom == .roadmap)
   }
 
@@ -335,6 +343,33 @@ import WindmillPlatform
     if answer == .add { try await roadmapSettled(local, made.tree) }
     #expect(try roadmaps(local) == (answer == .add ? [sail, made.tree] : [sail]))
     #expect(recorder.entries.withLock { $0.filter { $0.name == "room_adoption_answered" }.map(\.properties) } == [["room": "roadmap", "action": answer.rawValue]])
+  }
+
+  // What is typed to Coach about no one roadmap is kept under one key, so the account's draft and the one typed signed out
+  // meet in it: the question counts the second, and Add keeps the words of both.
+  @Test func whatWasTypedToCoachSignedOutGoesOnUnderTheAccountsWordsOnAdd() async throws {
+    let server = ModelBackend(), model = try LineageFlowTests().fixture(server), runner = try #require(model.runtime).roadmapRunner
+    func type(_ words: String) throws {
+      let kept = try runner.runAct(KeepChatDraft(ChatDraft(step: nil, text: words, picture: nil), in: nil, photo: nil))
+      #expect(kept.refusal == nil)
+    }
+    func typed() throws -> String? {
+      try runner.read(RoadmapEntry.scope) { try ChatDrafts(of: nil, in: $0).draft(about: nil)?.text }
+    }
+
+    try await model.signIn(server.identity(email: "two-drafts@example.com"))
+    let sail = try RoadmapFixture.plantLearnToSail(runner).tree
+    await model.runtime?.replicas.start()
+    try await roadmapSettled(model, sail)
+    try type("Which boat first?")
+    await model.beginSignOut(); await model.finishSignOut(.keep)
+    #expect(try typed() == nil)
+
+    try type("Which knots first?")
+    try await model.signIn(server.identity(email: "two-drafts@example.com"))
+    #expect(model.adoptionAlertMessage == "This phone has 1 unsaved change from before you signed in. Your account already has roadmaps. Add it, or discard it from this phone.")
+    await model.adopt(.add, asked: model.pendingAdoptions)
+    #expect(try typed() == "Which boat first?\n\nWhich knots first?")
   }
 
   // Roadmap · iOS 10.8: roadmap changes the account has not confirmed are counted in the sign-out question. Keep leaves

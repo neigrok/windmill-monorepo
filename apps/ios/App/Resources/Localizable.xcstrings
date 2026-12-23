@@ -3373,53 +3373,6 @@
         }
       }
     },
-    "%@ — sign in, and I can also save notes and suggest changes to your routines." : {
-      "comment" : "Coach's greeting; the placeholder is the term Account",
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — সাইন ইন করলে আমি নোটও সেভ করতে পারি আর আপনার রুটিনে পরিবর্তনের প্রস্তাব দিতে পারি।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — melde dich an, dann kann ich auch Notizen speichern und Änderungen an deinen Routinen vorschlagen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — inicia sesión y también podré guardar notas y sugerir cambios en tus rutinas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — connecte-toi, et je pourrai aussi enregistrer des notes et suggérer des modifications à tes routines."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — masuklah, dan aku juga bisa menyimpan catatan serta menyarankan perubahan untuk rutinitasmu."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — entre na conta, e eu também posso guardar notas e sugerir alterações nas suas rotinas."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ — войди, и я смогу ещё сохранять заметки и предлагать изменения в твоих комплексах."
-          }
-        }
-      }
-    },
     "%@ — tell me your goals, and I will plan for them." : {
       "comment" : "Coach's greeting; the placeholder is the term Goals",
       "localizations" : {
@@ -19918,7 +19871,7 @@
       }
     },
     "Account" : {
-      "comment" : "The person's Windmill account: a term in Coach's greeting, and the page behind their name in You",
+      "comment" : "The person's Windmill account: the page behind their name in You",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
@@ -32574,52 +32527,6 @@
         }
       }
     },
-    "Couldn’t undo. The page changed." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ফেরানো যায়নি। পাতাটি বদলে গেছে।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rückgängig nicht möglich. Die Seite hat sich geändert."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se pudo deshacer. La página cambió."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Annulation impossible. La page a changé."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tidak bisa diurungkan. Halamannya berubah."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Não foi possível desfazer. A página mudou."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Не удалось отменить. Страница изменилась."
-          }
-        }
-      }
-    },
     "Create" : {
       "localizations" : {
         "bn" : {
@@ -40211,52 +40118,6 @@
         }
       }
     },
-    "Have a written program? An agent can build it — sign in first." : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "লেখা কোনো প্রোগ্রাম আছে? একটি এজেন্ট এটি বানিয়ে দিতে পারে — আগে সাইন ইন করুন।"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hast du ein schriftliches Programm? Ein Agent kann es aufbauen — melde dich zuerst an."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Tienes un programa escrito? Un agente puede crearlo; primero inicia sesión."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu as un programme écrit ? Un agent peut le construire — connecte-toi d’abord."
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Punya program tertulis? Agen bisa menyusunnya — masuk dulu."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tem um programa escrito? Um agente pode montá-lo — entre na conta primeiro."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Есть готовая программа? Агент может превратить её в комплекс — сначала войди."
-          }
-        }
-      }
-    },
     "Have a written program? Ask Coach to build it into a routine." : {
       "localizations" : {
         "bn" : {
@@ -41501,6 +41362,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Вместе с ним удалится: %@."
+          }
+        }
+      }
+    },
+    "Its guides and kinds" : {
+      "comment" : "What Coach Read: of a large roadmap, what opens it, its guides and its kinds, and none of its steps",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "এর গাইড আর ধরন"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ihre Leitfäden und Kategorien"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sus guías y tipos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ses guides et types"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Panduan dan jenisnya"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guias e tipos dele"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Её инструкции и типы"
           }
         }
       }
@@ -54669,6 +54577,53 @@
         }
       }
     },
+    "Read the photo · your roadmap" : {
+      "comment" : "Under a Coach answer to a photo: Coach read the photo, and of the roadmap no step",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ছবিটি পড়েছে · আপনার রোডম্যাপ"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Foto und deine Roadmap gelesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leyó la foto · tu hoja de ruta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A lu la photo · ton parcours"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membaca foto · roadmap kamu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leu a foto · seu roteiro"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прочитано фото · твоя карта"
+          }
+        }
+      }
+    },
     "Read the photo · your roadmap · %lld steps" : {
       "comment" : "Under a Coach answer to a photo: the photo, and how many steps Coach read",
       "localizations" : {
@@ -54884,6 +54839,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Прочитана история упражнений"
+          }
+        }
+      }
+    },
+    "Read your roadmap" : {
+      "comment" : "Under a Coach answer: Coach read of the roadmap something other than its steps, such as the progress in it",
+      "localizations" : {
+        "bn" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "আপনার রোডম্যাপ পড়েছে"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Roadmap gelesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leyó tu hoja de ruta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A lu ton parcours"
+          }
+        },
+        "id" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Membaca roadmap kamu"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leu seu roteiro"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Прочитана твоя карта"
           }
         }
       }
@@ -72124,52 +72126,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Введи свою почту для подтверждения"
-          }
-        }
-      }
-    },
-    "Undo" : {
-      "localizations" : {
-        "bn" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ফিরিয়ে নিন"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rückgängig"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deshacer"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Annuler"
-          }
-        },
-        "id" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Urungkan"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Desfazer"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отменить"
           }
         }
       }

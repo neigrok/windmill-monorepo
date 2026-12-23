@@ -390,7 +390,7 @@ struct StoryStore {
 
   func held(at: Int64) throws -> HeldPage {
     let today = LocalDay(Instant(ms: at), offsetSeconds: offsetSeconds)
-    return try ProductCorpus(JournalRules.book).reading(scene(at: at, day: today), in: Journal.scope, HeldPage.init)
+    return try ProductCorpus(JournalRules.book, savesOf: Page.type).reading(scene(at: at, day: today), in: Journal.scope, HeldPage.init)
   }
 
   // The stories' store takes a save's page whole; joining it to another hand's is the engine's, and its own corpus holds that.

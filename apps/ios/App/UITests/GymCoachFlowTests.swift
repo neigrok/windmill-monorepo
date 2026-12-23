@@ -142,7 +142,7 @@ import XCTest
     XCTAssertEqual(sources.label, "Read 1 workout · 1 week")
     sources.tap()
     XCTAssertTrue(app.navigationBars["What Coach read"].waitForExistence(timeout: 5))
-    // One step per call, in order: the context reads, the workout the batch read again (counted once), the proposal;
+    // One step per call, in order: Notes, the last workouts, the program, the workout read again (counted once), the proposal;
     // the sheet opens at half height, so its tail is dragged up before it is read.
     XCTAssertTrue(app.staticTexts["What Coach used, in order"].waitForExistence(timeout: 5))
     XCTAssertTrue(app.staticTexts["Read 1 workout"].exists && app.staticTexts["1 week · Sep 26"].exists)

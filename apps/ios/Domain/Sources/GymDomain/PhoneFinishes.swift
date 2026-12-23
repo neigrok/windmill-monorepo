@@ -3,20 +3,25 @@ import SyncAPI
 import SyncCore
 import SyncSchema
 
-extension Reader {
+extension [QueuedCommand] {
   // The workouts whose `gym.finish` the log holds unanswered: the finish this phone predicted, or one an earlier build
   // queued without its prediction.
-  public func queuedFinishes() throws -> Set<ID<Session>> {
-    Set(try commands().compactMap { queued in
+  public var finishes: Set<ID<Session>> {
+    Set(compactMap { queued in
       guard queued.command.name == Gym.Commands.finish, let id = queued.command.args["sessionId"] else { return nil }
       return try? ID(RecordID(json: id))
     })
   }
+}
 
-  // Those of them this phone has removed since: it draws the workout no more, while the account's copy still stands.
-  public func removedFinishes() throws -> Set<ID<Session>> {
+extension Reader {
+  public func queuedFinishes() throws -> Set<ID<Session>> { try commands().finishes }
+
+  // The workouts among these finishes that this phone has removed since: it draws the workout no more, while the account's
+  // copy still stands.
+  public func removedFinishes(among finishes: Set<ID<Session>>) throws -> Set<ID<Session>> {
     let sessions = try repository(Session.self)
-    return try queuedFinishes().filter { id in
+    return try finishes.filter { id in
       try sessions.find(id, in: .drawn) == nil && confirmed(Session.self, id)?.life?.state == .alive
     }
   }

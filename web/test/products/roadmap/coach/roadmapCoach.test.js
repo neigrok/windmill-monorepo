@@ -23,38 +23,73 @@ const offered = (request) => request.tools.map((tool) => tool.name);
 const READS = ['get_tree', 'get_nodes', 'find_nodes', 'get_progress', 'get_diagnostics'];
 const WRITES = ['set_progress', 'update_node', 'create_node', 'connect'];
 
-test('an owner asks a question and reads an answer: the turn is told the roadmap as it stands and the earlier conversation, and ends completed with its calls, the context first, and no receipt', async (t) => {
-  const { a, tree } = await sailing(t);
+test('a turn starts with the earlier conversation, one line of setting and the question, and nothing of the roadmap; Coach reads what it needs, and the answer keeps the facts of what it read', async (t) => {
+  const { a, tree, steps } = await sailing(t);
+  const started = [];
   const ai = playedAi([
-    async ({ onText }) => { await onText('Read '); await onText('the wind.'); return ended('completed', [{ text: 'Read the wind.' }]); },
-    async ({ onText }) => { await onText('Then tie a bowline.'); return ended('completed', [{ text: 'Then tie a bowline.' }]); },
+    async ({ request }) => { started.push(structuredClone(request.messages)); return ended('tool_calls', [called('get_tree', { treeId: tree })]); },
+    async ({ request, onText }) => {
+      const [{ content, isError }] = request.messages.at(-1).results;
+      assert.deepEqual({ isError, steps: JSON.parse(content).steps.map((step) => [step.label, step.state]) },
+        { isError: false, steps: [['Leave the dock', 'available'], ['Tie a bowline', 'available'], ['Sail with an instructor', 'locked']] });
+      await onText('Read ');
+      await onText('the wind.');
+      return ended('completed', [{ text: 'Read the wind.' }]);
+    },
+    async ({ request, onText }) => {
+      started.push(structuredClone(request.messages));
+      await onText('Then tie a bowline.');
+      return ended('completed', [{ text: 'Then tie a bowline.' }]);
+    },
   ]);
   const { coach, told, profile } = coachOver(a, ai);
   coach.enterRoom(await openRoom(t, a, tree));
   coach.setDraft('Where do I start?');
-  const turn = await coach.send({ question: 'Where do I start?', about: { treeId: tree } });
+  const turn = await coach.send({ question: 'Where do I start?', about: { treeId: tree, stepId: steps.dock } });
   assert.deepEqual({ running: coach.getSnapshot().turn, draft: coach.getSnapshot().draft }, { running: turn, draft: '' });
   await settle(coach);
-  const answer = messageOf(a, turn.coach);
-  const [first] = ai.requests;
-  assert.deepEqual({ state: answer.state, text: answer.text, calls: answer.calls, receipts: answer.receipts, refusal: answer.refusal, snapshot: coach.getSnapshot() }, {
-    state: 'completed', text: 'Read the wind.', calls: [{ ability: 'context', treeId: tree, outcome: 'ok', steps: 3, done: 0 }], receipts: [], refusal: null,
-    snapshot: { draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [], askingFirst: false, seat: a.engine.activeBinding() },
-  });
-  assert.deepEqual({ tools: offered(first.request), counted: first.request.tools.some((tool) => 'countsAsWrite' in tool), label: first.label, use: first.use, version: first.version,
-    parts: first.request.messages[0].parts.map((part) => part.text.split('\n')[0]), system: first.request.system },
-  { tools: [...READS, ...WRITES, 'propose_roadmap_change'], counted: false, label: 'roadmap.coach.turn', use: 'roadmap.coach', version: 1,
-    parts: [profile.words.firstContent.contextLeads.roadmap, 'Where do I start?'], system: [profile.words.prompt] });
-  assert.deepEqual(JSON.parse(first.request.messages[0].parts[0].text.split('\n')[1]).steps.map((step) => [step.label, step.state]),
-    [['Leave the dock', 'available'], ['Tie a bowline', 'available'], ['Sail with an instructor', 'locked']]);
-
   const second = await coach.send({ question: 'And then?', thread: turn.thread });
   await settle(coach);
-  assert.equal(ai.requests[1].request.messages[0].parts[0].text,
-    `${profile.words.firstContent.earlierConversation.marker}\n[{"speaker":"person","text":"Where do I start?"},{"speaker":"coach","text":"Read the wind."}]`);
-  assert.equal(messageOf(a, second.coach).text, 'Then tie a bowline.');
-  const ended1 = { state: 'completed', seat: 'bound', truncated: 'false', code: undefined, rounds: 1, abilityCalls: 0, refusals: 0, durationMs: 0 };
-  assert.deepEqual(told, { events: [['roadmap_coach_turn', { ...ended1, answerBytes: 14 }], ['roadmap_coach_turn', { ...ended1, answerBytes: 19 }]], reports: [] });
+
+  const [first] = ai.requests;
+  const setting = `This conversation is about: {"roadmap":{"id":"${tree}","title":"Learn to sail","yours":true},"step":{"id":"${steps.dock}","label":"Leave the dock"}}`;
+  const earlier = `${profile.words.firstContent.earlierConversation.marker}\n[{"speaker":"person","text":"Where do I start?"},{"speaker":"coach","text":"Read the wind."}]`;
+  assert.deepEqual(started, [
+    [{ role: 'user', parts: [{ text: setting }, { text: 'Where do I start?' }] }],
+    [{ role: 'user', parts: [{ text: earlier }, { text: setting }, { text: 'And then?' }] }],
+  ]);
+  assert.deepEqual({ tools: offered(first.request), counted: first.request.tools.some((tool) => 'countsAsWrite' in tool), label: first.label, use: first.use, version: first.version,
+    system: first.request.system },
+  { tools: [...READS, ...WRITES, 'propose_roadmap_change'], counted: false, label: 'roadmap.coach.turn', use: 'roadmap.coach', version: 1, system: [profile.words.prompt] });
+
+  const recorded = ({ state, text, calls, receipts, refusal }) => ({ state, text, calls, receipts, refusal });
+  assert.deepEqual([turn, second].map((each) => recorded(messageOf(a, each.coach))), [
+    { state: 'completed', text: 'Read the wind.', calls: [{ ability: 'get_tree', treeId: tree, outcome: 'ok', steps: 3, fresh: 3, done: 0 }], receipts: [], refusal: null },
+    { state: 'completed', text: 'Then tie a bowline.', calls: [], receipts: [], refusal: null },
+  ]);
+  assert.deepEqual(coach.getSnapshot(), { draft: '', turn: null, stopping: false, calling: null, refusal: null, fault: null, withdrawn: null, allowance: null, live: null, writes: [],
+    askingFirst: false, seat: a.engine.activeBinding() });
+  const told1 = { state: 'completed', seat: 'bound', truncated: 'false', code: undefined, refusals: 0, durationMs: 0 };
+  assert.deepEqual(told, { events: [['roadmap_coach_ability', { name: 'get_tree', outcome: 'ok' }], ['roadmap_coach_turn', { ...told1, rounds: 2, abilityCalls: 1, answerBytes: 14 }],
+    ['roadmap_coach_turn', { ...told1, rounds: 1, abilityCalls: 0, answerBytes: 19 }]], reports: [] });
+});
+
+test('of each read a turn records how many of its steps the turn had not read before', async (t) => {
+  const { a, tree, steps } = await sailing(t);
+  const ai = playedAi([
+    async () => ended('tool_calls', [called('find_nodes', { treeId: tree, state: 'available' }, 'c1'), called('get_nodes', { treeId: tree, nodeIds: [steps.dock], fields: ['description'] }, 'c2')]),
+    async () => ended('tool_calls', [called('get_tree', { treeId: tree }, 'c3')]),
+    async () => ended('completed', [{ text: 'Leave the dock.' }]),
+  ]);
+  const { coach } = coachOver(a, ai);
+  coach.enterRoom(await openRoom(t, a, tree));
+  const turn = await coach.send({ question: 'What next?', about: { treeId: tree } });
+  await settle(coach);
+  assert.deepEqual(messageOf(a, turn.coach).calls, [
+    { ability: 'find_nodes', treeId: tree, outcome: 'ok', steps: 2, fresh: 2 },
+    { ability: 'get_nodes', treeId: tree, outcome: 'ok', steps: 1, fresh: 0, nodeIds: [steps.dock], fields: ['description'] },
+    { ability: 'get_tree', treeId: tree, outcome: 'ok', steps: 3, fresh: 1, done: 0 },
+  ]);
 });
 
 // Each Undo asked, once the engine has settled it: the server settles an Undo, so the phone syncs until it has.
@@ -86,7 +121,7 @@ test('an owner\'s "mark it done" turn marks the step on the copy through the roo
   const [write] = coach.getSnapshot().writes;
   assert.deepEqual({ state: answer.state, calls: answer.calls, receipts: answer.receipts, done: done(a, tree, steps.dock), offered: coach.getSnapshot().writes.length,
     write: { message: write.message, index: write.index, facts: write.facts.json }, kept: room.session().kept.length, stacked: room.session().undoStack.length }, {
-    state: 'completed', calls: [{ ability: 'context', treeId: tree, outcome: 'ok', steps: 3, done: 0 }, { ability: 'set_progress', treeId: tree, outcome: 'ok' }],
+    state: 'completed', calls: [{ ability: 'set_progress', treeId: tree, outcome: 'ok' }],
     receipts: [receipt], done: true, offered: 1, write: { message: turn.coach, index: 0, facts: receipt }, kept: 1, stacked: 0,
   });
 
@@ -157,7 +192,7 @@ test('a turn that proposes mints a pending proposal naming its message, and a se
   const answer = messageOf(a, turn.coach);
   const [proposal] = a.drawn(CoachProposal);
   assert.deepEqual({ proposals: a.drawn(CoachProposal).length, state: proposal.state, treeId: proposal.treeId, thread: proposal.threadId, message: proposal.messageId,
-    changes: proposal.changes, named: answer.proposalId, calls: answer.calls.slice(1), receipts: answer.receipts, label: a.runner.read(RoadmapScopes.tree(tree), (read) =>
+    changes: proposal.changes, named: answer.proposalId, calls: answer.calls, receipts: answer.receipts, label: a.runner.read(RoadmapScopes.tree(tree), (read) =>
       read.views.visible('drawn', 'node').find((record) => record.id === steps.knot).f.label[0]) }, {
     proposals: 1, state: 'pending', treeId: tree, thread: turn.thread, message: turn.coach, changes: rename(steps.knot, 'Tie a cleat hitch').changes, named: proposal.id,
     calls: [{ ability: 'propose_roadmap_change', treeId: tree, outcome: 'ok' }, { ability: 'propose_roadmap_change', treeId: tree, outcome: 'one-proposal' }],
@@ -189,7 +224,7 @@ test('a reader\'s turn is offered the reads alone, and a write the model asks fo
   await settle(coach);
   const answer = messageOf(a, turn.coach);
   assert.deepEqual({ tools: offered(ai.requests[0].request), state: answer.state, calls: answer.calls, receipts: answer.receipts, done: done(a, tree, steps.knot) }, {
-    tools: READS, state: 'completed', calls: [{ ability: 'context', treeId: tree, outcome: 'ok', steps: 3, done: 1 }, { ability: 'unoffered', treeId: null, outcome: 'not-offered' },
+    tools: READS, state: 'completed', calls: [{ ability: 'unoffered', treeId: null, outcome: 'not-offered' },
       { ability: 'get_progress', treeId: tree, outcome: 'ok', steps: 1 }],
     receipts: [], done: false });
   assert.deepEqual(told.events.slice(0, 2), [['roadmap_coach_ability', { name: 'other', outcome: 'not-offered' }], ['roadmap_coach_ability', { name: 'get_progress', outcome: 'ok' }]]);
@@ -221,7 +256,7 @@ test('a conversation about all roadmaps needs no room: it is offered the reads, 
       return ended('completed', [{ text: 'Two steps stand.' }]);
     },
   ]);
-  const { coach, told, profile } = coachOver(a, ai);
+  const { coach, told } = coachOver(a, ai);
   assert.equal(await coach.send({ question: 'Where do I start?', about: { treeId: tree } }), null);
   assert.deepEqual({ fault: coach.getSnapshot().fault, threads: a.drawn(CoachThread).length, told: told.events.splice(0) },
     { fault: 'no-room', threads: 0, told: [['roadmap_coach_ask_refused', { reason: 'noRoom' }]] });
@@ -229,17 +264,17 @@ test('a conversation about all roadmaps needs no room: it is offered the reads, 
   const turn = await coach.send({ question: 'What am I working on?', about: { treeId: null } });
   await settle(coach);
   const answer = messageOf(a, turn.coach);
-  assert.deepEqual({ fault: coach.getSnapshot().fault, tools: offered(ai.requests[0].request), lead: ai.requests[0].request.messages[0].parts[0].text.split('\n')[0],
+  assert.deepEqual({ fault: coach.getSnapshot().fault, tools: offered(ai.requests[0].request), parts: ai.requests[0].request.messages[0].parts,
     state: answer.state, calls: answer.calls, done: done(a, tree, steps.dock), about: a.drawn(CoachThread).map((thread) => thread.treeId) }, {
-    fault: null, tools: [...READS, 'list_trees', 'propose_roadmap_change'], lead: profile.words.firstContent.contextLeads.allRoadmaps, state: 'completed',
-    calls: [{ ability: 'context', treeId: null, outcome: 'ok', steps: 1 }, { ability: 'list_trees', treeId: null, outcome: 'ok', steps: 1 },
+    fault: null, tools: [...READS, 'list_trees', 'propose_roadmap_change'], parts: [{ text: 'This conversation is about all of the person\'s roadmaps.' }, { text: 'What am I working on?' }], state: 'completed',
+    calls: [{ ability: 'list_trees', treeId: null, outcome: 'ok', steps: 1 },
       { ability: 'unoffered', treeId: null, outcome: 'not-offered' }], done: false, about: [null] });
 
   // The room beneath holds a Board delete of the knot: a conversation about all roadmaps reads that roadmap without it too.
   coach.enterRoom({ ...await openRoom(t, a, tree), held: () => [steps.knot] });
   const beneath = await coach.send({ question: 'What stands in it?', thread: turn.thread });
   await settle(coach);
-  assert.deepEqual(messageOf(a, beneath.coach).calls.at(-1), { ability: 'get_tree', treeId: tree, outcome: 'ok', steps: 2, fields: ['label'] });
+  assert.deepEqual(messageOf(a, beneath.coach).calls.at(-1), { ability: 'get_tree', treeId: tree, outcome: 'ok', steps: 2, fresh: 2, fields: ['label'] });
 });
 
 test('a question asked with no connection opens nothing and stays in the field; one the engine finds no connection for is taken back to it', async (t) => {

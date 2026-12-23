@@ -11,9 +11,12 @@ import SyncTesting
 // (`rules/<read>.json`), run over the book that declares them.
 public struct ProductCorpus {
   let book: RuleBook
+  // The type of the records a scene's `saves` wrote, each keyed by its day; none of a product whose scenes list none.
+  let savedType: String?
 
-  public init(_ book: RuleBook) {
+  public init(_ book: RuleBook, savesOf savedType: String? = nil) {
     self.book = book
+    self.savedType = savedType
   }
 
   // `values.json`. A spec case is a value vector (§15.2) whose spec is one of the book's; an entity case, `{entity, id,
@@ -101,10 +104,17 @@ public struct ProductCorpus {
   }
 
   // A vector's records as the engine's readers of `scope` answer them, at its moment, minting its `ids` in order: its
-  // `records`, or the scope's in a scene of several scopes, so every form reads a scene as `act` does.
+  // `records`, or the scope's in a scene of several scopes, so every form reads a scene as `act` does. A scene signed out may
+  // list its `saves`, `{gestureId, day}` each, oldest first: the queued gestures that wrote a day's record.
   func scene(of vector: Vector, in scope: ScopeRef) throws -> (VectorReader, Moment) {
     let input = vector.input
-    let records = try VectorRecords(input, in: scope, registry: book.registry)
+    var records = try VectorRecords(input, in: scope, registry: book.registry)
+    for save in try input["saves"]?.asArray() ?? [] {
+      guard let savedType else { throw ContractError("\(vector) lists saves of a product that names no type for them") }
+      let key = RecordKey(savedType, RecordID(try save.member("day").asString()))
+      records.unsentWrites[key, default: []].append(try save.member("gestureId").asString())
+    }
+
     let (moment, ids) = (try Moment(form: input), try (input["ids"]?.asArray() ?? []).map { try RecordID(json: $0) })
     let firstPullComplete = try input["firstPullComplete"]?.asBool() ?? true
     let reader = VectorReader(records: records, now: moment.now.ms, ids: ids, firstPullComplete: firstPullComplete,
@@ -135,7 +145,7 @@ extension ScopeCheckpoint {
 
 // The records a vector lists per view (§15.1), each an engine row as the engine's readers hand it to a product, the
 // server's copy of them as the device pulled it (`confirmed`, by default `stored`), the device keys it lists, each key's
-// value, the gestures signed out that write a record, and the scope's spent ids it lists, `{t, id, born, seq?}`, each id's born and the `seq` it keeps. A view's record
+// value, and the scope's spent ids it lists, `{t, id, born, seq?}`, each id's born and the `seq` it keeps. A view's record
 // is as the engine's readers hand it over: it carries its confirmed row's `seq`, none where the server's copy holds no row
 // of it, and it is pending where it is not that row, as a record a queued entry still changes is.
 package struct VectorRecords: Sendable {
@@ -144,7 +154,7 @@ package struct VectorRecords: Sendable {
   package var confirmed: [Record]
   package var device: JSON.Object
   package var spent: [RecordKey: (born: Stamp, seq: Int64?)]
-  // The gestures signed out that write a record, oldest first (`saves`).
+  // The queued gestures that wrote each record signed out, oldest first.
   package var unsentWrites: [RecordKey: [String]] = [:]
 
   package init(drawn: JSON?, stored: JSON?, confirmed: JSON? = nil, device: JSON? = nil, spent: JSON? = nil, registry: Registry) throws {
@@ -183,11 +193,6 @@ package struct VectorRecords: Sendable {
     }
     try self.init(drawn: rows["drawn"], stored: rows["stored"] ?? rows["drawn"], confirmed: rows["confirmed"], device: device,
                   spent: rows["spent"], registry: registry)
-
-    for save in try input["saves"]?.asArray() ?? [] {
-      let page = RecordKey("page", RecordID(try save.member("day").asString()))
-      unsentWrites[page, default: []].append(try save.member("gestureId").asString())
-    }
   }
 
   // Each row as a record. A row that states no `seq` is a record the device wrote that the server has not yet taken, so

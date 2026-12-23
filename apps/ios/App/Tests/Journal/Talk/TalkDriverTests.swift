@@ -476,7 +476,7 @@ extension Contract {
 
   // MARK: - A whole take
 
-  @Test func aWholeTakeWritesTheWordsOnTodaysPageAndItsUndoTakesThemBack() async throws {
+  @Test func aWholeTakeWritesTheWordsOnTodaysPageAndLeavesThemMarkedAsItsOwn() async throws {
     let rig = try rig()
     let pressed = rig.now
     await rig.driver.press()?.value
@@ -513,18 +513,14 @@ extension Contract {
 
     try await rig.moveOn(500)
     try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
-    #expect(rig.driver.phase == .ended && rig.driver.offersUndo && rig.driver.listeningSince == nil && rig.driver.mustEndBy == nil)
+    #expect(rig.driver.phase == .ended && rig.driver.addedWords && rig.driver.listeningSince == nil && rig.driver.mustEndBy == nil)
     #expect(Self.told(rig.driver.ended?.end) == "person code:none heard:true turns:1 commits:1 bridges:0")
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the page the last message saved")
     #expect(try rig.stored().mark == nil && rig.driver.timer == nil && rig.room.awake == [true, false])
     Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to the river.|[]", "the page shown once ended")
+    #expect(rig.driver.page?.passage == 11..<31)
     #expect(socket.closed && rig.driver.doors.isEmpty)
-
-    try await rig.fed { rig.driver.undo() }
-    Self.same(Self.page(try rig.page()), "typed:Up early.\n", "the page Undo restored")
-    #expect(try rig.stored().mark == nil && !rig.driver.offersUndo)
-    Self.same(Self.shown(rig.driver.page), "Up early.\n|[]", "the page shown after Undo")
-    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", turns: 1, commits: 1), .event("journal_talk_undone", ["outcome": "removed"])])
+    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", turns: 1, commits: 1)])
     Self.leavesWhole(rig)
   }
 
@@ -554,7 +550,7 @@ extension Contract {
     #expect(rig.driver.phase == .ended && rig.microphone.closed == 1 && rig.room.awake == [true, false])
     #expect(Self.told(rig.driver.ended?.end) == "\(cause) code:\(cause == "service" ? "idle" : "none") heard:true turns:1 commits:1 bridges:0")
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the page the take saved")
-    #expect(try rig.stored().mark == nil && rig.driver.offersUndo)
+    #expect(try rig.stored().mark == nil && rig.driver.addedWords)
     if cause == "background" { try await Self.waitUntil { rig.lent.ended == [1] } }
     #expect(rig.lent.begun == (cause == "background" ? ["journal-talk"] : []) && rig.lent.ended == (cause == "background" ? [1] : []))
     let seconds = ["limit": "301-600", "dayEnd": "31-60"][cause] ?? "0-10"
@@ -578,7 +574,7 @@ extension Contract {
     try await rig.say(socket, try Contract.last("completed", long))
     #expect(Self.told(rig.driver.ended?.end) == "pageFull code:none heard:true turns:1 commits:1 bridges:0")
     Self.same(Self.page(try rig.page()), "typed:" + head, "the page the full take left")
-    #expect(try rig.stored().mark == nil && !rig.driver.offersUndo)
+    #expect(try rig.stored().mark == nil && !rig.driver.addedWords)
     #expect(rig.telemetry.all == [Self.started(), Self.ended("pageFull", turns: 1, commits: 1)])
   }
 
@@ -593,7 +589,7 @@ extension Contract {
     #expect(rig.driver.phase == .ended && rig.driver.refusal == refusal && rig.microphone.opened == 0 && rig.room.awake == [true, false])
     #expect(Self.told(rig.driver.ended?.end) == "refused code:\(code) heard:false turns:0 commits:0 bridges:0")
     Self.same(Self.page(try rig.page()), "typed:Up early.\n", "the page a refused take left")
-    #expect(try rig.stored().mark == nil && !rig.driver.offersUndo && rig.driver.doors.isEmpty)
+    #expect(try rig.stored().mark == nil && !rig.driver.addedWords && rig.driver.doors.isEmpty)
     let defect: [TelemetryLog.Entry] = ["invalid_request", "conflict"].contains(code) ? [Self.live("refusal")] : []
     #expect(rig.telemetry.all == defect + [Self.ended("refused", code: code, seconds: nil), Self.refused(refusal.reason, code: code)])
     Self.leavesWhole(rig)
@@ -1141,7 +1137,7 @@ extension Contract {
   }
 
   // A slow press after a quick take that ended is its own: a step of the ended take, as for a change of the clock while an
-  // earlier take's Undo is offered, does not let it go.
+  // earlier take's words are on the page, does not let it go.
   @Test func aSlowPressAfterAQuickTakeIsNotLetGoByAStepOfThatTake() async throws {
     let rig = try rig()
     let socket = try await rig.listening()
@@ -1151,7 +1147,7 @@ extension Contract {
     rig.driver.access.standings.keep(TalkAccess.Standing(account: "acct-1", opensQuick: true))
     rig.subscription.windmillOne = false
     await rig.driver.press()?.value
-    #expect(rig.driver.ended?.end.cause == .refused && rig.driver.refusal == .noWindmillOne && rig.driver.offersUndo)
+    #expect(rig.driver.ended?.end.cause == .refused && rig.driver.refusal == .noWindmillOne && rig.driver.addedWords)
     (rig.subscription.windmillOne, rig.subscription.holding) = (true, true)
     let press = rig.driver.press()
     #expect(rig.driver.checking && !rig.driver.microphoneOpen)
@@ -1295,26 +1291,29 @@ extension Contract {
 
   // MARK: - A save that does not commit
 
-  // The other hand's words survive and the refusal is told; the store's word on the Undo's write leaves the ended take
-  // showing the page as the store holds it, and its offer spent, the page being no longer the one it guards on.
-  @Test func anUndoThePageChangedUnderIsReportedAndKeepsTheOtherHandsWords() async throws {
-    let rig = try rig()
-    let socket = try await rig.listening()
-    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
-    try await rig.fed { rig.driver.end() }
-    try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
-    #expect(rig.driver.offersUndo)
-    let typed = "Up early.\n\nWalked to the river.\nAnd typed after."
-    let other = ActionRunner(replica: rig.engine.replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
+  // Another hand changes the page between a recovery's read of it and its write: its words survive and the refusal is told,
+  // and the answer read again writes nothing over them but the mark's end.
+  @Test func aRecoverysWriteThePageChangedUnderIsToldAndKeepsTheOtherHandsWords() async throws {
+    let rig = try marked()
+    try await rig.fed { rig.driver.recover() }
+    try await Self.waitUntil { rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
+
+    let typed = "Up early.\n\nWalked to the shop."
+    let other = rig.inspect
     let day = rig.today
     rig.replica.hand.withLock { $0 = { try? other.write(body: typed, on: day) } }
-    try await rig.fed(2) { rig.driver.undo() }
+    try await rig.fed(2) {
+      rig.service.results.give(.json(try Contract.last("completed", "Walked to the river."), status: 200), to: "AAAAAAAAAAAAAAAAAAAAAA")
+    }
     Self.same(Self.page(try rig.page()), "spoken:" + typed, "the other hand's page, whole")
-    #expect(try rig.stored().mark == nil && !rig.driver.offersUndo && rig.driver.undone == false)
-    Self.same(Self.shown(rig.driver.page), typed + "|[]", "the page the take shows, the store's")
-    #expect(rig.driver.page?.passage == nil)
-    #expect(rig.telemetry.all == [Self.started(), Self.ended("person", turns: 1, commits: 1),
-                                  .event("journal_save_refused", ["reason": "page_changed"]), .event("journal_talk_undone", ["outcome": "page_changed"])])
+    #expect(try rig.stored().mark != nil && rig.driver.phase == .recovering)
+    #expect(rig.telemetry.all == [.event("journal_save_refused", ["reason": "page_changed"])])
+
+    try await rig.moveOn(5_000)
+    try await Self.answer(rig, "Walked to the river.")
+    Self.same(Self.page(try rig.page()), "spoken:" + typed, "the other hand's page after the answer read again")
+    #expect(try rig.stored().mark == nil && rig.driver.phase == .recovered && rig.room.pagesRead == 0)
+    #expect(rig.telemetry.all == [.event("journal_save_refused", ["reason": "page_changed"]), Self.recovered("recovered", answered: 1)])
     Self.leavesWhole(rig)
   }
 
@@ -1349,8 +1348,7 @@ extension Contract {
     #expect(try rig.stored().text == "Up early.\n\nWalked to the river. Cold water.")
   }
 
-  // The same on an ending take's last save: the ended take shows the page as stored, and its Undo, offered of that page,
-  // writes.
+  // The same on an ending take's last save: the ended take shows the page as stored, the words that page holds as its own.
   @Test func anEndingTakesLastSaveAndTheReadAfterItBothFailing() async throws {
     let rig = try rig(recoversEndedTakes: false)
     let socket = try await rig.listening()
@@ -1360,25 +1358,9 @@ extension Contract {
     let replica = rig.replica
     rig.replica.hand.withLock { $0 = { replica.failing.withLock { $0 = 1 } } }
     try await rig.fed(2) { socket.say(try Contract.last("completed", "Walked to the river. Cold water.")) }
-    #expect(try rig.stored().text == "Up early.\n\nWalked to the river." && rig.driver.phase == .ended && rig.driver.offersUndo)
+    #expect(try rig.stored().text == "Up early.\n\nWalked to the river." && rig.driver.phase == .ended && rig.driver.addedWords)
     Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to the river.|[]", "the page as stored")
-    try await rig.fed { rig.driver.undo() }
-    #expect(try rig.stored().text == "Up early.\n" && rig.driver.undone == true)
-  }
-
-  // The same on an Undo: the ended take shows the page the store kept, and the Undo is offered again.
-  @Test func anUndoAndTheReadAfterItBothFailing() async throws {
-    let rig = try rig()
-    let socket = try await rig.listening()
-    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
-    try await rig.fed { rig.driver.end() }
-    try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
-    rig.engine.failNextCommit()
-    let replica = rig.replica
-    rig.replica.hand.withLock { $0 = { replica.failing.withLock { $0 = 1 } } }
-    try await rig.fed(2) { rig.driver.undo() }
-    #expect(try rig.stored().text == "Up early.\n\nWalked to the river." && rig.driver.offersUndo && rig.driver.undone == false)
-    Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to the river.|[]", "the page the store kept")
+    #expect(rig.driver.page?.passage == 11..<31)
   }
 
   // The same on a press's mark and a bridge's mark: nothing a person sees differs, and the next save writes the mark.
@@ -1524,7 +1506,7 @@ extension Contract {
     #expect(socket.closed && rig.room.awake == [true, false] && rig.driver.doors.isEmpty && rig.driver.timer == nil && rig.driver.mustEndBy == nil)
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the take's day as last saved")
     Self.same(Self.shown(rig.driver.page), "|[]", "the page as the store holds it now, the new day's")
-    #expect(try rig.stored().mark == nil && !rig.driver.offersUndo)
+    #expect(try rig.stored().mark == nil && !rig.driver.addedWords)
     let fed = rig.fed
     rig.driver.timeChanged()
     #expect(rig.fed == fed)
@@ -1532,22 +1514,19 @@ extension Contract {
     #expect(!rig.telemetry.all.contains { if case .failure = $0 { true } else { false } })
   }
 
-  // An Undo offered, then a change into the next day, by the zone or by the clock passing midnight: the time change
-  // withdraws the offer, and a tap writes nothing.
+  // Words a take added, then a change into the next day, by the zone or by the clock passing midnight: they are on no page of
+  // today's, so the take no longer counts them as added, and they stay on their own day.
   @Test(arguments: ["zone", "midnight"])
-  func anUndoOfferedIsWithdrawnByATimeChangeIntoTheNextDay(_ change: String) async throws {
+  func aTimeChangeIntoTheNextDayForgetsTheWordsATakeAdded(_ change: String) async throws {
     let rig = try rig(at: change == "zone" ? 1_790_856_000_000 : 1_790_899_135_000)
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
     try await rig.fed { rig.driver.end() }
     try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
-    #expect(rig.driver.offersUndo)
+    #expect(rig.driver.addedWords)
     if change == "zone" { rig.zone.offset.withLock { $0 = 46_800 } } else { rig.time.move(to: 1_790_899_201_000) }
     try await rig.fed { rig.driver.timeChanged() }
-    #expect(!rig.driver.offersUndo)
-    let fed = rig.fed
-    rig.driver.undo()
-    #expect(rig.driver.undone == nil && rig.fed == fed)
+    #expect(!rig.driver.addedWords)
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the take's words, kept")
   }
 
@@ -1579,7 +1558,7 @@ extension Contract {
     try await rig.say(socket, try Contract.text(2, "Cold"))
     let fed = rig.fed
     rig.driver.seatWillChange()
-    #expect(rig.driver.phase == nil && rig.driver.page == nil && rig.driver.ended == nil && !rig.driver.offersUndo && rig.driver.listeningSince == nil)
+    #expect(rig.driver.phase == nil && rig.driver.page == nil && rig.driver.ended == nil && !rig.driver.addedWords && rig.driver.listeningSince == nil)
     #expect(rig.driver.mustEndBy == nil && rig.driver.timer == nil && rig.driver.doors.isEmpty && rig.driver.unsent.isEmpty && rig.driver.capture.take == nil)
     #expect(socket.closed && rig.room.awake == [true, false] && rig.microphone.closed == 1 && rig.fed == fed + 1)
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the page as last saved")
@@ -1658,7 +1637,7 @@ extension Contract {
   @Test func whatATakeTellsLeavesThePrivacyFilterWhole() throws {
     let ended = Self.ended("bridge", code: "concurrency_exhausted", turns: 2, commits: 3, bridges: ["closed", "ping", "provider_failed"], seconds: "301-600")
     let entries: [TelemetryLog.Entry] = [
-      Self.started(), ended, .event("journal_talk_undone", ["outcome": "removed"]), Self.refused("allowanceUsed", code: "subject_exhausted"),
+      Self.started(), ended, Self.refused("allowanceUsed", code: "subject_exhausted"),
       .event("api_request_failed", ["operation": "ai-live", "route": "/v1/calls", "method": "GET", "status": "429", "failure_kind": "http"]),
       Self.live("wire"), Self.live("transport"), Self.live("code"), Self.live("refusal"),
       .failure("journal-talk-save", kind: "refusal", ["room": "journal", "reason": "too_large"]), .event("journal_save_refused", ["reason": "page_changed"]),
@@ -1743,9 +1722,8 @@ extension Contract {
     Self.leavesWhole(rig)
   }
 
-  // A press and an Undo read the page: a press whose read fails opens nothing and is busy, an Undo whose read fails
-  // writes nothing and stays offered, and each is reported.
-  @Test func aPressOrAnUndoWhoseReadFailsDoesNothing() async throws {
+  // A press reads the page: one whose read fails opens nothing and is busy, and is reported, and the next opens its take.
+  @Test func aPressWhoseReadFailsDoesNothing() async throws {
     let rig = try rig()
     rig.replica.failing.withLock { $0 = 1 }
     await rig.driver.press()?.value
@@ -1753,20 +1731,9 @@ extension Contract {
     let read = TelemetryLog.Entry.failure("journal-talk-read", kind: "unexpected", ["room": "journal"])
     #expect(try rig.stored().mark == nil && rig.driver.phase == nil && rig.room.awake == [] && rig.service.upgrades.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0)
     #expect(rig.driver.refusal == .busy && !rig.driver.checking && rig.telemetry.all == [read, Self.refused("busy", phase: "before")])
-    let socket = try await rig.listening()
-    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
-    try await rig.fed { rig.driver.end() }
-    try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
-    rig.replica.failing.withLock { $0 = 1 }
-    try await rig.fed { rig.driver.undo() }
-    #expect(rig.driver.offersUndo && rig.driver.undone == false)
-    Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the page an Undo that could not read left")
-    try await rig.fed { rig.driver.undo() }
-    #expect(!rig.driver.offersUndo && rig.driver.undone == true)
-    Self.same(Self.page(try rig.page()), "typed:Up early.\n", "the page the Undo after it restored")
-    #expect(rig.telemetry.all == [read, Self.refused("busy", phase: "before"), Self.started("quick"),
-                                  Self.ended("person", turns: 1, commits: 1, open: "quick"), read, .event("journal_talk_undone", ["outcome": "not_saved"]),
-                                  .event("journal_talk_undone", ["outcome": "removed"])])
+    _ = try await rig.listening()
+    #expect(rig.driver.phase == .listening && rig.driver.refusal == nil)
+    #expect(rig.telemetry.all == [read, Self.refused("busy", phase: "before"), Self.started("quick")])
   }
 
   // A press whose read fails leaves what was told of the take before it: that take's end is not told again, and it still
@@ -1779,11 +1746,10 @@ extension Contract {
     try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
     rig.replica.failing.withLock { $0 = 1 }
     await rig.driver.press()?.value
-    try await rig.fed { rig.driver.undo() }
-    #expect(rig.driver.ended?.started == true && rig.driver.undone == true && rig.driver.refusal == .busy)
+    try await rig.fed { rig.driver.timeChanged() }
+    #expect(rig.driver.ended?.started == true && rig.driver.addedWords && rig.driver.refusal == .busy)
     #expect(rig.telemetry.all == [Self.started(), Self.ended("person", turns: 1, commits: 1),
-                                  .failure("journal-talk-read", kind: "unexpected", ["room": "journal"]), Self.refused("busy", phase: "before"),
-                                  .event("journal_talk_undone", ["outcome": "removed"])])
+                                  .failure("journal-talk-read", kind: "unexpected", ["room": "journal"]), Self.refused("busy", phase: "before")])
   }
 
   // The app leaving while a press's check runs lets that press go: no take opens once the app has left.
@@ -1949,7 +1915,7 @@ extension Contract {
     rig.engine.clock.jump(ms: 60_000)
     try await rig.moveOn(5_000)
     try await rig.say(socket, try Contract.last("completed", "Walked to the river. Cold water."))
-    #expect(try rig.stored().mark == nil && rig.driver.phase == .ended && rig.driver.ended?.end.cause == .person && !rig.driver.offersUndo)
+    #expect(try rig.stored().mark == nil && rig.driver.phase == .ended && rig.driver.ended?.end.cause == .person && !rig.driver.addedWords)
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the take's day as last saved")
     Self.same(Self.shown(rig.driver.page), "|[]", "the new day's page, as stored")
     #expect(rig.telemetry.all.filter { if case .event("journal_talk_ended", _) = $0 { true } else { false } }.count == 1)
@@ -2041,42 +2007,21 @@ extension Contract {
     }
   }
 
-  // What the last Undo that was offered did: none until one, then whether it wrote; a second tap, which finds no offer,
-  // leaves it standing; and none again once a press opens another take.
-  @Test func whatTheLastUndoDidIsPublished() async throws {
+  // A press the full page ends at once speaks for itself, after an earlier take and a press whose read failed.
+  @Test func aPressTheFullPageEndsAtOnceForgetsTheRefusalBeforeIt() async throws {
     let rig = try rig()
     let socket = try await rig.listening()
     try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
     try await rig.fed { rig.driver.end() }
     try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
-    #expect(rig.driver.undone == nil)
-    try await rig.fed { rig.driver.undo() }
-    #expect(rig.driver.undone == true)
-    let fed = rig.fed
-    rig.driver.undo()
-    #expect(rig.driver.undone == true && rig.fed == fed && rig.telemetry.all.filter { $0 == .event("journal_talk_undone", ["outcome": "removed"]) }.count == 1)
-    await rig.driver.press()?.value
-    #expect(rig.driver.phase == .connecting && rig.driver.undone == nil)
-  }
 
-  // A press that is stepped forgets what the last Undo did, one whose take the full page ends at once among them, so its
-  // own end speaks; a press whose read failed was not stepped and keeps it.
-  @Test func aSteppedPressForgetsTheLastUndoAlsoWhenItsTakeEndsAtOnce() async throws {
-    let rig = try rig()
-    let socket = try await rig.listening()
-    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
-    try await rig.fed { rig.driver.end() }
-    try await rig.say(socket, try Contract.last("completed", "Walked to the river."))
     try rig.inspect.write(body: String(repeating: "z", count: JournalRules.body.max - 2), on: rig.today)
-    try await rig.fed { rig.driver.undo() }
-    #expect(rig.driver.undone == false && !rig.driver.offersUndo)
     rig.replica.failing.withLock { $0 = 1 }
     await rig.driver.press()?.value
-    #expect(rig.driver.refusal == .busy && rig.driver.undone == false)
+    #expect(rig.driver.refusal == .busy && rig.driver.ended?.end.cause == .person)
+
     await rig.driver.press()?.value
-    #expect(rig.driver.ended?.end.cause == .pageFull && rig.driver.ended?.started == false && rig.driver.refusal == nil && rig.driver.undone == nil)
-    #expect(rig.telemetry.all.filter { if case .event("journal_talk_undone", _) = $0 { true } else { false } }
-              == [.event("journal_talk_undone", ["outcome": "page_changed"])])
+    #expect(rig.driver.ended?.end.cause == .pageFull && rig.driver.ended?.started == false && rig.driver.refusal == nil)
   }
 
   // An end says whether its take ever opened its microphone: one ended while connecting never did.
@@ -2168,7 +2113,7 @@ extension Contract {
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to the river.", "the part replaced by its result")
     #expect(try rig.stored().mark == nil && rig.driver.phase == .recovered && rig.room.pagesRead == 1 && rig.driver.timer == nil)
     #expect(rig.service.paths.filter { $0.hasSuffix("/transcription?label=talk") }.isEmpty && rig.microphone.opened == 0)
-    #expect(rig.room.awake == [] && rig.lent.begun == [] && !rig.driver.offersUndo)
+    #expect(rig.room.awake == [] && rig.lent.begun == [] && !rig.driver.addedWords)
     #expect(rig.telemetry.all == [Self.waiting("scope"), Self.recovered("recovered", answered: 1, written: 1)])
     Self.leavesWhole(rig)
     await rig.driver.press()?.value
@@ -2217,24 +2162,6 @@ extension Contract {
     let fed = rig.fed
     rig.driver.recover()
     #expect(rig.fed == fed && rig.driver.phase == .connecting, "a word to recover while a take runs steps nothing")
-  }
-
-  // A take that ends with its mark standing is recovered by the driver at once; an Undo offered for that take then ends
-  // the recovery, its read let go, and removes the passage.
-  @Test func anUndoDuringATakesOwnRecoveryEndsItAndRemovesThePassage() async throws {
-    let rig = try rig()
-    rig.pull()
-    let socket = try await rig.listening()
-    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
-    try await rig.fed { rig.driver.end() }
-    try await rig.fed { socket.hangUp() }
-    #expect(try rig.stored().mark != nil && rig.driver.phase == .recovering && rig.driver.offersUndo)
-    try await Self.waitUntil { rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
-    try await rig.fed { rig.driver.undo() }
-    try await Self.waitUntil { rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 0 }
-    Self.same(Self.page(try rig.page()), "typed:Up early.\n", "the page as the take found it")
-    #expect(try rig.stored().mark == nil && rig.driver.phase == .recovered && rig.driver.undone == true && !rig.driver.offersUndo)
-    #expect(rig.telemetry.all.suffix(2) == [Self.recovered("undo"), .event("journal_talk_undone", ["outcome": "removed"])])
   }
 
   // The app leaving changes nothing of a recovery: the read in flight answers on the return, and the room's word then is
@@ -2347,24 +2274,6 @@ extension Contract {
     let cause = ["dayEnd": "dropped", "seat": "seat", "press": "press"][then]!
     #expect(Self.recoveredEvents(rig.telemetry) == [Self.recovered(cause, answered: 1)])
     Self.same(Self.page(try rig.page()), "spoken:Up early.\n\nWalked to", "the words as they arrived")
-  }
-
-  // An Undo of a take's own recovery the store does not take gives the Undo and the recovery back: it reads on, writes
-  // and ends, and only that end is told.
-  @Test func anUndoTheStoreDidNotTakeTellsTheEndTheRecoveryCameTo() async throws {
-    let rig = try rig()
-    rig.pull()
-    let socket = try await rig.listening()
-    try await rig.say(socket, try Contract.turn(1, "Walked to the river."))
-    try await rig.fed { rig.driver.end() }
-    try await rig.fed { socket.hangUp() }
-    try await Self.waitUntil { rig.service.results.waiters(for: "AAAAAAAAAAAAAAAAAAAAAA") == 1 }
-    rig.engine.failNextCommit()
-    try await rig.fed(2) { rig.driver.undo() }
-    #expect(rig.driver.phase == .recovering && rig.driver.offersUndo && Self.recoveredEvents(rig.telemetry).isEmpty)
-    try await Self.answer(rig, "Walked to the river. Home.")
-    #expect(rig.driver.phase == .recovered && rig.room.pagesRead == 1)
-    #expect(Self.recoveredEvents(rig.telemetry) == [Self.recovered("recovered", answered: 1, written: 1)])
   }
 
   // A take whose last save the store did not take still has its mark recovered at once: the store's word on that save
@@ -2535,8 +2444,8 @@ extension Contract {
     #expect(Self.filtered(entries) == Self.whole(entries))
   }
 
-  // A take that ends with its mark standing is recovered at once, and while its Undo is offered the recovery's page lights
-  // the take's passage, over the words its write put in place too.
+  // A take that ends with its mark standing is recovered at once, and the recovery's page lights the take's passage, over the
+  // words its write put in place too.
   @Test func aTakesOwnRecoveryLightsItsPassageOverTheRewrittenWords() async throws {
     let rig = try rig()
     rig.pull()
@@ -2544,12 +2453,12 @@ extension Contract {
     try await rig.say(socket, try Contract.text(1, "Walked to"))
     try await rig.fed { rig.driver.end() }
     try await rig.fed { socket.hangUp() }
-    #expect(rig.driver.phase == .recovering && rig.driver.offersUndo)
+    #expect(rig.driver.phase == .recovering && rig.driver.addedWords)
     Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to|[]", "the page the take left")
     #expect(rig.driver.page?.passage == 11..<20)
     try await Self.answer(rig, "Walked to the river.")
     Self.same(Self.shown(rig.driver.page), "Up early.\n\nWalked to the river.|[]", "the page its recovery wrote")
-    #expect(rig.driver.page?.passage == 11..<31 && rig.driver.offersUndo && rig.room.pagesRead == 1)
+    #expect(rig.driver.page?.passage == 11..<31 && rig.driver.addedWords && rig.room.pagesRead == 1)
   }
 
   // A result the service no longer holds, for a session that said `started` in this process: a defect reported once, and
@@ -2593,8 +2502,9 @@ extension Contract {
   // story feeds `recover` itself, the room's and the driver's alike, so the driver plays it with its own recovery of an
   // ended take off, over the journal's scope pulled whole. A `press` is played with no standing kept, so it opens slow; a
   // `listen` with one kept that opens quick and its check held, which a `checked` lets go, the subscription read as the
-  // check's answer says. Every story is played but the two of `unplayable`, whose
-  // recovery begins with no mark stored, which the driver does not step, so that a launch with no mark tells nothing.
+  // check's answer says. Every story is played but the two of `unplayable`, whose recovery begins with no mark stored, which
+  // the driver does not step, so that a launch with no mark tells nothing. A story with an `undo`, which the iPhone never
+  // asks for, is played up to it; the logic's own tests play it whole.
   nonisolated static let unplayable: Set<String> = ["recover-no-mark", "unsaved-recovery-begun-on-no-stored-mark"]
 
   nonisolated static func playable() throws -> [String] {
@@ -2605,7 +2515,8 @@ extension Contract {
   func aStoryPlayedThroughTheDriverLeavesTheStoreAsItSays(_ file: String) async throws {
     let name = String(file.split(separator: "/").last ?? "").replacingOccurrences(of: ".json", with: "")
     let story = try Contract.json(file)
-    let given = try story.member("given"), steps = try story.member("steps").asArray()
+    let given = try story.member("given"), whole = try story.member("steps").asArray()
+    let steps = Array(whole.prefix { $0["in"]?["undo"] == nil })
     let page = try given.member("page"), mark = try given.member("mark")
     let rig = try rig(at: try steps[0].member("at").asInteger() - 1_000, offsetSeconds: Int(try given.member("offsetSeconds").asInteger()),
                       page: page.isNull ? nil : PageDocument(body: try page.member("body").asString(), source: try page.member("source").asString()),
@@ -2668,7 +2579,6 @@ extension Contract {
         await checking?.value
         (checking, rig.subscription.windmillOne) = (nil, true)
       case "end": rig.driver.end()
-      case "undo": rig.driver.undo()
       case "background": rig.driver.background()
       case "clock": break
       case "frames":
@@ -2779,6 +2689,7 @@ extension Contract {
       #expect(differing.isEmpty, "\(place): \(differing.joined(separator: ", ")) differ")
       guard differing.isEmpty else { return }
     }
+    guard steps.count == whole.count else { return }
     let end = try story.member("end")
     let told = end.isNull ? nil : "\(try end.member("cause").asString()) code:\((try? end.member("code").asString()) ?? "none") "
       + "heard:\(try end.member("heard").asBool()) turns:\(try end.member("turns").asInteger()) commits:\(try end.member("commits").asInteger()) "

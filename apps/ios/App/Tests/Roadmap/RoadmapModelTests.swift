@@ -182,6 +182,52 @@ import SyncTesting
     #expect(reopened.roadmaps.map(\.id) == [newer.description, older.tree.description])
   }
 
+  // The roadmaps made on this phone are asked for once their views have landed, and not at each landing before.
+  @Test func aFirstOpeningReadsTheMadeRowsOnce() async throws {
+    let (engine, planting, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    _ = try learnToSail(on: engine, planting)
+    let counted = ReadCountingReplica(engine.replica)
+    let model = room(engine, ActionRunner(replica: counted, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false), memory)
+    model.roomOpened()
+    await engine.settleViews()
+
+    counted.forget()
+    for _ in 0..<5 { model.observe() }
+    let landing = counted.asked
+    counted.forget()
+    await shows(model, "open Learn to sail", on: engine)
+    let opening = counted.asked
+
+    #expect(landing.reads == 0, "\(landing)")
+    #expect(opening.reads == 2 && opening.loads == 2, "the made rows, and what is kept of a step being written: \(opening)")
+  }
+
+  // Read as the app starts, the room opens on what it holds with nothing more read. Until then it tells nothing, and keeps no
+  // roadmap as the one last open: the first pull may bring a later one yet.
+  @Test func aRoomReadAsTheAppStartsOpensOnWhatItHoldsAndTellsNothingBefore() async throws {
+    let (engine, planting, memory, suite) = phone()
+    defer { memory.removePersistentDomain(forName: suite) }
+    let planted = try learnToSail(on: engine, planting)
+    memory.set([planted.tree.description: RoadmapModel.Lens.graph.rawValue], forKey: RoadmapModel.lastLens)
+    let counted = ReadCountingReplica(engine.replica), telemetry = TelemetryRecorder()
+    let model = RoadmapModel(records: { scope, type in try engine.records(scope, type, .drawn, visibleOnly: false) },
+                             runner: ActionRunner(replica: counted, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
+                             phone: memory, telemetry: telemetry)
+    model.start()
+    await shows(model, "open Learn to sail", on: engine)
+    let ahead = (told: telemetry.entries.withLock { $0.map(\.name) }, kept: memory.string(forKey: RoadmapModel.lastOpen))
+
+    counted.forget()
+    model.start()
+    model.roomOpened()
+
+    #expect(ahead.told == [] && ahead.kept == nil)
+    #expect(counted.asked == .init(), "\(counted.asked)")
+    #expect(telemetry.entries.withLock { $0.map(\.name) } == ["roadmap_room_opened", "roadmap_view_switch"])
+    #expect(memory.string(forKey: RoadmapModel.lastOpen) == planted.tree.description)
+  }
+
   // Signed out, no server has received any of the phone's roadmaps, so the title menu lists them by the newest stamp the
   // phone holds of each: the roadmap made last comes first. The phone's seed mints the second a larger id than the first,
   // so their ids stand the other way round.

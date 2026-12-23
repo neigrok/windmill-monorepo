@@ -464,7 +464,7 @@ test('a reader\'s Coach about a step offers no question that asks for a change, 
   await panel.waitFor();
   const scope = await panel.locator('.st-coach-scope').innerText();
   const questions = await panel.locator('.st-coach-suggestion').allInnerTexts();
-  // Each round waits to be answered: the line is the turn's own before its first call, then the last call's it began.
+  // Each round waits to be answered: the line is the last call's the turn began, its read of the roadmap first.
   const lines = [];
   const heldAfter = async (ability) => {
     await page.waitForFunction((calling) => typeof window.aiResume === 'function' && window.pageCoach().getSnapshot().calling === calling, ability);
@@ -478,7 +478,7 @@ test('a reader\'s Coach about a step offers no question that asks for a change, 
   await play(page, { calls: [{ name: 'find_nodes', input: { treeId: TREE, query: 'wind' } }], pause: true }, { calls: [{ name: 'get_diagnostics', input: { treeId: TREE } }], pause: true },
     { chunks: ['An ', 'answer.'], pause: true });
   await ask(page, 'a question');
-  await heldAfter(null);
+  await heldAfter('get_tree');
   await heldAfter('find_nodes');
   await heldAfter('get_diagnostics');
   await answered(page, 'An answer.');

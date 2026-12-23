@@ -4,13 +4,13 @@ import SyncCore
 import SyncSchema
 
 // The journal as the device draws it: every day's page, one answered without writing among them, and the first run.
-public struct JournalRoom: Sendable {
+public struct JournalRoom: Sendable, Equatable {
   public enum Stance: Sendable { case unknown, empty, holding }
   public enum Backup: Sendable { case savedHere, pending, backedUp, refused }
 
   // A day of the room: the document it shows, the device's page, which what is typed next is saved over, and the notices of the
   // refused saves shown in it, which stop speaking once a save of the day is kept.
-  public struct Day: Sendable {
+  public struct Day: Sendable, Equatable {
     public let day: LocalDay
     public let document: PageDocument
     public let typedOver: PageDocument

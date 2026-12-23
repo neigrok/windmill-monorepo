@@ -144,8 +144,10 @@ struct JournalDomainTests {
   @Test func theWordsAndAnswersOfARefusedSaveStandInThePageThatCameAfterIt() throws {
     let page = PageDocument(body: "Account words.", mood: 3)
     let shown = { (change: JSON, confirmed: TextState?) throws -> PageDocument in
-      let delta = try Delta(json: .object(try change.asObject().merging(["t": "page", "id": "2026-10-01"]) { own, _ in own }))
-      return try PageEdit.refused(delta, confirmed: confirmed, page: page).joinedTo(page)
+      var row = try change.asObject()
+      row["t"] = "page"
+      row["id"] = "2026-10-01"
+      return try PageEdit.refused(Delta(json: .object(row)), confirmed: confirmed, page: page).joinedTo(page)
     }
 
     let early = try shown(["f": ["mood": [.null, "1:0:a"]], "x": ["body": ["text": "Early words.", "base": ["text": ""]]]], nil)

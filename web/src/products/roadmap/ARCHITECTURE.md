@@ -1224,7 +1224,7 @@ by its fate; how a turn ended where it did not complete; the line of what Coach 
 `proposals({ proposals, titleOf })`, the slot a message's proposals stand in after its answer, which
 `useRoomProposals` fills with their cards ([Roadmap Coach's proposals](#roadmap-coachs-proposals)). While this
 conversation's turn runs on the page the field reads its step line, what Coach is doing by the ability it runs now
-(`snapshot.calling`) in fixed words, *Reading your roadmap…* before its first call, a reader's naming *this roadmap*,
+(`snapshot.calling`) in fixed words, *Coach is thinking…* before its first call, a reader's naming *this roadmap*,
 and Send is Stop. A reader's fresh chat about a step offers no question that asks for a change. A notice appears inside
 a status that stands empty before it, so it is announced. The composer keeps its draft in the page's Coach and attaches
 one picture, chosen through one control; the Enter that commits an input method's composition asks nothing. History

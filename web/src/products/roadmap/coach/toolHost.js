@@ -16,7 +16,6 @@ import { Catalog, JsonSchema } from '../../../platform/domain-kit/abilities.js';
 import { precondition } from '../../../platform/domain-kit/values.js';
 import { track as trackEvent } from '../../../telemetry/beacon.js';
 import { AbilityCodes, refusal } from '../domain/abilities/answers.js';
-import { readContext } from '../domain/abilities/context.js';
 import { ProposalAbilities } from '../domain/abilities/proposals.js';
 import { ReadAbilities } from '../domain/abilities/reads.js';
 import { StandingRoadmaps, seenStamps } from '../domain/abilities/standing.js';
@@ -62,7 +61,7 @@ export class WriteReceipt {
 // `records` the person's Coach records, whose `mint` writes a
 // proposal as `MintProposal` does and says whether it wrote it, and `mintProposalIds` the device's random source of the ids
 // a proposal mints, its own and one for each new step or kind, by type. A host serves one turn: it keeps what the turn's
-// context and reads saw (§5) and the roadmaps the turn has proposed about (§8).
+// reads saw (§5) and the roadmaps the turn has proposed about (§8).
 export class RoadmapToolHost {
   constructor({ session, standing, activity, about, mintProposalIds, records = null, catalog = new Catalog(catalogFile),
     abilities = { ...ReadAbilities, ...WriteAbilities }, mint = () => session().mintStepId(), track = trackEvent }) {
@@ -81,13 +80,9 @@ export class RoadmapToolHost {
     this.proposed = [];
   }
 
-  // §5 The context the turn is told, read over the standing roadmap as it is now: what it saw is noted as a read's is.
-  context(step) {
-    const standing = this.standing();
-    const context = readContext(standing, { about: this.about, step });
-    if ('result' in context) this.seen.push(...seenStamps(standing, this.about, context.result));
-    return context;
-  }
+  // D-8 The setting the turn opens with, over the standing roadmap as it is now: it answers no read, so nothing of it is
+  // noted as seen.
+  setting(step) { return StandingRoadmaps.of(this.standing()).setting(this.about, step); }
 
   // §7 `propose_roadmap_change`: the proposal decided over the standing roadmap as it is now, against what the turn saw and
   // the roadmaps it has proposed about, and minted at once in the person's records as Coach's message `message` of the

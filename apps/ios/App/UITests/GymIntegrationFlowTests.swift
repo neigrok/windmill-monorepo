@@ -539,34 +539,29 @@ import XCTest
     XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "workout-set-")).firstMatch.exists, "The hidden workout keeps its set")
   }
 
-  // Signed out, the receipt's Coach opens Keep your log; the sign-in it opens hands the receipt to Coach, which answers once.
-  func testReceiptKeepsCoachAndAccountHandoffsThroughDismissal() {
-    let anonymous = XCUIApplication()
-    anonymous.launchArguments = ["-model-server", "-server", "http://127.0.0.1:1", "-scenario", "gym-e2e-anonymous", "-coach-fixture"]
-    anonymous.launch()
-    XCTAssertTrue(anonymous.tabBars.buttons["Routines"].waitForExistence(timeout: 15)); anonymous.tabBars.buttons["Routines"].tap()
-    XCTAssertTrue(anonymous.buttons["new-routine"].waitForExistence(timeout: 15)); anonymous.buttons["new-routine"].tap()
-    replace(anonymous.textFields["routine-name"], "Training day\n")
-    anonymous.buttons["add-movement"].tap(); pickBench(anonymous, routineEditor: true)
-    anonymous.buttons["save-routine"].tap()
-    XCTAssertTrue(anonymous.buttons["routine-start"].waitForExistence(timeout: 5)); anonymous.buttons["routine-start"].tap()
-    logAndFinish(anonymous, close: false)
-    let anonymousShare = anonymous.buttons["workout-share-coach"]
-    for _ in 0..<4 where !anonymousShare.isHittable { anonymous.swipeUp() }
-    anonymousShare.tap()
-    XCTAssertTrue(anonymous.staticTexts["Keep your log"].waitForExistence(timeout: 10))
-    anonymous.buttons["email-sign-in"].tap()
-    replace(anonymous.textFields["email-address"], "receipt-share@example.com")
-    XCTAssertTrue(anonymous.textFields["email-address"].waitForValue("receipt-share@example.com"))
-    anonymous.buttons["Send code"].tap(); replace(anonymous.textFields["email-code"], "482913")
-    if anonymous.alerts.buttons["Add"].waitForExistence(timeout: 5) { anonymous.alerts.buttons["Add"].tap() }
-    XCTAssertTrue(anonymous.descendants(matching: .any)["gym-coach"].waitForExistence(timeout: 15))
-    XCTAssertTrue(anonymous.descendants(matching: .any)["coach-proposal-header"].waitForExistence(timeout: 15))
-    XCTAssertTrue(anonymous.buttons["coach-stop"].waitForNonExistence(timeout: 10))
-    let deferredQuestion = anonymous.staticTexts["Check my last workout."]
-    for _ in 0..<4 where !deferredQuestion.isHittable { anonymous.swipeDown() }
-    XCTAssertTrue(deferredQuestion.waitForExistence(timeout: 5))
-    XCTAssertEqual(anonymous.staticTexts.matching(NSPredicate(format: "label == %@", "Check my last workout.")).count, 1)
+  // Signed out, the receipt's Coach asks about the workout at once, and once, with no account.
+  func testReceiptAsksCoachSignedOut() {
+    let app = XCUIApplication()
+    app.launchArguments = ["-model-server", "-server", "http://127.0.0.1:1", "-scenario", "gym-e2e-anonymous", "-coach-fixture", "-coach-board", "squats"]
+    app.launch()
+    XCTAssertTrue(app.tabBars.buttons["Routines"].waitForExistence(timeout: 15)); app.tabBars.buttons["Routines"].tap()
+    XCTAssertTrue(app.buttons["new-routine"].waitForExistence(timeout: 15)); app.buttons["new-routine"].tap()
+    replace(app.textFields["routine-name"], "Training day\n")
+    app.buttons["add-movement"].tap(); pickBench(app, routineEditor: true)
+    app.buttons["save-routine"].tap()
+    XCTAssertTrue(app.buttons["routine-start"].waitForExistence(timeout: 5)); app.buttons["routine-start"].tap()
+    logAndFinish(app, close: false)
+    let coach = app.buttons["workout-share-coach"]
+    for _ in 0..<4 where !coach.isHittable { app.swipeUp() }
+    coach.tap()
+    XCTAssertTrue(app.descendants(matching: .any)["gym-coach"].waitForExistence(timeout: 15))
+    XCTAssertTrue(app.descendants(matching: .any)["coach-answer"].waitForExistence(timeout: 15))
+    XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 10))
+    XCTAssertFalse(app.staticTexts["Keep your log"].exists)
+    let question = app.staticTexts["Check my last workout."]
+    for _ in 0..<4 where !question.isHittable { app.swipeDown() }
+    XCTAssertTrue(question.waitForExistence(timeout: 5))
+    XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label == %@", "Check my last workout.")).count, 1)
   }
 
   // The server's open workout holds a set at this load once the phone's push lands, read over REST.

@@ -35,6 +35,11 @@ extension EnvironmentValues {
 extension GymModel {
   var coachNoteCount: Int { personalCounts[Note.type] ?? notes.count }
   var coachAccountAvailable: Bool { !isAnonymous && account != nil && !accountTransition }
+  // Signed out Coach asks for no account: its turns and the decisions on what it proposes run on this phone's own log. A
+  // lapsed session, or an account this phone has yet to read, does ask.
+  var coachNeedsSignIn: Bool { authPaused || (!isAnonymous && account == nil) }
+  // A card's Apply and Reject answer while this phone's log can be read and no account is changing under it.
+  var coachDecides: Bool { (isAnonymous || account != nil) && !accountTransition && !readFailed }
   func coachMoveNote(_ note: Note, to index: Int) -> Bool {
     guard !accountTransition, let current = notes.firstIndex(where: { $0.id == note.id }) else { return false }
     var order = notes; order.remove(at: current); order.insert(note, at: min(max(0, index), order.count))

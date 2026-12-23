@@ -45,7 +45,9 @@ test('a step under a delete the person can still undo is absent, what waited on 
 
     assert.deepEqual(standing.held, [{ tree, step: steps.knot }]);
     assert.deepEqual(ReadAbilities.get_tree(standing, { treeId: tree, fields: ['label', 'state', 'prerequisites'] }, tree), { result: {
-      tree: { title: 'Learn to sail', kinds: GENESIS_KINDS.map(({ id, label, hue, description }) => ({ id, label, hue, description })), guide: '', stepCount: 2 },
+      tree: { title: 'Learn to sail', counts: { total: 2, done: 1, available: 1, locked: 0, unknown: 0 }, kinds: GENESIS_KINDS.map(({ id, label, hue, description }, at) => ({ id, label, hue, description,
+        counts: at === 0 ? { total: 2, done: 1, available: 1, locked: 0, unknown: 0 } : { total: 0, done: 0, available: 0, locked: 0, unknown: 0 } })) },
+      guides: [],
       steps: [
         { id: steps.dock, label: 'Leave the dock', state: 'complete', prerequisites: [] },
         { id: steps.sail, label: 'Sail with an instructor', state: 'available', prerequisites: [steps.dock] },

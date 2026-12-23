@@ -189,7 +189,7 @@ struct GymRoom: View {
     risingFromAccessory = false
     guard let handoff = gym.workout.handoff ?? finishedHandoff else { return }
     finishedHandoff = nil; gym.workout.handoff = nil
-    follow(routing.receive(handoff, needsSignIn: gym.sharingNeedsSignIn, signedOut: gym.isAnonymous || gym.authPaused))
+    follow(routing.receive(handoff, needsSignIn: gym.coachNeedsSignIn))
   }
   func follow(_ routes: [GymRoomRouting.Route]) {
     for route in routes {
@@ -203,7 +203,7 @@ struct GymRoom: View {
       case .buildRoutine: tab = .routines; setupBuilder = RoutineEditingSession(gym: gym, routine: nil)
       case .ask(let question, let send):
         coachPath = NavigationPath(); tab = .coach
-        coachHandoff = CoachHandoff(account: gym.account, question: question, send: send)
+        coachHandoff = CoachHandoff(account: gym.account ?? coach.seat, question: question, send: send)
       case .share(let session): share = SessionShareID(id: session)
       case .revealProposal(let id): coachPath = NavigationPath(); revealedProposal = id; tab = .coach
       case .proposalSheet(let id): proposal = CoachProposalID(id: id)
@@ -234,7 +234,7 @@ struct GymRoomRouting: Equatable {
   var shareAfterSignIn: ID<Session>?
   var coachAfterSignIn = false
 
-  mutating func receive(_ handoff: WorkoutHandoff, needsSignIn: Bool, signedOut: Bool) -> [Route] {
+  mutating func receive(_ handoff: WorkoutHandoff, needsSignIn: Bool) -> [Route] {
     switch handoff {
     case .detail(let id): return [.log(session: id)]
     case .keep(let id): return [.log(session: id), .keep]
@@ -242,7 +242,7 @@ struct GymRoomRouting: Equatable {
       guard needsSignIn else { return [.ask(WorkoutHandoff.coachQuestion, send: true)] }
       coachAfterSignIn = true
       return [.keep]
-    case .writtenProgram: return signedOut ? [.openYou] : [.ask(String(localized: "Help me turn my written program into a routine."), send: false)]
+    case .writtenProgram: return needsSignIn ? [.openYou] : [.ask(String(localized: "Help me turn my written program into a routine."), send: false)]
     case .keepRoutines: return [.keepRoutines]
     case .you: return [.openYou]
     case .windmillOne: return [.windmillOne]

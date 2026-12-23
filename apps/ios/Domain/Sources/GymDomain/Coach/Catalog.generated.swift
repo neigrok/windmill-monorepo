@@ -9,17 +9,12 @@ extension Catalog {
   static let gymAbilities: [Ability] = [
     Ability(
       name: "list_routines",
-      description: "Your program: each routine with its entries, most recently trained first. An entry's target is its `sets` scheme \u{2014} one item per set in the order lifted, each naming its own `reps` (omitted means `max`) and `weightKg` (omitted means last time's set of that number), so a ramp reads [{\"reps\":5,\"weightKg\":60},{\"reps\":5,\"weightKg\":80},{\"reps\":3,\"weightKg\":90},{\"reps\":1,\"weightKg\":100},{\"reps\":5,\"weightKg\":80}] and a straight `5 \u{D7} 5 \u{B7} 80` is five identical items. An entry with no `sets` is OPEN: the numbers are decided at the rack, and the absence is never an empty array. `revision` is the routine's version; read it and never send it. `pendingProposal` is present ONLY while a change is waiting for the lifter to tap Apply \u{2014} the newest one, from any connection or from the app's own Coach; its `source` says whose. Read it before you propose anything: a new proposal of yours on that routine replaces the one YOU already have waiting there and leaves another agent's standing.",
+      description: "The program: each routine with its entries, most recently trained first. `sets` is an entry's target, one item per set in the order lifted: no `reps` means `max`, no `weightKg` means last time's load for that set, and no `sets` at all means open, decided at the rack. `revision` is for reading: never send it. `pendingProposal` is a change that waits for the lifter to tap Apply; its `source` says whose. Look at it before you propose: a new proposal replaces your own, never another agent's.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your program",
       input: [
         "additionalProperties": false,
-        "properties": [
-          "routineId": [
-            "description": "Narrow to one routine. Null, every routine you own.",
-            "type": ["string", "null"],
-          ],
-        ],
+        "properties": ["routineId": ["description": "One routine only. Null for all.", "type": ["string", "null"]]],
         "required": ["routineId"],
         "type": "object",
       ],
@@ -93,7 +88,7 @@ extension Catalog {
       ]),
     Ability(
       name: "list_exercises",
-      description: "The movement catalog you log against: the seeded movements plus the ones you created. Each row is {id, name, pattern, equipment, stepKg, custom}, plus `loadCount` for dumbbells, and that `id` is the `exerciseId` every set and routine entry names. Takes no arguments.",
+      description: "Every movement, the lifter's own included (`custom`). Its `id` is the `exerciseId` elsewhere; `loadCount` is how many dumbbells it takes. The answer is long: read it only for an id you do not have.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your movement list",
       input: ["additionalProperties": false, "properties": [:], "required": [], "type": "object"],
@@ -130,21 +125,21 @@ extension Catalog {
       ]),
     Ability(
       name: "list_sessions",
-      description: "Your training log, newest first \u{2014} one row per workout: the session; `routineName`, the routine it followed by the name it had that day (absent for an ad-hoc workout); `setCount` and `workingSetCount` (the same number: every set it held counts); `tonnageKg` (the load those sets moved, an assisted or zero-load bodyweight set contributing zero \u{2014} so a zero tonnage is not a claim that nothing was done); which movements were in it; `movements`, one line per movement by `exerciseId` with its heaviest set and its own `topE1rm` \u{2014} read a lift's progress across workouts from these lines; `topSet`, the session's heaviest set, with the `exerciseId` it was lifted on; `topE1rm` (the best Epley estimate any set in it earned \u{2014} the session's own number, not the heaviest set's; the line with the same `topE1rm` names its movement); `record` (a personal record happened in that workout \u{2014} best e1RM, most reps at a load, or the heaviest load, judged against the log as it stands now, and false on around 190 rows in 200); and `closedItself` (the four-hour rule ended it rather than a tap). A row holds no plan: `get_session` has the plan a workout started from beside the sets lifted. Page with BOTH halves of the last row's key, `before` and `beforeId`, because two workouts can start in the same millisecond. Unavailable derived metrics are null; they never stand for zero or a smaller record.",
+      description: "The training log, newest first, one row per workout; get_session has its sets and plan. `routineName` is the routine's name that day, absent for an ad-hoc workout. `movements` has each movement's heaviest set and best Epley estimate, `topE1rm`: read a lift's progress from these lines. The row's own `topSet` and `topE1rm` are the whole workout's best and may be of two movements. `setCount` counts every set, and `workingSetCount` is the same number. `tonnageKg` counts an assisted or zero-load set as zero, so zero does not mean nothing was done. `record`: a personal record happened, judged against the log as it is now. `closedItself`: the four-hour rule ended it, not a tap. Null means not available, never zero.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your recent workouts",
       input: [
         "additionalProperties": false,
         "properties": [
           "before": [
-            "description": "Page from the previous page's LAST row: its `startedAt`, epoch ms from 1 to 253402300799000. Null for the first page.",
+            "description": "The last row's `startedAt`, for the next page. Null for the first.",
             "type": ["integer", "null"],
           ],
           "beforeId": [
-            "description": "That same row's `id`. Send it with `before` \u{2014} an id alone names no row. Null for the first page.",
+            "description": "The same row's `id`, always with `before`. Null for the first.",
             "type": ["string", "null"],
           ],
-          "limit": ["description": "How many workouts, 1 to 200. A page is 20.", "type": "integer"],
+          "limit": ["description": "1 to 200. Ask for as few as answer the question.", "type": "integer"],
         ],
         "required": ["before", "beforeId", "limit"],
         "type": "object",
@@ -152,6 +147,13 @@ extension Catalog {
       result: [
         "additionalProperties": false,
         "properties": [
+          "next": [
+            "additionalProperties": false,
+            "description": "The next page's key, sent back as it is. The server answers it while older workouts remain; a phone answers none.",
+            "properties": ["before": ["type": "integer"], "beforeId": ["type": "string"]],
+            "required": ["before"],
+            "type": "object",
+          ],
           "read": [
             "additionalProperties": false,
             "properties": ["sessions": ["type": "integer"], "sets": ["type": "integer"], "weeks": ["type": "integer"]],
@@ -224,17 +226,14 @@ extension Catalog {
       ]),
     Ability(
       name: "get_session",
-      description: "One workout of yours with every set in it, in the order they were logged. A workout started from a routine carries `plan`, the routine frozen at the start: each line's `sets` scheme, one item per set in the order lifted (a ramp reads [{\"reps\":5,\"weightKg\":60},\u{2026},{\"reps\":1,\"weightKg\":100}]; no `sets` is an open line). With `review: true` the reply also carries the finish readout \u{2014} duration, sets, top e1RM, at most one record, and the comparison against the last time you trained that day of the program. Unavailable derived metrics are null; they never stand for zero or a smaller record.",
+      description: "One workout with every set, in the order logged. `plan` is its routine as it was at the start; an entry with no `sets` is open. `review: true` adds duration, set count, top e1RM, a record if there was one, and the comparison with the last time that day was trained. Null means not available, never zero.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read one workout",
       input: [
         "additionalProperties": false,
         "properties": [
-          "review": [
-            "description": "Add the finish readout to the reply; false for the workout alone.",
-            "type": "boolean",
-          ],
-          "sessionId": ["description": "The workout's id \u{2014} list_sessions answers with it.", "type": "string"],
+          "review": ["type": "boolean"],
+          "sessionId": ["description": "From list_sessions.", "type": "string"],
         ],
         "required": ["sessionId", "review"],
         "type": "object",
@@ -401,16 +400,16 @@ extension Catalog {
       ]),
     Ability(
       name: "get_sessions",
-      description: "Read 1..50 exact workouts with their sets, in requested order, plus missingSessionIds. With `review: true` each one carries its review. The complete tools/call result is limited to 262144 serialized bytes; request fewer ids or send `review: false` if refused.",
+      description: "Several workouts with their sets, in the order you ask, plus `missingSessionIds`. If the answer is refused as too large, ask for fewer ids or send `review: false`.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your workouts",
       input: [
         "additionalProperties": false,
         "properties": [
-          "review": ["description": "Include each workout's review; false to leave it out.", "type": "boolean"],
+          "review": ["description": "Add each workout's review, as get_session does.", "type": "boolean"],
           "sessionIds": [
-            "description": "1..50 exact ids, each named once; results preserve this order and identify missing ids explicitly.",
-            "items": ["description": "Exact id, at most 128 characters.", "type": "string"],
+            "description": "1 to 50 ids from list_sessions, each once.",
+            "items": ["type": "string"],
             "minItems": 1,
             "type": "array",
           ],
@@ -591,14 +590,12 @@ extension Catalog {
       ]),
     Ability(
       name: "last_time",
-      description: "What you did the last time you trained one movement: that workout (with its frozen `plan`, whose lines carry their `sets` scheme \u{2014} a ramp reads [{\"reps\":5,\"weightKg\":60},\u{2026},{\"reps\":1,\"weightKg\":100}]), the day of the program it was on, and its sets of that movement \u{2014} the numbers a logger prefills, set N from last time's set N. A movement you have never trained answers with the movement and nothing else, which is a fact rather than an error.",
+      description: "The last time the lifter trained one movement: that workout, its `plan` and its sets of the movement, which the logger offers next time. A movement never trained answers with the movement alone.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read the last time you trained a movement",
       input: [
         "additionalProperties": false,
-        "properties": [
-          "exerciseId": ["description": "The movement's id \u{2014} list_exercises answers with it.", "type": "string"],
-        ],
+        "properties": ["exerciseId": ["description": "From list_exercises.", "type": "string"]],
         "required": ["exerciseId"],
         "type": "object",
       ],
@@ -677,15 +674,15 @@ extension Catalog {
       ]),
     Ability(
       name: "get_last_times",
-      description: "Read the last completed workout for 1..50 exact exercise ids in requested order. trained:false means no completed set history; missingExerciseIds names exercises outside the available catalog. The complete result is limited to 262144 serialized bytes; retry with fewer ids if refused.",
+      description: "The last finished workout of each movement you name, in the order you ask. `trained: false`: no finished sets. `missingExerciseIds`: not in the catalog. If the answer is refused as too large, ask for fewer ids.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read the last time you trained each movement",
       input: [
         "additionalProperties": false,
         "properties": [
           "exerciseIds": [
-            "description": "1..50 exact ids, each named once; results preserve this order and identify missing ids explicitly.",
-            "items": ["description": "Exact id, at most 128 characters.", "type": "string"],
+            "description": "1 to 50 ids from list_exercises, each once.",
+            "items": ["type": "string"],
             "minItems": 1,
             "type": "array",
           ],
@@ -779,17 +776,12 @@ extension Catalog {
       ]),
     Ability(
       name: "get_stats",
-      description: "The long view over your FINISHED workouts: sessions and sets per week (Monday to Monday, UTC \u{2014} a week you did not train is present and zero), and per movement its line of top sets with an Epley e1RM where one is defined, its best e1RM, its heaviest set, and when it was last trained. Narrow with `exerciseId`; the whole answer is long. There is no volume, no score and no streak here \u{2014} every number is a fact with a direction. Unavailable derived metrics are null; they never stand for zero or a smaller record.",
+      description: "The long view over finished workouts: sessions and sets per week (Monday to Monday, UTC), and per movement its top sets, best Epley e1RM, heaviest set and last day trained. The whole answer is long: name an `exerciseId` when one is enough. Null means not available, never zero.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your movement history",
       input: [
         "additionalProperties": false,
-        "properties": [
-          "exerciseId": [
-            "description": "Narrow to one movement's line. Null, every movement you have trained.",
-            "type": ["string", "null"],
-          ],
-        ],
+        "properties": ["exerciseId": ["description": "One movement only. Null for all.", "type": ["string", "null"]]],
         "required": ["exerciseId"],
         "type": "object",
       ],
@@ -989,7 +981,7 @@ extension Catalog {
       ]),
     Ability(
       name: "list_notes",
-      description: "The lifter's standing instructions and useful user-provided insights saved for Coach \u{2014} at most ten, each a title of up to 60 characters and a body of up to 500 bytes, stored exactly as typed. They are the lifter's own standing instructions to you (how to talk to them, what they are training for, the programme they run), and the order is precedence: the top note wins where two disagree. Follow them. A set's `note` is a record of that set and not one of these. Answers {notes: [{position, title, body}]} and carries no `read` block: a note is not a log row. Takes no arguments.",
+      description: "The lifter's standing instructions to you: how to talk to them, goals, limits, the programme they run. Read them before you advise on, plan or change their training, and follow them; the top note wins where two disagree. There are at most ten, each a title of up to 60 characters and a body of up to 500 bytes. A set's `note` is about that set and is not one of these.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your notes",
       input: ["additionalProperties": false, "properties": [:], "required": [], "type": "object"],
@@ -1011,20 +1003,17 @@ extension Catalog {
       ]),
     Ability(
       name: "list_bodyweight",
-      description: "The lifter's weigh-ins, one per local calendar day, oldest first: {entries: [{dateLocal, weightKg}]}. Kilograms, two decimals, and the day is the lifter's own calendar rather than an instant. Narrow with `from` and `to`. Carries no `read` block: a weigh-in is not a log row. There is no tool that writes one, at any level, and there never will be \u{2014} a bodyweight is a fact only the lifter observed, so an agent writing one would be inventing a number. Say what the series did and never estimate a weight the entries do not give you.",
+      description: "The lifter's weigh-ins in kilograms, oldest first, one per day of their own calendar. Say what the entries show and never estimate a weight they do not give. There is no tool that writes one: only the lifter can observe it.",
       kind: .read, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "read your bodyweight",
       input: [
         "additionalProperties": false,
         "properties": [
           "from": [
-            "description": "The first day to include, YYYY-MM-DD, inclusive. Null, from the first weigh-in.",
+            "description": "The first day, YYYY-MM-DD. Null for the first weigh-in.",
             "type": ["string", "null"],
           ],
-          "to": [
-            "description": "The last day to include, YYYY-MM-DD, inclusive. Null, to the last weigh-in.",
-            "type": ["string", "null"],
-          ],
+          "to": ["description": "The last day, YYYY-MM-DD. Null for the last weigh-in.", "type": ["string", "null"]],
         ],
         "required": ["from", "to"],
         "type": "object",
@@ -1065,36 +1054,30 @@ extension Catalog {
       ]),
     Ability(
       name: "create_routine",
-      description: "Review the user's goals and collect necessary missing constraints before creating training. Add a NEW day to the program. This one LANDS IMMEDIATELY, and that is the rule rather than an exception: a day that did not exist takes nothing away, the lifter sees it the next time they open Routines, and they can edit or delete it themselves. Changing a day that already stands is NOT this tool's \u{2014} send that to propose_routine_change, which writes nothing and waits for the lifter's tap. YOU mint `id` and it IS the idempotency key: send the SAME id with the SAME document to replay a lost reply and the stored routine comes back untouched, and send it with a DIFFERENT document and you are refused, because that is a change to a day that already stands and this tool would land it without asking anyone. Each line's target is its `sets` scheme: five identical items for `5 \u{D7} 5 \u{B7} 80`, or a ramp [{\"reps\":5,\"weightKg\":60},{\"reps\":5,\"weightKg\":80},{\"reps\":3,\"weightKg\":90},{\"reps\":1,\"weightKg\":100},{\"reps\":5,\"weightKg\":80}]; leave `sets` out to leave the line open.",
+      description: "Add a NEW day to the program, once you know the lifter's goals and limits. It LANDS IMMEDIATELY: they see it in Routines and can edit or delete it there. To change a day that already stands, use propose_routine_change.",
       kind: .add, agent: .runs, seats: .any, declared: true, strict: true,
       phrase: "created a routine",
       input: [
         "additionalProperties": false,
         "properties": [
           "entries": [
-            "description": "The lines of the day, in order \u{2014} their order IS the routine's order and positions are assigned 1..n from it. At least one, at most 50.",
+            "description": "The day's lines in order: at least one, at most 50.",
             "items": [
               "additionalProperties": false,
               "properties": [
-                "exerciseId": [
-                  "description": "The movement's id \u{2014} list_exercises answers with it.",
-                  "type": "string",
-                ],
+                "exerciseId": ["description": "From list_exercises.", "type": "string"],
                 "restSeconds": [
-                  "description": "Rest between sets, 15\u{2013}900. Omit to fall back to the global rest target they set in the app, and to no timer at all when they have set none.",
+                  "description": "15\u{2013}900. OMIT for the lifter's own rest target.",
                   "type": "integer",
                 ],
                 "sets": [
-                  "description": "The line's target as a SCHEME: one item per set, in the order lifted, 1 to 20. A straight `5 \u{D7} 5 \u{B7} 80` is five identical items; a ramp `60\u{D7}5 \u{B7} 80\u{D7}5 \u{B7} 90\u{D7}3 \u{B7} 100\u{D7}1 \u{B7} 80\u{D7}5` is [{\"reps\":5,\"weightKg\":60},{\"reps\":5,\"weightKg\":80},{\"reps\":3,\"weightKg\":90},{\"reps\":1,\"weightKg\":100},{\"reps\":5,\"weightKg\":80}]. OMIT the whole key to leave the line OPEN \u{2014} the movement is in the day and the numbers are decided at the rack. An empty array is refused: a zero target is no target.",
+                  "description": "1 to 20 items, one per set in the order lifted: `5 \u{D7} 5 \u{B7} 80` is five equal items. OMIT for an open line, never an empty array.",
                   "items": [
                     "additionalProperties": false,
                     "properties": [
-                      "reps": [
-                        "description": "Reps for THIS set (1\u{2013}100). OMIT to mean `max` \u{2014} as many as you can.",
-                        "type": "integer",
-                      ],
+                      "reps": ["description": "Reps (1\u{2013}100). OMIT for `max`.", "type": "integer"],
                       "weightKg": [
-                        "description": "Load for THIS set in kg, from -2000 to 2000. Zero is explicit. A barbell or a pair of dumbbells takes 0 kg or more; on any other movement a negative load is assistance. OMIT to mean what they lifted for the set of the same number last time.",
+                        "description": "-2000 to 2000. OMIT for last time's load; 0 is a real load. Below 0 is assistance, not for barbell or dumbbells.",
                         "type": "number",
                       ],
                     ],
@@ -1112,11 +1095,11 @@ extension Catalog {
             "type": "array",
           ],
           "id": [
-            "description": "The id YOU mint for this NEW routine (`rt_` + hex is the house shape).",
+            "description": "Yours to mint, `rt_` and hex. A resend keeps it; another document needs a new one.",
             "type": "string",
           ],
-          "name": ["description": "What this day of the program is called, at most 240 characters.", "type": "string"],
-          "position": ["description": "Where it sits in the program, from 0 to 2147483647.", "type": "integer"],
+          "name": ["description": "What this day is called, at most 240 bytes of UTF-8.", "type": "string"],
+          "position": ["description": "Its place in the program, 0 to 2147483647.", "type": "integer"],
         ],
         "required": ["id", "name", "position", "entries"],
         "type": "object",
@@ -1157,32 +1140,22 @@ extension Catalog {
       ]),
     Ability(
       name: "create_exercise",
-      description: "Add a movement the catalog does not hold. Read list_exercises FIRST: a second row for a movement that already exists forks that lift's history across two ids permanently, and nothing merges them back.",
+      description: "Add a movement the catalog does not hold. Read list_exercises FIRST: a second row for a movement that exists splits its history for good.",
       kind: .add, agent: .runs, seats: .any, declared: true, strict: true,
       phrase: "created a movement",
       input: [
         "additionalProperties": false,
         "properties": [
           "equipment": [
-            "description": "What it is loaded with. The one classification gym keeps beside pattern.",
+            "description": "What it is loaded with.",
             "enum": ["barbell", "dumbbell", "machine", "cable", "bodyweight", "kettlebell", "other"],
             "type": "string",
           ],
-          "id": [
-            "description": "The id YOU mint for this movement (`ex_` + hex is the house shape).",
-            "type": "string",
-          ],
-          "name": [
-            "description": "What it is called on screen, at most 240 characters. Renaming it later keeps every set.",
-            "type": "string",
-          ],
-          "pattern": [
-            "description": "The one classification gym keeps.",
-            "enum": ["squat", "hinge", "press", "pull", "carry", "core", "isolation"],
-            "type": "string",
-          ],
+          "id": ["description": "Yours to mint, `ex_` and hex. A resend keeps it.", "type": "string"],
+          "name": ["description": "Its name on screen, at most 240 bytes of UTF-8.", "type": "string"],
+          "pattern": ["enum": ["squat", "hinge", "press", "pull", "carry", "core", "isolation"], "type": "string"],
           "stepKg": [
-            "description": "This movement's own increment, stored and served back. NOTHING reads it yet \u{2014} every logger steps the weight off the load band, not off this. Null takes the equipment's default.",
+            "description": "Its own load step in kg. Nothing reads it yet. Null for the equipment's default.",
             "type": ["number", "null"],
           ],
         ],
@@ -1209,24 +1182,18 @@ extension Catalog {
       ]),
     Ability(
       name: "save_note",
-      description: "Save a useful new user-provided insight for future coaching. Read list_notes first and avoid repeating existing information. Appends at the bottom of Notes, never edits, deletes or reorders existing notes. Exact title/body duplicates reuse the existing note. At most ten notes. Answers {saved:true,note:{id,position,title,body}} only after durable save. Reusing the same id and text replays that original receipt without changing or restoring a note the user later edited or deleted. Report only what the successful receipt proves.",
-      kind: .add, agent: .runs, seats: .bound, declared: true, strict: false,
+      description: "Save one useful new thing the lifter told you, for later coaching. Read list_notes first and do not repeat it. It goes to the bottom and changes no other note; there can be at most ten. An exact copy answers with the note that is there. A resend answers with the note as it now stands and never brings back one the lifter deleted: report only what the receipt says.",
+      kind: .add, agent: .runs, seats: .any, declared: true, strict: false,
       phrase: "saved a note",
       input: [
         "additionalProperties": false,
         "properties": [
           "body": [
-            "description": "Useful NEW insight explicitly supplied by the user, in their own wording, at most 500 UTF-8 bytes. Do not turn assumptions into facts.",
+            "description": "What the lifter said, in their own words, at most 500 UTF-8 bytes. Do not turn a guess into a fact.",
             "type": "string",
           ],
-          "id": [
-            "description": "Stable id for this note save; reuse it when retrying the same insight.",
-            "type": "string",
-          ],
-          "title": [
-            "description": "Concise title, at most 60 characters. Preserve the user's actual meaning.",
-            "type": "string",
-          ],
+          "id": ["description": "Yours to mint, once per note.", "type": "string"],
+          "title": ["description": "At most 60 characters, in the lifter's meaning.", "type": "string"],
         ],
         "required": ["id", "title", "body"],
         "type": "object",
@@ -1252,14 +1219,12 @@ extension Catalog {
       ]),
     Ability(
       name: "share_session",
-      description: "Mint a link to ONE workout for a person you choose. Answers {url, token, expiresAt}: hand over the URL EXACTLY as given \u{2014} it opens the workout as a readable page in a browser, and anyone holding it can read that workout and its sets without signing in. Do not build a link from the token yourself. It reaches no other workout and names no account, it expires (30 days), and revoke_share ends it early. Called again while a link is live it answers with that same link rather than a second one.",
+      description: "Make a link to ONE workout, for a person the lifter chooses. Give the `url` EXACTLY as it is; never build one from the token. Anyone who has it can read that workout without signing in; it shows no other workout and names no account. It ends after 30 days or by revoke_share. While one is live, this answers with it.",
       kind: .add, agent: .runs, seats: .bound, declared: true, strict: false,
       phrase: "shared a workout",
       input: [
         "additionalProperties": false,
-        "properties": [
-          "sessionId": ["description": "The workout's id \u{2014} list_sessions answers with it.", "type": "string"],
-        ],
+        "properties": ["sessionId": ["description": "From list_sessions.", "type": "string"]],
         "required": ["sessionId"],
         "type": "object",
       ],
@@ -1293,36 +1258,30 @@ extension Catalog {
       ]),
     Ability(
       name: "propose_routine_change",
-      description: "Propose a change to a day of the program that already exists. THIS CHANGES NOTHING. It puts a typed, field-level diff in front of the lifter \u{2014} `sets 5 \u{D7} 5 \u{B7} 80 \u{2192} 5 \u{D7} 1\u{2013}5 \u{B7} 60\u{2013}100`, `set 4 \u{B7} 100 \u{D7} 1 \u{2192} 102.5 \u{D7} 1`, `rest 180 \u{2192} 120`, a line added, a line removed \u{2014} and their routine keeps reading exactly as it does now until they open it and tap Apply. Nothing on this connection can tap it for them: there is no apply tool at any grant level. When you answer your human, say the routine has not changed and that a proposal is waiting.\u{A}Send the WHOLE document every time \u{2014} read it with list_routines, change what you mean, and send all the entries back, the ones you are not changing included, because a line you leave out is a line you are proposing to REMOVE. A new proposal replaces whatever you had waiting on that routine, and the replaced one goes into the routine's history rather than disappearing. YOU mint `id` and it IS the idempotency key: send the SAME id with the SAME document to replay a lost reply, never a fresh one, or you supersede your own proposal \u{2014} and never that id with a DIFFERENT document, which is refused rather than answered with the proposal already standing under it.\u{A}It cannot reach a logged set, a finished workout's frozen plan, or where the day sits in the week \u{2014} only what this routine asks for next time. Each line's target is its `sets` scheme, one item per set in the order lifted: a straight `5 \u{D7} 5 \u{B7} 80` is five identical items, a ramp is [{\"reps\":5,\"weightKg\":60},{\"reps\":5,\"weightKg\":80},{\"reps\":3,\"weightKg\":90},{\"reps\":1,\"weightKg\":100},{\"reps\":5,\"weightKg\":80}], and a line with no `sets` is open. To move one set of a ramp, send the ramp with that one item changed.",
+      description: "Propose a change to a day of the program that already stands. THIS CHANGES NOTHING: the lifter sees the difference, and the routine stays as it is until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a proposal is waiting. Read the routine with list_routines, change what you mean to, and send the WHOLE document, each line without its `position`: a line you leave out is a line you propose to REMOVE. To move one set of a ramp, send the ramp with that one item changed. It replaces your own proposal waiting on that routine. It cannot reach a logged set, a finished workout's plan or the day's place in the week.",
       kind: .change, agent: .proposes, seats: .any, declared: true, strict: true,
       phrase: "wrote a proposal for one of your routines",
       input: [
         "additionalProperties": false,
         "properties": [
           "entries": [
-            "description": "The lines of the day, in order \u{2014} their order IS the routine's order and positions are assigned 1..n from it. At least one, at most 50.",
+            "description": "The day's lines in order: at least one, at most 50.",
             "items": [
               "additionalProperties": false,
               "properties": [
-                "exerciseId": [
-                  "description": "The movement's id \u{2014} list_exercises answers with it.",
-                  "type": "string",
-                ],
+                "exerciseId": ["description": "From list_exercises.", "type": "string"],
                 "restSeconds": [
-                  "description": "Rest between sets, 15\u{2013}900. Omit to fall back to the global rest target they set in the app, and to no timer at all when they have set none.",
+                  "description": "15\u{2013}900. OMIT for the lifter's own rest target.",
                   "type": "integer",
                 ],
                 "sets": [
-                  "description": "The line's target as a SCHEME: one item per set, in the order lifted, 1 to 20. A straight `5 \u{D7} 5 \u{B7} 80` is five identical items; a ramp `60\u{D7}5 \u{B7} 80\u{D7}5 \u{B7} 90\u{D7}3 \u{B7} 100\u{D7}1 \u{B7} 80\u{D7}5` is [{\"reps\":5,\"weightKg\":60},{\"reps\":5,\"weightKg\":80},{\"reps\":3,\"weightKg\":90},{\"reps\":1,\"weightKg\":100},{\"reps\":5,\"weightKg\":80}]. OMIT the whole key to leave the line OPEN \u{2014} the movement is in the day and the numbers are decided at the rack. An empty array is refused: a zero target is no target.",
+                  "description": "1 to 20 items, one per set in the order lifted: `5 \u{D7} 5 \u{B7} 80` is five equal items. OMIT for an open line, never an empty array.",
                   "items": [
                     "additionalProperties": false,
                     "properties": [
-                      "reps": [
-                        "description": "Reps for THIS set (1\u{2013}100). OMIT to mean `max` \u{2014} as many as you can.",
-                        "type": "integer",
-                      ],
+                      "reps": ["description": "Reps (1\u{2013}100). OMIT for `max`.", "type": "integer"],
                       "weightKg": [
-                        "description": "Load for THIS set in kg, from -2000 to 2000. Zero is explicit. A barbell or a pair of dumbbells takes 0 kg or more; on any other movement a negative load is assistance. OMIT to mean what they lifted for the set of the same number last time.",
+                        "description": "-2000 to 2000. OMIT for last time's load; 0 is a real load. Below 0 is assistance, not for barbell or dumbbells.",
                         "type": "number",
                       ],
                     ],
@@ -1340,16 +1299,16 @@ extension Catalog {
             "type": "array",
           ],
           "id": [
-            "description": "The id YOU mint for this proposal (`prop_` + hex is the house shape).",
+            "description": "Yours to mint, `prop_` and hex. A resend keeps it; another document needs a new one.",
             "type": "string",
           ],
           "name": [
-            "description": "Rename the routine as part of this change, at most 240 characters. Null keeps its name.",
+            "description": "A new name for the routine, at most 240 bytes of UTF-8. Null keeps its name.",
             "type": ["string", "null"],
           ],
-          "routineId": ["description": "The routine's id \u{2014} list_routines answers with it.", "type": "string"],
+          "routineId": ["description": "From list_routines.", "type": "string"],
           "summary": [
-            "description": "One sentence saying what this changes and why, at most 400 characters \u{2014} the line the lifter reads on the card before they open the diff. Null, and they read the diff alone.",
+            "description": "What changes and why, for the lifter's card: one sentence, at most 400 bytes of UTF-8. Null for none.",
             "type": ["string", "null"],
           ],
         ],
@@ -1455,19 +1414,19 @@ extension Catalog {
       ]),
     Ability(
       name: "propose_routine_removal",
-      description: "Propose taking one whole day out of the program. THIS DELETES NOTHING. It puts that day's lines in front of the lifter as a diff of what would go, and the routine stays exactly where it is until they open it and tap Apply \u{2014} and nothing on this connection can tap it for them. `gym:delete` buys the right to PROPOSE a destructive change; it does not imply the right to make one. Every workout ever trained under this routine keeps its frozen copy whatever the lifter decides, so nothing here can edit what the log says you did. YOU mint `id` and it IS the idempotency key: the same id names this one proposal for good, so a resend replays it and a different proposal needs a different id.",
+      description: "Propose taking one whole day out of the program. THIS DELETES NOTHING: the lifter sees the lines that would go, and the routine stays until they tap Apply. Nothing on this connection can do that for them. Past workouts keep their copy of it either way.",
       kind: .remove, agent: .proposes, seats: .any, declared: true, strict: true,
       phrase: "wrote a proposal to remove a routine",
       input: [
         "additionalProperties": false,
         "properties": [
           "id": [
-            "description": "The id YOU mint for this proposal (`prop_` + hex is the house shape).",
+            "description": "Yours to mint, `prop_` and hex. A resend keeps it; another document needs a new one.",
             "type": "string",
           ],
-          "routineId": ["description": "The routine's id \u{2014} list_routines answers with it.", "type": "string"],
+          "routineId": ["description": "From list_routines.", "type": "string"],
           "summary": [
-            "description": "One sentence saying why this day should go, at most 400 characters \u{2014} the line the lifter reads on the card. Null, and the card carries none.",
+            "description": "Why this day should go, for the lifter's card: one sentence, at most 400 bytes of UTF-8. Null for none.",
             "type": ["string", "null"],
           ],
         ],
@@ -1573,36 +1532,30 @@ extension Catalog {
       ]),
     Ability(
       name: "propose_workout_change",
-      description: "Propose a change to the workout the lifter is doing RIGHT NOW. THIS CHANGES NOTHING. It puts a typed, field-level diff of this workout's plan in front of them \u{2014} `sets 3 \u{D7} 8 \u{B7} 16 \u{2192} 3 \u{D7} 10 \u{B7} 14`, `rest 120 \u{2192} 90`, a movement added, a movement taken out \u{2014} and the workout keeps its plan until they tap Apply on the card. Nothing on this connection can tap it for them. When you answer, say the workout has not changed and that a change is waiting for them to apply.\u{A}Send the WHOLE plan every time \u{2014} read it with get_session, change what you mean, and send every entry back, the ones you are not changing included, because an entry you leave out is a movement you are proposing to take OUT of this workout. A new proposal replaces the one you had waiting on this workout. YOU mint `id` and it IS the idempotency key: send the SAME id with the SAME plan to replay a lost reply, never a fresh one.\u{A}A movement with a logged set keeps its plan: send its entries exactly as get_session shows them, or the proposal is refused. You may change movements with nothing logged and add movements. This changes this workout only \u{2014} never the routine it came from; for next time, propose_routine_change. It cannot reach a logged set or a finished workout.",
+      description: "Propose a change to the workout the lifter is doing RIGHT NOW. THIS CHANGES NOTHING: they see the difference, and the workout keeps its plan until they tap Apply. Nothing on this connection can do that for them. Tell them so, and that a change is waiting. Read the plan with get_session, change what you mean to, and send the WHOLE plan: an entry you leave out is a movement you propose to take OUT. A movement with a logged set keeps its plan: send its entries exactly as get_session shows them, or the proposal is refused. You may change movements with nothing logged and add others. It replaces your own proposal waiting on this workout. For next time, use propose_routine_change.",
       kind: .change, agent: .proposes, seats: .any, declared: true, strict: true,
       phrase: "wrote a change to this workout",
       input: [
         "additionalProperties": false,
         "properties": [
           "entries": [
-            "description": "This workout's plan, in order: every movement it asks for, the logged ones included. At most 50.",
+            "description": "This workout's plan in order, the logged movements included: at most 50.",
             "items": [
               "additionalProperties": false,
               "properties": [
-                "exerciseId": [
-                  "description": "The movement's id \u{2014} get_session and list_exercises answer with it.",
-                  "type": "string",
-                ],
+                "exerciseId": ["description": "From list_exercises.", "type": "string"],
                 "restSeconds": [
-                  "description": "Rest between this movement's sets, 15\u{2013}900. Omit to fall back to the rest target they set in the app, and to no timer at all when they have set none.",
+                  "description": "15\u{2013}900. OMIT for the lifter's own rest target.",
                   "type": "integer",
                 ],
                 "sets": [
-                  "description": "The movement's target for THIS workout as a SCHEME: one item per set, in the order lifted, 1 to 20. A straight `3 \u{D7} 8 \u{B7} 60` is three identical items. OMIT the whole key to leave the movement OPEN \u{2014} the numbers are decided at the rack. An empty array is refused: a zero target is no target.",
+                  "description": "1 to 20 items, one per set in the order lifted: `5 \u{D7} 5 \u{B7} 80` is five equal items. OMIT for an open line, never an empty array.",
                   "items": [
                     "additionalProperties": false,
                     "properties": [
-                      "reps": [
-                        "description": "Reps for THIS set (1\u{2013}100). OMIT to mean `max` \u{2014} as many as you can.",
-                        "type": "integer",
-                      ],
+                      "reps": ["description": "Reps (1\u{2013}100). OMIT for `max`.", "type": "integer"],
                       "weightKg": [
-                        "description": "Load for THIS set in kg, from -2000 to 2000. Zero is explicit. A barbell or a pair of dumbbells takes 0 kg or more; on any other movement a negative load is assistance. OMIT to mean what they lifted for the set of the same number last time.",
+                        "description": "-2000 to 2000. OMIT for last time's load; 0 is a real load. Below 0 is assistance, not for barbell or dumbbells.",
                         "type": "number",
                       ],
                     ],
@@ -1620,15 +1573,12 @@ extension Catalog {
             "type": "array",
           ],
           "id": [
-            "description": "The id YOU mint for this proposal (`prop_` + hex is the house shape).",
+            "description": "Yours to mint, `prop_` and hex. A resend keeps it; another document needs a new one.",
             "type": "string",
           ],
-          "sessionId": [
-            "description": "The open workout's id \u{2014} list_sessions and get_session answer with it.",
-            "type": "string",
-          ],
+          "sessionId": ["description": "The open workout's id.", "type": "string"],
           "summary": [
-            "description": "One sentence saying what this changes and why, at most 400 characters \u{2014} the line the lifter reads on the card before the diff. Null, and they read the diff alone.",
+            "description": "What changes and why, for the lifter's card: one sentence, at most 400 bytes of UTF-8. Null for none.",
             "type": ["string", "null"],
           ],
         ],
@@ -1717,14 +1667,12 @@ extension Catalog {
       ]),
     Ability(
       name: "revoke_share",
-      description: "End a workout link now. The url stops resolving immediately, and a link that was revoked, has expired, or never existed are one answer to whoever holds it.",
+      description: "End a workout's link now: its url stops working at once.",
       kind: .remove, agent: .runs, seats: .bound, declared: true, strict: false,
       phrase: "ended a workout link",
       input: [
         "additionalProperties": false,
-        "properties": [
-          "sessionId": ["description": "The workout's id \u{2014} list_sessions answers with it.", "type": "string"],
-        ],
+        "properties": ["sessionId": ["description": "From list_sessions.", "type": "string"]],
         "required": ["sessionId"],
         "type": "object",
       ],
@@ -1736,7 +1684,7 @@ extension Catalog {
       ]),
     Ability(
       name: "start_session",
-      description: "Open a workout. YOU mint `id` and it IS the idempotency key for the workout this CREATES: send the same id again and the stored workout comes back \u{2014} never invent a new id to retry, that mints a second workout. By default this JOINS a session already open (that is how a handoff between devices works), and a join answers with THAT workout under ITS OWN id, leaving yours unspent: log into the id the reply carries, and do not resend this start once that workout has ended \u{2014} with nothing open, the same id would then create a new one. Send `joinOpenSession: false` to mean \"create exactly this one, which is not now\" \u{2014} a backfill. A named `routineId` is frozen onto the workout as a copy.",
+      description: "Open a workout. YOU mint `id` and it IS the idempotency key for the workout this CREATES: send the same id again and the stored workout comes back \u{2014} never invent a new id to retry, that mints a second workout. By default this JOINS a session already open (that is how a handoff between devices works), and a join answers with THAT workout under ITS OWN id: log into the id the reply carries. Sent again, a start that joined answers with the workout it joined, still open or over, and begins nothing. Send `joinOpenSession: false` to mean \"create exactly this one, which is not now\" \u{2014} a backfill. A named `routineId` is frozen onto the workout as a copy.",
       kind: .add, agent: .withheld, seats: .any, declared: true, strict: false,
       phrase: "started a workout",
       input: [
@@ -1824,7 +1772,7 @@ extension Catalog {
           "reps": ["description": "Reps completed (1\u{2013}500).", "type": "integer"],
           "sessionId": ["description": "The workout's id \u{2014} list_sessions answers with it.", "type": "string"],
           "weightKg": [
-            "description": "Load in kg, from -2000 to 2000. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance, as on an assisted pull-up.",
+            "description": "Load in kg, from -2000 to 2000, at most two decimal places. A barbell or a pair of dumbbells logs 0 kg or more; on any other movement a negative load is assistance, as on an assisted pull-up.",
             "type": "number",
           ],
         ],
@@ -1868,7 +1816,7 @@ extension Catalog {
                   "type": "integer",
                 ],
                 "exerciseId": [
-                  "description": "The movement's id \u{2014} list_exercises answers with it. 1 to 128 characters.",
+                  "description": "The movement's id \u{2014} list_exercises answers with it.",
                   "type": "string",
                 ],
                 "id": [
@@ -1948,7 +1896,7 @@ extension Catalog {
                   "type": "integer",
                 ],
                 "exerciseId": [
-                  "description": "The movement's id \u{2014} list_exercises answers with it. 1 to 128 characters.",
+                  "description": "The movement's id \u{2014} list_exercises answers with it.",
                   "type": "string",
                 ],
                 "id": [
@@ -2034,7 +1982,7 @@ extension Catalog {
         "additionalProperties": false,
         "properties": [
           "finishedAt": [
-            "description": "When the workout ended, epoch ms from 1 to 253402300799000 \u{2014} at or after it started and at or after its last set.",
+            "description": "When the workout ended, epoch ms from 1 to 253402300799000. An end before its last set lands at that set.",
             "type": "integer",
           ],
           "sessionId": ["description": "The workout's id \u{2014} list_sessions answers with it.", "type": "string"],
@@ -2235,7 +2183,7 @@ extension Catalog {
             "type": "integer",
           ],
           "name": [
-            "description": "The new display name, including in past workouts, at most 240 characters.",
+            "description": "The new display name, including in past workouts, at most 240 bytes of UTF-8.",
             "type": "string",
           ],
           "requestId": [

@@ -28,7 +28,9 @@ extension RoadmapCoach {
     }
 
     let about: About
-    var thread: ID<CoachThread>?
+    var thread: ID<CoachThread>? { didSet { if thread != oldValue { coach?.followChats() } } }
+    // The conversation as Coach's records last held it, while the chat's page stands.
+    fileprivate(set) var conversation: Conversation?
     var field = "" { didSet { if field != oldValue { coach?.keepSoon(self) } } }
     var picture: CoachPictureRow? { didSet { if picture?.id != oldValue?.id { coach?.keepSoon(self) } } }
     var ended: Ended?
@@ -75,6 +77,19 @@ extension RoadmapCoach {
   // step's page's, or on a Board row.
   enum Entry: String {
     case foot, step, row
+  }
+
+  // The chats whose pages stand on the room's stack.
+  var openChats: [Chat] { (room?.stack ?? []).compactMap(\.visit.chat).compactMap { chats[$0] } }
+
+  // Each chat that stands reads its conversation from Coach's records, with the proposals on its cards. One that closed keeps
+  // what it read, for the page that goes.
+  func followChats() {
+    for chat in openChats {
+      let read = reported { try chat.thread.flatMap { thread in try records.flatMap { try Conversation(thread, in: $0) } } } ?? nil
+      if read != chat.conversation { chat.conversation = read }
+    }
+    readShown()
   }
 
   // The chat about something, made on its first use, with what the phone kept of it. The room draws nothing by which chats
@@ -131,9 +146,10 @@ extension RoadmapCoach {
     room?.account.trees.contains { $0.id == about.treeId } == true
   }
 
-  // The screen before the person changed: a turn that ended is said no more once its chat stands there, and what was typed in
-  // the chat left is kept, or goes on elsewhere where that chat can be opened no more.
+  // The screen before the person changed: the chats that stand are read, a turn that ended is said no more once its chat
+  // stands there, and what was typed in the chat left is kept, or goes on elsewhere where that chat can be opened no more.
   func followScreen() {
+    followChats()
     for chat in chats.values {
       if let ended = chat.ended, isRead(ended, in: chat) { chat.ended = nil }
     }

@@ -355,8 +355,13 @@ struct CoachConversationTests {
     #expect(committed(withheld) == .refused(.notOffered))
     let share = try executor.run(Self.request("share_session", ["sessionId": "sesAAAAAAAAAAAA1"], callId: "call-4"), on: turn.coach, seat: .bound)
     #expect(committed(share) == .refused(.notOffered))
-    let note = try executor.run(Self.request("save_note", ["id": "x", "title": "Tone", "body": "Blunt."], callId: "call-5"), on: turn.coach, seat: .anon)
-    #expect(committed(note) == .refused(.seatRequired))
+    let bound = Catalog(version: Catalog.gym.version, abilities: Catalog.gym.abilities.map { ability in
+      Ability(name: ability.name, description: ability.description, kind: ability.kind, agent: ability.agent, seats: .bound, declared: ability.declared,
+              strict: ability.strict, phrase: ability.phrase, input: ability.input, result: ability.result)
+    })
+    let note = RunAbility(Self.request("save_note", ["id": "x", "title": "Tone", "body": "Blunt."], callId: "call-5"), on: turn.coach, seat: .anon,
+                          appBaseUrl: "https://windmill.works", catalog: bound)
+    #expect(try committed(a.runner.run(note)) == .refused(.seatRequired))
     #expect(try a.stored(Note.self).isEmpty)
     let calls = try Self.coachMessage(a, turn).calls
     #expect(calls.map(\.outcome) == [.refused(.refused), .refused(.invalidInput), .refused(.notOffered), .refused(.notOffered), .refused(.seatRequired)])

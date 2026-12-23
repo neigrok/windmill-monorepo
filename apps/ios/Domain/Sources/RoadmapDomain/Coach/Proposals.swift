@@ -356,7 +356,7 @@ public final class ProposalFold {
   var cachedRoadmap: StandingRoadmap?
 
   // `roadmap` is the standing roadmap the set changes, of the standing roadmaps `standing`; `seen` the stamps of the
-  // registers the turn's context and reads returned, as the tool host noted them (§5).
+  // registers the turn's reads returned, as the tool host noted them (§5).
   init(_ standing: StandingRoadmaps, _ roadmap: StandingRoadmap, seen: [RecordStamps] = []) {
     self.standing = standing
     original = roadmap.tree

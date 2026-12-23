@@ -204,14 +204,3 @@ public struct Capacity: Equatable, Sendable {
 public enum Placement: Hashable, Sendable {
   case top, below(RecordID), bottom
 }
-
-// An engine whose readers do not answer these fails the read that asks; a requirement of `ScopeReader` takes their place.
-extension ScopeReader {
-  func confirmedText(_ type: String, _ id: RecordID, _ field: String) throws -> TextState? {
-    throw CommitFailure.malformed("the engine's reader answers no confirmed text of \(type).\(field)")
-  }
-
-  func unsentWrites(_ type: String, _ id: RecordID) throws -> [String] {
-    throw CommitFailure.malformed("the engine's reader answers no unsent writes of \(type)")
-  }
-}

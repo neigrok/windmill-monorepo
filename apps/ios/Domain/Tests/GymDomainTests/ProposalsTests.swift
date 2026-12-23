@@ -37,8 +37,9 @@ struct ProposalsTests {
   static let before = [RoutineEntry(exerciseId: exerciseId, sets: [SetTarget(reps: 5, weightKg: 80)], restSeconds: 90)]
   static let after = [RoutineEntry(exerciseId: exerciseId, sets: [SetTarget(reps: 5, weightKg: 85)], restSeconds: 120)]
 
-  static func phone() throws -> Harness {
-    let h = Harness(registry: Gym.registry, start: Instant(ms: now), rules: GymServerRules(), deviceHooks: DeviceHooks(commandResultWrites: RoutineRemovalReceipt.resultWrites))
+  static func phone(account: String? = "acct-1") throws -> Harness {
+    let h = Harness(registry: Gym.registry, start: Instant(ms: now), account: account, rules: GymServerRules(),
+                    deviceHooks: DeviceHooks(commandResultWrites: RoutineRemovalReceipt.resultWrites))
     _ = try h.runner.run(CreateExercise(Exercise(id: exerciseId, name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routine = Draft(new: Routine(id: routineId, name: "Strength", entries: before))
     try #require(saved(h.runner.save(&routine, SaveRoutine.self)))
@@ -163,6 +164,80 @@ struct ProposalsTests {
     a.sync()
     #expect(try a.runner.run(ApplyProposal(Self.proposalId)).refusal != nil)
     #expect(try a.drawn(Routine.self).map(\.name) == ["Strength B"])
+  }
+
+  // Signed out, Apply settles the proposal on the phone and keeps the routine's old name and the count of changes, as the log
+  // keeps them once it answers, and a proposal made after it applies in its turn.
+  @Test func aSignedOutPhoneAppliesProposalsAsTheLogDoesAtSignIn() throws {
+    let signedOut = try Self.phone(account: nil), account = try Self.phone()
+    let later = ID<Proposal>(RecordID("proposal2"))
+    for phone in [signedOut, account] {
+      let first = ProposeRoutine(id: Self.proposalId, routineId: Self.routineId, name: "Stronger", entries: Self.after, summary: "More load")
+      #expect(try committed(phone.runner.run(first)) == Self.proposalId)
+      #expect(try phone.runner.run(ApplyProposal(Self.proposalId)).receipt != nil)
+      account.sync()
+
+      let second = ProposeRoutine(id: later, routineId: Self.routineId, name: nil, entries: Self.before, summary: "Back to 80")
+      #expect(try committed(phone.runner.run(second)) == later)
+      #expect(try phone.runner.run(ApplyProposal(later)).receipt != nil)
+    }
+    account.sync()
+
+    #expect(try account.notices(GymRefusal.self).isEmpty)
+    for phone in [signedOut, account] {
+      let settled = try phone.drawn(Proposal.self).map { "\($0.id) \($0.state) \($0.baseName ?? "none") \($0.changeCount ?? 0)" }
+      #expect(settled == ["proposal1 applied Strength 2", "proposal2 applied Stronger 1"])
+      #expect(try phone.drawn(Routine.self).map { "\($0.name) \($0.entries == Self.before)" } == ["Stronger true"])
+    }
+  }
+
+  // Signed out, a proposal goes out of date for the writes that would make the log refuse it at sign-in, and in its words: a
+  // newer proposal of the routine, a new name, new movements, or a name changed and changed back. Neither decision is written.
+  @Test func aSignedOutPhoneSetsAsideWhatTheLogWould() throws {
+    func edit(_ phone: Harness, _ change: (inout Routine) -> Void) throws {
+      var routine = try #require(try phone.runner.open(Self.routineId))
+      change(&routine.current)
+      #expect(saved(phone.runner.save(&routine, SaveRoutine.self)))
+    }
+    let writes: [(reason: String, write: (Harness) throws -> Void)] = [
+      ("replaced", { phone in
+        let newer = ProposeRoutine(id: ID("proposal2"), routineId: Self.routineId, name: "Strongest", entries: Self.after, summary: "")
+        _ = try committed(phone.runner.run(newer))
+      }),
+      ("routine-changed", { phone in try edit(phone) { $0.name = "Strength B" } }),
+      ("routine-changed", { phone in try edit(phone) { $0.entries = Self.after } }),
+      ("routine-changed", { phone in try edit(phone) { $0.name = "Strength B" }; try edit(phone) { $0.name = "Strength" } }),
+    ]
+    for (reason, write) in writes {
+      let signedOut = try Self.phone(account: nil), account = try Self.phone()
+      for phone in [signedOut, account] {
+        let proposal = ProposeRoutine(id: Self.proposalId, routineId: Self.routineId, name: "Stronger", entries: Self.after, summary: "More load")
+        #expect(try committed(phone.runner.run(proposal)) == Self.proposalId)
+        #expect(try phone.runner.read(Gym.scope) { try !ProposalState($0, id: Self.proposalId).outOfDate })
+        try write(phone)
+      }
+      account.sync()
+
+      let refusal = GymRefusal(Refused(Gym.Codes.proposalSuperseded, subject: Self.proposalId.ref, detail: ["reason": .string(reason)], path: .predicted))
+      for phone in [signedOut, account] {
+        #expect(try phone.runner.read(Gym.scope) { try ProposalState($0, id: Self.proposalId).outOfDate })
+        #expect(try phone.runner.run(ApplyProposal(Self.proposalId)).refusal == refusal)
+        #expect(try phone.runner.run(DismissProposal(Self.proposalId)).refusal == refusal)
+      }
+      #expect(try signedOut.runner.read(Gym.scope) { try $0.commands().isEmpty })
+    }
+  }
+
+  // Signed out, a removal settles with no receipt to wait on: the routine goes, and the proposal keeps its name.
+  @Test func aSignedOutRemovalKeepsNoReceipt() throws {
+    let phone = try Self.phone(account: nil)
+    #expect(try committed(phone.runner.run(ProposeRoutine(id: Self.proposalId, routineId: Self.routineId, name: nil, entries: [], summary: "", removing: true))) == Self.proposalId)
+    #expect(try phone.runner.run(ApplyProposalKeepingReceipt(Self.proposalId)).receipt != nil)
+
+    #expect(try phone.drawn(Routine.self).isEmpty)
+    #expect(try phone.drawn(Proposal.self).map { "\($0.id) \($0.state) \($0.baseName ?? "none")" } == ["proposal1 applied Strength"])
+    #expect(try phone.runner.read(Gym.scope) { try $0.device(RoutineRemovalReceipt.key) } == nil)
+    #expect(try unchanged(phone.runner.run(ApplyProposalKeepingReceipt(Self.proposalId))) != nil)
   }
 
   @Test func aConcurrentRoutineEditRefusesProposalCreationAsAStaleNotice() throws {

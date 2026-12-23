@@ -612,5 +612,197 @@
         ]
       }
     }
+  },
+  {
+    "case": "completions come newest first, two of one date in id byte order, and one of no date last",
+    "about": "t_0000000000000005",
+    "given": {
+      "trees": [
+        {
+          "id": "t_0000000000000005",
+          "present": true,
+          "read": "loaded",
+          "own": true,
+          "updatedAt": null,
+          "parent": null,
+          "meta": {
+            "title": "Learn to swim",
+            "guide": "",
+            "guideInherited": false,
+            "root": "t_0000000000000005",
+            "depth": 0,
+            "visibility": "private",
+            "reach": "private"
+          },
+          "nodes": [
+            {
+              "id": "a",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Find a pool",
+              "icon": "map",
+              "color": "olive",
+              "ord": "a0",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "b",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Float on your back",
+              "icon": "waves",
+              "color": "olive",
+              "ord": "a1",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "c",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Swim a length",
+              "icon": "flag",
+              "color": "terracotta",
+              "ord": "a2",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            },
+            {
+              "id": "d",
+              "present": true,
+              "born": null,
+              "rc": null,
+              "ru": null,
+              "label": "Swim a mile",
+              "icon": "trophy",
+              "color": "gold",
+              "ord": "a3",
+              "status": "none",
+              "description": "",
+              "links": [],
+              "branch": null
+            }
+          ],
+          "edges": [
+            {
+              "from": "a",
+              "to": "b",
+              "present": true
+            },
+            {
+              "from": "b",
+              "to": "c",
+              "present": true
+            },
+            {
+              "from": "c",
+              "to": "d",
+              "present": true
+            }
+          ],
+          "kinds": [
+            {
+              "id": "build",
+              "present": true,
+              "born": null,
+              "hue": "terracotta",
+              "label": "Build",
+              "description": "Things you make",
+              "ord": "a0"
+            },
+            {
+              "id": "learn",
+              "present": true,
+              "born": null,
+              "hue": "olive",
+              "label": "Learn",
+              "description": "Things you figure out",
+              "ord": "a1"
+            },
+            {
+              "id": "milestone",
+              "present": true,
+              "born": null,
+              "hue": "gold",
+              "label": "Milestone",
+              "description": "Moments that matter",
+              "ord": "a2"
+            }
+          ],
+          "marks": [
+            {
+              "node": "a",
+              "status": "complete",
+              "outOfOrder": false,
+              "recordedAt": null,
+              "deviceAt": null
+            },
+            {
+              "node": "b",
+              "status": "complete",
+              "outOfOrder": false,
+              "recordedAt": 1800259200000,
+              "deviceAt": 1800259200000
+            },
+            {
+              "node": "c",
+              "status": "complete",
+              "outOfOrder": false,
+              "recordedAt": 1800691200000,
+              "deviceAt": null
+            },
+            {
+              "node": "d",
+              "status": "complete",
+              "outOfOrder": false,
+              "recordedAt": 1800691200000,
+              "deviceAt": 1800691200000
+            }
+          ],
+          "pointers": []
+        }
+      ]
+    },
+    "call": {
+      "name": "get_progress",
+      "input": {
+        "treeId": "t_0000000000000005"
+      }
+    },
+    "expect": {
+      "result": {
+        "completed": [
+          {
+            "id": "c",
+            "at": 1800691200000
+          },
+          {
+            "id": "d",
+            "at": 1800691200000
+          },
+          {
+            "id": "b",
+            "at": 1800259200000
+          },
+          {
+            "id": "a",
+            "at": null
+          }
+        ]
+      }
+    }
   }
 ]

@@ -90,7 +90,7 @@ enum TalkFixture {
   struct Script {
     enum Service {
       case none, holdsTheDoor, listens, speaks, lastMinute, limit, dayEnd, cut(String), failsAfterStarted(String)
-      case firstFailure(String), bridges, bridgeFails, takesTheMicrophone(CaptureStop), fillsThePage, meetsAChangeElsewhere
+      case firstFailure(String), bridges, bridgeFails, takesTheMicrophone(CaptureStop), fillsThePage
     }
 
     let name: String
@@ -142,7 +142,6 @@ enum TalkFixture {
       case "bridge": service = .bridges
       case "bridge-failed": service = .bridgeFails
       case "page-full": page = PlayedTake.filled(leaving: 120); service = .fillsThePage
-      case "undo-page-changed": service = .meetsAChangeElsewhere
       default: break
       }
     }
@@ -159,8 +158,6 @@ enum TalkFixture {
   let service: PlayedTalkService
   let microphone: PlayedMicrophone
   let clock: SkippingClock
-  // The room's own hand on the store, which writes as another device's change lands (03.34P).
-  let elsewhere: (String) throws -> Void
 
   init(_ script: Script, model: AppModel, runtime: AppRuntime) throws {
     let service = PlayedTalkService(allowance: script.allowance), microphone = PlayedMicrophone(script.microphone), clock = SkippingClock()
@@ -252,14 +249,6 @@ enum TalkFixture {
       guard let socket = await opened(1) else { return }
       await speak(Self.turns[0..<4], then: nil, on: socket)
       await finish(Self.turns[0..<4], on: socket)
-    case .meetsAChangeElsewhere:
-      guard let socket = await opened(1) else { return }
-      await speak(Self.turns[0..<3], then: nil, on: socket)
-      await finish(Self.turns[0..<3], on: socket)
-      while driver.phase != .ended {
-        do { try await Task.sleep(for: .milliseconds(100)) } catch { return }
-      }
-      try? elsewhere(Self.today + " Rang home after.\n\n" + Self.turns[0..<3].joined(separator: " "))
     }
   }
 

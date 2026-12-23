@@ -11,6 +11,7 @@ import SyncModelServer
 import SyncSchema
 import SyncTesting
 import SyncStore
+import Observation
 import Synchronization
 import WindmillPlatform
 @testable import Windmill
@@ -407,7 +408,7 @@ import WindmillPlatform
     }
   }
 
-  // Another surface puts the page back to typed, as Talk's Undo does, while the editor stands open on it spoken; typing saves it typed.
+  // Another surface puts the page back to typed, as the web's Undo of a take does, while the editor stands open on it spoken; typing saves it typed.
   @Test func typingAfterThePageIsTypedBackElsewhereSavesItTyped() throws {
     let (harness, model) = try fixture(account: "account-a")
     model.account = "account-a"
@@ -569,6 +570,60 @@ import WindmillPlatform
     #expect(model.journal.error == nil && model.journal.room?.days.first?.backup != .refused)
     try await AppScenario.backedUp(model)
     #expect(model.journal.document.body == "Account words. Shorter." && model.journal.error == nil)
+  }
+
+  // A page that came while the editor was open with nothing unsaved is the one the next words go on over; writing done, it stands.
+  @Test func anOpenEditorTakesThePageThatCameAndItsNextWordsGoOnOverIt() throws {
+    let (harness, app) = try fixture()
+    let model = app.journal
+    app.openJournal()
+    model.editing = true
+    model.type("Typed here."); #expect(model.save())
+    try harness.runner.write(body: "Written elsewhere.", on: model.editorDay)
+    model.refresh()
+    #expect(model.document.body == "Written elsewhere.")
+
+    model.done()
+    model.type(model.document.body + " More."); model.done()
+
+    #expect(model.room?.days.map(\.document.body) == ["Written elsewhere. More."] && !model.dirty)
+  }
+
+  // A read that finds what the room holds already changes nothing the canvas draws, and Done after it neither.
+  @Test func aReadThatFindsNothingNewTellsNobody() throws {
+    let (_, app) = try fixture()
+    let model = app.journal
+    app.openJournal()
+    model.type("A page on this phone."); model.done()
+    let told = Mutex(0)
+    withObservationTracking {
+      _ = (model.room, model.document, model.editing, model.error, model.readFailed, model.keepInvitationShown, model.pageHold, model.editorDay)
+    } onChange: { told.withLock { $0 += 1 } }
+
+    model.refresh(); model.done()
+
+    #expect(told.withLock { $0 } == 0)
+  }
+
+  // What a read of the journal asks of the store does not grow with its pages.
+  @Test func aJournalReadAsksAsOftenForTwoPagesAsForTwoHundred() throws {
+    func asked(pages: Int) throws -> ReadCountingReplica.Counts {
+      let engine = SteppedEngine(registry: Journal.registry, startMs: 1_790_424_000_000, account: nil, rules: JournalServerRules())
+      let replica = ReadCountingReplica(engine.replica)
+      let runner = ActionRunner(replica: replica, registry: Journal.registry, zone: FixedZone(offsetSeconds: 0))
+      for _ in 0..<pages {
+        try runner.write(body: "An earlier walk.", on: try runner.moment().today)
+        engine.advance(ms: 86_400_000)
+      }
+
+      replica.forget()
+      let room = try runner.read(Journal.scope) { try JournalRoom($0, refused: []) }
+      #expect(room.days.count == pages)
+      return replica.asked
+    }
+    let few = try asked(pages: 2)
+    let many = try asked(pages: 200)
+    #expect(few == many)
   }
 
   // A phone signed in and not yet read: words written on today there join the page the account holds, once and account first,

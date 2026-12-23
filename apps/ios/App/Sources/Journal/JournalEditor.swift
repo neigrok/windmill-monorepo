@@ -38,8 +38,8 @@ struct JournalBodyText: UIViewRepresentable {
   // Today's page rides the keyboard with its own bar, Done alone at its trailing end.
   var writingBar = false
   // Talk's words on today's page (journal-talk.md §5.3): each run not yet settled in ink-dim, dotted underneath where colour
-  // alone must not tell them, settling to ink in a 200 ms fade unless motion is reduced; and the take's passage lit while
-  // its Undo stands. While Talk holds the page it is still today's page, read-only, and VoiceOver reads the page as saved.
+  // alone must not tell them, settling to ink in a 200 ms fade unless motion is reduced; and the passage a take added, lit
+  // until it is let go. While Talk holds the page it is still today's page, read-only, and VoiceOver reads the page as saved.
   var unsettled: [NSRange] = []
   var savedText: String? = nil
   var underlinesUnsettled = false
@@ -266,8 +266,8 @@ final class JournalEditorView: UIView, UIGestureRecognizerDelegate {
   let textView: JournalTextView
   let appendArea = UIView()
   let appendTap = UITapGestureRecognizer()
-  // A take's passage lit while its Undo stands (J.4): one block of journal/lamp-soft behind its lines, the page's width and
-  // a little more, which fades with Undo.
+  // The passage a take added, lit once it has ended (J.4): one block of journal/lamp-soft behind its lines, the page's width
+  // and a little more, which fades in and out.
   let passageBlock = UIView()
   var litPassage: NSRange? { didSet { setNeedsLayout() } }
 

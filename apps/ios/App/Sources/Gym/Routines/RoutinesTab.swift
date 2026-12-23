@@ -184,7 +184,7 @@ struct RoutineSummarySheet: View {
     NavigationStack { RoutineDetail(gym: gym, id: id, start: start, awaitSync: awaitSync) }
       .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.62), .large])
       .presentationDragIndicator(.visible)
-      .onAppear { if awaitSync { gym.runtime?.gymEngine.foreground(); gym.refresh() } }
+      .onAppear { if awaitSync { gym.runtime?.gymEngine.foreground() } }
   }
 }
 
@@ -230,14 +230,8 @@ extension GymModel {
   // the newest proposal on a routine in sight. A Coach proposal out of date leaves for its card; a tool's has no other door.
   // A removal the log answered is its receipt's row alone, though a refused one still waits.
   var routineProposals: [Proposal] {
-    let born: [ID<Proposal>: Stamp]
-    do {
-      born = try runner.read(Routine.scope) { read in
-        try Dictionary(uniqueKeysWithValues: proposals.map { ($0.id, try read.repository(Proposal.self).record($0.id, in: .drawn)?.born ?? .unset) })
-      }
-    } catch { report("gym_read", error); born = [:] }
     let newest = proposals.sorted {
-      let a = born[$0.id] ?? .unset, b = born[$1.id] ?? .unset
+      let a = proposalStamps[$0.id]?.born ?? .unset, b = proposalStamps[$1.id]?.born ?? .unset
       return a == b ? $0.id < $1.id : a > b
     }
     let answered = Set(routineRemovalReceipts.map(\.proposal.id))
