@@ -21,7 +21,7 @@ struct RoomFoot: ViewModifier {
 
   func body(content: Content) -> some View {
     let selected = graph ? roadmap.selected : nil
-    return content.reachBand {
+    return content.reachBand(fades: !graph) {
       if !roadmap.reading.finds && roadmap.selection == nil {
         VStack(spacing: RoomSpace.related) {
           if let cover, cover.forks, let line = cover.forkRefused { ForkRefused(line: line) }

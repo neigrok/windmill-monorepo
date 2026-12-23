@@ -104,7 +104,7 @@ final class RoadmapCaptures: DesignCapture {
 
   // F.9, on the Board: the question on a step with a note and subtasks, which says that they go with it.
   func testDeleteQuestionOnAStepWithANote() {
-    captureBoard("03.8b-roadmap-delete-question-with-a-note") { look in
+    captureBoard("03.8b-roadmap-delete-question-with-a-note", settle: 2.5) { look in
       let app = learnToSail(look, board: "roadmap-workspace")
       app.roadmapStep("Read the wind").swipeLeft()
       XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))

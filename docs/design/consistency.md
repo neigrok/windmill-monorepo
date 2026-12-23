@@ -1165,9 +1165,9 @@ words centred beneath in balanced lines.
   stock control keeps their drawing with a 44 pt target, so they stand as drawn (`CoachProposalCard.decisions`). To
   draw or rule: a 44 pt button on the card, or the drawing as built.
 - **Roadmap · iOS · 12.2's foot as built.** At AX5 the step page's foot stands in the bottom bar every room's screens
-  share (`ReachBand`): beside the Coach circle under *Complete*, the page's text scrolls through, where 12.2 draws the
-  foot clear of it; and *Complete* reads in the regular weight of the shared primary (`RoomPrimaryStyle`), where 12.2
-  draws it heavier. To draw or rule: the foot and the label as built, or a change to the shared parts for every room.
+  share (`ReachBand`): beside the Coach circle under *Complete*, the page's text still shows, fading only toward the
+  screen's end, where 12.2 draws the foot clear of it; and *Complete* reads in the regular weight of the shared primary
+  (`RoomPrimaryStyle`), where 12.2 draws it heavier. To draw or rule: the foot and the label as built, or a change to the shared parts for every room.
 - **Roadmap · iOS · what Coach's proposals leave for the boards.** Section 11's proposals, their review and Coach's
   photo are built from 11.7b, 11.9 to 11.14b and 11.14d to 11.16c. The review's Graph (11.10, 11.14 to 11.14d) draws
   the roadmap in the room's own Graph layout, as the

@@ -19,7 +19,7 @@ struct RoadmapFoot<Control: View>: ViewModifier {
   @Environment(RoadmapCover.self) private var cover: RoadmapCover?
 
   func body(content: Content) -> some View {
-    content.reachBand(holdsField: holdsComposer) {
+    content.reachBand(fades: true, holdsField: holdsComposer) {
       VStack(spacing: 0) {
         if roadmap.drawsBand(away: away, inSheet: inSheet), let band = roadmap.band {
           RoomTransient(message: band.words, room: .roadmap, actionTitle: band.action, actionIdentifier: "roadmap-band-action",

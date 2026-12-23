@@ -85,7 +85,9 @@ One `NavigationStack`, no `TabView`.
   offers *Next* while no Up next step is in view, and *Fit* while part of the roadmap is out of it. A step selected on
   the Graph, or a line told once after a sync, takes the capsule, and Coach becomes a circle beside it. On an Up next
   step page the foot is its primary, *Complete*, or *Open Roadmap*, *Open Subtree* or *Choose Roadmap* on a step that
-  opens a roadmap not already on the stack, with a Coach circle beside it.
+  opens a roadmap not already on the stack, with a Coach circle beside it. Rows fade into the canvas as they pass under
+  it: the bar's soft scroll edge, asked for by name, because iOS 27's automatic edge draws nothing under a bar of glass
+  buttons. iOS 18 puts the bar material there.
 - **Several steps selected** (F.29, F.31, F.32): *Select Steps* or a row's long press turns the rows into choices; the
   bar holds *Select All* and *Done*, and the foot *Recolor* and *Delete N Steps*.
 - **A roadmap gone into** (F.35) is pushed on the same stack with the same bar: Back in the room symbol's place, its
