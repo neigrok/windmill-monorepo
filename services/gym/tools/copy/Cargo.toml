@@ -11,6 +11,7 @@ path = "src/main.rs"
 
 [dependencies]
 binding = { path = "../../crates/binding" }
+domain = { path = "../../crates/domain" }
 storage = { path = "../../crates/storage" }
 sync_core = { path = "../../../../packages/sync/crates/core" }
 sync_postgres = { path = "../../../../packages/sync/crates/postgres" }
@@ -21,7 +22,9 @@ sqlx = { version = "0.9.0", default-features = false, features = ["postgres", "r
 tokio = { version = "1.54.1", features = ["macros", "rt"] }
 
 [dev-dependencies]
+actions = { path = "../../crates/actions" }
 sync_conformance = { path = "../../../../packages/sync/crates/conformance" }
+sync_memory = { path = "../../../../packages/sync/crates/memory" }
 
 # The PostgreSQL tests, one crate: the fixture copied, and each refusal.
 [[test]]

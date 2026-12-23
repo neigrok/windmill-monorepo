@@ -2,8 +2,8 @@
 # Seeds a throwaway C++ backend with gym as production holds it, then writes the copy's fixture from it: pulls.jsonl, each
 # account's gym scope as the server's own pull answers it (tools/products-copy), and source.sql, the tables the copy
 # reads by SQL. Every gym record is written through the server's doors: /v1/sync as a phone, MCP as an agent, and the log's
-# share route; only a routine creation, whose one writer was the server's own Coach, is written by SQL. A refused write
-# stops the run.
+# share route; only a routine creation, whose one writer was the server's own Coach, and the age of a link that ran out
+# are written by SQL. A refused write stops the run.
 #
 # From the repository root of a commit whose backend/ still builds that server, such as ccb7ca72e:
 #
@@ -215,7 +215,11 @@ def seed_finished_workouts(john: Account, database: str, start: int):
         "id": "importedWorkout1", "routineId": "lowerDay00000001", "startedAt": first_day, "finishedAt": first_day + HOUR,
         "sets": logged("squatOne", 3, "back-squat", first_day, 82.5)
         + [{"id": "sledSet000000001", "exerciseId": "sledPush00000001", "weightKg": 120.01, "reps": 12,
-            "note": "Pushed “hard” — naïve pace, 40 m\nthen walked", "completedAt": first_day + 30 * MINUTE}]})
+            "note": "Pushed “hard” — naïve pace, 40 m\nthen walked", "completedAt": first_day + 30 * MINUTE},
+           {"id": "oneBell000000001", "exerciseId": "dumbbell-bench-press", "weightKg": 30, "reps": 10,
+            "completedAt": first_day + 40 * MINUTE},
+           {"id": "twoBells00000001", "exerciseId": "lateral-raise", "weightKg": 10, "reps": 15,
+            "completedAt": first_day + 50 * MINUTE}]})
 
     second_day = start - 20 * DAY
     john.phone.command("gym.importSession", {
@@ -376,15 +380,24 @@ def seed_routine_creation(john: Account, database: str):
                    f"update sync_scopes set seq = {seq}, digest = decode('{digest:064x}', 'hex') where key = '{scope}'")
 
 
-def seed_shares(server: Server, john: Account, start: int):
-    john.mcp.call("gym_share_session", {"sessionId": "importedWorkout1"})
-    john.mcp.call("gym_share_session", {"sessionId": "correctedWorkout"})
+# Links to workouts and to the log: some open, some revoked, and one of each made so long ago that it ran out.
+def seed_shares(server: Server, john: Account, database: str, start: int):
+    for workout in ("importedWorkout1", "correctedWorkout", "finishedWorkout1"):
+        john.mcp.call("gym_share_session", {"sessionId": workout})
     john.mcp.call("gym_revoke_share", {"sessionId": "correctedWorkout"})
+
+    recent = {"scope": "range", "from": start - 25 * DAY, "until": start}
     for share in ({"id": "logShareSnapshot", "mode": "snapshot", "scope": "all"},
-                  {"id": "logShareLive0001", "mode": "live", "scope": "range", "from": start - 25 * DAY, "until": start},
-                  {"id": "logShareRevoked1", "mode": "live", "scope": "all"}):
+                  {"id": "logShareLive0001", "mode": "live", **recent},
+                  {"id": "logShareRevoked1", "mode": "live", "scope": "all"},
+                  {"id": "logShareRanOut01", "mode": "snapshot", **recent}):
         server.request("POST", "/v1/gym/log-shares", john.session, share, {"Sync-Schema": str(SCHEMA)})
     server.request("DELETE", "/v1/gym/log-shares/logShareRevoked1", john.session, headers={"Sync-Schema": str(SCHEMA)})
+
+    psql(database, f"update gym_session_shares set created_at = created_at - interval '40 days', "
+                   f"expires_at = expires_at - interval '40 days' where session_id = 'finishedWorkout1';"
+                   f"update gym_log_shares set created_ms = created_ms - {40 * DAY}, "
+                   f"expires_ms = expires_ms - {40 * DAY} where id = 'logShareRanOut01'")
 
 
 # ── Jane trains in pounds and walked away from a workout nobody has closed yet, so the pull itself closes it ──────────
@@ -433,7 +446,7 @@ def main() -> int:
     seed_routine_proposals(JOHN)
     seed_conversations(JOHN, args.database)
     seed_routine_creation(JOHN, args.database)
-    seed_shares(server, JOHN, start)
+    seed_shares(server, JOHN, args.database, start)
     seed_jane(server, JANE, start)
     NAMELESS.phone.weigh_in("2026-01-07", 70)
 

@@ -4,7 +4,7 @@ use std::io;
 
 use binding::errors::{BindError, CodecError};
 use sync_core::digest::Digest;
-use sync_core::id::ScopeKey;
+use sync_core::id::{AccountId, ScopeKey};
 use sync_core::limits::TOOL_FINDINGS;
 use sync_core::seq::Seq;
 use sync_postgres::errors::MigrateError;
@@ -24,6 +24,14 @@ impl Finding {
 
     pub fn record(scope: &ScopeKey, type_name: &str, id: &str, rule: &str) -> Finding {
         Finding(format!("{} {type_name} {id}: {rule}", scope.as_str()))
+    }
+
+    // A link by its id or its workout's, never by the token that opens it.
+    pub fn link(account: &AccountId, kind: &str, id: &str, rule: &str) -> Finding {
+        Finding(format!(
+            "account {} {kind} {id:?}: {rule}",
+            account.as_str()
+        ))
     }
 }
 
@@ -78,9 +86,6 @@ pub enum CopyError {
         type_name: Box<str>,
         held: TypeCounts,
         pulled: TypeCounts,
-    },
-    LinksUntaken {
-        links: u64,
     },
     Unmapped(Vec<Finding>),
     ImportUnwritten(io::Error),
@@ -169,10 +174,6 @@ impl fmt::Display for CopyError {
                 pulled.alive(),
                 pulled.spent()
             ),
-            Self::LinksUntaken { links } => write!(
-                formatter,
-                "the source holds {links} share links, and the service has no table to take one"
-            ),
             Self::Unmapped(findings) => {
                 write!(
                     formatter,
@@ -192,7 +193,7 @@ impl fmt::Display for CopyError {
             Self::WrittenOtherwise(findings) => {
                 write!(
                     formatter,
-                    "what was written differs from what was pulled in {} places",
+                    "what was written differs from the source in {} places",
                     findings.len()
                 )?;
                 Self::list(findings, formatter)
@@ -218,7 +219,6 @@ impl CopyError {
             Self::Unproven { .. } => "unproven",
             Self::Moved { .. } => "moved",
             Self::CountOther { .. } => "count-other",
-            Self::LinksUntaken { .. } => "links-untaken",
             Self::Unmapped(_) => "unmapped",
             Self::ImportUnwritten(_) => "import-unwritten",
             Self::Import(_) => "import-refused",

@@ -42,6 +42,7 @@ server -> sync_core
 server -> sync_server
 server -> sync_postgres
 server -> sync_http
+copy -> domain
 copy -> binding
 copy -> storage
 copy -> sync_core

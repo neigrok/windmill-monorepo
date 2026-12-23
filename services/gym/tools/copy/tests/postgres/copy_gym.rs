@@ -1,5 +1,6 @@
 use binding::binding::GymBinding;
 use copy::import::GymImport;
+use copy::links::GymLinks;
 use copy::pulls::PulledScopes;
 use copy::report::CopyReport;
 use copy::verification::VerifyCopy;
@@ -12,7 +13,6 @@ use crate::support::with_databases;
 #[cfg_attr(not(postgres_tests), ignore = "needs GYM_TEST_DATABASE_URL")]
 async fn the_service_holds_what_the_cpp_server_answered() {
     with_databases("fixture", async |databases| {
-        databases.drop_links().await;
         let mut report = CopyReport::new();
 
         databases.copy().run(databases.pulls().as_bytes(), &mut report).await.unwrap();
@@ -23,10 +23,11 @@ async fn the_service_holds_what_the_cpp_server_answered() {
                 "gym_exercise_names.aliases": 1, "gym_preferences.confirm_haptic": 2,
                 "gym_preferences.confirm_sound": 1, "gym_preferences.rest_sound": 2, "gym_proposals.state": 1
             },
+            "links": {"workout": 2, "log": 4, "frozenWorkout": 9},
             "scopes": {
                 "acct:00000000-0000-4000-8000-00000000000a/gym": {
                     "seq": 55,
-                    "digest": "e47f28e624768ad39b45e62c5a7ba1e6c213618e7ff5287f27e8b39d829bca4b",
+                    "digest": "ddfa72674ea932f329942e1e1b6c5ca489af311a78bef1fdfb068424211ac540",
                     "types": {
                         "exercise": {"alive": 1, "spent": 0},
                         "exerciseName": {"alive": 2, "spent": 0},
@@ -37,7 +38,7 @@ async fn the_service_holds_what_the_cpp_server_answered() {
                         "routine": {"alive": 2, "spent": 2},
                         "routineCreation": {"alive": 1, "spent": 0},
                         "session": {"alive": 6, "spent": 3},
-                        "set": {"alive": 11, "spent": 6},
+                        "set": {"alive": 13, "spent": 6},
                         "thread": {"alive": 1, "spent": 1},
                         "weighin": {"alive": 2, "spent": 1},
                         "workoutProposal": {"alive": 2, "spent": 0}
@@ -45,7 +46,7 @@ async fn the_service_holds_what_the_cpp_server_answered() {
                 },
                 "acct:00000000-0000-4000-8000-00000000000b/gym": {
                     "seq": 4,
-                    "digest": "ed320c09233168f88f54c4511c4cabba412e30cc6387d8fbb2ceef81e95aeb83",
+                    "digest": "0e4e581a30357f926e97c7be02f5a1354dee72f23e8c5eda42fad78c82a42cf7",
                     "types": {
                         "prefs": {"alive": 1, "spent": 0},
                         "session": {"alive": 1, "spent": 0},
@@ -54,7 +55,7 @@ async fn the_service_holds_what_the_cpp_server_answered() {
                 },
                 "acct:00000000-0000-4000-8000-00000000000c/gym": {
                     "seq": 1,
-                    "digest": "a48a6e6abbb5ed3623ab6ca86247338920793ee2944d9bfd5645b334ad1426a9",
+                    "digest": "98839280f1cbb11dc1da245f100d0e95266e24159a75eb05b45e7e35b28bce82",
                     "types": {
                         "weighin": {"alive": 1, "spent": 0}
                     }
@@ -65,7 +66,7 @@ async fn the_service_holds_what_the_cpp_server_answered() {
             report.to_json(),
             Json::parse(expected.as_bytes()).unwrap()
         );
-        assert_eq!(databases.held().await, "3 accounts, 3 scopes, 59 rows, 7 sessions, 12 sets");
+        assert_eq!(databases.held().await, "3 accounts, 3 scopes, 61 rows, 7 sessions, 14 sets, 2 workout links, 4 log links, 9 frozen");
         assert_eq!(
             databases.target_lines("select id || ' ' || name from sync.accounts order by id").await,
             [
@@ -101,6 +102,7 @@ async fn the_service_holds_what_the_cpp_server_answered() {
             [
                 "a,benchNew00000001,correctedWorkout,dip,1,0,10",
                 "a,benchOne00000001,correctedWorkout,bench-press,1,72.5,4",
+                "a,oneBell000000001,importedWorkout1,dumbbell-bench-press,1,30,10",
                 "a,openSet000000001,openWorkout00001,back-squat,1,60,5",
                 "a,openSet000000002,openWorkout00001,back-squat,2,82.5,5",
                 "a,pullUpSet0000001,finishedWorkout1,pull-up,1,0,10",
@@ -110,6 +112,7 @@ async fn the_service_holds_what_the_cpp_server_answered() {
                 "a,squatOne00000002,importedWorkout1,back-squat,2,82.5,5",
                 "a,squatOne00000003,importedWorkout1,back-squat,3,82.5,5",
                 "a,staleSet00000001,staleWorkout0001,deadlift,1,142.5,3",
+                "a,twoBells00000001,importedWorkout1,lateral-raise,1,10,15",
                 "b,janeSet000000001,janeWorkout00001,deadlift,1,100,5",
             ]
         );
@@ -121,7 +124,6 @@ async fn the_service_holds_what_the_cpp_server_answered() {
 #[cfg_attr(not(postgres_tests), ignore = "needs GYM_TEST_DATABASE_URL")]
 async fn a_target_a_copy_filled_is_refused() {
     with_databases("used", async |databases| {
-        databases.drop_links().await;
         let pulls = databases.pulls().as_bytes();
         databases.copy().run(pulls, &mut CopyReport::new()).await.unwrap();
 
@@ -130,7 +132,7 @@ async fn a_target_a_copy_filled_is_refused() {
         report.stop(&refused);
 
         let expected = r#"{
-            "outcome": "stopped", "step": "open", "unstamped": {}, "scopes": {},
+            "outcome": "stopped", "step": "open", "unstamped": {}, "links": {}, "scopes": {},
             "error": {
                 "code": "target-used",
                 "text": "the target was opened as the service's before; a copy fills a new database"
@@ -139,7 +141,36 @@ async fn a_target_a_copy_filled_is_refused() {
         assert_eq!(report.to_json(), Json::parse(expected.as_bytes()).unwrap());
         assert_eq!(
             databases.held().await,
-            "3 accounts, 3 scopes, 59 rows, 7 sessions, 12 sets"
+            "3 accounts, 3 scopes, 61 rows, 7 sessions, 14 sets, 2 workout links, 4 log links, 9 frozen"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs GYM_TEST_DATABASE_URL")]
+async fn a_link_that_opened_opens_the_same_after_the_copy_and_one_that_was_over_stays_so() {
+    with_databases("links", async |databases| {
+        let pulls = databases.pulls().as_bytes();
+        databases.copy().run(pulls, &mut CopyReport::new()).await.unwrap();
+
+        assert_eq!(
+            databases.opened_links().await,
+            [
+                "finishedWorkout1 opens nothing",
+                "importedWorkout1 opens Lower day [Dumbbell Bench Press, Lateral Raise, Prowler push, Squat] 3277.62 kg",
+                "logShareLive0001 opens no routine [Pull Up] 0 kg",
+                "logShareLive0001 opens no routine [Deadlift] 427.5 kg",
+                "logShareLive0001 opens Old day [] 0 kg",
+                "logShareLive0001 opens Bench day [Bench Press, Dip] 290 kg",
+                "logShareRanOut01 opens nothing",
+                "logShareRevoked1 opens nothing",
+                "logShareSnapshot opens no routine [Pull Up] 0 kg",
+                "logShareSnapshot opens no routine [Deadlift] 427.5 kg",
+                "logShareSnapshot opens Old day [] 0 kg",
+                "logShareSnapshot opens Bench day [Bench Press, Dip] 290 kg",
+                "logShareSnapshot opens Lower day [Dumbbell Bench Press, Lateral Raise, Prowler push, Squat] 3277.62 kg",
+            ]
         );
     })
     .await;
@@ -156,8 +187,8 @@ async fn whatever_the_pull_and_the_source_do_not_agree_on_stops_the_copy() {
         assert_eq!(
             databases.refusal(&edited).await,
             "acct:00000000-0000-4000-8000-00000000000a/gym's rows as pulled come to digest \
-             fccf1301d12c7f5f8095b5c5082ff9d91c60aa3f65fa930c215f2da37178a795, not the \
-             e47f28e624768ad39b45e62c5a7ba1e6c213618e7ff5287f27e8b39d829bca4b the C++ server told with \
+             de3d957ed2c152896b65575f2e0eb4430dd50dc63ab8e9ac622e462b99690a13, not the \
+             ddfa72674ea932f329942e1e1b6c5ca489af311a78bef1fdfb068424211ac540 the C++ server told with \
              them"
         );
 
@@ -188,9 +219,21 @@ async fn whatever_the_pull_and_the_source_do_not_agree_on_stops_the_copy() {
         );
         databases.change_source("delete from gym_bodyweight where date_local = '2025-01-01'").await;
 
+        databases
+            .change_source(
+                "update gym_log_share_sessions set workout = jsonb_set(workout, '{sets,0,reps}', '501')
+                 where share_id = 'logShareSnapshot' and id = 'finishedWorkout1';
+                 update gym_session_shares set token = '' where session_id = 'finishedWorkout1'",
+            )
+            .await;
         assert_eq!(
             databases.refusal(pulls).await,
-            "the source holds 4 share links, and the service has no table to take one"
+            "the service does not take 2 records\n\
+             account 00000000-0000-4000-8000-00000000000a workout link \"finishedWorkout1\": no link of the \
+             service's opens by such a token\n\
+             account 00000000-0000-4000-8000-00000000000a log link \"logShareSnapshot\": its frozen workout \
+             \"finishedWorkout1\": set \"pullUpSet0000001\": a set's reps must be a whole number from 1 to \
+             500, and this one is not"
         );
 
         databases
@@ -202,8 +245,8 @@ async fn whatever_the_pull_and_the_source_do_not_agree_on_stops_the_copy() {
         assert_eq!(
             databases.refusal(pulls).await,
             "acct:00000000-0000-4000-8000-00000000000b/gym was pulled at seq 4 with digest \
-             ed320c09233168f88f54c4511c4cabba412e30cc6387d8fbb2ceef81e95aeb83, and the source holds it \
-             at seq 5 with digest ed320c09233168f88f54c4511c4cabba412e30cc6387d8fbb2ceef81e95aeb83"
+             0e4e581a30357f926e97c7be02f5a1354dee72f23e8c5eda42fad78c82a42cf7, and the source holds it \
+             at seq 5 with digest 0e4e581a30357f926e97c7be02f5a1354dee72f23e8c5eda42fad78c82a42cf7"
         );
     })
     .await;
@@ -214,16 +257,15 @@ async fn whatever_the_pull_and_the_source_do_not_agree_on_stops_the_copy() {
 #[cfg_attr(not(postgres_tests), ignore = "needs GYM_TEST_DATABASE_URL")]
 async fn what_was_written_otherwise_is_named_before_it_commits() {
     with_databases("tampered", async |databases| {
-        databases.drop_links().await;
-
         let binding = GymBinding::new().unwrap();
         let pulled = PulledScopes::read(databases.pulls().as_bytes()).unwrap();
         let source = databases.source().read().await.unwrap();
         let import = GymImport::new(binding.registry(), &source, &pulled).unwrap();
+        let links = GymLinks::new(source.links()).unwrap();
 
         let copy = databases.copy();
         copy.open().await.unwrap();
-        let mut write = copy.write(&import, &source).await.unwrap();
+        let mut write = copy.write(&import, &links, &source).await.unwrap();
 
         let changes = [
             "update sync.accounts set name = 'Jack Doe' where name = 'Jane Doe'",
@@ -232,6 +274,10 @@ async fn what_was_written_otherwise_is_named_before_it_commits() {
             "delete from sync.rows where id = '\"joinedStart00001\"'::bytea",
             "delete from gym.sessions where id = 'openWorkout00001'",
             "update gym.sets set reps = 6 where id = 'openSet000000001'",
+            "delete from gym.session_shares where session = 'importedWorkout1'",
+            "update gym.log_shares set is_revoked = false where id = 'logShareRevoked1'",
+            "update gym.log_share_sessions set workout = jsonb_set(workout, '{movements,0,loads}', '2')
+             where share = 'logShareSnapshot' and session = 'staleWorkout0001'",
         ];
         for change in changes {
             write.connection().execute(change).await.unwrap();
@@ -245,7 +291,7 @@ async fn what_was_written_otherwise_is_named_before_it_commits() {
         assert_eq!(
             found.to_string().lines().collect::<Vec<_>>(),
             [
-                "what was written differs from what was pulled in 8 places",
+                "what was written differs from the source in 11 places",
                 &format!("{john}: head-digest"),
                 &format!("{john}: head-counter"),
                 &format!("{nameless}: its head is not written as it was pulled"),
@@ -258,6 +304,9 @@ async fn what_was_written_otherwise_is_named_before_it_commits() {
                 &format!(
                     r#"{john} set "openSet000000001": the log's tables hold it otherwise than its record"#
                 ),
+                r#"account 00000000-0000-4000-8000-00000000000a workout link "importedWorkout1": is not written as the source holds it"#,
+                r#"account 00000000-0000-4000-8000-00000000000a log link "logShareRevoked1": is not written as the source holds it"#,
+                r#"account 00000000-0000-4000-8000-00000000000a log link "logShareSnapshot": is not written as the source holds it"#,
             ]
         );
     })

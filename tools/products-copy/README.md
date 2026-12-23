@@ -29,7 +29,7 @@ one, all of them or none, and goes with them once the switch is checked.
    store, copies, proves what it wrote and commits. One that stops does not stop the next, so a run names all it can.
 8. When all three passed, one transaction gives the three databases their names. `windmill_roadmap` from before, which
    nobody has used, becomes `windmill_roadmap_unused` in it. When one stopped, all three are dropped, and what step 4
-   stopped starts again.
+   stopped starts again. When the transaction's answer is lost, the run asks the database what stands before it says either.
 
 A rehearsal differs from the copy that counts in steps 4 and 6 alone.
 
@@ -78,7 +78,9 @@ The log says for each product whether it passed. The rest is in the sealed bundl
    ```
 
    From here the site is down. When the run ends red, production is as it was, the C++ server runs again, and the bundle
-   says why.
+   says why. One red end differs: Postgres did not say whether the three names were taken, and the site stays down. Once
+   Postgres answers, start the same again: it refuses when they are, which means the copy is kept, and copies anew when they
+   are not. Should that one stop, start the C++ server by hand, as [below](#when-a-runs-connection-is-lost).
 3. When it ends green, read the three reports beside the last rehearsal's, then merge `rust-services`, its migrations as the
    copy was made with. Merge and deploy nothing else in between: `main`'s deploy would start the C++ server again. The
    deploy gives each role its password and starts the services on what was copied.
@@ -102,6 +104,8 @@ docker start windmill-server-1 windmill-roadmap-1
   three were kept.
 - A stopped one names the step and the error; findings are listed by record and rule, the first 100 of them.
 - **Counts and digests** stand by scope. Where nothing was written between two runs, they are the same in both.
+- `links` in gym's counts the share links to workouts and to the log, the ended and expired ones too, and the workouts that
+  snapshots froze. No report holds a link's token, which opens the log to whoever has it: a finding names the link's id.
 - `unstamped` in gym's counts the values the engine never stamped, by table and column. No pull shows one, so the copy
   leaves it behind. A column with a default counts here harmlessly, and so does one whose value is in another table; a
   count that surprises is worth a look at that column in the old tables.

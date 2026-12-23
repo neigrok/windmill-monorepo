@@ -9,6 +9,7 @@ use sync_server::ports::store::Account;
 
 use crate::counts::RecordCounts;
 use crate::errors::CopyError;
+use crate::links::SourceLinks;
 use crate::pulls::PulledScopes;
 
 // One gym scope as the C++ server's own tables tell it: whose it is, and its head.
@@ -62,7 +63,7 @@ impl SourceDatabase {
             scopes: SourceDatabase::read_scopes(&mut read).await?,
             counts: SourceDatabase::read_counts(&mut read).await?,
             unstamped: SourceDatabase::count_unstamped(&mut read).await?,
-            links: SourceDatabase::count_links(&mut read).await?,
+            links: SourceLinks::read(&mut read).await?,
         })
     }
 
@@ -153,16 +154,6 @@ impl SourceDatabase {
         });
         Ok(columns.collect())
     }
-
-    // Every share link, ended or expired too: one that was revoked still says so to whoever opens it.
-    pub async fn count_links(connection: &mut PgConnection) -> Result<u64, CopyError> {
-        let links: i64 = sqlx::query_scalar(
-            "select (select count(*) from gym_session_shares) + (select count(*) from gym_log_shares)",
-        )
-        .fetch_one(connection)
-        .await?;
-        Ok(links.cast_unsigned())
-    }
 }
 
 // How many values of one column the engine never stamped, so the copy leaves them behind.
@@ -188,7 +179,7 @@ pub struct SourceGym {
     scopes: BTreeMap<ScopeKey, SourceScope>,
     counts: RecordCounts,
     unstamped: Vec<UnstampedColumn>,
-    links: u64,
+    links: SourceLinks,
 }
 
 impl SourceGym {
@@ -198,6 +189,10 @@ impl SourceGym {
 
     pub fn unstamped(&self) -> &[UnstampedColumn] {
         &self.unstamped
+    }
+
+    pub fn links(&self) -> &SourceLinks {
+        &self.links
     }
 
     // Every scope pulled and no other, each pull summing to the digest the server keeps, no row or spent id left out.
@@ -241,14 +236,6 @@ impl SourceGym {
             });
         }
 
-        Ok(())
-    }
-
-    // A link is never left behind unsaid: whoever was sent one still opens it, so a table must take it first.
-    pub fn refuse_links(&self) -> Result<(), CopyError> {
-        if self.links > 0 {
-            return Err(CopyError::LinksUntaken { links: self.links });
-        }
         Ok(())
     }
 }

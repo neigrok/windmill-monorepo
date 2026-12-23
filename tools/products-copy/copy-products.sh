@@ -46,6 +46,7 @@ rehearse=''
 archive=''
 deployment=''
 halted=()
+# Whether the three databases took their services' names: true, false, or unknown when their Postgres does not say.
 kept=false
 stopped=()
 
@@ -351,6 +352,25 @@ commit;
 SQL
 }
 
+# What stands when that transaction failed, or its answer was lost, which says nothing of whether it committed. Whoever
+# drops the role first has decided: with the role gone, the names are taken, or that transaction can no longer take them.
+ask_names() {
+  local taken
+  kept=unknown
+  for _ in $(seq 60); do
+    if taken=$(sql "$target" postgres << 'SQL'
+set lock_timeout = '5s';
+drop role if exists products_copy;
+select case when exists (select from pg_database where datname = 'windmill_gym') then 'true' else 'false' end;
+SQL
+    ); then
+      kept=$taken
+      return
+    fi
+    sleep 1
+  done
+}
+
 main() {
   work=$(mktemp -d "$folders.XXXXXX")
   mkdir "$work/products-copy"
@@ -405,10 +425,19 @@ main() {
   if ((${#stopped[@]} > 0)); then
     refuse "the three are kept together or not at all, and ${stopped[*]} stopped; no service's database was made"
   fi
-  if ! name_databases; then
+  if name_databases; then
+    kept=true
+  else
+    ask_names
+  fi
+  if [ "$kept" = unknown ]; then
+    refuse "the answer to the transaction that names the three databases was lost, and their Postgres does not say" \
+      "whether it committed. What was stopped stays down: once Postgres answers, dispatch again, which refuses if the" \
+      "names are taken and copies anew if not"
+  fi
+  if [ "$kept" = false ]; then
     refuse "the three databases could not take their services' names, so none did; the sealed log says why"
   fi
-  kept=true
   if [ "$rehearse" = true ]; then
     say "The rehearsal passed: all three were copied and named in the run's own Postgres, which goes with it."
     return

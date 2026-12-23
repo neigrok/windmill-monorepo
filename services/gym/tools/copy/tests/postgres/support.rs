@@ -1,10 +1,27 @@
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use actions::read_shared_log::ReadSharedLogAction;
+use actions::read_shared_workout::ReadSharedWorkoutAction;
+use binding::binding::{GymBinding, GymTables};
 use copy::copy::CopyGym;
 use copy::report::CopyReport;
 use copy::source::SourceDatabase;
-use sqlx::postgres::PgConnectOptions;
+use domain::reads::history::HistoryFilter;
+use domain::share::ShareToken;
+use domain::time::Period;
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::{Connection, Executor, PgConnection};
+use storage::frozen_workouts::PgFrozenWorkouts;
+use storage::log_shares::PgLogShares;
+use storage::sets::PgSets;
+use storage::workout_shares::PgWorkoutShares;
+use storage::workouts::PgWorkouts;
 use sync_conformance::scratch_database::ScratchDatabase;
 use sync_core::clock::EpochMs;
+use sync_memory::clock::MemoryClock;
+use sync_postgres::store::PgStore;
+use sync_server::ports::clock::Clock;
 
 // The C++ server's database as the fixture holds it, and a new target.
 pub struct CopyDatabases {
@@ -18,19 +35,18 @@ impl CopyDatabases {
         include_str!("../../fixture/pulls.jsonl")
     }
 
-    // The copy as the tool runs it, a day after the fixture was made.
+    // The copy as the tool runs it.
     pub fn copy(&self) -> CopyGym {
-        let server_now = EpochMs::new(1_798_133_400_000).unwrap();
-        CopyGym::new(self.source.clone(), self.target.clone(), server_now).unwrap()
+        CopyGym::new(self.source.clone(), self.target.clone(), self.day_after()).unwrap()
+    }
+
+    // The day after the fixture was made.
+    pub fn day_after(&self) -> EpochMs {
+        EpochMs::new(1_798_133_400_000).unwrap()
     }
 
     pub fn source(&self) -> SourceDatabase {
         SourceDatabase::new(self.source.clone())
-    }
-
-    // The fixture's share links go, which the service has no table for yet.
-    pub async fn drop_links(&self) {
-        self.change_source("delete from gym_session_shares; delete from gym_log_shares").await;
     }
 
     pub async fn change_source(&self, sql: &'static str) {
@@ -47,12 +63,75 @@ impl CopyDatabases {
         lines
     }
 
+    // What the service answers whoever has a link the source gave, workout by workout with what it moved.
+    pub async fn opened_links(&self) -> Vec<String> {
+        let binding = GymBinding::new().unwrap();
+        let tables = GymTables::new(PgWorkouts::new(), PgSets::new(), (), ());
+        let clock: Arc<dyn Clock> = Arc::new(MemoryClock::new(self.day_after()));
+        let store = Arc::new(PgStore::new(
+            self.target.clone(),
+            PgPoolOptions::new().max_connections(1),
+            Arc::clone(binding.registry()),
+        ));
+        let shared_workout = ReadSharedWorkoutAction::new(
+            Arc::clone(&store),
+            binding.read_desk(&tables),
+            PgWorkoutShares::new(),
+            Arc::clone(&clock),
+        );
+        let shared_log = ReadSharedLogAction::new(
+            Arc::clone(&store),
+            binding.read_desk(&tables),
+            PgLogShares::new(PgFrozenWorkouts::new()),
+            clock,
+        );
+
+        let mut source = PgConnection::connect_with(&self.source).await.unwrap();
+        let sent: Vec<(String, String, bool)> = sqlx::query_as(
+            "select session_id, token, false from gym_session_shares
+             union all select id, token, true from gym_log_shares order by 3, 1",
+        )
+        .fetch_all(&mut source)
+        .await
+        .unwrap();
+        source.close().await.unwrap();
+
+        let mut opened = Vec::new();
+        for (id, token, is_log) in sent {
+            let token = ShareToken::sent(&token).unwrap();
+            let whole = HistoryFilter::new(Period::WHOLE);
+            let workouts = match is_log {
+                true => {
+                    let log = shared_log.run(&token, whole).await.unwrap();
+                    log.map(|log| log.history().workouts().to_vec())
+                }
+                false => shared_workout.run(&token).await.unwrap().map(|workout| vec![workout]),
+            };
+            let Some(workouts) = workouts else {
+                opened.push(format!("{id} opens nothing"));
+                continue;
+            };
+            opened.extend(workouts.iter().map(|workout| {
+                let names: BTreeSet<&str> =
+                    workout.movements().map(|movement| movement.name()).collect();
+                let names: Vec<&str> = names.into_iter().collect();
+                let named = workout.workout().shown_name().unwrap_or("no routine");
+                let moved = workout.totals(None).tonnage_kg().unwrap();
+                format!("{id} opens {named} [{}] {moved} kg", names.join(", "))
+            }));
+        }
+        store.pool().close().await;
+        opened
+    }
+
     // How many rows the target's tables hold of what a copy writes.
     pub async fn held(&self) -> String {
         let counts = "select concat_ws(', ',
              (select count(*) from sync.accounts) || ' accounts', (select count(*) from sync.scopes) || ' scopes',
              (select count(*) from sync.rows) || ' rows', (select count(*) from gym.sessions) || ' sessions',
-             (select count(*) from gym.sets) || ' sets')";
+             (select count(*) from gym.sets) || ' sets', (select count(*) from gym.session_shares) || ' workout links',
+             (select count(*) from gym.log_shares) || ' log links',
+             (select count(*) from gym.log_share_sessions) || ' frozen')";
         self.target_lines(counts).await.remove(0)
     }
 
@@ -63,7 +142,7 @@ impl CopyDatabases {
 
         assert_eq!(
             self.held().await,
-            "0 accounts, 0 scopes, 0 rows, 0 sessions, 0 sets"
+            "0 accounts, 0 scopes, 0 rows, 0 sessions, 0 sets, 0 workout links, 0 log links, 0 frozen"
         );
         let mut target = PgConnection::connect_with(&self.target).await.unwrap();
         target.execute("drop schema sync, gym cascade").await.unwrap();

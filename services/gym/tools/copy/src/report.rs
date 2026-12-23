@@ -4,6 +4,7 @@ use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 
 use crate::errors::CopyError;
+use crate::links::SourceLinks;
 use crate::pulls::PulledScopes;
 use crate::source::UnstampedColumn;
 
@@ -40,6 +41,7 @@ pub struct CopyReport {
     step: Step,
     error: Option<(&'static str, String)>,
     unstamped: Object,
+    links: Object,
     scopes: Object,
 }
 
@@ -59,6 +61,20 @@ impl CopyReport {
             (column.place(), values)
         });
         self.unstamped = Object::new(counted.collect());
+    }
+
+    // Tells how many links to a workout and to a log the source holds, and how many workouts those froze.
+    pub fn tell_links(&mut self, links: &SourceLinks) {
+        let counts = [
+            ("workout", links.workout_count()),
+            ("log", links.log_count()),
+            ("frozenWorkout", links.frozen_count()),
+        ];
+        let counted = counts.map(|(kind, count)| {
+            let count = Json::Number(Number::count(count as u64));
+            (kind.into(), count)
+        });
+        self.links = Object::new(BTreeMap::from(counted));
     }
 
     // Tells the head and the counts of every scope the pulls were proven by.
@@ -94,6 +110,7 @@ impl CopyReport {
             .str("outcome", self.outcome())
             .str("step", self.step.name())
             .json("unstamped", Json::Object(self.unstamped.clone()))
+            .json("links", Json::Object(self.links.clone()))
             .json("scopes", Json::Object(self.scopes.clone()));
 
         let Some((code, text)) = &self.error else {

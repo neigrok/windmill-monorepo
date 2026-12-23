@@ -3,7 +3,11 @@ use std::sync::Arc;
 
 use binding::audit::LogAudit;
 use binding::declarations::Declarations;
+use binding::share_tables::{LogShareTable, WorkoutShareTable};
+use storage::frozen_workouts::PgFrozenWorkouts;
+use storage::log_shares::PgLogShares;
 use storage::sets::PgSets;
+use storage::workout_shares::PgWorkoutShares;
 use storage::workouts::PgWorkouts;
 use sync_core::id::{AccountId, RecordId, ScopeKey};
 use sync_core::jcs::Canonical;
@@ -12,6 +16,7 @@ use sync_postgres::tools::audit_digests::DigestAudit;
 use sync_server::ports::store::{Account, Stored};
 
 use crate::errors::{CopyError, Finding};
+use crate::links::SourceLinks;
 use crate::pulls::{PulledScopes, RecordName};
 use crate::source::SourceGym;
 
@@ -41,6 +46,7 @@ impl<'c> VerifyCopy<'c> {
         findings.extend(self.compare_records(write).await?);
         findings.extend(self.compare_accounts(write).await?);
         findings.extend(self.audit_log(write).await?);
+        findings.extend(self.compare_links(write).await?);
 
         if !findings.is_empty() {
             return Err(CopyError::WrittenOtherwise(findings));
@@ -160,5 +166,26 @@ impl<'c> VerifyCopy<'c> {
             }));
         }
         Ok(findings)
+    }
+
+    // Every link as the service reads it back, with what it froze, beside what the source tells of it.
+    pub async fn compare_links(&self, write: &mut PgWrite) -> Result<Vec<Finding>, CopyError> {
+        let links = self.source.links();
+        let log_shares = PgLogShares::new(PgFrozenWorkouts::new());
+        let mut accounts = links.owners();
+        accounts.extend(self.source.scopes().values().map(|scope| scope.account().id()));
+
+        let mut written = SourceLinks::new();
+        let mut handle = write.read_own();
+        for account in accounts {
+            for share in PgWorkoutShares::new().find_all(&mut handle, account).await? {
+                written.add_workout(account, &share);
+            }
+            for share in log_shares.find_all(&mut handle, account).await? {
+                let frozen = log_shares.find_frozen(&mut handle, account, share.id()).await?;
+                written.add_log(account, &share, &frozen);
+            }
+        }
+        Ok(links.find_differences(&written))
     }
 }

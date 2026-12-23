@@ -148,10 +148,13 @@ its stdin, one a line, as [pull.py](../../tools/products-copy/README.md) writes 
 - `pulls.rs` reads the pulls and `source.rs` the C++ tables beside them, which `counts.rs` counts by type;
   `SourceGym::prove` holds one to the other.
 - `import.rs` reads each record by the service's registry and writes the library's import form.
+- `links.rs` holds the share links in the C++ server's terms. `GymLinks` is what the service makes of them, and what it reads
+  back is put into those terms again, so the verification holds both ways of the mapping to the source.
 - `verification.rs` reads back what was written, in the transaction that wrote it.
 
 `fixture/generate.py` made `fixture/pulls.jsonl` and `fixture/source.sql` on a C++ server of `main`: two people and one
-without a name, every type, and every way a record ends. The tests copy them, so CI needs no C++ server.
+without a name, every type, every way a record ends, and links that open, were revoked or ran out. The tests copy them, so
+CI needs no C++ server.
 
 ## Tests
 
@@ -172,8 +175,8 @@ Each rule and command is pinned beside its code. `tests/vectors` claims the serv
 - **`shares`** writes links as the copy will, ended and expired ones too, and reads every one of them back.
 - **`tables`** and **`audited`** hold the receipts, an account's erasure, the audit, an import and the overlap's plan.
 
-`tools/copy/tests/postgres` copies the fixture whole, rehearses it, spoils the pulls or the source one way at a time, and
-spoils what was written before it is verified.
+`tools/copy/tests/postgres` copies the fixture whole, opens every link of it on the copy, spoils the pulls or the source one
+way at a time, and spoils what was written before it is verified.
 
 `crates/actions/tests/postgres` runs the writes and the reads over one account on PostgreSQL. `crates/mcp/tests/postgres`
 does the same through the tools:

@@ -3,6 +3,7 @@ pub mod copy;
 pub mod counts;
 pub mod errors;
 pub mod import;
+pub mod links;
 pub mod pulls;
 pub mod report;
 pub mod source;
