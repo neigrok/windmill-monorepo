@@ -70,11 +70,14 @@ struct JournalRulesTests {
     case "SaveWords":
       actual = try Self.decision(SaveWords(day: Self.day(input), body: input.member("body").asString(),
         source: input.member("source").asString(), retiring: Self.retirements(input)), vector, result: { .of($0) })
+    case "DeletePage":
+      actual = try Self.decision(DeletePage(day: Self.day(input)), vector, result: { _ in .null })
     case "ClaimPage":
       actual = try Self.decision(ClaimPage(day: Self.day(input), document: PageDocument(json: input.member("document")),
         retiring: Self.retirements(input)), vector, result: { .of($0) })
     case "ReconcileClaim":
-      actual = try Self.decision(ReconcileClaim(day: Self.day(input), claimId: input.member("claimId").asString()),
+      actual = try Self.decision(ReconcileClaim(day: Self.day(input), claimId: input.member("claimId").asString(),
+        unsaved: input["unsaved"]?.asBool() ?? false),
         vector, result: JSON.bool)
     case "RetireJournalInvitation":
       actual = try Self.decision(RetireJournalInvitation(input.member("field").asString()), vector, result: { _ in .null })
@@ -107,6 +110,8 @@ struct JournalRulesTests {
         throw ContractError("the journal registry declares no value of a device row \(name)")
       }
       return ["admitted": .bool(value.admits(try input.member("value")))]
+    case "JournalWriting.editorTakesPage":
+      return ["takes": .bool(JournalWriting.editorTakesPage(try PageDocument(json: input.member("document")), unsaved: try input.member("unsaved").asBool()))]
     case "PendingClaim.reconcileBody":
       return ["body": .string(JournalWriting.reconcileBody(try input.member("joined").asString(),
         base: try input.member("base").asString(), latest: try input.member("latest").asString()))]

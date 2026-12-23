@@ -348,7 +348,7 @@ enum PurchaseProgress: Equatable {
     case .received: String(localized: "Windmill is still adding it to your account. You won’t pay twice.")
     case .notAdded: String(localized: "It isn’t on your account yet. You won’t pay twice.")
     case .notConfirmed: String(localized: "It isn’t on your account. If Apple charged you, request a refund.")
-    case .on: String(localized: "Manage or cancel it anytime in You › Plan.")
+    case .on: String(localized: "Manage or cancel it anytime in You › Windmill One.")
     case .boundElsewhere:
       String(localized: "This Apple Account pays for Windmill One on a different Windmill account. Sign in to that one to use it.")
     }

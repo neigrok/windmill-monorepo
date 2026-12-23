@@ -9,6 +9,7 @@ import RoadmapDomain
 import SyncAPI
 import SyncCore
 import SyncEngine
+import SyncIOS
 import SyncStore
 import Synchronization
 import SyncReplica
@@ -572,7 +573,7 @@ import WindmillPlatform
     #expect(model.updateMessage == "Update Windmill to keep syncing. Your work is saved on this phone.")
   }
 
-  // A sign-in an old app cannot finish is not a dead end: You stays You, with Settings, and the sign-in can be given up,
+  // A sign-in an old app cannot finish is not a dead end: You stays You, and the sign-in can be given up,
   // which revokes the verified session and leaves nothing for the next launch to resume.
   @Test func aPendingSignInIsASectionOfYouAndCanBeCancelled() async throws {
     let recorder = TelemetryRecorder()
@@ -583,7 +584,7 @@ import WindmillPlatform
     model.sheet = .code; model.email = "update@example.com"; model.code = "482913"
     await model.verifyCode()
     #expect(model.signInPending && model.updateRequired && model.sheet == .you)
-    #expect(model.identityTitle == "Not signed in" && model.identityStatus == "Syncing paused · update Windmill")
+    #expect(model.identityTitle == "Not signed in" && model.identityStatus == "Syncing paused" && model.syncingPaused)
     let pending = try #require(model.pendingSignIn)
     #expect(try runtime.replicas.primary.store.read { try $0.deviceMeta()?.meta.pendingSignIn } == pending.identity.account)
     #expect(runtime.replicas.primary.tokens.token(for: pending.identity.account) == pending.identity.token)
@@ -591,7 +592,7 @@ import WindmillPlatform
     #expect(model.sheet == .you)
     await model.cancelSignIn()
     #expect(!model.signInPending && model.sheet == .you && model.error == nil && !model.editorReadOnly)
-    #expect(model.identityStatus == nil, "Signed out with nothing finishing, the identity has no status")
+    #expect(model.identityStatus == nil && !model.syncingPaused, "Signed out with nothing finishing, the identity has no status")
     // The engine heard the server's 426 at the sign-in hello and keeps it; only the sign-in's own flag is cleared.
     #expect(!model.updateRequiredAtSignIn && model.updateTrigger == "sync")
     #expect(model.preferences.string(forKey: "pendingAuthMethod") == nil)
@@ -723,27 +724,102 @@ import WindmillPlatform
     #expect(model.identityTitle == "Sam" && model.identityStatus == "Not backed up yet")
     await model.runtime?.replicas.start()
     for _ in 0..<200 where model.identityStatus != "Backed up" { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(model.identityStatus == "Backed up")
+    #expect(model.identityStatus == "Backed up" && !model.syncingPaused)
     let relaunched = try AppModel(runner: model.runner, preferences: model.preferences, runtime: model.runtime)
-    #expect(relaunched.identityTitle == "Sam" && relaunched.emailMethodValue == "named@example.com")
+    #expect(relaunched.identityTitle == "Sam" && relaunched.accountEmail == "named@example.com")
     model.preferences.removeObject(forKey: "accountName:\(try #require(model.account))")
     let unnamed = try AppModel(runner: model.runner, preferences: model.preferences, runtime: model.runtime)
-    #expect(unnamed.identityTitle == "named@example.com" && unnamed.emailMethodValue == nil, "The address is said once")
+    #expect(unnamed.identityTitle == "named@example.com")
     server.state.withLock { $0.sessions[identity.token.value] = nil }
     model.journal.type("Waiting on the sign-in"); model.journal.save(); model.journal.done()
     await model.runtime?.replicas.start()
     for _ in 0..<100 where !model.authPaused { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(model.identityTitle == "Sam" && model.identityStatus == "Syncing paused · sign in again")
+    #expect(model.identityTitle == "Sam" && model.identityStatus == "Syncing paused" && model.syncingPaused)
   }
 
-  // Signed out, You lists only the rooms that keep something on this phone.
-  @Test func onThisPhoneListsOnlyTheRoomsThatHoldSomething() throws {
+  // Signed out, You says in one line what this phone keeps, one count for each room that holds something; a phone that
+  // holds nothing is only not signed in.
+  @Test func signedOutYouSaysInOneLineWhatThisPhoneKeeps() throws {
     let model = try LineageFlowTests().fixture(JournalModelTransport())
-    #expect(model.phoneHoldings.isEmpty)
+    let identity = { [model.identityTitle, model.identityStatus] }
+    #expect(identity() == ["Not signed in", nil])
     _ = try routine(model, name: "Push A")
-    #expect(model.phoneHoldings.map { "\($0.room.title) · \($0.summary)" } == ["Gym · 1 routine"])
+    #expect(identity() == ["Only on this phone", "1 routine"])
     model.journal.type("A page"); model.journal.save(); model.journal.done(); model.refresh()
-    #expect(model.phoneHoldings.map { "\($0.room.title) · \($0.summary)" } == ["Journal · 1 page", "Gym · 1 routine"])
+    #expect(identity() == ["Only on this phone", "1 page, 1 routine"])
+    _ = try RoadmapFixture.plantLearnToSail(try #require(model.runtime).roadmapRunner)
+    #expect(model.roadmap?.roadmaps.isEmpty == true, "The Roadmap room has not been opened in this launch")
+    #expect(identity() == ["Only on this phone", "1 page, 1 routine, 1 roadmap"])
+  }
+
+  // A paused account signs in again from You: the step stands over it, closing the step leaves You paused, and the account's
+  // own sign-in brings back You, backed up.
+  @Test func aPausedAccountSignsInAgainOverYou() async throws {
+    let recorder = TelemetryRecorder(), server = JournalModelTransport()
+    let model = try LineageFlowTests().fixture(server, telemetry: recorder)
+    let identity = server.identity(email: "again@example.com")
+    try await model.signIn(identity)
+    model.sheet = .you
+    await model.authenticateApple { [auth = model.runtime!.auth] token in try auth.authorizeFakeApple(token: token) }
+    model.signInAgain()
+    #expect(model.sheet == .you && !model.signingInAgain, "A session in force has nothing to sign in again")
+
+    server.state.withLock { $0.sessions[identity.token.value] = nil }
+    model.journal.type("Waiting on the sign-in"); model.journal.save(); model.journal.done()
+    await model.runtime?.replicas.start()
+    for _ in 0..<100 where !model.authPaused { try await Task.sleep(for: .milliseconds(20)) }
+    recorder.entries.withLock { $0.removeAll() }
+
+    model.signInAgain()
+    #expect(model.sheet == .roomSignIn && model.signingInAgain)
+    model.closeSignInAgain()
+    #expect(model.sheet == .you && !model.signingInAgain && model.authPaused)
+
+    model.signInAgain()
+    model.email = "again@example.com"; model.sheet = .address
+    #expect(model.signingInAgain, "Its steps stand over You as the doors do")
+    await model.sendCode(); model.code = "482913"; await model.verifyCode()
+    #expect(model.sheet == .you && !model.signingInAgain && model.account == identity.account)
+    #expect(!model.authPaused, "The step stays up until the pause has cleared, so You never draws it again")
+    await model.loadSignInMethods()
+    #expect(model.signInMethods.map(\.kind) == ["email", "apple"], "You reads the account's doors as it returns")
+    for _ in 0..<200 where model.identityStatus != "Backed up" { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(model.identityStatus == "Backed up")
+    #expect(recorder.entries.withLock { $0.filter { $0.name == "first_run_choice" }.map(\.properties) } == [
+      ["action": "sign_in", "screen": "you"], ["action": "close", "screen": "room_sign_in"], ["action": "sign_in", "screen": "you"]])
+  }
+
+  // A pause that clears while You stands open: You reads again what needs the account's token, as its first read had none.
+  // The app builds the runtime: the test bundle links its own copy of the engine, whose changes no view of the app observes.
+  @Test func youReadsTheAccountsDoorsOnceItsPauseClears() async throws {
+    let service = "works.windmill.you-tests.\(UUID())", preferences = UserDefaults(suiteName: service)!
+    let runtime = try AppRuntime(settings: AppSettings(arguments: ["app", "-model-server"], bundle: .tests),
+                                 directory: URL.temporaryDirectory.appending(path: UUID().uuidString), service: service)
+    let server = try #require(runtime.auth.fake), identity = server.identity(email: "again@example.com")
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    defer {
+      model.gym.stop(); runtime.replicas.leave()
+      try? KeychainTokenStore(service: service).delete(for: identity.account)
+      preferences.removePersistentDomain(forName: service)
+    }
+    try await model.signIn(identity)
+    server.state.withLock { $0.sessions[identity.token.value] = nil }
+    await runtime.replicas.start()
+    for _ in 0..<100 where !model.authPaused { try await Task.sleep(for: .milliseconds(20)) }
+    model.sheet = .you
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    window.rootViewController = UIHostingController(rootView: YouSheet(model: model))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true; window.rootViewController = nil }
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(model.authPaused && model.signInMethods.isEmpty)
+
+    _ = try await runtime.replicas.signIn(account: identity.account, token: server.identity(email: "again@example.com").token)
+    for _ in 0..<200 where model.signInMethods.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+    #expect(!model.authPaused && model.error == nil && model.signInMethods.map(\.kind) == ["email"])
   }
 
   @Test func theEnginesUpdateFlagSpeaksOncePerLaunch() async throws {
@@ -756,7 +832,7 @@ import WindmillPlatform
     await model.runtime?.replicas.start()
     for _ in 0..<100 where model.runtime?.replicas.primary.status.upgradeRequired != true { try await Task.sleep(for: .milliseconds(20)) }
     model.noticeUpdateRequired()
-    #expect(model.updateAlert && model.updateTrigger == "sync" && model.identityStatus == "Syncing paused · update Windmill")
+    #expect(model.updateAlert && model.updateTrigger == "sync" && model.identityStatus == "Syncing paused")
     #expect(model.updateMessage == "Update Windmill to keep syncing. Your work is saved on this phone.")
     model.updateAlertPresented()
     model.getUpdate(); model.updateOpened(true); model.noticeUpdateRequired()

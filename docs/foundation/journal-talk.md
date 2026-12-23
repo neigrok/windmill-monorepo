@@ -294,7 +294,8 @@ fails.
    writes only while the page's text is as the take or its recovery last saved it, a recovery being
    the take's only while every session it reads is one of the take's, and it ends a recovery under
    way. An Undo the store did not take is offered again while the page is still that one. A press
-   that begins another take ends the offer.
+   that begins another take ends the offer, and so does a tap on the page while the iPhone's bottom bar holds it
+   ([Talk on the iPhone](../design/ios/journal-talk.md#five-parts)).
 
 A session the service ends is read the same way: its `text` is placed and saved.
 
@@ -308,7 +309,7 @@ failed, the read as the take let go and the two after it, within a second: a fai
 gone by then, and one that stays, as a record that will not decode, stays until a read succeeds or the
 app is started again. Then the room says, in place of its usual line, which tells a person to try
 again where nothing can be tried: *Your words are saved. To write, close Windmill and open it again.*
-The band and its Undo are not shown while the page is held. A room opened over a store it still cannot
+The band and Undo are not shown while the page is held. A room opened over a store it still cannot
 read takes no typing until a read succeeds, since it shows no page it has read. (R-23)
 
 **Its day.** A take's own saves end at its day's end, `DAY_MARGIN` before the phone's midnight: a

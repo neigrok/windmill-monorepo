@@ -12,7 +12,7 @@ import XCTest
     return app
   }
 
-  // The room menu holds the rooms and nothing else.
+  // The room menu holds the rooms, then You.
   func switchRoom(_ room: String, in app: XCUIApplication) {
     let viewport = app.frame
     let menu = app.buttons.matching(NSPredicate(format: "identifier == %@ AND enabled == true", "room-menu")).firstMatch
@@ -21,8 +21,7 @@ import XCTest
     menu.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.1)
     let item = app.roomItem(room)
     XCTAssertTrue(item.waitForExistence(timeout: 5))
-    XCTAssertTrue(app.roomItem("Journal").exists && app.roomItem("Gym").exists && app.roomItem("Roadmap").exists)
-    XCTAssertFalse(app.buttons["about-windmill"].exists, "The room menu holds only the rooms; You holds the settings")
+    XCTAssertTrue(app.roomItem("Journal").exists && app.roomItem("Gym").exists && app.roomItem("Roadmap").exists && app.youItem.exists)
     let visibleItem = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
       guard let snapshot = try? item.snapshot() else { return false }
       return snapshot.isEnabled && !snapshot.frame.isEmpty && viewport.contains(snapshot.frame)
@@ -70,6 +69,55 @@ import XCTest
     XCTAssertTrue(editor.waitForExistence(timeout: 10))
     XCTAssertEqual(app.buttons["room-menu"].label, "Journal")
     XCTAssertEqual(editor.value as? String, page)
+  }
+
+  // The room menu (Shell · iOS S.11, S.12): Journal, Gym, Roadmap, then You, which says that syncing is paused only while
+  // it waits on the person, and opens its sheet.
+  func testTheRoomMenuEndsInYouWhichSaysWhenSyncingIsPaused() {
+    for (board, pauses) in [("shell-last-room", false), ("update-required", true)] {
+      let app = launch(board)
+      if pauses {
+        let keepWorking = app.alerts["Update required"].buttons["Keep working on this phone"]
+        XCTAssertTrue(keepWorking.waitForExistence(timeout: 20))
+        keepWorking.tap()
+      }
+      let menu = app.buttons["room-menu"]
+      XCTAssertTrue(menu.waitForHittable())
+      XCTAssertEqual(menu.label, "Journal")
+      menu.tap()
+
+      let items = [app.roomItem("Journal"), app.roomItem("Gym"), app.roomItem("Roadmap"), app.youItem]
+      XCTAssertTrue(items[3].waitForHittable(timeout: 10))
+      XCTAssertEqual(items.map(\.frame.minY), items.map(\.frame.minY).sorted(), "the rooms stand in their order, You after them")
+      XCTAssertEqual(items[3].label, pauses ? "You, Syncing paused" : "You")
+      items[3].tap()
+      XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 10))
+      app.terminate()
+    }
+  }
+
+  // Shell · iOS S.4, S.5: a paused account signs in again on a step over You, which stays: its status turns and the act goes.
+  func testAPausedAccountSignsInAgainOverYou() {
+    let app = launch("auth-paused")
+    app.openYou()
+    let again = app.buttons["sign-in-again"]
+    XCTAssertTrue(app.staticTexts["Syncing paused"].waitForExistence(timeout: 30))
+    XCTAssertFalse(app.buttons["account-plan"].exists, "Windmill One waits until the account is back")
+    XCTAssertTrue(again.waitForHittable(timeout: 10)); again.tap()
+
+    XCTAssertTrue(app.buttons["email-sign-in"].waitForHittable(timeout: 10))
+    XCTAssertTrue(app.staticTexts["sam@example.com"].exists, "the step names the account it is for")
+    app.buttons["email-sign-in"].tap()
+    let email = app.textFields["email-address"], code = app.textFields["email-code"]
+    XCTAssertTrue(email.waitForExistence(timeout: 5)); email.tap(); email.typeText("sam@example.com")
+    XCTAssertTrue(email.waitForValue("sam@example.com"))
+    app.buttons["Send code"].tap()
+    XCTAssertTrue(code.waitForExistence(timeout: 10)); code.tap(); code.typeText("482913")
+
+    XCTAssertTrue(app.staticTexts["Backed up"].waitForExistence(timeout: 30))
+    XCTAssertTrue(app.navigationBars["You"].exists && !again.exists && !code.exists)
+    XCTAssertTrue(app.buttons["account-plan"].waitForExistence(timeout: 10))
+    app.closeYou()
   }
 
   // Where to start? draws a window a room on one line, Roadmap, Journal and Gym from the left, each one element named by its room, and each opens its room.
@@ -927,8 +975,8 @@ import XCTest
   // 27a–27d: the typed email confirms, the account closes, and Done returns to You signed out over Where to start?.
   func testDeleteAccountLeavesThePhoneSignedOut() {
     let app = launch("24a")
-    XCTAssertTrue(app.navigationBars["You"].waitForExistence(timeout: 30))
-    app.reach(app.buttons["delete-account"]).tap()
+    app.openAccount()
+    app.buttons["delete-account"].tap()
     let field = app.textFields["delete-account-email"], confirm = app.buttons["delete-account-confirm"]
     XCTAssertTrue(field.waitForExistence(timeout: 10))
     XCTAssertFalse(confirm.isEnabled)
@@ -938,9 +986,8 @@ import XCTest
     app.buttons["delete-account-done"].tap()
     XCTAssertTrue(app.buttons["email-sign-in"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["Not signed in"].exists)
-    app.reach(app.buttons["about-windmill"])
-    XCTAssertFalse(app.buttons["sign-out"].exists || app.buttons["delete-account"].exists, "You signed out ends at About Windmill")
-    app.buttons["Done"].tap()
+    XCTAssertFalse(app.buttons["you-account"].exists, "Signed out there is no account to open")
+    app.closeYou()
     XCTAssertTrue(app.buttons["open-journal"].waitForExistence(timeout: 10))
   }
 }

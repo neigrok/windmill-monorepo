@@ -504,7 +504,7 @@ A phone Coach requires a gym replica per [the engine](../engine.md) with:
 
 ## Appendix C: The catalog
 
-`save_note` is `bound`: signed out, Notes is a sign-in door on the phone (ledger 7g).
+`save_note` is `bound`, so a signed-out Coach saves none, though Notes itself opens signed out on iOS (ledger 7g).
 
 | Ability | Class | Agent | Seats | UI |
 |---|---|---|---|---|
