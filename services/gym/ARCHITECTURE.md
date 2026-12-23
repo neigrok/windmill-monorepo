@@ -123,7 +123,8 @@ What every product's service has around its product is
 [`service_shell`](../../packages/service/ARCHITECTURE.md)'s, which builds every path, variable and operation from `GYM`
 (`product.rs`: the name and the ports 8088 and 8089). This crate is what gym adds.
 - **Service** (`service.rs`): `Service::start` reads as a list of what gym is: its binding and schema given to
-  `Host::start`, then the share routes and the tools, each composed from what the host lends.
+  `Host::start`, then the share routes and the tools, each composed from what the host lends. Two tools run at once
+  (`TOOLS_AT_ONCE`), as each may load the whole log ([RUNBOOK.md](RUNBOOK.md#memory)).
 - **The engine's writes** (`engine_writes.rs`): `EngineWrites` is the actions' `Writes`: one call of the engine, on a turn of
   its account's share of the threads. The share routes hold one and the tools another, each with its own share.
 - **The share routes** (`public/routes/`): one file a route. The shell's `AppAdmission` tells whose request it is; a route a

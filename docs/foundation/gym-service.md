@@ -354,24 +354,34 @@ encrypted to the ops key, since the repository's logs are public.
 ## §12 The host
 
 One machine of 3.8 GB carries everything. Gym's database is one more database and role in the one PostgreSQL
-(`windmill_gym`), and joins the backup workflow. Its connections are 13 like roadmap's, which with journal's 8 makes 79 of
-97. It starts with 4 workers. Memory is measured once all three run.
+(`windmill_gym`), and joins the backup workflow.
+- **2 workers,** a connection each, 4 connections for hello and the doors' own reads, and the session of the store's claim.
+  That is 7, and with roadmap's 9, journal's 8 and the other services' 45, 69 of the 97 PostgreSQL gives.
+- **2 tools at once,** whoever calls them. A read of the log loads every set of it, which no other sum counts. The next
+  call waits its turn 10 s at most.
+- **512 MiB** for the container. [RUNBOOK.md](../../services/gym/RUNBOOK.md#memory) has the sum and what was measured. It is
+  measured again on the host once all three services run.
 
 ## §13 Testing
 
 - **`domain`.** Unit tests, and the server's share of `packages/api-contract/gym/domain/training-reads.json`.
 - **`binding`.** The 413 cases of `packages/api-contract/gym/sync/corpus/admit.json`, which the library leaves to the
   product, over both stores; a conversation's death finding its proposals through their `threadId`, and an imported
-  proposal whose conversation is gone; a differential fuzz against the JS reference and the C++ server; the costs of
-  §6.2; the audit of §6.3.
+  proposal whose conversation is gone; a differential fuzz against the JS reference; the costs of §6.2; the audit of §6.3;
+  the links' tables, written with given rows and read back.
 - **`mcp`.** `abilities-3`, and one call of every tool (§7).
-- **`tests/api`.** Sync over HTTP and the socket, each REST route, the internal doors, on a real PostgreSQL, happy
-  paths only.
+- **`tests/api`.** The service whole on a real PostgreSQL, beside a platform the test plays, laid out as the routes are:
+  - an agent logs a workout, and a phone's pull shows it;
+  - a push is told to a live socket, and an abandoned workout is closed before it is pulled;
+  - a workout's link opens until it is ended or its workout dies;
+  - a live link shows the log as it stands and a snapshot as it stood, each until it is ended;
+  - an account's erasure leaves no row of it in any table of gym.
 - **The copy.** Every digest equals the source's. An edited row stops it with the target empty.
-- **Privacy.** A test inserts synthetic text into notes, names, messages and tokens and scans every captured line.
+- **Privacy.** A test of `tests/api` puts a synthetic word wherever a person can write one, a load and a count nobody else
+  has, and scans every captured line for them, for the credentials and for the links' tokens.
 
 **Telemetry** is `sync.*` from the library, and `gym.mcp.<tool>`, `gym.rest.<route>` and `gym.internal.<door>` with
-an outcome and a duration. The share tokens in a path are redacted, as C++ redacts them. The events the analytics
+an outcome and a duration. No line holds a path, so none holds a link's token. The events the analytics
 service counts (`gym_set_logged` and the others) come from the apps through the platform's own door, so nothing
 moves.
 

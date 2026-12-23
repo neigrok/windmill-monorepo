@@ -77,21 +77,30 @@ can take is a sum, in MiB:
 
 `backend/test/deploy/deploy_production_test.py` holds these to the compose file and the library's limits.
 
-**What a read of the log takes is not in the sum.** The statistics, the last times, a page of the log and a shared log
+**What a read of the log takes is not in the sum.** The statistics, the last times, a page of the log and a live link
 each load every set the account holds, about 3 KiB a set, and let it go once they have answered. The 127 MiB over are
-for these. Measured on 2026-12-23 on a Mac, a debug build, by the process's resident memory, each workout of 25 sets with
-a note on each:
+for these. Two tools work at once (`Service::TOOLS_AT_ONCE`), whoever calls them. The next waits its turn for 10 s, then
+answers `busy`, having done nothing.
 
-| Under way | 10 000 sets | 50 000 sets |
+Measured on 2026-12-23 on a Mac under other work, a debug build, by the process's highest resident memory, a new process
+for each line and each workout of 25 sets with a note on each:
+
+| Asked at once | 10 000 sets | 50 000 sets |
 |---|---|---|
-| nothing | 25 MiB | 25 MiB |
-| a whole pull, the first page of 1 MiB | 34 | 31 |
-| a page of the log, the last times or the statistics, one after another | 76 | 210 |
-| a snapshot link made and read, a live one read | 93 | 293 |
-| four statistics at once | 169 | 688 |
+| nothing | 28 MiB | 28 MiB |
+| the statistics, the last times, a page of the log or a live link, one alone | 61 to 64 | 180 to 191 |
+| a snapshot link | 37 | 63 |
+| four statistics, two of them waiting | 85 | 329 |
+| four tools of three kinds, two of them waiting | 102 | 323 |
+| four statistics, a pull and two reads of a snapshot link | 101 | 371 |
+| four statistics, a pull and two reads of a live link | 136 | 575 |
+| four reads of a live link | 155 | 603 |
 
-So 50 000 sets, some ten years of training, read four times at once would pass the limit. Docker then starts the
-service again on the same store, and a call it cut off is sent again.
+So the tools stay within the limit at 50 000 sets, some ten years of training, however many are asked at once. **Reads of a
+live link are in no line.** Four load at once, as the doors have four connections, and at 50 000 sets they pass the limit
+with no tool beside them. Docker then starts the service again on the same store, and a call it cut off is sent again.
+While the four hold those connections, a hello, a tool's read and `/health` wait for one and answer `503` when none comes
+free in time. To end it, revoke the link.
 
 ## The share links
 
