@@ -1,9 +1,12 @@
 #include "platform/adapters/http/OAuthApi.h"
 
 #include "platform/adapters/http/Caller.h"
+#include "platform/domain/ToolScope.h"
 
 #include <drogon/utils/Utilities.h>
 #include <trantor/utils/Logger.h>
+
+#include <algorithm>
 
 namespace wm {
 
@@ -59,10 +62,10 @@ drogon::HttpResponsePtr redirect(const std::string& url) {
 
 OAuthApi::OAuthApi(std::shared_ptr<OAuthService> oauth, std::shared_ptr<AuthService> auth,
                    std::string issuerUrl, std::string appBaseUrl, std::string consentPath,
-                   std::vector<std::string> scopesSupported)
+                   std::map<ProductService, std::string> mcpResources)
     : oauth_(std::move(oauth)), auth_(std::move(auth)), issuerUrl_(std::move(issuerUrl)),
       appBaseUrl_(std::move(appBaseUrl)), consentPath_(std::move(consentPath)),
-      scopesSupported_(std::move(scopesSupported)) {}
+      mcpResources_(std::move(mcpResources)) {}
 
 void OAuthApi::metadata(const drogon::HttpRequestPtr&, HttpCallback&& cb) {
   Json::Value m(Json::objectValue);
@@ -75,7 +78,9 @@ void OAuthApi::metadata(const drogon::HttpRequestPtr&, HttpCallback&& cb) {
   m["code_challenge_methods_supported"] = strArray({"S256"});
   m["token_endpoint_auth_methods_supported"] = strArray({"none"});
   // Publish the whole scope vocabulary: a client cannot ask for a level it was never told about.
-  m["scopes_supported"] = strArray(scopesSupported_);
+  std::vector<std::string> products;
+  for (const auto& [service, resource] : mcpResources_) products.push_back(productServiceName(service));
+  m["scopes_supported"] = strArray(supportedScopes(products));
   cb(jsonResponse(m));
 }
 
@@ -261,6 +266,14 @@ void OAuthApi::listGrants(const drogon::HttpRequestPtr& req, HttpCallback&& cb) 
     row["lastUsedMs"] = static_cast<Json::Int64>(grant.lastUsedMs);
     // What this tool may do, in the wire spelling — '' is the account-wide grant.
     row["scope"] = grant.scope;
+    // The products whose MCP server its tokens serve.
+    Json::Value products(Json::arrayValue);
+    for (const auto& [service, resource] : mcpResources_) {
+      const bool served = std::any_of(grant.resources.begin(), grant.resources.end(),
+                                      [&](const std::string& bound) { return audienceMatches(bound, resource); });
+      if (served) products.append(productServiceName(service));
+    }
+    row["products"] = products;
     list.append(row);
   }
   Json::Value body(Json::objectValue);

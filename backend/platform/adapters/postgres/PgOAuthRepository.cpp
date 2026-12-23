@@ -260,9 +260,12 @@ void PgOAuthRepository::touchGrantUsed(const UserId& user, const std::string& cl
 std::vector<GrantView> PgOAuthRepository::listGrants(const UserId& user) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
+  // A token past its refresh expiry is swept (PgRetentionStore), so one still here and unspent stands for a live sign-in.
   pqxx::result rows = txn.exec_params(
-      "SELECT g.client_id, coalesce(c.client_name, '') AS client_name, g.granted_ms, g.last_used_ms, "
-      "g.scope FROM oauth_grants g LEFT JOIN oauth_clients c ON c.client_id = g.client_id "
+      "SELECT g.client_id, coalesce(c.client_name, '') AS client_name, g.granted_ms, g.last_used_ms, g.scope, "
+      "ARRAY(SELECT DISTINCT t.resource FROM oauth_tokens t WHERE t.user_id = g.user_id AND t.client_id = g.client_id "
+      "AND t.rotated_ms IS NULL ORDER BY t.resource)::text AS resources "
+      "FROM oauth_grants g LEFT JOIN oauth_clients c ON c.client_id = g.client_id "
       "WHERE g.user_id = $1::uuid AND g.revoked_ms IS NULL ORDER BY g.last_used_ms DESC, g.granted_ms DESC",
       user.str());
 
@@ -272,7 +275,7 @@ std::vector<GrantView> PgOAuthRepository::listGrants(const UserId& user) {
     grants.push_back(GrantView{row["client_id"].as<std::string>(), row["client_name"].as<std::string>(),
                                static_cast<UnixMs>(row["granted_ms"].as<long long>()),
                                static_cast<UnixMs>(row["last_used_ms"].as<long long>()),
-                               row["scope"].as<std::string>()});
+                               row["scope"].as<std::string>(), parseArrayLiteral(row["resources"].as<std::string>())});
   return grants;
 }
 
