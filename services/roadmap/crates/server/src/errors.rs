@@ -11,6 +11,7 @@ use binding::errors::{BindError, CallRefusal, StoredAccountError};
 use domain::errors::{AskError, ForkError, IdError as DomainIdError, TextError};
 use domain::ids::TreeId;
 use domain::records::Parent;
+use serde_json::error::Category;
 use sync_core::errors::{AccountNameError, IdError, StampError};
 use sync_core::limits::ByteCount;
 use sync_core::seq::FenceOrder;
@@ -721,6 +722,40 @@ impl From<StoreFault> for EngineFailure {
     }
 }
 
+// Where a body stopped being what its door takes, for the log: serde's own words may quote what was sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BodyFault {
+    kind: Category,
+    line: usize,
+    column: usize,
+}
+
+impl BodyFault {
+    pub fn new(error: &serde_json::Error) -> Self {
+        Self {
+            kind: error.classify(),
+            line: error.line(),
+            column: error.column(),
+        }
+    }
+}
+
+impl fmt::Display for BodyFault {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let fault = match self.kind {
+            Category::Io => "is not read past",
+            Category::Syntax => "is no JSON from",
+            Category::Data => "is not what the door takes at",
+            Category::Eof => "ends early, at",
+        };
+        write!(
+            formatter,
+            "the body {fault} line {} column {}",
+            self.line, self.column
+        )
+    }
+}
+
 // What an internal door answers in place of its success, each failure classed by its `code`.
 #[derive(Debug)]
 pub enum InternalError {
@@ -784,6 +819,24 @@ impl InternalError {
                     | StoredAccountError::Folders(_),
                 ),
             ) => InternalCode::Internal,
+        }
+    }
+
+    // The failure as its line tells it: nothing a body said, which may be a roadmap's text in the wrong place.
+    pub fn logged(&self) -> String {
+        match self {
+            Self::Body(error) => BodyFault::new(error).to_string(),
+            Self::AccountId(_) => "the request names no account".to_owned(),
+            Self::Source(_) => "the source is no tree id".to_owned(),
+            Self::Unauthorized
+            | Self::NameOrder(_)
+            | Self::FenceOrder(_)
+            | Self::Put(_)
+            | Self::Fence(_)
+            | Self::Engine(_)
+            | Self::NoSource(_)
+            | Self::Describe(_)
+            | Self::Fork(_) => self.to_string(),
         }
     }
 }
@@ -1057,6 +1110,27 @@ pub enum SentError {
     ContentType { sent: Option<String> },
 }
 
+impl SentError {
+    // The refusal as its line tells it: nothing a body said, which may be a roadmap's text in the wrong place.
+    pub fn logged(&self) -> String {
+        match self {
+            Self::Body(error) => BodyFault::new(error).to_string(),
+            Self::CopyId(_) => "the copy's id is no tree id".to_owned(),
+            Self::Request(_) => "the request id is not one".to_owned(),
+            Self::RequestsDiffer { .. } => {
+                "the body's requestId and the Idempotency-Key name two requests".to_owned()
+            }
+            Self::Tree(_)
+            | Self::Card(_)
+            | Self::CopyTitle(_)
+            | Self::KeyNotText
+            | Self::NoRequest
+            | Self::SignedOut
+            | Self::ContentType { .. } => self.to_string(),
+        }
+    }
+}
+
 impl fmt::Display for SentError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -1108,6 +1182,7 @@ pub enum ApiError {
         status: StatusCode,
         code: &'static str,
         sentence: String,
+        logged: String,
     },
     NotARoot {
         place: Parent,
@@ -1137,6 +1212,7 @@ impl ApiError {
             status,
             code,
             sentence: refusal.to_string(),
+            logged: refusal.to_string(),
         }
     }
 
@@ -1206,12 +1282,12 @@ impl ApiError {
     }
 }
 
+// As its line tells it.
 impl fmt::Display for ApiError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Refused { sentence, .. } | Self::NotARoot { sentence, .. } => {
-                formatter.write_str(sentence)
-            }
+            Self::Refused { logged, .. } => formatter.write_str(logged),
+            Self::NotARoot { sentence, .. } => formatter.write_str(sentence),
             Self::Failed { cause, .. } | Self::Busy { cause } | Self::Fault { cause } => {
                 formatter.write_str(cause)
             }
@@ -1223,26 +1299,27 @@ impl Error for ApiError {}
 
 impl From<SentError> for ApiError {
     fn from(error: SentError) -> Self {
-        match error {
-            SentError::Tree(_) => Self::refused(StatusCode::NOT_FOUND, "no-such-tree", &error),
-            SentError::Card(_) => Self::refused(StatusCode::NOT_FOUND, "no-such-card", &error),
-            SentError::Body(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-body", &error),
-            SentError::CopyId(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-id", &error),
-            SentError::CopyTitle(_) => Self::refused(StatusCode::BAD_REQUEST, "bad-title", &error),
+        let (status, code) = match &error {
+            SentError::Tree(_) => (StatusCode::NOT_FOUND, "no-such-tree"),
+            SentError::Card(_) => (StatusCode::NOT_FOUND, "no-such-card"),
+            SentError::Body(_) => (StatusCode::BAD_REQUEST, "bad-body"),
+            SentError::CopyId(_) => (StatusCode::BAD_REQUEST, "bad-id"),
+            SentError::CopyTitle(_) => (StatusCode::BAD_REQUEST, "bad-title"),
             SentError::Request(_)
             | SentError::KeyNotText
             | SentError::RequestsDiffer { .. }
-            | SentError::NoRequest => {
-                Self::refused(StatusCode::BAD_REQUEST, "bad-request-id", &error)
+            | SentError::NoRequest => (StatusCode::BAD_REQUEST, "bad-request-id"),
+            SentError::SignedOut => (StatusCode::UNAUTHORIZED, "unauthenticated"),
+            SentError::ContentType { .. } => {
+                (StatusCode::UNSUPPORTED_MEDIA_TYPE, "bad-content-type")
             }
-            SentError::SignedOut => {
-                Self::refused(StatusCode::UNAUTHORIZED, "unauthenticated", &error)
-            }
-            SentError::ContentType { .. } => Self::refused(
-                StatusCode::UNSUPPORTED_MEDIA_TYPE,
-                "bad-content-type",
-                &error,
-            ),
+        };
+
+        Self::Refused {
+            status,
+            code,
+            sentence: error.to_string(),
+            logged: error.logged(),
         }
     }
 }
@@ -1363,14 +1440,67 @@ impl From<ForkFailure> for ApiError {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Instant;
+
     use actions::errors::StoredFailure;
+    use axum::http::{HeaderMap, HeaderValue};
     use domain::errors::{Capacity, CopyId};
     use domain::ids::{AccountId as DomainAccount, RequestId, StepId};
-    use serde_json::json;
+    use serde_json::{Value, json};
     use sync_server::errors::{FaultCause, TransientCause};
 
     use super::*;
-    use crate::public::routes::ErrorOut;
+    use crate::internal::routes::InternalDoor;
+    use crate::internal::routes::signup_forks::SignupForkIn;
+    use crate::public::routes::fork_tree::ForkTreeIn;
+    use crate::public::routes::{AppRoute, ErrorOut};
+    use crate::telemetry::CapturedLines;
+
+    #[test]
+    fn a_title_in_the_wrong_place_is_told_to_its_sender_and_never_logged() {
+        let captured = CapturedLines::new();
+        let _installed = captured.install();
+        let title = br#""Learn to sail""#;
+        let mut json = HeaderMap::new();
+        json.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+
+        let as_body = ApiError::from(ForkTreeIn::new(&json, title).err().unwrap());
+        let as_id = ForkTreeIn::new(&json, br#"{"id": "Learn to sail"}"#).unwrap();
+        let as_id = ApiError::from(as_id.asked(TreeId::derived(1)).err().unwrap());
+        let planted = serde_json::from_slice::<SignupForkIn>(title).map_err(InternalError::Body);
+        let planted = planted.err().unwrap();
+        let cut_short = serde_json::from_slice::<SignupForkIn>(b"{").map_err(InternalError::Body);
+        let source = TreeId::new("Learn to sail").map_err(InternalError::Source);
+
+        let told = [
+            as_body.sentence().to_owned(),
+            as_id.sentence().to_owned(),
+            planted.to_string(),
+        ];
+        let began = Instant::now();
+        AppRoute::ForkTree.answer(began, Err(as_body));
+        AppRoute::ForkTree.answer(began, Err(as_id));
+        InternalDoor::PlantSignupFork.answer(began, Err(planted));
+        InternalDoor::PlantSignupFork.answer(began, Err(cut_short.err().unwrap()));
+        InternalDoor::PlantSignupFork.answer(began, Err(source.err().unwrap()));
+
+        let captured = captured.lines();
+        let logged: Vec<Value> = captured
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["error"].take())
+            .collect();
+        assert_eq!(told.map(|told| told.contains("Learn to sail")), [true; 3]);
+        assert_eq!(
+            logged,
+            [
+                "the body is not what the door takes at line 1 column 15",
+                "the copy's id is no tree id",
+                "the body is not what the door takes at line 1 column 15",
+                "the body ends early, at line 1 column 1",
+                "the source is no tree id",
+            ]
+        );
+    }
 
     #[test]
     fn both_fork_doors_tell_each_failure_by_one_code_status_and_outcome() {

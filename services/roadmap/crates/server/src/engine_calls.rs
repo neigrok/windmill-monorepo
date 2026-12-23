@@ -113,10 +113,8 @@ impl<T: ToolCalls> EngineCalls<T> {
     ) -> Result<A, CallFailure> {
         let share = match self.allowance.share(Client::Account(caller.clone())) {
             Ok(share) => share,
-            Err(ShareRefusal::ClientExchanges) => {
-                return Err(CallFailure::Exchanges {
-                    most: Allowance::CLIENT_EXCHANGES,
-                });
+            Err(ShareRefusal::ClientExchanges { most }) => {
+                return Err(CallFailure::Exchanges { most });
             }
             Err(ShareRefusal::ClientHeld { .. } | ShareRefusal::DoorsHeld { .. }) => {
                 unreachable!("a share holds no bytes until it is told to")

@@ -10,7 +10,6 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use mcp::protocol::{Endpoint, Messages, Posted, TransportHeaders, TransportRefusal};
 use sync_core::limits::{ByteCount, TRANSIENT_RETRY};
-use sync_http::allowance::Allowance;
 use sync_http::errors::ShareRefusal;
 use sync_http::head::Peer;
 use sync_server::client::Client;
@@ -34,8 +33,8 @@ impl<R: Reads + 'static, W: Edits + 'static, S: CredentialSource + 'static> McpR
     pub const PATH: &str = "/roadmap/mcp";
     pub const SESSION: &str = "mcp-session-id";
     pub const VERSION: &str = "mcp-protocol-version";
-    // C++'s body limit, which an import's description cap sits under, so its refusal is answered by name.
-    pub const BODY_BYTES: ByteCount = ByteCount::new(8 * 1024 * 1024);
+    // Many times the longest call an agent writes: parsed, the densest JSON takes a hundred times its length.
+    pub const BODY_BYTES: ByteCount = ByteCount::new(1024 * 1024);
 
     pub fn new(
         endpoint: Endpoint<R, W>,
@@ -96,15 +95,15 @@ impl<R: Reads + 'static, W: Edits + 'static, S: CredentialSource + 'static> McpR
                 let outcome = unread.outcome();
                 tracing::info!(operation = "roadmap.mcp.body", outcome, "a call is not read: {unread}");
             })?;
-            let messages = Messages::new(sent.bytes());
-            // Let go once it is parsed: its calls take shares of the same account's room.
-            drop(sent);
+            let messages = Messages::new(sent.bytes())?;
 
             let started = Instant::now();
             let holder = credential.holder();
             let caller = credential.caller();
             let posted =
-                route.endpoint.post(&holder, &caller, &transport, &messages?, started).await;
+                route.endpoint.post(&holder, &caller, &transport, &messages, started).await;
+            // Its exchange ends here and not before: an account has so many requests in hand at once.
+            drop(sent);
 
             match posted {
                 Err(error) => {
@@ -192,7 +191,6 @@ impl<R: Reads + 'static, W: Edits + 'static, S: CredentialSource + 'static> McpR
 pub enum Refused {
     Unadmitted(Unadmitted),
     Transport(TransportRefusal),
-    TooLong,
     BrokenOff(axum::Error),
 }
 
@@ -211,12 +209,12 @@ impl From<TransportRefusal> for Refused {
 impl From<UnreadBody> for Refused {
     fn from(unread: UnreadBody) -> Self {
         match unread {
-            UnreadBody::TooLong { .. } => Self::TooLong,
+            UnreadBody::TooLong { most } => {
+                Self::Transport(TransportRefusal::TooLong { most: most.get() })
+            }
             UnreadBody::BrokenOff(error) => Self::BrokenOff(error),
-            UnreadBody::NoRoom(ShareRefusal::ClientExchanges) => {
-                Self::Transport(TransportRefusal::CallerExchanges {
-                    most: Allowance::CLIENT_EXCHANGES,
-                })
+            UnreadBody::NoRoom(ShareRefusal::ClientExchanges { most }) => {
+                Self::Transport(TransportRefusal::CallerExchanges { most })
             }
             UnreadBody::NoRoom(ShareRefusal::ClientHeld { asked, bound }) => {
                 Self::Transport(TransportRefusal::CallerHeld {
@@ -235,21 +233,18 @@ impl From<UnreadBody> for Refused {
 // A transport refusal is a null-id JSON-RPC error, a `503` with when to send it again; a body cut short is told in text.
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
-        let unbuffered = "Failed to buffer the request body";
         let refusal = match self {
             Self::Unadmitted(unadmitted) => return unadmitted.into_response(),
-            Self::TooLong => {
-                let told = format!("{unbuffered}: length limit exceeded");
-                return (StatusCode::PAYLOAD_TOO_LARGE, told).into_response();
-            }
             Self::BrokenOff(error) => {
-                return (StatusCode::BAD_REQUEST, format!("{unbuffered}: {error}")).into_response();
+                let told = format!("Failed to buffer the request body: {error}");
+                return (StatusCode::BAD_REQUEST, told).into_response();
             }
             Self::Transport(refusal) => refusal,
         };
         let status = match refusal {
             TransportRefusal::OriginRefused => StatusCode::FORBIDDEN,
             TransportRefusal::SessionUnknown => StatusCode::NOT_FOUND,
+            TransportRefusal::TooLong { .. } => StatusCode::PAYLOAD_TOO_LARGE,
             TransportRefusal::HeaderUnreadable(_)
             | TransportRefusal::VersionUnsupported(_)
             | TransportRefusal::VersionNotAgreed { .. }
@@ -310,11 +305,11 @@ mod tests {
     use serde_json::Value;
     use sync_core::id::{AccountId as EngineAccount, RecordId, RecordKey};
     use sync_core::json::Json;
-    use sync_http::allowance::Share;
+    use sync_http::allowance::{Allowance, Share};
     use sync_http::connections::{ConnectionLimits, Connections};
     use sync_http::head::AddressSource;
     use sync_server::client::ClientAddress;
-    use sync_server::errors::CredentialsFault;
+    use sync_server::errors::{AdapterReport, CredentialsFault, StoreFault, TransientCause};
     use sync_server::ports::principal::SessionToken;
     use sync_server::ports::store::RowAddress;
     use sync_server::threads::EngineThreads;
@@ -397,7 +392,7 @@ mod tests {
         }
     }
 
-    // A roadmap whose every text identifies its owner, and a second whose stored title the codec cannot read.
+    // A roadmap whose texts identify its owner, one whose title the codec cannot read, and one no connection is free for.
     struct SecretReads;
 
     impl Reads for SecretReads {
@@ -408,6 +403,11 @@ mod tests {
             _: Around,
         ) -> Result<TreeRead, ReadFailure> {
             let readable = TreeId::new("t_0000000000000001").unwrap();
+            if tree == TreeId::new("t_0000000000000003").unwrap() {
+                let pool = AdapterReport::new("postgres", "no connection is free");
+                let busy = StoreFault::Transient(TransientCause::Pool(pool));
+                return Err(ReadFailure::Store(busy));
+            }
             if tree != readable {
                 let codec = Arc::clone(RoadmapBinding::new().unwrap().codec());
                 let meta = RecordKey::new(
@@ -591,6 +591,7 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"roadmap_get_tree","arguments":{"treeId":"t_0000000000000001","fields":["id","label","description"]}}}"#,
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"roadmap_find_nodes","arguments":{"treeId":"t_0000000000000001","query":"John Doe's secret"}}}"#,
             r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"roadmap_get_tree","arguments":{"treeId":"t_0000000000000002"}}}"#,
+            r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"roadmap_get_tree","arguments":{"treeId":"t_0000000000000003"}}}"#,
         ];
         let mut answers = Vec::new();
         for call in calls {
@@ -622,7 +623,12 @@ mod tests {
                 ("roadmap.mcp.get_tree", "ok", true),
                 ("roadmap.mcp.find_nodes", "ok", true),
                 ("roadmap.mcp.get_tree", "failed", true),
+                ("roadmap.mcp.get_tree", "busy", true),
             ]
+        );
+        assert_eq!(
+            answers[3],
+            r#"{"id":5,"jsonrpc":"2.0","result":{"content":[{"text":"roadmap_get_tree: the roadmap is busy just now and this send wrote nothing. Send the same call again in a moment.","type":"text"}],"isError":true}}"#
         );
         assert_eq!(answered_secret, 2);
         assert_eq!(lines.matches("secret").count(), 0);
@@ -775,11 +781,11 @@ mod tests {
     #[tokio::test]
     async fn posts_no_credential_admits_hold_no_room_while_they_arrive_and_read_their_refusal() {
         let _installed = CapturedLines::new().install();
-        let whole_room = 16 * 1024 * 1024;
+        let whole_room = 2 * 1024 * 1024;
         let room = Arc::new(Allowance::new(ByteCount::new(whole_room), 2));
         let served = ServedRoute::start(&room, ConnectionLimits::new()).await;
 
-        let longest = 8 * 1024 * 1024;
+        let longest = 1024 * 1024;
         let unfinished = vec![b' '; longest - 1];
         let mut posts = Vec::new();
         for post in 0..20 {
@@ -790,7 +796,7 @@ mod tests {
         }
 
         let nearby = Client::Address(ClientAddress::new("192.0.2.1".parse().unwrap()));
-        assert_eq!(exchanges(&room, &nearby), 10);
+        until(|| exchanges(&room, &nearby) == 10).await;
         assert!(is_free(&room, whole_room));
 
         let mut refusals = Vec::new();
@@ -803,9 +809,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn admitted_bodies_fill_the_doors_room_and_no_more_and_the_next_are_asked_for_again() {
+    async fn admitted_bodies_fill_the_agents_room_and_no_more_and_the_next_are_asked_for_again() {
         let _installed = CapturedLines::new().install();
-        let longest = 8 * 1024 * 1024;
+        let longest = 1024 * 1024;
         let room = Arc::new(Allowance::new(ByteCount::new(4 * longest), 2));
         let served = ServedRoute::start(&room, ConnectionLimits::new()).await;
 
@@ -845,10 +851,8 @@ mod tests {
         assert_eq!(past, [no_room; 4]);
         let no_session = r#"400 {"error":{"code":-32600,"message":"Mcp-Session-Id header required"},"id":null,"jsonrpc":"2.0"}"#;
         assert_eq!(read, [no_session; 4]);
-        assert_eq!(
-            longer,
-            "413 Failed to buffer the request body: length limit exceeded"
-        );
+        let too_long = r#"413 {"error":{"code":-32600,"message":"a message is at most 1048576 bytes, and this one is longer: send the work in several calls, a long import a part at a time"},"id":null,"jsonrpc":"2.0"}"#;
+        assert_eq!(longer, too_long);
     }
 
     #[tokio::test]
@@ -911,7 +915,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_body_and_its_share_are_let_go_before_its_calls_run() {
+    async fn a_request_keeps_its_exchange_until_its_calls_are_answered() {
         let _installed = CapturedLines::new().install();
         let room = Arc::new(Allowance::new(ByteCount::new(1_000), 2));
         let engine = Arc::new(EngineThreads::new(NonZeroUsize::MIN).unwrap());
@@ -941,13 +945,15 @@ mod tests {
             McpRoute::post(State(route), Extension(peer), request(&headers, calls)).await;
 
         assert_eq!(answered.status(), StatusCode::OK);
-        assert_eq!(*seen.lock().unwrap(), [(0, true), (0, true)]);
+        assert_eq!(*seen.lock().unwrap(), [(1, false), (1, false)]);
+        let john = Client::Account(EngineAccount::new("john-doe").unwrap());
+        assert_eq!(exchanges(&room, &john), 0);
     }
 
     #[tokio::test]
     async fn each_way_a_body_goes_unread_is_told_apart_and_a_503_says_when_to_send_it_again() {
         let unread = [
-            UnreadBody::NoRoom(ShareRefusal::ClientExchanges),
+            UnreadBody::NoRoom(ShareRefusal::ClientExchanges { most: 4 }),
             UnreadBody::NoRoom(ShareRefusal::ClientHeld {
                 asked: ByteCount::new(80_000_000),
                 bound: ByteCount::new(16_777_216),
@@ -985,7 +991,7 @@ mod tests {
                 (
                     503,
                     again.clone(),
-                    told("this account has 16 requests under way, the most it may; retry shortly")
+                    told("this account has 4 requests under way, the most it may; retry shortly")
                 ),
                 (
                     503,
@@ -1003,7 +1009,7 @@ mod tests {
                 (
                     413,
                     None,
-                    "Failed to buffer the request body: length limit exceeded".to_owned()
+                    r#"{"error":{"code":-32600,"message":"a message is at most 1000 bytes, and this one is longer: send the work in several calls, a long import a part at a time"},"id":null,"jsonrpc":"2.0"}"#.to_owned()
                 ),
                 (
                     400,

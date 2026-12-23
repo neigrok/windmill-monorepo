@@ -150,7 +150,7 @@
 # does. Only its public listener, 8086, is named; the internal one binds no network Caddy is on.
 #
 # request_buffers holds a body until all of it is here, so a slow one costs Caddy memory and the service no
-# connection. It covers a whole push, 2 MiB at most; a longer body, which only MCP takes, streams on past it.
+# connection. It covers every body a route takes, 2 MiB at most; a longer one streams on past it to its refusal.
 (roadmap_doors_off) {
 }
 (roadmap_doors_on) {
