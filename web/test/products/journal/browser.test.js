@@ -777,6 +777,44 @@ test('Chromium: words a sign-in refuses stay on the screen unsaved, and reach th
   } finally { await context.close(); }
 });
 
+test('Chromium: words a sign-in refused join the account\'s page at the next key, where another tab let their claim leave meanwhile', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const page = await open(context, 'journal-seat-claim-left', null, { carry: true });
+    const other = await open(context, 'journal-seat-claim-left', null, { carry: true });
+    const textbox = page.getByRole('textbox', { name: 'Body' });
+    await textbox.fill('first words');
+    await saves(page, 1);
+
+    await textbox.fill('first words, and more');
+    await page.evaluate(async () => { window.helloAs = 'A'; await engine.signIn('A'); });
+    await page.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
+    // The account takes the claim beside the page it holds, and the other tab lets it leave.
+    await other.evaluate(async () => {
+      const { localDay } = await import('/src/products/journal/localDay.js');
+      await engine.write(null, (device) => {
+        const replica = device.activeReplica;
+        const rows = replica.deviceRows('journal');
+        for (const key of Object.keys(rows)) if (key.startsWith('pendingClaim:')) delete rows[key];
+        replica.outbox = replica.outbox.filter((entry) => entry.intent.cmd?.name !== 'journal.claimPage');
+        replica.putConfirmed('self/journal', { t: 'page', id: localDay(), seq: 1, rc: 1, ru: 1,
+          f: { mood: [null, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'],
+            documentStamp: [{ ms: 1, counter: 0, actor: 'srv' }, '1:0:srv'] },
+          x: { body: { text: 'account text\n\nfirst words', rev: 1, base: null } } });
+        replica.cursorOf('self/journal').booted = true;
+      }, ['self/journal']);
+    });
+    await page.waitForFunction(() => !Object.keys(engine.readDeviceRows('journal')).some((key) => key.startsWith('pendingClaim:')));
+
+    await textbox.press('End');
+    await textbox.pressSequentially(' again');
+    await saves(page, 2);
+    assert.deepEqual(await claimedDay(page), { shown: 'account text\n\nfirst words, and more again', claim: null, account: 'account text\n\nfirst words',
+      sent: ['account text\n\nfirst words, and more again'] });
+  } finally { await context.close(); }
+});
+
 // The day's claim as the browser holds it, watched as the room's engine watches it, and the account's answer to it.
 async function claimDay(page, latest) {
   await page.evaluate(async (latest) => {

@@ -53,7 +53,7 @@ export function usePages() {
     drafts.current.delete(writing.binding);
     const standing = engine.activeBinding();
     if (drafts.current.has(standing)) return;
-    const kept = { binding: standing, doc: writing.doc, saved: false, failed: true, typedUnder: writing.binding };
+    const kept = { binding: standing, doc: writing.doc, saved: false, failed: true, typedOver: writing.typedOver, typedUnder: writing.binding };
     drafts.current.set(standing, kept);
     setEditor(kept); setFailure(true);
   }, [engine]);

@@ -427,6 +427,28 @@ nonisolated final class ClockCountingReplica: Replica {
     #expect(app.journal.room?.days.map(\.document.body) == [joined] && app.journal.room?.days.first?.backup == .backedUp)
   }
 
+  // A text view that leaves in the middle of a composition tells no end of it; the next one's session begins without it.
+  @Test func anEditingSessionBeginsWithNothingComposed() throws {
+    let (_, app) = try JournalModelTests().fixture()
+    app.openJournal(); app.journal.editing = true
+    func shown() -> (view: JournalTextView, coordinator: JournalBodyText.Coordinator) {
+      let view = editor(app.journal.document.body).textView
+      let coordinator = JournalBodyText(text: Binding(get: { app.journal.document.body }, set: { app.journal.type($0) }), focused: .constant(true),
+                                        fontSize: 17, didCompose: { app.journal.composing = $0 }).makeCoordinator()
+      view.delegate = coordinator
+      return (view, coordinator)
+    }
+
+    let left = shown()
+    left.view.setMarkedText("\u{306B}", selectedRange: NSRange(location: 1, length: 0))
+    #expect(app.journal.save() && app.journal.typingUnsaved)
+    left.view.delegate = nil
+
+    let next = shown()
+    next.coordinator.textViewDidBeginEditing(next.view)
+    #expect(!app.journal.typingUnsaved && app.journal.document.body == "\u{306B}")
+  }
+
   @Test func reentrantBindingUpdateCannotRewindTyping() {
     let view = editor("A page.").textView
     var published = view.text ?? ""

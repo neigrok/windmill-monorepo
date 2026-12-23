@@ -245,7 +245,11 @@ struct JournalBodyText: UIViewRepresentable {
       if composing, textView.markedTextRange == nil, (textView.text ?? "").utf8.elementsEqual(parent.text.utf8) { composing = false }
       if !parent.editable && textView.selectedRange.length > 0 { parent.selection?.hold(textView, day: parent.day) }
     }
-    func textViewDidBeginEditing(_ textView: UITextView) { if !parent.focused { textView.resignFirstResponder() } }
+    // A session begins with nothing marked, whatever a text view that left in the middle of a composition last told.
+    func textViewDidBeginEditing(_ textView: UITextView) {
+      parent.didCompose(false)
+      if !parent.focused { textView.resignFirstResponder() }
+    }
     func textViewDidEndEditing(_ textView: UITextView) {
       composing = false
       if parent.focused { parent.focused = false }
