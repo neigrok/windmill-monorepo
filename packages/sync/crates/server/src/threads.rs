@@ -267,8 +267,7 @@ mod tests {
         let panicked: Result<Result<(), EngineRefusal>, ActionFault> = Panic::catch(asked).await;
         let next = threads.run(async { "next" }).await;
 
-        let panic = Panic::new(&"a synthetic bug");
-        assert_eq!(panicked, Err(ActionFault::Panicked(panic)));
+        assert_eq!(panicked, Err(ActionFault::Panicked(Panic)));
         assert_eq!(next, Ok("next"));
     }
 

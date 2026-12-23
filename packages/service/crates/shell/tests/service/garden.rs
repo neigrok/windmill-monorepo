@@ -34,7 +34,7 @@ fn garden() -> Product {
 }
 
 // The garden's tools, one to read by and one to write by.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum GardenTool {
     ListBeds,
     PlantBed,
@@ -77,22 +77,20 @@ impl Tools for GardenTools {
     ) -> Result<ToolAnswer, ToolRefusal> {
         let gardener = caller.account().as_str();
         let agent = caller.agent().as_str();
-        let (answer, effect, name) = match tool {
+        let (answer, effect) = match tool {
             GardenTool::ListBeds => (
                 json!({"beds": ["Roses"], "of": gardener, "through": agent}),
                 Effect::Read,
-                "garden_list_beds",
             ),
             GardenTool::PlantBed => (
                 json!({"planted": true, "of": gardener, "through": agent}),
                 Effect::Change {
                     shown_by: "list_beds",
                 },
-                "garden_plant_bed",
             ),
         };
 
-        ToolAnswer::new(answer, effect).map_err(|refusal| refusal.named(name))
+        Ok(ToolAnswer::new(answer, effect))
     }
 }
 
@@ -152,7 +150,7 @@ async fn started(variables: &Variables, watered: watch::Sender<usize>) -> Runnin
     };
     let internal = Router::new().route("/internal/seedlings", post(planted));
 
-    host.with_mcp(&mcp, GardenTools)
+    host.with_mcp(&mcp, GardenTools, 2)
         .unwrap()
         .with_worker(WateringWorker { watered })
         .listen(public, internal)

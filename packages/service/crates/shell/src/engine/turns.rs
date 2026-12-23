@@ -7,6 +7,7 @@ use sync_server::client::Client;
 use sync_server::errors::EngineRefusal;
 use sync_server::threads::EngineThreads;
 
+use crate::engine::tool_line::ToolPlace;
 use crate::errors::Unturned;
 
 // Server-origin work on the engine's threads, each account's in the turns its share has: half the threads at most.
@@ -40,8 +41,10 @@ impl AccountTurns {
             () = self.threads.closed() => return Err(Unturned::Threads(EngineRefusal::Closed)),
         };
 
-        // The work keeps its turn to its end, as the threads run it on after its caller is gone.
+        // The work keeps its turn, and its tool call's place, to its end, as the threads run it on after its caller is gone.
+        let place = ToolPlace::held();
         let ran = self.threads.run(async move {
+            let _place = place;
             let _share = share;
             let _turn = turn;
             work.await

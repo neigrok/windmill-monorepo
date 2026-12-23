@@ -31,7 +31,7 @@ impl ToolCall for GetSessions {
     type Out = ManySessionsOut;
 
     const EFFECT: Effect = Effect::Read;
-    const MOST_BYTES: usize = 262_144;
+    const MOST_BYTES: Option<usize> = Some(262_144);
 
     fn new(arguments: &Arguments<'_>) -> Result<Self, Refusal> {
         let asked = arguments.sent_ids("sessionIds")?;
