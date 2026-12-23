@@ -4,91 +4,65 @@ import RoadmapDomain
 import SyncCore
 import WindmillPlatform
 
-// The conversation (Roadmap · iOS 11.5 to 11.8): a sheet at medium over the live room, which pulls up to large and is large
-// while the keyboard is up; Close, Coach over the conversation's scope, and History and New Chat in one capsule; the thread,
-// with each answer's steps as links, its line of what Coach read, and each direct write's receipt; the composer at its foot.
-// History and What Coach Read are pushed inside it, with no composer. Over the New step form (05.11c) it shows the form's one
-// conversation, with no History or New Chat.
-struct CoachSheet: View {
-  enum Page: Hashable {
-    case history
-    case read(ID<CoachMessage>)
-  }
-
-  @Bindable var coach: RoadmapCoach
+// A chat's page (Roadmap · iOS F.11 to F.15, 11.5 to 11.8) on the room's stack: Coach over what the chat is about, with
+// History and New Chat; the thread, with each answer's steps as links, its line of what Coach read, and each direct write's
+// receipt; the composer at its foot. The keyboard comes with the page where the person came to ask, and stays down where
+// they came to read, at the answer. The page grows out of the foot it was opened from and goes back into it.
+struct RoadmapCoachPage: View {
+  let coach: RoadmapCoach
   let roadmap: RoadmapModel
-  @State private var path: [Page] = []
-  @State private var detent = PresentationDetent.medium
+  let chat: RoadmapCoach.Chat
+  @State private var reader = TranscriptReader()
+  @FocusState private var typing: Bool
 
   var body: some View {
-    NavigationStack(path: $path) {
-      CoachThreadView(coach: coach, roadmap: roadmap) { path.append(.read($0)) }
-        .modifier(CoachSheetTitle(title: String(localized: "Coach"), subtitle: scope))
-        .toolbar {
-          // The bar's controls are neutral, as the boards draw them; the accent stays with the thread's links.
-          ToolbarItem(placement: .cancellationAction) {
-            SheetClose(word: "Close") { coach.sheet = false }.tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-coach-close")
-          }
-          if coach.form == nil {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-              Button("History", systemImage: "clock.arrow.circlepath") { path.append(.history) }.tint(RoadmapPalette.ink)
-                .accessibilityIdentifier("roadmap-coach-history")
-              Button("New Chat", systemImage: "square.and.pencil") { coach.newChat() }.tint(RoadmapPalette.ink)
-                .accessibilityIdentifier("roadmap-coach-new-chat")
-            }
-          }
+    CoachThreadView(coach: coach, roadmap: roadmap, chat: chat, reader: reader)
+      .navigationBarTitleDisplayMode(.inline).roomTitle(String(localized: "Coach"), subtitle: subtitle)
+      .toolbar {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+          Button("History", systemImage: "clock.arrow.circlepath") { roadmap.path.append(.coachHistory) }.accessibilityIdentifier("roadmap-coach-history")
+          Button("New Chat", systemImage: "square.and.pencil") {
+            chat.thread = nil
+            typing = true
+          }.accessibilityIdentifier("roadmap-coach-new-chat")
         }
-        .navigationDestination(for: Page.self) { page in
-          switch page {
-          case .history: CoachHistoryView(coach: coach, roadmap: roadmap) { path.removeAll() }
-          case .read(let message): WhatCoachRead(coach: coach, roadmap: roadmap, message: message)
-          }
-        }
-        // The room's band stands in the sheet's foot over the composer while the sheet is up (11.12, 11.7b).
-        .roadmapFoot(roadmap, inSheet: true, holdsComposer: true) {
-          CoachComposer(coach: coach, entry: .sheet).padding(.horizontal, CapsuleLayout.margin(isTyping: coach.focused)).padding(.vertical, 6)
-        }
-    }
-    .tint(RoadmapPalette.accent)
-    .presentationDetents([.medium, .large], selection: $detent)
-    .presentationBackgroundInteraction(.enabled(upThrough: .medium))
-    .onChange(of: coach.focused) { _, focused in if focused { detent = .large } }
-    // A send from the sheet's composer asks to turn Coach on over the sheet itself; the sheet gone, a review in its place included, takes the ask.
-    .aiServicesAsk(coach.ask(over: .sheet), services: coach.services) { ask, answer in coach.answered(ask, answer) }
-    .onDisappear { coach.withdrawAsk(over: .sheet) }
-  }
-
-  // The scope, written only here (11.5): what the conversation is about, the roadmap's name, About the step it started from,
-  // or All roadmaps; and the New step form, of a conversation asked from it (05.11c, 05.15).
-  var scope: String {
-    _ = coach.revision
-    guard let treeId = coach.about?.treeId else { return String(localized: "All roadmaps") }
-    if let step = coach.about?.step, let label = roadmap.label(of: step, in: treeId) {
-      return String(localized: "About \(label)", comment: "The scope of a Coach conversation started from a step: the step's name")
-    }
-    guard coach.form != nil || coach.conversation?.form == .newStep else { return roadmap.title(of: treeId) }
-    return CoachHistoryView.newStep(roadmap.title(of: treeId))
-  }
-}
-
-// Coach over its subtitle: the system's own title and subtitle on iOS 26, and both in the principal slot before it.
-struct CoachSheetTitle: ViewModifier {
-  let title: String
-  let subtitle: String
-
-  func body(content: Content) -> some View {
-    if #available(iOS 26.0, *) {
-      content.navigationTitle(title).navigationSubtitle(subtitle).navigationBarTitleDisplayMode(.inline)
-    } else {
-      content.navigationBarTitleDisplayMode(.inline).toolbar {
-        ToolbarItem(placement: .principal) {
-          VStack(spacing: 0) {
-            Text(title).font(.headline)
-            Text(subtitle).font(.caption).foregroundStyle(RoadmapPalette.inkDim)
-          }
-        }
+      }.roomBar(.roadmap)
+      .roadmapFoot(roadmap, typing: typing, holdsComposer: true) {
+        CoachComposer(coach: coach, chat: chat, step: step, typing: $typing)
+          .padding(.horizontal, CapsuleLayout.margin(isTyping: typing)).padding(.vertical, 6)
       }
-    }
+      .background { RoadmapPalette.canvas.ignoresSafeArea() }
+      .tint(RoadmapPalette.accent)
+      // A send asks to turn Coach on over its own chat; the chat gone takes the ask.
+      .aiServicesAsk(coach.raisedAsk.flatMap { $0.chat === chat ? $0.ask : nil }, services: coach.services) { ask, answer in coach.answered(ask, answer) }
+      .onDisappear { coach.withdrawAsk() }
+      .onAppear(perform: open)
+  }
+
+  // The keyboard for a person who came to ask, and the answer for one who came to read. Back from a screen pushed over it, the
+  // page is as it was left. The focus is set as the page appears: on iOS 18 `defaultFocus` brings no keyboard through the zoom.
+  func open() {
+    guard let purpose = chat.opened else { return }
+    chat.opened = nil
+    typing = purpose == .ask
+    guard purpose == .read, let answer = coach.conversation(in: chat)?.messages.last, answer.isCoach, answer.state != .running, !answer.text.isEmpty else { return }
+    reader.reveal(CoachThreadView.answerRow(answer.id))
+  }
+
+  // The name of the step the chat is about, while its roadmap holds it.
+  var step: String? {
+    guard let treeId = chat.about.treeId, let step = chat.about.step else { return nil }
+    return roadmap.label(of: step, in: treeId)
+  }
+
+  // What the chat is about, written only here (F.11, F.14): the step's name, the roadmap's, or All roadmaps; and New Step,
+  // of a conversation an earlier version of the app began in its form.
+  var subtitle: String {
+    _ = coach.revision
+    guard let treeId = chat.about.treeId else { return String(localized: "All roadmaps") }
+    if let step { return step }
+    guard coach.conversation(in: chat)?.form == .newStep else { return roadmap.title(of: treeId) }
+    return CoachHistoryView.newStep(roadmap.title(of: treeId))
   }
 }
 
@@ -98,17 +72,18 @@ struct CoachThreadView: View {
   // What this room draws in the transcript itself.
   nonisolated enum Piece: Equatable, Identifiable, Sendable {
     case photo(CoachPicture)
-    case receipt(id: String, words: String, undone: Bool)
+    // A direct write's line, which opens its step where the room holds it.
+    case receipt(id: String, words: String, undone: Bool, opens: String?)
     case elsewhere(ID<CoachMessage>)
-    case stopped(ID<CoachMessage>)
+    case ended(ID<CoachMessage>, CoachMessageState)
     case proposal(ID<CoachProposal>, revision: Int)
 
     var id: String {
       switch self {
       case .photo(let picture): "photo-\(picture.id)"
-      case .receipt(let id, _, _): "receipt-\(id)"
+      case .receipt(let id, _, _, _): "receipt-\(id)"
       case .elsewhere(let message): "elsewhere-\(message)"
-      case .stopped(let message): "stopped-\(message)"
+      case .ended(let message, _): "ended-\(message)"
       case .proposal(let proposal, _): "proposal-\(proposal)"
       }
     }
@@ -116,24 +91,24 @@ struct CoachThreadView: View {
 
   let coach: RoadmapCoach
   let roadmap: RoadmapModel
-  let read: (ID<CoachMessage>) -> Void
-  @State private var reader = TranscriptReader()
+  let chat: RoadmapCoach.Chat
+  let reader: TranscriptReader
 
   var body: some View {
     let _ = coach.revision
-    let conversation = coach.conversation
+    let conversation = coach.conversation(in: chat)
     let content = TranscriptContent(conversation: conversation?.thread.id.description ?? "", asked: asked(in: conversation), rows: rows(in: conversation))
     CoachTranscript(content: content, style: .roadmap, reader: reader, live: {
       coach.live.map { LiveAnswer(row: Self.answerRow($0.message), text: $0.text) }
-    }, openReceipt: { footer in read(ID(RecordID(footer))) }, openLink: openLink) { piece in
+    }, openReceipt: { footer in roadmap.path.append(.coachRead(ID(RecordID(footer)))) }, openLink: openLink) { piece in
       pieceView(piece).padding(.horizontal, RoomSpace.inset)
-    }.background(RoadmapPalette.canvas)
+    }
   }
 
   // A step an answer names opens on its page; any other link is the system's.
   func openLink(_ url: URL) -> OpenURLAction.Result {
     guard url.scheme == "windmill-step", let step = url.host() else { return .systemAction }
-    roadmap.openStep(step, from: coach)
+    roadmap.go(to: .step(step, by: .link))
     return .handled
   }
 
@@ -178,17 +153,22 @@ struct CoachThreadView: View {
     for (index, held) in (message.receipts ?? []).enumerated() {
       guard let receipt = held.receipt else { continue }
       let words = CoachReceiptLine.words(receipt, undone: undone.contains(index))
-      rows.append(.piece(.receipt(id: "\(message.id)-\(index)", words: words, undone: undone.contains(index))))
+      let step = receipt.treeId == roadmap.standing ? roadmap.shown?.step(receipt.nodeId)?.id : nil
+      rows.append(.piece(.receipt(id: "\(message.id)-\(index)", words: words, undone: undone.contains(index), opens: step)))
     }
 
     if message.state == .running, running == nil { rows.append(.piece(.elsewhere(message.id))) }
 
-    // A turn of the New step form stopped, or cut short as the form closed (05.15).
-    if message.state == .stopped, conversation.form == .newStep { rows.append(.piece(.stopped(message.id))) }
-
     // Each proposal the answer minted, as its card (11.9).
     let proposals = conversation.proposals(of: message.id).compactMap { coach.proposal($0) }
-    return rows + proposals.map { .piece(.proposal($0.record.id, revision: coach.revision)) }
+    rows += proposals.map { .piece(.proposal($0.record.id, revision: coach.revision)) }
+
+    // An answer that ended with nothing to show for it says how it ended, one an earlier version of the app left running in
+    // its New step form among them; the last one's notice says it over the composer while it stands there.
+    let isSilent = text.isEmpty && proposals.isEmpty && message.receipts?.isEmpty != false
+    let isNoticed = chat.notice != nil && message.id == conversation.messages.last?.id
+    if message.state != .running, isSilent, !isNoticed { rows.append(.piece(.ended(message.id, message.state))) }
+    return rows
   }
 
   static func answerRow(_ message: ID<CoachMessage>) -> String { "answer-\(message)" }
@@ -196,19 +176,28 @@ struct CoachThreadView: View {
   @ViewBuilder func pieceView(_ piece: Piece) -> some View {
     switch piece {
     case .photo(let picture): photo(picture)
-    case .receipt(_, let words, let undone):
-      note(words, symbol: undone ? "arrow.counterclockwise" : "checkmark").accessibilityIdentifier("roadmap-coach-receipt")
+    case .receipt(_, let words, let undone, let step):
+      Group {
+        if let step { Button { roadmap.go(to: .step(step, by: .link)) } label: { receipt(words, undone: undone, opens: true) }.buttonStyle(.plain) }
+        else { receipt(words, undone: undone, opens: false) }
+      }.accessibilityIdentifier("roadmap-coach-receipt")
     case .elsewhere: Text("Answering on another device…").font(.footnote).foregroundStyle(RoadmapPalette.inkDim)
-    case .stopped: note(String(localized: "Stopped"), symbol: "stop.fill").accessibilityIdentifier("roadmap-coach-stopped")
+    case .ended(_, let state): Text(Self.ending(state)).font(.footnote).foregroundStyle(RoadmapPalette.inkDim).accessibilityIdentifier("roadmap-coach-ended")
     case .proposal(let id, _):
-      if let shown = coach.conversation?.proposals.first(where: { $0.proposal.id == id }), let proposal = coach.proposal(shown) {
+      if let shown = coach.conversation(in: chat)?.proposals.first(where: { $0.proposal.id == id }), let proposal = coach.proposal(shown) {
         CoachProposalCard(coach: coach, proposal: proposal)
       }
     }
   }
 
-  func note(_ words: String, symbol: String) -> some View {
-    Label(words, systemImage: symbol).font(.footnote).foregroundStyle(RoadmapPalette.inkDim).frame(maxWidth: .infinity, alignment: .leading)
+  // What a direct write did (F.15), with a chevron where a tap opens its step.
+  func receipt(_ words: String, undone: Bool, opens: Bool) -> some View {
+    HStack(spacing: 10) {
+      Image(systemName: undone ? "arrow.counterclockwise" : "checkmark.circle").foregroundStyle(undone ? RoadmapPalette.inkDim : RoadmapPalette.accent)
+        .accessibilityHidden(true)
+      Text(words).font(.subheadline.weight(.medium)).foregroundStyle(undone ? RoadmapPalette.inkDim : RoadmapPalette.ink)
+      if opens { DoorChevron(room: .roadmap) }
+    }.frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .leading).contentShape(Rectangle())
   }
 
   // The photo this phone keeps, or a square saying it is not on this phone.
@@ -223,6 +212,15 @@ struct CoachThreadView: View {
     }
     .frame(width: 132, height: 132).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)).frame(maxWidth: .infinity, alignment: .trailing)
     .accessibilityIdentifier("roadmap-coach-question-photo")
+  }
+
+  // How an answer with nothing else to show ended, in gym Coach's words.
+  static func ending(_ state: CoachMessageState) -> String {
+    switch state {
+    case .stopped: String(localized: "Stopped.")
+    case .declined: String(localized: "Coach declined to answer this.")
+    case .completed, .failed, .interrupted, .running: String(localized: "Coach couldn’t finish. Ask again.")
+    }
   }
 
   // The question an answer answers: the person's message said before it.
@@ -243,9 +241,10 @@ struct CoachThreadView: View {
     return String(localized: "Read your roadmap · \(steps) steps", locale: .app, comment: "Under a Coach answer: how many steps Coach read")
   }
 
-  // Each step of the conversation's roadmap an answer names is a link to the step's page (11.5).
+  // Each step an answer names is a link to the step's page (11.5), where the page stands in the room of the roadmap the
+  // conversation is about.
   func links(treeId: String?) -> AnswerLinks {
-    guard let treeId else { return .none }
+    guard let treeId, treeId == roadmap.standing else { return .none }
     return AnswerLinks(roadmap.steps(of: treeId).compactMap { step in
       URL(string: "windmill-step://\(step.id)").map { AnswerLinks.Target(name: step.label, url: $0) }
     })
@@ -254,23 +253,24 @@ struct CoachThreadView: View {
 
 // History (11.7): one list of every conversation, the open roadmap's first, each tagged with its roadmap, All roadmaps or the
 // step it is about, with the proposal it minted, and its day by the phone's clock; the title menu filters by roadmap, and a
-// swipe deletes, held with the room's band and its Undo at the foot. No composer.
+// swipe deletes, which asks once on the row and is final. No composer.
 struct CoachHistoryView: View {
   let coach: RoadmapCoach
   let roadmap: RoadmapModel
-  let opened: () -> Void
   @State private var only: String?
+  // The conversation whose delete is asked.
+  @State private var asked: ID<CoachThread>?
 
   var body: some View {
     let _ = coach.revision
-    let history = coach.history()
+    let history = coach.history(under: roadmap.standing)
     let now = coach.now()
     let keep = { (row: CoachHistory.Row) in only == nil || row.thread.treeId == only }
     List {
       Section { ForEach((history?.current ?? []).filter(keep)) { line($0, now: now) } }
       let other = (history?.other ?? []).filter(keep)
       if !other.isEmpty { Section("Other conversations") { ForEach(other) { line($0, now: now) } } }
-    }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(RoadmapPalette.canvas)
+    }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background { RoadmapPalette.canvas.ignoresSafeArea() }
       .navigationTitle("History").navigationBarTitleDisplayMode(.inline)
       .toolbarTitleMenu {
         Picker("Roadmap", selection: $only) {
@@ -278,31 +278,42 @@ struct CoachHistoryView: View {
           ForEach(roadmap.roadmaps, id: \.id) { listed in Text(listed.name).tag(Optional(listed.id)) }
         }
       }
-      .roadmapFoot(roadmap, inSheet: true) {}
+      .roadmapFoot(roadmap) {}
   }
 
-  // A row opens its conversation in the sheet, a chevron at its trailing end as a row that opens one shows.
+  // A row opens its conversation in its chat, a chevron at its trailing end as a row that opens one shows.
   func line(_ row: CoachHistory.Row, now: Instant?) -> some View {
-    Button {
-      coach.show(row.thread.id)
-      opened()
-    } label: {
-      HStack {
+    Button { coach.show(row.thread, in: roadmap) } label: {
+      HStack(spacing: 12) {
         LabeledContent {
-          Text(row.at.map { Self.day($0, now: now) } ?? "")
+          Text(row.at.map { Self.day($0, now: now) } ?? "").foregroundStyle(RoadmapPalette.inkDim)
         } label: {
           Text(row.thread.title).foregroundStyle(RoadmapPalette.ink).lineLimit(1)
           Text(tag(row)).font(.caption).foregroundStyle(RoadmapPalette.inkDim).lineLimit(1)
         }
-        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkFaint)
+        DoorChevron(room: .roadmap)
       }
     }.listRowBackground(RoadmapPalette.card).accessibilityIdentifier("roadmap-coach-history-row")
       .swipeActions(edge: .trailing) {
-        Button("Delete", role: .destructive) { coach.delete(row.thread.id) }
+        // The conversation Coach is answering in stays until it has.
+        if coach.running?.turn.thread != row.thread.id { Button("Delete", role: .destructive) { asked = row.thread.id } }
+      }
+      .confirmationDialog("Delete this conversation?", isPresented: Binding(get: { asked == row.thread.id }, set: { if !$0 { asked = nil } }),
+                          titleVisibility: .visible) {
+        Button("Delete Conversation", role: .destructive) { coach.delete(row.thread.id) }
+      } message: {
+        Text(Self.deleteMessage(row.proposal))
       }
   }
 
-  // A row's tag: what the conversation is about, the New step form it was asked from (05.15), and the proposal it minted, its
+  // What the question says goes with the conversation (F.30): the changes of its proposal, while they wait for an answer.
+  static func deleteMessage(_ proposal: CoachHistory.Row.Proposal?) -> String {
+    let final = String(localized: "You can’t undo this.")
+    guard let proposal, proposal.state == .pending else { return final }
+    return "\(DeleteQuestion.goes(ProposalWords.count(proposal.changes), count: proposal.changes)) \(final)"
+  }
+
+  // A row's tag: what the conversation is about, New Step where an earlier version of the app began it in its form, and the proposal it minted, its
   // changes counted and its state where it is not pending; one out of date by its state alone, as 11.7 draws it, since
   // nothing of it can be applied.
   func tag(_ row: CoachHistory.Row) -> String {
@@ -329,7 +340,7 @@ struct CoachHistoryView: View {
     return parts.joined(separator: " · ")
   }
 
-  // A conversation asked from the New step form: its roadmap's name, and the form's.
+  // A conversation an earlier version of the app began in its New step form: its roadmap's name, and the form's.
   static func newStep(_ roadmap: String) -> String {
     String(localized: "\(roadmap) · New Step", comment: "The scope of a Coach conversation asked from the New step form: the roadmap's name")
   }
@@ -355,7 +366,7 @@ struct WhatCoachRead: View {
 
   var body: some View {
     let _ = coach.revision
-    let calls = coach.conversation?.messages.first { $0.id == message }?.calls ?? []
+    let calls = coach.calls(of: message)
     List {
       Section {
         ForEach(Array(rows(calls).enumerated()), id: \.offset) { _, row in
@@ -367,7 +378,7 @@ struct WhatCoachRead: View {
           }.listRowBackground(RoadmapPalette.card).accessibilityIdentifier("roadmap-coach-read-row")
         }
       } footer: { Text("A step read twice counts once.") }
-    }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background(RoadmapPalette.canvas)
+    }.listStyle(.insetGrouped).scrollContentBackground(.hidden).background { RoadmapPalette.canvas.ignoresSafeArea() }
       .navigationTitle("What Coach Read").navigationBarTitleDisplayMode(.inline)
   }
 
@@ -409,37 +420,6 @@ struct WhatCoachRead: View {
   }
 }
 
-// Coach's sheet over the room, while a conversation or a review is open (11.5, 11.10).
-struct CoachSheets: ViewModifier {
-  let roadmap: RoadmapModel
-  let app: AppModel
-
-  func body(content: Content) -> some View {
-    if let coach = roadmap.coach {
-      // One sheet: the conversation, or the review in its place, which gives way to it again on Apply, Reject or Close.
-      // While the New step form stands, the conversation is raised over the form, not over the room.
-      // A send from the room's composer asks to turn Coach on over the room.
-      content
-        .sheet(isPresented: Binding(get: { coach.form == nil && (coach.sheet || coach.reviewing != nil) }, set: { shown in
-          guard !shown else { return }
-          (coach.sheet, coach.reviewing) = (false, nil)
-        })) {
-          Group {
-            if coach.reviewing != nil {
-              CoachReviewSheet(coach: coach, roadmap: roadmap).presentationDetents([.large])
-            } else {
-              CoachSheet(coach: coach, roadmap: roadmap)
-            }
-          }.environment(app)
-        }
-        .aiServicesAsk(coach.ask(over: .room), services: coach.services) { ask, answer in coach.answered(ask, answer) }
-        .onDisappear { coach.withdrawAsk(over: .room) }
-    } else {
-      content
-    }
-  }
-}
-
 // What Coach's screens read of the person's roadmaps from the room's last read of the copy.
 extension RoadmapModel {
   // A roadmap's name as the room's list shows it.
@@ -454,11 +434,5 @@ extension RoadmapModel {
 
   func label(of step: String, in treeId: String) -> String? {
     account.trees.first { $0.id == treeId }?.nodes.first { $0.id == step }?.label
-  }
-
-  // A step an answer names opens on its page in the room, under the sheet, which settles at medium.
-  func openStep(_ step: String, from coach: RoadmapCoach) {
-    guard let open = shown, open.step(step) != nil else { return }
-    path = [.step(step, by: .link)]
   }
 }

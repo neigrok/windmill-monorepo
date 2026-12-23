@@ -64,8 +64,8 @@ import RoadmapLayout
   }
 
   // Roadmap · iOS 04.1, 04.2 and the kit's Graph node, in the night's colour roles: a Done disc solid in its kind's
-  // colour over the canvas's dot, and the crowned root wider; an Up next disc inside its accent halo; a Locked disc in
-  // its kind's locked fill, ring and dot; the selected step ringed in ink in place of its halo; a link lit where it
+  // colour over the canvas's dot, and the crowned root wider; an Up next disc inside its accent ring; a Locked disc in
+  // its kind's locked fill, ring and dot; the selected step ringed in ink in place of its own ring; a link lit where it
   // leaves a done step.
   @Test func eachStepIsDrawnInItsStatesFormAndEachLinkLitOrNot() async throws {
     let picture = try await learnToSail()
@@ -88,8 +88,8 @@ import RoadmapLayout
       "the root's dot \(by("choose", 0, 0))", "the root's disc \(by("choose", 20, 0))", "the root's rim \(by("choose", -29, 0))",
       "past the root's rim \(by("choose", -36, 0))",
       "a Done disc \(by("parts", 12, 0))", "a Done disc's rim \(by("parts", 0, -19))", "past a Done disc's rim \(by("rig", 0, 24))",
-      "an Up next dot \(by("tie", 0, 0))", "an Up next disc \(by("tie", -12, 0))", "an Up next halo \(by("tie", -22, 0))",
-      "past an Up next halo \(by("tie", -29, 0))",
+      "an Up next dot \(by("tie", 0, 0))", "an Up next disc \(by("tie", -12, 0))", "inside an Up next ring \(by("tie", -21, 0))",
+      "an Up next ring \(by("tie", -24.5, 0))", "past an Up next ring \(by("tie", -29, 0))",
       "the selected disc \(by("read", 12, 0))", "inside the selected ring \(by("read", 0, 22))", "the selected ring \(by("read", 0, 25.95))",
       "past the selected ring \(by("read", 0, 30))",
       "a Locked dot \(by("leave", 0, 0))", "a Locked fill \(by("leave", 12, 0))", "a Locked ring \(by("leave", 0, 19.3))",
@@ -98,7 +98,8 @@ import RoadmapLayout
     ] == [
       "the root's dot #0B0B0C", "the root's disc #D98B5F", "the root's rim #D98B5F", "past the root's rim #0B0B0C",
       "a Done disc #7BA6B8", "a Done disc's rim #7BA6B8", "past a Done disc's rim #0B0B0C",
-      "an Up next dot #0B0B0C", "an Up next disc #9DAF5C", "an Up next halo #32241C", "past an Up next halo #0B0B0C",
+      "an Up next dot #0B0B0C", "an Up next disc #9DAF5C", "inside an Up next ring #0B0B0C",
+      "an Up next ring #D08A5E", "past an Up next ring #0B0B0C",
       "the selected disc #7BA6B8", "inside the selected ring #0B0B0C", "the selected ring #F2F0EB", "past the selected ring #0B0B0C",
       "a Locked dot #74462C", "a Locked fill #3F2A1D", "a Locked ring #5F3B26",
       "another kind's Locked fill #31311D", "a third kind's Locked fill #413318",

@@ -4,12 +4,12 @@ import XCTest
 // The Roadmap room's own writes against tools/roadmap-e2e/drive_stack.py (Roadmap on iOS §3, §7.1, §7.2, §10): each case
 // begins with accounts of its own, a browser of the account plants *Learn to sail*'s six steps where the case needs a
 // roadmap, and the browser reads by sync what the phone wrote. A roadmap made signed out joins the account at sign-in;
-// the phone and a browser edit one roadmap at once, and a step the phone edits while the browser deletes it comes back;
-// a step's form holding words stays when the browser's delete of its step reaches the phone, and Save brings the step back;
-// a shared link says it needs a connection while the server does not answer, and opens once it does;
-// changes made away from the server to a roadmap a browser deletes are set aside, copied and discarded; a delete the
-// phone leaves behind lands, and its Undo goes with the app; a pasted plan is planted, pasted steps are added and taken
-// back by Undo; and Activity shows a browser's completion once it has synced. Each case ends with what the stack saw.
+// the phone and a browser edit one roadmap at once, and a step the phone edits while the browser deletes it comes back; a
+// step's page holding words stays when the browser's delete of its step reaches the phone, and the check brings the step back;
+// a shared link says it needs a connection while the server does not answer, and opens once it does; changes made away
+// from the server to a roadmap a browser deletes are set aside, copied and discarded; a delete lands though the phone
+// leaves at once; a pasted plan is planted, and pasted steps are added; and Activity shows a browser's completion once it
+// has synced. Each case ends with what the stack saw.
 @MainActor final class RoadmapSyncIntegrationFlowTests: XCTestCase {
   override func setUp() { continueAfterFailure = false }
 
@@ -62,6 +62,11 @@ import XCTest
     app.buttons["roadmap-complete"].tap()
     try stack.edit(tree, [["rename": "Tie a bowline", "to": "Tie a reef knot"]])
     app.navigationBars.buttons.element(boundBy: 0).tap()
+    // The completed row holds the Board as it was drawn, here as long as a band stands; the Graph and back settles it.
+    for view in ["Graph", "Board"] {
+      XCTAssertTrue(app.roadmapView(view).waitForHittable(timeout: 10))
+      app.roadmapView(view).tap()
+    }
     XCTAssertTrue(app.roadmapStep("Tie a reef knot").waitForExistence(timeout: 60), "the browser's rename reaches the phone")
     XCTAssertTrue(app.staticTexts["2 of 6 done"].exists)
     stack.wait("the phone's completion reaches the browser") { read in
@@ -70,69 +75,55 @@ import XCTest
 
     try stack.away()
     try stack.edit(tree, [["delete": "Read the wind"], ["delete": "Tie a reef knot"]])
-    XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
-    app.buttons["roadmap-new-step"].tap()
-    let name = app.textFields["roadmap-form-name"]
-    XCTAssertTrue(name.waitForExistence(timeout: 10))
-    name.tap()
+    let name = app.openNewStep()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     name.typeText("Reefing basics")
-    app.buttons["roadmap-form-requires"].tap()
-    XCTAssertTrue(app.roadmapChoice("Read the wind").waitForExistence(timeout: 5))
-    app.roadmapChoice("Read the wind").tap()
-    app.leaveRoadmapList("Requires")
-    app.buttons["roadmap-form-commit"].tap()
+    app.stepField("roadmap-new-step-line").tap()
+    app.chooseStep("Read the wind", in: "Requires")
+    app.buttons["roadmap-new-step-create"].tap()
     XCTAssertTrue(app.roadmapStep("Reefing basics").waitForExistence(timeout: 10))
     stack.page(of: "Tie a reef knot", in: app)
-    app.buttons["roadmap-step-edit"].tap()
-    XCTAssertTrue(app.navigationBars["Edit Step"].waitForExistence(timeout: 10))
-    let description = app.descendants(matching: .any)["roadmap-form-description"]
-    XCTAssertTrue(description.waitForHittable(timeout: 10))
-    description.tap()
-    description.typeText(" Practise it on the dock.")
-    app.buttons["roadmap-form-commit"].tap()
-    XCTAssertTrue(app.staticTexts["Tie a reef knot saved"].waitForExistence(timeout: 10))
+    app.describeStep("Practise it on the dock.")
+    app.buttons["roadmap-edit-save"].tap()
+    XCTAssertTrue(app.buttons["roadmap-edit-save"].waitForNonExistence(timeout: 10))
     app.navigationBars.buttons.element(boundBy: 0).tap()
     XCTAssertTrue(app.buttons["roadmap-new-step"].waitForHittable(timeout: 10))
     try stack.back()
     stack.kick(app)
 
-    XCTAssertTrue(app.staticTexts["Reefing basics synced · it now follows Name the boat parts"].waitForExistence(timeout: 90))
+    XCTAssertTrue(app.roadmapBand.waitForLabel("Reefing basics synced, Now follows Name the boat parts", timeout: 90))
     stack.wait("both phones' changes stand for the browser") { read in
       guard let plan = read.roadmap("E2E Plan") else { return false }
       return plan.step("Read the wind") == nil && plan.step("Reefing basics")?.follows == ["Name the boat parts"] && plan.step("Tie a reef knot") != nil
     }
     XCTAssertTrue(app.roadmapStep("Tie a reef knot").exists && !app.roadmapStep("Read the wind").exists)
-    XCTAssertFalse(app.staticTexts["Tie a reef knot is back · you edited it while it was removed elsewhere"].exists)
+    XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "Tie a reef knot is back")).firstMatch.exists)
     try stack.end(words: ["E2E Plan", "Tie a reef knot", "Reefing basics", "Name the boat parts", "Practise it on the dock"],
                   events: ["roadmap_board_step_action", "roadmap_board_create", "roadmap_step_edit", "roadmap_board_edit", "roadmap_landing"])
   }
 
-  // Roadmap on the engine §6 and INV-1: the phone types in Tie a bowline's form while a browser deletes the step. The delete
-  // reaches the phone with the form open, which stays with the words and offers Delete Step no more; Save brings the step
-  // back with them, the band says so once the phone reads it back, and the browser reads the step again.
-  func testAStepFormHoldingWordsStaysWhenABrowserDeletesItsStep() throws {
+  // Roadmap on the engine §6 and INV-1: the phone writes Tie a bowline's description while a browser deletes the step. The
+  // delete reaches the phone with the page open, which stays with the words, says the step is gone and has no … menu; the
+  // check brings the step back with them, the band says so once the phone reads it back, and the browser reads the step
+  // again.
+  func testAPageHoldingWordsStaysWhenABrowserDeletesItsStep() throws {
     let stack = try RoadmapStack(self)
     let tree = try stack.plant("E2E Plan", done: ["Choose a sailing course"])
     let app = stack.launch()
     XCTAssertTrue(app.staticTexts["1 of 6 done"].waitForExistence(timeout: 90))
     stack.page(of: "Tie a bowline", in: app)
-    app.buttons["roadmap-step-edit"].tap()
-    XCTAssertTrue(app.navigationBars["Edit Step"].waitForExistence(timeout: 10))
-    let description = app.descendants(matching: .any)["roadmap-form-description"]
-    let deleteStep = app.descendants(matching: .any)["roadmap-form-delete"]
-    XCTAssertTrue(description.waitForHittable(timeout: 10))
-    description.tap()
-    description.typeText(" Tied with eyes closed.")
-    XCTAssertTrue(deleteStep.exists, "the form offers Delete Step while its step stands")
+    let description = app.stepField("roadmap-step-description"), gone = app.stepField("roadmap-step-gone")
+    app.describeStep("Tied with eyes closed.")
+    XCTAssertTrue(app.buttons["roadmap-step-more"].exists && !gone.exists)
 
     try stack.edit(tree, [["delete": "Tie a bowline"]])
-    XCTAssertTrue(deleteStep.waitForNonExistence(timeout: 60), "the browser's delete reaches the phone with the form open")
-    XCTAssertTrue(app.navigationBars["Edit Step"].exists)
-    XCTAssertTrue((description.value as? String)?.contains("Tied with eyes closed.") == true, "the form keeps the words")
-    app.buttons["roadmap-form-commit"].tap()
-    XCTAssertTrue(app.staticTexts["Tie a bowline saved"].waitForExistence(timeout: 10))
-    stack.kick(app)
-    XCTAssertTrue(app.staticTexts["Tie a bowline is back · you edited it while it was removed elsewhere"].waitForExistence(timeout: 90))
+    XCTAssertTrue(gone.waitForExistence(timeout: 60), "the browser's delete reaches the phone with the page open")
+    XCTAssertTrue(gone.label == "The step was deleted elsewhere." && !app.buttons["roadmap-step-more"].exists)
+    XCTAssertTrue((description.value as? String)?.contains("Tied with eyes closed.") == true, "the page keeps the words")
+    app.buttons["roadmap-edit-save"].tap()
+    XCTAssertTrue(gone.waitForNonExistence(timeout: 10) && app.roadmapStepPage("Tie a bowline"))
+    app.navigationBars.buttons.element(boundBy: 0).tap()
+    XCTAssertTrue(app.roadmapBand.waitForLabel("Tie a bowline is back, You edited it while it was removed elsewhere", timeout: 90))
     stack.wait("the browser reads Tie a bowline back") { $0.roadmap("E2E Plan")?.step("Tie a bowline") != nil }
     try stack.end(words: ["E2E Plan", "Tie a bowline", "Tied with eyes closed"],
                   events: ["roadmap_step_edit", "roadmap_board_edit", "roadmap_landing"])
@@ -179,20 +170,20 @@ import XCTest
 
     try stack.away()
     try stack.deleteRoadmap(refit)
-    app.buttons["roadmap-new-step"].tap()
-    let name = app.descendants(matching: .any)["roadmap-form-name"]
-    XCTAssertTrue(name.waitForHittable(timeout: 10))
-    name.tap()
+    let name = app.openNewStep()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10))
     name.typeText("Anchor at night")
-    app.buttons["roadmap-form-commit"].tap()
+    app.buttons["roadmap-new-step-create"].tap()
     XCTAssertTrue(app.roadmapStep("Anchor at night").waitForExistence(timeout: 10))
     stack.page(of: "Read the wind", in: app)
-    app.buttons["roadmap-add-note"].tap()
-    let note = app.textViews["roadmap-note-field"]
+    app.stepField("roadmap-new-subtask").tap()
+    XCTAssertTrue(app.buttons["roadmap-line-note"].waitForHittable(timeout: 10))
+    app.buttons["roadmap-line-note"].tap()
+    let note = app.stepField("roadmap-note-field")
     XCTAssertTrue(note.waitForExistence(timeout: 10) && app.keyboards.firstMatch.waitForExistence(timeout: 10))
     note.typeText("Two on, two off, from dusk.")
-    app.buttons["roadmap-note-done"].tap()
-    XCTAssertTrue(app.buttons["roadmap-note"].waitForLabel("Two on, two off, from dusk."))
+    app.buttons["roadmap-edit-save"].tap()
+    XCTAssertTrue(app.stepField("roadmap-note").waitForLabel("Two on, two off, from dusk."))
     app.navigationBars.buttons.element(boundBy: 0).tap()
     try stack.back()
     stack.kick(app)
@@ -228,38 +219,27 @@ import XCTest
                   events: ["roadmap_sheet", "roadmap_board_create", "roadmap_board_workspace", "roadmap_write_cannot_land", "roadmap_kept"])
   }
 
-  // Roadmap on iOS §3: a delete is held with Undo, and Undo inside the hold keeps the step for the browser too; a delete
-  // held when the phone goes to the home screen lands at once, the browser reads it gone, and back at the front the band
-  // has gone with its Undo.
-  func testADeleteHeldWhenTheAppLeavesLandsAndItsUndoGoesWithIt() throws {
+  // Roadmap on iOS §3: a delete is written and released at once, so the browser reads the step gone though the phone goes to
+  // the home screen right after it.
+  func testADeleteLandsThoughTheAppLeavesAtOnce() throws {
     let stack = try RoadmapStack(self)
     try stack.plant("E2E Plan", done: ["Choose a sailing course"])
     let app = stack.launch()
-    let undo = app.buttons["roadmap-undo"]
     XCTAssertTrue(app.staticTexts["1 of 6 done"].waitForExistence(timeout: 90))
-    let delete = { (step: String) in
-      XCTAssertTrue(app.roadmapStep(step).waitForHittable(timeout: 10))
-      app.roadmapStep(step).swipeLeft()
-      XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
-      app.buttons["Delete"].tap()
-      XCTAssertTrue(app.buttons["Delete Step"].waitForExistence(timeout: 5))
-      app.buttons["Delete Step"].tap()
-      XCTAssertTrue(app.staticTexts["\(step) deleted"].waitForExistence(timeout: 10) && undo.exists)
-    }
-    delete("Read the wind")
-    undo.tap()
-    XCTAssertTrue(app.roadmapStep("Read the wind").waitForExistence(timeout: 10) && app.staticTexts["1 of 6 done"].exists)
-    stack.wait("the delete taken back inside its hold leaves the step for the browser") { $0.roadmap("E2E Plan")?.steps.count == 6 }
-
-    delete("Tie a bowline")
+    XCTAssertTrue(app.roadmapStep("Tie a bowline").waitForHittable(timeout: 10))
+    app.roadmapStep("Tie a bowline").swipeLeft()
+    XCTAssertTrue(app.buttons["Delete"].waitForExistence(timeout: 5))
+    app.buttons["Delete"].tap()
+    XCTAssertTrue(app.buttons["Delete Step"].waitForExistence(timeout: 5))
+    app.buttons["Delete Step"].tap()
+    XCTAssertTrue(app.staticTexts["1 of 5 done"].waitForExistence(timeout: 10))
     XCUIDevice.shared.press(.home)
-    stack.wait("the delete left behind lands while the app is away") { read in
+    stack.wait("the delete lands while the app is away") { read in
       read.roadmap("E2E Plan")?.step("Tie a bowline") == nil && read.roadmap("E2E Plan")?.steps.count == 5
     }
     app.activate()
     XCTAssertTrue(app.staticTexts["1 of 5 done"].waitForExistence(timeout: 30))
-    XCTAssertFalse(undo.exists || app.roadmapStep("Tie a bowline").exists)
-    try stack.end(words: ["E2E Plan", "Read the wind", "Tie a bowline"], events: ["roadmap_board_delete", "roadmap_board_undo"])
+    try stack.end(words: ["E2E Plan", "Tie a bowline"], events: ["roadmap_board_delete"])
   }
 
   // Roadmap · iOS 01.6 and 01.8, signed in to an account with no roadmap: a copied plan pasted into New Roadmap is read
@@ -287,7 +267,6 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Pasted plan"].waitForExistence(timeout: 10))
     XCTAssertTrue(name.waitForValue("E2E Cruise") && create.isEnabled)
     create.tap()
-    XCTAssertTrue(app.staticTexts["Roadmap planted · 10 steps · 2 already done"].waitForExistence(timeout: 10))
     XCTAssertTrue(app.staticTexts["2 of 10 done"].waitForExistence(timeout: 10))
     stack.wait("the planted plan reaches the browser") { read in
       guard let cruise = read.roadmap("E2E Cruise") else { return false }
@@ -298,8 +277,8 @@ import XCTest
   }
 
   // Roadmap · iOS 02.16 to 02.18: a list the app copied is read back by Paste Steps under the roadmap's starting step and
-  // added with its mark, which the browser reads; Undo takes the paste back whole, for the browser too.
-  func testStepsPastedIntoARoadmapAreTakenBackByUndo() throws {
+  // added with its mark, which the browser reads.
+  func testStepsPastedIntoARoadmapReachABrowser() throws {
     let stack = try RoadmapStack(self)
     try stack.plant("E2E Plan", done: ["Choose a sailing course"])
     let app = stack.launch(copying: "## Day sail\n- [x] Check the forecast\n- Plan the passage\n- Brief the crew\n- Pack the boat")
@@ -307,18 +286,11 @@ import XCTest
     app.pasteSteps()
     XCTAssertTrue(app.buttons["roadmap-paste-add"].waitForExistence(timeout: 10))
     app.buttons["roadmap-paste-add"].tap()
-    XCTAssertTrue(app.staticTexts["Added 5 steps"].waitForExistence(timeout: 10) && app.buttons["roadmap-undo"].exists)
-    XCTAssertTrue(app.staticTexts["2 of 11 done"].waitForExistence(timeout: 5))
+    XCTAssertTrue(app.staticTexts["2 of 11 done"].waitForExistence(timeout: 10))
     stack.wait("the pasted steps reach the browser") { read in
       read.roadmap("E2E Plan")?.steps.count == 11 && read.roadmap("E2E Plan")?.step("Check the forecast")?.done == true
     }
-    app.buttons["roadmap-undo"].tap()
-    XCTAssertTrue(app.staticTexts["1 of 6 done"].waitForExistence(timeout: 10))
-    XCTAssertFalse(app.roadmapStep("Day sail").exists)
-    stack.wait("their Undo reaches the browser") { read in
-      read.roadmap("E2E Plan")?.steps.count == 6 && read.roadmap("E2E Plan")?.step("Day sail") == nil
-    }
-    try stack.end(words: ["E2E Plan", "Day sail", "Check the forecast", "Plan the passage"], events: ["roadmap_board_create", "roadmap_board_undo"])
+    try stack.end(words: ["E2E Plan", "Day sail", "Check the forecast", "Plan the passage"], events: ["roadmap_board_create"])
   }
 
   // Roadmap · iOS 01.13b: a completion made in a browser reaches the phone by sync, and Activity, a read of the phone's
@@ -330,9 +302,7 @@ import XCTest
     XCTAssertTrue(app.staticTexts["1 of 6 done"].waitForExistence(timeout: 90))
     try stack.edit(tree, [["complete": "Name the boat parts"]])
     XCTAssertTrue(app.staticTexts["2 of 6 done"].waitForExistence(timeout: 60), "the browser's completion reaches the phone")
-    stack.title("E2E Plan", in: app).tap()
-    XCTAssertTrue(app.buttons["Activity"].waitForExistence(timeout: 5))
-    app.buttons["Activity"].tap()
+    app.openRoadmapDetails("E2E Plan", page: "activity")
     XCTAssertTrue(app.navigationBars["Activity"].waitForExistence(timeout: 10))
     let row = { (words: String) in
       app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "roadmap-activity-row", words)).firstMatch

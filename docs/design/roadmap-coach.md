@@ -21,7 +21,7 @@ self-development, with roadmap tools as its local executors.
 | Section | Figma | Holds |
 |---|---|---|
 | 00 · Read me | [`689:4928`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=689-4928) | What the page holds and how to read it |
-| The iPhone | [`1449:15828`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) (Roadmap · iOS, section 11) | The composer, a turn, direct writes, the conversation sheet, History, the card and its review, a photo, access states |
+| The iPhone | [`1449:15828`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=1449-15828) (Roadmap · iOS, section 11), and [`2005:34609`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2005-34609) (section F) for the chat over the whole screen | The composer, a turn, direct writes, the conversation, History, the card and its review, a photo, access states |
 | 07 · Web desktop | [`685:43559`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=685-43559) | The docked panel; Review turns on Preview on the Board or Graph, with Apply in its review bar; panel states |
 | 08 · Web phone | [`686:4715`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=686-4715) | The Coach page, the review bottom sheet, the roadmap sheet entry, Coach about one step |
 | 09 · Coach on the open screen, web | [`758:47973`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=758-47973) · [`763:10290`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=763-10290) · [`763:17577`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=763-17577) · [`763:19784`](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=763-19784) | The journeys of managing the open screen with Coach on desktop (09, 09a, 09c) and on mobile web (09b); their chrome is section 07's and 08's |
@@ -36,8 +36,8 @@ proposal pass ([iOS 08 · Coach](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJ
 ## The owner's rulings (2026-11-08)
 
 1. **Name.** "Coach" inside the Roadmap room: the same name, symbol and allowance as Gym's. The word "tending" is removed from every surface.
-2. **Where it lives on iOS.** On the open screen, not a tab: a composer at the foot of the Board, the Graph, a step page and the step form, and a sheet for its answers. Ask Coach also opens it about one step, from the step's long-press menu.
-3. **Which writes land at once.** Your own simple one-step commands apply at once, with a receipt and Undo. Everything else is a proposal card.
+2. **Where it lives on iOS.** On the open screen, not a tab: Ask Coach at the foot of the Board, the Graph and a step’s page opens its chat over the whole screen (owner, 2026-12-22). Ask Coach also opens it about one step, from the step's long-press menu.
+3. **Which writes land at once.** Your own simple one-step commands apply at once, with a receipt, and on the web with Undo. Everything else is a proposal card.
 4. **How a proposal is reviewed.** Graph first, and human review is mandatory:
    - A card never applies. It offers Reject and Review.
    - Review opens the review sheet on Graph, with Changes one tab away. Apply lives only there.
@@ -104,7 +104,8 @@ Everything else is a proposal card. That covers whatever Coach suggests on its o
   - An applied proposal is never refused or discarded.
 - There is one pending proposal per roadmap.
 - Applied, rejected and out-of-date cards stay in the conversation as the record.
-- Undo after Apply writes the stored inverse as one batch. It is offered for 6 s in the room's band.
+- On the web, Undo after Apply writes the stored inverse as one batch. It is offered for 6 s in the room's band. The iPhone
+  has no Undo ([Roadmap on iOS](../foundation/roadmap-ios.md) R-17).
 
 **Commits stay in reach.**
 
@@ -123,7 +124,7 @@ Everything else is a proposal card. That covers whatever Coach suggests on its o
 **Receipts.**
 
 - A direct write leaves a receipt with no buttons. Its line is at most eight words and states facts: "Marked done", "Step added · Learn · needs Tie a bowline".
-- Undo lives in the room's band.
+- Undo lives in the web room's band; the iPhone has none.
 - After an Undo, the receipt reads "Undone".
 
 **Access.** The allowance is one Windmill allowance across Gym and Roadmap Coach. Windmill One raises it through `Entitlements::hasWindmillOne`.

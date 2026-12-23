@@ -4,16 +4,10 @@ import XCTest
 // alone: the Share sheet over the open roadmap on the boards' accounts, before and after its change reaches Windmill, and
 // the system's exporter.
 final class RoadmapSharingCaptures: DesignCapture {
-  // A board's roadmap with an item of its title menu chosen, once the roadmap's name stands in the bar and its Board is
-  // read: Locked stands, or at the largest text, where Locked is below the fold, Up next.
-  func titleMenu(of board: String, named roadmap: String = "Learn to sail", item: String, _ look: Look) -> XCUIApplication {
+  // A roadmap on a board, once its name stands in the bar and its Board is read.
+  func opened(_ board: String, _ look: Look) -> XCUIApplication {
     let app = launch(board, look)
-    let title = app.navigationBars.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", roadmap)).firstMatch
-    XCTAssertTrue(title.waitForExistence(timeout: 60))
-    XCTAssertTrue(app.buttons[look.text == nil ? "roadmap-group-locked" : "roadmap-group-upNext"].waitForExistence(timeout: 30))
-    title.tap()
-    // At the largest text the menu scrolls, its later items below the fold.
-    app.reach(app.buttons[item]).tap()
+    XCTAssertTrue(app.roadmapView("Graph").waitForExistence(timeout: 60) && app.roadmapGroup("upNext").waitForExistence(timeout: 30))
     return app
   }
 
@@ -21,7 +15,10 @@ final class RoadmapSharingCaptures: DesignCapture {
   // under it reads `footer`.
   func share(on board: String, named roadmap: String = "Learn to sail", turning turned: Bool = false, until footer: String? = nil,
              _ look: Look) -> XCUIApplication {
-    let app = titleMenu(of: board, named: roadmap, item: "Share", look)
+    let app = opened(board, look)
+    app.openRoadmapMenu(roadmap)
+    // At the largest text the menu scrolls, its later items below the fold.
+    app.reach(app.buttons["Share"]).tap()
     let toggle = app.switches["roadmap-share-public"]
     XCTAssertTrue(toggle.waitForExistence(timeout: 10))
     if turned { toggle.switches.firstMatch.tap() }
@@ -96,8 +93,12 @@ final class RoadmapSharingCaptures: DesignCapture {
     }
   }
 
-  // 09.3: the system's exporter over the room, handed *Learn to sail*'s file.
+  // 09.3: the system's exporter over Roadmap Details, handed *Learn to sail*'s file.
   func testExport() {
-    captureBoard("09.3-roadmap-export", settle: 3) { look in titleMenu(of: "roadmap-learn-to-sail", item: "Export", look) }
+    captureBoard("09.3-roadmap-export", settle: 3) { look in
+      let app = opened("roadmap-learn-to-sail", look)
+      app.openRoadmapDetails("Learn to sail", page: "export")
+      return app
+    }
   }
 }

@@ -20,12 +20,14 @@ struct RoomPrimaryStyle: PrimitiveButtonStyle {
 }
 
 // A secondary: the system's regular glass, bordered before iOS 26. Given a room, its label takes the room's ink rather
-// than the page's accent tint, or system red under the destructive role.
+// than the page's accent tint, or system red under the destructive role. `alone`, as the one button under a page's own
+// words (nothing here yet, all done, could not be read), it takes the room's accent, whatever the tint around it.
 struct RoomSecondaryStyle: PrimitiveButtonStyle {
   var room: RoomColors?
+  var alone = false
 
   @ViewBuilder func makeBody(configuration: Configuration) -> some View {
-    if let room { regular(Button(configuration)).tint(configuration.role == .destructive ? .red : room.ink) }
+    if let room { regular(Button(configuration)).tint(configuration.role == .destructive ? RoomColors.destructive : alone ? room.accent : room.ink) }
     else { regular(Button(configuration)) }
   }
 
@@ -35,24 +37,34 @@ struct RoomSecondaryStyle: PrimitiveButtonStyle {
   }
 }
 
-// A glass circle holding one symbol, 44 pt unless a smaller seat is asked for; its target is 44 pt either way.
+// A glass circle holding one symbol, 44 pt unless a smaller seat is asked for; its target is 44 pt either way. Filled, it is
+// the one that confirms, and fades while it cannot be tapped.
 struct RoomSeatStyle: ButtonStyle {
   var diameter = RoomSpace.minimumTarget
+  var fill: Color?
+  @Environment(\.isEnabled) private var isEnabled
 
   func makeBody(configuration: Configuration) -> some View {
-    configuration.label.frame(width: diameter, height: diameter).roomGlass(in: Circle(), interactive: true)
+    configuration.label.frame(width: diameter, height: diameter).roomGlass(in: Circle(), interactive: true, fill: fill)
       .frame(width: RoomSpace.minimumTarget, height: RoomSpace.minimumTarget).contentShape(Circle())
+      .opacity(isEnabled || fill == nil ? 1 : RoomColors.disabled)
   }
 }
 
-// Liquid Glass on iOS 26; before it the regular material, with the system shadow under a surface that floats over a list.
+// Liquid Glass on iOS 26, tinted where it has a fill; before it that fill, or the regular material, with the system shadow
+// under a surface that floats over a list.
 struct RoomGlass<Surface: Shape>: ViewModifier {
   let shape: Surface
   var interactive = false
   var floating = false
+  var fill: Color?
 
   @ViewBuilder func body(content: Content) -> some View {
-    if #available(iOS 26.0, *) { content.glassEffect(interactive ? .regular.interactive() : .regular, in: shape) }
+    if #available(iOS 26.0, *) {
+      let glass: Glass = interactive ? .regular.interactive() : .regular
+      content.glassEffect(fill.map { glass.tint($0) } ?? glass, in: shape)
+    }
+    else if let fill { content.background(fill, in: shape) }
     else if floating { content.background(.regularMaterial, in: shape).shadow(radius: 8, y: 2) }
     else { content.background(.regularMaterial, in: shape) }
   }
@@ -93,11 +105,14 @@ struct ActionBand: View {
 // What stands at the foot of a screen — its one primary, its transient — sits in a bar, so the list's last row clears it
 // at rest and what scrolls beneath it softens under the scroll edge: iOS 26's own edge effect, the bar material on
 // iOS 18 while content is beneath. A band on a surface carries text outside a button: on both systems it takes the bar
-// material while content is beneath, on iOS 26 over the hard edge, so no row reads through its words. A band that may hold a
-// text field stands as iOS 18's does wherever the bar reports no focus for the field, so the field's focus reaches the screen.
+// material while content is beneath, on iOS 26 over the hard edge, so no row reads through its words. Under a band of glass
+// buttons alone iOS 27's automatic edge draws nothing and the rows show between them, so a band over a long list asks for
+// the soft edge (`fades`). A band that may hold a text field stands as iOS 18's does wherever the bar reports no focus for
+// the field, so the field's focus reaches the screen.
 struct ReachBand<Band: View>: ViewModifier {
   let spacing: CGFloat?
   var onSurface = false
+  var fades = false
   var holdsField = false
   let band: Band
   @State private var beneath = false
@@ -114,7 +129,7 @@ struct ReachBand<Band: View>: ViewModifier {
 
   @ViewBuilder func barred(_ content: some View) -> some View {
     if #available(iOS 26.0, *), !holdsField || Self.barReportsFocus {
-      content.scrollEdgeEffectStyle(onSurface ? .hard : .automatic, for: .bottom)
+      content.scrollEdgeEffectStyle(onSurface ? .hard : fades ? .soft : .automatic, for: .bottom)
         .safeAreaBar(edge: .bottom, spacing: spacing) {
           band.background { if onSurface && beneath { Rectangle().fill(.bar).ignoresSafeArea(edges: .bottom) } }
         }
@@ -211,15 +226,31 @@ struct RoomTitle: ViewModifier {
   }
 }
 
+@available(iOSApplicationExtension, unavailable)
+enum Keyboard {
+  // The keyboard goes at once, before an act reads the words: it may correct the last one as it goes, which their owner must
+  // hold by then, or the correction would come back over what the act saved, sent or let go.
+  @MainActor static func resign() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+  }
+}
+
 extension View {
   func roomTitle(_ title: String, subtitle: String?) -> some View { modifier(RoomTitle(title: title, subtitle: subtitle)) }
-  func roomGlass(in shape: some Shape, interactive: Bool = false, floating: Bool = false) -> some View {
-    modifier(RoomGlass(shape: shape, interactive: interactive, floating: floating))
+  func roomGlass(in shape: some Shape, interactive: Bool = false, floating: Bool = false, fill: Color? = nil) -> some View {
+    modifier(RoomGlass(shape: shape, interactive: interactive, floating: floating, fill: fill))
   }
-  func reachBand(spacing: CGFloat? = nil, onSurface: Bool = false, holdsField: Bool = false, @ViewBuilder _ band: () -> some View) -> some View {
-    modifier(ReachBand(spacing: spacing, onSurface: onSurface, holdsField: holdsField, band: band()))
+  func reachBand(spacing: CGFloat? = nil, onSurface: Bool = false, fades: Bool = false, holdsField: Bool = false,
+                 @ViewBuilder _ band: () -> some View) -> some View {
+    modifier(ReachBand(spacing: spacing, onSurface: onSurface, fades: fades, holdsField: holdsField, band: band()))
   }
   // A bar's items take the room's label colour; the accent stays with the page under the bar and with a confirmation.
   // The tint reaches the items declared before it, so it follows a screen's toolbar.
   func roomBar(_ room: RoomColors) -> some View { tint(room.ink) }
+  // A control of a room's bar or its foot, held at the size the system's bar items keep at every text size.
+  func heldAtBarSize() -> some View { dynamicTypeSize(...DynamicTypeSize.large) }
+  // The same, shown by its title and symbol in the Large Content Viewer on a long press at the accessibility sizes.
+  func heldAtBarSize(_ largeContent: Label<Text, Image>) -> some View {
+    heldAtBarSize().accessibilityShowsLargeContentViewer { largeContent }
+  }
 }

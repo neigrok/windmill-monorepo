@@ -47,7 +47,7 @@ import SyncTesting
     let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: "acct-1",
                                rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let suite = "roadmap-graph-\(UUID().uuidString)"
-    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)),
+    return (engine, ActionRunner(replica: engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: false),
             UserDefaults(suiteName: suite)!, suite)
   }
 
@@ -367,11 +367,10 @@ import SyncTesting
     #expect([0, 1, 2, 5, 6, 20, 21, 5_000].map(RoadmapModel.bucket) == ["0", "1", "2-5", "2-5", "6-20", "6-20", "21+", "21+"])
   }
 
-  // Roadmap · iOS 04.5: Fit glides the camera to the whole roadmap as the layout frames it, and frames it anew as the
-  // bars leave the canvas. Fit stands until it is ended, through a pinch too; once it is, the camera stays where Fit
-  // left it as the bars come back, and a glide still under way stops where it has got to. A canvas that leaves the
-  // screen ends it.
-  @Test func fitFramesTheWholeRoadmapAsTheBarsLeaveAndTheCameraStaysWhereFitLeftIt() async throws {
+  // Roadmap · iOS F.4: Fit glides the camera to the whole roadmap under the bars, which stay, and a canvas that changes
+  // under the glide is framed anew. With the whole roadmap in view the foot offers neither Next nor Fit; with no
+  // Up next step in view it offers Next, and with one of them in view and more of the roadmap out of it, Fit.
+  @Test func fitFramesTheWholeRoadmapAndTheFootOffersWhatTheCameraLeavesOut() async throws {
     let (engine, runner, memory, suite) = phone()
     defer { memory.removePersistentDomain(forName: suite) }
     try RoadmapFixture.plantLearnToSail(runner)
@@ -384,56 +383,34 @@ import SyncTesting
     #expect(await draws(model, on: engine) { $0.model.nodes.count == 8 })
     let graph = model.graph
     let picture = try #require(graph.picture)
-    let (canvas, barred, bare) = (Viewport(width: 402, height: 874), Insets(top: 158, bottom: 140), Insets(top: 62, bottom: 34))
-    let whole = { (insets: Insets) -> GraphCamera in GraphCamera(framing: picture.model.bounds, in: canvas, under: insets) }
+    let canvas = Viewport(width: 402, height: 874), insets = Insets(top: 158, bottom: 140)
 
     graph.zoom(by: 2, about: CGPoint(x: 120, y: 300))
     graph.rest()
     let close = try #require(graph.camera)
     model.fit()
-    #expect(graph.fitted && graph.camera == close && graph.pinched?.from == close)
+    #expect(graph.camera == close && graph.pinched?.from == close)
     clock.seconds.withLock { $0 += 0.05 }
     graph.glided()
-    graph.resize(canvas, under: bare)
-    #expect(graph.camera != whole(bare) && graph.pinched != nil)
+    graph.resize(Viewport(width: 402, height: 800), under: insets)
     clock.seconds.withLock { $0 += 1 }
     graph.glided()
-    #expect(graph.camera == whole(bare) && graph.camera != whole(barred) && graph.pinched == nil && graph.fitted)
+    #expect(graph.camera == GraphCamera(framing: picture.model.bounds, in: Viewport(width: 402, height: 800), under: insets))
+    #expect(graph.offer == nil)
 
-    graph.zoom(by: 1.5, about: CGPoint(x: 201, y: 437))
-    graph.rest()
-    #expect(graph.fitted && graph.camera != whole(bare))
-    graph.resize(Viewport(width: 402, height: 800), under: bare)
+    graph.resize(canvas, under: insets)
+    let triangle = try row("Sail a triangle", in: model)
+    graph.zoom(by: 6, about: CGPoint(x: 201, y: 437))
+    graph.bring(triangle.id)
     clock.seconds.withLock { $0 += 1 }
     graph.glided()
-    #expect(graph.camera == GraphCamera(framing: picture.model.bounds, in: Viewport(width: 402, height: 800), under: bare))
-    graph.resize(canvas, under: bare)
+    #expect(graph.offer == .next)
+    let next = try #require(model.shown?.upNext.first)
+    model.pick(next)
     clock.seconds.withLock { $0 += 1 }
     graph.glided()
-
-    model.unfit()
-    let left = try #require(graph.camera)
-    graph.resize(canvas, under: barred)
-    let kept = try #require(graph.camera)
-    #expect(!graph.fitted && left == whole(bare) && kept.frame.zoom == left.frame.zoom && abs(kept.frame.x - left.frame.x) < 1e-9
-            && abs(kept.frame.y - left.frame.y) < 1e-9)
-
-    model.fit()
-    clock.seconds.withLock { $0 += 0.05 }
-    graph.glided()
-    model.unfit()
-    let ended = try #require(graph.camera)
-    clock.seconds.withLock { $0 += 1 }
-    graph.glided()
-    #expect(!graph.fitted && graph.camera == ended && ended != kept && ended != whole(barred) && graph.pinched == nil)
-
-    model.fit()
-    graph.closed()
-    #expect(!graph.fitted && graph.pinched == nil)
-    #expect(telemetry.lines.withLock { $0 } == [
-      "roadmap_room_opened", "roadmap_view_switch steps=1-100 view=graph", "roadmap_graph_fit step=open", "roadmap_graph_fit step=close",
-      "roadmap_graph_fit step=open", "roadmap_graph_fit step=close", "roadmap_graph_fit step=open",
-    ])
+    #expect(graph.offer == .fit)
+    #expect(telemetry.lines.withLock { $0 }.filter { $0.hasPrefix("roadmap_graph_fit") } == ["roadmap_graph_fit step=open"])
   }
 
   // A band or a keyboard that comes and goes leaves the picture where the person left it: while the foot stands taller
@@ -478,10 +455,12 @@ import SyncTesting
     model.show(.graph)
     #expect(await draws(model, on: engine) { $0.model.nodes.count == 8 })
     let (graph, open) = (model.graph, try #require(model.shown))
-    let room = RoadmapRoom(roadmap: model, app: try AppModel(runner: runner, preferences: memory))
     let rebuilds = { (move: () -> Void) -> Bool in
       let seen = Seen()
-      withObservationTracking { _ = room.views(of: open) } onChange: { seen.changed.withLock { $0 = true } }
+      withObservationTracking {
+        _ = RoadmapViews(roadmap: model, open: open).body
+        _ = RoomFoot(roadmap: model, open: open, graph: true).row
+      } onChange: { seen.changed.withLock { $0 = true } }
       move()
       return seen.changed.withLock { $0 }
     }
