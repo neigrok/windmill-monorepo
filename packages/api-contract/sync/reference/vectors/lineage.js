@@ -3,7 +3,7 @@
 
 import { freshMeta } from '../client/replica.js';
 import { row, st } from './fixtures.js';
-import { runSteps, settle, stepsVector } from './steps.js';
+import { helloStep, runSteps, settle, stepsVector } from './steps.js';
 
 const ANON = 'rp_000000000000000000000000000000a0';
 const DORMANT_A = 'rp_000000000000000000000000000000a1';
@@ -283,7 +283,7 @@ function starts() {
       ids: [NEW, 'rp_000000000000000000000000000000c2'],
       actors: ['r_cccccccccccc'],
       forkGuards: ['fg_00000002'],
-      steps: [{ op: 'engineStart', backupGuard: null, deviceNow: 4000 }, { op: 'push', deviceNow: 4001 }],
+      steps: [{ op: 'engineStart', backupGuard: null, deviceNow: 4000 }, helloStep(4000), { op: 'push', deviceNow: 4001 }],
     }),
     stepsVector('a backup-excluded copy that differs re-identifies every replica too', {
       device: { ...device(BOUND, boundBusy()), meta: { forkGuard: FORK_GUARD } },

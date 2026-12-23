@@ -335,7 +335,7 @@ mod tests {
             r#"{"scope":{"clock":1000,"counters":{"card":1},"digest":"SUM","key":"acct:John Doe/probe","open":false,"revisions":0,"rows":6,"seq":9,"spent":1,"state":"alive"}}"#,
             r#"{"row":{"born":"1000:0:r_aaaaaaaaaaaa","f":{"parent":[null,"1000:0:srv"]},"id":"b_00000001","life":["alive","1000:0:r_aaaaaaaaaaaa"],"rc":1000,"ru":1000,"seq":1,"t":"board"}}"#,
             r#"{"row":{"born":"2000:0:r_aaaaaaaaaaaa","id":"b_00000002","life":["dead","3000:0:r_aaaaaaaaaaaa"],"rc":2000,"ru":3000,"seq":3,"t":"board"}}"#,
-            r#"{"row":{"born":"4000:0:r_aaaaaaaaaaaa","f":{"mood":["calm","4000:0:r_aaaaaaaaaaaa"],"size":[20,"4000:0:r_aaaaaaaaaaaa"],"title":["Big task","4000:0:r_aaaaaaaaaaaa"]},"id":"card0001","life":["alive","4000:0:r_aaaaaaaaaaaa"],"rc":4000,"ru":4000,"seq":4,"t":"card"}}"#,
+            r#"{"row":{"born":"4000:0:r_aaaaaaaaaaaa","f":{"size":[20,"4000:0:r_aaaaaaaaaaaa"],"title":["Big task","4000:0:r_aaaaaaaaaaaa"]},"id":"card0001","life":["alive","4000:0:r_aaaaaaaaaaaa"],"rc":4000,"ru":4000,"seq":4,"t":"card"}}"#,
             r#"{"spent":{"born":"4000:0:r_aaaaaaaaaaaa","id":"card0002","life":["dead","5000:0:r_aaaaaaaaaaaa"],"seq":5,"t":"card"}}"#,
             r#"{"row":{"f":{"at":[6000,"6000:0:r_aaaaaaaaaaaa"],"value":[100,"6000:0:r_aaaaaaaaaaaa"]},"id":"2001-01-01","life":["alive","6000:0:r_aaaaaaaaaaaa"],"rc":6000,"ru":6000,"seq":6,"t":"fact"}}"#,
             r#"{"row":{"born":"8000:0:r_aaaaaaaaaaaa","f":{"at":[8000,"8000:0:r_aaaaaaaaaaaa"],"runId":["run00001","8000:0:r_aaaaaaaaaaaa"]},"id":"lap00001","life":["alive","8000:0:r_aaaaaaaaaaaa"],"rc":8000,"ru":8000,"seq":8,"t":"lap","v":{"no":1}}}"#,
@@ -659,7 +659,7 @@ mod tests {
                 )]
             ),
             [
-                "line 6, acct:John Doe/probe: its digest is 0000000000000000000000000000000000000000000000000000000000000000, its alive rows sum to 89739dcee447b58bcdb96a95f5b2ed1b505f84b79376fa3386e0abc7998dde16"
+                "line 6, acct:John Doe/probe: its digest is 0000000000000000000000000000000000000000000000000000000000000000, its alive rows sum to 24f2a32a3bde70d5116c3efac5941d875c42967e3678a5ab3a61e221d3d2b994"
             ]
         );
 
@@ -927,16 +927,16 @@ mod tests {
     #[test]
     fn a_records_fields_are_ones_its_type_takes() {
         assert_eq!(
-            faults_after(r#""card0001""#, &[(r#""mood""#, r#""mode""#)]),
+            faults_after(r#""card0001""#, &[(r#""size""#, r#""mode""#)]),
             [
-                r#"line 9, acct:John Doe/probe, card "card0001": f.mode: the registry neither declares nor has retired the field"#
+                r#"line 9, acct:John Doe/probe, card "card0001": f.mode: the registry does not declare the field"#
             ]
         );
 
         assert_eq!(
             faults_after(r#""Second draft""#, &[(r#""memo""#, r#""nemo""#)]),
             [
-                r#"line 4, acct:Jane Doe/overlay/b_00000001, mark "big-task": x.nemo: the registry neither declares nor has retired the field"#
+                r#"line 4, acct:Jane Doe/overlay/b_00000001, mark "big-task": x.nemo: the registry does not declare the field"#
             ]
         );
 
@@ -1304,7 +1304,7 @@ mod tests {
         assert_eq!(
             faults,
             [
-                r#"line 9, acct:John Doe/probe, card "card0001": 1048866 bytes, past the record's 1048576"#
+                r#"line 9, acct:John Doe/probe, card "card0001": 1048826 bytes, past the record's 1048576"#
             ]
         );
 
@@ -1316,7 +1316,7 @@ mod tests {
             );
             faults_after(r#""lap00001","life""#, &[(r#""runId""#, &note)])
         };
-        let undeclared = r#"line 12, acct:John Doe/probe, lap "lap00001": f.note: the registry neither declares nor has retired the field"#;
+        let undeclared = r#"line 12, acct:John Doe/probe, lap "lap00001": f.note: the registry does not declare the field"#;
         assert_eq!(noted(1_048_326), [undeclared]);
         assert_eq!(
             noted(1_048_327),
@@ -1341,7 +1341,7 @@ mod tests {
         assert_eq!(
             faults(&input.replacen(r#""counters":{"card":1}"#, r#""counters":{"card":2}"#, 1)),
             [
-                "line 6: its text hashes to 8c61f381dee10442791f66d39408780cf0831afbe6ef6c60e46fc8b7f4abf5d0, not to the hash before it"
+                "line 6: its text hashes to 03614d373d94cfef13b97b6b51450071660d9ce795048ad058656f38500ba867, not to the hash before it"
             ]
         );
         assert_eq!(

@@ -71,7 +71,7 @@ No type that holds a person's words, their hash, a vector, a pass or the name of
 ## Tests
 
 Each rule is pinned beside its code. `pages/tests/vectors` claims the cases a page's rules decide in
-[admit.json](../../packages/api-contract/sync/corpus/journal/admit.json) and
+[admit.json](../../packages/api-contract/journal/sync/corpus/admit.json) and
 [values.json](../../packages/api-contract/journal/domain/values.json), and names each case it leaves to the engine
 or its binding. `echoes/tests/walk` runs two accounts through random saves, claims, answers, lapses, restarts, new
 versions and a clock set back, over a small store that writes a batch as storage will. It checks after each step that no

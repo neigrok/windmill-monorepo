@@ -1,5 +1,4 @@
 {
-  "$schema": "./registry.schema.json",
   "registry": "roadmap",
   "version": 16,
   "minVersion": 16,

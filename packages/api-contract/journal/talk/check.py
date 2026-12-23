@@ -23,7 +23,7 @@ wire = module('ai_wire', CONTRACT / 'ai' / 'check.py')
 reference = module('talk_reference', ROOT / 'reference.py')
 digest, utf8, WHITESPACE, PAGE_MAX = reference.digest, reference.utf8, reference.WHITESPACE, reference.PAGE_MAX
 # The mark's value as the Talk contract's §2 gives it. It stands in for the registry's `talkTake` row only until
-# sync/journal.registry.json holds that row; then the row is what a mark is held to, and this goes.
+# journal/sync/journal.registry.json holds that row; then the row is what a mark is held to, and this goes.
 CONTRACT_MARK = {
     'type': 'object', 'required': ['day', 'bytesBefore', 'pageDigest', 'sessions'],
     'properties': {
@@ -204,7 +204,7 @@ def conforms(value, shape, where):
 
 # What a mark is held to, and where that came from.
 def mark_shape():
-    registry = json.loads((CONTRACT / 'sync' / 'journal.registry.json').read_text())
+    registry = json.loads((CONTRACT / 'journal/sync/journal.registry.json').read_text())
     row = registry['products']['journal']['device'].get('talkTake')
     if row is None:
         return CONTRACT_MARK, 'the contract\'s shape in check.py, the registry holding no talkTake row yet'

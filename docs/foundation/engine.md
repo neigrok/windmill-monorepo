@@ -5,36 +5,12 @@ The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119. Sections, 
 
 ## §0 Status and scope
 
-**Status:** The C++ server (`backend/platform/**/sync*`) carries the engine, with clients in JS
-(`packages/api-contract/sync/reference/core` and `client`, shared with the JS reference, with browser
-I/O in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and Kotlin (`apps/android/sync-*`).
-`windmill_server` serves gym, journal
-and roadmap on `/v1/sync`, and the engine is the only writer of their records: web (gym, journal, roadmap), iOS
-(journal, gym, roadmap) and Android (gym) write through replicas, every surface's Coach among them, and MCP, gym's import door
-and roadmap's doors (A.1) admit as the server (A.2). Production's gym and journal rows were adopted in place
-(Appendices C and D), and its roadmaps by [Roadmap on the sync engine](roadmap-on-the-engine.md) §8.1.
-`windmill_server_probe` carries the test-only contract. Roadmap's rules (A.1) are carried by the JS reference model
-server and the C++ binding.
-
-**Registry contract:** The composed source registry is version 16 with minimum version 16. Roadmap's rails compose
-their own registry at version 18, minimum 17 (§2.4 Product rails). Gym's
-finite normalized loads carry no registry bound; gym's binding holds every load a write sets within ±2,000 kg
-(A.2, Load bound), and a load stored past it stands. Exact zero is a load and an absent target remains
-last time. Derived volume and estimates are explicit null when unavailable. Older clients must
-upgrade. The explicit `other` equipment value remains supported. All legacy
-equipment values and load counts remain stored without migration. `other` counts one external load,
-and signed set values remain unchanged. Gym also retains the additive `thread` and `message`
-records and `runningTurn` and `picture:<id>` device rows. `composition.json` composes gym, journal and
-roadmap, whose versions rise together (§2.4); journal's field shape is unchanged. A keyed record's revival
-carries its values only to a server that advertises version 14 (§2.4, §6.4). The [coordinated release runbook](../../backend/deploy/README.md#coordinated-client-cutoff)
-records what production's hello advertises, with its receipts. Every other product starts from empty stores.
-
-**Retired REST writes:** gym's former REST write paths answer `410`
-`{"error":"This version of the app can no longer save; update it.","code":"client-update-required"}`
-before authentication, parsing or data access, and [gym ARCHITECTURE](../../backend/products/gym/ARCHITECTURE.md)
-lists them. Journal has no REST page writer. Reads, shares, exports, the import door, echoes and nudges stay
-REST. `/v1/sync` has its own `426 upgrade-required` minimum-schema refusal
-(§9.1).
+**Status:** Each product has a service, which serves its registry (§2.4) on a `/v1/sync` of its own through the Rust
+library `packages/sync` ([sync-server.md](sync-server.md)). The clients are JS (`packages/api-contract/sync/reference/core`
+and `client`, shared with the JS reference, with browser I/O in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and
+Kotlin (`apps/android/sync-*`). The engine is the only writer of gym's, journal's and roadmap's records: the devices
+write through replicas, every surface's Coach among them, and MCP and the products' other doors admit as the server
+(Appendix A).
 
 **In the engine:**
 - record identity, deletion and spent ids;
@@ -328,8 +304,6 @@ Each table storing a synced type holds its typed columns as the truth, and:
   (§2.3 `purge`). Every referential consequence of a delete is a write by admission, in the same seq
   (Appendix A lists them). `apply` writes the consequences before it removes the parent's typed row,
   children first.
-- A table adopted in place (Appendices C and D) MAY take its scope from an existing column in place of
-  `scope_key`, with the index `(<that column>, seq)`.
 
 ### §2.3 The `SyncType` port
 
@@ -384,53 +358,26 @@ The registry's format is `packages/api-contract/sync/registry.schema.json`, and 
 authoritative. A registry declares its `version` and `minVersion` (§9.2), its `products` (each with
 its `surfaces`, its device rows and its refusal `codes`), its `types` and its `commands`. Every
 product-specific behaviour the engine applies is registry data or a product binding (Appendix A); the
-engine body names no product. Each product ships a registry of its own
-(`packages/api-contract/sync/<product>.registry.json`). A deployment composes the registries its
-composition names into one: the shared composition `windmill` is `packages/api-contract/sync/composition.json`,
-and a product on rails of its own has its own (**Product rails**, below). The composed registries declare one
-`version` and one `minVersion`, and no product, type or command name twice. The deployment binds every type and
-command they declare, so it never admits a type it cannot store, and its clients compose exactly
-those registries: server and client speak one registry, named by its composition and version. A product joins the
-composition, and a type its product's registry, in the change that binds it on the server, and the
-composition's `version` rises with it (§9.1). `minVersion` MUST rise above every incompatible
-version when the envelope shape changes, a declared product or type is dropped, or a rule enforced
-by clients changes. Additive products, types and fields do not raise `minVersion`: clients retain
-and hash unknown fields and types harmlessly (§7.6). A write a client queued under an older registry is sent
-without the names its registry now retires (`retired`, below; §7.4).
-The correction arguments (v6) and the
-`exerciseName` equipment and load-count registers (v7) are additive; clients use each only when the server advertises the version that
-declares it. The v7 registers are optional LWW fields: a writer leaves an unset register absent, and
-a null register is refused `invalid`. v7 keeps minimum v4, and the base `exercise.equipment` stays const.
-The gym Coach's `thread` and `message` types and the `runningTurn` and `picture:<id>` device rows (v8) are
-additive too. The explicit `other` equipment value extends a client-enforced enum, so version 9
-requires minimum 9. Unbounded finite normalized gym loads and nullable derived metrics require
-version 10 / minimum 10. Sets without a `kind` field require version 11 / minimum 11. Existing
-equipment rows and overrides are not migrated. The open workout's editable plan is version 12, minimum 11
-(A.2): `session.plan` turns from a const server register into a guarded client `lww` register, which a
-client of version 11 never writes and reads as before, and the session's `planRevision` and
-`routineRevision`, the `workoutProposal` type, its two commands and the `plan-logged` code are additive.
-Roadmap's registry joins the composition at version 13, minimum 11 (A.1): its product, types and commands are
-additive, and gym's and journal's registries carry version 13 with it, since the composed registries declare one
-version. Version 14, minimum 11, declares `values` on a restore that brings a keyed record back alive (§6.4): a
-client sends them only while the replica's latest hello served as its account advertised schema 14 or later, and
-otherwise the life alone, which every server admits. Version 15 narrows roadmap's `meta.visibility` and `meta.reach` to
-private and public, and `reach` opens at public alone (A.1): a rule enforced by clients changes, so version 15 requires
-minimum 15. Sets without an `rpe` field require version 16 / minimum 16. Version 17 opens product rails: from it
-hello names the composition (**Product rails**, below), an envelope change, so a composition reaches version 17 at
-minimum 17. Roadmap's rails start there, at version 17, minimum 17; the shared composition stays at 16. An
-engine-wide threshold is a version no composition has reached when it is introduced.
+engine body names no product. Each product ships one registry
+(`packages/api-contract/<product>/sync/<product>.registry.json`), which its service serves and its clients carry: server
+and client speak one registry, named by its `registry` and `version`. No two products' registries declare a product,
+type, command or refusal code twice. A type joins its product's registry in the change that binds it on the server, so a
+server never admits a type it cannot store, and `version` rises with it (§9.1). `minVersion` MUST rise above every
+incompatible version when the envelope shape changes, a declared type is dropped, or a rule enforced by clients
+changes. Additive types and fields do not raise `minVersion`: clients retain and hash unknown fields and types
+harmlessly (§7.6). A queued write that names what the registry has since dropped is refused `invalid`, with its notice.
 
 - **Types:** `scope` (`product:<name>`, `tree` or `overlay`; a registry whose `product:<name>` names no product it
   declares is refused as it loads), `identity`, `idSpace`, `idPattern` or `idDomain`,
   `key` (a keyed type's natural key: an id of another type, or a tuple of such ids, whose types, and
   the types their own keys name in turn, never lead back to the keyed type), `singletonId`,
   `derive.fallback` (D-26), `seeded` and `mint` (D-8), `life`, `wholePut`, `revivable`, `deadRows`,
-  `governs`, `origins`, `fields`, `retired`, `cap`, `visibleWhen`, `primary` and `headline`.
+  `governs`, `origins`, `fields`, `cap`, `visibleWhen`, `primary` and `headline`.
 - **Fields:** `kind` (D-9), `writer`, `ref`, `parent`, `unit`, `min`, `max`, `domain`, `default`,
   `serialNext`, `rank`, `opens` and `refPaths`.
 - **Domains** are structured: `string` (`enum`, `pattern`, `unit`, `min`, `max`), `number`
   (`integer`, `min`, `max`, `quantum`), `boolean`, `fracKey` (D-25), `stamp`, `id`, `json`, `array`
-  (`items`, `maxItems`) and `object` (`properties`, `required`, `retired`), each `nullable` or not. Nested bounds
+  (`items`, `maxItems`) and `object` (`properties`, `required`), each `nullable` or not. Nested bounds
   are domain bounds, checked at §6.1 step 2. A string domain's `min` or `max` states its `unit`, as a
   field's bound does (D-9).
 - **IDs:** a scalar type declares exactly one `idPattern` or `idDomain`; a ref or tuple key
@@ -546,42 +493,24 @@ The engine applies:
   field's domain, and the engine never stores or sends it.
 - `codes`: the refusal codes a product's `check` and commands answer beyond the engine's (§9.6). No
   code is an engine code, and no two products declare one.
-- `retired`, on a type or an object domain: the field and text names the type, or the property names the
-  domain, once declared and declares no longer. A name is declared or retired, never both: a registry that
-  does both is refused as it loads. Admission ignores the list, and refuses a name the registry does not
-  declare `invalid` as before (§6.1 step 2). A client's sender drops a retired name from a write queued
-  under a registry that declared it (§7.4); a name the registry neither declares nor retires stays, since a
-  newer registry may declare it.
 
-#### Product rails
+#### One registry a product
 
-A product's **rails** are a deployment that serves one composition: its own service, store and process, its
-door base and its live socket. The C++ server serves the shared composition `windmill`, version 16, which composes
-gym, journal and roadmap. Roadmap's rails serve the composition `roadmap`
-(`packages/api-contract/roadmap/sync/composition.json`, version 18, minimum 17) from a service of its own
-([roadmap-service.md](roadmap-service.md)). Gym's rails serve the composition `gym`
-(`packages/api-contract/gym/sync/composition.json`, version 17, minimum 17) from the service
-[gym-service.md](gym-service.md) specifies. A client keeps one store for each rails it syncs with, with its own
-replicas, door base and live socket, and each store speaks its rails' composition alone.
+A product's **rails** are the deployment that serves its registry: its own service, store and process, its door base and
+its live socket. A client keeps one store for each product it syncs, with its own replicas, door base and live socket,
+and each store speaks its product's registry alone.
 
-- **Composition in hello.** From composition version `HELLO_COMPOSITION_SCHEMA` (17), every `200` hello MUST
-  answer `composition` (§9.2), the name its composition manifest gives (`composition`). A registry served without
-  a manifest, such as the corpus's probe, is named by its `registry`. No other status carries it; a `composition`
-  that is not a string is none. Below `HELLO_COMPOSITION_SCHEMA` a hello answers none and a replica reads none, so
-  the C++ server and its clients stay as they are. The field is an envelope change gated by version, as §9.1
-  requires of every envelope change: a composition reaches `HELLO_COMPOSITION_SCHEMA` at minimum
-  `HELLO_COMPOSITION_SCHEMA` (above). Every implementation names the threshold as one constant, as it names the
-  version that declares a keyed revival's values.
-- **Hello first.** A replica whose composition's `version` is `HELLO_COMPOSITION_SCHEMA` or more sends no pull,
-  push or live upgrade after an engine start until a `200` hello names its composition. A `200` hello that names
-  none, or another, MUST stop it: the replica applies nothing of that hello, not its offset sample (§10.4), its
-  `schema` (§9.2) or its `as` (§9.1), and reports why, `composition-missing`, or `composition-mismatch` with the
+- **Hello names the registry.** Every `200` hello MUST answer `composition` (§9.2), the `registry` of the registry it
+  serves. No other status carries it, and a `composition` that is not a string is none.
+- **Hello first.** A replica sends no pull, push or live upgrade after an engine start until a `200` hello names its
+  registry. A `200` hello that names none, or another, MUST stop it: the replica applies nothing of that hello, not its
+  offset sample (§10.4) or its `as` (§9.1), and reports why, `composition-missing`, or `composition-mismatch` with the
   name served.
 - **The stop.** A stop holds the whole store, every replica of it, as `upgradeRequired` does (§7.4): it is kept
   in memory, published in `SyncStatus` as `compositionStop` with its reason, and filed once as a telemetry issue.
   While it holds, the store sends no pull, push or live upgrade, and commits queue as they do offline. Hello is
   retried on §7.5's start, foreground and reconnect triggers, backing off as the sender does (§7.4). A `200` hello
-  that names the composition clears the stop; a hello of any other status leaves it.
+  that names the registry clears the stop; a hello of any other status leaves it.
 - **Credentials.** Every rails service accepts exactly §9.1's credentials, under §9.1's rules, and resolves each
   through the platform that owns sessions. A rails service MUST NOT mint, set or clear a credential: sign-in,
   sign-out and the session cookie's scopes stay the platform's, so one session serves every rails a client
@@ -594,10 +523,6 @@ replicas, door base and live socket, and each store speaks its rails' compositio
   deletes the session after the last acknowledgement. So §6.8's bound holds on every rails: no frame follows the
   deletion. Resolution answers the session's expiry with its account, and a rails service's cache never serves a
   credential past that expiry.
-- **Moving a product.** While a product moves to rails of its own, the shared composition keeps composing and
-  binding it and withholds it (§9.2), which changes no version, so no client of the shared composition has to
-  upgrade. Dropping the product from the shared composition is a later, normal release: a dropped product
-  raises `minVersion` (above).
 
 ### §2.5 Client: the local store
 
@@ -609,8 +534,7 @@ type ReplicaMeta = { replica: string, state: 'anon'|'bound'|'dormant', account?:
                      nextN: number, hlc: {ms: number, counter: number}, hlcHigh: Stamp, admittedHigh: Stamp,
                      serverOffsetMs: number, offsetSamples: {offset: number, rtt: number}[],
                      clockReading?: {wall: number, mono: number, boot: string},
-                     serverEpoch: string | null, ackThrough: number, authPaused: boolean,
-                     serverSchema?: number }  // the schema the latest hello served as `account` advertised (§9.2)
+                     serverEpoch: string | null, ackThrough: number, authPaused: boolean }
 type ConfirmedRow = Row                                  // keyed (replica, scope, type, id); replaced, never joined
 type SpentId = { replica, scope, type, id, born, seq? }  // derived types only
 type CursorRec = { replica, scope, cursor: string | null, digest: string, booted: boolean,
@@ -1070,9 +994,8 @@ correct offset never mints a stamp that §6.1 step 2 refuses, and `clock-skew` r
   are stored.
 - Server stamps are minted once per pass of §6.1 step 9, each one tick after observing stored
   stamps, the stamps of the intent's client deltas and an earlier pass's stamps, all bounded, by
-  induction from empty stores (§10.3), or from an adopted scope, whose every envelope stamp is
-  its adoption's `M:0:srv` (Appendices C.7 and D.7). A product value representing a content clock is
-  not an envelope stamp and is never observed into the engine clock.
+  induction from empty stores (§10.3), or from an imported one, whose stamps the import held to the same bound
+  ([sync-server.md](sync-server.md) §9.6).
 - Recovery terminates. The `serverNow` of §6.1 step 2 never steps back within a server process
   (§10.2), so a stamp that passed the skew check once passes it again there. A step back of δ
   across a restart, or between server processes, costs a bounded number of extra refusals, one per
@@ -1102,8 +1025,8 @@ checks stopped runs none until the app version changes.
 
 *Proof.*
 - The server's scope digest at every committed seq is the sum over the scope's alive rows at that
-  seq. It starts at 0, or, in an adopted scope, at the sum over the rows it adopted
-  (Appendices C.7 and D.7), and the transaction that changes a row changes it (§6.12).
+  seq. It starts at 0, or, in an imported scope, at the sum over the rows the import wrote, and the transaction that
+  changes a row changes it (§6.12).
 - A pull page reads its rows and its `(seq, digest)` in one snapshot (§6.7), and a live frame
   carries the digest committed with its seq, so a received `(N, d)` is the server's state at N.
 - The client changes its digest in every transaction that changes its confirmed rows, each chunk of
@@ -1530,7 +1453,6 @@ MCP tools, REST writes and server-internal commands call
   changed register or changed text, so it cannot mint a rev without a changed row. A binding MAY
   retain revision metadata and prune revisions in the admitting transaction, as Appendix A states.
 
-
 **Scoped effect receipts.** Only a command with `scopedEffects: true` wraps its successful detail:
 
 ```ts
@@ -1581,7 +1503,7 @@ type InverseDetail = { inverse: { outcomes: { index, s: 'applied' | 'skipped', c
   `lww` field, a client text or the life of a keyed type with life or a revivable type, and `before` is on
   its domain (a life is `alive` or `dead`, a text within its bound). `absent` names no life, and its `born`
   is the record's birth, or null for a type without one. A `field` carries `values` only on the life of a
-  keyed type it brings back alive; version 14 declares them (§2.4). A `createdRecord` or `createRecord` type
+  keyed type it brings back alive. A `createdRecord` or `createRecord` type
   has life, governs no tree and is not whole-put; a footprint lists born, life, fields and texts in that
   order; a create's values, and a revival's, are objects of client `lww`, `fww`, `const` or `time` fields
   (`f`) and client texts (`x`), on their domains. A `time` among them is clamped as an intent's own is
@@ -1638,8 +1560,7 @@ The probe's `probe.unbranch` undoes `probe.branch`.
 ### §6.5 Caps
 
 `sync_scopes.counters[type]` equals the number of alive records of the type in the scope, and is
-kept for capped types only. A new scope's counters are 0, an absent key reading 0; an adopted gym
-scope's started at C.6's counts. Only step 13 changes them. The cap check reads the counter and never counts rows.
+kept for capped types only. A new scope's counters are 0, an absent key reading 0. Only step 13 changes them. The cap check reads the counter and never counts rows.
 `holdsRecords` (§9.2) needs no counter: it is an existence query over visible rows of primary types.
 `holdings` (§9.2) tallies the visible rows of one headline type where they are stored, in one snapshot, never a counter.
 
@@ -1854,9 +1775,7 @@ full (§7.9).
 `after` taken once its seq, `rc` and `ru` are set (§6.1 step 13). `feed` MUST return every row
 exactly as `apply` stored its `after`, so the server hashes the form a page carries. Every row
 change is such a transaction: replica and server-origin admission, every command (`beforePull`
-commands included), and a command's writes into a scope it creates (§6.1 step 14). An adopted
-scope's digest started from the sum its adoption stored, which C.8's supplement moved in the
-transactions that wrote it (Appendices C.6, C.8 and D.6). Every referential consequence (§2.2) is a change of step 13, and a derived row that `apply` writes (§6.9) is never a
+commands included), and a command's writes into a scope it creates (§6.1 step 14). Every referential consequence (§2.2) is a change of step 13, and a derived row that `apply` writes (§6.9) is never a
 `feed` row. A governing create starts its scope at digest 0. Scope death changes no row, and a dead
 scope's digest is never sent; G5 sets it to 0. A restore brings it back with its rows. A pull reads
 the stored digest and never sums rows.
@@ -2097,7 +2016,7 @@ intent (§7.1 step 7), and the sender numbers ready entries in commit order, pas
 held-back entries (§7.4). An epoch change preserves those positions: old acknowledgements return
 ahead of later dependent edits and deletes, including entries already numbered before the change.
 Before its result, an entry changes only by a fold (§7.3, §7.7 step 3), a
-restamp or a write map (§7.7), conformance as it is sent (§7.4), or, while held or ready, by the capture
+restamp or a write map (§7.7), or, while held or ready, by the capture
 command a later act's preimage joins to it (§7.3 Undo of an act, Capture), or ends before binding by a
 supersede (§7.1 step 4).
 
@@ -2289,9 +2208,8 @@ holds no field recipe. Asking again for the same act answers its existing reques
    `rowSeq`), until the act's last; a write the device had not seen breaks the chain, and the operation skips
    `history-changed`. The check is per row: an unseen write of another field of the record breaks it too. A
    life operation that brings a keyed record back alive carries the client values of its preimage's
-   `record` (`values`, §6.4) while the replica's `serverSchema` is 14 or later (§2.4), so the server writes
-   the record as its projection draws it, though the death kept no field (§6.10 G1); to an older server it
-   carries the life alone. A preimage of another epoch skips `epoch-changed`. An operation on a target no source owns is dropped, as
+   `record` (`values`, §6.4), so the server writes the record as its projection draws it, though the death kept no
+   field (§6.10 G1). A preimage of another epoch skips `epoch-changed`. An operation on a target no source owns is dropped, as
    there is nothing to take back (a refused source owns nothing), unless a source's history is
    `unavailable`, when it skips `history-changed`. A `createdRecord` is proven by its own receipts alone: its
    creation (`beforeRowSeq: null`) and each later own write continuing it; a gap, or `unavailable` history,
@@ -2347,8 +2265,6 @@ loop while state = bound ∧ ¬authPaused ∧ online:
       within PUSH_MAX_BYTES (the first entry of a request always goes), passing over held-back
       entries, and stopping after the first command entry, at a held-back command entry, or at an
       inverse slot still waiting once it is offered materialization (§7.3 Undo of an act):
-      first conform every sent entry, then each ready entry as it comes to be numbered (Conformance,
-          below): a changed entry is stored conformed, and an emptied one ends undone
       n := nextN++, digest, state := sent
           (no entry is numbered while a command entry is `sent`)
       an entry whose one-intent body, at that n and the current ackThrough, exceeds PUSH_MAX_BYTES
@@ -2393,41 +2309,12 @@ server-requested wait: a 503's or a retry's retryAfterMs, from the response's re
          push during it
 ```
 
-**Conformance.** A push carries no name the replica's registry retires (§2.4). A write queued under an older
-registry, by a build since updated or by an older bundle's tab sharing the store (§7.8), may hold a field or
-property the registry has since retired, which admission refuses `invalid`; the person's write lands without
-it. A name the registry neither declares nor retires stays: a newer bundle's tab sharing the store may have
-written one its newer registry declares, and an older leader sends it as committed. In the numbering
-transaction the sender conforms every sent entry, and each ready entry as it comes to be numbered, by
-`conform(intent, registry)`, a pure and idempotent function:
-- a delta loses the fields and texts its type retires, and goes once it holds neither a life nor a field or
-  text;
-- a guard on a field its type retires goes;
-- inside a `json` command argument, at any depth through `items` and nested objects, an object loses the
-  properties its domain retires;
-- everything else stays as committed, for admission: a name the registry does not know, a type or command
-  it does not declare, and an engine command's fixed arguments (§6.4).
-
-A changed entry is stored conformed in that transaction, and a sent one takes its new intent's digest. An
-entry left with no delta and no command of its own ends `undone` with no notice, as a silent fold ends one
-(§7.3): what conformance drops creates no record and writes no life, so nothing depends on it. A sent one
-first gives its `n` back: `nextN :=` its `n`, and it and every later sent entry return to `ready`, the later
-ones numbered again in commit order. An intent a server admitted before its answer was lost, sent again
-conformed, no longer matches the digest the server stored: the server answers `replica-forked`, and the
-replica re-identifies with nothing lost (§7.11). Each entry of a gesture conforms on its own, and an emptied
-one ends alone. A held entry is conformed only once released and numbered, so Undo, offered only while every
-entry of its gesture is held, removes the entries as they were committed; an Undo or Redo after the hold
-restores only what the registry declares (§7.3 Undo of an act, Materialize). Confirmed rows keep what the
-registry does not declare (§7.6). An acknowledged entry is sent again only after an epoch change returns it
-to `ready`, and is then conformed as it is numbered. Views draw only a pending delta's declared fields and
-texts (§7.6).
-
 A round with nothing to push, no sent entry and no ready entry the sender would number before a held-back
 command entry or an inverse slot that cannot bind yet, asks the server nothing, not even a hello, and waits
 for a kick: a held entry's release, a commit, an undo, a pull's new epoch and a sign-in each are one.
 
 **What holds work back.** The Swift and Kotlin engines publish it as `SyncStatus`: `online`,
-`authPaused`, `upgradeRequired`, `compositionStop` (§2.4 Product rails) and `failedPushes`, the
+`authPaused`, `upgradeRequired`, `compositionStop` (§2.4 One registry a product) and `failedPushes`, the
 records of the unsent entries of each scope whose last push failed with anything but a `400`, `409`
 or `413`, until a push of that scope is
 answered `200` or one of those three (a `400` or `413` changes the next push, a `409` re-identifies or
@@ -2512,10 +2399,9 @@ scope, a subscribe its resolved scopes (§7.9), a re-pull its scope, and every o
 subscribed scope, those in doubt included. A scope with a pull in flight is not pulled again by a
 trigger; the trigger marks it, and the answer's handling pulls it once more if it is marked or
 `more`. A request names at most `PULL_MAX_SCOPES` scopes; a run over more sends several, and a run
-left with no scope to pull (every one waiting for its governing record's create, §7.9) sends none. A replica at
-`HELLO_COMPOSITION_SCHEMA` or above says hello first: after an engine start it pulls only once a `200` hello has
-named its composition, and while a stop holds it sends only hello, on start, foreground and reconnect (§2.4
-Product rails).
+left with no scope to pull (every one waiting for its governing record's create, §7.9) sends none. A replica says
+hello first: after an engine start it pulls only once a `200` hello has named its registry, and while a stop holds it
+sends only hello, on start, foreground and reconnect (§2.4 One registry a product).
 Each run first reconciles the subscription set (§7.9). A pull answered `401`, or served as another
 principal (§9.1), sets `authPaused` and applies nothing (§9.6).
 
@@ -2990,9 +2876,8 @@ before its own result is recorded; its resend then carries another digest, the s
   rekeys its channel and lock.
 - Every tab holds the lock `wm-tab@<store>` in shared mode while it lives. A tab that finds it unheld
   (`navigator.locks.query()`) when it starts is the first tab.
-- **Store names.** A store of a composition's own rails (§2.4 Product rails) carries its name after a slash in its
-  database, lock and channel names (`wm-sync/<rails>`, `wm-tab/<rails>@<store>`, `wm-sync/<rails>@<store>:<replica>`),
-  and the shared store keeps the names above.
+- **Store names.** Each product's store carries the product's name after a slash in its database, lock and channel
+  names (`wm-sync/<product>`, `wm-tab/<product>@<store>`, `wm-sync/<product>@<store>:<replica>`).
 - **Store versions.** Every lock and channel name carries the device store's IndexedDB version, and
   the registry version keys none: two bundles of one store version share the store, so they share one
   leader. Raising the store version shuts out every older bundle. The upgrade closes an older tab's
@@ -3385,7 +3270,7 @@ doubt (§7.9), whether or not its id changed.
 | `held` | retired by a commit (§7.1 step 4): no command, and every delta removes a record the commit names | `undone` |
 | `ready` | numbered | `sent` |
 | `ready` | at numbering, its one-intent body over `PUSH_MAX_BYTES` (grown since commit, §7.4) | `refused` (`too-large`, a notice, or none for an orphan whose origin's notice decodes) |
-| `held`, `ready` | anonymous gesture superseded (§7.1 step 4), or emptied by the silent fold of an undo, retire or supersede (§7.3), or a `ready` entry emptied by conformance as it is numbered (§7.4) | `undone` (no notice) |
+| `held`, `ready` | anonymous gesture superseded (§7.1 step 4), or emptied by the silent fold of an undo, retire or supersede (§7.3) | `undone` (no notice) |
 | `held`, `ready` | folded as a dependent (§7.7) | `refused` (in the dependency's notice) |
 | `ready` | an inverse slot materialized with nothing left to restore (§7.3 Undo of an act) | `resolved` (vacated, never numbered) |
 | `held`, `ready` | a write map merges its delete target into an existing record (§7.7) | `refused` (`target-merged`, a notice, or none for an orphan whose origin's notice decodes) |
@@ -3395,7 +3280,6 @@ doubt (§7.9), whether or not its id changed.
 | `sent` | transport error, 401, 503, `retry`; a 400 or 413 on a several-intent request (halved, §7.4) | `sent` |
 | `sent` | re-identify (fork guard, `replica-forked`, `replica-foreign`, `gap`, epoch change) | `ready` |
 | `sent`, unprocessed | an earlier entry's `clock-skew` recovery (§7.7 step 1); a 400 or 413 on a one-intent request at a lower `n` (§7.4) | `ready` (restamped after a skew) |
-| `sent` | conformance empties it, or an earlier sent entry, as it is sent again (§7.4) | `ready`, its `n` given back; the emptied one then `undone` (no notice) |
 | `acked` | its scope's stored cursor covers it (`cleanSeq ≥ resultSeq` in the same epoch; a boot's end at `asOf`), settled by the transaction that stores the cursor, a settling slice after it, or the `ok` itself (§7.5 step 2); scope `gone` or `not-found`; the scope leaves the subscription set (§7.9); sign-out (§7.10) | `resolved` |
 | `acked` | epoch change, when `resultEpoch ≠ epoch` | `ready` |
 | any non-terminal | discarded by the person (§7.10) | `discarded` |
@@ -3417,7 +3301,7 @@ doubt (§7.9), whether or not its id changed.
 | `bound(A)` | 401, `account-mismatch`, an answer served as another principal, or (browser) the session owner finding the browser holds no credential of A (§9.1) / re-authentication as A | `authPaused` set / cleared |
 | `anon` (browser) | an answer or frame served as an account (§9.1) / a finished sign-out, a deletion that leaves no credential, or the session owner finding the browser holds none | `authPaused` set / cleared |
 | `dormant` | explicit discard | deleted |
-| any, at `HELLO_COMPOSITION_SCHEMA` or above | a `200` hello naming another composition or none / a `200` hello naming its own (§2.4 Product rails) | the whole store stopped / cleared |
+| any | a `200` hello naming another registry or none / a `200` hello naming its own (§2.4 One registry a product) | the whole store stopped / cleared |
 | any | fork guard, `replica-forked`, `replica-foreign`, `gap`, epoch change | same state, new replica id |
 
 ### §8.3 Scope
@@ -3599,30 +3483,22 @@ A thin dead row is `{t, id, life, born?, seq}`.
 
 ```ts
 → { serverTime, epoch, as: string | null, schema: number, minSchema: number,
-    composition?: string,                       // from HELLO_COMPOSITION_SCHEMA (§2.4 Product rails)
+    composition: string,                       // the registry's name (§2.4 One registry a product)
     holdsRecords?: Record<product, boolean>,   // authenticated callers; every product the registry declares
     holdings?: Record<product, { count: number, lastWrittenAt: number | null }> }
                                                 // authenticated callers; every product with a headline type
 ```
 
 A client reads `minSchema` from a `200` hello only: one above its registry `version` stops sync as
-the server's `426 upgrade-required` does (§9.6). Another status carrying a `minSchema` is no verdict. A replica at
-`HELLO_COMPOSITION_SCHEMA` or above reads `composition` before anything else of a `200` hello, and stops on one
-that names another composition or none (§2.4 Product rails).
-A `200` hello served as a bound replica's account records its `schema` in the replica's `serverSchema`, which
-outlasts a restart; a hello handled as a `401` (§9.1) clears it. A client uses what a version declares only
-while `serverSchema` reaches that version (§2.4).
+the server's `426 upgrade-required` does (§9.6). Another status carrying a `minSchema` is no verdict. A replica reads
+`composition` before anything else of a `200` hello, and stops on one that names another registry or none (§2.4 One
+registry a product).
 `holdsRecords` is present iff `as` is an account A; a hello whose credential does not resolve
 answers `401` (§9.1). `holdsRecords[p]` is true
 iff `acct:A/<p>` holds a row that `visible` (§7.6) accepts, of a `primary` type (§2.4): an existence
 query over visible rows (§6.5). A row of a `visibleWhen` type counts only while one of its fields
 holds a value, so an account whose rows are all empty holds none. A sign-in's lineage rule uses the
 hello that precedes it (§7.10).
-
-A deployment MAY compose and bind a product it withholds: it holds nothing of it. Its `holdsRecords` is false and
-its `holdings` count 0; a pull answers its product scope as an absent one (§6.7 step 2) and its trees and overlays
-`not-found`, as does a `sub` to them; and admission refuses an intent in its product scope `forbidden` and in its
-trees and overlays `not-found`, before step 3 takes any lock or inserts a scope.
 
 `holdings` is present iff `holdsRecords` is, from the same snapshot. `holdings[p]` is present iff `p`
 declares a `headline` type (§2.4): `count` is the number of rows of that type in `acct:A/<p>` that
@@ -3777,7 +3653,7 @@ product copy shows its generic refusal line.
 | `RECEIPT_MAX_BYTES` | 67 108 864 UTF-8 bytes (64 MiB) of canonical `windmillKit` metadata. Positive test overrides may only shrink it. |
 | `SCOPED_RESPONSE_MAX_BYTES` | 71 303 168 UTF-8 bytes (68 MiB), one complete opted result plus its push envelope. Positive test overrides may only shrink it. |
 | `PUSH_RESPONSE_MAX_BYTES` | 4 194 304 UTF-8 bytes (4 MiB), a complete push response of ordinary results with its envelope (§9.3): a batch stops before a result that would pass it (§6.2 step 5), and an ordinary result that would pass it alone is refused (§6.1 step 16). The copies of a batch's first `n` go together whatever their size. Positive test overrides may only shrink it. |
-| `HELLO_RESPONSE_MAX_BYTES` | 65 536 UTF-8 bytes (64 KiB), a complete hello response (§9.2). A registry's widest has `serverTime` and each holding's `count` and `lastWrittenAt` at 2^53 − 1, `as` at `ACCOUNT_ID_BYTES`, the epoch at its 64 bytes (D-18) and each `holdsRecords` false. Each product adds at most twice its name's bytes and 72 to it, and `composition`, from `HELLO_COMPOSITION_SCHEMA` on, 17 bytes and the registry's name. A server serves no registry whose widest hello passes it, so it answers none longer. |
+| `HELLO_RESPONSE_MAX_BYTES` | 65 536 UTF-8 bytes (64 KiB), a complete hello response (§9.2). A registry's widest has `serverTime` and each holding's `count` and `lastWrittenAt` at 2^53 − 1, `as` at `ACCOUNT_ID_BYTES`, the epoch at its 64 bytes (D-18) and each `holdsRecords` false. Each product adds at most twice its name's bytes and 72 to it, and `composition` 17 bytes and the registry's name. A server serves no registry whose widest hello passes it, so it answers none longer. |
 | `PUSH_WORK_MS` | 50 |
 | `PULL_PAGE_BYTES` | 1 048 576 (at least one row) |
 | `PULL_MAX_SCOPES` / `PULL_MAX_BYTES` | 64 / 65 536 (admits `PULL_MAX_SCOPES` scopes with their cursors) |
@@ -3848,20 +3724,20 @@ serialized (§6.1 step 3), each observing the stored registers it writes.
 ## §11 Conformance
 
 An implementation **implements the engine** iff it passes, in CI, every item below for its role:
-server (C++), or client (JS, Swift, Kotlin).
+server (Rust), or client (JS, Swift, Kotlin).
 
 ### §11.1 Golden corpus: `packages/api-contract/sync/corpus/`
 
-The corpus runs against the probe product (`packages/api-contract/sync/probe.registry.json`), but
-for its `gym/` and `journal/` files, which run against their product registries and bindings (A.2,
-A.3). Its `README.md` states its conventions, and `constants.json` holds the constants its
-vectors assume.
+The corpus runs against the probe product (`packages/api-contract/sync/probe.registry.json`). Its `README.md` states
+its conventions, and `constants.json` holds the constants its vectors assume. Each product's own corpus
+(`packages/api-contract/<product>/sync/corpus/`) runs against that product's registry and binding (Appendix A), and its
+service and its clients pass it for their role.
 
 | Role | Files |
 |---|---|
 | all | `constants.json`, `stamp/{order,codec}`, `hlc/{tick,observe}`, `jcs/values`, `join/{lww,ranked,fww,life,born,record}`, `derive/slug`, `identity/seeded`, `digest/{row,scope}`, `protocol/*.jsonl` (hello, push, pull, live, join, skew and whole transcripts) |
-| server | `identity/table` (every §4.3 cell), `admit/*`, `text/{tokens,script,diff3,merge}`, `envelope/{credentials,bodies,versions}`, `push/serve`, `pull/{serve,hello}`, `live/death`, `machine/scope`, `gym/admit`, `journal/admit`, `journal/revisions` |
-| client | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `view/{drawn,stored}`, `commit/*`, `hold/{release,undo}`, `refusal/{fold,restamp,base-unknown,transport}`, `write/map`, `lineage/{signin,signout,start}`, `pull/pages`, `push/conform`, `machine/{intent,replica}`, `journal/client`, `journal/content-clock`, `undo/*` |
+| server | `identity/table` (every §4.3 cell), `admit/*`, `text/{tokens,script,diff3,merge}`, `envelope/{credentials,bodies,versions}`, `push/serve`, `pull/{serve,hello}`, `live/death`, `machine/scope` |
+| client | `hlc/{offset,jump}`, `fracindex/{between,drop}`, `view/{drawn,stored,declared}`, `commit/*`, `hold/{release,undo}`, `refusal/{fold,restamp,base-unknown,transport}`, `write/map`, `lineage/{signin,signout,start}`, `pull/pages`, `machine/{intent,replica}`, `undo/*` |
 
 Runners assert exact equality, comparing values by `jcs`.
 
@@ -3954,8 +3830,8 @@ subtree the server joins to another loses it, §7.7 step 1), `runningTurn:<turnI
 **Surfaces:** web, iOS. Roadmap's server-origin doors (MCP, the fork) are Roadmap on the sync engine
 §7's. **Subscriptions** (§7.9): a tree and its overlay for each `tree` record the replica holds; a reader's
 roadmap and its subtrees are subscribed explicitly as the person opens them (Roadmap on the sync engine §5).
-**Adoption:** the cutover of Roadmap on the sync engine §8.1. **Binding:** the JS reference model server
-(`packages/api-contract/sync/reference/roadmap/`) and the C++ server's (`backend/products/roadmap/sync/`).
+**Binding:** the JS reference model server's (`packages/api-contract/sync/reference/roadmap/`) and the service's
+(`services/roadmap/crates/binding`).
 
 `tree` mints `t_` and 16 of `0-9a-f`. `node` and `kind` take ids by `idDomain`, 1–128 chars (§2.4), mint 16 of `0-9a-z` and derive with the fallbacks `step` and `kind` (D-26). `subtask` and
 `stepLink` mint 16 base-62 characters in their overlay's id space, matching `^[A-Za-z0-9_-]{8,64}$`; Coach's
@@ -4077,7 +3953,6 @@ Coach's `runningTurn` (the id of the Coach message whose turn this device is run
 text before the round, Coach engine D-6) and `picture:<id>` (a `localOnly` picture held on this phone, gym Coach §9.3).
 **Surfaces:** web, iOS, Android. Coach writes through its device's replica on each. MCP and the import door write
 as the server (below).
-**Adoption:** production tables are adopted in place (Appendix C).
 
 Every minted type mints 16 base-62 characters and is seeded (D-8): a seed of at most 58 characters,
 and `n ≤ 99 999`. Minted ids match `^[A-Za-z0-9_-]{8,64}$`, except `exercise` ids, which match
@@ -4092,7 +3967,7 @@ catalog outside every scope (§0): each seed id is `foreign` to every account, a
 | `routineCreation` | keyed string, same id pattern as routine; no ref | none | const server: `snapshot` JSON | R118: exact immutable Coach creation receipt, in `gym_routine_creations`; survives routine/conversation deletion, purged only with its account. Not a primary type. No public writer. |
 | `exercise` | minted g | terminal, spent | lww: `name` 1–240 bytes; const: `pattern` ∈ {squat, hinge, press, pull, carry, core, isolation}, `equipment` ∈ {barbell, dumbbell, machine, cable, bodyweight, kettlebell, other}, `stepKg` 0.01–99.99 quantum 0.01; lww server: `aliases` (`maxItems` 5 of 1–240 bytes) | Never deleted (a delete is `invalid`). A create carries `stepKg` (`invalid` otherwise). A change of `name` writes `aliases :=` the name it replaced, then the aliases less that name and the new one, the first 5: newest first, so the name it holds is never an alias. |
 | `exerciseName` | keyed (`ref<exercise>`: a seed, or a custom movement of the account) | none | lww, each optional: `name` 1–240 bytes, `equipment` (the `exercise.equipment` enum), `loadCount` integer 1–2; lww server: `aliases` as an exercise's | The account's name and loading for a movement. Keyed by a seed: `name` unset reads as the seed's own name, a seed renamed back to it holds it, and a change of the displayed name writes `aliases` as an exercise's rename does. Keyed by a custom movement alive in the joined rows, stored or created in the same intent: only `equipment` and `loadCount`; a `name` → `invalid`, since a custom movement's name and aliases live on its `exercise`. Keyed by any other id → `invalid`. A null register → `invalid`. `loadCount` counts only for `dumbbell` equipment. |
-| `session` | minted g | terminal, spent | lww: `plan` {`routine` ≤240 bytes, `entries` as a routine's `entries`} or null; lww server: `routineId` `ref<routine>` or null, `startedAt` an epoch ms, `finishedAt` an epoch ms, `closedBy` ∈ {finish, stale}, `displayName` ≤240 bytes or null, `planRevision` 1–2 147 483 647 (unset reads 1); const server: `historyRoutineId` (the routine it started from, kept after that routine's death), `routineRevision` (that routine's `revision` when the start took its plan) | Created only by commands. At most one session with `finishedAt` unset per account. `closedBy` is unset while `finishedAt` is, and on a session finished before gym recorded who closed it (Appendix C), which every rule reads as `finish`. A delete of a session whose `finishedAt` is unset is refused `session-open`, unless its last activity is 4 h or more before `serverNow`. Delete kills its sets and its workout proposals. `plan` is the workout's plan: the routine's name and entries as the start took them, then as the lifter and applied workout proposals revise it (plan rules below). Editor save guards it. |
+| `session` | minted g | terminal, spent | lww: `plan` {`routine` ≤240 bytes, `entries` as a routine's `entries`} or null; lww server: `routineId` `ref<routine>` or null, `startedAt` an epoch ms, `finishedAt` an epoch ms, `closedBy` ∈ {finish, stale}, `displayName` ≤240 bytes or null, `planRevision` 1–2 147 483 647 (unset reads 1); const server: `historyRoutineId` (the routine it started from, kept after that routine's death), `routineRevision` (that routine's `revision` when the start took its plan) | Created only by commands. At most one session with `finishedAt` unset per account. `closedBy` is unset while `finishedAt` is, and on a session finished before gym recorded who closed it, which every rule reads as `finish`. A delete of a session whose `finishedAt` is unset is refused `session-open`, unless its last activity is 4 h or more before `serverNow`. Delete kills its sets and its workout proposals. `plan` is the workout's plan: the routine's name and entries as the start took them, then as the lifter and applied workout proposals revise it (plan rules below). Editor save guards it. |
 | `set` | minted g | terminal, spent | `sessionId` const `ref<session>` parent; `exerciseId` const `ref<exercise>`; `setNumber` serial 1–2 147 483 647, next `[sessionId, exerciseId]`; lww: `weightKg` finite quantum 0.01, `reps` 1–500, `note` ≤4000 bytes, never null, `completedAt` an epoch ms | Set rules below. |
 | `note` | minted g | terminal, spent | lww: `title` 1–60 chars, `body` ≤500 bytes, `ord` (D-25); lww server: `updatedAt` epoch ms ≥0 | Cap 10. Editor save guards the fields it writes. Client-derived `position` is the dense rank from 0 of `(ord, id)` among alive notes. R118 `updatedAt` is its content admission time; reorder leaves it alone. |
 | `weighin` | keyed (local date `YYYY-MM-DD`) | yes, spent; `wholePut` | lww: `kg` 20–400 quantum 0.01, `recordedAt` an epoch ms | `check` refuses an alive put of a day later than the day after `serverNow`'s UTC date with `bad-instant`. A weigh-in is one fact (§2.4): each put writes `kg`, `recordedAt` and presence at one stamp, so the newest stamp wins whole, and a newer put than a delete, held or not, keeps the weigh-in. A replica writes `recordedAt` from the read-and-commit function's `now`. No server-origin door writes a weigh-in. |
@@ -4103,7 +3978,7 @@ catalog outside every scope (§0): each seed id is `foreign` to every account, a
 | `message` | minted g | terminal, spent | const: `threadId` `ref<thread>` parent; `role` ∈ {lifter, coach}; `replica` (the writer's replica id, D-3); `pictures` (`maxItems` 1 of {`id`, `mediaType` 1–255 bytes, `localOnly`}); `at` an epoch ms. lww: `text` ≤131 072 bytes; `truncated`; `receipt` ≤16 384 bytes of JCS; `calls` ≤32 768 bytes of JCS. `state` ranked (running 0; interrupted 1; completed, declined, failed, stopped 2; unset reads `running`) | One message of a conversation (gym Coach §9.1): the id of a Coach message is its turn id. A create carries `role` and `at` (`invalid` otherwise). A lifter message carries `threadId`, `role`, `text`, `pictures` and `at` only: a delta writing `replica`, `state`, `truncated`, `receipt` or `calls` on it → `invalid`, and its `text` is at most 8 000 bytes (`MAX_QUESTION_BYTES`; `invalid`). A Coach message's create carries `replica` (`invalid` otherwise). The `calls` and `receipt` a delta writes take the shapes of `packages/api-contract/gym/domain/coach-message.schema.json` (`invalid` otherwise), checked before finality. A writer's terminal state beats `interrupted` whatever the stamps (`joinRanked`). Once the stored `state` is a writer's terminal state, a delta writing `state`, `text`, `receipt` or `calls` → `message-final`; `truncated` and a delete stay admitted. |
 
 **R118 — metadata and REST parity.** Today's behaviour and design canon bind gym's registry.
-The adopted columns already hold the facts below; the wire carries them as ordinary stamped
+The wire carries the facts below as ordinary stamped
 fields in `f`, using existing `lww` and `const` joins (§3.2). There is no new projection wire or
 field kind. All seven additions are **(b) registry fields**, server-authored and read-only to
 clients. A public replica delta writing one is `invalid`; a server-origin door MUST NOT supply
@@ -4124,7 +3999,7 @@ the binding refuses every public delta of that type, including an empty delta. I
 
 **(a) Exact client derivations.** Note position is the zero-based index after sorting alive notes
 by `(ord, id)` in byte order; no position field is added. Routine creation chronology and
-proposal `createdAt` use their confirmed `rc`, which adoption retains from `created_at`.
+proposal `createdAt` use their confirmed `rc`.
 The movement count on an immutable Coach creation receipt is `snapshot.entries.length`; this
 does not supply an unknown routine-history count. The six scalar facts above cannot be derived
 from today's wire: a pull seq or register stamp is not a routine revision or a frozen base;
@@ -4141,20 +4016,12 @@ date. Public write maps do not claim the binding's metadata fields. The scalar n
 `web/src/products/gym/domain/trainingHistory.js`; creation receipts read the independent record by the
 routine id, including when that routine is spent.
 
-**Evidence:** [gym architecture §§3.7–3.9](../../backend/products/gym/ARCHITECTURE.md),
-[stored columns](../../backend/db/schema.sql) (`gym_routines`, `gym_proposals`, `gym_notes`,
-`gym_routine_creations`),
-[TypeStore reads/writes](../../backend/products/gym/sync/PgGym.cpp),
-[count and revision rules](../../backend/products/gym/sync/GymRules.cpp),
-and [nullable history count and creation replay](../../backend/products/gym/adapters/postgres/PgProgramRepository.cpp).
 `packages/api-contract/gym/domain/training-reads.json` includes the 36 captured read cases; the
 web, Swift and Kotlin domain suites claim them alongside training-rule regressions.
 
 **Coach conversations** (gym Coach §9.1) are the engine records `thread` and `message` above, bound
-by the gym binding (§2.4) and stored in `gym_threads` and `gym_messages`. The server Coach's conversations were not
-adopted, and are deleted with it. The `threadId` of a
-proposal or a workout proposal is a `ref` from version 17, a plain string of the same shape at 16, and no parent, so a
-proposal may name a conversation that no longer exists, as one minted before the server Coach closed does. A `thread`
+by the gym binding (§2.4). The `threadId` of a proposal or a workout proposal is a `ref` and no parent, so a proposal
+may name a conversation that no longer exists, as one minted before the server Coach closed does. A `thread`
 death admits `threadId = null` on every proposal and workout proposal that names it, by consequence.
 
 **Cross-record checks** read stored records with the intent’s joined records and earlier staged
@@ -4163,13 +4030,12 @@ sessions created by the same intent, retaining their `plan` and `historyRoutineI
 same-key proposal creates, each supersedes stored and earlier created pending proposals; the last
 create is pending.
 
-**Whole creates** (`check`, from version 17). A create carries every register gym reads its record by: a routine's
+**Whole creates** (`check`). A create carries every register gym reads its record by: a routine's
 `name` and `entries`; an exercise's `name`, `pattern`, `equipment` and `stepKg`; a session's `startedAt`; a set's
 `sessionId`, `exerciseId`, `weightKg`, `reps` and `completedAt`; a note's `title`; a proposal's `routineId`, `intent`,
 `door` and `changes`; a workout proposal's `sessionId`, `door` and `changes`; a thread's `title`; a message's
 `threadId`, `role` and `at`. One that lacks any is `invalid`, a set that lacks its `exerciseId` but not its `sessionId`
-`unknown-exercise`, record by record in intent order and before every other rule of `check`. Version 16 asks only for
-those the table names.
+`unknown-exercise`, record by record in intent order and before every other rule of `check`.
 
 **Display names.** `routine.name`, `exercise.name`, `exerciseName.name`, `note.title` and a revision's
 `proposedName` are blank when they hold nothing but whitespace, §6.11's set. A create
@@ -4329,7 +4195,7 @@ It is the only writer of `closedBy = stale`.
     each `{exerciseId, …after}`; a removal kills the routine.
   - `reason`: `replaced` when `supersededBy` is set; otherwise `routine-changed` when
     `routine.revision ≠ baseRevision`; otherwise `superseded`, a proposal superseded before gym
-    recorded why (Appendix C).
+    recorded why.
 
   Predicts both.
 - **`gym.dismissProposal {proposalId}`.** Absent or `foreign` → `unknown-record`; dead →
@@ -4391,7 +4257,6 @@ write of a Coach message's `state`, `text`, `receipt` or `calls` after its write
 ### A.3 Journal
 
 **Scope:** `self/journal`. **Surfaces:** web, iOS.
-**Adoption:** the existing page and revision tables, in place (Appendix D).
 **Primary types** (§9.2): `page`. `journalState` never makes an account hold pages.
 
 | Type | Identity | Life | Fields and rules |
@@ -4450,7 +4315,7 @@ with the command. Its replica lifecycle is §7.10; it is distinct from the insta
    null scale keeps the account's value, or null when absent; zero replaces it, and source is
    `spoken` when the incoming source is `spoken` or the account's page is `spoken` and its body
    holds text by step 2's whitespace test, otherwise `typed`, so a page with no text, emptied or
-   adopted blank (Appendix D), lends nothing. If the joined body exceeds the cap → `too-large`, with
+   stored blank, lends nothing. If the joined body exceeds the cap → `too-large`, with
    no receipt or partial state write. Mint a content stamp strictly above the account's stamp by the content
    clock rule, with actor `srv`; exhaustion → `invalid`. Replace and archive as save step 3, and
    store the receipt atomically. A retry after another device's edit never appends the claim twice.
@@ -4650,253 +4515,3 @@ the engine's codes.
 | `SCOPE_HORIZON` / `REPLICA_GC` / `REQUEST_RETENTION` | 30 / 365 / 90 days |
 | `REQUEST_LEASE_MS` | 60 000 |
 | Gym stale window | 4 h |
-
----
-
-## Appendix C: Gym's adopted base
-
-Gym's production rows were adopted in place: every account that held gym rows on 2026-10-04 has a
-scope whose base the adoption wrote without admission, and every row change since is an admission.
-C.1–C.6 define that base, C.7 the invariants that start from it, and C.8 the R118 metadata added to
-it. No tool adopts a database again, so production is never restored from a backup taken before
-the adoption. Journal's adopted base is Appendix D; every other product starts from empty stores.
-
-**C.1 Adopted tables.**
-- Each account that held a gym row, or an id C.3 spends, has one scope, `acct:<A>/gym`, alive.
-  The seed catalog, the `gym_exercises` rows whose `created_by` is null, is in no scope (A.2).
-- The adopted tables:
-
-  | Type | Rows |
-  |---|---|
-  | `routine` | `gym_routines`, its `entries` register held by `gym_routine_entries` and `gym_routine_entry_sets` |
-  | `exercise` | `gym_exercises` the account created, its `aliases` in `gym_exercise_aliases` |
-  | `exerciseName` | `gym_exercise_names`, a seed's `aliases` in `gym_exercise_aliases` |
-  | `session` | `gym_sessions` |
-  | `set` | `gym_sets` |
-  | `note` | `gym_notes` |
-  | `weighin` | `gym_bodyweight` |
-  | `prefs` | `gym_preferences` |
-  | `proposal` | `gym_proposals`, its `changes` register held by `gym_proposal_changes` |
-
-- Every other gym table is outside the engine and keeps its writers: the receipts
-  (`gym_write_receipts`, `gym_correction_receipts`, `gym_proposal_applies`, `gym_note_saves`), the projection
-  `gym_set_revisions` and the shares (`gym_session_shares`, `gym_log_shares`, `gym_log_share_sessions`).
-  `gym_routine_creations` holds the read-only
-  `routineCreation` records (C.8).
-- Each adopted table carries the envelope of §2.2: `seq`, `rc`, `ru`, a stamp column per lattice
-  field, and `born` and `life_stamp` where its type has life. Its scope is its `user_id`'s
-  (`created_by`'s for `gym_exercises`), indexed by that column and `seq`. A register a type keeps in
-  tables of its own (a routine's `entries`, a proposal's `changes`) keeps its one stamp on the
-  record's row.
-- No `ON DELETE` action writes a synced row: none links two adopted tables, or an adopted table's
-  key to a table outside the engine, and admission writes each consequence (A.2). Actions that write
-  only tables outside the engine (a session's shares and set revisions), or the rows of a dead
-  record's own register, remain; so does `user_id`'s, since account deletion purges every scope the
-  account owns (§2.3 `purge`).
-- No trigger writes a synced column: the commands that create a session write `historyRoutineId`
-  (A.2).
-
-**C.2 Stamps and registers.**
-- The adoption read the server clock once, as it started: `M`. Every born, life and field register
-  it wrote carries the stamp `M:0:srv` until an admission replaces it.
-- A record's registers are its non-null columns, as the fields A.2 names them (`date_local` is a
-  weigh-in's id, `set_number` a set's serial value), instants as epoch ms and `numeric` values as
-  numbers. The R118 metadata is C.8's, not the base's. Beyond the columns of the same name:
-  - a routine's `entries`: its lines in `position` order, each `{exerciseId, restSeconds?, sets?}`,
-    with `sets` from its set rows in `set_index` order when it has any, each `{reps?, weightKg?}`;
-  - a proposal's `changes`: its rows in `position` order, each `{kind, exerciseId, before?,
-    after?}` (A.2), a side `{sets?, restSeconds?}` of its non-null columns;
-  - `aliases`: the account's alias names of the movement, newest first (`created_at` descending,
-    then name);
-  - an `exerciseName` for every seed the account renamed or holds aliases of: `name` from its
-    `gym_exercise_names` row when it has one, and its aliases.
-- A minted record is alive with `born = life = M:0:srv`; a weigh-in is alive at that stamp.
-- A value outside its field's domain (a row older than a bound) stands as it was adopted: domains
-  bind at admission (§6.1 step 2), and a later write of the record meets them.
-
-**C.3 Spent ids.** `sync_spent` holds, with born and life stamp `M:0:srv`, each of these ids that no
-standing row of its type held at adoption:
-- a set's, from a `gym_set_revisions` row marked deleted or a set receipt of `gym_write_receipts`;
-- a session's, from a session receipt of `gym_write_receipts`;
-- a routine's, from `gym_routine_creations`;
-- a note's, from `gym_note_saves`.
-
-**C.4 Order.** The adopted notes, in `(position, id)` order, hold the `ord` keys `between(null,
-null)`, then each `between(previous, null)` (D-25), so a note's dense rank was its `position`.
-Routines keep theirs.
-
-**C.5 Receipts and projections.**
-- The command receipts are gym's own tables. A session receipt of `gym_write_receipts` names the
-  session created under its id: it is `gym.start`'s receipt `id → session_id`, and, when an import
-  created the session, `gym.importSession`'s. The rows of `gym_correction_receipts` are
-  `gym.correctSession`'s. A receipt holds a request hash, and a replay compares its call by that
-  hash, the digest of the raw arguments gym computes (§6.4).
-- `gym_proposal_applies` retains the account and proposal id of each successful `gym.applyProposal`,
-  including removals, independently of the proposal and routine's lifetimes (A.2).
-- Stored metadata keeps its columns, and C.8 binds the R118 registers to them: a routine's
-  `revision`, `created_entries` and `created_at`, `gym_routine_creations`, a proposal's
-  `base_revision`, `base_name`, `changes` and `created_at`, a note's `position` and `updated_at`,
-  and `gym_set_revisions`.
-
-**C.6 Seq, receipt times, counters and digest.**
-- `seq`: the base runs 1, 2, … in one pass over the scope's records and spent ids, in the
-  registry's type order, which places each type after the types its references name, then by id;
-  its `scope.seq` was the last.
-- An adopted row's `rc` is its `created_at`, else its `updated_at`, else `M`; its `ru` is its
-  `updated_at`, else `M`, until an admission changes the row.
-- `counters.note` started as the count of the adopted notes.
-- The base digest is the sum over the adopted alive rows as `feed` returns them (§6.12).
-
-**C.7 Invariants of an adopted scope.** §5's proofs start from empty stores. For an adopted scope
-the base case is the state the adoption left, and the inductive steps are unchanged: every row
-change since is an admission, except C.8's supplement.
-- **INV-14.** Base: every stamp the adoption stored is `M:0:srv`, `M` being the server clock's
-  reading as it started. That clock never steps back within a process (§10.2), so each stamp was
-  stored when `serverNow ≥ M`, inside the bound. Step: admission stores a client stamp only within
-  the bound (§6.1 step 2), and mints a server stamp one tick after observing the stored stamps it
-  overwrites (§10.3), which the base and the earlier steps bound. No replica predates the adoption,
-  so recovery terminates as from empty stores.
-- **INV-15.** Base: the adoption set each scope's digest to the sum over its alive rows as `feed`
-  returns them, in the transaction that wrote them, while no other writer ran. Step: every later row
-  change is an admission, which moves the digest (§6.12). So the digest at every committed seq is
-  the sum over the scope's alive rows, and the rest of the proof holds as written.
-- **INV-2.** The adoption made nothing dead but C.3's spent ids, which stay spent. A record deleted
-  before the adoption that C.3 does not name was never made dead by an admitted delete, so INV-2
-  does not speak of it: a create may bring its id back.
-- **INV-3, INV-6, INV-10 and INV-16.** No replica predates the adoption, so each holds from a
-  replica's first pull, as from empty stores.
-- **INV-5.** The adoption assigned seqs in one ascending pass, and admission takes the next from
-  `scope.seq` (§6.1 step 13).
-- **INV-8.** The note counter started as the alive count, and no account held more than ten notes:
-  a note's `position` was 0–9 and unique per account.
-- **INV-11.** Partial unique indexes held A.2's invariants before the adoption (one open session per
-  account; one pending proposal per routine, door and connection), and the adoption changed
-  neither.
-
-**C.8 R118 metadata.** A.2's six scalar registers and the `routineCreation` records were added to
-the adopted rows by one supplement, which replayed no write. It read the server clock once as
-`M118`. A scope born by admission after the adoption took the same supplement.
-
-| Register | Source, copied verbatim |
-|---|---|
-| `routine.revision` | `gym_routines.revision` |
-| `routine.createdEntries` | `gym_routines.created_entries`; SQL NULL stays absent |
-| `proposal.baseRevision`, `baseName`, `changeCount` | `gym_proposals.base_revision`, `base_name`, integer `changes`; never recomputed from the current routine or diff rows |
-| `note.updatedAt` | `gym_notes.updated_at` as epoch ms |
-| `routineCreation.snapshot` | the decoded `gym_routine_creations.routine` JSON, owned by `user_id`, keyed by `routine_id`, including deleted routines |
-
-- A missing original count or snapshot stays missing: no creation count comes from live entries, no
-  frozen base from the current routine, no historical JSON is normalized and no note content time
-  is migration time. Historical out-of-domain values stand as C.2 says.
-- Every new present register carries `M118:0:srv`; an absent count has no stamp. Every older
-  register, born, life, `rc`, `ru`, spent row, receipt, set revision, note position and `ord`, and
-  counter kept its value. `changeCount` maps to the integer `changes` column, and the `changes`
-  lattice to `gym_proposal_changes` with its own `changes_stamp`. `routineCreation` binds
-  `gym_routine_creations` directly, with `seq`, `rc`, `ru`, `snapshot_stamp` and the index
-  `(user_id, seq)`; its value stays in `routine`, with no born, life or routine foreign key.
-- A snapshot row's `rc = ru = M118` is administrative and MUST NOT be rendered as a historical
-  creation date (A.2).
-- Each changed routine, snapshot, note and proposal took one fresh seq above its scope's high seq,
-  in v5 registry type order, then id byte order, and the scope's digest and high seq moved in the
-  same transaction; the adopted prefix keeps its seqs. A live cursor received the supplement through
-  ordinary pulls, with no epoch change.
-
----
-
-## Appendix D: Journal's adopted base
-
-Journal's production tables were adopted in place: every account kept its pages, legacy content
-stamps, server receipt times and retained invisible revisions, and no page was copied to an engine
-shadow table. This is the journal exception to the empty-stores premise, beside gym's Appendix C.
-D.1–D.6 define the base, and D.7 the invariants that start from it.
-
-**D.1 Adoption and envelope.**
-- Each account that held `journal_page` or `journal_page_revision` rows has one alive scope,
-  `acct:<A>/journal`. Any other account gets its scope at its first admission.
-- `page` is `journal_page`, keyed by its `(user_id, day)`. It carries `seq`, `rc`, `ru`,
-  `mood_stamp`, `energy_stamp`, `source_stamp`, `document_stamp_stamp`, `body_rev` and
-  `body_merged`; the scope is taken from `user_id`, with index `(user_id, seq)` (§2.2). There is no
-  born, life or spent-id column. `body`, mood, energy and source remain the typed truth. The value
-  of `documentStamp` is the three HLC columns, not their envelope stamp.
-- `journalState` uses one companion table `journal_sync_state`, keyed by `user_id`, with its four
-  ranked values and their stamps, `seq`, `rc`, `ru`, and index `(user_id, seq)`. It is not a second
-  page store and exposes no REST resource.
-- `journal_page_revision` is the revision table. Every row holds `engine_rev`; uniqueness is
-  `(user_id, engine_rev)`. Body, outgoing HLC and `superseded_at` are kept; no revision becomes a
-  visible record or enters the digest.
-- The native claim receipt table `journal_claim_receipts` holds `(user_id, claim_id,
-  arguments_digest, day)` for A.3's `claimPage` and lives for the scope's lifetime, outside `feed`.
-- Account deletion purges every account scope, revisions, state and claim receipts (§2.3). There is
-  no page-to-page foreign-key consequence or trigger. A schema statement, trigger or repair job
-  MUST NOT write a page's value or envelope outside admission. Echo and nudge tables keep their own
-  writers.
-
-**D.2 Stamps, values and receipt times.**
-- The adoption read the server clock once, as it started: `M`. Every envelope register of every
-  adopted page and derived state row carries `M:0:srv` until an admission replaces it. No legacy
-  content HLC was observed into the server clock: a page carrying
-  a future `stamp_ms`, or `0:0:`, keeps that value without weakening INV-14.
-- Body is unchanged UTF-8 text. Mood and energy took the read normalization: null or outside 0–10
-  reads null; source reads spoken only when stored spoken, otherwise typed. A historical body
-  beyond the admission cap stands as it was adopted; the next save is checked by A.3.
-- An adopted page's `rc = ru = updated_at` as integer epoch ms, since this table has no creation
-  time, and its legacy `updated_at` keeps its database precision for REST's epoch projection. A
-  derived state row has `rc = ru = M`. No stamp is derived from those receipt times.
-
-**D.3 Adopted revisions and the engine text field.**
-- Revisions 1, 2, … are reserved for the retained audit rows, in their original tuple order
-  across the account, including duplicate bodies. Each maps to `(page, day, body, engine_rev,
-  text)` and retains its outgoing content stamp and archive time. These are synthetic engine
-  revisions, not content stamps. `engine_rev` keeps that tie-break across days as well as within
-  a day.
-- After that reserved prefix, the adopted pages are numbered in ascending day order; each body's
-  head has `rev = page.seq` and `merged = false`, and is exactly the body it had, including empty
-  text. A derived `journalState` row is numbered last. Every historical rev is below every adopted
-  head, and no later head can collide with a historical rev. A revisions-only account keeps the
-  reserved high seq even if no visible row stands there.
-- A.3's revision pruning orders equal `superseded_at` by rev descending, which keeps the original
-  tuple order; new head revs exceed the entire reserved prefix. Nothing relies on physical `ctid`.
-- Admission writes body heads and audit revisions in this same table, keeping the old HLC and time
-  metadata beside the unique engine rev.
-
-**D.4 First-run state derivation.** `firstRunPolicy = retire-existing`: an account that had at least
-one written page (body not `""`, or a non-null normalized scale) has `journalState` with
-`placeholder`, `privacyLine`, `firstPage` and `scales` retired, so a person with written pages sees no
-re-onboarding. Retirement is not an inference of whether an
-invitation was answered. An account with only blank resources or only revisions has no state row;
-all defaults read pending. An install's ink-notes flag is outside the account data.
-
-**D.5 Outside the engine.** Every `journal_span`, `journal_echo`, dismissal, offer dismissal, signal
-and `journal_page_curation` row; every nudge setting, delivery decision, mail secret and
-provider-suppression value; and their REST routes stay outside the engine. The legacy body, stamp
-and updated-at projections keep their meaning for echo repair, search invalidation and the device's
-nudge rhythm. Transcription persists no page or audio. The archive times and legacy metadata are
-projections, not engine records.
-
-**D.6 Scope, seq and digest.**
-- An adopted `scope.seq` started as the last seq D.3 allocated, including its reserved historical
-  revision prefix. No primary record exists for an account with only revisions. Counters and
-  `sync_spent` stay empty: journal has no cap or life.
-- The base digest is the sum over the exact `feed` rows, including `journalState` when derived
-  (§6.12). Historic revisions, claim receipts and REST-only projections are outside it.
-
-**D.7 Invariants of an adopted journal scope.**
-- **INV-14.** Base: every envelope stamp is `M:0:srv`, stored when the monotone process clock was at
-  least M. Historic HLCs remain content values, never inputs to the engine HLC. Step: every admitted
-  envelope stamp follows §6.1/§10.3. No replica predates the adoption, so clock-skew recovery
-  terminates as in §5.
-- **INV-15.** Base: D.6's digest was stored in the adopting transaction, while no other writer ran.
-  Revisions and REST projections are outside the sum. Step: every later change of a page or state
-  row is an admission and moves that sum in the same transaction. Deferred workers change no feed
-  row; a watcher announces only after commit.
-- **INV-2.** Journal pages and state have no life and no delete, so the adoption created no death or
-  spent id and terminality is vacuous. Account deletion purges the whole scope. A body cleared by a
-  newer save remains a resource; it never becomes an admitted death.
-- **INV-5.** Historical revs reserve a prefix, then rows took one increasing pass. Admission
-  allocates above the high seq and cannot reuse an old rev. A revisions-only scope has a seq gap,
-  but its null-cursor boot still reaches the head with the empty-row digest.
-- **INV-8/INV-11.** There is no journal counter; the unique `(user_id, day)` constraint keeps one
-  page per day. A claim's unique receipt and raw-arguments digest prevent duplicate additions.
-- **INV-3/6/10/16.** No engine replica predates the adoption. Each starts from its first complete
-  pull, while the ranked state joins monotonically and the anonymous claim follows the lineage
-  decision and durable outbox rules.

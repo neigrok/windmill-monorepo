@@ -890,6 +890,21 @@
           "deviceNow": 4000
         },
         {
+          "op": "hello",
+          "deviceNow": 4000,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 4000,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 4001
         }
@@ -901,6 +916,7 @@
           "actor": "r_cccccccccccc",
           "reidentified": true
         },
+        null,
         {
           "replica": "rp_000000000000000000000000000000c1",
           "account": "A",
@@ -967,11 +983,21 @@
               "hlcHigh": "3002:0:r_aaaaaaaaaaaa",
               "admittedHigh": "0:0:",
               "serverOffsetMs": 0,
-              "offsetSamples": [],
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
               "serverEpoch": null,
               "ackThrough": 0,
               "authPaused": false,
-              "account": "A"
+              "account": "A",
+              "clockReading": {
+                "wall": 4000,
+                "mono": 4000,
+                "boot": "boot-1"
+              }
             },
             "outbox": [
               {

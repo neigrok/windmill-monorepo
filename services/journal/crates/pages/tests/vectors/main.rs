@@ -15,7 +15,7 @@ use crate::decode::{Command, Stopped};
 
 #[test]
 fn a_page_is_saved_and_claimed_as_the_corpus_expects_and_the_rest_is_the_binding_s() {
-    let cases = corpus("sync/corpus/journal/admit.json");
+    let cases = corpus("journal/sync/corpus/admit.json");
 
     let mut left_to_the_binding = Vec::new();
     for case in &cases {

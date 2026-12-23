@@ -18,7 +18,7 @@ import { runSteps } from "../../vectors/steps.js";
 const load = (file) =>
   JSON.parse(
     readFileSync(
-      new URL(`../../../corpus/journal/${file}`, import.meta.url),
+      new URL(`../../../../journal/sync/corpus/${file}`, import.meta.url),
       "utf8",
     ),
   );

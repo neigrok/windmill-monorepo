@@ -67,7 +67,7 @@ Two things set it apart from roadmap:
 
 ### §2.2 What is new
 
-- **Rails of its own:** composition `journal`, which hello names (engine.md §2.4 Product rails).
+- **A registry of its own,** `journal`, which hello names (engine.md §2.4).
 - **Owed derivations** that outlive a restart (§7).
 - **A page's text is an ordinary text of the engine,** merged as every other (engine.md §6.11).
 
@@ -133,7 +133,7 @@ service shell taken out of `services/roadmap`, as telemetry comes from
 ### §5.1 Pages (`pages`)
 
 Every type is built by `::new` from values that meet A.3, and a refused one names the bound that refused it. What a
-page already holds is read as it is and not judged, since an adopted page may stand past a bound (engine.md D.2):
+page already holds is read as it is and not judged, since an old page may stand past a bound:
 `HeldDocument` is such a document, and `Page::held` such a page.
 
 | Type | Holds |

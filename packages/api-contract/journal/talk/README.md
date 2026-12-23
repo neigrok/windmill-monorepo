@@ -610,7 +610,7 @@ runner claims.
   play every key of `liveTerminals` but those `NOT_PLAYED` names with its reason.
 - Every mark a story or a scene writes matches the registry's `talkTake` row, names one to four sessions, has the
   digest of the page it was written with, and reads that page by its lengths. While
-  `sync/journal.registry.json` holds no such row, a mark is held to the Talk contract's shape, stated once in
+  `journal/sync/journal.registry.json` holds no such row, a mark is held to the Talk contract's shape, stated once in
   `check.py`; the check prints which it ran against.
 - `saves.json`: a guarded save is `unchanged` exactly when the digest of the page as the scene holds it differs; a save into another
   day or over 131,072 bytes is refused; every other decision writes the mark last among its device writes, and

@@ -3187,7 +3187,8 @@
               "epoch": "ep-1",
               "as": null,
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         }
@@ -3312,7 +3313,7 @@
     }
   },
   {
-    "name": "a hello served as the account records the schema it advertises",
+    "name": "a replica stops on a hello that names no registry, and applies nothing of it",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -3415,500 +3416,6 @@
           }
         ]
       },
-      "steps": [
-        {
-          "op": "hello",
-          "deviceNow": 5030,
-          "response": {
-            "status": 200,
-            "body": {
-              "serverTime": 5030,
-              "epoch": "ep-1",
-              "as": "A",
-              "schema": 14,
-              "minSchema": 2
-            }
-          }
-        }
-      ]
-    },
-    "expect": {
-      "returns": [
-        null
-      ],
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [
-                {
-                  "offset": 0,
-                  "rtt": 0
-                }
-              ],
-              "serverEpoch": "ep-1",
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A",
-              "clockReading": {
-                "wall": 5030,
-                "mono": 5030,
-                "boot": "boot-1"
-              },
-              "serverSchema": 14
-            },
-            "confirmed": {
-              "self/probe": [
-                {
-                  "t": "board",
-                  "id": "b_00000001",
-                  "life": [
-                    "alive",
-                    "900:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "900:0:r_aaaaaaaaaaaa",
-                  "seq": 4,
-                  "rc": 4000,
-                  "ru": 4000
-                },
-                {
-                  "t": "card",
-                  "id": "card0001",
-                  "life": [
-                    "alive",
-                    "1001:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1001:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 1",
-                      "1001:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 1,
-                  "rc": 1000,
-                  "ru": 1000
-                },
-                {
-                  "t": "card",
-                  "id": "card0002",
-                  "life": [
-                    "alive",
-                    "1002:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1002:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 2",
-                      "1002:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 2,
-                  "rc": 2000,
-                  "ru": 2000
-                },
-                {
-                  "t": "card",
-                  "id": "card0003",
-                  "life": [
-                    "alive",
-                    "1003:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1003:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 3",
-                      "1003:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 3,
-                  "rc": 3000,
-                  "ru": 3000
-                }
-              ]
-            },
-            "cursors": {
-              "self/probe": {
-                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NH0",
-                "digest": "14c909e3f21dddc652d450b920150a2dc41f285a526510e2496c096d831c9b70",
-                "booted": true
-              }
-            }
-          }
-        ]
-      },
-      "ended": []
-    }
-  },
-  {
-    "name": "a hello handled as a 401 forgets the schema an earlier hello recorded",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [
-                {
-                  "offset": 0,
-                  "rtt": 0
-                }
-              ],
-              "serverEpoch": "ep-1",
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A",
-              "clockReading": {
-                "wall": 5030,
-                "mono": 5030,
-                "boot": "boot-1"
-              },
-              "serverSchema": 14
-            },
-            "confirmed": {
-              "self/probe": [
-                {
-                  "t": "board",
-                  "id": "b_00000001",
-                  "life": [
-                    "alive",
-                    "900:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "900:0:r_aaaaaaaaaaaa",
-                  "seq": 4,
-                  "rc": 4000,
-                  "ru": 4000
-                },
-                {
-                  "t": "card",
-                  "id": "card0001",
-                  "life": [
-                    "alive",
-                    "1001:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1001:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 1",
-                      "1001:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 1,
-                  "rc": 1000,
-                  "ru": 1000
-                },
-                {
-                  "t": "card",
-                  "id": "card0002",
-                  "life": [
-                    "alive",
-                    "1002:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1002:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 2",
-                      "1002:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 2,
-                  "rc": 2000,
-                  "ru": 2000
-                },
-                {
-                  "t": "card",
-                  "id": "card0003",
-                  "life": [
-                    "alive",
-                    "1003:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1003:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 3",
-                      "1003:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 3,
-                  "rc": 3000,
-                  "ru": 3000
-                }
-              ]
-            },
-            "cursors": {
-              "self/probe": {
-                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NH0",
-                "digest": "14c909e3f21dddc652d450b920150a2dc41f285a526510e2496c096d831c9b70",
-                "booted": true
-              }
-            }
-          }
-        ]
-      },
-      "steps": [
-        {
-          "op": "hello",
-          "deviceNow": 5040,
-          "response": {
-            "status": 401,
-            "body": {
-              "serverTime": 5040,
-              "epoch": "ep-1",
-              "as": null,
-              "error": "unauthenticated"
-            }
-          }
-        }
-      ]
-    },
-    "expect": {
-      "returns": [
-        null
-      ],
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [
-                {
-                  "offset": 0,
-                  "rtt": 0
-                },
-                {
-                  "offset": 0,
-                  "rtt": 0
-                }
-              ],
-              "serverEpoch": "ep-1",
-              "ackThrough": 0,
-              "authPaused": true,
-              "account": "A",
-              "clockReading": {
-                "wall": 5040,
-                "mono": 5040,
-                "boot": "boot-1"
-              }
-            },
-            "confirmed": {
-              "self/probe": [
-                {
-                  "t": "board",
-                  "id": "b_00000001",
-                  "life": [
-                    "alive",
-                    "900:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "900:0:r_aaaaaaaaaaaa",
-                  "seq": 4,
-                  "rc": 4000,
-                  "ru": 4000
-                },
-                {
-                  "t": "card",
-                  "id": "card0001",
-                  "life": [
-                    "alive",
-                    "1001:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1001:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 1",
-                      "1001:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 1,
-                  "rc": 1000,
-                  "ru": 1000
-                },
-                {
-                  "t": "card",
-                  "id": "card0002",
-                  "life": [
-                    "alive",
-                    "1002:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1002:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 2",
-                      "1002:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 2,
-                  "rc": 2000,
-                  "ru": 2000
-                },
-                {
-                  "t": "card",
-                  "id": "card0003",
-                  "life": [
-                    "alive",
-                    "1003:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1003:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 3",
-                      "1003:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 3,
-                  "rc": 3000,
-                  "ru": 3000
-                }
-              ]
-            },
-            "cursors": {
-              "self/probe": {
-                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NH0",
-                "digest": "14c909e3f21dddc652d450b920150a2dc41f285a526510e2496c096d831c9b70",
-                "booted": true
-              }
-            }
-          }
-        ]
-      },
-      "ended": []
-    }
-  },
-  {
-    "name": "from composition version 17 a replica stops on a hello that names no composition, and applies nothing of it",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": "ep-1",
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A"
-            },
-            "confirmed": {
-              "self/probe": [
-                {
-                  "t": "card",
-                  "id": "card0001",
-                  "life": [
-                    "alive",
-                    "1001:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1001:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 1",
-                      "1001:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 1,
-                  "rc": 1000,
-                  "ru": 1000
-                },
-                {
-                  "t": "card",
-                  "id": "card0002",
-                  "life": [
-                    "alive",
-                    "1002:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1002:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 2",
-                      "1002:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 2,
-                  "rc": 2000,
-                  "ru": 2000
-                },
-                {
-                  "t": "card",
-                  "id": "card0003",
-                  "life": [
-                    "alive",
-                    "1003:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1003:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 3",
-                      "1003:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 3,
-                  "rc": 3000,
-                  "ru": 3000
-                },
-                {
-                  "t": "board",
-                  "id": "b_00000001",
-                  "life": [
-                    "alive",
-                    "900:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "900:0:r_aaaaaaaaaaaa",
-                  "seq": 4,
-                  "rc": 4000,
-                  "ru": 4000
-                }
-              ]
-            },
-            "cursors": {
-              "self/probe": {
-                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NH0",
-                "digest": "14c909e3f21dddc652d450b920150a2dc41f285a526510e2496c096d831c9b70",
-                "booted": true
-              }
-            }
-          }
-        ]
-      },
-      "version": 17,
       "steps": [
         {
           "op": "hello",
@@ -3921,8 +3428,8 @@
               "serverTime": 9020,
               "epoch": "ep-1",
               "as": "A",
-              "schema": 17,
-              "minSchema": 17
+              "schema": 2,
+              "minSchema": 2
             }
           }
         }
@@ -4040,7 +3547,7 @@
     }
   },
   {
-    "name": "from composition version 17 a replica stops on a hello that names another composition, applies nothing of it, and pulls nothing",
+    "name": "a replica stops on a hello that names another registry, applies nothing of it, and pulls nothing",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -4143,7 +3650,6 @@
           }
         ]
       },
-      "version": 17,
       "steps": [
         {
           "op": "hello",
@@ -4156,9 +3662,9 @@
               "serverTime": 9020,
               "epoch": "ep-1",
               "as": "A",
-              "schema": 17,
-              "minSchema": 17,
-              "composition": "windmill"
+              "schema": 2,
+              "minSchema": 2,
+              "composition": "gym"
             }
           }
         },
@@ -4173,7 +3679,7 @@
         {
           "stopped": "composition-mismatch",
           "expected": "probe",
-          "served": "windmill"
+          "served": "gym"
         },
         null
       ],
@@ -4282,7 +3788,7 @@
     }
   },
   {
-    "name": "a stopped replica pushes and pulls nothing until a hello names its composition, which clears the stop",
+    "name": "a stopped replica pushes and pulls nothing until a hello names its registry, which clears the stop",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -4385,7 +3891,6 @@
           }
         ]
       },
-      "version": 17,
       "steps": [
         {
           "op": "commit",
@@ -4413,9 +3918,9 @@
               "serverTime": 9020,
               "epoch": "ep-1",
               "as": "A",
-              "schema": 17,
-              "minSchema": 17,
-              "composition": "windmill"
+              "schema": 2,
+              "minSchema": 2,
+              "composition": "gym"
             }
           }
         },
@@ -4438,8 +3943,8 @@
               "serverTime": 9020,
               "epoch": "ep-1",
               "as": "A",
-              "schema": 17,
-              "minSchema": 17,
+              "schema": 2,
+              "minSchema": 2,
               "composition": "probe"
             }
           }
@@ -4466,7 +3971,7 @@
         {
           "stopped": "composition-mismatch",
           "expected": "probe",
-          "served": "windmill"
+          "served": "gym"
         },
         null,
         null,
@@ -4542,8 +4047,7 @@
                 "wall": 5030,
                 "mono": 5030,
                 "boot": "boot-1"
-              },
-              "serverSchema": 17
+              }
             },
             "confirmed": {
               "self/probe": [
@@ -4661,7 +4165,7 @@
     }
   },
   {
-    "name": "from composition version 17 a hello served as another principal that names another composition stops the replica, and pauses nothing",
+    "name": "a hello served as another principal that names another registry stops the replica, and pauses nothing",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -4764,7 +4268,6 @@
           }
         ]
       },
-      "version": 17,
       "steps": [
         {
           "op": "hello",
@@ -4777,9 +4280,9 @@
               "serverTime": 9020,
               "epoch": "ep-1",
               "as": "B",
-              "schema": 17,
-              "minSchema": 17,
-              "composition": "windmill"
+              "schema": 2,
+              "minSchema": 2,
+              "composition": "gym"
             }
           }
         }
@@ -4790,7 +4293,7 @@
         {
           "stopped": "composition-mismatch",
           "expected": "probe",
-          "served": "windmill"
+          "served": "gym"
         }
       ],
       "device": {
@@ -4898,7 +4401,7 @@
     }
   },
   {
-    "name": "from composition version 17 a 401 hello stops nothing: it names no composition, and pauses the replica",
+    "name": "a 401 hello stops nothing: it names no registry, and pauses the replica",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -5001,7 +4504,6 @@
           }
         ]
       },
-      "version": 17,
       "steps": [
         {
           "op": "hello",
@@ -5139,7 +4641,7 @@
     }
   },
   {
-    "name": "from composition version 17 a replica takes a hello that names its own composition",
+    "name": "an engine start pushes and pulls nothing until a hello names its registry, and a hello of another status keeps it waiting",
     "input": {
       "device": {
         "active": "rp_00000000000000000000000000000001",
@@ -5242,495 +4744,6 @@
           }
         ]
       },
-      "version": 17,
-      "steps": [
-        {
-          "op": "hello",
-          "deviceNow": 5030,
-          "tSend": 5010,
-          "tRecv": 5030,
-          "response": {
-            "status": 200,
-            "body": {
-              "serverTime": 9020,
-              "epoch": "ep-1",
-              "as": "A",
-              "schema": 17,
-              "minSchema": 17,
-              "composition": "probe"
-            }
-          }
-        }
-      ]
-    },
-    "expect": {
-      "returns": [
-        null
-      ],
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 4000,
-              "offsetSamples": [
-                {
-                  "offset": 4000,
-                  "rtt": 20
-                }
-              ],
-              "serverEpoch": "ep-1",
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A",
-              "clockReading": {
-                "wall": 5030,
-                "mono": 5030,
-                "boot": "boot-1"
-              },
-              "serverSchema": 17
-            },
-            "confirmed": {
-              "self/probe": [
-                {
-                  "t": "board",
-                  "id": "b_00000001",
-                  "life": [
-                    "alive",
-                    "900:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "900:0:r_aaaaaaaaaaaa",
-                  "seq": 4,
-                  "rc": 4000,
-                  "ru": 4000
-                },
-                {
-                  "t": "card",
-                  "id": "card0001",
-                  "life": [
-                    "alive",
-                    "1001:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1001:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 1",
-                      "1001:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 1,
-                  "rc": 1000,
-                  "ru": 1000
-                },
-                {
-                  "t": "card",
-                  "id": "card0002",
-                  "life": [
-                    "alive",
-                    "1002:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1002:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 2",
-                      "1002:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 2,
-                  "rc": 2000,
-                  "ru": 2000
-                },
-                {
-                  "t": "card",
-                  "id": "card0003",
-                  "life": [
-                    "alive",
-                    "1003:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1003:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 3",
-                      "1003:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 3,
-                  "rc": 3000,
-                  "ru": 3000
-                }
-              ]
-            },
-            "cursors": {
-              "self/probe": {
-                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NH0",
-                "digest": "14c909e3f21dddc652d450b920150a2dc41f285a526510e2496c096d831c9b70",
-                "booted": true
-              }
-            }
-          }
-        ]
-      },
-      "ended": []
-    }
-  },
-  {
-    "name": "below composition version 17 a replica reads no composition: a hello naming another is taken",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": "ep-1",
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A"
-            },
-            "confirmed": {
-              "self/probe": [
-                {
-                  "t": "card",
-                  "id": "card0001",
-                  "life": [
-                    "alive",
-                    "1001:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1001:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 1",
-                      "1001:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 1,
-                  "rc": 1000,
-                  "ru": 1000
-                },
-                {
-                  "t": "card",
-                  "id": "card0002",
-                  "life": [
-                    "alive",
-                    "1002:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1002:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 2",
-                      "1002:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 2,
-                  "rc": 2000,
-                  "ru": 2000
-                },
-                {
-                  "t": "card",
-                  "id": "card0003",
-                  "life": [
-                    "alive",
-                    "1003:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1003:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 3",
-                      "1003:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 3,
-                  "rc": 3000,
-                  "ru": 3000
-                },
-                {
-                  "t": "board",
-                  "id": "b_00000001",
-                  "life": [
-                    "alive",
-                    "900:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "900:0:r_aaaaaaaaaaaa",
-                  "seq": 4,
-                  "rc": 4000,
-                  "ru": 4000
-                }
-              ]
-            },
-            "cursors": {
-              "self/probe": {
-                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NH0",
-                "digest": "14c909e3f21dddc652d450b920150a2dc41f285a526510e2496c096d831c9b70",
-                "booted": true
-              }
-            }
-          }
-        ]
-      },
-      "version": 16,
-      "steps": [
-        {
-          "op": "hello",
-          "deviceNow": 5030,
-          "tSend": 5010,
-          "tRecv": 5030,
-          "response": {
-            "status": 200,
-            "body": {
-              "serverTime": 9020,
-              "epoch": "ep-1",
-              "as": "A",
-              "schema": 16,
-              "minSchema": 2,
-              "composition": "windmill"
-            }
-          }
-        }
-      ]
-    },
-    "expect": {
-      "returns": [
-        null
-      ],
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 4000,
-              "offsetSamples": [
-                {
-                  "offset": 4000,
-                  "rtt": 20
-                }
-              ],
-              "serverEpoch": "ep-1",
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A",
-              "clockReading": {
-                "wall": 5030,
-                "mono": 5030,
-                "boot": "boot-1"
-              },
-              "serverSchema": 16
-            },
-            "confirmed": {
-              "self/probe": [
-                {
-                  "t": "board",
-                  "id": "b_00000001",
-                  "life": [
-                    "alive",
-                    "900:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "900:0:r_aaaaaaaaaaaa",
-                  "seq": 4,
-                  "rc": 4000,
-                  "ru": 4000
-                },
-                {
-                  "t": "card",
-                  "id": "card0001",
-                  "life": [
-                    "alive",
-                    "1001:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1001:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 1",
-                      "1001:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 1,
-                  "rc": 1000,
-                  "ru": 1000
-                },
-                {
-                  "t": "card",
-                  "id": "card0002",
-                  "life": [
-                    "alive",
-                    "1002:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1002:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 2",
-                      "1002:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 2,
-                  "rc": 2000,
-                  "ru": 2000
-                },
-                {
-                  "t": "card",
-                  "id": "card0003",
-                  "life": [
-                    "alive",
-                    "1003:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1003:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 3",
-                      "1003:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 3,
-                  "rc": 3000,
-                  "ru": 3000
-                }
-              ]
-            },
-            "cursors": {
-              "self/probe": {
-                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NH0",
-                "digest": "14c909e3f21dddc652d450b920150a2dc41f285a526510e2496c096d831c9b70",
-                "booted": true
-              }
-            }
-          }
-        ]
-      },
-      "ended": []
-    }
-  },
-  {
-    "name": "from composition version 17 an engine start pushes and pulls nothing until a hello names its composition, and a hello of another status keeps it waiting",
-    "input": {
-      "device": {
-        "active": "rp_00000000000000000000000000000001",
-        "replicas": [
-          {
-            "meta": {
-              "replica": "rp_00000000000000000000000000000001",
-              "state": "bound",
-              "nextN": 1,
-              "hlc": {
-                "ms": 0,
-                "counter": 0
-              },
-              "hlcHigh": "0:0:",
-              "admittedHigh": "0:0:",
-              "serverOffsetMs": 0,
-              "offsetSamples": [],
-              "serverEpoch": "ep-1",
-              "ackThrough": 0,
-              "authPaused": false,
-              "account": "A"
-            },
-            "confirmed": {
-              "self/probe": [
-                {
-                  "t": "card",
-                  "id": "card0001",
-                  "life": [
-                    "alive",
-                    "1001:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1001:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 1",
-                      "1001:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 1,
-                  "rc": 1000,
-                  "ru": 1000
-                },
-                {
-                  "t": "card",
-                  "id": "card0002",
-                  "life": [
-                    "alive",
-                    "1002:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1002:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 2",
-                      "1002:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 2,
-                  "rc": 2000,
-                  "ru": 2000
-                },
-                {
-                  "t": "card",
-                  "id": "card0003",
-                  "life": [
-                    "alive",
-                    "1003:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "1003:0:r_aaaaaaaaaaaa",
-                  "f": {
-                    "title": [
-                      "Card 3",
-                      "1003:0:r_aaaaaaaaaaaa"
-                    ]
-                  },
-                  "seq": 3,
-                  "rc": 3000,
-                  "ru": 3000
-                },
-                {
-                  "t": "board",
-                  "id": "b_00000001",
-                  "life": [
-                    "alive",
-                    "900:0:r_aaaaaaaaaaaa"
-                  ],
-                  "born": "900:0:r_aaaaaaaaaaaa",
-                  "seq": 4,
-                  "rc": 4000,
-                  "ru": 4000
-                }
-              ]
-            },
-            "cursors": {
-              "self/probe": {
-                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6NH0",
-                "digest": "14c909e3f21dddc652d450b920150a2dc41f285a526510e2496c096d831c9b70",
-                "booted": true
-              }
-            }
-          }
-        ]
-      },
-      "version": 17,
       "actors": [
         "r_cccccccccccc"
       ],
@@ -5795,8 +4808,8 @@
               "serverTime": 9020,
               "epoch": "ep-1",
               "as": "A",
-              "schema": 17,
-              "minSchema": 17,
+              "schema": 2,
+              "minSchema": 2,
               "composition": "probe"
             }
           }
@@ -5905,8 +4918,7 @@
                 "wall": 5030,
                 "mono": 5030,
                 "boot": "boot-1"
-              },
-              "serverSchema": 17
+              }
             },
             "confirmed": {
               "self/probe": [
@@ -7424,7 +6436,8 @@
               "epoch": "ep-1",
               "as": "A",
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         },
@@ -7448,7 +6461,8 @@
               "epoch": "ep-1",
               "as": "A",
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         },
@@ -7472,7 +6486,8 @@
               "epoch": "ep-1",
               "as": "A",
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         }
@@ -7513,8 +6528,7 @@
                 "wall": 90040,
                 "mono": 1200,
                 "boot": "boot-1"
-              },
-              "serverSchema": 2
+              }
             },
             "confirmed": {
               "self/probe": [
@@ -7724,7 +6738,8 @@
               "epoch": "ep-1",
               "as": "A",
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         },
@@ -7748,7 +6763,8 @@
               "epoch": "ep-1",
               "as": "A",
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         },
@@ -7772,7 +6788,8 @@
               "epoch": "ep-1",
               "as": "A",
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         }
@@ -7813,8 +6830,7 @@
                 "wall": 7040,
                 "mono": 40,
                 "boot": "boot-2"
-              },
-              "serverSchema": 2
+              }
             },
             "confirmed": {
               "self/probe": [
@@ -8024,7 +7040,8 @@
               "epoch": "ep-1",
               "as": "A",
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         },
@@ -8048,7 +7065,8 @@
               "epoch": "ep-1",
               "as": "A",
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         },
@@ -8072,7 +7090,8 @@
               "epoch": "ep-1",
               "as": "A",
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         }
@@ -8113,8 +7132,7 @@
                 "wall": 95140,
                 "mono": 1240,
                 "boot": "boot-1"
-              },
-              "serverSchema": 2
+              }
             },
             "confirmed": {
               "self/probe": [
@@ -8316,7 +7334,8 @@
               "epoch": "ep-1",
               "as": "A",
               "schema": 2,
-              "minSchema": 2
+              "minSchema": 2,
+              "composition": "probe"
             }
           }
         }
@@ -8355,8 +7374,7 @@
                 "wall": 5030,
                 "mono": 5030,
                 "boot": "boot-1"
-              },
-              "serverSchema": 2
+              }
             },
             "confirmed": {
               "self/probe": [
@@ -9065,6 +8083,21 @@
           "deviceNow": 5020
         },
         {
+          "op": "hello",
+          "deviceNow": 5020,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5020,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5030
         },
@@ -9189,6 +8222,7 @@
           "actor": "r_cccccccccccc",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000001",
           "account": "A",
@@ -9253,6 +8287,10 @@
                 {
                   "offset": 4,
                   "rtt": 7
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
                 },
                 {
                   "offset": 0,
@@ -9569,6 +8607,21 @@
           "deviceNow": 5020
         },
         {
+          "op": "hello",
+          "deviceNow": 5020,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5020,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "pull",
           "scopes": [
             "self/probe"
@@ -9744,6 +8797,7 @@
           "actor": "r_cccccccccccc",
           "reidentified": false
         },
+        null,
         {
           "scopes": [
             {
@@ -9852,6 +8906,10 @@
                 {
                   "offset": 4,
                   "rtt": 7
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
                 },
                 {
                   "offset": 0,
@@ -10515,6 +9573,21 @@
           "deviceNow": 5011
         },
         {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5020
         },
@@ -10747,6 +9820,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000002",
           "account": "A",
@@ -10886,6 +9960,10 @@
               "admittedHigh": "5004:0:r_aaaaaaaaaaaa",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -11150,6 +10228,21 @@
         {
           "op": "engineStart",
           "deviceNow": 5011
+        },
+        {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
         },
         {
           "op": "push",
@@ -11425,6 +10518,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000002",
           "account": "A",
@@ -11564,6 +10658,10 @@
               "admittedHigh": "5004:0:r_aaaaaaaaaaaa",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -11851,6 +10949,21 @@
           "deviceNow": 5011
         },
         {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5020
         },
@@ -12125,6 +11238,7 @@
           "actor": "r_eeeeeeeeeeee",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000003",
           "account": "A",
@@ -12264,6 +11378,10 @@
               "admittedHigh": "5004:0:r_aaaaaaaaaaaa",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -17292,6 +16410,21 @@
           "deviceNow": 5003
         },
         {
+          "op": "hello",
+          "deviceNow": 5003,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5003,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5004
         }
@@ -17330,6 +16463,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         null
       ],
       "device": {
@@ -17351,6 +16485,10 @@
                 {
                   "offset": 0,
                   "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
                 }
               ],
               "serverEpoch": "ep-2",
@@ -17358,8 +16496,8 @@
               "authPaused": false,
               "account": "A",
               "clockReading": {
-                "wall": 5002,
-                "mono": 5002,
+                "wall": 5003,
+                "mono": 5003,
                 "boot": "boot-1"
               }
             },
@@ -17647,6 +16785,21 @@
           "deviceNow": 5011
         },
         {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5020
         },
@@ -17873,6 +17026,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000002",
           "account": "A",
@@ -17970,6 +17124,10 @@
               "admittedHigh": "5030:0:r_dddddddddddd",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -18243,6 +17401,21 @@
           "deviceNow": 5011
         },
         {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5020
         },
@@ -18406,6 +17579,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000002",
           "account": "A",
@@ -18503,6 +17677,10 @@
               "admittedHigh": "5030:0:r_dddddddddddd",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -18806,6 +17984,21 @@
           "deviceNow": 5011
         },
         {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5020
         },
@@ -19036,6 +18229,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000002",
           "account": "A",
@@ -19451,6 +18645,21 @@
           "deviceNow": 5011
         },
         {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5020
         },
@@ -19676,6 +18885,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000002",
           "account": "A",
@@ -19773,6 +18983,10 @@
               "admittedHigh": "5030:0:r_dddddddddddd",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -20058,6 +19272,21 @@
           "deviceNow": 5011
         },
         {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5020
         },
@@ -20284,6 +19513,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000002",
           "account": "A",
@@ -20381,6 +19611,10 @@
               "admittedHigh": "5030:0:r_dddddddddddd",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -20640,6 +19874,21 @@
           "deviceNow": 5011
         },
         {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5020
         },
@@ -20803,6 +20052,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000002",
           "account": "A",
@@ -20900,6 +20150,10 @@
               "admittedHigh": "5030:0:r_dddddddddddd",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -21195,6 +20449,21 @@
           "deviceNow": 5011
         },
         {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5020
         },
@@ -21435,6 +20704,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000002",
           "account": "A",
@@ -21799,6 +21069,21 @@
           "deviceNow": 5011
         },
         {
+          "op": "hello",
+          "deviceNow": 5011,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5011,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "composition": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5020
         },
@@ -22043,6 +21328,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000002",
           "account": "A",
@@ -22140,6 +21426,10 @@
               "admittedHigh": "5030:0:r_dddddddddddd",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0

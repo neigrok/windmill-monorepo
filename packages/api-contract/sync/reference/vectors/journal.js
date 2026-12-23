@@ -1,18 +1,14 @@
 // Journal admission, retention, content-clock and client vectors.
-import { readFileSync } from "node:fs";
 import { CONSTANTS } from "../core/constants.js";
 import { replaceRow } from "../core/digest.js";
-import { Registry } from "../core/registry.js";
 import { JournalProduct, nextDocumentStamp } from "../journal/product.js";
 import { admit } from "../server/admit.js";
 import { ServerState } from "../server/state.js";
 import { push } from "../server/push.js";
 import { Device, Replica } from "../client/replica.js";
-import { ACTOR, vector } from "./fixtures.js";
+import { ACTOR, productRegistry, vector } from "./fixtures.js";
 import { runSteps } from "./steps.js";
-export const journalRegistry = new Registry(
-  JSON.parse(readFileSync(new URL("../../journal.registry.json", import.meta.url), "utf8")),
-);
+export const journalRegistry = productRegistry("journal");
 export const journalProduct = new JournalProduct();
 const NOW = 1760000000000,
   DAY = "2026-10-01",
@@ -829,9 +825,9 @@ export function clientVectors() {
 }
 export function files() {
   return {
-    "journal/admit.json": admissionVectors(),
-    "journal/revisions.json": revisionVectors(),
-    "journal/content-clock.json": clockVectors(),
-    "journal/client.json": clientVectors(),
+    "admit.json": admissionVectors(),
+    "revisions.json": revisionVectors(),
+    "content-clock.json": clockVectors(),
+    "client.json": clientVectors(),
   };
 }

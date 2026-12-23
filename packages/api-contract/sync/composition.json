@@ -1,8 +1,0 @@
-{
-  "composition": "windmill",
-  "registries": [
-    "gym.registry.json",
-    "journal.registry.json",
-    "roadmap.registry.json"
-  ]
-}

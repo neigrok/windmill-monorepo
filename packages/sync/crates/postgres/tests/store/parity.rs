@@ -792,7 +792,7 @@ async fn hello_reads_follow_the_memory_store_as_rows_are_written_killed_spent_an
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_row_that_holds_an_undeclared_field_alone_is_counted_by_both_stores() {
-    let document = include_bytes!("../../../../../api-contract/sync/roadmap.registry.json");
+    let document = include_bytes!("../../../../../api-contract/roadmap/sync/roadmap.registry.json");
     let registry = Arc::new(Registry::load(&Json::parse(document).unwrap()).unwrap());
     with_registry_store("parity_undeclared", Arc::clone(&registry), async |store, _pool| {
         let jane = AccountId::new("Jane Doe").unwrap();

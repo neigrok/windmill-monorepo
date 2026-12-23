@@ -19,7 +19,7 @@ and each node there lands as one pull request.
 - its performance budgets;
 - how it proves conformance.
 
-Each product's service links the library and serves one composition: roadmap first
+Each product's service links the library and serves one registry: roadmap first
 ([roadmap-service.md](roadmap-service.md)), then gym and journal.
 
 **Not here:** What the engine does lives in [engine.md](engine.md): the wire, the registry, admission,
@@ -34,7 +34,7 @@ its database, its process and its deploys, and the apps run one replica per prod
 alternative was one engine process admitting every product, and its costs are visible in the C++
 server:
 - One `/v1/sync` request carries every product's scopes.
-- One composition's version gates every product's clients.
+- One version gates every product's clients.
 - A product reads the engine's tables directly.
 - Gym runs a second server clock.
 
@@ -85,7 +85,7 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 
 | Crate | Owns | May depend on |
 |---|---|---|
-| `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry and compositions, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js` |
+| `sync_core` | JSON values and JCS, numbers, stamps and the HLC, ids, the registry, registers and joins, text merge, the scope digest, rows, cursors, limits and constants | nothing from the workspace; `sha2`, `base64`, `ryu-js` |
 | `sync_server` | admission, push, pull, hello, server-origin calls, engine commands, the live hub, maintenance, the engine runtime, the ports and the product binding | `sync_core`, `tokio`, `tracing` |
 | `sync_postgres` | the store port over PostgreSQL, the `sync` schema and its migrator, the import, and the store's tools and their binaries | `sync_server`, `sync_core`, `sqlx`, `tokio` (the binaries' runtime), `futures-util` (a statement's stream of rows) |
 | `sync_http` | the doors `/v1/sync/hello`, `push`, `pull` and `live`, what their requests may hold, the connections they come over, the live sockets upgraded from them and the stop | `sync_server`, `sync_core`, `axum`, `hyper`, `hyper-util`, `http-body`, `http-body-util`, `bytes`, `form_urlencoded`, `futures-util`, `tokio`, `tokio-tungstenite`, `tokio-util`, `tracing` |
@@ -103,7 +103,7 @@ crate does
 ```text
 packages/sync/
   crates/
-    core/src/        json.rs jcs.rs number.rs stamp.rs clock.rs id.rs seq.rs composition.rs
+    core/src/        json.rs jcs.rs number.rs stamp.rs clock.rs id.rs seq.rs
                      record.rs versions.rs delta.rs join.rs row.rs digest.rs cursor.rs limits.rs errors.rs
                      declarations/  registry.rs types.rs fields.rs identity.rs domain.rs values.rs
                                     commands.rs products.rs names.rs pattern.rs leaves.rs reader.rs
@@ -179,8 +179,7 @@ packages/sync/
   command names into `TypeId`, `FieldId` and `CommandId` (`u16` newtypes). Admission and paging compare
   indices and never strings. A registry that is ambiguous, for example two governing types, a field that
   is both server-written and client-lattice, or a duplicate name, MUST fail to load. Loading never takes
-  the first match. A `Composition` binds one or more registries to a deployment's name and version
-  window.
+  the first match. A service serves one registry.
 - `ScopeKey` (`acct:<A>/<product>`, `tree:<T>` or `acct:<A>/overlay/<T>`), `AccountId`, `ReplicaId`,
   `RequestId` and `RecordKey {type, id}` are newtypes. Each is built from validated parts only.
 
@@ -1129,7 +1128,7 @@ pub trait Projection<T>: Send + Sync {
 
   Bytes and age are inclusive: texts of exactly `bytes_per_scope` stay, and so does one replaced exactly `age`
   ago. The newest is the last replaced; of one time, the highest rev, which is the law's stable retention
-  ordinal (engine.md D.3). One admission may replace several texts of a scope, which then share both. The law
+  ordinal. One admission may replace several texts of a scope, which then share both. The law
   leaves that tie open, and the library breaks it by the text's place in ascending order: its type's name, its
   id's JCS bytes, its field's name. So of a tie the first in that order is kept longest.
 
@@ -1576,8 +1575,8 @@ gives to `EngineThreads::run`.
   `Pull::new(engine.store(), &credentials, &engine, limits)`.
 - **Hello** (§9.2). It answers from one read snapshot, opened once the credential has resolved:
   `holdsRecords` and `holdings` are store reads of each product scope's visible rows (`holds_visible`,
-  `tally_visible`), never a scan in the service. From `HELLO_COMPOSITION_SCHEMA` it adds `composition`,
-  the composition's name (R-9). `HelloAnswer::new` writes an account's answer, walking the registry's
+  `tally_visible`), never a scan in the service. It carries `composition`, the
+  registry's name (R-9). `HelloAnswer::new` writes an account's answer, walking the registry's
   products and taking each one's `Holding` by its `ProductId`; `HelloAnswer::anonymous` writes one for no
   one, and `HelloAnswer::widest` measures the registry's longest with every member at engine.md §9.7's
   widest. The epoch it carries is an `Epoch`, which holds D-18 by construction: a store whose epoch is empty
@@ -2036,7 +2035,7 @@ operations keep that copy, each called through the product service's internal do
 
 ### §9.5 Digest audit
 
-`sync-digest audit --composition <directory>` holds every scope's head against what its rows come to, and
+`sync-digest audit --registry <file>` holds every scope's head against what its rows come to, and
 every row against what the engine would write for its record. It reports:
 - each head that does not decode, or whose kind, owner or tree is not the one its key names, or for a tree
   whose governing record is not its owner's;
@@ -2067,8 +2066,8 @@ It is a tool, never a repair path. Engine.md has no repair, and a mismatch is a 
   nothing reads;
 - revisions, accounts, replicas, results and requests. A read proves the texts among them (§5.1).
 
-Every binary of `sync_postgres` reads `DATABASE_URL`, and takes the directory of the deployment's
-`composition.json` where it reads rows. Its exit code is 0 when it did what it was asked, 1 when the store's
+Every binary of `sync_postgres` reads `DATABASE_URL`, and takes the service's registry file where it
+reads rows. Its exit code is 0 when it did what it was asked, 1 when the store's
 state refused it, an audit found anything or a rebuild met a row it cannot read, and 2 when it did not run to
 its end.
 
@@ -2127,8 +2126,7 @@ could have written:
   a counter for each capped type and for no other, as many as its rows alive; `open` as its opener says.
 - **Any record:** a type this registry declares in this kind of scope; an id its pattern takes; a seq from 1 to
   its scope's; every stamp set, and it, `rc` and `ru` at most `MAX_SKEW` past now; each
-  field's value in its domain and under its length, and a field the registry does not declare only where it
-  names it retired; each text's rev from 1 to the row's seq; no more than `MAX_RECORD_BYTES`.
+  field one the registry declares, its value in its domain and under its length; each text's rev from 1 to the row's seq; no more than `MAX_RECORD_BYTES`.
 - **An alive record:** a life where its type has one, and `born` where its ids are minted; every client field
   of a type put whole at its life's stamp; every serial set; a parent in its own scope where its type has one.
 - **A dead one:** a row only where its type keeps its dead, with no field where it never revives, and a spent
@@ -2159,8 +2157,7 @@ included.
 - what only a product's rules say of its records, whether a reference names a record, and whether a child's
   parent is alive;
 - a count above its cap, which a lowered cap leaves behind;
-- two equal serials of one group, which a command may write;
-- the value and the stamp of a retired field, whose domain is gone from the registry.
+- two equal serials of one group, which a command may write.
 
 **Its cost.** It reads the input once and writes it in slices of `TOOL_SLICE_ROWS` entries or
 `TOOL_SLICE_BYTES`. It holds one slice; of the open scope its counts and the ids of its parents and their
@@ -2181,7 +2178,7 @@ its `life`, its `visibleWhen`, or that it holds any register or text, whatever i
   names the type and both rules. A type the store never held is no mismatch. The claim then records the
   registry's rules, in the same transaction, so every flag a service writes follows a rule on record. Two
   services whose rules differ never serve one store at once.
-- **`sync-visibility rebuild --composition <directory>`** derives every flag again by the new registry, of
+- **`sync-visibility rebuild --registry <file>`** derives every flag again by the new registry, of
   every type, so it also mends a flag that went wrong under a rule on record. It walks the whole store by the
   primary key in the audit's slices, each committed by itself.
   It runs while no service does: a hello in its midst would count some rows by the old rule and some by the
@@ -2360,15 +2357,15 @@ were added, so one account could make all 8 answers at once:
 `sync_conformance` discovers every file of the golden corpus and keeps a ledger that gives each file
 one standing:
 - **claimed**: a runner of the crate answers every vector of the file;
-- **client**: a client-role file, which no server runs;
-- **product**: a product's server rules, run by that product's own server (C++ for the shared
-  composition, the product's service on its rails), never by the library.
+- **client**: a client-role file, which no server runs.
+
+A product's corpus stands beside its registry, and that product's service runs its share.
 
 The standings follow the role table of the corpus README: client holds exactly the client-role files,
-and claimed and product hold only all-role and server-role files. The test fails on a file
+and claimed holds only all-role and server-role files. The test fails on a file
 with no standing, a standing whose file has vanished, a file the role table gives no single role, a
 standing outside its file's role, and a claimed file's vector that is unanswered, answered twice or
-answered other than its `expect`. Every all-role and server-role file that is not a product's is claimed.
+answered other than its `expect`. Every all-role and server-role file is claimed.
 
 Each claimed file that holds server states runs against both stores through one harness, which asks a
 store three things: to seed a state, to dump all it holds, and how many statements it sent:
@@ -2383,9 +2380,7 @@ The state's parts are split across the engine:
 - `clock` seeds the engine's `Hlc` and is read back from it;
 - `product` is the probe's own tables, through its storage trait and the memory store's
   `ProductSection`, which is handed the state's rows and projects the probe's findings from them, so
-  the state's JSON carries no read model; a product's own files keep their section as written, under
-  the registry the
-  contract holds for the file's directory;
+  the state's JSON carries no read model;
 - revisions carry their metadata, whose `archivedAt`, where a file writes one, also dates the revision; one that
   writes none is dated 0, and no dump tells it;
 - every scope with rows or spent ids has its head, so the codec refuses a headless one.
@@ -2633,10 +2628,8 @@ survives the suite is either a test to write or dead code to delete.
   reads product tables, a product never reads `sync` tables except through the store port, and there is
   no cross-schema cascade.
 - **R-8 Retention from day one.** G3, G4 and G5 run as sweeps (§9.3).
-- **R-9 Hello names its composition on product rails.** It is defined in engine.md §2.4 Product rails, from
-  composition version `HELLO_COMPOSITION_SCHEMA`, where product rails' compositions start. A replica of such a
-  composition says hello first and sends no pull, push or live upgrade until a hello names its composition; one
-  that names another, or none, stops its whole store. The C++ composition and its clients are unchanged.
+- **R-9 Hello names its registry.** engine.md §2.4 defines it: a replica says hello first and sends no pull, push or
+  live upgrade until a hello names its registry; one that names another, or none, stops its whole store.
 - **R-10 One clock per process.** The engine owns it, and nothing else stamps.
 - **R-11 Slow readers are closed.** A full socket queue closes the socket. It is never an unbounded
   buffer.

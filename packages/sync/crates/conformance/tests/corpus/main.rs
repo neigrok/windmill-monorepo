@@ -1,12 +1,12 @@
 #![cfg(test)]
 
 mod budgets;
-mod compositions;
 mod damaged_rows;
 #[path = "../support/database.rs"]
 mod database;
 mod differential;
 mod erasures;
+mod registries;
 mod statement_faults;
 mod states;
 mod sweeps;

@@ -117,7 +117,7 @@ impl<S: Store, R, C, I, E, P, Rt> Engine<S, R, C, I, E, P, Rt> {
     }
 }
 
-// The store an engine serves, with the epoch its composition read once it had the store's claim.
+// The store an engine serves, with the epoch its service read once it had the store's claim.
 pub struct ServedStore<S> {
     store: S,
     epoch: Epoch,

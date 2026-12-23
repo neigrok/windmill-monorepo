@@ -170,7 +170,7 @@ closed by package identity; the checked-in `Package.resolved` pins their revisio
 | `Windmill<P>` | `<P>Domain`, `DomainKit`, `SyncCore`, `SyncAPI`, `SyncEngine`, `WindmillPlatform` |
 
 The app injects `SyncSchema.registry` into the runner and the UI modules, which do not import
-`SyncSchema`. `RoadmapSchema` is roadmap's own rails' registry (composition `roadmap`, engine §2.4), generated as
+`SyncSchema`. `RoadmapSchema` is roadmap's own registry (engine §2.4), generated as
 `SyncSchema` is; only the app imports it, to build roadmap's replica where the build says roadmap syncs on its own rails.
 
 The Kotlin modules `:sync-core`, `:sync-api`, `:sync-schema`, `:sync-model-server`, `:sync-testing`

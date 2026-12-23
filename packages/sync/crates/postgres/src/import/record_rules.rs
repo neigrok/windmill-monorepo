@@ -112,18 +112,14 @@ impl<'r> RecordRules<'r> {
         rules
     }
 
-    // A field a registry has retired since stays in the records that hold it, so one may stand here too.
     fn find_field_faults(&self, record: &Record) -> Vec<ImportRule> {
-        let type_decl = record.type_decl();
         let mut rules = Vec::new();
 
         for (part, field) in record.undeclared_fields() {
-            if !type_decl.retired().iter().any(|retired| **retired == *field) {
-                rules.push(ImportRule::UnknownField {
-                    part: part.name(),
-                    field: field.into(),
-                });
-            }
+            rules.push(ImportRule::UnknownField {
+                part: part.name(),
+                field: field.into(),
+            });
         }
         for (field, register) in record.lattices().registers() {
             if let Err(error) = self.registry.check_field_value(field, register.value()) {

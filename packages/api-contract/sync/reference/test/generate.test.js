@@ -25,7 +25,7 @@ test('Contract CI runs on a change to every file beyond sync/ that the reference
     }
   }
   assert.deepEqual([...beyond].sort(), ['packages/api-contract/genesis.js', 'packages/api-contract/gym/domain/coach-message.schema.json',
-    'packages/api-contract/gym/sync/', 'packages/api-contract/gym/sync/corpus/', 'packages/api-contract/roadmap/sync/', 'packages/api-contract/roadmap/sync/corpus/']);
+    'packages/api-contract/gym/sync/corpus/', 'packages/api-contract/journal/sync/corpus/', 'packages/api-contract/roadmap/sync/corpus/']);
   const workflow = readFileSync(new URL('.github/workflows/contract.yml', repository), 'utf8');
   const paths = [...workflow.matchAll(/^ +- '([^'!][^']*)'$/gm)].map(([, path]) => path);
   const covers = (path, read) => path === read || (path.endsWith('/**') && read.startsWith(path.slice(0, -'**'.length)));

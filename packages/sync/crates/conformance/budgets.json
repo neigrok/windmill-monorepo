@@ -52,7 +52,7 @@
     {"file": "protocol/push.jsonl", "statements": 209},
     {"file": "protocol/skew.jsonl", "statements": 61},
     {"file": "protocol/whole.jsonl", "statements": 182},
-    {"file": "pull/hello.json", "statements": 90},
+    {"file": "pull/hello.json", "statements": 54},
     {"file": "pull/serve.json", "statements": 610},
     {"file": "push/response-bound.json", "statements": 95},
     {"file": "push/serve.json", "statements": 317}

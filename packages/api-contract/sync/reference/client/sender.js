@@ -2,16 +2,13 @@
 // per result. Timing {send, recv} is the device clocks' readings around the request, for the offset
 // sample (§10.4).
 
-import { helloNamesComposition } from '../core/composition.js';
-import { conform } from '../core/conform.js';
 import { CONSTANTS } from '../core/constants.js';
-import { sameJson } from '../core/jcs.js';
 import { moveEntry } from '../core/machines.js';
 import { ReceiptError, receiptEffects } from '../core/receipts.js';
 import { InverseOutcomesError } from '../core/restore.js';
 import { stampsOf } from '../core/rows.js';
 import { bodyBytes, intentDigest } from '../core/wire.js';
-import { Dependents, isEmpty, scopedKey } from './dependents.js';
+import { Dependents, scopedKey } from './dependents.js';
 import { applyInverseResult, checkInverseResult, passesBarrier, resolveReferences, waitsAtBarrier } from './inverse.js';
 import { retainOutcome, stepPreimagesOver } from './journal.js';
 import { epochChange, reidentify, renewActor } from './lifecycle.js';
@@ -68,29 +65,13 @@ export function hasWorkToSend(replica, registry) {
 // entry is sent. An entry that no longer fits a request alone is refused instead of numbered; the
 // entries its fold ends or changes, and the held-back set its end changes, are read afresh. `limit`
 // (after a several-intent 400 or 413) sends at most that many sent entries and numbers none beyond
-// them. Every sent entry, and every entry it numbers, is first conformed (`conform`: what the registry
-// retires goes) and stored so: a sent one changed takes a new digest, and one left empty ends as a silent
-// fold ends it, a sent one giving its n back first, with every later sent entry, as a one-intent 400 does.
-// Answers the push request, or null.
+// them. Answers the push request, or null.
 export function nextPush(replica, ctx, { limit } = {}) {
   const limits = ctx.limits ?? CONSTANTS;
   const maxIntents = Math.min(limits.PUSH_MAX_INTENTS, limit ?? Infinity);
   const { meta } = replica;
   if (meta.state !== 'bound' || meta.authPaused) return null;
   const sent = () => replica.entries().filter((entry) => entry.state === 'sent').sort((a, b) => a.n - b.n);
-  for (const entry of sent()) {
-    if (entry.state !== 'sent') continue;
-    const intent = conform(entry.intent, ctx.registry);
-    if (sameJson(intent, entry.intent)) continue;
-    if (isEmpty(ctx.registry, { intent })) {
-      meta.nextN = entry.n;
-      for (const later of sent().filter((other) => other.n >= entry.n)) moveEntry(replica, ctx.ended, later, 'rewind');
-      moveEntry(replica, ctx.ended, entry, 'silent-fold');
-      continue;
-    }
-    entry.intent = intent;
-    entry.digest = intentDigest(intent);
-  }
   if (!sent().some((entry) => entry.intent.cmd !== undefined)) {
     const intents = sent().map((entry) => entry.intent);
     let back = heldBack(replica, ctx.registry);
@@ -104,14 +85,6 @@ export function nextPush(replica, ctx, { limit } = {}) {
       if (back.has(entry)) {
         if (entry.intent.cmd !== undefined) break;
         continue;
-      }
-      const conformed = conform(entry.intent, ctx.registry);
-      if (!sameJson(conformed, entry.intent)) {
-        if (isEmpty(ctx.registry, { intent: conformed })) {
-          moveEntry(replica, ctx.ended, entry, 'silent-fold');
-          continue;
-        }
-        entry.intent = conformed;
       }
       const intent = { ...entry.intent, n: meta.nextN };
       const bytesWith = (batch) => bodyBytes(pushRequest(meta, batch));
@@ -372,10 +345,10 @@ export class SenderWait {
   }
 }
 
-// §2.4 Product rails: why a replica whose composition is at HELLO_COMPOSITION_SCHEMA or above stops on a 200 hello,
-// or null. It takes a hello only from a server that names its own composition.
+// §2.4 One registry a product: why a replica stops on a 200 hello, or null. It takes a hello only from a server that
+// names its own registry.
 export function helloStop(registry, response) {
-  if (response.status !== 200 || !helloNamesComposition(registry)) return null;
+  if (response.status !== 200) return null;
   const served = response.body?.composition;
   if (typeof served !== 'string') return { stopped: 'composition-missing', expected: registry.name };
   if (served !== registry.name) return { stopped: 'composition-mismatch', expected: registry.name, served };
@@ -383,10 +356,9 @@ export function helloStop(registry, response) {
 }
 
 // §10.4: every response carrying serverTime yields an offset sample, hello included. A 401, or a hello
-// served as anyone but the replica's account, pauses sync (§9.1) and forgets the server's schema; a 200 served
-// as the account records it, which gates what a version declares (§9.2, §2.4). A hello that stops the replica
-// (helloStop) applies nothing, stops the whole store, and answers why; any other answers null, and a 200 among them
-// clears the store's stop and ends the wait an engine start began.
+// served as anyone but the replica's account, pauses sync (§9.1). A hello that stops the replica (helloStop)
+// applies nothing, stops the whole store, and answers why; any other answers null, and a 200 among them clears the
+// store's stop and ends the wait an engine start began.
 export function onHello(replica, ctx, response, timing) {
   const stop = helloStop(ctx.registry, response);
   if (stop) {
@@ -395,11 +367,7 @@ export function onHello(replica, ctx, response, timing) {
   }
 
   if (response.body?.serverTime !== undefined) replica.takeOffsetSample(response.body.serverTime, timing, ctx.limits);
-  if (replica.isUnauthenticated(response)) {
-    replica.meta.authPaused = true;
-    delete replica.meta.serverSchema;
-  } else if (response.status === 200 && replica.meta.account !== undefined && response.body?.as === replica.meta.account
-    && Number.isSafeInteger(response.body.schema)) replica.meta.serverSchema = response.body.schema;
+  if (replica.isUnauthenticated(response)) replica.meta.authPaused = true;
   if (response.status === 200) {
     ctx.device.compositionStop = null;
     ctx.device.awaitsHello = false;

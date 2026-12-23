@@ -39,7 +39,6 @@ impl Registry {
         "types",
         "commands",
     ];
-    pub const HELLO_COMPOSITION_SCHEMA: u64 = 17;
 
     pub fn load(document: &Json) -> Result<Self, RegistryError> {
         let members = Members::new(document, "registry", Self::MEMBERS)?;
@@ -451,11 +450,6 @@ impl Registry {
     pub fn before_pull(&self, scope: ScopeKind) -> &[CommandId] {
         self.before_pull.get(&scope).map_or(&[], |commands| commands)
     }
-
-    // R-9: a hello names the composition it serves from this registry version on.
-    pub fn hello_names_composition(&self) -> bool {
-        self.version >= Self::HELLO_COMPOSITION_SCHEMA
-    }
 }
 
 // A field of a registry's that its type's rows are found by: a `ref` that is no parent, on a field that holds ids.
@@ -772,28 +766,6 @@ mod tests {
                 Some("commands.p.undo: an inverse command's input is json, not time".to_string()),
                 Some("commands.p.undo: an inverse command's input is json, not a ref".to_string()),
             ]
-        );
-    }
-
-    #[test]
-    fn a_field_both_declared_and_retired_is_refused_naming_it() {
-        let document = Json::parse(
-            br#"{
-                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
-                "types": [
-                    {"type": "card", "scope": "product:p", "identity": "keyed", "idPattern": "^c[0-9]$",
-                     "life": false, "origins": ["replica"], "retired": ["colour", "title"],
-                     "fields": {"title": {"kind": "lww", "writer": "client"}}}
-                ]
-            }"#,
-        )
-        .unwrap();
-
-        let refused = Registry::load(&document).err().map(|error| error.to_string());
-
-        assert_eq!(
-            refused,
-            Some("types.card: title is both declared and retired".to_string())
         );
     }
 

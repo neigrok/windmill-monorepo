@@ -13,7 +13,7 @@ on:
       - 'services/embedder/embedder.js'
       - 'packages/sync/check-comments.awk'
       - 'packages/api-contract/journal/domain/values.json'
-      - 'packages/api-contract/sync/corpus/journal/admit.json'
+      - 'packages/api-contract/journal/sync/corpus/admit.json'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
   pull_request:
@@ -22,7 +22,7 @@ on:
       - 'services/embedder/embedder.js'
       - 'packages/sync/check-comments.awk'
       - 'packages/api-contract/journal/domain/values.json'
-      - 'packages/api-contract/sync/corpus/journal/admit.json'
+      - 'packages/api-contract/journal/sync/corpus/admit.json'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
   workflow_dispatch:

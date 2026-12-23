@@ -20,7 +20,7 @@ value/action scene with its records reversed.
 `rules.json` is the gym corpus's `{entities,rules}` object. The other files are arrays of
 `{name,input,expect}` with unique names, compared by JCS equality. The common
 [kit forms](../../domain-kit/README.md) define specs, violations, engine rows and gestures. The
-registry is `../../sync/journal.registry.json`; no implementation supplies expected values.
+registry is `../sync/journal.registry.json`; no implementation supplies expected values.
 
 ## Values and checks
 

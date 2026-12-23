@@ -74,7 +74,7 @@ async fn hello_is_answered_while_a_push_waits_for_the_engines_only_connection() 
         assert_eq!(
             answers.map(|answered| Canonical::new(&answered.json()).as_str().to_owned()),
             [
-                r#"{"body":{"as":"A","epoch":"Epoch one","holdings":{"probe":{"count":0,"lastWrittenAt":null}},"holdsRecords":{"probe":false},"minSchema":2,"schema":6,"serverTime":1000000},"status":200}"#,
+                r#"{"body":{"as":"A","composition":"probe","epoch":"Epoch one","holdings":{"probe":{"count":0,"lastWrittenAt":null}},"holdsRecords":{"probe":false},"minSchema":2,"schema":6,"serverTime":1000000},"status":200}"#,
                 r#"{"body":{"as":"A","epoch":"Epoch one","lastN":1,"results":[{"n":1,"s":"ok","seq":1}],"serverTime":1000000},"status":200}"#,
             ]
         );

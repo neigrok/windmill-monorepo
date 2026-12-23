@@ -110,9 +110,9 @@ impl JournalCase {
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn both_stores_keep_of_a_journals_replaced_texts_what_its_vectors_keep() {
-    let registry = include_bytes!("../../../../../api-contract/sync/journal.registry.json");
+    let registry = include_bytes!("../../../../../api-contract/journal/sync/journal.registry.json");
     let registry = Arc::new(Registry::load(&Json::parse(registry).unwrap()).unwrap());
-    let cases = include_bytes!("../../../../../api-contract/sync/corpus/journal/revisions.json");
+    let cases = include_bytes!("../../../../../api-contract/journal/sync/corpus/revisions.json");
     let cases = Json::parse(cases).unwrap();
 
     let john = AccountId::new("John Doe").unwrap();

@@ -135,7 +135,7 @@ impl WrittenStore {
         Ok(())
     }
 
-    // Holds one scope to the C++ server's: counts, rows less retired fields, revisions and the head's columns.
+    // Holds one scope to the C++ server's: counts, rows, revisions and the head's columns.
     pub fn check_scope(&self, scope: &SourceScope) -> Result<(), CopyError> {
         let key = scope.key();
 
@@ -185,7 +185,7 @@ impl WrittenStore {
         self.check_head(scope)
     }
 
-    // Holds one row to its rebuilt C++ row less retired fields, naming the first member that differs.
+    // Holds one row to its rebuilt C++ row, naming the first member that differs.
     pub fn check_row(&self, scope: &ScopeKey, row: &RebuiltRow) -> Result<(), CopyError> {
         let otherwise = |field: &str| CopyError::WrittenOtherwise {
             scope: scope.clone(),
@@ -198,9 +198,8 @@ impl WrittenStore {
         let Some((_, written)) = self.records.get(&place) else {
             return Err(otherwise("id"));
         };
-        let retired = self.registry.type_decl(row.type_name()).map(|type_decl| type_decl.retired());
-        let expected = row.without_fields(retired.unwrap_or_default());
-        if Canonical::new(&expected) == *written {
+        let expected = row.json();
+        if Canonical::new(expected) == *written {
             return Ok(());
         }
 

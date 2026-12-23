@@ -196,7 +196,7 @@ export function files() {
     ["a spoken edit named before a scale marks a typed account page spoken, its touched fields in document order", {
       occupied: true, server: occupied, edit: { body: base.edit.body, source: "spoken", mood: 0 } }],
   ];
-  return { "journal/claim-edit.json": cases.map(([name, extra]) => {
+  return { "claim-edit.json": cases.map(([name, extra]) => {
     const input = { ...base, ...extra };
     return vector(name, input, runClaimEdit(input));
   }) };

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Generates the golden corpora from the reference model: the engine's (../corpus), and roadmap's and gym's rails vectors
-// (../../roadmap/sync/corpus, ../../gym/sync/corpus). `--check` writes nothing and exits 1 when any file on disk differs
+// Generates the golden corpora from the reference model: the engine's (../corpus) and each product's
+// (../../<product>/sync/corpus). `--check` writes nothing and exits 1 when any file on disk differs
 // from what the reference generates, or is no longer generated.
 
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,10 +10,10 @@ import { CONSTANTS } from './core/constants.js';
 import * as admitVectors from './vectors/admit.js';
 import * as actVectors from './vectors/acts.js';
 import * as commitVectors from './vectors/commit.js';
-import * as conformVectors from './vectors/conform.js';
 import * as bodiesVectors from './vectors/bodies.js';
 import * as versionsVectors from './vectors/versions.js';
 import * as credentialsVectors from './vectors/credentials.js';
+import * as declaredVectors from './vectors/declared.js';
 import * as digestVectors from './vectors/digest.js';
 import * as deriveVectors from './vectors/derive.js';
 import * as fracindexVectors from './vectors/fracindex.js';
@@ -46,14 +46,15 @@ import * as writeVectors from './vectors/write.js';
 
 const BUILDERS = [
   scopedPredictionVectors,
-  stampVectors, hlcVectors, jcsVectors, joinVectors, deriveVectors, identityVectors, fracindexVectors, digestVectors, machineVectors, textVectors, admitVectors, bodiesVectors, versionsVectors, credentialsVectors, pushVectors, pullVectors, liveVectors, pagesVectors, viewVectors, commitVectors, conformVectors, actVectors, holdVectors, refusalVectors, referenceVectors, registryVectors, writeVectors, lineageVectors, protocolVectors, gymVectors, journalVectors, journalClaimVectors, roadmapVectors, undoVectors, restoreVectors,
+  stampVectors, hlcVectors, jcsVectors, joinVectors, deriveVectors, identityVectors, fracindexVectors, digestVectors, machineVectors, textVectors, admitVectors, bodiesVectors, versionsVectors, credentialsVectors, pushVectors, pullVectors, liveVectors, pagesVectors, viewVectors, commitVectors, declaredVectors, actVectors, holdVectors, refusalVectors, referenceVectors, registryVectors, writeVectors, lineageVectors, protocolVectors, undoVectors, restoreVectors,
 ];
 
 // Each corpus: its directory, and the builders of its files, each naming them relative to that directory.
 const CORPORA = [
   { dir: fileURLToPath(new URL('../corpus/', import.meta.url)), builders: [() => ({ 'constants.json': CONSTANTS }), ...BUILDERS.map((builder) => builder.files)] },
-  { dir: fileURLToPath(new URL('../../roadmap/sync/corpus/', import.meta.url)), builders: [roadmapVectors.railsFiles] },
-  { dir: fileURLToPath(new URL('../../gym/sync/corpus/', import.meta.url)), builders: [gymVectors.railsFiles] },
+  { dir: fileURLToPath(new URL('../../gym/sync/corpus/', import.meta.url)), builders: [gymVectors.files] },
+  { dir: fileURLToPath(new URL('../../journal/sync/corpus/', import.meta.url)), builders: [journalVectors.files, journalClaimVectors.files] },
+  { dir: fileURLToPath(new URL('../../roadmap/sync/corpus/', import.meta.url)), builders: [roadmapVectors.files] },
 ];
 
 // Every file's text, by its absolute path.

@@ -1,18 +1,11 @@
-// Roadmap's rails (roadmap-service.md §6.1): their corpus replays under the rails registry and roadmap's binding, every
-// shared roadmap case lands there as it lands on the shared composition, and folders keep §5.5's rules.
+// Roadmap's folders keep the rules of roadmap-service.md §5.5.
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { CONSTANTS } from '../../core/constants.js';
 import { jcs } from '../../core/jcs.js';
-import { admit } from '../../server/admit.js';
-import { ServerState } from '../../server/state.js';
-import { runSteps } from '../../vectors/steps.js';
-import { railsRegistry, roadmapProduct, roadmapRegistry } from '../../vectors/roadmap.js';
 
-const load = (url) => JSON.parse(readFileSync(new URL(url, import.meta.url), 'utf8'));
-const admissions = load('../../../../roadmap/sync/corpus/admit.json');
+const admissions = JSON.parse(readFileSync(new URL('../../../../roadmap/sync/corpus/admit.json', import.meta.url), 'utf8'));
 const named = (name) => {
   const found = admissions.find((sample) => sample.name === name);
   assert.ok(found, name);
@@ -26,28 +19,6 @@ const NEWF = 'f_00000000000000a1';
 const ACCOUNT = 'acct:A/roadmap';
 const rowOf = (state, t, id) => state.rows[ACCOUNT].find((row) => row.t === t && row.id === id);
 const folderOf = (state, tree) => rowOf(state, 'tree', tree)?.f?.folder?.[0] ?? null;
-const admitUnder = (registry, { input }) => admit({ state: new ServerState(input.state), registry, product: roadmapProduct, origin: input.origin, intent: input.intent,
-  serverNow: input.serverNow, limits: CONSTANTS });
-
-test('roadmap/sync/corpus/admit.json replays through admit under the rails registry and roadmap\'s binding', () => {
-  for (const sample of admissions) {
-    const outcome = admitUnder(railsRegistry, sample);
-    assert.equal(jcs(outcome.result), jcs(sample.expect.result), sample.name);
-    assert.equal(jcs(outcome.state.toJSON()), jcs(sample.expect.state), sample.name);
-  }
-});
-
-test('roadmap/sync/corpus/client.json replays through the client steps under the rails registry', () => {
-  for (const { name, input, expect } of load('../../../../roadmap/sync/corpus/client.json')) {
-    const { returns, device, ended, telemetry, events } = runSteps(input, railsRegistry);
-    assert.equal(jcs({ returns, device, ended, ...(telemetry.length ? { telemetry } : {}), ...(events.length ? { events } : {}) }), jcs(expect), name);
-  }
-});
-
-test('every shared roadmap case runs first on the rails and lands as it does on the shared composition', () => {
-  const shared = load('../../../corpus/roadmap/admit.json');
-  assert.equal(jcs(admissions.slice(0, shared.length)), jcs(shared));
-});
 
 test('a folder holds a name and a guide, and admission refuses no colliding name', () => {
   const created = named('a folder is created with its name, its guide unset').expect;
@@ -104,9 +75,4 @@ test('an Undo of a folder\'s creation or change is the engine\'s restore', () =>
 
 test('an account holds at most 200 folders', () => {
   assert.deepEqual(named('a 201st folder is refused cap').expect.result, { s: 'refused', code: 'cap', detail: { type: 'folder', cap: 200 } });
-});
-
-test('the shared registry declares no folder, so a tree\'s folder is refused invalid there before any rule of the rails', () => {
-  const outcomes = ['a root moved into a folder is admitted', 'a folder on a subtree is refused not-a-root'].map((name) => admitUnder(roadmapRegistry, named(name)).result);
-  assert.deepEqual(outcomes, [{ s: 'refused', code: 'invalid' }, { s: 'refused', code: 'invalid' }]);
 });

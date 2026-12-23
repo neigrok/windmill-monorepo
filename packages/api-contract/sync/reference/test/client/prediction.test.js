@@ -25,7 +25,7 @@ const COMMAND = { name: 'probe.predictDay', args: {} };
 const probeJson = JSON.parse(readFileSync(new URL('../../../probe.registry.json', import.meta.url), 'utf8'));
 const predictionRegistry = new Registry({ ...probeJson, commands: [...probeJson.commands,
   { name: COMMAND.name, scope: 'product:probe', origins: ['replica'], serverInternal: false, args: {}, predicts: ['day'] }] });
-const gymVectors = JSON.parse(readFileSync(new URL('../../../corpus/gym/admit.json', import.meta.url), 'utf8'));
+const gymVectors = JSON.parse(readFileSync(new URL('../../../../gym/sync/corpus/admit.json', import.meta.url), 'utf8'));
 
 function context(registry, deviceNow = 5000) {
   let gestures = 0;

@@ -142,7 +142,7 @@ psql windmill -q -c "INSERT INTO users (id,email) VALUES ('$PROBE_USER_ID','prob
 psql windmill -q -c "INSERT INTO sessions (token_hash,user_id,expires_ms) \
   VALUES ('$HASH','$PROBE_USER_ID',$((NOW+86400000)))"
 # either credential works — the caller seam reads the cookie OR the bearer:
-GYM_SCHEMA=$(python3 -c 'import json; print(json.load(open("packages/api-contract/sync/gym.registry.json"))["version"])')
+GYM_SCHEMA=$(python3 -c 'import json; print(json.load(open("packages/api-contract/gym/sync/gym.registry.json"))["version"])')
 G="Sync-Schema: $GYM_SCHEMA"
 curl -s localhost:8088/v1/gym/exercises -H "Authorization: Bearer $SECRET" -H "$G"
 ```
@@ -243,7 +243,7 @@ the workouts below never overlap.
 
 ```sh
 C="Authorization: Bearer $SECRET"; J='content-type: application/json'
-GYM_SCHEMA=$(python3 -c 'import json; print(json.load(open("packages/api-contract/sync/gym.registry.json"))["version"])')
+GYM_SCHEMA=$(python3 -c 'import json; print(json.load(open("packages/api-contract/gym/sync/gym.registry.json"))["version"])')
 G="Sync-Schema: $GYM_SCHEMA"
 NOW=$(python3 -c "import time;print(int(time.time()*1000))")
 curl -s localhost:8088/v1/gym/exercises -H "$C" -H "$G"                     # 64 seeded movements
@@ -289,8 +289,7 @@ names a replica (`rp_` + 32 hex), the account it binds to, and numbered intents;
 `ms:counter:actor`, the actor `r_` + 12 `[a-z0-9]`. A weigh-in is the smallest record:
 
 ```sh
-SYNC_SCHEMA=$(python3 -c 'import json,pathlib; p=pathlib.Path("packages/api-contract/sync"); c=json.loads((p/"composition.json").read_text()); versions={json.loads((p/name).read_text())["version"] for name in c["registries"]}; assert len(versions)==1; print(versions.pop())')
-SCHEMA_HEADER="Sync-Schema: $SYNC_SCHEMA"; DAY=$(date -u +%F); ST="$NOW:0:r_verifyprobe"
+SCHEMA_HEADER="Sync-Schema: $GYM_SCHEMA"; DAY=$(date -u +%F); ST="$NOW:0:r_verifyprobe"
 REPLICA=rp_$(openssl rand -hex 16)
 curl -s localhost:8088/v1/sync/hello -H "$C" -H "$SCHEMA_HEADER"
 curl -s -X POST localhost:8088/v1/sync/push -H "$C" -H "$SCHEMA_HEADER" -H "$J" -d "{\"replica\":\"$REPLICA\",
@@ -304,7 +303,7 @@ curl -s localhost:8088/v1/gym/bodyweight -H "$C" -H "$G"
 A result is `ok` with its `seq`, or `refused` with a `code` (engine §9.6). The next push from the
 same replica takes `n: 2`; resending an `n` with a different body is `409 replica-forked`. The
 records, fields and commands are [engine Appendix A](../../../docs/foundation/engine.md); the
-corpus under `packages/api-contract/sync/corpus/gym/` holds admitted examples.
+corpus under `packages/api-contract/gym/sync/corpus/` holds admitted examples.
 
 Traps:
 
@@ -438,7 +437,7 @@ python3 - http://127.0.0.1:8088 /private/tmp/<yours> <<'PY'
 import json, secrets, sys, time, urllib.request
 origin, out = sys.argv[1:]
 signed = json.load(open(f'{out}/session.json'))
-schema = json.load(open('packages/api-contract/sync/gym.registry.json'))['version']
+schema = json.load(open('packages/api-contract/gym/sync/gym.registry.json'))['version']
 def call(token, path, body, session=None):
     headers = {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json', 'Sync-Schema': str(schema)}
     if session: headers['Mcp-Session-Id'] = session

@@ -40,7 +40,7 @@ logging. Each platform's layering tests fail the build on a breach; what each on
 
 ### 1. Read the registry, the binding and the canon
 
-Read the type in `packages/api-contract/sync/<product>.registry.json`, its binding in engine Appendix A.2 (gym) or A.3
+Read the type in `packages/api-contract/<product>/sync/<product>.registry.json`, its binding in engine Appendix A.2 (gym) or A.3
 (journal), the product's principles in `docs/design/brand-foundations.md`, and the feature's boards in its product's
 Figma file. The generated schema module (`SyncSchema`,
 `:sync-schema`) names everything: `Gym.scope`, `Gym.Types.weighin`, product refusal codes `Gym.Codes.badInstant`,

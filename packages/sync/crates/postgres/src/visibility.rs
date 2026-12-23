@@ -195,7 +195,7 @@ mod tests {
 
     #[test]
     fn a_field_more_or_less_is_no_other_rule_of_a_type_visible_while_it_holds_any() {
-        let document = include_str!("../../../../api-contract/sync/roadmap.registry.json");
+        let document = include_str!("../../../../api-contract/roadmap/sync/roadmap.registry.json");
         let without_mark = document.replacen(r#""mark": {"#, r#""tick": {"#, 1);
         assert_ne!(without_mark, document, "progress is declared as read here");
         let registries = [document, &without_mark]
