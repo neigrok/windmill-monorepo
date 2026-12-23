@@ -502,7 +502,7 @@ fixture code `482913`: once the backend has mailed the account a code, the stack
 resend does, so the code the backend minted reaches no test and no log. Each launch names one of two scenarios,
 `gym-e2e-roadmap` signed in or `gym-e2e-anonymous-roadmap` signed out, and a scenario's fresh launch removes its storage
 and its keychain's sessions and AI installation, so the cases run in any order and again against one stack, and a drive
-leaves the phone one of each. The sharing suite's first case and the Coach suite's first three change the stack's shared
+leaves the phone one of each. The sharing suite's first case and the Coach suite's first two change the stack's shared
 accounts, so they run once on a fresh stack. A browser of an account plants, edits, deletes or reads its roadmaps
 (`browser.mjs`, the web's sync engine and roadmap domain in Node), and a page of the web app opens in Playwright's
 Chromium signed out (`page.mjs`); each runs in a process group of its own for 150 s at most, and a call it outlasts
@@ -540,7 +540,7 @@ moment it exists, holds the same variables. A suite skips without them:
 - `WM_ROADMAP_E2E_SENTRY`: the DSN `http://ios@127.0.0.1:18091/42`, whose envelopes the origin keeps.
 - `WM_ROADMAP_E2E_CONTROL`: the control listener. The cases that begin there skip without it, *requires
   tools/roadmap-e2e/drive_stack.py*; the sharing suite's first case also runs on the isolated backend above, and the
-  Coach suite's first three on `room_stack.py`.
+  Coach suite's first two on `room_stack.py`.
 - `WM_ROADMAP_E2E_WEB`: the web app's origin.
 - `WM_ROADMAP_E2E_OWNER` and `WM_ROADMAP_E2E_READER`: session files of two accounts, the owner's holding
   `WM_ROADMAP_E2E_ROADMAP`, *E2E Plan*, which a browser planted with *Learn to sail*'s steps.

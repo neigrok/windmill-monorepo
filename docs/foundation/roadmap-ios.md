@@ -91,6 +91,17 @@ Activity and the web demo. The public gallery of other people's roadmaps, which 
   it at once: roadmap's runner holds no removal and the write door releases each act's receipt as it lands, as gym's
   and journal's do. As the engine starts it releases every delete still held, so none an earlier version left stays
   behind. The domain keeps its holds and its Undo for the web.
+- **Words not confirmed** stay on the phone (R-18). What a person types of a step, on its page, in its Details or in New
+  Step, is a draft of the domain's (`StepDraft`) that the phone keeps in a device row of the roadmap (`stepDrafts:<roadmap>`),
+  which the engine never sends: one draft of each step at most, and one of a new step. The phone keeps it a second after
+  the last key, as the app leaves the front, before an account change and as the page or the sheet goes, and opens the
+  step on it again. The check or *Create* writes it whole as one gesture and lets it go; so do the cross, *Discard*, and
+  the delete of its step or its roadmap on this phone. A sign-in that takes the roadmap along takes its drafts; at a
+  sign-out they count as unsaved work, and go with *Discard* and with the account's deletion.
+  - The step changed elsewhere: what the person left alone follows it, a name or a description they typed is written over
+    it, and a note merges.
+  - The step was deleted elsewhere: its open page stays with the words and says so; the check brings the step back with
+    them, the cross lets both go. With no page open, or with the roadmap gone, the words are listed in Set Aside.
 - **A limit** is checked where the gesture is made: a loop, a seventh kind, a hue already worn, a
   roadmap that is full. The gesture is refused there, and the design says how that shows.
 - **A change that met one made elsewhere** is told once, at the foot and in the footer the design
@@ -179,10 +190,11 @@ claimed too; the room's other pages there, its list `#/app/roadmaps` among them,
   A phone that pulls nothing now, signed out among them, follows it at once.
 - What stands in front gives way as its own Close or Cancel would close it, natively as a link
   the system hands an app does: Where to start?, the shell's sheet, the Windmill One sheet and the room the
-  person was in; in the Roadmap room the cover, the stack back to the Board (a note saved as it
-  leaves), a delete question and every sheet the room raised. The step form or the Guide holding
+  person was in; in the Roadmap room the cover, the stack back to the Board, a delete question and
+  every sheet the room raised. What is being written of a step, on its page, in its Details or in New
+  Step, is kept on the phone as it goes (§3). The Guide holding
   the person's words, in the room or in a roadmap gone into, asks *Discard draft?* as its Cancel
-  does, once, and stays until they answer, and the link waits for the form to let the words go:
+  does, once, and stays until they answer, and the link waits for the Guide to let the words go:
   followed once they discard, save or cancel, still waiting while they keep editing.
 - The person's own roadmap opens and the link lands once the room shows it: on the page of the
   step it names, or on its Board where the roadmap holds no such step. Another door that takes
@@ -328,8 +340,9 @@ sheet for its answers. New Step has no Coach: help with a step starts in Ask Coa
 
 ## §9 Forms, colour and words
 
-- A form commits from the toolbar, with Cancel and Save, as every form in the app does (R-5). The
-  rendering contract takes no exception for roadmap.
+- A form commits from the toolbar, with Cancel and Save, as every form in the app does (R-5). A step has no form: its
+  words are confirmed by the check over the keyboard, where they stand, its Details write each pick at once, and New Step
+  commits with *Create* at its foot (R-18).
 - Roadmap's colour roles become the app's fourth palette, and the theme test that reads the role
   tables reads roadmap's.
 - A sentence a rule produces, a reason line or a refusal, comes from the shared vectors. Every
@@ -351,7 +364,7 @@ sheet for its answers. New Step has no Coach: help with a step starts in Ask Coa
   out; a plan pasted into New Roadmap and planted; steps pasted into
   a roadmap and read in a browser; a roadmap made public on the phone and opened by its link in
   a browser signed out; a roadmap made public and exported on the phone, then forked by another
-  account from its copied link in Attach a Roadmap, the copy attached to that account's step; Activity showing a
+  account from its copied link in a step's Roadmap list, the copy attached to that account's step; Activity showing a
   change made in a browser once it has synced; Coach making a direct write a browser reads, applying a proposal
   offline, and a signed-out conversation joined at sign-in.
 - **On a device**, links from Messages and Safari open the app, the budget of §5 is measured, and
@@ -361,7 +374,7 @@ sheet for its answers. New Step has no Coach: help with a step starts in Ask Coa
 
 - **Events**, with no title or text of the person's and no id of a roadmap or a step: the room
   opened; a roadmap created, switched and deleted; a step created, edited, completed, reset and
-  deleted; kinds changed; several steps recoloured or deleted, with their count as a bucket; a workspace edited; the
+  deleted, with editing begun, taken up again, let go and saved; kinds changed; several steps recoloured or deleted, with their count as a bucket; a workspace edited; the
   order, Find, its kinds and the lists of Locked and Done used; going into a nested roadmap and back;
   attach, change and detach; a guide read and edited; a fork; a change that met one made elsewhere,
   and one that could not land, with its rule or code; the list of what could not land opened,
@@ -398,18 +411,19 @@ makes it false.
 ## §13 Gaps this build closes
 
 - The app's third room, in every build, shows a roadmap's
-  Board, its Graph and a step's page from the phone's copy, writes five gestures on a step, Create
-  and Edit from the step form and Complete, Reset and Delete, opens a roadmap from the title menu, renames and deletes
+  Board, its Graph and a step's page from the phone's copy, makes a step in New Step, edits its words on its page and its
+  place in its Details, completes, resets and deletes it, opens a roadmap from the title menu, renames and deletes
   it in Roadmap Details, and makes one from All Roadmaps in New Roadmap, which starts one blank, from a copied plan or
   from a `.md` or `.txt` file, each plan read back first (§7.1). The Board shows Up next whole, the five nearest
   Locked steps and Done on a list of its own; it finds steps by the domain's read, narrowed to the kinds a person
   picks while Find is open, orders them, and selects several steps to recolor or delete, each as one gesture; New Step
   at a roadmap's cap of steps is refused where it is tapped; and a roadmap's kinds are added, named, described,
-  recolored and removed on Roadmap Details' Kinds page, and in a sheet over the step form from its *Edit Kinds*. The
-  step form sets a step's name, description and kind, what it requires, what it opens,
-  the links it shares and the roadmap it opens. A step's page holds the person's workspace of
+  recolored and removed on Roadmap Details' Kinds page, and in a sheet over New Step or a step's Details from the Kind
+  row's *Edit Kinds…*. Details set a step's name and kind, what it requires, what it opens, the roadmap it opens and
+  the links it shares. A step's page holds the person's card of
   it, subtasks, a note and links read live from their overlay on the phone's copy, each written by an act of the
-  domain, and its History, and its menu has no *Copy Link* but on a reader's cover; the note's
+  domain, and its History, and its menu has *Copy Link* where other people can see the roadmap; words not yet confirmed
+  come back after a closed app (§3); the note's
   field sets bold and italic alone, from the system's Format menu on iOS 26. A reader's cover shows what a step's
   subtree has come to and does not go into it. Roadmap Details' *Activity* and a step's
   *History* are the domain's read of the phone's copy (§3), and its *Guide* reads the roadmap's guide with the guides of
@@ -423,7 +437,7 @@ makes it false.
   the phone's network down or the server answering none of the engine's requests (`SyncStatus.reachable`), as a cover's
   *Needs a connection* reads it;
   a change of the person's that met one made elsewhere, a step that now follows something else or one brought back, is
-  told once at the foot, where a tap opens the step's page, and by that page's footer; and the changes that could not
+  told once at the foot, where a tap opens the step's page, and on that page; and the changes that could not
   land are listed in *Set Aside*, from the title menu, with *Copy*, *Discard* and *Discard All*. The Graph draws the
   picture, pans and zooms it, selects a step and opens its page, goes to the first Up next step with *Next*, which
   lists them all on a long press, brings the one chosen there or by *Open in Graph* into view, and shows the whole
@@ -450,17 +464,16 @@ makes it false.
   takes about a sixth of its second. No older phone has measured the
   Graph, and a canvas that misses the budget on a phone reports it (§11).
 - Roadmap's runner holds no removal (`AppRuntime.roadmapRunner`), and the room keeps no *Undo* of an act. It runs
-  twenty acts through the runner: `MarkStep` (Complete and Reset), `DeleteStep` and `DeleteRoadmap`, and `DeleteStep`
-  composed for several steps chosen on the Board; `CreateStep`, `ChangeStep` and `ChangePrerequisites`, composed into
-  the step form's one save, and `ChangeStep` composed for several steps recolored on the Board; `CreateRoadmap` for a
+  these acts through the runner: `MarkStep` (Complete and Reset), `DeleteStep` and `DeleteRoadmap`, and `DeleteStep`
+  composed for several steps chosen on the Board; `KeepStepDraft`, which keeps a step's words or lets them go;
+  `CreateStep`, `ChangeStep`, `ChangePrerequisites` and the acts of a line, composed into a step draft's one save, and `ChangeStep` composed for several steps recolored on the Board; `CreateRoadmap` for a
   blank roadmap or a plan, then `MarkStep` for the steps a plan brings done, and `WriteRoadmap` for a roadmap's name
   and for its guide; `ImportSteps`, with the marks the pasted steps bring, and `CreateKind` for each kind they add,
   composed into Paste Steps' *Add*; of a roadmap's kinds `CreateKind`, `ChangeKind`, `RecolourKind` and `DeleteKind`;
-  of a step's workspace `ChangeSubtask`, `DeleteSubtask`, `DeleteStepLink`, `AddSubtask`, `AddStepLink` and the note's
-  draft save, `SaveStepNote`; `PointStep`, a roadmap attached to a step, changed and detached on its page, or set in
-  the step form's one save; and `SetVisibility`, Share's switch. Every other
-  action of the domain has no door in the room: `MoveKind`, `MoveStep`, a subtask's or a link's change of words and its move
-  among them.
+  of a step's workspace `ChangeSubtask`, `DeleteSubtask`, `DeleteStepLink`, `AddSubtask`, `AddStepLink`,
+  `ChangeStepLink` and the note's draft save, `SaveStepNote`; `PointStep`, a roadmap attached to a step, changed and
+  detached in its Details, or set as New Step creates it; and `SetVisibility`, Share's switch. Every other
+  action of the domain has no door in the room: `MoveKind`, `MoveStep` and the moves of a subtask and a link among them.
 
 ## §14 Rulings
 
@@ -483,3 +496,4 @@ makes it false.
 | R-15 | Whether steps pasted into a roadmap carry the plan's done marks | They do: a step the plan marks done (`- [x]`) arrives done, as when a new roadmap is planted from the same plan, so the read-back's count of steps already done is true, and the web's Undo takes the paste back whole, marks included. On the web and the iPhone alike. (2026-11-24) |
 | R-16 | Other people's roadmaps on the iPhone | The first release keeps to a person's own roadmaps and the links shared with them; the public gallery of other people's roadmaps stays on the web. App Review guideline 1.2 asks an app that shows content people publish to offer a way to report it, to block a person who abuses it and to act on reports, which no surface has; the app record's 9+ age rating rests on this. (owner, 2026-12-12) |
 | R-17 | Undo on the iPhone | None. A delete asks once, names what goes and is final; a completed step is reset. The domain and the web keep Undo. (owner, 2026-12-22) |
+| R-18 | Where a step's words are edited, and when they are written | Where they stand on the step's page, and nothing is written before the check. What is typed stays on the phone until it is confirmed or let go. (owner, 2026-12-22) |

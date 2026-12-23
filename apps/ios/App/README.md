@@ -221,15 +221,15 @@ open, else the most recent, and makes no request. `open(_:from:)` makes another 
 (`RoadmapModel.lastOpen`), and the roadmap the room waits for is opened once the list holds it, landed at one point of
 the read (`RoadmapModel.Arrival`): one the room made, a fork's copy, and the person's own roadmap a link named, on the
 step's page. The model keeps the screens on the room's stack (`path`, each a `Visit`: All Roadmaps, the whole list of
-Locked or of Done, a step's page with what opened it, a step's note over its page, a step's History, the list a roadmap
+Locked or of Done, a step's page with what opened it, a step's History, the list a roadmap
 is attached from, or a roadmap gone into, after which the screens are that roadmap's room's), which empties once a step
-whose page, note, History or attach list is open goes, deleted here or by another device, once no step leads into a
+whose page, History or attach list is open goes, deleted here or by another device, once no step leads into a
 roadmap gone into (`Visit.stands(in:)`), or once the last
-roadmap goes. It also holds the draft the step form stands
-open on (`draft`), which it lets go once the draft's roadmap is not the open one or the step it edits is gone, and the
-draft the note's screen stands open on (`note`, a `StepNoteDraft`), made as that screen is pushed and saved as it
-leaves the stack, the app leaves the front or the account changes (`flush()`), and Roadmap Details (`details`, a
-`DetailsSheet`), which closes once its roadmap is not the open one, unless its guide holds words not saved. And it holds
+roadmap goes; a page that holds words of a step deleted elsewhere stays with them. It also holds what is being written of
+a step (`StepEditor`): one editor for each step whose page stands on the stack (`editors`, seated as `path` changes), New
+Step's (`creating`) and the one a step's Details stand open on (`stepDetails`, the page's own where its page is under
+them). And it holds Roadmap Details (`details`, a
+`DetailsSheet`), which closes once its roadmap is not the open one, unless its guide holds words not saved; and
 the view the bar's button chose of each roadmap (`lens`, set by `show(_:)` and kept on the phone under
 `RoadmapModel.lastLens`, the Board until it is
 switched, as the web's `ViewPrefs` keeps it), the step selected on the Graph (`selected`, set by `select(_:)`, which goes
@@ -245,9 +245,9 @@ stays up while a step's page is pushed from the Board and popped), how the Board
 (`BoardSettling`: the groups stand as they stood for two seconds, in which the ring takes the mark back, and then the
 steps it unlocked are washed), the steps chosen while the Board selects several (`selection`, a `BoardSelection`, which
 `startSelecting(_:from:)` makes and `endSelecting(via:)` lets go, and which goes once another roadmap opens), and what the
-Board measures of itself (`boardFrames`, a `BoardFrames`). The model also holds the Kinds sheet the step form raises
-(`kinds`, a `KindsSheet`: where it was raised and the roadmap it was raised over). The open roadmap reads its legend once
-(`OpenRoadmap.legend`, a `RoadmapLegend`), which the step form's Kind list, Kinds, Find's kinds
+Board measures of itself (`boardFrames`, a `BoardFrames`). The model also holds the Kinds sheet New Step or a step's
+Details raise (`kinds`, a `KindsSheet`: where it was raised and the roadmap it was raised over). The open roadmap reads its
+legend once (`OpenRoadmap.legend`, a `RoadmapLegend`), which the Kind row's menu, Kinds, Find's kinds
 and Recolor all show.
 
 The model's write door is `write(_:as:)`: one act of `RoadmapDomain` run on `AppRuntime.roadmapRunner`, several as one
@@ -262,7 +262,8 @@ where the read lands), so a write a sign-in or a sign-out overtook before the ro
 under the binding its review was read under.
 `complete(_:by:)` and `reset(_:)` run `MarkStep`; a delete is asked first
 (`askDelete(_:by:)`, the question the model holds with what goes and where it was asked) and, answered *Delete Step*,
-`delete(_:by:)` runs `DeleteStep`, which is final, and leaves the room on the Board, the form that asked closed. New
+`delete(_:by:)` runs `DeleteStep`, which is final, lets what was being written of the step go and leaves the room on the
+Board. New
 Roadmap's draft
 (`newRoadmap`, a `NewRoadmapDraft`) runs `CreateRoadmap`, then, for a plan, `MarkStep.complete` of the steps it brings done
 as one act, and Roadmap Details' name runs `WriteRoadmap` (`DetailsSheet.commitName()`). Paste Steps' sheet
@@ -271,7 +272,7 @@ it adds as one act. A roadmap's delete is asked first too (`askDelete(_:from:)`,
 *Delete Roadmap*, `delete(_:from:)` runs `DeleteRoadmap`:
 the room then opens the most recent other roadmap, or holds none. `newStep(from:named:)` reads first how many steps the
 roadmap holds against the registry's cap, through the kit's `Capacity`, and at the cap refuses where the gesture is
-made, in a popover on the control (`RoadmapModel.Refusing`, `RefusedHere`), with no form. *Delete N Steps* over every
+made, in a popover on the control (`RoadmapModel.Refusing`, `RefusedHere`), and nothing opens. *Delete N Steps* over every
 starting step refuses the same way. What the foot tells in place of what stands there is the room's one band
 (`RoadmapModel.Band`), which a newer one replaces and which stands six seconds: a change of the person's that met one made
 elsewhere, a write refused at a limit no control of the screen can say on itself, and a paste that read nothing. Any other
@@ -281,8 +282,8 @@ Reset, a paste or a new link would do: the one starting step a roadmap keeps, wh
 roadmap starts from cannot be deleted; the steps outside them that follow one of them, which a step's page lists under
 *Opens*; and what Reset would return to Locked (`OpenStep.relocks`), the steps a Done
 step opened that stand Up next; where a paste lands (`under`); the steps a Done mark set aside while its step opens a
-roadmap holds Locked, which the step's Roadmap footer counts (`OpenRoadmap.setAside(of:)`); and the steps a new link
-of a step would close a loop with (`loops`), which the step form dims. From the domain's read of
+roadmap holds Locked, which the step's page counts (`OpenRoadmap.setAside(of:)`); and the steps a new link
+of a step would close a loop with (`StepDraftFields.blocked`), which Requires and Opens keep behind their last line. From the domain's read of
 every roadmap, once the phone has read each of the person's: the steps of their other roadmaps, standing or hidden, whose
 pointer opens a roadmap or one under it (`openers(of:)`, the domain's `openers(of:)`), which the server deletes with a
 roadmap and which show Not found once a step's subtree goes. And of a name: it is
@@ -418,13 +419,13 @@ at its end, and a Done row says the day it was completed. A completed row stays 
 filled, and a second tap takes the mark back (F.5, F.6). An Up next row that opens no roadmap slides right for *Complete*,
 and a row that opens one it can go into for *Open*; every Up next and Locked row but the kept one slides left for
 *Delete*, which asks once on the row with what goes, and a Done row for *Reset*; a long press lists *Complete*, *Add Next
-Step*, *Ask Coach*, *Edit*, which raises the step's form, *Open in Graph*, *Select* and *Delete Step*, and on a Done row
+Step*, *Ask Coach*, *Edit*, which raises the step's Details, *Open in Graph*, *Select* and *Delete Step*, and on a Done row
 *Reset* alone. A full swipe commits neither. Find, from the title menu and from the foot, gives the list the system's
 search while it is up, its field at the foot above the keyboard with the bar kept, and shows the Board where the Graph
 stood: before anything is typed it lists the kinds steps wear, and a kind picked joins the field as a token; the steps
 whose name or description holds the words, in the kinds picked, stay in their groups, each listed whole under its count, a
 description's match on the row's second line; and a Board left with nothing says *No steps match “…”* with *New Step “…”*,
-which opens the form named so. The subtitle
+which opens New Step named so. The subtitle
 counts the whole roadmap whatever the Board shows. Select and Select Steps put the list in the system's edit mode
 (`BoardSelectionBar`), its groups listed whole: *Select All* or *Deselect All* and the checkmark in the bar, and the
 bottom toolbar's *Recolor*, a menu of the six kinds, and *Delete N Steps*, which asks once on itself with what goes, or,
@@ -450,57 +451,57 @@ writes nothing. The room reads the clipboard through a `Clipboard`, which Set As
 the app and a test's own in a test; the system's text is read off the main actor, which the system's question would
 otherwise hold until it is answered.
 
-`Step/RoadmapStepPage.swift` is a step's page, pushed on the room's stack: one list under the step's name, which the bar
-takes once it has scrolled away; the status row, with the state, the kind's name (the hue's where no kind names it) and why
-the step stands there, or on a Done step what Reset would return to Locked beside *Reset*; the description and the step's
-shared links, each opened where its address is `http`, `https` or `mailto`; and *Requires* and *Opens* with their counts,
-each row opening its step. A step that opens a roadmap has its Roadmap section between the two, *Subtree* for one it owns
-(`Nested/`). An Up next step that opens no roadmap has *Complete* at its foot, and the page stays; one that opens a
-roadmap has *Open Roadmap*, *Open Subtree* or, where it cannot be found, *Choose Roadmap*.
-*Reset* asks nothing. *Edit* in the bar raises the step's form over the page. The … menu holds *Open in Graph*,
-*Attach a Roadmap* on a step that opens none, and *Delete Step*, which asks on the … button and,
-answered, returns to the Board; the roadmap's one starting step's menu has no *Delete Step*. After
-*Opens* the page lists the person's workspace of the step, and its foot is away while *Add Subtask* has the keyboard; its
-last row opens the step's *History*. At the accessibility sizes the status row's second line runs under its symbol, and
-*Complete* takes the foot's width with the Coach circle under it (12.2). Left out until its screen is built: the menu's
-*Copy Link*.
+`Step/RoadmapStepPage.swift` is a step's page (S.1 to S.8), pushed on the room's stack: one list under the step's name,
+which the bar takes once it has scrolled away. Under the name stands one line (`StepLine`): the state's symbol, the kind's
+name (the hue's where no kind names it) and what the step waits for, what finishing it unlocks or what it opened. The line
+unfolds in place into *Requires* and *Opens*, each row opening its step, and opens folded on every visit; it has no
+chevron where the page has nothing more to show. A Locked step keeps the steps it waits for in view, three of them and
+*2 more*. Then the description, eight lines of a long one and *More*; the links the step shares, each opened where its
+address is `http`, `https` or `mailto`; and the roadmap the step opens (`OpenedRow`), its name and count over a bar, which
+is no door. The person's own card is `Step/StepCard.swift`. The foot (`StepFoot`) has *Complete*, or *Open Roadmap*,
+*Open Subtree* or *Choose Roadmap*, with Coach in the circle beside it, and *Ask Coach* alone where there is nothing to
+complete; for the moment the Board keeps a completed row, *Reset* stands in Complete's place. The … menu (`StepMenu`)
+holds *Reset* on a Done step with how many steps it returns to Locked, *Add Next Step*, *Edit Details*, *Open in Graph*,
+*History*, *Copy Link* where other people can see the roadmap, and *Delete Step*, which asks on the … button and,
+answered, returns to the Board; the roadmap's one starting step has no *Delete Step*. At the accessibility sizes the
+foot's act has a row of its own with the Coach circle under it (12.2). A reader's page is the same without the card, the
+fields and the menu.
 
 `Nested/` is a step that opens a roadmap ([Roadmap on iOS](../../../docs/foundation/roadmap-ios.md) §6, boards 04.6,
 07.1 to 07.12b and 14.1 to 14.13). `OpenedRoadmap.swift` is what a row holds of the roadmap its step opens (`RoadmapModel.Opened`, from the
 domain's `OpeningRead`): the roadmap, whether the step owns it as its subtree, the one of the web's faces it comes to
 (open, complete, empty, loop, missing, unread; a pointer at a roadmap the phone holds no copy of, or one that is not the
-person's, reads as missing), its name and count, the roadmap a subtree a pointer opens stands in, which the page's
-Roadmap row names and the pill names too where another of the person's roadmaps carries its name, and the words the Board's pill, the Graph's line, the page's Roadmap
-row, its status row, its footer and its foot say of it. A step that opens a roadmap is complete as the roadmap is, so it
+person's, reads as missing), its name and count, the roadmap a subtree a pointer opens stands in, which the pill names
+where another of the person's roadmaps carries its name, and the words the Board's pill, the Graph's line, the page's
+row (`OpenedRow`), what stands in its way under it (`notes(on:in:detaches:)`) and its foot say of it. A step that opens a roadmap is complete as the roadmap is, so it
 takes no *Complete* or *Reset*, nor does one whose roadmap is gone, as the domain writes no mark on either (the domain's
 `EffectsRead.marks`); a Done mark made by hand is set aside while it opens one that is not complete, which
-its footer says with the steps that lock again (`OpenRoadmap.setAside(of:)`, the domain's `EffectsRead.setAside`). `RoomStack.swift` is the room's one stack: going in (`goIn(_:by:)`) pushes a `Visit.roadmap`
+its page says with the steps that lock again (`OpenRoadmap.setAside(of:)`, the domain's `EffectsRead.setAside`). `RoomStack.swift` is the room's one stack: going in (`goIn(_:by:)`) pushes a `Visit.roadmap`
 through the step gone in by on the room's path, which Back returns to, told as a subtree gone into where that step owns
 it, and the room makes the roadmap a room of its own (`inside`, in the role `.inside`, one deeper than the
 room it was gone into from, `outside`), which reads the phone's copy as that room last read it and holds its own Board,
 Graph, step pages and sheets. A roadmap a room on the stack already shows is gone into no deeper (`goesIn(to:)`), so a
 loop is gone round once. The root's stack is every room's path in turn (`stack`, each visit a `Stacked` by its depth),
 and a screen keeps the room it last found while it slides away (`RoadmapScreen`). A room whose visit leaves the stack
-goes, however many Back passes at once: each from the deepest first, its note saved and its Back told (`cameBack(from:)`),
-and the app leaving the front or the account changing saves the note of every room on the stack (`flush()`). The band is
+goes, however many Back passes at once: each from the deepest first, what was being written on its pages kept and its Back
+told (`cameBack(from:)`), and the app leaving the front or the account changing keeps what is being written in every room on
+the stack (`flush()`). The band is
 the stack's one, kept by the root's room, so going in or back leaves it standing, and the sheets stand on the
-stack, raised by the room on top (`deepest`). `NestedScreens.swift` is the pill (`OpeningPill`), the page's section
-(`OpenedSection`), with the owner's … menu of *Change Roadmap* and *Detach Roadmap* over the row, the foot's control
-(`OpenedPrimary`), and a roadmap gone into (`RoadmapInside`), the room's own bar, title menu and foot with Back in the
+stack, raised by the room on top (`deepest`). `NestedScreens.swift` is the pill (`OpeningPill`) and a roadmap gone into (`RoadmapInside`), the room's own bar, title menu and foot with Back in the
 room menu's place; one the phone has yet to read waits with a spinner, or with no connection says *Needs a
-connection*. `AttachRoadmap.swift` is the list a roadmap is attached from, pushed from the page as `Visit.attach` and
-from the step form's Roadmap row: the person's roadmaps as the domain's `openable(from:)` lists them, each holding the
+connection*. `AttachRoadmap.swift` is the list a roadmap is attached from, pushed by the Roadmap row of a step's Details and
+of New Step, and as `Visit.attach` by *Choose Roadmap* at the foot of a page whose roadmap cannot be found: the person's roadmaps as the domain's `openable(from:)` lists them, each holding the
 roadmaps under it in a disclosure (`AttachRoadmap.Choices`), found by name at every depth under the roadmaps above it,
 each a step here would close a loop with dimmed and saying why, its disclosure still open, the one it opens checked under
-*None* and shown, the roadmaps above it disclosed; a choice on the page runs `PointStep` at once (`attach(_:to:)`,
-`detach(_:)`), a refused one saying why under the list, and in the form sets the draft, which its save writes. A pasted
+*None* and shown, the roadmaps above it disclosed; a choice runs `PointStep` at once (`attach(_:to:)`,
+`detach(_:)`), a refused one saying why under the list, and in New Step sets the draft, which Create writes. A pasted
 link
 to one of the person's roadmaps, a subtree included, chooses it, and one a step here would close a loop with chooses
 nothing, discloses its row and says why under the paste in its row's words; to someone else's, `PastedRoadmap` follows its tree scope through the engine while the list
 stands and names it above theirs with *Fork Roadmap*, which needs a connection, a line over it says so otherwise, and a
 session, signed out *Sign In to Fork* raising the shell's sign-in; to none they can read, the list says so under the
-pasted row, while a copy on this phone that cannot be read waits for the engine's retry, as one still loading does. A reader's cover shows the section with no door and no menu, the subtree counted as the owner's progress
-tells it.
+pasted row, while a copy on this phone that cannot be read waits for the engine's retry, as one still loading does. A
+reader's cover counts the subtree as the owner's progress tells it.
 
 `Activity/RoadmapActivity.swift` is a roadmap's Activity and a step's History (boards 01.13, 01.13b, 01.15 and 03.12),
 Activity a page of Roadmap Details, History pushed on the room's stack from a step's page. Both show the
@@ -526,7 +527,7 @@ which the person's own room holds so it stays live and observed, a notice's dism
 are planned under, read beside the account the engine's status shows, so the room reads again once a sign-in or a sign-out
 has reached its views, even where nothing they hold moved; a reader's cover and a test that tells nothing of them read
 `Sync.none`. A draft's save, letting an act go and Coach's writes other than Apply run under no binding: before an account
-changes (`AppModel.beforeAccountChange`) the open note is saved and the band leaves, and Coach
+changes (`AppModel.beforeAccountChange`) what is being written of a step is kept and the band leaves, and Coach
 holds while the seat changes. The root's room keeps all of it in one `RoadmapModel.Landed` (`Landed.swift`),
 which an account change empties. Each room reads the domain's `LandingRead` of the roadmap it shows, after every read,
 into lines (`Landed.Line`): a step the person made or linked that now follows something else through a step deleted
@@ -538,44 +539,64 @@ kept, stays in the note untold. One place offers the band the next line waiting 
 foreground, under no sheet of the shell's) or the stack changes, and a landing band of a roadmap no longer on top leaves.
 The line is told only once its band is drawn (`seen`, from the band's own view): a foot draws the band only where it can
 be seen (`drawsBand`), not while it is away and, on the room's own screens, not under a sheet or a cover the room raised
-(`raisesSheet`). A tap on it pushes the step's page, whose footer under the status row says the step's lines while its
+(`raisesSheet`). A tap on it pushes the step's page, which says the step's lines under its own line while its
 roadmap stands on the stack, and tells one the band has not yet. A line told is let go from the phone's note by the
 domain's `ClearLanding`, so a later launch is quiet, and the note of a roadmap that leaves the
 person's list goes whole. `SetAside.swift` is the one list: roadmap's notices read through the domain's `CannotLand`, each
 change with words of the person's under the roadmap its notice's scope names and its reason, named by what it wrote or
 by the name the room last read since the account last changed (`Landed.remembered`), the phone keeping nothing of a
 roadmap deleted elsewhere; a note goes by its step's name. Its sheet, from the title menu, groups the changes
-by roadmap with the reason as the footer; a row's … menu and its trailing swipe offer *Copy*, every word the person
+by roadmap with the reason as the footer; what was being written of a step whose step or roadmap went elsewhere stands
+among them (`StepDraft.lost`), unless its page is open and shows it; a row's … menu and its trailing swipe offer *Copy*, every word the person
 wrote, and *Discard*, which asks nothing and dismisses the notice; *Discard All* asks once on its row; the sheet closes
 once the list holds nothing. Each change that cannot land is told once on this phone, by the ids of the notices it has
 told that the engine still holds (`RoadmapModel.toldNotices`), which signing out and deleting the account clear.
 
-`Step/StepWorkspace.swift` is a step's private workspace as its page reads it, and its acts. `StepWorkspace.read(_:)`
+`Step/StepEditor.swift` is what a person writes of one step: the words edited where they stand, what its Details set, and
+everything New Step holds before *Create*. It stands over the domain's `StepDraft`, which knows its step, what the step
+held as last read and what the person has made of it, and which decides what a save writes, what follows the step when it
+changes elsewhere and when letting go asks first. The editor writes through the room's door:
+
+- **The device keeps the draft** (`KeepStepDraft`, the row `stepDrafts:<roadmap>`, never sent) a second after the last
+  key, when the app leaves the front or the account changes, and when the page or the sheet goes. A roadmap holds one
+  draft of each step and one of a new step at most. The page, or New Step, opens again on what was kept. A draft goes with
+  the check, with the cross, with its step or its roadmap deleted on this phone, and with *Discard* at a sign-out.
+- **The check writes everything typed as one gesture** and lets the kept draft go in it (`confirm()`); a note is saved by
+  the kit's own `Draft<StepNote>`, which merges it. Refused or failed, the words stay and say so over the keyboard. Return
+  on a new subtask writes that line alone (`enter()`), and a pick in Details is written at once (`set(_:)`), whatever else
+  is still being typed.
+- **The cross lets the draft go** and asks *Discard Changes?* once where a description or a note goes with it, as Back does.
+  A note left empty asks *Delete this note?*.
+- **A step changed elsewhere** is followed where the person typed nothing (`follow()`). A step deleted elsewhere leaves
+  the page standing with the words and says so; the check brings the step back with them, the cross lets both go. Words
+  whose page is not open go to Set Aside.
+
+`Step/StepWords.swift` is those words on the screen: a field held to the domain's limit (`HeldField`), the line at the end
+of a list (`LineField`), the note's field, the bar over the keyboard (`EditBar`), its symbols that make a line a link or
+the note, the question before words go (`DiscardQuestion`) and a long text's fold.
+`Step/StepCard.swift` is the person's card: the note, their links, their subtasks, each a square a tap checks, which
+VoiceOver hears as a switch, and *New Subtask* last, a dashed square where a tap starts a line. A row slides left for
+*Delete* and a long press has *Rename* and *Delete*; a line goes at once, the note asks once. A web address pasted whole on
+a new line makes it a link's. *Only you* stands under the card while other people can see the roadmap.
+`Step/StepWorkspace.swift` is that card as the page reads it. `StepWorkspace.read(_:)`
 composes every step's workspace from one overlay's records, as the web's room does (`HeldRoadmap.workspace`): the
 subtasks and the links in the order of their overlay's lists, a link only where its address is one a page opens, and
-the note the overlay draws. `LinkAddress` reads an address as the web's room does: a page opens http, https and mailto
-(`SAFE_URL`), and an address a person types takes https where it names no scheme and is a link once it is a web address
-with a host (`workspaceLink`); it is stored as Foundation spells it. The acts are the room's, each one act of the
-domain through the write door under the write name `workspace`: `addSubtask(_:to:)` (`AddSubtask`, the words without
-the blanks around them, nothing for blanks alone), `toggle(_:)` (`ChangeSubtask`), `remove(_:)` (`DeleteSubtask`,
-`DeleteStepLink`) and `addLink(_:titled:to:)` (`AddStepLink`). None of them is asked about, and none is taken back. Every
-record of the
-workspace is the overlay's: nothing of it is written to the roadmap's tree scope.
-`Step/StepWorkspaceSections.swift` is the workspace on the page: *Subtasks* with its count and *Only you*, each
-subtask a `Toggle` drawn as a ring that VoiceOver hears as a switch, *Add Subtask* a field in the list whose return key
-adds a subtask and keeps the field, and *All subtasks done* under the list once every one is checked, whatever group
-the step stands in, which completes nothing; *Note*, a row of the note as the page reads it that opens the note's
-screen, or *Add Note*; and *Your links*, each row opening its address, over *Add Link*. A subtask and a link slide left
-for *Delete*; a full swipe commits neither. The file also holds the link row every list of links draws (`StepLinkRow`)
-and New Link (`NewLink`), the two-field sheet both the page and the step form raise: *Add* waits for an address
-`LinkAddress(typed:)` reads, and each field stops at the domain's limit.
-`Step/StepNoteDraft.swift` is the note's draft, the kit's one `Draft<StepNote>` of the step's note, opened on what the
-overlay draws or new, saved once through the door under the write name `note`, and opened again on what another device
-wrote while it holds nothing unsaved; a draft that does keeps the person's words, which the engine merges at its save.
-The file also holds `NoteText`, the dialect the web's page writes and reads (`renderMarkdown`, `formatNote`): a line
+the note the overlay draws. A tap that checks a subtask and a swipe that deletes a line are each one act of the domain
+under the write name `workspace`. Every record of the workspace is the overlay's: nothing of it is written to the
+roadmap's tree scope.
+`Step/StepDetails.swift` is a step's Details (S.12): its name, and the rows that place it (`StepPlaces`): *Kind*, a menu of
+the six with *Edit Kinds…* last, *Requires*, *Opens*, *Roadmap*, the attach list of `Nested/`, and *Links*. A pick is
+written at once; the name waits for the check. *Requires* and *Opens* (`StepChoices`, S.15) list the steps chosen first,
+then Up next, Locked and Done, a tap taking or dropping one in place; the steps that would close a loop stand behind one
+last line that says why, and past one screen the list has search. *Links* holds the shared links, a new one at the end,
+over the person's own.
+`Step/NewStep.swift` is New Step (S.13, S.14): a name, a description and one line that says where the step will land
+(`StepDraft.lands`, the domain's `EffectsRead.lands`), which unfolds the same rows and answers each choice at once.
+*Create* waits for a name and writes the step, what it requires, opens and shares as one gesture; the Board scrolls to it
+and washes it. Its close button lets a name go without a word and asks *Discard Step?* once a description is typed.
+`Step/NoteText.swift` is the dialect the web's page writes and reads (`renderMarkdown`, `formatNote`): a line
 that starts with a dash is a list item, and within a line `**bold**`, `*italic*` and `[words](address)`, read a code
-point at a time as the web's patterns read them. `Step/RoadmapNoteEditor.swift` is the note's screen, pushed over the
-page with the keyboard up and *Done* in the bar. On iOS 26 its field is the system's formatted editor
+point at a time as the web's patterns read them. On iOS 26 the note's field is the system's formatted editor
 (`TextEditor` over an `AttributedString`): a selection's *Format* menu sets words bold or italic, the field shows them
 so, and each change is written back to the note's text between the web's marks; a link the phone opens shows as its
 words, and every other mark stands as it is written. The field takes a font and a link alone, so the menu offers
@@ -708,54 +729,8 @@ identifier the Info.plist imports; New Roadmap's *A File* reads it back to the s
 simulator launch that names `-roadmap-export` has Export write the file there in place of the system's exporter
 (`RoadmapFixture.exportFile()`), which `-roadmap-file` of the same name then hands *A File*.
 
-`Step/StepDraft.swift` is the step form's draft, which `newStep(from:)` and `edit(_:)` make and the model holds while the
-form is open: what a person sets of a step (its name, description and kind, the steps it requires, the steps it opens,
-the links it shares and the roadmap it opens) beside what the step held as the form opened, so `isChanged` and `commits` say what *Create* or
-*Save* would write. A new
-step's id is minted as the form opens. `save()` is the draft's one write, through the model's door as one gesture:
-`CreateStep` with what the step requires and the links it shares, then `ChangePrerequisites` on each step it opens, then
-`PointStep` where it opens a roadmap; or, for a step, `ChangeStep` with the fields that differ, its shared links written
-whole where one was added or removed, `ChangePrerequisites` for each link between steps taken or dropped, the ones dropped
-first, so the domain reads every loop over those links as they will stand, and `PointStep` where the roadmap it opens
-changed. A step that owns a subtree keeps it: the form names it and changes nothing of it. The draft lists every link the step shares, whatever its address, so a save
-drops none, and offers no more at the domain's 32. Written, the form closes; the Board scrolls to a new step and washes
-it. Refused or failed, the form stays open. What a name, a description and a link may be, and every
-refusal of the save, are the domain's. Six facts the draft settles itself, as the web's editor does: a new draft starts
-on Sky (`DEFAULT_DRAFT_COLOR`); a step needs a name, written without the blanks around it (`StepDraft.validate`,
-`CreateStepRequest`, `SaveFieldRequest`); a field stops at the domain's limit, 200 characters of a name and 16,000 of a
-description; the group the step would land in and the steps not done that keep it Locked (`StepDraft.lands`, the
-domain's `EffectsRead.lands` over the draft's sides and the roadmap it opens, which the web's `StepDraft.placement` reads
-too; the form says nothing where it lands in Done); the six
-kinds, the roadmap's named ones first (`kindChoices`); a list's order, done, up next, then locked, each in the roadmap's
-order, and its search by name (`PrerequisiteChoices`); and the steps that would close a loop (`blocked(_:)`, the
-domain's `EffectsRead.loops` over the links the draft holds, which the web's `blockedPrerequisites` reads too), so a step
-cannot require what comes after the steps it opens, nor open what comes before the steps it requires. The web's form has
-no *Opens*.
-The draft's two refusals of its own stand in a footer and are told as a refused write is: a name typed and then cleared,
-and a tap on a step that would close a loop. A loop the domain refuses at the save is named by the first step chosen that
-closes one.
-
-`Step/RoadmapStepForm.swift` is the form: a large sheet with its own stack, which `RoadmapRoom` presents over the Board or
-over a step's page while the model holds a draft. Name and Description, then *Kind*, *Requires*, *Opens* and *Roadmap*,
-each a list pushed inside the sheet and bound to the draft, with no Apply (*Roadmap* is the attach list of `Nested/`): *Kind* returns with the kind chosen, and a tap in
-*Requires* or *Opens* takes or drops a step in place, the steps chosen as the list opened heading it under *Selected*.
-Under *Kind*'s six choices *Edit Kinds* raises the Kinds sheet over the form.
-The steps that would close a loop stand dimmed in their own group, whose footer says why; they are drawn dimmed and not
-disabled, so a tap on one can be refused and named. Under the links one footer says where the step will land, always
-for a new step and for a step only where the change would move it to another group. *Cancel* closes an unchanged draft
-and asks *Discard draft?* on a changed one, which a swipe down does not send away; *Create* needs a name and *Save* a
-change. A step that may go has *Delete Step* in the form, which asks there as its page does. A refusal at a roadmap's
-limit stands at the sheet's foot, away while a field has the keyboard. Under the placement footer *Links* lists the links
-the step
-shares, each sliding left for *Delete*, over *Add Link*, which raises New Link over the form; a link there only stands,
-and opens on the step's page. With Coach on, a new step's form has Coach's composer at its foot (05.9 to 05.14), which
-leaves while a field has the keyboard: a sentence, or *Draft this step*, fills the draft through `StepDraft.fill`, which
-writes only the fields Coach changed onto the draft as it stands; Coach's words stand over the composer until the next
-send or the first hand edit, words past three lines raise the
-conversation over the form (`CoachWordsSlot`), and *Create* waits while a turn runs. Nothing is written until *Create*.
-
 `Kinds/` is a roadmap's kinds. `Kinds/RoadmapLegend.swift` is the legend the open roadmap reads once. `Kinds/KindsSheet.swift`
-is Kinds, a page of Roadmap Details and a sheet over the step form, and its acts, each one act of the domain through the
+is Kinds, a page of Roadmap Details and a sheet over New Step or a step's Details, and its acts, each one act of the domain through the
 door, written only while the roadmap the sheet was
 raised over is the open one, since a genesis kind or a hue is the same subject on every roadmap, so a sheet the room has left
 (a delete on another device opens the next roadmap) writes to none; each acts on an entry by its subject as the legend holds
@@ -765,8 +740,8 @@ written as their field
 leaves them (`ChangeKind`), and a hue no kind names that is given one becomes a kind wearing it (`CreateKind`); a free hue
 chosen recolors the kind and every step that wears it (`RecolourKind`, the server's command, predicted on the phone), or
 moves the steps of a hue no kind names in one gesture (`ChangeStep`); and a kind no step wears is removed at once
-(`DeleteKind`). `Kinds/RoadmapKinds.swift` is its list (`KindsList`), which Roadmap Details pushes, and the sheet the form
-raises from *Edit Kinds*, a large one with its own stack: the legend
+(`DeleteKind`). `Kinds/RoadmapKinds.swift` is its list (`KindsList`), which Roadmap Details pushes, and the sheet the Kind
+row's menu raises from *Edit Kinds…*, a large one with its own stack: the legend
 under the roadmap's name, each entry with its disc, name, description and how many steps wear it, pushing its page; *Add
 Kind* while a hue is free, which opens the kind's page with Name focused once the phone's copy holds it, and at six the
 footer saying why it is gone; and the system's edit mode and swipe, which remove only a kind no step wears, the footer
@@ -793,7 +768,7 @@ empty view with *Add Guide* where the roadmap has no guide of its own; writing, 
 up, *Cancel* and *Save* in the bar and the counter in the footer, in ink past the limit. A swipe down does not send a
 sheet whose guide has changed away.
 
-A roadmap with no step says *Your first step* over *New Step*, which opens the form as the foot's + does, under the Graph
+A roadmap with no step says *Your first step* over *New Step*, which opens as from the foot's +, under the Graph
 as under the Board, and one with every step done says so over Done, whose rows then stand on the Board. Debug
 simulator boards
 (`RoadmapFixture`): `-board roadmap-empty` opens the room on a phone that holds no roadmap; `-board roadmap-learn-to-sail`
@@ -1764,7 +1739,7 @@ and Daylight. `DesignCapture.swift` holds the shared base: launch, capture, the 
 the opt-in skip. XCTest skips every capture unless the test runner sees `WM_DESIGN_CAPTURE=1`; Xcode forwards
 `TEST_RUNNER_`-prefixed variables to the runner without the prefix. Each area keeps its captures in its own file and
 class, a subclass of `DesignCapture`: `ShellCaptures`, `JournalCaptures`, `JournalTalkCaptures`, `ChromeCaptures`, `CoachCaptures`,
-`NotesCaptures`, `RoutinesCaptures`, `WorkoutCaptures`, `LogCaptures`, `RecoveryCaptures`, `RoadmapCaptures`, `RoadmapNestedCaptures`,
+`NotesCaptures`, `RoutinesCaptures`, `WorkoutCaptures`, `LogCaptures`, `RecoveryCaptures`, `RoadmapCaptures`, `RoadmapStepCaptures`, `RoadmapNestedCaptures`,
 `RoadmapSharingCaptures`, `RoadmapCoachCaptures` and `AiConsentCaptures`. CI's UI lanes leave
 the suite out and check that its guard remains.
 
@@ -1835,9 +1810,9 @@ TEST_RUNNER_WM_PLAN_CAPTURE="$CAPTURES/de" xcodebuild test-without-building -xct
 ```
 
 Section 12 of the Roadmap · iOS page takes the room at the largest text, on a 320 pt screen and on iOS 18, in the tests
-of `RoadmapCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. 12.4 also takes the review's Graph, which no
-board draws at that size. The boards draw the iPhone 17's 402 × 874 pt, so the captures are taken on an iPhone 17; 12.3
-also passes on an iPhone SE's 375 × 667 pt, which its tests scroll to reach. 12.5 runs on an iPhone SE (3rd generation)
+of `RoadmapCaptures`, `RoadmapStepCaptures` and `RoadmapCoachCaptures` whose captures start `12.`. `RoadmapStepCaptures`
+takes the boards of one step (S.1 to S.16) at the largest text too. 12.4 also takes the review's Graph, which no
+board draws at that size. The boards draw the iPhone 17's 402 × 874 pt, so the captures are taken on an iPhone 17. 12.5 runs on an iPhone SE (3rd generation)
 zoomed to 320 × 568 pt and skips on any other screen. simctl sets no Display Zoom, so it is set in the simulator's
 Settings after each boot: Developer › Display Zoom › View, *Larger Text*, *Set*, then *Use Zoomed*, after which
 SpringBoard restarts zoomed until the simulator shuts down. 12.6 to 12.10 draw iOS 18 and skip on iOS 26 and later.

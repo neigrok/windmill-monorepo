@@ -918,29 +918,23 @@ words centred beneath in balanced lines.
   question is SpringBoard's alert, which the room waits on with its main actor free.
 - **Roadmap · iOS · the foot's + is a button with a context menu.** 02.16 draws the + as a menu whose tap is New Step and
   whose long press offers New Step above Paste Steps. Built with the iOS 27 SDK, a SwiftUI `Menu`'s primary action opened
-  no step form on iOS 26.3, so the + is built as a `Button` whose tap opens New Step, with both items in its context menu
+  nothing on iOS 26.3, so the + is built as a `Button` whose tap opens New Step, with both items in its context menu
   on a long press (`RoomFoot.swift`). The flow is 02.16's; the long press lifts the + under the menu, as a context menu
   does, where 02.16 draws the menu alone. To draw or rule: draw 02.16's long press as the context menu, or rule the lift
   acceptable.
-- **Roadmap · iOS · what the step form leaves for the boards.** New Step, from the foot's + and from an empty roadmap,
-  and *Edit* from a step's page are built from 05.1 to 05.8, 05.10 and 02.15. To draw or rule: every
-  board of the form draws Coach's composer, and the form is built without it until its screen is; 05.2 draws the hues no kind names as Sky, Brick, Plum, where its NOTE keeps the web's list, whose order
-  and the rule book's is Brick, Sky, Plum, and it is built so; 05.3's caption makes a step that would close a loop
-  `.disabled`, and 05.6b has a tap on one name it in the footer: a disabled row takes no tap, so those rows are drawn
-  dimmed and stay buttons, each with its group's reason as its hint; no board says whether *Kind* returns on a tap, and
-  it does, as the system's
-  single-choice list; no board draws a save the domain refuses, since the form draws no save failure: the form stays
-  open, a loop the domain finds over links made elsewhere since the lists were read is named under the links in 05.6b's
-  words, a roadmap at its limit says *This roadmap is at its limit.* at the sheet's foot, and any other
-  refusal, a step deleted elsewhere among them, shows nothing; the web drops a chosen step that comes to follow the draft's and says *… now comes after this step, so it left your
-  selection*, and no board draws that, so the form drops nothing and the save is refused as above; a form whose step
-  is deleted elsewhere, or whose roadmap is no longer the open one, closes and says nothing; within a state a list
-  stands in the roadmap's order as the domain reads it, by place, then birth, then id, so steps planted in one moment,
-  a new roadmap's own and the boards' *Learn to sail*, stand in the order of their ids, where 05.3 and 05.4 draw the
-  plan's order; the form's rows and the lists' are the system's 52 pt where the boards draw 44 and 47, and a list's
-  state symbols are the Board's size, larger than 05.3 draws them; the keyboard returns to the field that had it when
-  a pushed list goes back, where 05.1 draws the form at rest; and the name and description fields stop at the domain's
-  200 and 16,000 characters with no counter, as the NOTE rules.
+- **Roadmap · iOS · what one step leaves for the boards.** A step's page, its Details and New Step are built from S.1 to
+  S.16. To draw or rule: the cross and the check stand at the page's foot over the keyboard, not in the keyboard's own bar,
+  so they stay once it is lowered, until the words are confirmed or let go; while a description or a note is changed the
+  bar's Back asks and the swipe back does nothing, since the system lets no swipe ask first; Back with only a name or a
+  line changed leaves at once, and the words come back with the page; a description past eight lines and a note past four
+  show *More*, which no board draws; a tap on a folded text or on the note opens it with the caret at its end, not where
+  the finger was; words of a step deleted elsewhere stand on its page under *The step was deleted elsewhere.*, and words
+  that could not be saved under *Couldn’t save. Your words are still here.*, or *This roadmap is at its limit.*, over the
+  keyboard; holding a link offers *Rename* and *Delete* and no preview of the page; the page's Roadmap row names no
+  roadmap a subtree stands in, as 14.7 does, and the pill still does; a mail address cannot be added from the phone, and
+  one word such as *rya* reads as an address with https before it; the Kind menu lists the hues no kind names as the web
+  does, Brick, Sky, Plum; and within a state a list stands in the roadmap's order as the domain reads it, by place, then
+  birth, then id, so steps planted in one moment stand in the order of their ids.
 - **Roadmap · iOS · what Find, several steps and Kinds leave for the boards.** To draw or rule: 02.11 draws Recolor's
   unnamed hues as Sky, Brick, Plum, and the menu lists the six kinds as 05.2
   does, the rule book's Brick, Sky, Plum; 06.4 and 06.5 draw Sky, the hue steps wear unnamed, before the kinds added
@@ -959,32 +953,14 @@ words centred beneath in balanced lines.
   06.5 every row stands indented in edit mode, and the system indents only the row it offers to remove; and the Board's
   own benchmark measures the change of view to its first frame and its scrolls on a Mac's simulator alone, where §5
   names an iPhone XR.
-- **Roadmap · iOS · what a step's workspace leaves for the boards.** *Subtasks*, *Note* and *Your links* on a step's
-  page and *Links* in the step form are built from 03.1 to 03.3, 03.5, 03.10, 03.11, 03.14, 05.1 and
-  05.8. To draw or rule: a subtask or a link removed goes at once with no question, where the web gives an *Undo*;
-  03.3's *All subtasks done* is said under the list whenever every subtask is checked, on a Locked and a Done
-  step too, where the web offers its line with *Complete step* on an Up next step alone; a subtask's and a link's
-  *Delete* is revealed by the slide and a full swipe commits neither, the Board's rule, where the caption names the
-  swipe alone; 03.10's caption has the note saved on every change, and it is built as the kit's one draft, saved once
-  as the screen leaves by *Done* or Back, and as the app leaves the front, so a save the domain refuses or a commit
-  that fails then drops the words typed in that visit, which no board draws; 03.10's caption takes bold, italic, link
-  and list from the system's Format menu, and on iOS 26.5 that menu, reached by paging the edit menu, offers *Bold*,
+- **Roadmap · iOS · what a note's field leaves for the boards.** S.10 sets words bold from the system's Format menu, and
+  on iOS 26 that menu, reached by paging the edit menu, offers *Bold*,
   *Italic* and *More…* alone: bold and italic are built and kept in the web's marks, a list item is a line typed with
   its dash and a new link is typed with its marks, a link the phone opens shows in the field as its words and any
   other stands as it is written, and *More…* raises the system's panel of typeface, size and colour, none of which the
-  note's text keeps: what the field shows of them until the screen leaves was not tried; the menu offers no *Underline*
-  there, since the field takes a font and a link alone; words set bold and italic at once are kept bold,
-  and bold or italic words that hold an asterisk lose their marks, since the web's dialect has neither; the page's
-  *Note* row shows the whole note as the web's page reads it, bold, italic, links that open and list items under
-  bullets, with no limit of lines, where 03.2 draws one plain paragraph; 03.11 draws the two fields filled, and they
-  are built with no placeholder, Title first with the keyboard, its return going on to URL; *Add* is lit once the
-  address reads as a web address, with https where it names no scheme, so one word such as *rya* lights it, and a
-  mail address cannot be added from the phone; *Your links* say a host without its *www.*, as the web's page does,
-  where the step's shared links on the same page keep it; the form's link rows stand and do not open, and list every
-  link the step holds, one no page opens by its address, so a save drops none, where the page lists only the links it
-  opens; New Link over the form is a sheet over a sheet; a workspace at the overlay's limit says *This roadmap is at
-  its limit.*, the Board's sentence; the rows are the system's 52 pt where the boards draw 44, the list's separators
-  start at the words, and the sections stand the list's own distance apart.
+  note's text keeps; the menu offers no *Underline*
+  there, since the field takes a font and a link alone; and words set bold and italic at once are kept bold,
+  and bold or italic words that hold an asterisk lose their marks, since the web's dialect has neither.
 - **Roadmap · iOS · what the Guide and the account's questions leave for the boards.** The Guide is built
   from 08.1 to 08.5, and the Shell's questions name roadmap's work as 10.7 and 10.8 draw. The Guide is a page of
   Roadmap Details (F.20). To draw or rule: a roadmap with no guide of its own
@@ -1064,23 +1040,22 @@ words centred beneath in balanced lines.
   the shell's own sign-in saying *Sign in to share this roadmap.*, which no board words; and the share sheet's header
   names the roadmap, where 09.1b draws no system sheet.
 - **Roadmap · iOS · what nested roadmaps leave for the boards.** A step that opens a roadmap or owns a subtree is built
-  from 04.6, 05.1's *Roadmap* row and 07.1 to 07.12b. To draw or rule: a roadmap the phone holds no copy of,
+  from 04.6, S.6, S.12, S.14 and 07.1 to 07.12b. To draw or rule: a roadmap the phone holds no copy of,
   or one that is not the person's, reads as 07.5c's *Not found*, as no board draws either, where the web shows its *Tree*
   heading with no row; one the phone is still bringing shows its row with a spinner for its name and no count, and a
-  subtree nothing is known of yet its step's name alone, which no board draws; a Locked step's subtree footer says *Needs
-  …, then every step in this subtree.* and a done subtree's *Done because every step in this subtree is done.*, after 07.11's
-  *this subtree*, and an empty subtree takes 07.5a's roadmap sentence, none of which a board draws; *Open* is offered in
+  subtree nothing is known of yet its step's name alone, which no board draws; under the row the page says only what
+  stands in the step's way, a loop, a roadmap with no steps, one not found or a Done mark set aside, where section 07 has a
+  footer on every step; *Open* is offered in
   the leading swipe of every row whose roadmap can be gone into, a Locked one too, where 07.1b draws an Up next
   row; the Graph's mark and line stand beside and under the caption the layout seats, which keeps no room for them, so a
-  line can meet a caption below it; the Roadmap row's … menu stands over the system's link rather than inside it, so a
-  tap on it opens the menu and never goes in; the pasted row of someone else's roadmap says *Someone else’s · you can read
+  line can meet a caption below it; the pasted row of someone else's roadmap says *Someone else’s · you can read
   it*, the web's words, since the phone's copy names no author, where 07.7 draws *By Maya · you can read it*; a pasted
   link to one of the person's own roadmaps chooses it as a tap on its row does, and one the phone has no copy of and no
   connection to read says *Needs a connection* under the row, neither of which a board draws; a pasted link to a subtree
   of the person's chooses it too, where the web's picker offers it no row, and one to the roadmap the step stands in is
   refused with the dimmed row's *This roadmap*; a choice the room refuses says why under the list, *This roadmap is at its
   limit.* or *Your choice couldn’t be saved. Try again.*, where the web says *Couldn’t change the tree. Try again.*; *None*
-  has no footer for a roadmap that cannot be found, whose name the form's Roadmap row gives as *Not found*; the line
+  has no footer for a roadmap that cannot be found, whose name the Roadmap row of the step's Details gives as *Not found*; the line
   over Fork Roadmap after a tap with no connection stands until the next tap, and a fork waits up to fifteen seconds
   for its copy to head the list, saying *Forking…*, which no board draws; that line says *Forking needs a connection.*,
   the
@@ -1223,7 +1198,7 @@ words centred beneath in balanced lines.
   - there is no hairline under the bar or on the foot;
   - a dialog dims less;
   - the medium sheet sits higher.
-- **Roadmap · iOS · a sheet's close word on iOS 18.** Roadmap Details, Kinds over the step form and Set Aside close
+- **Roadmap · iOS · a sheet's close word on iOS 18.** Roadmap Details, Kinds over New Step or a step's Details, and Set Aside close
   with *Done* on iOS 18; board 12.10 and NOTE 12 say *Close*. To check against the iOS 26 boards and the Journal and
   Gym sheets, and
   settle on one word.
