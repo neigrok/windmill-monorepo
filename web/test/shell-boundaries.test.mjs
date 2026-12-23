@@ -57,7 +57,7 @@ function sourceFiles(dir) {
 // Static `from '…'` (import and re-export), bare side-effect imports, and dynamic import(…).
 const IMPORT_SHAPES = [
   { shape: /\bfrom\s+['"]([^'"]+)['"]/g, dynamic: false },
-  { shape: /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g, dynamic: true },
+  { shape: /\bimport\s*\(\s*['"]([^'"]+)['"]\s*[,)]/g, dynamic: true },
   { shape: /^\s*import\s+['"]([^'"]+)['"]/g, dynamic: false },
   // CSS: `@import 'x'` and `@import url('x')`, with or without a media query after it.
   { shape: /@import\s+(?:url\(\s*)?['"]([^'"]+)['"]/g, dynamic: false },
