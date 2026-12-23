@@ -7,11 +7,18 @@ import RoadmapDomain
 // The fields of a step's words, one of which has the keyboard.
 enum StepField: Hashable {
   case name, description, note, line
+
+  // The keyboard goes at once, before an act reads the words: it may correct the last one as it goes, which the draft must
+  // hold by then, or the correction would come back over what the act saved or let go.
+  @MainActor static func resign() {
+    UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+  }
 }
 
 // A field over a text that its owner holds to a limit: what was typed goes to the owner, and the field takes back what the
-// owner kept of it. Given `returned`, the text is one line however it wraps, and Return goes on. The caret is the system's:
-// a field told its selection opens with the caret before the words.
+// owner kept of it. The owner has each key as it is typed, but for the Return and the pasted lines of a text of one line,
+// which `hold` reads. Given `returned`, the text is one line however it wraps, and Return goes on. The caret is the
+// system's: a field told its selection opens with the caret before the words.
 struct HeldField: View {
   let prompt: LocalizedStringResource
   @Binding var text: String
@@ -26,7 +33,10 @@ struct HeldField: View {
   }
 
   var body: some View {
-    TextField(text: $typed, prompt: Text(prompt).foregroundStyle(RoadmapPalette.inkDim), axis: .vertical) { Text(prompt) }
+    TextField(text: Binding(get: { typed }, set: { now in
+      typed = now
+      if returned == nil || !now.contains(where: \.isNewline) { text = now }
+    }), prompt: Text(prompt).foregroundStyle(RoadmapPalette.inkDim), axis: .vertical) { Text(prompt) }
       .submitLabel(returned == nil ? .return : .next).tint(RoadmapPalette.accent)
       // An empty field that wraps gives its top edge for its first line, which would drop its prompt a line under the symbol
       // or the label beside it. Those stand beside body text alone.

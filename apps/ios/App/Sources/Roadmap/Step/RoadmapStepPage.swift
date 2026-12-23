@@ -91,7 +91,7 @@ struct RoadmapStepPage: View {
         if let editor, asks {
           ToolbarItem(placement: .topBarLeading) {
             Button("Back", systemImage: "chevron.backward") {
-              focused = nil
+              StepField.resign()
               editor.cancel(goesBack: true)
             }.modifier(DiscardQuestion(editor: editor, goesBack: true, isShown: isShown) { dismiss() }).accessibilityIdentifier("roadmap-step-back")
           }
@@ -105,7 +105,7 @@ struct RoadmapStepPage: View {
           EditBar(editor: editor, saves: editor.draft.isReady) {
             cancel(editor)
           } save: {
-            focused = nil
+            StepField.resign()
             editor.confirm()
           } between: {
             if focused == .line, let line = editor.draft.line, line.kind != .shared, line.renames == nil {
@@ -127,7 +127,7 @@ struct RoadmapStepPage: View {
   // The cross drops the line being written alone, and else lets the whole draft go.
   func cancel(_ editor: StepEditor) {
     let isLine = focused == .line
-    focused = nil
+    StepField.resign()
     if isLine { editor.dropLine() } else { editor.cancel() }
   }
 

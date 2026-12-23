@@ -567,8 +567,10 @@ the act out through the room's door (`take(_:)`), one write after another:
   key, when the app leaves the front or the account changes, and when the page or the sheet goes. A roadmap holds one
   draft of each step and one of a new step at most. The page, or New Step, opens again on what was kept. A draft goes with
   the check, with the cross, with its step or its roadmap deleted on this phone, whose question names it, and with
-  *Discard* at a sign-out. An editor the room no longer holds keeps nothing: a field may give its last word, corrected by
-  the keyboard, after *Create* ended its draft.
+  *Discard* at a sign-out.
+- **The keyboard goes before an act reads the words** (`StepField.resign()`): it may correct the last word as it goes, and
+  a field gives its owner each key at once, so the check, *Create*, the cross and Back meet the words as they are seen. An
+  editor the room no longer holds keeps nothing.
 - **The check writes everything typed**: a note by the kit's own `Draft<StepNote>`, which merges it, then the rest as one
   gesture, which lets the kept draft go. On a step deleted elsewhere the rest goes first, which brings the step back, and
   the note after it. Return on a new subtask or link writes that line alone, and a pick in Details its
