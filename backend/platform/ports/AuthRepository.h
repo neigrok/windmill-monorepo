@@ -56,7 +56,7 @@ struct StoredAppleTicket {
   UnixMs expiresAt = 0;
 };
 
-enum class AppleTicketOutcome { completed, expired, identityTaken, noAccount, codeRefused };
+enum class AppleTicketOutcome { completed, expired, identityTaken, noAccount, codeRefused, erasureOwed };
 struct AppleTicketResult {
   AppleTicketOutcome outcome;
   std::optional<User> user;
@@ -103,8 +103,13 @@ struct AuthRepository : SessionReplicas {
   virtual AccountCloseResult closeWithReceipt(const UserId& userId, const AccountClosure& operation,
       const std::string& sessionDigest, Clock& clock) = 0;
   virtual ClosureReceipt closureReceipt(const UserId& userId, const AccountClosure& operation, UnixMs now) = 0;
-  // Clears a close that is not final at `now`, and only such a close; true when it did.
-  virtual bool reviveUser(const UserId& userId, UnixMs now) = 0;
+  // How a revive ended. Refused: no close not final at `now` was there to clear, the account standing, gone or finally
+  // closed. ErasureOwed: the account's final close owed its erasure to the roadmap service first, whatever this revive's
+  // clock read; nothing was cleared.
+  enum class Revival { revived, refused, erasureOwed };
+  // Clears a close that is not final at `now`, and only such a close, unless the account's erasure is owed: read under
+  // the account's row lock, which every owing of an erasure holds, so whichever commits first decides.
+  virtual Revival reviveUser(const UserId& userId, UnixMs now) = 0;
 
   // Accounts whose close is final at `now`, the earliest final first, at most `limit`.
   virtual std::vector<UserId> finalClosedAccounts(UnixMs now, int limit) = 0;
@@ -123,8 +128,14 @@ struct AuthRepository : SessionReplicas {
   virtual void bindIdentity(Provider provider, const std::string& subject, const UserId& userId,
                             const std::string& emailAtLink) = 0;
   virtual bool tryBindIdentity(const ProviderIdentity& identity, const UserId& userId) = 0;
-  virtual std::optional<User> signInApple(const ProviderIdentity& identity, const UserId& userId,
-      const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) = 0;
+  // The account's erasure is owed to the roadmap service, or was when the act that answers this began: its final close
+  // ends whatever fence it has, no link drops it and no sign-in revives it, and its rows go once the service erased it.
+  struct ErasureOwed {};
+  // The account with its door bound, its close cleared and its session stored, in one transaction; nullopt where the
+  // account is gone or the door opens another. ErasureOwed as reviveUser answers it, with nothing written.
+  virtual std::variant<std::optional<User>, ErasureOwed> signInApple(const ProviderIdentity& identity,
+      const UserId& userId, const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent,
+      UnixMs now) = 0;
   virtual std::vector<SignInMethod> signInMethods(const UserId& userId) = 0;
   virtual bool unbindIdentity(Provider provider, const UserId& userId) = 0;
   // How a door that drops an account ended. Folded: the digests of the sessions the dropped account held, which went
@@ -150,9 +161,6 @@ struct AuthRepository : SessionReplicas {
   // The release is owed no more, its row gone or made again by an earlier link's ending, with no erasure owed: the
   // service answered one at this link's order or a later link's.
   struct ReleaseAnswered {};
-  // The account's erasure is owed in place of its release, by its final close: it ends whatever fence the account has,
-  // and the account's rows go once the service erased it.
-  struct ErasureOwed {};
   using ReleaseMoved = std::variant<HoldOutlasted, OvertakenByLink, ReleaseAnswered, ErasureOwed>;
   using TakeOverOutcome = std::variant<Folded, FoldRefused, ReleaseMoved>;
   using FoldOutcome = std::variant<Folded, FoldRefused, FoldedAccountGone, FoldLinkSpent, ReleaseMoved>;
@@ -167,6 +175,7 @@ struct AuthRepository : SessionReplicas {
   // another way, and a door that holds no token takes the newest live ticket's. One transaction.
   virtual void spendAppleTicketsOnDoor(const std::string& subject, UnixMs now) = 0;
   // Ticket spend, account creation/revival, binding, session insertion and the spent code's fork plant commit together.
+  // ErasureOwed as reviveUser answers it, the ticket and the code left unspent.
   virtual AppleTicketResult redeemAppleTicket(const std::string& digest, UnixMs now,
       const std::optional<UserId>& target, const std::string& name, const std::string& sessionDigest,
       UnixMs expiresAt, const std::string& userAgent, const std::string& codeLinkDigest = "") = 0;

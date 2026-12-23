@@ -91,9 +91,18 @@ final class LogCaptures: DesignCapture {
     XCTAssertTrue(door.wait(for: \.isHittable, toEqual: true, timeout: 5)); door.tap()
   }
 
+  // A weigh-in swiped left uncovers its delete; the same swipe over a best lift uncovers nothing and opens nothing.
   func testLogEntryActions() {
     for look in Look.both {
       let app = openLog(look)
+      // The finger lifts well below the row, where a button no longer takes it for a tap.
+      let below: CGFloat = 80
+      let swipeLeft = { (row: CGRect) in
+        let origin = app.coordinate(withNormalizedOffset: .zero)
+        let start = origin.withOffset(CGVector(dx: row.minX + row.width * 0.85, dy: row.midY))
+        let end = origin.withOffset(CGVector(dx: row.minX + row.width * 0.08, dy: row.maxY + below))
+        start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .default, thenHoldForDuration: 0)
+      }
       let weight = app.buttons["gym-weight-moment"].firstMatch
       revealInLog(weight, app)
       XCTAssertTrue(weight.label.contains("Weigh-in"))
@@ -101,7 +110,7 @@ final class LogCaptures: DesignCapture {
       XCTAssertTrue(app.staticTexts["gym-weigh-in-fixed-date"].waitForExistence(timeout: 5))
       app.buttons["gym-weigh-in-cancel"].tap()
       XCTAssertTrue(app.textFields["gym-weigh-in-weight"].waitForNonExistence(timeout: 5))
-      weight.swipeLeft()
+      swipeLeft(weight.frame)
       XCTAssertTrue(app.buttons["trash-swipe"].wait(for: \.isHittable, toEqual: true, timeout: 5))
       capture("05.2-log-weigh-in-swipe", look, app)
       weight.swipeRight()
@@ -112,12 +121,8 @@ final class LogCaptures: DesignCapture {
       let row = best.frame
       XCTAssertTrue(app.frame.contains(row))
       XCTAssertGreaterThan(row.minY, app.navigationBars["The log"].frame.maxY)
-      XCTAssertLessThan(row.maxY + 8, app.tabBars.firstMatch.frame.minY)
-      let origin = app.coordinate(withNormalizedOffset: .zero)
-      let start = origin.withOffset(CGVector(dx: row.minX + row.width * 0.85, dy: row.midY))
-      // End outside the plain button so touch-up-inside cannot turn the swipe into a tap.
-      let end = origin.withOffset(CGVector(dx: row.minX + row.width * 0.08, dy: row.maxY + 8))
-      start.press(forDuration: 0.01, thenDragTo: end, withVelocity: .fast, thenHoldForDuration: 0)
+      XCTAssertLessThan(row.maxY + below, app.tabBars.firstMatch.frame.minY)
+      swipeLeft(row)
       XCTAssertFalse(app.buttons["trash-swipe"].exists)
       XCTAssertTrue(app.navigationBars["The log"].exists)
       best.tap()

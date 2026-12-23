@@ -81,7 +81,8 @@ room machinery.
   `platform/infra/main.cpp` builds dependencies and mounts routes. Roadmap and gym also implement
   `ToolHost`; `CompositeToolHost` filters their MCP tools by the caller's grant.
 - **Web:** `shell/products.js` composes product route tables and settings sections. Shared settings
-  and marketing surfaces consume that registry. Showcase reaches a product only through its
+  and marketing surfaces consume that registry, and `shell/replicas.js` builds the browser's sync stores
+  from the rails each product declares there. Showcase reaches a product only through its
   `showcase.js` entry point; `test/shell-boundaries` checks those imports.
 - **Native:** Android products depend on `:platform`; Android implements gym. Each phone holds a
   sync engine client, which names no product, and the domain kit with the product domains on it.

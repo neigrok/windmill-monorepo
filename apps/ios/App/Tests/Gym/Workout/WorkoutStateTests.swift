@@ -1873,6 +1873,32 @@ struct StorePastBound: Action {
     #expect(try kept(left, next) == [false, false])
   }
 
+  // The app closed on a receipt and its workout was discarded from the log since: what it kept goes as the next receipt
+  // closes. The open workout keeps its own, and Gym's other device rows stay.
+  @Test func theKeptPlanOfAWorkoutDiscardedSinceGoesAsTheNextReceiptCloses() throws {
+    let (harness, gym) = try fixture(), plan = try routine(gym, scheme: [SetTarget(reps: 5, weightKg: 40)])
+    let rows = { try harness.runner.read(Gym.scope) { try $0.devices(prefix: "rack:").members.map(\.key).sorted() } }
+    let change = { (gym: GymModel) throws -> ID<Session> in
+      let workout = try begin(gym, routine: plan)
+      #expect(workout.revise([.addSet(index: 0)], against: workout.session?.plan) && workout.logSet())
+      return try #require(workout.sessionId)
+    }
+
+    let left = try change(gym)
+    gym.workout.finish()
+    let reopened = GymModel(runner: harness.runner, aiServices: .answered(on: []))
+    #expect(reopened.run(DiscardSession(left))?.receipt != nil)
+    let next = try change(reopened)
+    #expect(try rows() == [WorkoutActivityRecord.key, WorkoutWalk.key(left), WorkoutWalk.key(next)].sorted())
+    reopened.workout.finish()
+    reopened.workout.closeReceipt()
+    #expect(try rows() == [WorkoutActivityRecord.key])
+
+    let open = try change(reopened)
+    #expect(try harness.runner.run(ForgetPastWalks()).refusal == nil)
+    #expect(try rows() == [WorkoutActivityRecord.key, WorkoutWalk.key(open)].sorted())
+  }
+
   @Test func aDiscardThatCannotBeWrittenKeepsTheWorkoutOpenAndSaysSo() throws {
     let (harness, gym) = try fixture(), workout = try begin(gym), id = try #require(workout.sessionId)
     #expect(workout.logSet())

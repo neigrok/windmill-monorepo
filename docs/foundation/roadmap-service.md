@@ -850,7 +850,9 @@ service's.
     service keeps a name only over one of a lower order: the late old name is answered `204` and dropped. A name
     kept before orders existed, or brought by the copy (§9), holds order 0, below every name the platform sends.
   - A sign-in that meets an account whose `DELETE` is owed is refused `503` with `Retry-After: 1` and spends nothing
-    it came with: the account holds its address until the service erased it (backend/AUTH.md).
+    it came with: the account holds its address until the service erased it (backend/AUTH.md). So is one whose clock
+    read the close as not yet final: a revive reads whether the `DELETE` is owed under the account's row, which every
+    owing of one holds, so no account stands whose roadmaps the service was told to erase.
   - A footprint is asked inside the link door's request and never owed. Anything but a `200` fails the link:
     a footprint that did not answer is never read as `{"holds": false}`. A transient answer to a footprint or a fence
     (no answer, or the service's own `503`) answers the link a retryable `503`, its link unspent and nothing

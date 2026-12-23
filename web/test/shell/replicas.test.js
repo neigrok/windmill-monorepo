@@ -1,15 +1,30 @@
-// The replicas a build syncs at each position of roadmap's rails (VITE_ROADMAP_RAILS), and the shared store across the cut-over.
+// The replicas a build syncs on the rails its products declare, at each position of roadmap's (VITE_ROADMAP_RAILS), and the shared store across the cut-over.
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { registry } from '../../src/platform/sync/schema.js';
+import { StoreName } from '../../src/platform/sync/store.js';
+import { roadmapRails } from '../../src/products/roadmap/rails.js';
+import { API_BASE } from '../../src/shell/apiBase.js';
+import { PRODUCTS } from '../../src/shell/products.js';
 import { deviceReplicas } from '../../src/shell/replicas.js';
+import { SHARED_RAILS } from '../../src/shell/sharedRails.js';
 import { environment, tick, until } from '../platform/sync/fakes.js';
+import { registryAt } from '../platform/sync/oracle-adapters/fixtures.js';
 import { WithholdingServer } from '../platform/sync/withholdingServer.js';
 
+// The products of a build whose roadmap syncs at `rails`, the C++ server answering at `api` and the roadmap service at `roadmapApi`.
+function productsAt({ rails, api = SHARED_RAILS.base, roadmapApi }) {
+  const shared = { ...SHARED_RAILS, base: api };
+  return PRODUCTS.map((product) => {
+    const declared = product.id === 'roadmap' ? roadmapRails({ position: rails, api: roadmapApi }) : product.rails;
+    return { ...product, rails: declared === SHARED_RAILS ? shared : declared };
+  });
+}
+
 test('roadmap shares the seat\'s store at shared, and at own syncs a store of its own on the roadmap service beside the shared store, which still speaks its whole composition', () => {
-  const shared = deviceReplicas({ rails: 'shared', api: 'https://cpp.test', roadmapApi: 'https://roadmap.test' });
-  const own = deviceReplicas({ rails: 'own', api: 'https://cpp.test', roadmapApi: 'https://roadmap.test' });
+  const shared = deviceReplicas(productsAt({ rails: 'shared', api: 'https://cpp.test', roadmapApi: 'https://roadmap.test' }));
+  const own = deviceReplicas(productsAt({ rails: 'own', api: 'https://cpp.test', roadmapApi: 'https://roadmap.test' }));
 
   const described = [shared, own].map((replicas) => replicas.sessions.map((session) => ({ composition: session.registry.name,
     version: session.registry.version, speaks: Object.keys(session.registry.products), serves: session.products,
@@ -25,6 +40,28 @@ test('roadmap shares the seat\'s store at shared, and at own syncs a store of it
     ],
     sharedRegistry: [true, true],
   });
+});
+
+test('a build that sets neither value syncs every product on the C++ server\'s one store', () => {
+  const described = deviceReplicas().sessions.map((session) => ({ composition: session.registry.name, serves: session.products,
+    database: session.storeName.database(), base: session.base, pushedReplicaKey: session.pushedReplicaKey }));
+
+  assert.deepEqual(described, [{ composition: 'windmill', serves: ['roadmap', 'journal', 'gym'], database: 'wm-sync', base: API_BASE, pushedReplicaKey: 'syncReplica' }]);
+});
+
+test('a product that declares rails of its own syncs a store of its own on them, beside the shared store, which holds the seat wherever its products stand', () => {
+  const probe = { id: 'probe', rails: { registry: registryAt(17), storeName: new StoreName('probe'), base: 'https://probe.test/probe', pushedReplicaKey: 'probeReplica' } };
+
+  const replicas = deviceReplicas([probe, ...productsAt({ rails: 'own', api: 'https://cpp.test', roadmapApi: 'https://roadmap.test' })]);
+
+  const described = replicas.sessions.map((session) => ({ composition: session.registry.name, serves: session.products,
+    database: session.storeName.database(), base: session.base, pushedReplicaKey: session.pushedReplicaKey, seat: replicas.seat === session }));
+  assert.deepEqual(described, [
+    { composition: 'windmill', serves: ['journal', 'gym'], database: 'wm-sync', base: 'https://cpp.test', pushedReplicaKey: 'syncReplica', seat: true },
+    { composition: 'probe', serves: ['probe'], database: 'wm-sync/probe', base: 'https://probe.test/probe', pushedReplicaKey: 'probeReplica', seat: false },
+    { composition: 'roadmap', serves: ['roadmap'], database: 'wm-sync/roadmap', base: 'https://roadmap.test/roadmap', pushedReplicaKey: 'roadmapReplica', seat: false },
+  ]);
+  assert.throws(() => deviceReplicas([probe]), { message: 'no product declares the shared store, which holds the seat' });
 });
 
 // A server whose hello leaves roadmap out of what it holds, which no server that composes roadmap answers.
@@ -52,7 +89,7 @@ function browserOf(server) {
 
 // The seat's store as the auth provider opens it at `rails`, its failures heard with their tags.
 async function openSeat(env, rails, failures = []) {
-  const session = deviceReplicas({ rails }).seat;
+  const session = deviceReplicas(productsAt({ rails })).seat;
   const held = globalThis.window;
   globalThis.window = { addEventListener() {} };
   try {

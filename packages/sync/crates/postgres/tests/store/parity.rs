@@ -435,7 +435,18 @@ async fn a_commits_prunes_keep_each_fields_latest_revisions_as_the_memory_store_
                 (body.clone(), 9),
             ])));
 
-            vec![kept, pruned_with_writes, pruned_alone]
+            let mut forgotten_with_writes = Batch::new();
+            forgotten_with_writes.keep_revision(revision(&title, 4));
+            forgotten_with_writes.keep_revision(revision(&title, 5));
+            forgotten_with_writes.keep_revision(revision(&body, 5));
+            forgotten_with_writes.drop_revision(key(&title, 3));
+            forgotten_with_writes.forget_text(title.clone());
+            forgotten_with_writes.prune_revisions(RevisionPrune::Latest(BTreeMap::from([
+                (title.clone(), 1),
+                (body.clone(), 2),
+            ])));
+
+            vec![kept, pruned_with_writes, pruned_alone, forgotten_with_writes]
         };
         let memory = MemoryStore::new(Arc::clone(store.registry()), Tables::new(Epoch::new("ep-1").unwrap(), AccountTable::default(), ())).unwrap();
         let kept_by_memory = kept_after_each(&memory, batches(), &every_key).await;
@@ -462,6 +473,7 @@ async fn a_commits_prunes_keep_each_fields_latest_revisions_as_the_memory_store_
                 r#""card0001" body 1, "card0001" body 2, "card0001" body 3, "card0001" body 4, "card0001" title 1, "card0001" title 2, "card0001" title 3, "card0001" title 4"#,
                 r#""card0001" body 2, "card0001" body 3, "card0001" body 4, "card0001" title 3, "card0001" title 5, "card0002" title 2"#,
                 r#""card0001" body 2, "card0001" body 3, "card0001" body 4, "card0001" title 5, "card0002" title 2"#,
+                r#""card0001" body 4, "card0001" body 5, "card0002" title 2"#,
             ]
         );
     })

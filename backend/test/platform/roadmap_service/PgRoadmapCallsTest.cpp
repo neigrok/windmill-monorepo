@@ -21,6 +21,7 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <latch>
 #include <map>
 #include <mutex>
 #include <stdexcept>
@@ -35,9 +36,9 @@
 // a refresh that cannot revive a revoked session or grant, an erasure that waits for the service's and holds no sweep
 // back, erasures in a lane of their own, a restart that finishes what was owed before it, a kind this image does not
 // call, both link doors, whose footprint the service must answer under the accounts' locks and fence, the release of that
-// fence each link owes under its own order before it asks and again at every end but its drop, the order every owed name
-// carries, and the plant a forked sign-in owes with its session, made once by the sign-in or the sweep and dropped by its
-// account's erasure.
+// fence each link owes under its own order before it asks and again at every end but its drop, the sign-ins late to a
+// final close whose erasure is owed, the order every owed name carries, and the plant a forked sign-in owes with its
+// session, made once by the sign-in or the sweep and dropped by its account's erasure.
 using namespace wm;
 using namespace wm::roadmap_service;
 
@@ -132,12 +133,12 @@ std::string scalar(const std::string& statement) {
   return rows.empty() || rows[0][0].is_null() ? "" : rows[0][0].as<std::string>();
 }
 
-// Waits until a backend waits on a lock running a statement that starts with `prefix`.
-bool blockedOn(const std::string& prefix) {
+// Waits until `backends` of them wait on a lock, each running a statement that starts with `prefix`.
+bool blockedOn(const std::string& prefix, int backends = 1) {
   for (int tries = 0; tries < 100; ++tries) {
     const std::string waiting = scalar(
         "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query LIKE '" + prefix + "%'");
-    if (waiting != "0") return true;
+    if (std::stoi(waiting) >= backends) return true;
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
   }
   return false;
@@ -1070,7 +1071,8 @@ TEST(pg_roadmap_calls_a_fence_the_service_answers_superseded_rolls_the_link_back
 
 // A link whose release moved before it held the account's row ends there and asks the service no fence: a later link
 // took its release over, or the account's final close owed its erasure in the release's place; and while that erasure
-// is owed a link owes no release at all.
+// is owed a link owes no release at all, so it ends as one whose account is being erased even where the service answered
+// the erasure before it held the row and the row still stands.
 TEST(pg_roadmap_calls_a_link_whose_release_moved_before_it_held_the_row_asks_no_fence) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
@@ -1101,15 +1103,269 @@ TEST(pg_roadmap_calls_a_link_whose_release_moved_before_it_held_the_row_asks_no_
   const std::string erasing =
       whileHeld(takeOver, [&](pqxx::work& holding) { calls.oweErasure(holding, link.dropped.id); });
   const std::string stillErasing = fold();
+  const std::vector<std::string> erasureOwed = owedAsText({{link.dropped.id.str(), "dropped"}});
 
-  CHECK_EQ(overtaken + ", " + erasing + ", " + stillErasing, std::string("overtaken by 2, erasure owed, erasure owed"));
+  const std::string answeredSince = whileHeld(
+      fold, [](pqxx::work& holding) { holding.exec("DELETE FROM owed_roadmap_calls WHERE kind = 'erase-account'"); });
+
+  CHECK_EQ(overtaken + ", " + erasing + ", " + stillErasing + ", " + answeredSince,
+           std::string("overtaken by 2, erasure owed, erasure owed, erasure owed"));
   CHECK_EQ(laterLinksRelease, (std::vector<std::string>{R"(release-fence dropped {"order":2} attempts=0)"}));
   CHECK(link.service->asked.empty());
   CHECK(!link.linkSpent());
   CHECK(link.repo.findUserById(link.dropped.id).has_value());
   CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-roadmap-calls-door"), std::optional<UserId>{link.dropped.id});
-  CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}),
-           (std::vector<std::string>{"erase-account dropped attempts=0"}));
+  CHECK_EQ(erasureOwed, (std::vector<std::string>{"erase-account dropped attempts=0"}));
+  CHECK(owedAsText({}).empty());
+}
+
+namespace {
+// An account of these cases whose close is final from `finalAt` on, and the three sign-ins that revive it a millisecond
+// before, each answering how its revive ended: `revived`, `refused` or `erasure owed`.
+struct Closing {
+  PgAuthRepository repo;
+  UnixMs finalAt = wallMs();
+  User ada = repo.createUser(Email{"pg-roadmap-calls-ada@example.com"}, "Ada");
+
+  explicit Closing(const std::shared_ptr<RoadmapOwing>& owing)
+      : repo{pgTestPool(), nullptr, {}, nullptr, nullptr, owing} {
+    const ProviderIdentity ticketed{Provider::apple, "pg-roadmap-calls-ticketed", Email{"pg-roadmap-calls-new@example.com"},
+                                    "Ada", true, true};
+    repo.insertAppleTicket("pg-roadmap-calls-ticket", {ticketed, finalAt + 900'000});
+    repo.insertLink("pg-roadmap-calls-link", "pg-roadmap-calls-code", ada.email, finalAt - 1'000, finalAt + 900'000, "");
+    close();
+  }
+  ~Closing() { fresh(); }
+
+  void close() { repo.closeAccount(ada.id, finalAt - 60'000, finalAt); }
+
+  std::string byEmail() {
+    switch (repo.reviveUser(ada.id, finalAt - 1)) {
+      case AuthRepository::Revival::revived: return "revived";
+      case AuthRepository::Revival::refused: return "refused";
+      case AuthRepository::Revival::erasureOwed: return "erasure owed";
+    }
+    return "";
+  }
+  std::string byAppleDoor() {
+    const ProviderIdentity door{Provider::apple, "pg-roadmap-calls-door", Email{"pg-roadmap-calls-door@example.com"}, "Ada",
+                                true, true};
+    return std::visit(overloaded{
+                          [](const std::optional<User>& opened) { return std::string(opened ? "revived" : "refused"); },
+                          [](const AuthRepository::ErasureOwed&) { return std::string("erasure owed"); },
+                      },
+                      repo.signInApple(door, ada.id, "pg-roadmap-calls-door-session", finalAt + 3'600'000, "", finalAt - 1));
+  }
+  std::string byAppleTicket() {
+    const AppleTicketResult redeemed =
+        repo.redeemAppleTicket("pg-roadmap-calls-ticket", finalAt - 1, ada.id, "Ada", "pg-roadmap-calls-ticket-session",
+                               finalAt + 3'600'000, "", "pg-roadmap-calls-link");
+    if (redeemed.outcome == AppleTicketOutcome::erasureOwed) return "erasure owed";
+    return redeemed.outcome == AppleTicketOutcome::completed ? "revived" : "refused";
+  }
+
+  // The account as its sign-ins left it, or `gone`.
+  std::string account() {
+    const std::string held = scalar(
+        "SELECT CASE WHEN deleted_at IS NULL THEN 'standing' ELSE 'closed' END "
+        "|| ' sessions=' || (SELECT count(*) FROM sessions WHERE user_id = users.id) "
+        "|| ' doors=' || (SELECT count(*) FROM user_identities WHERE user_id = users.id) "
+        "FROM users WHERE id = '" + ada.id.str() + "'");
+    return held.empty() ? "gone" : held;
+  }
+};
+}
+
+// The sweep read the close final and holds the account's row, about to owe the erasure; each sign-in whose clock read the
+// close as not yet final waits on that row and, once it holds it, finds the erasure owed. Nothing it came with is spent.
+TEST(pg_roadmap_calls_every_sign_in_waiting_on_a_final_close_in_flight_finds_its_erasure_owed_and_revives_nothing) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Closing closing{owing()};
+
+  PgLease lease{*pgTestPool()};
+  pqxx::work holding{*lease};
+  holding.exec("SELECT pg_advisory_xact_lock(hashtext('release-fence'), hashtext($1))", pqxx::params{closing.ada.id.str()});
+  auto ending = std::async(std::launch::async, [&] { return closing.repo.endAccount(closing.ada.id, closing.finalAt); });
+  const bool closeHoldsTheRow = blockedOn("SELECT pg_advisory_xact_lock(hashtext(");
+
+  auto byEmail = std::async(std::launch::async, [&] { return closing.byEmail(); });
+  auto byAppleDoor = std::async(std::launch::async, [&] { return closing.byAppleDoor(); });
+  auto byAppleTicket = std::async(std::launch::async, [&] { return closing.byAppleTicket(); });
+  const bool emailWaits = blockedOn("UPDATE users SET deleted_at = NULL");
+  const bool applesWait = blockedOn("SELECT id FROM users WHERE id=", 2);
+  holding.commit();
+
+  CHECK(closeHoldsTheRow && emailWaits && applesWait);
+  CHECK(ending.get() == AuthRepository::AccountEnd::owed);
+  CHECK_EQ(byEmail.get() + ", " + byAppleDoor.get() + ", " + byAppleTicket.get(),
+           std::string("erasure owed, erasure owed, erasure owed"));
+  CHECK_EQ(closing.account(), std::string("closed sessions=0 doors=0"));
+  CHECK(closing.repo.findAppleTicket("pg-roadmap-calls-ticket", closing.finalAt).has_value());
+  CHECK(!closing.repo.findLink("pg-roadmap-calls-link")->consumed);
+  CHECK_EQ(owedAsText({{closing.ada.id.str(), "ada"}}), (std::vector<std::string>{"erase-account ada attempts=0"}));
+}
+
+// The other order: a revive that holds the account's row first is what the sweep waits on, and the close it then reads is
+// cleared, so it owes nothing and the account stands.
+TEST(pg_roadmap_calls_a_final_close_waiting_on_a_revive_in_flight_finds_the_account_standing_and_owes_no_erasure) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Closing closing{owing()};
+
+  PgLease lease{*pgTestPool()};
+  pqxx::work holding{*lease};
+  holding.exec("LOCK TABLE owed_roadmap_calls IN ACCESS EXCLUSIVE MODE");
+  auto reviving = std::async(std::launch::async, [&] { return closing.byEmail(); });
+  const bool reviveHoldsTheRow = blockedOn("SELECT EXISTS (SELECT 1 FROM owed_roadmap_calls");
+
+  auto ending = std::async(std::launch::async, [&] { return closing.repo.endAccount(closing.ada.id, closing.finalAt); });
+  const bool closeWaits = blockedOn("SELECT email::text FROM users WHERE id");
+  holding.commit();
+
+  CHECK(reviveHoldsTheRow && closeWaits);
+  CHECK_EQ(reviving.get(), std::string("revived"));
+  CHECK(ending.get() == AuthRepository::AccountEnd::notFinal);
+  CHECK_EQ(closing.account(), std::string("standing sessions=0 doors=0"));
+  CHECK_EQ(owedAsText({{closing.ada.id.str(), "ada"}}),
+           (std::vector<std::string>{R"(put-account ada {"name":"Ada","order":1} attempts=0)"}));
+}
+
+// A final close and two sign-ins late to it at once, round after round: whichever holds the account's row first decides
+// for all of them, and none waits for another that waits for it. The close reads the account's replicas before its row,
+// so the sign-ins set off a little later in some rounds than in others, for each order to come up.
+TEST(pg_roadmap_calls_a_final_close_and_the_sign_ins_late_to_it_at_once_never_deadlock_nor_part_on_who_came_first) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Closing closing{owing()};
+  const auto closeAgain = [&] {
+    PgLease lease{*pgTestPool()};
+    pqxx::work txn{*lease};
+    txn.exec("DELETE FROM sessions WHERE user_id = $1::uuid", pqxx::params{closing.ada.id.str()});
+    txn.exec("DELETE FROM owed_roadmap_calls");
+    txn.exec("UPDATE users SET deleted_at = now(), closes_at = to_timestamp($2::double precision / 1000.0) "
+             "WHERE id = $1::uuid",
+             pqxx::params{closing.ada.id.str(), static_cast<long long>(closing.finalAt)});
+    txn.commit();
+  };
+  const auto end = [&] {
+    switch (closing.repo.endAccount(closing.ada.id, closing.finalAt)) {
+      case AuthRepository::AccountEnd::notFinal: return std::string("not final");
+      case AuthRepository::AccountEnd::erased: return std::string("erased");
+      case AuthRepository::AccountEnd::owed: return std::string("owed");
+    }
+    return std::string();
+  };
+
+  std::map<std::string, int> ends;
+  for (int round = 0; round < 300; ++round) {
+    closeAgain();
+    std::latch together{3};
+    const auto atOnce = [&](const std::function<std::string()>& act, std::chrono::microseconds behind) {
+      return std::async(std::launch::async, [&together, act, behind]() -> std::string {
+        together.arrive_and_wait();
+        std::this_thread::sleep_for(behind);
+        try {
+          return act();
+        } catch (const std::exception& failure) {
+          return std::string("failed: ") + failure.what();
+        }
+      });
+    };
+
+    const std::chrono::microseconds behind{round % 6 * 100};
+    auto ending = atOnce(end, std::chrono::microseconds{0});
+    auto byEmail = atOnce([&] { return closing.byEmail(); }, behind);
+    auto byAppleDoor = atOnce([&] { return closing.byAppleDoor(); }, behind);
+    const std::string ended = ending.get();
+    const std::string revivals = byEmail.get() + ", " + byAppleDoor.get();
+    const std::string erasures = scalar("SELECT count(*) FROM owed_roadmap_calls WHERE kind = 'erase-account'");
+    ++ends[ended + "; " + revivals + "; " + closing.account() + " erasures=" + erasures];
+  }
+
+  // The email's revive finds nothing to clear where the Apple door's came first.
+  for (const std::string expected :
+       {"owed; erasure owed, erasure owed; closed sessions=0 doors=0 erasures=1",
+        "owed; erasure owed, erasure owed; closed sessions=0 doors=1 erasures=1",
+        "not final; revived, revived; standing sessions=1 doors=1 erasures=0",
+        "not final; refused, revived; standing sessions=1 doors=1 erasures=0"})
+    ends.erase(expected);
+  for (const auto& [unexpected, rounds] : ends) std::printf("  %d rounds ended %s\n", rounds, unexpected.c_str());
+  CHECK(ends.empty());
+}
+
+// Once the erasure is owed, every door that meets the account answers as it does past the close, whatever the clock it
+// reads: the account is erasing, and what the person came with still signs them in once it is gone.
+TEST(pg_roadmap_calls_a_sign_in_or_a_link_late_to_a_final_close_is_told_the_account_is_erasing_and_spends_nothing) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Link link;
+  fake::FakeEmail email;
+  OpenSslTokenGenerator tokens;
+  WallClock clock;
+  fake::FakeSessionRevocations revocations;
+  AuthService auth{link.repo, email, tokens, clock, *link.footprint, revocations, "https://windmill.works"};
+  link.service->answer = [] { return false; };
+  const UnixMs finalAt = clock.now + 1;
+  // Newer than the fixture's own link, so its code is the address's live one.
+  link.repo.insertLink(tokens.digestOf("pg-roadmap-calls-secret"), tokens.digestOf("123456"), link.kept.email,
+                       clock.now + 1'000, clock.now + 900'000, "");
+  link.repo.closeAccount(link.kept.id, finalAt - 60'000, finalAt);
+  REQUIRE(link.repo.endAccount(link.kept.id, finalAt) == AuthRepository::AccountEnd::owed);
+
+  const auto byLink = auth.completeLink("pg-roadmap-calls-secret");
+  const auto byCode = auth.completeCode(link.kept.email.value, "123456");
+  const auto byGoogle = auth.completeProvider(
+      ProviderIdentity{Provider::google, "pg-roadmap-calls-google", link.kept.email, "Kept", true, false});
+  const auto byApple =
+      auth.beginApple(ProviderIdentity{Provider::apple, "pg-roadmap-calls-apple", link.kept.email, "Kept", true, false});
+  const AuthService::LinkResult linked = auth.linkAccount(link.dropped.id, "pg-roadmap-calls-secret");
+
+  CHECK(std::holds_alternative<AuthService::AccountErasing>(byLink));
+  CHECK(std::holds_alternative<AuthService::AccountErasing>(byCode));
+  CHECK(std::holds_alternative<AuthService::AccountErasing>(byGoogle));
+  CHECK(std::holds_alternative<AuthService::AccountErasing>(byApple));
+  CHECK(linked.outcome == AuthService::LinkOutcome::erasing);
+  CHECK(!link.repo.findLink(tokens.digestOf("pg-roadmap-calls-secret"))->consumed);
+  CHECK(link.repo.findUserById(link.kept.id)->deletedAt.has_value());
+  CHECK(link.repo.signInMethods(link.kept.id).empty());
+  CHECK(link.repo.findSession("pg-roadmap-calls-dropped").has_value());
+  CHECK_EQ(owedAsText({{link.kept.id.str(), "kept"}}), (std::vector<std::string>{"erase-account kept attempts=0"}));
+
+  link.repo.accountErased(link.kept.id, finalAt);
+  const auto after = fake::completed(auth.completeLink("pg-roadmap-calls-secret"));
+
+  REQUIRE(after.signedIn.has_value());
+  CHECK(after.signedIn->user.id != link.kept.id);
+}
+
+// Unconfigured, a sign-in late to a close revives as it always did, waiting on nothing of the owed calls: it ends while
+// another transaction holds their table and the account's release lock. A final close erases at once.
+TEST(pg_roadmap_calls_with_no_roadmap_service_a_revive_takes_no_lock_of_the_owed_calls_and_a_final_close_erases) {
+  if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
+  fresh();
+  Closing closing{std::make_shared<OwingNothing>()};
+
+  PgLease lease{*pgTestPool()};
+  pqxx::work holding{*lease};
+  holding.exec("LOCK TABLE owed_roadmap_calls IN ACCESS EXCLUSIVE MODE");
+  holding.exec("SELECT pg_advisory_xact_lock(hashtext('release-fence'), hashtext($1))", pqxx::params{closing.ada.id.str()});
+  const std::string byEmail = closing.byEmail();
+  closing.close();
+  const std::string byAppleDoor = closing.byAppleDoor();
+  closing.close();
+  const std::string byAppleTicket = closing.byAppleTicket();
+  holding.commit();
+
+  closing.close();
+  const AuthRepository::AccountEnd end = closing.repo.endAccount(closing.ada.id, closing.finalAt);
+  const std::string late = closing.byEmail();
+
+  CHECK_EQ(byEmail + ", " + byAppleDoor + ", " + byAppleTicket + ", " + late,
+           std::string("revived, revived, revived, refused"));
+  CHECK(end == AuthRepository::AccountEnd::erased);
+  CHECK_EQ(closing.account(), std::string("gone"));
+  CHECK(owedAsText({}).empty());
 }
 
 // No release is owed beside an owed erasure: a fold that finds its account dropped by another link's fold owes no
