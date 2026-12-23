@@ -86,6 +86,54 @@ test("a second run leaves the pages here where the older build pulled only part 
   assert.deepEqual(pages.map(({ day, body }) => [day, body]), [["2026-10-01", "Morning walk"]]);
 });
 
+test("beside a day in parts, the service keeps no older version once the day held no writing, and every one while it holds some", () => {
+  const besideAClaim = () => {
+    const phone = new Scenario().elsewhere("Secret text").elsewhere("Secret text and more").carry().switched().write("Evening").signIn("own", { decisions: { journal: "add" } });
+    phone.pull("own");
+    phone.pull("own");
+    return phone;
+  };
+  const left = (phone) => {
+    phone.sync("own");
+    return [phone.served(), phone.versions()];
+  };
+
+  const partCleared = besideAClaim().write("Evening");
+  const partClearedAfterTheClaim = besideAClaim();
+  partClearedAfterTheClaim.push("own");
+  partClearedAfterTheClaim.write("Evening");
+  const dayCleared = besideAClaim().write("");
+  const clearedElsewhere = besideAClaim();
+  clearedElsewhere.push("own", { isLost: true });
+  clearedElsewhere.write("Secret text and more\n\nEvening tea").elsewhere("");
+  const wordsNeverSeen = new Scenario().elsewhere("Secret text").signIn("shared", OLDER).sync("shared", OLDER);
+  wordsNeverSeen.elsewhere("Written elsewhere").write("", OLDER).carry().switched();
+
+  assert.deepEqual([partCleared, partClearedAfterTheClaim, dayCleared, clearedElsewhere, wordsNeverSeen].map(left), [
+    ["Evening", []],
+    ["Evening", ["Secret text and more\n\nEvening", "Secret text and more", "Secret text"]],
+    ["", []],
+    ["Evening tea", []],
+    ["Written elsewhere", ["Secret text"]],
+  ]);
+});
+
+test("a day cleared before the rule keeps its older versions through the carry, though this device cleared it too, until it is cleared again", () => {
+  const phone = new Scenario().elsewhere("Secret text").elsewhere("Secret text and more").signIn("shared", OLDER).sync("shared", OLDER);
+  const { revisions } = phone.older;
+  phone.write("", OLDER).elsewhere("");
+  phone.older.revisions = revisions;
+
+  phone.switched().carry().sync("own");
+  const afterTheCarry = [phone.served(), phone.versions()];
+  phone.write("Evening").sync("own");
+  const writtenAgain = [phone.served(), phone.versions()];
+  phone.write("").sync("own");
+  const clearedAgain = [phone.served(), phone.versions()];
+
+  assert.deepEqual([afterTheCarry, writtenAgain, clearedAgain], [["", ["Secret text"]], ["Evening", ["Secret text"]], ["", []]]);
+});
+
 test("a claim edited past what a page may hold waits on the device, and is saved once it is shortened", () => {
   const phone = new Scenario().elsewhere("Morning walk").carry().switched().write("Evening").signIn("own", { decisions: { journal: "add" } });
   phone.write(`Evening ${"a".repeat(131_060)}`).sync("own");

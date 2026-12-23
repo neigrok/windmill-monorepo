@@ -109,6 +109,25 @@ function admittedUnder(registry, name, { state: before, origin, intent, serverNo
 }
 const admission = (name, intent, before = state(), origin = ORIGIN, serverNow = NOW) =>
   admittedUnder(journalRegistry, name, { state: before, origin, intent, serverNow });
+// A page rewritten twice, beside another day rewritten once.
+const archived = (id, rev, text) => ({
+  t: "page",
+  id,
+  field: "body",
+  rev,
+  text,
+  archivedAt: NOW - 1000 + rev,
+  documentStamp: content(NOW - 2000 + rev),
+});
+const rewritten = (text, ...others) =>
+  state(
+    [page({ x: { body: { text, rev: 4, merged: false } }, seq: 4 }), ...others],
+    [
+      archived(DAY, 1, "First words."),
+      archived(DAY, 2, "Second words."),
+      archived("2026-10-02", 3, "Another day's words."),
+    ],
+  );
 export function admissionVectors() {
   const old = state([page()]);
   // An account page stored spoken; one whose body holds no text is only what Appendix D's adoption could leave.
@@ -124,25 +143,6 @@ export function admissionVectors() {
     ]);
   const spoken = spokenPage("Account words.");
   const emptied = admission("emptied spoken page", save({ body: "" }), spoken);
-  // A page rewritten twice, beside another day rewritten once.
-  const archived = (id, rev, text) => ({
-    t: "page",
-    id,
-    field: "body",
-    rev,
-    text,
-    archivedAt: NOW - 1000 + rev,
-    documentStamp: content(NOW - 2000 + rev),
-  });
-  const rewritten = (text) =>
-    state(
-      [page({ x: { body: { text, rev: 4, merged: false } }, seq: 4 })],
-      [
-        archived(DAY, 1, "First words."),
-        archived(DAY, 2, "Second words."),
-        archived("2026-10-02", 3, "Another day's words."),
-      ],
-    );
   const cleared = admission(
     "clearing erases every older version of its day and archives nothing",
     save({ body: "" }),
@@ -863,12 +863,27 @@ function railsAdmissions() {
   ].map(([name, intent, before]) => admission(name, intent, before));
 }
 
+// A cleared day's older versions beside a claim of the day, and where the server the pages came from had left them.
+function railsErasures() {
+  const cleared = admission("cleared", save({ body: "" }), rewritten("Account words.")).expect.state;
+  const landed = admission("landed", claim(), rewritten("Account words.")).expect.state;
+  const clearedSince = admission("cleared since", save({ body: "", stamp: content(NOW, 1) }), landed).expect.state;
+  const anotherDay = page({ id: "2026-10-02", x: { body: { text: "Another day's later words.", rev: 5, merged: false } }, seq: 5 });
+  return [
+    admission("a claim that comes after its day was cleared is the whole page, and no older version returns", claim(), cleared),
+    admission("a claim answered before its day was cleared, and asked again after it, writes nothing", claim(), clearedSince),
+    admission("words taken out of a day that still holds a claim's stay among its older versions", save({ stamp: content(NOW, 1) }), landed),
+    admission("a day cleared before the rule keeps its older versions while another day is written", save({ day: "2026-10-02" }), rewritten("", anotherDay)),
+    admission("a day cleared before the rule keeps its older versions once it is written again", save(), rewritten("")),
+  ];
+}
+
 // Journal's rails corpus (journal/sync/corpus): every shared case's input answered again under the rails registry, then
 // its own.
 export function railsFiles() {
   const under = (judge, vectors) => vectors.map(({ name, input }) => judge(journalRailsRegistry, name, input));
   return {
-    "admit.json": under(admittedUnder, [...admissionVectors(), ...railsAdmissions()]),
+    "admit.json": under(admittedUnder, [...admissionVectors(), ...railsAdmissions(), ...railsErasures()]),
     "revisions.json": revisionVectors(),
     "content-clock.json": clockVectors(),
     "client.json": under(clientUnder, clientVectors()),

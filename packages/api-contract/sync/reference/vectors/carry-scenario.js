@@ -286,6 +286,12 @@ export class Scenario {
     return state.row(scopeKey(account), "page", day)?.x.body.text;
   }
 
+  // The older versions the server keeps of a day, the last replaced first.
+  versions(day = DAY, account = "A") {
+    const state = this.servers?.own ?? this.older;
+    return (state.revisions[scopeKey(account)] ?? []).filter(({ id }) => id === day).map(({ text }) => text);
+  }
+
   // One of the two stores is gone from the disk, and the app begins it anew.
   lose(name) {
     const fresh = replicaId(this.stores.replicaIds += 1);

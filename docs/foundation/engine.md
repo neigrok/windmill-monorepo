@@ -4685,8 +4685,9 @@ first line that fits decides:
 
 A result that equals the page is not saved again. A save is an ordinary `savePage`, under a content stamp minted above the
 page's and the content clock. The second line writes nothing, so it brings back no text whose versions the service erased.
-The fourth is this device's alone: it sends no clearing over words it has only now learned of. A clearing already sent
-replaces them, as any newer save does.
+The fourth is this device's alone: it sends no clearing over words it has only now learned of. A clearing queued or sent as
+an ordinary `savePage`, as every one is once the first pull is complete and no row stands, replaces them, as any newer save
+does.
 - **Too long to join.** A result over the text cap is not saved. The row stays with its `latest`, takes the day's writing
   on, and is settled again at each change, until it fits.
 

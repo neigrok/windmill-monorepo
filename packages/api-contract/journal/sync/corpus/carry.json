@@ -59013,6 +59013,6172 @@
     }
   },
   {
+    "name": "cleared here and elsewhere: the day is blank, and nothing is sent",
+    "input": {
+      "shared": {
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000011000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000011000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000001000,
+                        "counter": 0,
+                        "actor": "web:writer"
+                      },
+                      "1760000002000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000002000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Secret text",
+                      "rev": 1,
+                      "merged": false
+                    }
+                  },
+                  "seq": 1,
+                  "rc": 1760000002000,
+                  "ru": 1760000002000
+                }
+              ]
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              },
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/journal",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "1760000011000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/journal",
+                  "cmd": {
+                    "name": "journal.savePage",
+                    "args": {
+                      "day": "2026-10-01",
+                      "body": "",
+                      "mood": null,
+                      "energy": null,
+                      "source": "typed",
+                      "stamp": {
+                        "ms": 1760000011000,
+                        "counter": 0,
+                        "actor": "r_aaaaaaaaaaaa"
+                      }
+                    }
+                  },
+                  "gestureId": "g1"
+                },
+                "predict": [
+                  {
+                    "t": "page",
+                    "id": "2026-10-01",
+                    "x": {
+                      "body": {
+                        "text": "",
+                        "base": {
+                          "rev": 1
+                        }
+                      }
+                    }
+                  }
+                ]
+              }
+            ],
+            "device": {
+              "journal": {
+                "contentClock": {
+                  "ms": 1760000011000,
+                  "counter": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "replicaIds": 2,
+      "gestures": 1,
+      "steps": [
+        {
+          "op": "carry",
+          "commits": 3,
+          "at": 1760000013000
+        },
+        {
+          "op": "read",
+          "at": 1760000014000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000015000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000016000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "reset"
+                }
+              ]
+            }
+          },
+          "at": 1760000016000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000017000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000018000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000019000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000020000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000012000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000013000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000013000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000013000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000013000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1760000002000,
+                      "ru": 1760000013000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0",
+                  "more": false,
+                  "seq": 2,
+                  "digest": "bc946c148a7c5879681ee4f5a6a839c27e384278be3cb1f5dd0dbb238c5dde43",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000020000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000021000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000022000
+        },
+        {
+          "op": "read",
+          "at": 1760000023000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        "copy",
+        [],
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "stale"
+          }
+        ],
+        [],
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [
+          {
+            "day": "2026-10-01",
+            "outcome": "cleared"
+          }
+        ],
+        null,
+        []
+      ],
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000011000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000011000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000004",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000004",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000021000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000021000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "1760000013000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-journal",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000020000,
+                "mono": 1760000020000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000012000,
+                        "counter": 0,
+                        "actor": "web:writer"
+                      },
+                      "1760000013000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000013000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000013000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000013000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "",
+                      "rev": 2,
+                      "merged": false
+                    }
+                  },
+                  "seq": 2,
+                  "rc": 1760000002000,
+                  "ru": 1760000013000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0",
+                "digest": "bc946c148a7c5879681ee4f5a6a839c27e384278be3cb1f5dd0dbb238c5dde43",
+                "booted": true
+              }
+            },
+            "device": {
+              "journal": {
+                "contentClock": {
+                  "ms": 1760000011000,
+                  "counter": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "undone",
+          "event": "silent-fold"
+        }
+      ]
+    }
+  },
+  {
+    "name": "the page's part cleared while a claim of its day waits: a blank page is saved first, and then the claim is the day",
+    "input": {
+      "shared": {
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:srv",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000001000,
+                        "counter": 0,
+                        "actor": "web:writer"
+                      },
+                      "1760000002000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000002000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Secret text",
+                      "rev": 1,
+                      "merged": false
+                    }
+                  },
+                  "seq": 1,
+                  "rc": 1760000002000,
+                  "ru": 1760000002000
+                }
+              ]
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              },
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "replicaIds": 2,
+      "gestures": 0,
+      "steps": [
+        {
+          "op": "carry",
+          "commits": 3,
+          "at": 1760000011000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000012000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000013000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "reset"
+                }
+              ]
+            }
+          },
+          "at": 1760000013000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000014000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000015000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000016000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000017000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000001000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000002000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000002000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1760000002000,
+                      "ru": 1760000002000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000017000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000018000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000019000
+        },
+        {
+          "op": "signOut",
+          "store": "own",
+          "choice": "keep",
+          "at": 1760000020000
+        },
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000001",
+          "at": 1760000021000
+        },
+        {
+          "op": "signIn",
+          "store": "own",
+          "account": "A",
+          "holdsRecords": {
+            "journal": true
+          },
+          "decisions": {
+            "journal": "add"
+          },
+          "at": 1760000022000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000023000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000024000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000001000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000002000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000002000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1760000002000,
+                      "ru": 1760000002000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000024000
+        },
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000002",
+          "at": 1760000025000
+        },
+        {
+          "op": "read",
+          "at": 1760000026000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000027000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000028000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7"
+                }
+              ]
+            }
+          },
+          "at": 1760000028000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000029000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000030000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000031000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000031000:0:srv",
+                        "energy": "1760000031000:0:srv",
+                        "source": "1760000031000:0:srv",
+                        "documentStamp": "1760000031000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "at": 1760000031000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000032000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000033000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000025000,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "1760000031000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000031000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000031000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000031000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1760000002000,
+                      "ru": 1760000031000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0",
+                  "more": false,
+                  "seq": 2,
+                  "digest": "44d97b33ae6266e1e9d26f7e515dc31699b079ed55dd43ac91a127efec35dccc"
+                }
+              ]
+            }
+          },
+          "at": 1760000033000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000034000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000035000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000036000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 3,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000036000:0:srv",
+                        "energy": "1760000036000:0:srv",
+                        "source": "1760000036000:0:srv",
+                        "documentStamp": "1760000036000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "at": 1760000036000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000037000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000038000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000036000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000036000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000036000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000036000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000036000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Evening",
+                          "rev": 3,
+                          "merged": false
+                        }
+                      },
+                      "seq": 3,
+                      "rc": 1760000002000,
+                      "ru": 1760000036000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "b13b1adcb7cb6efd22e2d550368eeee45b282a639eb366290ab2c3251206fe0d"
+                }
+              ]
+            }
+          },
+          "at": 1760000038000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000039000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000040000
+        },
+        {
+          "op": "read",
+          "at": 1760000041000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        "copy",
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "stale"
+          }
+        ],
+        [],
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        {
+          "complete": true,
+          "unsent": 0,
+          "ready": 0,
+          "sent": 0,
+          "counted": []
+        },
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "1760000021000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "complete": true,
+          "due": [
+            {
+              "kind": "signed-out",
+              "product": "journal",
+              "count": {
+                "page": 1
+              },
+              "counted": [
+                "g1/0"
+              ]
+            }
+          ]
+        },
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "localIds": [
+            "g2/0"
+          ],
+          "retired": [],
+          "stamp": "1760000025000:0:r_aaaaaaaaaaaa"
+        },
+        [
+          {
+            "day": "2026-10-01",
+            "from": "pendingClaim",
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          }
+        ],
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.savePage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "stamp": {
+                    "ms": 1760000025000,
+                    "counter": 0,
+                    "actor": "r_aaaaaaaaaaaa"
+                  }
+                }
+              },
+              "gestureId": "g2",
+              "n": 1
+            }
+          ]
+        },
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 1,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.claimPage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "Evening",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "claimId": "claim_00000001"
+                }
+              },
+              "gestureId": "g1",
+              "n": 2
+            }
+          ]
+        },
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        [
+          {
+            "day": "2026-10-01",
+            "from": "page",
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          }
+        ]
+      ],
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:srv",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000004",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000004",
+              "state": "bound",
+              "nextN": 3,
+              "hlc": {
+                "ms": 1760000039000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000039000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "1760000036000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-journal",
+              "ackThrough": 2,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000038000,
+                "mono": 1760000038000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000036000,
+                        "counter": 0,
+                        "actor": "srv"
+                      },
+                      "1760000036000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000036000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000036000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000036000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Evening",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 1760000002000,
+                  "ru": 1760000036000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "b13b1adcb7cb6efd22e2d550368eeee45b282a639eb366290ab2c3251206fe0d",
+                "booted": true
+              }
+            },
+            "device": {
+              "journal": {
+                "contentClock": {
+                  "ms": 1760000025000,
+                  "counter": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g2/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        },
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
+    }
+  },
+  {
+    "name": "the page's part cleared while a claim of its day is on its way: the claim's words alone are saved",
+    "input": {
+      "shared": {
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:srv",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000001000,
+                        "counter": 0,
+                        "actor": "web:writer"
+                      },
+                      "1760000002000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000002000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Secret text",
+                      "rev": 1,
+                      "merged": false
+                    }
+                  },
+                  "seq": 1,
+                  "rc": 1760000002000,
+                  "ru": 1760000002000
+                }
+              ]
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              },
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "replicaIds": 2,
+      "gestures": 0,
+      "steps": [
+        {
+          "op": "carry",
+          "commits": 3,
+          "at": 1760000011000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000012000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000013000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "reset"
+                }
+              ]
+            }
+          },
+          "at": 1760000013000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000014000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000015000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000016000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000017000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000001000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000002000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000002000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1760000002000,
+                      "ru": 1760000002000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000017000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000018000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000019000
+        },
+        {
+          "op": "signOut",
+          "store": "own",
+          "choice": "keep",
+          "at": 1760000020000
+        },
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000001",
+          "at": 1760000021000
+        },
+        {
+          "op": "signIn",
+          "store": "own",
+          "account": "A",
+          "holdsRecords": {
+            "journal": true
+          },
+          "decisions": {
+            "journal": "add"
+          },
+          "at": 1760000022000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000023000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000024000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000001000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000002000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000002000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1760000002000,
+                      "ru": 1760000002000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000024000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000025000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000026000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000026000:0:srv",
+                        "energy": "1760000026000:0:srv",
+                        "source": "1760000026000:0:srv",
+                        "documentStamp": "1760000026000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "at": 1760000026000
+        },
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000002",
+          "at": 1760000027000
+        },
+        {
+          "op": "read",
+          "at": 1760000028000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000029000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000030000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000026000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000026000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000026000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000026000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000026000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text\n\nEvening",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1760000002000,
+                      "ru": 1760000026000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0",
+                  "more": false,
+                  "seq": 2,
+                  "digest": "fe96e12a89761decbbec17d46d6be96ee0eaead99631cf023e5c14cff678f30e"
+                }
+              ]
+            }
+          },
+          "at": 1760000030000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000031000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000032000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000033000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 3,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000033000:0:srv",
+                        "energy": "1760000033000:0:srv",
+                        "source": "1760000033000:0:srv",
+                        "documentStamp": "1760000033000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "at": 1760000033000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000034000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000035000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000031000,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "1760000033000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000033000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000033000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000033000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Evening",
+                          "rev": 3,
+                          "merged": false
+                        }
+                      },
+                      "seq": 3,
+                      "rc": 1760000002000,
+                      "ru": 1760000033000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "5dee04c1620e6f04c3ff804057f89e89ad160fe39ad759c9ad8b527f153f8c15"
+                }
+              ]
+            }
+          },
+          "at": 1760000035000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000036000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000037000
+        },
+        {
+          "op": "read",
+          "at": 1760000038000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        "copy",
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "stale"
+          }
+        ],
+        [],
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        {
+          "complete": true,
+          "unsent": 0,
+          "ready": 0,
+          "sent": 0,
+          "counted": []
+        },
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "1760000021000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "complete": true,
+          "due": [
+            {
+              "kind": "signed-out",
+              "product": "journal",
+              "count": {
+                "page": 1
+              },
+              "counted": [
+                "g1/0"
+              ]
+            }
+          ]
+        },
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.claimPage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "Evening",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "claimId": "claim_00000001"
+                }
+              },
+              "gestureId": "g1",
+              "n": 1
+            }
+          ]
+        },
+        null,
+        {
+          "localIds": [],
+          "retired": [],
+          "stamp": "1760000027000:0:r_aaaaaaaaaaaa"
+        },
+        [
+          {
+            "day": "2026-10-01",
+            "from": "pendingClaim",
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          }
+        ],
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 1,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.savePage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "Evening",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "stamp": {
+                    "ms": 1760000031000,
+                    "counter": 0,
+                    "actor": "r_aaaaaaaaaaaa"
+                  }
+                }
+              },
+              "gestureId": "g3",
+              "n": 2
+            }
+          ]
+        },
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        [
+          {
+            "day": "2026-10-01",
+            "from": "page",
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          }
+        ]
+      ],
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:srv",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000004",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000004",
+              "state": "bound",
+              "nextN": 3,
+              "hlc": {
+                "ms": 1760000033000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000033000:0:srv",
+              "admittedHigh": "1760000033000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-journal",
+              "ackThrough": 2,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000035000,
+                "mono": 1760000035000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000031000,
+                        "counter": 0,
+                        "actor": "r_aaaaaaaaaaaa"
+                      },
+                      "1760000033000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000033000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000033000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000033000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Evening",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 1760000002000,
+                  "ru": 1760000033000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "5dee04c1620e6f04c3ff804057f89e89ad160fe39ad759c9ad8b527f153f8c15",
+                "booted": true
+              }
+            },
+            "device": {
+              "journal": {
+                "contentClock": {
+                  "ms": 1760000031000,
+                  "counter": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        },
+        {
+          "localId": "g3/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
+    }
+  },
+  {
+    "name": "the whole day cleared while a claim of it waits: the claim is asked all the same, and the day ends blank",
+    "input": {
+      "shared": {
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:srv",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000001000,
+                        "counter": 0,
+                        "actor": "web:writer"
+                      },
+                      "1760000002000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000002000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Secret text",
+                      "rev": 1,
+                      "merged": false
+                    }
+                  },
+                  "seq": 1,
+                  "rc": 1760000002000,
+                  "ru": 1760000002000
+                }
+              ]
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              },
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "replicaIds": 2,
+      "gestures": 0,
+      "steps": [
+        {
+          "op": "carry",
+          "commits": 3,
+          "at": 1760000011000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000012000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000013000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "reset"
+                }
+              ]
+            }
+          },
+          "at": 1760000013000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000014000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000015000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000016000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000017000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000001000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000002000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000002000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1760000002000,
+                      "ru": 1760000002000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000017000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000018000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000019000
+        },
+        {
+          "op": "signOut",
+          "store": "own",
+          "choice": "keep",
+          "at": 1760000020000
+        },
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000001",
+          "at": 1760000021000
+        },
+        {
+          "op": "signIn",
+          "store": "own",
+          "account": "A",
+          "holdsRecords": {
+            "journal": true
+          },
+          "decisions": {
+            "journal": "add"
+          },
+          "at": 1760000022000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000023000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000024000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000001000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000002000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000002000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1760000002000,
+                      "ru": 1760000002000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000024000
+        },
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000002",
+          "at": 1760000025000
+        },
+        {
+          "op": "read",
+          "at": 1760000026000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000027000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000028000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7"
+                }
+              ]
+            }
+          },
+          "at": 1760000028000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000029000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000030000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000031000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000031000:0:srv",
+                        "energy": "1760000031000:0:srv",
+                        "source": "1760000031000:0:srv",
+                        "documentStamp": "1760000031000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "at": 1760000031000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000032000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000033000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000025000,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "1760000031000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000031000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000031000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000031000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1760000002000,
+                      "ru": 1760000031000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0",
+                  "more": false,
+                  "seq": 2,
+                  "digest": "44d97b33ae6266e1e9d26f7e515dc31699b079ed55dd43ac91a127efec35dccc"
+                }
+              ]
+            }
+          },
+          "at": 1760000033000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000034000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000035000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000036000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 3,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000036000:0:srv",
+                        "energy": "1760000036000:0:srv",
+                        "source": "1760000036000:0:srv",
+                        "documentStamp": "1760000036000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "at": 1760000036000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000037000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000038000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000036000,
+                            "counter": 0,
+                            "actor": "srv"
+                          },
+                          "1760000036000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000036000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000036000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000036000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Evening",
+                          "rev": 3,
+                          "merged": false
+                        }
+                      },
+                      "seq": 3,
+                      "rc": 1760000002000,
+                      "ru": 1760000036000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "b13b1adcb7cb6efd22e2d550368eeee45b282a639eb366290ab2c3251206fe0d"
+                }
+              ]
+            }
+          },
+          "at": 1760000038000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000039000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000040000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000041000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 3,
+              "results": [
+                {
+                  "n": 3,
+                  "s": "ok",
+                  "seq": 4,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000041000:0:srv",
+                        "energy": "1760000041000:0:srv",
+                        "source": "1760000041000:0:srv",
+                        "documentStamp": "1760000041000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "at": 1760000041000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000042000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000043000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000039000,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "1760000041000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000041000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000041000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000041000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "",
+                          "rev": 4,
+                          "merged": false
+                        }
+                      },
+                      "seq": 4,
+                      "rc": 1760000002000,
+                      "ru": 1760000041000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6NH0",
+                  "more": false,
+                  "seq": 4,
+                  "digest": "fea52a204d439eef0b449900cf7e12b490a5e62d2b8d4a53564072a48c803ecc"
+                }
+              ]
+            }
+          },
+          "at": 1760000043000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000044000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000045000
+        },
+        {
+          "op": "read",
+          "at": 1760000046000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        "copy",
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "stale"
+          }
+        ],
+        [],
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        {
+          "complete": true,
+          "unsent": 0,
+          "ready": 0,
+          "sent": 0,
+          "counted": []
+        },
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "1760000021000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "complete": true,
+          "due": [
+            {
+              "kind": "signed-out",
+              "product": "journal",
+              "count": {
+                "page": 1
+              },
+              "counted": [
+                "g1/0"
+              ]
+            }
+          ]
+        },
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "localIds": [
+            "g2/0"
+          ],
+          "retired": [],
+          "stamp": "1760000025000:0:r_aaaaaaaaaaaa"
+        },
+        [],
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.savePage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "stamp": {
+                    "ms": 1760000025000,
+                    "counter": 0,
+                    "actor": "r_aaaaaaaaaaaa"
+                  }
+                }
+              },
+              "gestureId": "g2",
+              "n": 1
+            }
+          ]
+        },
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 1,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.claimPage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "Evening",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "claimId": "claim_00000001"
+                }
+              },
+              "gestureId": "g1",
+              "n": 2
+            }
+          ]
+        },
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 2,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.savePage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "stamp": {
+                    "ms": 1760000039000,
+                    "counter": 0,
+                    "actor": "r_aaaaaaaaaaaa"
+                  }
+                }
+              },
+              "gestureId": "g3",
+              "n": 3
+            }
+          ]
+        },
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        []
+      ],
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:srv",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000004",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000004",
+              "state": "bound",
+              "nextN": 4,
+              "hlc": {
+                "ms": 1760000041000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000041000:0:srv",
+              "admittedHigh": "1760000041000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-journal",
+              "ackThrough": 3,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000043000,
+                "mono": 1760000043000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000039000,
+                        "counter": 0,
+                        "actor": "r_aaaaaaaaaaaa"
+                      },
+                      "1760000041000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000041000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000041000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000041000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "",
+                      "rev": 4,
+                      "merged": false
+                    }
+                  },
+                  "seq": 4,
+                  "rc": 1760000002000,
+                  "ru": 1760000041000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6NH0",
+                "digest": "fea52a204d439eef0b449900cf7e12b490a5e62d2b8d4a53564072a48c803ecc",
+                "booted": true
+              }
+            },
+            "device": {
+              "journal": {
+                "contentClock": {
+                  "ms": 1760000039000,
+                  "counter": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g2/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        },
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        },
+        {
+          "localId": "g3/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cleared elsewhere once a claim was answered, the answer lost: sent again it writes nothing, and the day is blank",
+    "input": {
+      "shared": {
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:srv",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000001000,
+                        "counter": 0,
+                        "actor": "web:writer"
+                      },
+                      "1760000002000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000002000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Secret text",
+                      "rev": 1,
+                      "merged": false
+                    }
+                  },
+                  "seq": 1,
+                  "rc": 1760000002000,
+                  "ru": 1760000002000
+                }
+              ]
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              },
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "replicaIds": 2,
+      "gestures": 0,
+      "steps": [
+        {
+          "op": "carry",
+          "commits": 3,
+          "at": 1760000011000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000012000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000013000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "reset"
+                }
+              ]
+            }
+          },
+          "at": 1760000013000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000014000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000015000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000016000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000017000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000001000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000002000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000002000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1760000002000,
+                      "ru": 1760000002000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000017000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000018000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000019000
+        },
+        {
+          "op": "signOut",
+          "store": "own",
+          "choice": "keep",
+          "at": 1760000020000
+        },
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000001",
+          "at": 1760000021000
+        },
+        {
+          "op": "signIn",
+          "store": "own",
+          "account": "A",
+          "holdsRecords": {
+            "journal": true
+          },
+          "decisions": {
+            "journal": "add"
+          },
+          "at": 1760000022000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000023000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000024000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000001000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000002000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000002000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1760000002000,
+                      "ru": 1760000002000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000024000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000025000
+        },
+        {
+          "op": "read",
+          "at": 1760000027000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000028000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000029000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000026000,
+                            "counter": 1,
+                            "actor": "web:writer"
+                          },
+                          "1760000027000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000027000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000027000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000027000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "",
+                          "rev": 3,
+                          "merged": false
+                        }
+                      },
+                      "seq": 3,
+                      "rc": 1760000002000,
+                      "ru": 1760000027000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "9fc876b4b4421ddf310a90248103d1af9cc2444029c7051719e90c4ece901c9e"
+                }
+              ]
+            }
+          },
+          "at": 1760000029000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000030000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000031000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000032000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000026000:0:srv",
+                        "energy": "1760000026000:0:srv",
+                        "source": "1760000026000:0:srv",
+                        "documentStamp": "1760000026000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "at": 1760000032000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000033000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000034000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "9fc876b4b4421ddf310a90248103d1af9cc2444029c7051719e90c4ece901c9e"
+                }
+              ]
+            }
+          },
+          "at": 1760000034000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000035000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000036000
+        },
+        {
+          "op": "read",
+          "at": 1760000037000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        "copy",
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "stale"
+          }
+        ],
+        [],
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        {
+          "complete": true,
+          "unsent": 0,
+          "ready": 0,
+          "sent": 0,
+          "counted": []
+        },
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "1760000021000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "complete": true,
+          "due": [
+            {
+              "kind": "signed-out",
+              "product": "journal",
+              "count": {
+                "page": 1
+              },
+              "counted": [
+                "g1/0"
+              ]
+            }
+          ]
+        },
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.claimPage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "Evening",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "claimId": "claim_00000001"
+                }
+              },
+              "gestureId": "g1",
+              "n": 1
+            }
+          ]
+        },
+        [
+          {
+            "day": "2026-10-01",
+            "from": "pendingClaim",
+            "body": "Secret text\n\nEvening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          }
+        ],
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.claimPage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "Evening",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "claimId": "claim_00000001"
+                }
+              },
+              "gestureId": "g1",
+              "n": 1
+            }
+          ]
+        },
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        []
+      ],
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:srv",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000004",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000004",
+              "state": "bound",
+              "nextN": 2,
+              "hlc": {
+                "ms": 1760000035000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000035000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "1760000027000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-journal",
+              "ackThrough": 1,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000034000,
+                "mono": 1760000034000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000026000,
+                        "counter": 1,
+                        "actor": "web:writer"
+                      },
+                      "1760000027000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000027000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000027000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000027000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "",
+                      "rev": 3,
+                      "merged": false
+                    }
+                  },
+                  "seq": 3,
+                  "rc": 1760000002000,
+                  "ru": 1760000027000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30",
+                "digest": "9fc876b4b4421ddf310a90248103d1af9cc2444029c7051719e90c4ece901c9e",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cleared elsewhere once a claim was answered, the answer lost, and it was edited since: sent again it writes nothing, and the edited words alone",
+    "input": {
+      "shared": {
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:srv",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000001000,
+                        "counter": 0,
+                        "actor": "web:writer"
+                      },
+                      "1760000002000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000002000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000002000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Secret text",
+                      "rev": 1,
+                      "merged": false
+                    }
+                  },
+                  "seq": 1,
+                  "rc": 1760000002000,
+                  "ru": 1760000002000
+                }
+              ]
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              },
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "replicaIds": 2,
+      "gestures": 0,
+      "steps": [
+        {
+          "op": "carry",
+          "commits": 3,
+          "at": 1760000011000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000012000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000013000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "reset"
+                }
+              ]
+            }
+          },
+          "at": 1760000013000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000014000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000015000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000016000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000017000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000001000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000002000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000002000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1760000002000,
+                      "ru": 1760000002000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000017000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000018000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000019000
+        },
+        {
+          "op": "signOut",
+          "store": "own",
+          "choice": "keep",
+          "at": 1760000020000
+        },
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000001",
+          "at": 1760000021000
+        },
+        {
+          "op": "signIn",
+          "store": "own",
+          "account": "A",
+          "holdsRecords": {
+            "journal": true
+          },
+          "decisions": {
+            "journal": "add"
+          },
+          "at": 1760000022000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000023000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000024000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000001000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000002000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000002000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000002000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Secret text",
+                          "rev": 1,
+                          "merged": false
+                        }
+                      },
+                      "seq": 1,
+                      "rc": 1760000002000,
+                      "ru": 1760000002000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0",
+                  "more": false,
+                  "seq": 1,
+                  "digest": "53bd82a52831e2fcb047e5518566bafa01a3b36c52e56c75232bc696487261c7",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000024000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000025000
+        },
+        {
+          "op": "write",
+          "day": "2026-10-01",
+          "document": {
+            "body": "Secret text\n\nEvening tea",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          },
+          "claimId": "claim_00000002",
+          "at": 1760000026000
+        },
+        {
+          "op": "read",
+          "at": 1760000028000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000029000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000030000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000027000,
+                            "counter": 0,
+                            "actor": "web:writer"
+                          },
+                          "1760000028000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000028000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000028000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000028000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "",
+                          "rev": 3,
+                          "merged": false
+                        }
+                      },
+                      "seq": 3,
+                      "rc": 1760000002000,
+                      "ru": 1760000028000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "dca11bdaa72fa90f94bedf3578ed4d0dc5087a144bef79e1055fde45d7832095"
+                }
+              ]
+            }
+          },
+          "at": 1760000030000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000031000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000032000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000033000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000026000:0:srv",
+                        "energy": "1760000026000:0:srv",
+                        "source": "1760000026000:0:srv",
+                        "documentStamp": "1760000026000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "at": 1760000033000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000034000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000035000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30",
+                  "more": false,
+                  "seq": 3,
+                  "digest": "dca11bdaa72fa90f94bedf3578ed4d0dc5087a144bef79e1055fde45d7832095"
+                }
+              ]
+            }
+          },
+          "at": 1760000035000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000036000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000037000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000038000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 2,
+              "results": [
+                {
+                  "n": 2,
+                  "s": "ok",
+                  "seq": 4,
+                  "write": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "mood": "1760000038000:0:srv",
+                        "energy": "1760000038000:0:srv",
+                        "source": "1760000038000:0:srv",
+                        "documentStamp": "1760000038000:0:srv"
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          "at": 1760000038000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000039000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000040000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000036000,
+                            "counter": 0,
+                            "actor": "r_aaaaaaaaaaaa"
+                          },
+                          "1760000038000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000038000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000038000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000038000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "Evening tea",
+                          "rev": 4,
+                          "merged": false
+                        }
+                      },
+                      "seq": 4,
+                      "rc": 1760000002000,
+                      "ru": 1760000038000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6NH0",
+                  "more": false,
+                  "seq": 4,
+                  "digest": "27800acc89bd0d64d93aa2b70828c67c04ef4c62e54e90e7cc7fad36fed35af5"
+                }
+              ]
+            }
+          },
+          "at": 1760000040000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000041000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000042000
+        },
+        {
+          "op": "read",
+          "at": 1760000043000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        "copy",
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "stale"
+          }
+        ],
+        [],
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        {
+          "complete": true,
+          "unsent": 0,
+          "ready": 0,
+          "sent": 0,
+          "counted": []
+        },
+        {
+          "localIds": [
+            "g1/0"
+          ],
+          "retired": [],
+          "stamp": "1760000021000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "complete": true,
+          "due": [
+            {
+              "kind": "signed-out",
+              "product": "journal",
+              "count": {
+                "page": 1
+              },
+              "counted": [
+                "g1/0"
+              ]
+            }
+          ]
+        },
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.claimPage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "Evening",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "claimId": "claim_00000001"
+                }
+              },
+              "gestureId": "g1",
+              "n": 1
+            }
+          ]
+        },
+        {
+          "localIds": [],
+          "retired": [],
+          "stamp": "1760000026000:0:r_aaaaaaaaaaaa"
+        },
+        [
+          {
+            "day": "2026-10-01",
+            "from": "pendingClaim",
+            "body": "Secret text\n\nEvening tea",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          }
+        ],
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6MX0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.claimPage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "Evening",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "claimId": "claim_00000001"
+                }
+              },
+              "gestureId": "g1",
+              "n": 1
+            }
+          ]
+        },
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        {
+          "replica": "rp_00000000000000000000000000000004",
+          "account": "A",
+          "ackThrough": 1,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.savePage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "Evening tea",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "stamp": {
+                    "ms": 1760000036000,
+                    "counter": 0,
+                    "actor": "r_aaaaaaaaaaaa"
+                  }
+                }
+              },
+              "gestureId": "g3",
+              "n": 2
+            }
+          ]
+        },
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6M30"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        [
+          {
+            "day": "2026-10-01",
+            "from": "page",
+            "body": "Evening tea",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          }
+        ]
+      ],
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000002000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000002000:0:srv",
+              "admittedHigh": "1760000002000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000008000,
+                "mono": 1760000008000,
+                "boot": "boot-1"
+              }
+            },
+            "cursors": {
+              "self/gym": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MH0",
+                "digest": "0000000000000000000000000000000000000000000000000000000000000000",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000004",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000004",
+              "state": "bound",
+              "nextN": 3,
+              "hlc": {
+                "ms": 1760000038000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000038000:0:srv",
+              "admittedHigh": "1760000038000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-journal",
+              "ackThrough": 2,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000040000,
+                "mono": 1760000040000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000036000,
+                        "counter": 0,
+                        "actor": "r_aaaaaaaaaaaa"
+                      },
+                      "1760000038000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000038000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000038000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000038000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "Evening tea",
+                      "rev": 4,
+                      "merged": false
+                    }
+                  },
+                  "seq": 4,
+                  "rc": 1760000002000,
+                  "ru": 1760000038000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6NH0",
+                "digest": "27800acc89bd0d64d93aa2b70828c67c04ef4c62e54e90e7cc7fad36fed35af5",
+                "booted": true
+              }
+            },
+            "device": {
+              "journal": {
+                "contentClock": {
+                  "ms": 1760000036000,
+                  "counter": 0
+                }
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        },
+        {
+          "localId": "g3/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
+    }
+  },
+  {
+    "name": "cleared elsewhere once the old server had taken a claim, its answer lost: the service finds its receipt, and the day is blank",
+    "input": {
+      "shared": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 2,
+              "hlc": {
+                "ms": 1760000001000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000001000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/journal",
+                "state": "sent",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "1760000001000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/journal",
+                  "cmd": {
+                    "name": "journal.claimPage",
+                    "args": {
+                      "day": "2026-10-01",
+                      "body": "Secret evening",
+                      "mood": null,
+                      "energy": null,
+                      "source": "typed",
+                      "claimId": "claim_00000001"
+                    }
+                  },
+                  "gestureId": "g1",
+                  "n": 1
+                },
+                "predict": [
+                  {
+                    "t": "page",
+                    "id": "2026-10-01",
+                    "f": {
+                      "energy": [
+                        null,
+                        "1760000001000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "mood": [
+                        null,
+                        "1760000001000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "source": [
+                        "typed",
+                        "1760000001000:0:r_aaaaaaaaaaaa"
+                      ]
+                    },
+                    "x": {
+                      "body": {
+                        "text": "Secret evening",
+                        "base": {
+                          "text": ""
+                        }
+                      }
+                    }
+                  }
+                ],
+                "n": 1,
+                "digest": "29ccc91001064adc502e65d1903f8ecd09c0d69ea85d4413389470c6dd314d84"
+              }
+            ],
+            "device": {
+              "journal": {
+                "pendingClaim:claim_00000001": {
+                  "day": "2026-10-01",
+                  "claimId": "claim_00000001",
+                  "base": {
+                    "body": "Secret evening",
+                    "mood": null,
+                    "energy": null,
+                    "source": "typed"
+                  },
+                  "latest": {
+                    "body": "Secret evening",
+                    "mood": null,
+                    "energy": null,
+                    "source": "typed"
+                  },
+                  "touched": [],
+                  "retirements": {},
+                  "claimResult": null,
+                  "refusal": null
+                }
+              }
+            }
+          }
+        ]
+      },
+      "own": {
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "replicaIds": 1,
+      "gestures": 1,
+      "steps": [
+        {
+          "op": "carry",
+          "commits": 3,
+          "at": 1760000005000
+        },
+        {
+          "op": "read",
+          "at": 1760000006000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000007000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000008000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [
+                    {
+                      "t": "page",
+                      "id": "2026-10-01",
+                      "f": {
+                        "documentStamp": [
+                          {
+                            "ms": 1760000004000,
+                            "counter": 1,
+                            "actor": "web:writer"
+                          },
+                          "1760000005000:0:srv"
+                        ],
+                        "energy": [
+                          null,
+                          "1760000005000:0:srv"
+                        ],
+                        "mood": [
+                          null,
+                          "1760000005000:0:srv"
+                        ],
+                        "source": [
+                          "typed",
+                          "1760000005000:0:srv"
+                        ]
+                      },
+                      "x": {
+                        "body": {
+                          "text": "",
+                          "rev": 2,
+                          "merged": false
+                        }
+                      },
+                      "seq": 2,
+                      "rc": 1760000004000,
+                      "ru": 1760000005000
+                    }
+                  ],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0",
+                  "more": false,
+                  "seq": 2,
+                  "digest": "dc89987139e9863b11503c2b6840840818746ece4d507e31a0f297b20998e010",
+                  "total": 1
+                }
+              ]
+            }
+          },
+          "at": 1760000008000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000009000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000010000
+        },
+        {
+          "op": "pushResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000011000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "lastN": 1,
+              "results": [
+                {
+                  "n": 1,
+                  "s": "ok",
+                  "seq": 2,
+                  "write": []
+                }
+              ]
+            }
+          },
+          "at": 1760000011000
+        },
+        {
+          "op": "pull",
+          "store": "own",
+          "at": 1760000012000
+        },
+        {
+          "op": "pullResponse",
+          "store": "own",
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 1760000013000,
+              "epoch": "ep-journal",
+              "as": "A",
+              "pages": [
+                {
+                  "scope": "self/journal",
+                  "kind": "rows",
+                  "rows": [],
+                  "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0",
+                  "more": false,
+                  "seq": 2,
+                  "digest": "dc89987139e9863b11503c2b6840840818746ece4d507e31a0f297b20998e010"
+                }
+              ]
+            }
+          },
+          "at": 1760000013000
+        },
+        {
+          "op": "settle",
+          "store": "own",
+          "at": 1760000014000
+        },
+        {
+          "op": "push",
+          "store": "own",
+          "at": 1760000015000
+        },
+        {
+          "op": "read",
+          "at": 1760000016000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        "copy",
+        [
+          {
+            "day": "2026-10-01",
+            "from": "pendingClaim",
+            "body": "Secret evening",
+            "mood": null,
+            "energy": null,
+            "source": "typed"
+          }
+        ],
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": null
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        {
+          "replica": "rp_00000000000000000000000000000002",
+          "account": "A",
+          "ackThrough": 0,
+          "intents": [
+            {
+              "scope": "self/journal",
+              "cmd": {
+                "name": "journal.claimPage",
+                "args": {
+                  "day": "2026-10-01",
+                  "body": "Secret evening",
+                  "mood": null,
+                  "energy": null,
+                  "source": "typed",
+                  "claimId": "claim_00000001"
+                }
+              },
+              "gestureId": "g1",
+              "n": 1
+            }
+          ]
+        },
+        null,
+        {
+          "scopes": [
+            {
+              "scope": "self/journal",
+              "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0"
+            }
+          ]
+        },
+        [
+          {
+            "scope": "self/journal",
+            "outcome": "applied"
+          }
+        ],
+        [],
+        null,
+        []
+      ],
+      "shared": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000001",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000001",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 1760000001000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000001000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            }
+          }
+        ]
+      },
+      "own": {
+        "meta": {
+          "carried": [
+            "journal"
+          ]
+        },
+        "active": "rp_00000000000000000000000000000002",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_00000000000000000000000000000002",
+              "state": "bound",
+              "nextN": 2,
+              "hlc": {
+                "ms": 1760000014000,
+                "counter": 0
+              },
+              "hlcHigh": "1760000014000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "1760000005000:0:srv",
+              "serverOffsetMs": 0,
+              "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
+                {
+                  "offset": 0,
+                  "rtt": 0
+                }
+              ],
+              "serverEpoch": "ep-journal",
+              "ackThrough": 1,
+              "authPaused": false,
+              "account": "A",
+              "clockReading": {
+                "wall": 1760000013000,
+                "mono": 1760000013000,
+                "boot": "boot-1"
+              }
+            },
+            "confirmed": {
+              "self/journal": [
+                {
+                  "t": "page",
+                  "id": "2026-10-01",
+                  "f": {
+                    "documentStamp": [
+                      {
+                        "ms": 1760000004000,
+                        "counter": 1,
+                        "actor": "web:writer"
+                      },
+                      "1760000005000:0:srv"
+                    ],
+                    "energy": [
+                      null,
+                      "1760000005000:0:srv"
+                    ],
+                    "mood": [
+                      null,
+                      "1760000005000:0:srv"
+                    ],
+                    "source": [
+                      "typed",
+                      "1760000005000:0:srv"
+                    ]
+                  },
+                  "x": {
+                    "body": {
+                      "text": "",
+                      "rev": 2,
+                      "merged": false
+                    }
+                  },
+                  "seq": 2,
+                  "rc": 1760000004000,
+                  "ru": 1760000005000
+                }
+              ]
+            },
+            "cursors": {
+              "self/journal": {
+                "cursor": "eyJlIjoiZXAtam91cm5hbCIsIm0iOiJsaXZlIiwicyI6Mn0",
+                "digest": "dc89987139e9863b11503c2b6840840818746ece4d507e31a0f297b20998e010",
+                "booted": true
+              }
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "resolved",
+          "event": "resolve"
+        }
+      ]
+    }
+  },
+  {
     "name": "cleared elsewhere while an unsent page is too long to join: the day is blank",
     "input": {
       "shared": {

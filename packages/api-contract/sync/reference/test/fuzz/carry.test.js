@@ -432,6 +432,12 @@ class Play {
     if (this.isAlone) for (const { day, body } of drawn) for (const word of words(body)) assert.ok(!this.takenBack.has(word), `${word} of ${day} came back after ${what}`);
     for (const { account, body } of this.pages()) for (const word of words(body)) assert.ok(this.readers.get(word).has(account), `${account}'s page holds ${word} after ${what}`);
 
+    // A cleared day keeps no older version of itself.
+    for (const server of [this.journalServer, this.scenario.older]) for (const { account, day, body } of this.pages(server)) {
+      const versions = (server.revisions[scopeKey(account)] ?? []).filter(({ id }) => id === day);
+      assert.ok(body !== "" || versions.length === 0, `${account}'s ${day} keeps an older version after ${what}`);
+    }
+
     for (const replica of this.stores.own.replicas) this.checkOwn(replica);
 
     if (before.build === this.build && before.replica === this.seat) {

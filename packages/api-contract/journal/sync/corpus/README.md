@@ -11,7 +11,7 @@ Their shapes, conventions, constants and journal's binding are the engine corpus
 
 | File | Role | What it holds |
 |---|---|---|
-| `admit.json` | server | Every case of `sync/corpus/journal/admit.json`, in its order and with its outcome, then the whole words and a save's order of refusals. |
+| `admit.json` | server | Every case of `sync/corpus/journal/admit.json`, in its order and with its outcome, then the whole words, a save's order of refusals, and the older versions of a day cleared before or after a claim of it, or before the server knew the rule. |
 | `revisions.json` | server | The cases of `sync/corpus/journal/revisions.json`. |
 | `claim-edit.json` | client | Every case of `sync/corpus/journal/claim-edit.json`, then two reconciliations that whole words decide. |
 | `client.json`, `content-clock.json` | client | The cases of the shared files of those names. |
@@ -66,10 +66,11 @@ or `already` where a `saved` page equals the one the service holds, or `too-long
 
 The cases are the carry signed out, signed in, dormant and offline, cut short after each transaction, failed and tried
 again, and run again over what an older build wrote since; drafts; every claim of a day, sent, edited and settled one after
-the other, some answered by the old server; every line of the unsent page's settling; a day cleared here or elsewhere; and
-signed-out work beside a signed-in seat, whichever run finds it.
+the other, some answered by the old server; every line of the unsent page's settling; a day cleared here or elsewhere, in
+part or whole, beside a claim that waits, is on its way or was answered; and signed-out work beside a signed-in seat,
+whichever run finds it. A device never sees the older versions its server keeps: `admit.json` has those.
 
 `sync/reference/test/fuzz/carry.test.js` plays the same steps at random, with drafts, clearings, two accounts, another
 device, lost answers and a store that is lost. It holds that a word stands somewhere until something the law names lets it
-go, that the screen shows what was written, that a word taken back does not return, that nobody reads another seat's words,
-and that nothing takes effect twice.
+go, that the screen shows what was written, that a word taken back does not return, that a cleared day keeps no older
+version, that nobody reads another seat's words, and that nothing takes effect twice.

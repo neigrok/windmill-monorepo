@@ -649,38 +649,48 @@ server: from version 17 journal lives in its own store. It reads the shared stor
      §5.6 says.
 2. **Let go.** One transaction of the shared store records that journal was carried and drops it. Only now does the room
    read the new store, and only now does that store speak to the service.
+3. **Record.** One transaction of the new store writes the same record there. A shared store that is lost or made anew then
+   cannot have a later run replace pages in use.
 
-**A second run.** Until the shared store holds that record, a run replaces what an earlier, broken one left in the new store.
-Once it does, a run only adds. An older iPhone build put back over the store can still write into the shared one. Each late
+**A second run.** Until either store holds that record, a run replaces what an earlier, broken one left in the new store.
+Once one does, a run only adds. An older iPhone build put back over the store can still write into the shared one. Each late
 save joins its day's unsent page, which first takes in what the new store still has unsent for that day. Each late device
 row and claim is added under its own key, and a key both hold, such as the editor's draft, is merged as at a sign-in
-(engine.md §7.10). Nothing in the new store is removed.
+(engine.md §7.10). Nothing in the new store is removed, but for signed-out writing that an account took in the other store
+meanwhile: it is that account's, and is no longer shown signed out (engine.md §7.13).
 
 **A run that fails,** on a full disk or a record that does not decode, leaves journal where it was. The room reads and writes
 the shared store through the registry that declared journal. Journal's store says no hello and takes no sign-in. The fault
 is reported, and the next start tries again. Gym syncs either way, and a person can sign in: journal joins the account
-once its carry is done. Until then the room goes on drawing the replica the pages were written in.
+once its carry is done. Until then the room draws the signed-out pages while they hold work, whoever is signed in, and
+otherwise those of the seat.
 
 What follows is what a client already does when a server's epoch changes (engine.md §7.5): the service answers a new
 epoch, so the store takes a new replica id, sends its entries anew, and boots into staging while the rows it holds stay
 drawn.
 
 **Unsent pages.** A save sent again under its first content stamp loses to any later one, and its words go without a
-trace. So from the copy until the service's first full pull is complete, and after it for as long as a day's row stands, a
-bound replica keeps every unsent save of a day in one device row, `unsentPage:<day>` (`localOnly`), and commits no
-`savePage`. The copy makes the row for the saves it finds, a
-dormant replica's too. After it, every writer of a save makes or updates the row: the editor, Talk, and a claim settled
-on the device. The row holds the latest document, the stamps of those saves, and the content stamp of the page as last
-confirmed, where the device still knows it: signing out with Keep deletes the confirmed rows.
+trace. So from the copy or a sign-in until the service's first full pull is complete, and after it for as long as a day's
+row stands or a claim of the day is on its way, a bound replica keeps every unsent save of a day in one device row,
+`unsentPage:<day>` (`localOnly`), and commits no `savePage`. The copy makes the row for the saves it finds, a dormant
+replica's too, and so does a sign-in. After it, every writer of a save makes or updates the row: the editor, Talk, and a
+claim settled on the device. The row holds:
+- `latest` and `stamp`: the document as last written, and its content stamp;
+- `seen`: the content stamps of the pages whose writing it holds, which are the page last confirmed here and these saves;
+- `over`: the texts it was written over, each by its rev or whole. Signing out with Keep deletes the confirmed rows, and
+  `over` still tells what this device had seen.
 
 Once that pull is complete, one local transaction settles the row against the page the service holds. The first line that
 fits decides:
 
-| The service's page carries | Then |
-|---|---|
-| the stamp last confirmed here (or the service has no page), or the stamp of one of these saves | nobody else wrote: the document is saved, unless the page already equals it |
-| any other stamp, or the stamp last confirmed is not known; and its text already holds the whole of the row's, trimmed and in whole words, as `claimPage` step 2 asks (E-2) | the page's text stands (R-14), and the scales are settled by `claimPage` step 3 |
-| the same, and its text does not | **the texts are joined** by `claimPage` step 2, the account's first, and the scales by its step 3; the result is saved |
+| The service's page | Then | Outcome |
+|---|---|---|
+| there is none, or its stamp is in `seen` | nobody else wrote: the document is saved, unless the page already equals it | `saved`, or `already` |
+| it holds no text, and its stamp is above the row's | a clearing erases what was written before it (R-18): the day is blank, and nothing is sent | `cleared` |
+| its text is one of `over` | only its scales changed since: the row's text is saved, with the scales of `claimPage` step 3 | `saved` |
+| it holds text, and the row holds none | nobody deletes words they never saw (R-16): the page stands, and nothing is sent | `unseen` |
+| its text already holds the whole of the row's, trimmed and in whole words, as `claimPage` step 2 asks (E-2) | the page's text stands (R-14), and the scales are settled by `claimPage` step 3 | `held` |
+| it does not | **the texts are joined** by `claimPage` step 2, the account's first, and the scales by its step 3; the result is saved | `joined` |
 
 The save takes a content stamp above both, as A.3's reconciliation of a claim does, and the row goes in that transaction.
 A joined page may repeat lines both texts hold, and a text cut mid-word shows twice. That is the price of losing none
@@ -688,12 +698,13 @@ A joined page may repeat lines both texts hold, and a text cut mid-word shows tw
 
 - **Too long to join.** A result over 131,072 bytes is not saved. The row stays, both texts are kept, and the page shows as not
   backed up until it is shortened.
-- **Every reader of a day reads the row first:** the room, its write state, Talk, search and the export. It counts as pending
-  work at sign-out, so Discard counts it. It outranks an older refused save of its day.
-- **A day never holds both an unsent page and a `pendingClaim`,** since an edit of a day with a claim goes to the claim (A.3).
-  Where they meet, at the copy or at a sign-in, the same transaction joins the unsent page into the claim's latest document
-  by `claimPage` steps 2 and 3, the unsent page's text first, marks what changed as touched, and deletes the row. The claim's
-  frozen document stays as it is. The day is then drawn, edited and settled as A.3 says.
+- **Every reader of a day reads the editor's draft of it first,** and otherwise the day's parts: the room, its write state,
+  Talk, search and the export. The first part is the unsent page over the service's page, and it outranks an older refused
+  save of its day. The unsent page and the draft count as pending work at sign-out, so Discard counts them.
+- **A day may hold an unsent page and claims beside it.** Each holds what was written in it, and they are never merged on
+  the device: the screen draws them as one text, and an edit goes to the part it was made in (A.3, "A day in parts"). They go
+  to the service one after the other, in the order written. The service stamps a claim above every save it finds, so a
+  claim sent first would win over an older delete and bring back what it deleted.
 - **INV-5 A page is on the screen throughout,** online or off, and it takes writing throughout.
 - **INV-6 A carry cut short is harmless.** Until the shared store lets go, the new store sends nothing, and the next start
   begins the copy afresh.
@@ -724,7 +735,8 @@ A joined page may repeat lines both texts hold, and a text cut mid-word shows tw
 - **iPhone, a fault found beside this:** a refused save leaves the page drawing the older text as backed up, where the web
   draws the refused words (`pages.js`). It is mended apart from the move, since any refusal can meet it.
 - **Telemetry:** one event a carry, with its outcome, and how many entries, device rows and unsent pages it held; and one
-  an unsent page settled: saved, already there, held whole by the page, joined, or too long.
+  an unsent page settled: saved, already there, cleared since, over words never seen, held whole by the page, joined, or too
+  long.
 
 ## §11 Cut-over
 
@@ -766,19 +778,25 @@ After a week without a fault that would call for its tables, the C++ journal goe
   and off between two calls.
 - **`tests/api`:** one functional crate laid out as the routes are, on a real PostgreSQL, happy paths only.
 - **The copy:** against a C++ server seeded through its own doors, with a signed-out claim, a blank page, revisions and
-  echoes. A tampered row stops it with the target empty.
+  echoes, and a page emptied before the rule of 2026-12-23 (§6.3, L-4), whose older versions go across untouched. A tampered
+  row stops it with the target empty.
 - **The carry,** in one shared vector file for web and iPhone: signed out, signed in, dormant, offline, cut short after each
-  step, failed and tried again, run a second time over late saves, and a claim in doubt. For an unsent page: untouched since,
-  already admitted, written on another device since, held whole by the service's page, held there only inside a longer word,
-  shortened, too long to join and then edited, first written after the copy, met by a claim of the same day, and one whose
-  last confirmed stamp is not known.
+  step, failed and tried again, run a second time over late saves, a claim in doubt, a draft, and signed-out work beside a
+  signed-in seat. For an unsent page: untouched since, already admitted, written on another device since, held whole by the
+  service's page, held there only inside a longer word, shortened, too long to join and then edited, first written after the
+  copy, and one whose last confirmed stamp is not known.
+- **A day in parts,** in the same file: a claim beside an unsent page, and several claims of a day, each edited, sent and
+  settled in turn, some already answered by the C++ server.
+- **A clearing,** in the same file: here, elsewhere, before and after the unsent page was written, over words never seen,
+  and beside a claim that waits, is on its way or was answered. `admit.json` has what the service keeps: a cleared day none
+  of its older versions, whatever claim comes after.
 - **A sign-in, a sign-out with Keep and one with Discard,** each between a failed carry and the next.
 - **Old tabs,** in real browsers: an old tab open and visible while a version 17 tab opens the store.
 - **`journal`** (the tree's node): a claim made on one device reads back on another, through Caddy.
 
 ## §14 Rulings
 
-**Ruled** by the owner on 2026-12-22:
+**Ruled** by the owner on 2026-12-22, and on another day where one is named:
 
 | | Question | Ruling |
 |---|---|---|
@@ -791,6 +809,8 @@ After a week without a fault that would call for its tables, the C++ journal goe
 | R-13 | What of a web tab on the old bundle, once version 17 opens the store? | It is shut out: it keeps what it saved, and saves nothing typed after |
 | R-14 | The service's page already holds the whole of an unsent text, as R-15 counts it | The page stands, and nothing is added |
 | R-15 | When is a text already part of the other? | From version 17, in whole words only: where it starts and ends at whitespace or at an edge of the other. So "no" is part of "oh no", and not of "I know" or "no, thanks". The C++ server and version 16 keep today's rule, any run of letters. The cost: a text cut mid-word shows twice |
+| R-16 | What does a delete made offline erase? | Only what that device could see. Words of another device that it never received stay (2026-12-23) |
+| R-17 | Version 16 can lose such words, in a rare case. Is it mended there? | No. Version 17 mends it (2026-12-23) |
 
 **Proposed.** Each stands as written unless the owner says otherwise:
 
@@ -801,6 +821,14 @@ After a week without a fault that would call for its tables, the C++ journal goe
 | R-6 | One PostgreSQL, or one for each service? | One container, a database and role for journal, as three services have | One each: stronger separation, more memory on a 3.8 GB host |
 | R-7 | Who signs Echoes' passes? | The platform, one for each call (§7.4) | Journal, with a key of its own: one hop less, and a second place that can sign |
 | R-9 | How long are overwritten pages kept? | A.3's rule, which needs L-1 | The newest 10 of each day, forever: no library change, but erased writing would stay past 90 days |
+| R-18 | Words wait unsent on one device, and another device, which never saw them, deletes the day later | The day is blank: a delete erases what was written before it, as both versions' servers have it. R-16 is about a delete that waits, not about words that wait | The words stay, as in R-16, and the person deletes the day once more |
+
+**Open.** Nothing is built for these yet:
+
+| | Today | Proposed |
+|---|---|---|
+| R-19 | A draft that comes in at a sign-in or a second run is drawn in place of its day. It hides the day's writing, and saving it replaces text the person was not shown. The web does the same today | Keep such a draft apart where its day holds writing, as a draft of another day is kept, and draw the day |
+| R-20 | R-16 holds while a delete stands in an unsent page (§10.2). Once the first pull is complete, a delete goes as an ordinary save. Made offline, it still replaces words of another device it never received, and the service erases their older versions with them | A delete names the content stamp of the page it was made on, and the service empties the page only while it carries that stamp |
 
 ## §15 Facts to establish first
 

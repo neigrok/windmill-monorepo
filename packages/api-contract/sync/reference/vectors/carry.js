@@ -428,6 +428,12 @@ const clearings = () => {
     return arrives(phone);
   };
   const secret = () => signedIn(["Secret text"]);
+  // "Evening", written signed out, waits as a claim beside the account's page.
+  const besideAClaim = () => {
+    const phone = secret().begin().carry().switched().sync("own").signOut("own", "keep").write("Evening").signIn("own", ADD);
+    phone.pull("own");
+    return phone;
+  };
   // The older build, put back over a carried store, wrote on the page before it was cleared at journal's service.
   const lateSave = () => {
     const phone = secret().carry().restart();
@@ -477,6 +483,26 @@ const clearings = () => {
       return arrives(phone.elsewhere(""));
     }],
     ["cleared here, before a sign-out with Keep and a claim of the same day: the claim alone", () => carriedOver(keeps(secret().write("", OLDER)).write("Evening", OLDER).begin().switched(), ADD)],
+    ["cleared here and elsewhere: the day is blank, and nothing is sent", () => carriedOver(secret().write("", OLDER).begin().switched().elsewhere(""))],
+    ["the page's part cleared while a claim of its day waits: a blank page is saved first, and then the claim is the day", () => (
+      arrives(besideAClaim().write("Evening").read()))],
+    ["the page's part cleared while a claim of its day is on its way: the claim's words alone are saved", () => {
+      const phone = besideAClaim();
+      phone.push("own");
+      return arrives(phone.write("Evening").read());
+    }],
+    ["the whole day cleared while a claim of it waits: the claim is asked all the same, and the day ends blank", () => arrives(besideAClaim().write("").read())],
+    ...[["", (phone) => phone, "the day is blank"], [", and it was edited since", (phone) => phone.write("Secret text\n\nEvening tea"), "the edited words alone"]].map(([then, goesOn, end]) =>
+      [`cleared elsewhere once a claim was answered, the answer lost${then}: sent again it writes nothing, and ${end}`, () => {
+        const phone = besideAClaim();
+        phone.push("own", { isLost: true });
+        return arrives(goesOn(phone).elsewhere("").read());
+      }]),
+    ["cleared elsewhere once the old server had taken a claim, its answer lost: the service finds its receipt, and the day is blank", () => {
+      const phone = signedOut().write("Secret evening", OLDER).signIn("shared", OLDER);
+      phone.push("shared", { ...OLDER, isLost: true });
+      return carriedOver(phone.begin().switched().elsewhere(""));
+    }],
     ["cleared elsewhere while an unsent page is too long to join: the day is blank", () => {
       const phone = secret().write("a".repeat(TOO_LONG - 8), OLDER).begin().switched().elsewhere("Written elsewhere");
       phone.carry().sync("own").elsewhere("");
