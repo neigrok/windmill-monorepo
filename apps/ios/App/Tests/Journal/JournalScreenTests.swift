@@ -56,11 +56,12 @@ import WindmillPlatform
     #expect(["2026-09-23", "2026-12-01"].map { JournalDateStamp.text(LocalDay($0)!) } == ["WED 23 SEP", "TUE 1 DEC"])
   }
 
-  // An earlier page is spoken by its long date, as each language opens a sentence with it.
+  // An earlier page is spoken by its long date, as each language opens a sentence with it. The system sets a narrow space
+  // before the Russian year's mark from some version on.
   @Test func aPageIsSpokenAsItWas() {
     let spoken = ["en", "de", "es", "fr", "pt-BR", "ru", "bn", "id"].map { language in
       let locale = Locale(app: language, preferred: [language], current: Locale(identifier: language))
-      return "\(language): " + ["2025-03-03", "2026-08-04"].map { JournalEchoStamp.long($0, in: locale) }.joined(separator: " | ")
+      return "\(language): " + ["2025-03-03", "2026-08-04"].map { JournalEchoStamp.long($0, in: locale) }.joined(separator: " | ").replacing("\u{202F}", with: " ")
     }
     #expect(spoken == [
       "en: March 3, 2025 | August 4, 2026",
