@@ -859,7 +859,7 @@ fn an_engine_starts_while_its_registrys_widest_hello_is_within_hello_response_ma
     };
 
     assert_eq!(
-        [refusal(65_190), refusal(65_191)],
+        [refusal(65_193), refusal(65_194)],
         [
             None,
             Some(

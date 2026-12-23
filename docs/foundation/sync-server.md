@@ -1571,10 +1571,9 @@ gives to `EngineThreads::run`.
   `Pull::new(engine.store(), &credentials, &engine, limits)`.
 - **Hello** (§9.2). It answers from one read snapshot, opened once the credential has resolved:
   `holdsRecords` and `holdings` are store reads of each product scope's visible rows (`holds_visible`,
-  `tally_visible`), never a scan in the service. It carries `composition`, the
-  registry's name (R-9). `HelloAnswer::new` writes an account's answer, walking the registry's
-  products and taking each one's `Holding` by its `ProductId`; `HelloAnswer::anonymous` writes one for no
-  one, and `HelloAnswer::widest` measures the registry's longest with every member at engine.md §9.7's
+  `tally_visible`), never a scan in the service. It carries the registry's name
+  (R-9). `HelloAnswer::new` writes an account's answer, walking the registry's products and taking each
+  one's `Holding` by its `ProductId`; `HelloAnswer::anonymous` writes one for no one, and `HelloAnswer::widest` measures the registry's longest with every member at engine.md §9.7's
   widest. The epoch it carries is an `Epoch`, which holds D-18 by construction: a store whose epoch is empty
   or passes it faults where it is read. A client's `expectedEpoch` is an `ExpectedEpoch`, any text but an empty one,
   so a claim past D-18 is another epoch and skips `epoch-changed`. A row's stored visibility is derived, as

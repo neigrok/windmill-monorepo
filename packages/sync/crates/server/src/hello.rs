@@ -59,7 +59,6 @@ impl HelloAnswer {
 
         let mut body = ObjectWriter::new();
         body.str("as", account.as_str());
-        body.str("composition", registry.name());
         body.str("epoch", epoch.as_str());
 
         let mut tallies = body.object("holdings");
@@ -82,6 +81,7 @@ impl HelloAnswer {
         }
 
         body.count("minSchema", registry.min_version());
+        body.str("registry", registry.name());
         body.count("schema", registry.version());
         body.count("serverTime", server_now.get());
         Self(body.finish())
@@ -91,10 +91,10 @@ impl HelloAnswer {
     pub fn anonymous(registry: &Registry, epoch: &Epoch, server_now: EpochMs) -> Self {
         let mut body = ObjectWriter::new();
         body.null("as");
-        body.str("composition", registry.name());
         body.str("epoch", epoch.as_str());
 
         body.count("minSchema", registry.min_version());
+        body.str("registry", registry.name());
         body.count("schema", registry.version());
         body.count("serverTime", server_now.get());
         Self(body.finish())
@@ -162,10 +162,10 @@ mod tests {
         let account = "a".repeat(64);
         let widest_epoch = "e".repeat(64);
         let texts = [
-            r#"{"as":"John Doe","composition":"probe","epoch":"Epoch one","holdings":{"probe":{"count":20,"lastWrittenAt":3000}},"holdsRecords":{"probe":true},"minSchema":2,"schema":6,"serverTime":1000000}"#.to_string(),
-            r#"{"as":null,"composition":"probe","epoch":"Epoch one","minSchema":2,"schema":6,"serverTime":1000000}"#.to_string(),
+            r#"{"as":"John Doe","epoch":"Epoch one","holdings":{"probe":{"count":20,"lastWrittenAt":3000}},"holdsRecords":{"probe":true},"minSchema":2,"registry":"probe","schema":6,"serverTime":1000000}"#.to_string(),
+            r#"{"as":null,"epoch":"Epoch one","minSchema":2,"registry":"probe","schema":6,"serverTime":1000000}"#.to_string(),
             format!(
-                r#"{{"as":"{account}","composition":"probe","epoch":"{widest_epoch}","holdings":{{"probe":{{"count":{widest_count},"lastWrittenAt":{widest_count}}}}},"holdsRecords":{{"probe":false}},"minSchema":2,"schema":6,"serverTime":{widest_count}}}"#
+                r#"{{"as":"{account}","epoch":"{widest_epoch}","holdings":{{"probe":{{"count":{widest_count},"lastWrittenAt":{widest_count}}}}},"holdsRecords":{{"probe":false}},"minSchema":2,"registry":"probe","schema":6,"serverTime":{widest_count}}}"#
             ),
         ];
         assert_eq!(

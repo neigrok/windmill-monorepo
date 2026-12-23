@@ -54,7 +54,7 @@
           "as": "A",
           "schema": 17,
           "minSchema": 17,
-          "composition": "journal",
+          "registry": "journal",
           "holdsRecords": {
             "journal": true
           },
@@ -163,7 +163,7 @@
           "as": "A",
           "schema": 17,
           "minSchema": 17,
-          "composition": "journal",
+          "registry": "journal",
           "holdsRecords": {
             "journal": false
           },

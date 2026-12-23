@@ -58,7 +58,7 @@ fn a_hello_reads_one_snapshot_tallies_visible_records_of_each_product_and_names_
     let hello = Hello::new(&store, &credentials);
     let answer = log.record_run(hello.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
-    let expected = br#"{"as": "John Doe", "composition": "probe", "epoch": "Epoch one", "schema": 6, "minSchema": 2,
+    let expected = br#"{"as": "John Doe", "registry": "probe", "epoch": "Epoch one", "schema": 6, "minSchema": 2,
         "serverTime": 1000000, "holdsRecords": {"notes": false, "probe": true},
         "holdings": {"probe": {"count": 2, "lastWrittenAt": 3000}}}"#;
     assert_eq!(answer.status().get(), 200);

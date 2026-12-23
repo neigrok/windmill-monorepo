@@ -40,8 +40,8 @@ registry and their rules are in `../../<product>/sync`.
 
 | Role | Files |
 |---|---|
-| all | `constants.json`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `jcs/`, `join/`, `derive/`, `registry/`, `identity/seeded.json`, `digest/`, `protocol/` |
-| server | `identity/table.json`, `admit/`, `text/`, `envelope/`, `push/serve.json`, `push/response-bound.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json` |
+| all | `constants.json`, `stamp/`, `hlc/tick.json`, `hlc/observe.json`, `jcs/`, `join/`, `derive/`, `registry/`, `identity/seeded.json`, `digest/`, `text/tokens.json`, `text/script.json`, `text/diff3.json`, `protocol/` |
+| server | `identity/table.json`, `admit/`, `text/merge.json`, `envelope/`, `push/serve.json`, `push/response-bound.json`, `pull/serve.json`, `pull/hello.json`, `live/death.json`, `machine/scope.json` |
 | client | `hlc/offset.json`, `hlc/jump.json`, `fracindex/`, `view/`, `commit/`, `hold/`, `refusal/`, `write/`, `refs/`, `lineage/`, `pull/pages.json`, `machine/intent.json`, `machine/replica.json`, `undo/` |
 
 A runner claims every file of its role, and runs each one it claims but those it names pending with a reason. A
@@ -358,7 +358,7 @@ intent not yet enqueued (intent) or a replica not yet created (replica). With `t
 `to` iff the table allows that target; without it, the table's first target. The terminal intent
 outcomes are `undone`, `resolved`, `refused`, `discarded`. Events:
 - intent: `commit`, `release`, `undo`, `retire`, `silent-fold`, `number`, `outgrown`, `fold`, `target-merged`, `ok`,
-  `recover` (clock-skew, base-unknown), `refuse`, `transport`, `reidentify`,
+  `recover` (clock-skew, base-unknown, out-of-turn), `refuse`, `transport`, `reidentify`,
   `return`, `rewind`, `resolve`, `epoch`, `discard`;
 - replica: `first-launch`, `sign-in`, `sign-out-keep`, `sign-out-discard`, `discard`, `reidentify`
   (keeps the state; `deleted` is a replica removed from the device);
@@ -368,18 +368,18 @@ The intent events map to §8.1's rows: `commit` is "commit with hold / without h
 `ready`); `silent-fold` is "emptied by the silent fold of an undo or a retire" (to `undone`, no notice);
 `outgrown` is "at numbering, its one-intent body over `PUSH_MAX_BYTES`" (to `refused`, a notice, or none
 for an orphan);
-`recover` is "`clock-skew`, `base-unknown`"; `refuse` is "another refusal; 400 or 413 on a one-intent
+`recover` is "`clock-skew`, `base-unknown`, `out-of-turn`"; `refuse` is "another refusal; 400 or 413 on a one-intent
 request"; `return` is "an earlier entry's recovery" and `rewind` "a 400 or 413 on a
 one-intent request", both for a later unprocessed sent entry; `resolve` is every `acked → resolved`
 row; `epoch` is "epoch change, when `resultEpoch ≠ epoch`"; `retire` is "retired by a commit".
 
-### `text/tokens.json` — server
+### `text/tokens.json` — all
 
 `input: {text}` · `expect: {tokens}`: maximal runs of whitespace and of non-whitespace. Whitespace is
 ECMAScript `\s`, exactly: U+0009–U+000D, U+0020, U+00A0, U+1680, U+2000–U+200A, U+2028, U+2029,
 U+202F, U+205F, U+3000, U+FEFF. U+0085, U+180E and U+200B are not whitespace.
 
-### `text/script.json` — server
+### `text/script.json` — all
 
 `input: {a, b}` (texts) · `expect: {script: [[op, word], …]}` with `op` ∈ `keep | delete | insert`: §6.11's edit
 script from `a`'s words to `b`'s, its non-whitespace tokens. The common beginning is kept, then the common end.
@@ -388,7 +388,7 @@ Between them, of all shortest scripts (fewest deletes plus inserts), it is the l
 continues with that deletion, else insert. Any algorithm giving the same script passes; the reference traces it
 back from both ends, one change at a time.
 
-### `text/diff3.json` — server
+### `text/diff3.json` — all
 
 `input: {base, head, mine}` · `expect: {text, conflict}`: §6.11 `diff3`, the base with both edits carried out.
 `conflict` is true where both sides put words in at one place and no run stands for both, and the result holds
@@ -557,7 +557,8 @@ Run §6.2 once against `state`. The body as received is `jcs(request)`. Every re
 
 None of these changes the state. Then an absent binding is inserted, bound to the request's
 `account`, and intents are taken in ascending `n` (§6.2 step 4). A write of a text whose earlier write
-this request answers `clock-skew` or `base-unknown` is refused `base-unknown`: both come again, in order. Every other write is judged on its own.
+this request answers `clock-skew`, `base-unknown` or `out-of-turn` is refused `out-of-turn`: both come again, in order.
+Every other write is judged on its own.
 
 - A 409 `gap` or `replica-forked` answers no results. When the request inserted the binding and nothing
   was admitted under it, the binding is not kept; admissions an earlier intent of the request committed
@@ -692,7 +693,7 @@ dependencies. Receipt shapes are specified in engine.md §6.4 and the scoped com
   (engine.md §9.1). Only a request with no credential is anonymous.
 - Every response body carries `serverTime`, `epoch` and `as`: `account`, or `null` on a 401.
 - `hello` carries `serverTime`, `epoch`, `as`, `schema` and `minSchema` (the registry's `version` and
-  `minVersion`) and, on every `200`, `composition`, the registry's name (engine.md §2.4 One registry a product).
+  `minVersion`) and, on every `200`, `registry`, the registry's name (engine.md §2.4 One registry a product).
   For an account it carries `holdsRecords[product]`: a visible row of a primary type in
   `acct:<A>/<product>`. A kept dead row of a primary type (a dead board) is not visible. For an account
   it also carries `holdings[product]` for each product that declares a `headline` type: `count`, the
@@ -884,7 +885,7 @@ Expect: `{returns, device, ended, telemetry?, events?}`.
 | `readInverseResult` | `requestId` | §7.3 Undo of an act | an `InverseResult` |
 | `push` | `limit?` | §7.4 numbering; with `limit`, at most that many sent entries, numbering none beyond them. While a hello holds the store stopped (`hello`, below), or an `engineStart` still waits for a hello naming the registry, it numbers nothing | the PushRequest, or `null` |
 | `pushResponse` | `response`, `dieAfter?` | §7.4, for the last `push`; a 401, a 409 `account-mismatch`, or a 200 or 409 whose `as` is not the replica's account, sets `authPaused` and applies nothing (§9.1); a malformed authenticated conflict throws | `{throws: true}` for a malformed conflict; `{limit}` after a 400 or 413 on several intents, `limit` = ⌈count/2⌉ (the next `push` passes it, resending the first half by `n`), else `null` |
-| `hello` | `response` | §10.4 offset sample; a 401, or an `as` other than the replica's account, sets `authPaused`. A 200 whose `composition` is not a string stops the replica, and one naming another registry too (§2.4): either applies nothing, no offset sample included, and holds the whole store stopped, in memory, until a 200 names the registry; a hello of another status leaves the stop as it is | `{stopped: 'composition-missing', expected}` or `{stopped: 'composition-mismatch', expected, served}`, `expected` being the registry's name, for a hello that stops the replica; else `null`. A 200 that stops nothing also ends the wait an `engineStart` began |
+| `hello` | `response` | §10.4 offset sample; a 401, or an `as` other than the replica's account, sets `authPaused`. A 200 whose `registry` is not a string stops the replica, and one naming another registry too (§2.4): either applies nothing, no offset sample included, and holds the whole store stopped, in memory, until a 200 names the registry; a hello of another status leaves the stop as it is | `{stopped: 'registry-missing', expected}` or `{stopped: 'registry-mismatch', expected, served}`, `expected` being the registry's name, for a hello that stops the replica; else `null`. A 200 that stops nothing also ends the wait an `engineStart` began |
 | `engineStart` | `backupGuard?` | §7.3, §7.11, D-2 | `{actor, reidentified, pendingSignIn?}` |
 | `pull` | `scopes?` | without `scopes`, reconciles and requests the replica’s resolved set; otherwise requests the given set. Uses stored cursors, leaving out a tree or overlay scope whose governing record's create is still in the outbox (§7.9). While a hello holds the store stopped (`hello`, below), or an `engineStart` still waits for a hello naming the registry, it neither reconciles nor requests | the PullRequest, or `null` when no scope is left or the store is stopped or waiting |
 | `pullResponse` | `response`, `chunk?`, `settle?`, `dieAfter?` | §7.5, for the last `pull` | `[{scope, outcome}]`: `applied`, `partial` (a page `dieAfter` cut short), `unsettled` (a page applied whose settling `dieAfter` cut short), `outside` (a page for a scope outside the subscription set, which applies nothing and pulls nothing again: a known scope, or one the last `reconcile` left out), `stale`, `reset`, `gone`, `not-found`, or `ignored` (any end of a product scope, or a `not-found` for a tree or overlay scope waiting for its governing record's create or whose governing record is alive in `drawn` or in `stored`, a held delete's window included, §7.9); `[]` for a 401, or a 200 whose `as` is not the replica's account, which sets `authPaused` (§9.1); `null` when the replica the last `pull` was made for is no longer the active one, and nothing applies (§7.12) |
@@ -1170,7 +1171,7 @@ K-3, Undo of an act (engine.md §7.3). `commitAct`'s `opts.undo` is the `ActRequ
 
 ### refusal/*.json
 
-`fold.json`, `restamp.json` (clock-skew) and `base-unknown.json` use responses from the reference
+`fold.json`, `restamp.json` (clock-skew) and `base-unknown.json` (out-of-turn too) use responses from the reference
 server.
 `pull-faults.json` is not in the step language. It replays §7.7's runs of failed pulls that bound a joined
 scope's wait: `input: {events}`, each `{op: 'failed', scopes, status, now}`, `{op: 'served', now}` (a hello, push

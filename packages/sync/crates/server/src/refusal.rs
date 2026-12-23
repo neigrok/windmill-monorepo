@@ -48,6 +48,7 @@ pub enum RefusalCode {
     Stale,
     Cap,
     BaseUnknown,
+    OutOfTurn,
     RequestConflict,
     RequestRunning,
     Internal,
@@ -56,7 +57,7 @@ pub enum RefusalCode {
 
 impl RefusalCode {
     // What a replica recovers from, sending its intent again.
-    pub const RECOVERED: [Self; 2] = [Self::ClockSkew, Self::BaseUnknown];
+    pub const RECOVERED: [Self; 3] = [Self::ClockSkew, Self::BaseUnknown, Self::OutOfTurn];
 
     pub fn name(&self) -> &str {
         match self {
@@ -74,6 +75,7 @@ impl RefusalCode {
             Self::Stale => "stale",
             Self::Cap => "cap",
             Self::BaseUnknown => "base-unknown",
+            Self::OutOfTurn => "out-of-turn",
             Self::RequestConflict => "request-conflict",
             Self::RequestRunning => "request-running",
             Self::Internal => "internal",

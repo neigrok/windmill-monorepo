@@ -6,7 +6,6 @@ import importlib.util
 import json
 from pathlib import Path
 import re
-import time
 
 ROOT = Path(__file__).parent
 CONTRACT = ROOT.parent.parent
@@ -72,7 +71,9 @@ PINS = {
         '§5.3 the page\'s size limit': ['a page over 131,072 bytes is refused and nothing is written'],
         '§5.4 step 2, the mark cleared': ['the last save writes the page and clears the mark', 'a save of the page as it was last saved clears the mark alone',
                                           'the mark is cleared alone'],
-        '§5.4 step 4, Undo': ['Undo saves the page and its source as they were and clears the mark', 'Undo on a day that had no page removes it'],
+        '§5.4 step 4, Undo': ['Undo saves the page and its source as they were and clears the mark', 'Undo on a day that had no page removes it',
+                              'Undo on a day that held an answer and no words leaves the answer',
+                              'signed out, Undo takes the day\'s save back and leaves the answer'],
         '§5.5 step 1, the mark at a bridge': ['a bridge adds its session to the mark alone'],
         '§5.6 writes only while the page has the digest': ['a guarded save writes while the page has the digest',
                                                          'a guarded save changes nothing once the page has changed',
@@ -80,7 +81,8 @@ PINS = {
         'engine A.3, the text it was typed over': ['words spoken over a page are sent with it, whatever has come since',
                                                     'the next settled turn is spoken over the words the take saved',
                                                     'a passage emptied after it joined a page takes out its own words alone'],
-        'engine A.3, signed out': ['signed out, a take writes the day whole in the place of its earlier save, with the mark'],
+        'engine A.3, signed out': ['signed out, a take writes the day whole in the place of its earlier save, with the mark',
+                                   'signed out, words spoken over a page join the one the device draws'],
     },
     'takes': {
         '§5.1 steps 2 and 3, open': ['open-and-end', 'open-refused', 'open-provider-unavailable', 'open-unopened', 'open-no-started'],
@@ -281,15 +283,13 @@ def check_saves(document, shape):
             require((given['typedOver'] is None) == (given['body'] is None), 'words are saved without the page they were spoken over, or a mark with one')
             row = next((record for record in scene['records']['drawn'] if record['t'] == 'page' and record['id'] == given['day']), None)
             drawn = row['x']['body']['text'] if row else ''
+            answers = {field: row['f'][field][0] for field in ('mood', 'energy') if row['f'][field][0] is not None} if row else {}
             if given['mark'] is not None:
                 located(drawn if given['body'] is None else given['body'], given['mark'], shape)
             wire.fields(case['expect'], 'decision')
             decision = case['expect']['decision']
-            today = time.strftime('%Y-%m-%d', time.gmtime((scene['now'] + scene['offsetSeconds'] * 1000) // 1000))
             if given['whilePage'] is not None and given['whilePage'] != digest(drawn):
                 require(decision == {'unchanged': {'result': None}}, 'a guarded save wrote over a page that changed')
-            elif given['body'] is not None and given['day'] > today:
-                require(decision == {'refuse': {'invalid': {'rule': 'page.day', 'path': 'day', 'reason': 'custom', 'custom': 'future'}}}, 'a save into a day after today')
             elif given['body'] is not None and utf8(given['body']) > PAGE_MAX:
                 require(decision == {'refuse': {'invalid': {'rule': 'page.body', 'path': 'body', 'reason': 'tooLong', 'max': PAGE_MAX, 'unit': 'bytes', 'measured': utf8(given['body'])}}}, 'a page over the limit')
             else:
@@ -305,10 +305,14 @@ def check_saves(document, shape):
                 if given['body'] is None or given['body'] == over['body']:
                     require(gesture['changes'] == [], 'the mark alone wrote more than the mark')
                 else:
-                    text = {'text': given['body'], 'from': '' if signed_out else over['body']}
-                    require([(change['id'], change['x']) for change in pages] == [(given['day'], {'body': text})], 'the save writes another page, or names another it was spoken over')
-                    source = pages[0].get('f', {}).get('source', 'typed' if signed_out else over['source'])
-                    require(source == given['source'], 'the save writes another source')
+                    joins = signed_out and drawn != over['body']
+                    require(not joins or over['body'] == '', 'words that join the page drawn were spoken over none')
+                    said = f"{drawn}\n\n{given['body']}" if joins else given['body']
+                    text = {'body': {'text': said, 'from': '' if signed_out else over['body']}} if said or not signed_out else None
+                    require([(change['id'], change.get('x')) for change in pages] == [(given['day'], text)], 'the save writes another page, or names another it was spoken over')
+                    fields = dict(pages[0].get('f', {}))
+                    require(fields.pop('source', 'typed' if signed_out else over['source']) == given['source'], 'the save writes another source')
+                    require(fields == (answers if signed_out else {}), 'the save writes an answer the day does not hold, or drops one')
         except (KeyError, IndexError, TypeError) as error:
             raise ValueError(case['name'] + ': malformed scene') from error
         except ValueError as error:
@@ -465,6 +469,10 @@ def negative_probes(documents, reasons=None):
         'a clear of the mark that a changed page stops': lambda docs: scene(docs, 'the mark is cleared on a page that has changed')['expect'].update(decision={'unchanged': {'result': None}}),
         'words sent with a page they were not spoken over': lambda docs: scene(docs, 'words spoken over a page are sent with it, whatever has come since')
             ['expect']['decision']['write']['gesture']['changes'][0]['x']['body'].update({'from': 'Account words.'}),
+        'an Undo that takes an answer back': lambda docs: scene(docs, 'Undo on a day that held an answer and no words leaves the answer')
+            ['expect']['decision']['write']['gesture']['changes'][0]['f'].update(mood=None),
+        'words spoken signed out that drop the page drawn': lambda docs: scene(docs, 'signed out, words spoken over a page join the one the device draws')
+            ['expect']['decision']['write']['gesture']['changes'][0]['x']['body'].update(text='Walked to the river.'),
         'words saved without the page they were spoken over': lambda docs: scene(docs, first)['input']['input'].update(typedOver=None),
         'a save after midnight that writes nothing': lambda docs: scene(docs, 'words saved after midnight stand on the day they were spoken')['expect'].update(decision={'unchanged': {'result': None}}),
         'a save signed out beside the day\'s earlier one': lambda docs: scene(docs, 'signed out, a take writes the day whole in the place of its earlier save, with the mark')

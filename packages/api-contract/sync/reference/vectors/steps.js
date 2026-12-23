@@ -116,7 +116,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
   let reconciled = null;
   const opened = new Set();
   for (const step of structuredClone(steps)) {
-    const before = { device: device.toJSON(), compositionStop: device.compositionStop, awaitsHello: device.awaitsHello, ended: ended.length, telemetry: telemetry.length,
+    const before = { device: device.toJSON(), registryStop: device.registryStop, awaitsHello: device.awaitsHello, ended: ended.length, telemetry: telemetry.length,
       events: events.length, queues: queues.snapshot(), gestures, current };
     const stepActor = step.actor ?? current;
     const ctx = {
@@ -298,7 +298,7 @@ export function runSteps({ device: deviceJson, ids, actors, forkGuards, draws, a
     } catch (error) {
       if (!(error instanceof CommitError) && !(error instanceof TransitionError) && !(error instanceof ResponseError)) throw error;
       device = new Device(before.device);
-      device.compositionStop = before.compositionStop;
+      device.registryStop = before.registryStop;
       device.awaitsHello = before.awaitsHello;
       if (pulledFor) pulledFor = device.replica(pulledFor.id);
       ended.length = before.ended;
@@ -321,7 +321,7 @@ function dieAfter(step) {
 // A hello of the probe's server to A, at the device's own time, so the offset stays: what a replica awaits once its
 // engine starts.
 export const helloStep = (deviceNow) => ({ op: 'hello', deviceNow, response: { status: 200,
-  body: { serverTime: deviceNow, epoch: 'ep-1', as: 'A', schema: probe.version, minSchema: probe.minVersion, composition: probe.name } } });
+  body: { serverTime: deviceNow, epoch: 'ep-1', as: 'A', schema: probe.version, minSchema: probe.minVersion, registry: probe.name } } });
 
 export function stepsVector(name, input, registry = probe) {
   for (const key of ['limits', 'ids', 'actors', 'forkGuards', 'draws', 'actor', 'renameDeviceKeys']) {

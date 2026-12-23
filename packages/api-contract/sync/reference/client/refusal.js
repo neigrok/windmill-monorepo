@@ -310,6 +310,7 @@ export function onRefused(replica, ctx, entry, result, response) {
   if (entry.orphanOf !== undefined) return refuseOrphan(replica, ctx, entry, 'refuse', result);
   if (result.code === 'clock-skew') return recoverSkew(replica, ctx, entry, response.lastN);
   if (result.code === 'base-unknown') return recoverBase(replica, ctx, entry, response.lastN);
+  if (result.code === 'out-of-turn') return sendAgain(replica, ctx, entry, response.lastN);
   refuse(replica, ctx, entry, 'refuse', result);
 }
 

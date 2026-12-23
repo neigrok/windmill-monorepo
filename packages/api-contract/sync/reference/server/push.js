@@ -14,7 +14,7 @@ function isObject(value) {
 }
 
 // §7.7 step 1: the refusals a client recovers from, sending the write again.
-const RECOVERED = ['clock-skew', 'base-unknown'];
+const RECOVERED = ['clock-skew', 'base-unknown', 'out-of-turn'];
 const PUSH_KEYS = ['account', 'ackThrough', 'intents', 'replica'];
 const REPLICA_ID = /^rp_[0-9a-f]{32}$/;
 
@@ -126,7 +126,7 @@ export function push({ state, registry, product, account = null, credential, req
     }
     // §6.2 step 4: a write whose text's earlier write comes again comes again after it.
     const overtakes = textsOf(intent).some((text) => comingAgain.has(text));
-    const outcome = overtakes ? { result: { s: 'refused', code: 'base-unknown' }, state: work, writes: [], killed: [] }
+    const outcome = overtakes ? { result: { s: 'refused', code: 'out-of-turn' }, state: work, writes: [], killed: [] }
       : admit({ state: work, registry, product, origin: { kind: 'replica', account, replica, n }, intent, serverNow, limits });
     work = outcome.state;
     work.putResult(replica, { n, digest, result: outcome.result, faults: 0 });

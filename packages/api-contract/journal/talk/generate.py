@@ -123,12 +123,15 @@ def save_scenes():
     def wrote(text, over, **fields):
         return {'op': 'write', 't': 'page', 'id': DAY, **({'f': fields} if fields else {}), 'x': {'body': {'text': text, 'from': over}}}
 
+    def answered(**fields):
+        return {'op': 'write', 't': 'page', 'id': DAY, 'f': fields}
+
     def retires(*fields):
         return {'op': 'write', 't': 'journalState', 'id': 'journalState', 'f': {field: 'retired' for field in fields}}
 
     before, first, both = 'Up early.\n', 'Walked to the river.', 'Walked to the river. Cold water.'
     one, whole = placed(before, [first]), placed(before, [both])
-    found, spoken, ended = page(before, mood=7), page(one, 'spoken', 7), page(whole, 'spoken', 7)
+    found, spoken, ended, rated = page(before, mood=7), page(one, 'spoken', 7), page(whole, 'spoken', 7), page(first, 'spoken', 7)
     pressed = mark_of(before, [], [NOON])
     settled = mark_of(before, [first], [NOON + 3900])
     bridged = mark_of(before, [first], [NOON + 4450, NOON + 4500])
@@ -165,6 +168,12 @@ def save_scenes():
               write(None, wrote(before, whole, source='typed'), retires(*first_run)), while_page=digest(whole)),
         scene('Undo on a day that had no page removes it', '', 'typed', None, page(first, 'spoken'), [drawn(page(first, 'spoken'))], NOON + 9000,
               write(None, wrote('', first, source='typed')), while_page=digest(first)),
+        scene('Undo on a day that held an answer and no words leaves the answer', '', 'typed', None, rated, [drawn(rated)], NOON + 9000,
+              write(None, wrote('', first, source='typed')), while_page=digest(first)),
+        scene('signed out, Undo takes the day\'s save back and leaves the answer', '', 'typed', None, rated, [drawn(rated), state(*first_run, 'scales')], NOON + 9000,
+              write(None, answered(mood=7), retires(*first_run, 'scales'), supersede=['g1']), while_page=digest(first), saves=[{'gestureId': 'g1', 'day': DAY}]),
+        scene('signed out, words spoken over a page join the one the device draws', first, 'spoken', alone, page(), [drawn(local), state(*first_run, 'scales')], NOON + 3900,
+              write(alone, wrote(claimed, '', mood=3, source='spoken'), retires(*first_run, 'scales'), supersede=['g1']), saves=[{'gestureId': 'g1', 'day': DAY}]),
         scene('words spoken over a page are sent with it, whatever has come since', first, 'spoken', alone, page(), [drawn(page('Account words.', mood=7))], NOON + 3900,
               write(alone, wrote(first, '', source='spoken'), retires(*first_run))),
         scene('the next settled turn is spoken over the words the take saved', both, 'spoken', None, page(first, 'spoken'), [drawn(joined)], NOON + 6800,
