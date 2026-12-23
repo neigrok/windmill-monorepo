@@ -3091,8 +3091,9 @@ own order (**One sign-in over several stores**, below).
      asked: a later store whose work changed since joins A whole, what was answered Discard with it. A run cut short leaves
      the sign-in pending, and the next one goes on with the stores left. A store that never joined the account the seat is
      bound to joins it the same way.
-  4. **Cancel.** A store a run cut short had bound signs out with Keep, then `pendingSignIn` and the credential go. Every
-     other store keeps its work as it was.
+  4. **Cancel.** The seat lets the sign-in go first: `pendingSignIn` and the credential go, then a store a run cut short had
+     bound signs out with Keep. A Cancel cut short is so a sign-out cut short, and no start goes on with it. Every other
+     store keeps its work as it was.
 
 Then, in one local transaction:
 1. **Discard.** For each decision answered discard, the entries it covers end `discarded`, deletes
@@ -3133,18 +3134,19 @@ Then, in one local transaction:
      sender flushes the outbox for at most `SIGNOUT_FLUSH_MS`, then stops for this replica. A
      request still in flight is abandoned: results that arrive are recorded in the dormant replica,
      or dropped with a deleted one.
-  2. The product's sign-out confirmation MUST state the count of ready and sent entries plus durable
-     pending work held in product device rows, and offer
+  2. The product's sign-out confirmation MUST state the count of ready and sent entries, durable
+     pending work held in product device rows and refused intents, and offer
      Keep or Discard when any remain, and a plain confirm, which is Keep, when none do. The engine
-     exposes the ready, sent and pending counts: a sent entry may already have landed. A product
-     hook identifies its pending device-row keys; each such row counts as one additional work item.
-     Keep covers every entry and device row, counted or not. A Discard covers exactly the work it
-     counted: the engine pins entry local ids and pending device-row keys with their full-value JCS
-     SHA-256 digests, and when they differ at the answer (a result or another edit), it asks again
+     exposes the ready, sent, pending and refused counts: a sent entry may already have landed. A product
+     hook identifies its pending device-row keys; each such row counts as one additional work item. So does each
+     notice (D-17) not dismissed, whose content stands nowhere else.
+     Keep covers every entry, device row and notice, counted or not. A Discard covers exactly the work it
+     counted: the engine pins entry local ids, pending device-row keys with their full-value JCS
+     SHA-256 digests and notice ids, and when they differ at the answer (a result or another edit), it asks again
      with the new count.
   3. The finish, in one local transaction. Acked entries resolve: the server holds them. On Keep:
      delete A's confirmed rows, `SpentId` rows, cursors, `KnownScope` rows and staging, preserve its
-     durable product device rows, and set `state := dormant`; remaining entries and pending work
+     durable product device rows and its notices, and set `state := dormant`; remaining entries and pending work
      resume on the next sign-in as A. A product may name, in an optional hook, the device rows that end with a
      sign-out; Keep deletes those too, in the same transaction, and Cancel none. On Discard:
      delete the replica with its device rows, and its entries end `discarded`. Discard removes them from this device; it
