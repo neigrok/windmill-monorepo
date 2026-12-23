@@ -263,6 +263,25 @@ import WindmillPlatform
     }
   }
 
+  // Where two readings of one thing first differ, by the path to it, and what each says there; none where they agree.
+  func difference<Reading>(_ held: Reading, _ stored: Reading, at path: String = "") -> String? {
+    let (ours, theirs) = (parts(of: held), parts(of: stored))
+    if ours.isEmpty && theirs.isEmpty { return "\(held)" == "\(stored)" ? nil : "\(path): held \(held), stored \(stored)" }
+    for part in ours {
+      guard let other = theirs.first(where: { $0.name == part.name }) else { return "\(path)\(part.name): held \(part.value), stored nothing" }
+      if let found = difference(part.value, other.value, at: path + part.name) { return found }
+    }
+    return theirs.first { part in !ours.contains { $0.name == part.name } }.map { "\(path)\($0.name): held nothing, stored \($0.value)" }
+  }
+
+  // What a reading is made of, each part by its name: the members of an object by their keys, whichever order they stand in.
+  func parts(of reading: Any) -> [(name: String, value: Any)] {
+    if case .object(let members)? = reading as? JSON { return members.keys.sorted().map { (".\($0)", members[$0] ?? .null) } }
+    if case .array(let items)? = reading as? JSON { return parts(of: items) }
+    if reading is JSON { return [] }
+    return Mirror(reflecting: reading).children.enumerated().map { place, child in (child.label.map { ".\($0)" } ?? "[\(place)]", child.value) }
+  }
+
   @Test func aQuestionsAnswerStreamsIntoItsChatAndItsRecordKeepsWhatCoachRead() async throws {
     let phone = try await phone()
     phone.room.faces = true
@@ -358,6 +377,8 @@ import WindmillPlatform
     let tree = phone.planted.tree, rig = step("rig", of: phone).id
     _ = try RoadmapFixture.plant(RoadmapFixture.others[0], opening: tree, by: phone.runner)
     _ = try phone.runner.runAct(AddSubtask(tree: tree, step: ID(RecordID(step("read", of: phone).id)), item: .init(label: "Watch the forecast")))
+    await settle(phone) { phone.room.roadmaps.count == 2 }
+
     let holding = ActionRunner(replica: phone.engine.replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0), holdRemovals: true)
     _ = try holding.runAct(DeleteStep(tree: tree, step: ID(RecordID(rig))))
     await land(phone)
@@ -371,9 +392,11 @@ import WindmillPlatform
     }
     let room = try told(phone.coach), store = try told(phone.runner)
 
-    #expect(try phone.room.standingRoadmaps() != nil && room.answers == store.answers && room.stamps == store.stamps)
-    guard case .failure(let refusal) = room.answers.last else { throw AppFailure(message: "a step under a delete was marked") }
-    #expect(refusal.code == .roadmapNotReady, "the step waits on its Undo")
+    #expect(try phone.room.standingRoadmaps() != nil && phone.room.drawn?.roadmaps.count == 2, "the room answers for both roadmaps, not the store")
+    #expect(room.answers == store.answers, "\(difference(room.answers, store.answers) ?? "")")
+    #expect(room.stamps == store.stamps, "\(difference(room.stamps, store.stamps) ?? "")")
+    let refused = room.answers.last.flatMap { answer in if case .failure(let refusal) = answer { refusal } else { nil } }
+    #expect(refused?.code == .roadmapNotReady && refused?.id == rig, "a step under a delete waits on its Undo")
   }
 
   // A tool sees the turn's last write, though a view that landed for an earlier change comes between: a step made can be
@@ -383,7 +406,7 @@ import WindmillPlatform
     let tree = phone.planted.tree.description, read = step("read", of: phone).id, parts = step("parts", of: phone).id
     let host = RoadmapToolHost(runner: phone.runner, about: tree, standing: phone.coach)
 
-    let created = try host.run("create_node", ["treeId": .string(tree), "label": "Watch the tide", "kind": "learn"])
+    let created = try host.run("create_node", ["treeId": .string(tree), "label": "Watch the tide", "prerequisites": []])
     let tide = try created.answer.get().member("nodeId").asString()
     let linked = try host.run("connect", ["treeId": .string(tree), "nodeId": .string(tide), "prerequisiteId": .string(read)])
     _ = try phone.runner.runAct(ChangeStep(tree: phone.planted.tree, step: ID(RecordID(step("rig", of: phone).id)), changes: .init(label: "Rig her")))
@@ -392,9 +415,10 @@ import WindmillPlatform
     phone.room.observe()
     let shown = try host.run("get_nodes", ["treeId": .string(tree), "nodeIds": [.string(read), .string(tide)], "fields": ["label", "prerequisites"]])
 
-    #expect(linked.receipt != nil)
-    #expect(try shown.answer.get() == ["steps": [["id": .string(read), "label": "Read the sky", "prerequisites": [.string(parts)]],
-                                                ["id": .string(tide), "label": "Watch the tide", "prerequisites": [.string(read)]]]])
+    let told: JSON = ["steps": [["id": .string(read), "label": "Read the sky", "prerequisites": [.string(parts)]],
+                                ["id": .string(tide), "label": "Watch the tide", "prerequisites": [.string(read)]]]]
+    #expect(try linked.answer.get() == [:] && linked.receipt != nil)
+    #expect(try shown.answer.get() == told, "\(difference(shown.answer, .success(told)) ?? "")")
   }
 
   @Test func aCompletionCoachWritesIsItsReceiptAndTheStepIsDone() async throws {
@@ -975,6 +999,7 @@ import WindmillPlatform
     _ = try phone.runner.runAct(BeginRound(left.coach, callId: "AAAAAAAAAAAAAAAAAAAAAA", text: ""))
 
     await phone.coach.recover()
+    phone.coach.ask(in: phone.room, from: .foot)
     phone.chat.thread = filled.thread
 
     let thread = CoachThreadView(coach: phone.coach, roadmap: phone.room, chat: phone.chat, reader: TranscriptReader())
@@ -1041,7 +1066,8 @@ import WindmillPlatform
     let two = try read(short), forty = try read(long)
 
     #expect(two.messages == 2 && forty.messages == 40)
-    #expect(two.asked == forty.asked && two.asked == .init(reads: 1, loads: 5), "\(two.asked) \(forty.asked)")
+    let once = ReadCountingReplica.Counts(reads: 1, loads: 5, clockReads: 1)
+    #expect(two.asked == once && forty.asked == once, "\(two.asked) \(forty.asked)")
   }
 
   // A conversation about the open roadmap, of `turns` questions each answered.
@@ -1069,12 +1095,15 @@ import WindmillPlatform
     await settle(phone)
     let suggested = try #require(proposals(phone).last)
     _ = try phone.runner.runAct(ApplyProposal(suggested.record.id))
+    phone.coach.readApplying()
     _ = try phone.runner.runAct(DeleteConversation(gone))
     await land(phone)
 
     let thread = try #require(phone.chat.thread)
     let stored = try phone.runner.read(CoachThread.scope) { try (Conversation.read($0, thread: thread), CoachHistory.read($0, current: tree)) }
-    #expect(phone.chat.conversation == stored.0 && phone.coach.history(under: tree) == stored.1)
+    let history = phone.coach.history(under: tree)
+    #expect(phone.chat.conversation == stored.0, "\(difference(phone.chat.conversation, stored.0) ?? "")")
+    #expect(history == stored.1, "\(difference(history, stored.1) ?? "")")
     #expect(stored.0?.proposals.map(\.state) == [.replaced, .applied] && stored.1.current.map(\.thread.id) == [thread])
   }
 

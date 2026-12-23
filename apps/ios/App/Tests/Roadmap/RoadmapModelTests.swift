@@ -199,8 +199,8 @@ import SyncTesting
     await shows(model, "open Learn to sail", on: engine)
     let opening = counted.asked
 
-    #expect(landing.reads == 0, "\(landing)")
-    #expect(opening.reads == 2 && opening.loads == 2, "the made rows, and what is kept of a step being written: \(opening)")
+    #expect(landing == .init(), "\(landing)")
+    #expect(opening == .init(reads: 3, loads: 3, clockReads: 3), "the made rows, the landing note and the kept drafts, each once: \(opening)")
   }
 
   // Read as the app starts, the room opens on what it holds with nothing more read. Until then it tells nothing, and keeps no
