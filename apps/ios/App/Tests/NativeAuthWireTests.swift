@@ -224,6 +224,7 @@ nonisolated final class AuthWireProtocol: URLProtocol, @unchecked Sendable {
     #expect(model.account == owner.account && model.sheet == nil && model.appleTicket == nil && model.pendingSignIn == nil)
     #expect(try runtime.replicas.primary.store.read { try $0.device().activeReplica.meta.replica } == replica)
     let requests = AuthWireProtocol.state.withLock { $0.requests }
+    try #require(requests.count == 7)
     for index in [2, 5] {
       let body = try #require(try JSONSerialization.jsonObject(with: requests[index].body!) as? [String: String])
       #expect(body["appleTicket"] == nil && body["sessionTransport"] == "bearer")

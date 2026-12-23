@@ -431,13 +431,13 @@ SQL would leave the scope's digest wrong. The copy drops none.
 
 ## §10 Clients
 
-There is one release, version 17, for gym and journal.
+There is one release, version 17, for gym and journal, on the web and the iPhone. **Android gets none** (the owner, 2026-12-23):
+its builds hear `426` from the switch and work on the device alone.
 
 | App | What version 17 brings |
 |---|---|
 | All | the registry of §6.1, named `gym` |
 | iPhone | the workout's review and the routine check read on the device (§8.2) |
-| Android | **the hello-first rule** (engine.md §2.4): from version 17 a store sends nothing until hello has named its composition, and stops if it names another. Its engine reads the name today, but `SyncRuntime` does not act on it |
 | Web, iPhone | journal's own store, and the carry into it (journal-service.md §10). The web's shared store goes to version 5 with it, which shuts an older tab out (journal-service.md R-13) |
 | Web, iPhone | **a store that waits says so.** A version 17 build that starts before the switch meets a hello that names no composition, and stops with its outbox whole. The iPhone shows that as "update the app" today (`AppRuntime.upgradeRequired`), to someone who just did. It MUST say that nothing is backed up yet |
 | Web | `/v1/me`'s `syncReplica` read as the composition `gym`'s, where `AuthClient` says `windmill` today |
@@ -466,7 +466,7 @@ One window for gym and journal.
   store and be gone when the database is emptied for the copy.
 - The guards of §12 know the window, and the whole of §11.2 has been rehearsed on a scratch stack: stop, unstop, turn, release.
 - Both copies have been rehearsed on production with a rollback until their reports are clean.
-- The version 17 builds are ready: uploaded and tested on the iPhone, built for Android, and the web's bundle built.
+- The version 17 builds are ready: uploaded and tested on the iPhone, and the web's bundle built.
 
 ### §11.2 The window
 
@@ -482,9 +482,9 @@ One window for gym and journal.
 5. **Turn** the routes to the two services, on both hosts: the API host proxies to C++ as well. From here agents write to the new
    services, and a version 16 tab that hears `426` stays stopped until the web's next release. So a fault is mended
    forward (R-10).
-6. **Release** version 17: the web at once, then the iPhone and Android. A hello, a share link and an MCP read through Caddy
+6. **Release** version 17: the web at once, then the iPhone. A hello, a share link and an MCP read through Caddy
    come first.
-7. **Check** on a real iPhone, a real Android phone and the web: a set and a page written on each during the stop appear on
+7. **Check** on a real iPhone and the web: a set and a page written on each during the stop appear on
    the others that carry the product.
 
 **How the steps reach the host.** The stop and the turn are each a file of the host's own, as `roadmap-engine.env` and
@@ -509,20 +509,21 @@ mail.
 
 | Unit | Waits for |
 |---|---|
-| **Census:** a read-only workflow, one with journal's, sealed to the ops key: accounts with gym rows and active ones, the app builds in use, records the import would refuse, rows and receipts by kind, OAuth tokens with no grant, seed rows that differ from §5.3's file | nothing: the owner gave their word on 2026-12-22 |
+| **Census:** a read-only workflow, one with journal's, sealed to the ops key: accounts with gym rows and active ones, the app builds in use, records the import would refuse, rows and receipts by kind, OAuth tokens with no grant, seed rows that differ from §5.3's file | done on 2026-12-22: the import refuses no record, every seed row is §5.3's, and no token lacks its grant. The counts stay with the owner, since this repository is public |
 | **Seed movements** in one file (§5.3) | nothing |
 | **`gym-law`:** version 17's registry, composition and corpus (§6.1), and engine.md §2.4 and A.2 with it | nothing |
 | **`windmill_sync_rows`**, gym's half. Its file, imported by the library, leaves `sync-digest audit` clean and every row equal to the corpus's. Journal's revisions follow | nothing; `revision-budget` for the revisions |
 | **Domain** (§5) | nothing |
 | **Binding**, on the corpus and a differential | the domain, `gym-law`, the vectors of §6.4 |
 | **The guards** (§11.2): the deploy's checks know a stopped engine, the web's preflight asks the service that holds the shared address and judges the version the build position gives, not the shared files' 16, a deploy refuses to run where the turn's files are missing, and one ops workflow stops, unstops and turns | roadmap's cut-over |
-| **Service shell, C++ platform doors** (journal-service.md §16) | roadmap's cut-over |
-| **MCP protocol crate**, taken out of roadmap | roadmap's cut-over |
+| **Service shell, C++ platform doors** (journal-service.md §16) | roadmap's service deployed dark; nothing for the doors |
+| **MCP protocol crate**, taken out of roadmap | roadmap's transcript with every tool |
 | **Actions, MCP, REST** | the binding, the shared shell |
-| **Version 17** in the web, iPhone and Android | roadmap's cut-over, `journal-law` for the entries a store passes over (§3), the services to test against |
+| **Version 17** in the web and the iPhone | the iPhone's redesign for the iPhone, `journal-law` for the entries a store passes over (§3), the services to test against |
 | **Copy, dark launch, rehearsals** | the doors |
 | **The switch**, with journal | version 17 ready, both products' rehearsals, the owner |
 
+**The servers no longer wait for roadmap's switch** (the owner, 2026-12-23); the switches keep their order.
 Journal's units run beside these. Changes to `packages/sync` and to the C++ platform go one at a time.
 
 **The host.** One machine of 3.8 GB carries everything. Gym's database is one more database and role in the one
@@ -579,8 +580,9 @@ moves.
 
 ## §15 For the owner
 
-1. **When is the window?** At an hour the census shows quiet. It is minutes long if both copies are clean.
-2. **Does "no way back" still read right once the census has counted who uses gym and journal?** It was ruled before the
-   count. If other people train or write here, a fault after the switch reaches them too. The new registry, the new name,
-   hello-first on Android and both services all meet real people in the same hour.
+1. **When is the window?** At an hour the census showed quiet, which the owner picks. It is minutes long if both copies
+   are clean, and the census found nothing the import would refuse.
+2. **Does "no way back" still read right, now that the census has counted who uses gym and journal?** It was ruled before
+   the count. If other people train or write here, a fault after the switch reaches them too. The new registry, the new name
+   and both services all meet real people in the same hour.
 3. **Does the host grow before both services are deployed?** The measurement of §12 decides it.

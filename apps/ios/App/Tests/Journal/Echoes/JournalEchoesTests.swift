@@ -499,8 +499,6 @@ import WindmillPlatform
     #expect(fixture.model.introducing == Self.today && fixture.preferences.bool(forKey: "journalFirstEchoSeen"))
     await fixture.model.reload()
     #expect(fixture.model.introducing == Self.today && fixture.model.firstEchoDay == nil)
-    fixture.model.dismissIntroduction()
-    #expect(fixture.model.introducing == nil && fixture.model.sheetDay == Self.today)
     fixture.model.close(); fixture.model.open(Self.today)
     #expect(fixture.model.introducing == nil && !fixture.model.pages.isEmpty)
     #expect(fixture.service.signals.isEmpty)
@@ -595,7 +593,6 @@ import WindmillPlatform
     fixture.service.response.firstEchoEver = true
     await fixture.model.reload()
     fixture.model.toggle(Self.today)
-    fixture.model.dismissIntroduction(); fixture.model.dismissIntroduction()
     fixture.model.expand()
     fixture.model.toggle(Self.today)
     fixture.model.close(); fixture.model.expand()
@@ -608,7 +605,7 @@ import WindmillPlatform
     fixture.model.open(Self.today)
     await fixture.model.answer(.dismiss, day: Self.today)
     #expect(fixture.recorder.entries.withLock { $0.map { ([$0.name] + $0.properties.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }).joined(separator: " ") } } == [
-      "journal_echo_ink action=open", "journal_echo_intro_dismissed", "journal_echo_reader_opened", "journal_echo_ink action=close",
+      "journal_echo_ink action=open", "journal_echo_reader_opened", "journal_echo_ink action=close",
       "journal_echo_ink action=open", "journal_echo_useful", "journal_echo_ink action=close", "journal_echo_ink action=open",
       "journal_echo_opened", "journal_echo_ink action=close", "journal_echo_ink action=open", "journal_echo_dismissed"
     ])

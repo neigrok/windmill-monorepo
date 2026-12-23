@@ -8,13 +8,12 @@ import XCTest
     let app = XCUIApplication()
     app.launchArguments = ["-scenario", "gym-e2e", "-server", server, "-telemetry", "-code-file", session] + (relaunch ? ["-restore-board"] : [])
     app.launch()
+    // The scenario opens Gym on every launch, a moment after the room the phone was left in stands.
     let menu = app.buttons["room-menu"]
-    XCTAssertTrue(menu.waitForHittable(timeout: 20))
-    if menu.label != "Journal" {
-      menu.tap()
-      let journal = app.roomItem("Journal")
-      XCTAssertTrue(journal.waitForExistence(timeout: 5)); journal.tap()
-    }
+    XCTAssertTrue(menu.waitForLabel("Gym", timeout: 30), menu.label)
+    menu.tap()
+    let journal = app.roomItem("Journal")
+    XCTAssertTrue(journal.waitForExistence(timeout: 5)); journal.tap()
     XCTAssertTrue(app.buttons["write-today"].waitForHittable(timeout: 20))
     return app
   }
@@ -30,12 +29,9 @@ import XCTest
 
   // You names whether the account holds everything this phone wrote; it closes again before the next step.
   func assertAccount(_ status: String, in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
-    app.buttons["you"].tap()
-    let you = app.navigationBars["You"]
-    XCTAssertTrue(you.waitForExistence(timeout: 10), file: file, line: line)
+    app.openYou(file: file, line: line)
     XCTAssertTrue(app.staticTexts[status].waitForExistence(timeout: 30), "You reads \(status)", file: file, line: line)
-    you.buttons["Done"].tap()
-    XCTAssertTrue(you.waitForNonExistence(timeout: 5), file: file, line: line)
+    app.closeYou(file: file, line: line)
   }
 
   func testAPageBacksUpWaitsWhileTheServerIsAwayAndBacksUpWhenItAnswers() throws {

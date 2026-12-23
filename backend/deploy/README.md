@@ -265,8 +265,8 @@ must be public.
   Dumps made before the cutover-copy purge retain those copies. The repository defines no scheduled
   database backup. Actions → Ops · backup retention → `list` names the dumps older than 30 days, and
   `delete` removes them; the newest dump of each database that still has its recorded sha256 always
-  stays. A file no backup job names, such as an old cutover's dump, is printed as `left` and never
-  deleted: it is a person's to judge.
+  stays. `delete` passes over a file no backup job names, such as an old cutover's dump, and prints it as
+  `left`: a person judges it, and `delete-left` with a dump's name removes that dump.
   The cutover evidence purge does not touch this directory. Host-managed cron jobs and provider
   backup policies must be checked on the host and with the provider.
 - **DB shell**: `docker compose exec db psql -U windmill windmill`.

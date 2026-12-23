@@ -1363,7 +1363,8 @@ create index if not exists journal_page_user_stamp on journal_page (user_id, sta
 
 -- Superseded bodies, append-only and shown to nobody. Every superseding write prunes this table
 -- inside its own transaction to ten revisions a day, five hundred rows and 8 MB per user, and
--- ninety days of age; nothing else deletes from here.
+-- ninety days of age, and a write that leaves a day with no writing deletes all of that day's;
+-- nothing else deletes from here.
 create table if not exists journal_page_revision (
   user_id       uuid not null references users(id) on delete cascade,
   day           date not null,

@@ -678,10 +678,10 @@ class Admission {
       scope.digest = replaceRow(scope.digest, typedBefore, typedAfter);
     }
     this.writes.push({ key: scopeKey, rows });
-    if (this.product.pruneRevisions && changed.some((record) => record.revisions.length > 0)) {
+    if (this.product.pruneRevisions) {
       this.work.revisions[scopeKey] = this.product.pruneRevisions({
         ...this.context(scopeKey), revisions: this.work.revisions[scopeKey] ?? [],
-        archived: changed.flatMap((record) => record.revisions),
+        archived: changed.flatMap((record) => record.revisions), written: rows,
       });
     }
   }

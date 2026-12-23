@@ -187,6 +187,8 @@ final class AppModel {
       default: rawValue
       }
     }
+    // The sign-in question, which an alert asks over what stands: the phone's work added or discarded, then the discard once more.
+    var asks: Bool { self == .adoption || self == .discardAdoption }
   }
 
   // The catch-up of the replicas a stop left behind: one runs at a time, and a stop that clears while it runs owes one
@@ -276,7 +278,10 @@ final class AppModel {
   var authPaused: Bool { runtime?.authPaused == true }
   // A sign-in the server has verified but the engine has not finished: You carries it until it lands or is given up.
   var signInPending: Bool { pendingSignIn != nil || signInSession?.isComplete == false }
-  var compactAccountSheet: Bool { [.keep, .roomSignIn, .appleQuestion, .appleNoAccount, .appleExpired].contains(sheet) }
+  var offline: Bool { runtime?.online == false }
+  // A step that asks for no typing stands at half height, over the room it was opened from or over You.
+  var compactSignInStep: Bool { [.keep, .roomSignIn, .appleQuestion, .appleNoAccount, .appleExpired].contains(sheet) }
+  var compactAccountSheet: Bool { compactSignInStep && !signingInAgain }
   var editorReadOnly: Bool { working || accountTransition || (!signInDeferred && signInPending) || signOutSession != nil || discardOwed != nil }
   // The gym takes no change while an account leaves this phone: a sign-out held or running, or a closed account's discard.
   func holdGym() { gym.accountChanging = signingOut || signOutSession != nil || discardOwed != nil }
@@ -365,24 +370,43 @@ final class AppModel {
     Task { await subscription.refresh() }
   }
 
-  // You's identity: the name, or the email when no name is set, and the account's one status.
-  var identityTitle: String { account == nil ? String(localized: "Not signed in") : accountName.nilIfEmpty ?? accountEmail }
-  var identityStatus: String? {
-    if updateRequired, account != nil || signInPending { return String(localized: "Syncing paused · update Windmill") }
-    guard account != nil else { return nil }
-    if authPaused { return String(localized: "Syncing paused · sign in again") }
-    let unsent = runtime?.unsentChanges ?? 0
-    return unsent == 0 ? String(localized: "Backed up") : String(localized: "Not backed up yet")
+  // Syncing waits on the person: the account to sign in again, or the app to be updated, for the account or for the
+  // sign-in that is finishing.
+  var syncingPaused: Bool {
+    if updateRequired { return account != nil || signInPending }
+    return account != nil && authPaused
   }
-  // The address is said once: How you sign in's Email row carries it only while the identity shows a name.
-  var emailMethodValue: String? { accountName.isEmpty ? nil : accountEmail }
 
-  // What each room keeps on this phone while signed out, one line for each room that holds something.
-  var phoneHoldings: [(room: Room, summary: String)] {
-    let pages = journal.room?.days.filter { $0.document.isWritten }.count ?? 0
-    let journalSummary = pages == 0 ? nil : String(localized: "\(pages) pages", locale: .app, comment: "The written journal pages this phone holds, in You")
-    return [(Room.journal, journalSummary), (Room.gym, gym.phoneSummary)].compactMap { room, summary in summary.map { (room, $0) } }
+  // You's identity: the account's name, or its email when no name is set, over its one status; signed out, that the work is
+  // only on this phone, over what the phone holds.
+  var identityTitle: String {
+    guard account == nil else { return accountName.nilIfEmpty ?? accountEmail }
+    return phoneHoldings == nil ? String(localized: "Not signed in") : String(localized: "Only on this phone")
   }
+  var identityStatus: String? {
+    if syncingPaused { return String(localized: "Syncing paused") }
+    guard account != nil else { return phoneHoldings }
+    return runtime?.unsentChanges ?? 0 == 0 ? String(localized: "Backed up") : String(localized: "Not backed up yet")
+  }
+
+  // One count for each room that holds something: 3 pages, 1 workout, 1 roadmap.
+  var phoneHoldings: String? {
+    let pages = journal.room?.days.filter { $0.document.isWritten }.count ?? 0
+    let roadmaps = (try? standingRoadmaps()) ?? 0
+    let counts = [
+      pages == 0 ? nil : String(localized: "\(pages) pages", locale: .app, comment: "The written journal pages this phone holds, in You"),
+      gym.phoneCount,
+      roadmaps == 0 ? nil : String(localized: "\(roadmaps) roadmaps", locale: .app),
+    ].compactMap { $0 }
+    return counts.isEmpty ? nil : counts.formatted(.list(type: .and, width: .narrow).locale(.app))
+  }
+
+  // The roadmaps on this phone that stand on their own, read from the store that serves roadmap, its own once roadmap syncs
+  // on its own rails: the Roadmap room lists them only once it has been opened.
+  func standingRoadmaps() throws -> Int {
+    try runtime?.roadmapRunner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil } } ?? 0
+  }
+
   func openRoom(_ room: Room) {
     guard !editorReadOnly else { return }
     if !welcome, selectedRoom == .journal { journal.liftInk() }
@@ -657,9 +681,9 @@ final class AppModel {
 
   // What a room opens the sign-in for: Fork on a shared roadmap's cover or in the attach list (Roadmap · iOS 09.9a, 07.12b),
   // Sign In on a link the phone could not open, which may be the person's own (09.10b), Sign In on the Share sheet (09.2a),
-  // or Talk pressed signed out (Journal · iOS 03T.02).
+  // or Talk pressed signed out (Journal · iOS 03T.02). You opens it for its own paused account, again (Shell · iOS S.5).
   enum RoomSignIn {
-    case fork, link, share, talk
+    case fork, link, share, talk, again
   }
 
   // The shell's sign-in, opened by a room for one of its own verbs, as a sheet of its own: closing it leaves the journal's
@@ -667,6 +691,26 @@ final class AppModel {
   func signIn(for reason: RoomSignIn) {
     guard sheet == nil else { return }
     signInFor = reason; sheet = .roomSignIn
+  }
+
+  // You signs its paused account in again and stands under all of it until the sheet closes: under the step, which leaves
+  // once the account is back or the step is closed, and under the question the sign-in may end in.
+  var signsInOverYou: Bool { signInFor == .again && account != nil }
+  var signingInAgain: Bool { signsInOverYou && sheet != .you && sheet?.asks == false }
+
+  func signInAgain() {
+    guard sheet == .you, account != nil, authPaused else { return }
+    choose("sign_in", screen: "you")
+    error = nil; signInFor = .again; sheet = .roomSignIn
+  }
+
+  // A verified sign-in still attaching Apple keeps what attaches it, for You's Try again.
+  func closeSignInAgain() {
+    guard signingInAgain else { return }
+    choose("close", screen: sheet?.telemetryName ?? "room_sign_in")
+    cancelAuthentication()
+    if pendingSignIn == nil { appleAuthorization = nil }
+    appleTicket = nil; error = nil; sheet = .you
   }
 
   // The shell's sheet closes as its Close or a swipe closes it: an authentication under way ends with it.
@@ -956,6 +1000,7 @@ final class AppModel {
       if reauthenticating { presentSignInResult() }
       else { try await signIn(pending.identity) }
       pendingSignIn = nil; appleAuthorization = nil; error = nil
+      if !signInPending { signInDeferred = false }
       preferences.removeObject(forKey: "pendingAuthMethod"); preferences.removeObject(forKey: "pendingAuthLinked")
       telemetry.event("auth_signed_in", properties: ["method": pending.method, "outcome": pending.linked ? "linked" : "ok"])
     } catch {
@@ -1044,6 +1089,7 @@ final class AppModel {
     do {
       try? await runtime.installation.bind(account: identity.account, token: identity.token)
       setSignInSession(try await runtime.replicas.signIn(account: identity.account, token: identity.token))
+      if !changing { await pauseCleared() }
       if let session = signInSession, !session.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(session) }
       if signInSession?.isComplete == true { try finishCoachAdoption(discard: preferences.bool(forKey: "coachAdoptionDiscard")) }
     }
@@ -1051,12 +1097,24 @@ final class AppModel {
     runtime.updateTelemetryIdentity()
     subscription.sessionRefreshed()
     refreshSubscriptionIfNeeded()
-    if presentResult { presentSignInResult() }
+    // Closed while it finished, a sign-in presents nothing: what the person opened since stands.
+    if presentResult, authGeneration == generation { presentSignInResult() }
   }
 
-  // A sign-in from Where to start? on a phone holding nothing brings the account's rooms back (02c).
+  // A replica says its pause is over a moment after it takes the sign-in again, and until then the account has no token to
+  // read with. What follows that sign-in waits for it, 3 s at most, so a replica that never says so holds no step up.
+  func pauseCleared() async {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while authPaused, ContinuousClock.now < deadline {
+      guard (try? await Task.sleep(for: .milliseconds(20))) != nil else { return }
+    }
+  }
+
+  // A sign-in from Where to start? on a phone holding nothing brings the account's rooms back (02c); one that brings a paused
+  // account back leaves You standing, its status turned.
   func presentSignInResult() {
     if signInSession?.isComplete == false { sheet = .adoption; return }
+    if signsInOverYou { sheet = .you; authSuccess += 1; refresh(); return }
     let returning = welcome
     sheet = nil; welcome = false; refresh()
     guard returning, let account, let restore = SignInRestore(method: pendingSignIn?.method ?? "email",
@@ -1123,6 +1181,8 @@ final class AppModel {
   // The account has left this phone: none of it stays in the model or preferences, and Where to start? opens again.
   func forgetAccount(_ account: String) {
     signOutSession = nil; signInSession = nil; restore = nil; windmillOneOpen = false
+    signInFor = nil; pendingSignIn = nil; signInDeferred = false; appleAuthorization = nil
+    preferences.removeObject(forKey: "pendingAuthMethod"); preferences.removeObject(forKey: "pendingAuthLinked")
     preferences.removeObject(forKey: "accountName:\(account)"); preferences.removeObject(forKey: "accountEmail:\(account)")
     talkStandings.forget()
     journal.liftInk()
@@ -1260,7 +1320,7 @@ final class AppModel {
     case .ok: identityTaken = false
     case .add: await adopt(.add, asked: asked)
     case .discard: choose("discard", screen: "adoption"); sheet = .discardAdoption
-    case .cancelSignIn: cancelAuthentication(); choose("cancel", screen: "adoption"); sheet = nil
+    case .cancelSignIn: cancelAuthentication(); choose("cancel", screen: "adoption"); sheet = signsInOverYou ? .you : nil
     case .cancelDiscard: choose("cancel", screen: "discard_adoption"); sheet = .adoption
     case .confirmDiscard: await adopt(.discard, asked: asked)
     }
@@ -1300,11 +1360,9 @@ final class AppModel {
     if session.decisions.contains(where: { $0.product == Room.roadmap.rawValue }), adoptionAnswers[Room.roadmap.rawValue] == nil,
       let roadmapRunner = runtime?.roadmapRunner {
       do {
-        let (standing, conversations) = try roadmapRunner.read(RoadmapEntry.scope) {
-          (try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil }, try $0.repository(RoadmapDomain.CoachThread.self).all(in: .drawn).count)
-        }
+        let standing = try standingRoadmaps()
         roadmapsMadeSignedOut = standing
-        conversationsMadeSignedOut = conversations
+        conversationsMadeSignedOut = try roadmapRunner.read(RoadmapDomain.CoachThread.scope) { try $0.repository(RoadmapDomain.CoachThread.self).all(in: .drawn).count }
         if standing == 0 { adoptionAnswers[Room.roadmap.rawValue] = .add }
       } catch { reportBoundary("auth_adopt", error: error) }
     }
@@ -1340,7 +1398,7 @@ final class AppModel {
     try finishCoachAdoption(discard: discardGym)
     runtime?.updateTelemetryIdentity()
     journal.document = PageDocument(); journal.dirty = false; journal.editing = false
-    signInSession = nil; clearAdoptionAnswers(); sheet = nil; welcome = false; refresh()
+    signInSession = nil; clearAdoptionAnswers(); sheet = signsInOverYou ? .you : nil; welcome = false; refresh()
   }
 
   // `asked` is what the question named when it was shown: the answer applies to those decisions only.

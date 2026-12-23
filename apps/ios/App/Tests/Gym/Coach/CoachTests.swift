@@ -136,6 +136,28 @@ import SyncTesting
     #expect(connections.failed && connections.rows == nil && !connections.reading && !connections.connectionRequired)
   }
 
+  // You's row and the page it opens share the connections: leaving the page before its read ends leaves the read to the row.
+  @Test func leavingConnectedToolsBeforeItsReadEndsStillFillsTheRowOfYou() async throws {
+    let (gym, rest, _) = try await authed(.stalled)
+    let connections = CoachConnections(gym: gym, rest: rest)
+    let row = Task { await connections.load() }
+    try await settle { CoachTestProtocol.state.withLock { $0.requests.count } == 2 }
+    let page = Task { await connections.load() }
+    try await settle { CoachTestProtocol.state.withLock { $0.requests.count } == 4 }
+
+    page.cancel()
+    try await Task.sleep(for: .milliseconds(50))
+    let reads = CoachTestProtocol.state.withLock { $0.activeByPath }
+    reads["/v1/oauth/grants"]?.respond(200, #"{"grants":[{"clientId":"a","name":"Claude","grantedMs":1790448120000}]}"#)
+    reads["/v1/mcp-keys"]?.respond(200, #"{"keys":[]}"#)
+    try await settle { connections.rows != nil }
+    #expect(connections.summary == ["Claude", "1"] && !connections.reading && !connections.failed)
+
+    rest.cancel()
+    await row.value; await page.value
+    #expect(connections.summary == ["Claude", "1"])
+  }
+
   @Test func connectedLogReadsGrantsAndKeysAsAuthenticatedGetsAndListsBoth() async throws {
     let (gym, rest, _) = try await authed(.http(200, #"{"keys":[{"id":"k","createdMs":1758888000000,"name":"Laptop"}]}"#))
     CoachTestProtocol.state.withLock { $0.replies["/v1/oauth/grants"] = .http(200, #"{"grants":[{"clientId":"a","name":"Claude","grantedMs":1790448120000,"scope":"gym:read"}]}"#) }
@@ -144,6 +166,7 @@ import SyncTesting
     #expect(!connections.failed && !connections.reading && connections.owner == owner)
     #expect(connections.rows == [CoachConnection(id: "grant:a", name: "Claude", created: 1_790_448_120_000, levels: "read", key: false),
                                  CoachConnection(id: "key:k", name: "Laptop", created: 1_758_888_000_000, levels: "whole account", key: true)])
+    #expect(connections.summary == ["Claude, Laptop", "2"], "You names the tools, or counts them where the names do not fit")
     let bearer = "Bearer " + token.value
     #expect(CoachTestProtocol.state.withLock { $0.requests }.sorted { $0.path < $1.path } == [
       .init(path: "/v1/mcp-keys", method: "GET", authorization: bearer, mediaType: nil, body: nil),
