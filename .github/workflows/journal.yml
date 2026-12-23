@@ -5,7 +5,8 @@ name: Journal CI
 # reports from its source and claim journal's rails corpus in packages/api-contract/journal/sync. The service builds
 # against the sync-server library in packages/sync. The differential runs the JS reference's journal under Node: it draws
 # histories of writes over a fixed list of seeds and admits each, and the engine with journal's binding must answer each
-# as it does, on the memory store and on Postgres.
+# as it does, on the memory store and on Postgres. The copy's tests run it over a database of the C++ server's schema, in
+# backend/db, and read that server's registry from gym's copy.
 
 on:
   push:
@@ -13,6 +14,9 @@ on:
     paths:
       - 'services/journal/**'
       - 'services/embedder/embedder.js'
+      - 'services/gym/tools/copy/old_server/journal.registry.json'
+      - 'backend/db/schema.sql'
+      - 'backend/db/old_products.sql'
       - 'packages/sync/**'
       - 'packages/api-contract/journal/sync/**'
       - 'packages/api-contract/sync/reference/**'
@@ -25,6 +29,9 @@ on:
     paths:
       - 'services/journal/**'
       - 'services/embedder/embedder.js'
+      - 'services/gym/tools/copy/old_server/journal.registry.json'
+      - 'backend/db/schema.sql'
+      - 'backend/db/old_products.sql'
       - 'packages/sync/**'
       - 'packages/api-contract/journal/sync/**'
       - 'packages/api-contract/sync/reference/**'
