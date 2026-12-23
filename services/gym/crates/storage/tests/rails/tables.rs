@@ -1,7 +1,15 @@
+use std::sync::Arc;
+
 use binding::binding::GymTables;
 use binding::log_tables::{SetTable, WorkoutTable};
 use binding::receipts::{ReceiptKind, ReceiptTable};
-use domain::ids::{SetId, WorkoutId};
+use domain::ids::{MovementId, SetId, WorkoutId};
+use domain::reads::history::PageCursor;
+use domain::time::EpochMillis;
+#[cfg(postgres_tests)]
+use storage::sets::PgSets;
+#[cfg(postgres_tests)]
+use storage::workouts::PgWorkouts;
 use sync_conformance::families::admit::{AdmitProduct, AdmitVector};
 use sync_conformance::families::corpus_engine::CorpusEngine;
 use sync_conformance::families::sent::SentIntent;
@@ -9,6 +17,7 @@ use sync_conformance::stores::{CorpusStore, InMemory};
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId;
 use sync_core::json::Json;
+use sync_memory::state::ServerState;
 use sync_server::ports::product::Origin;
 use sync_server::ports::store::Store;
 
@@ -174,4 +183,79 @@ async fn a_set_logged_leaves_a_receipt_that_answers_it_again_and_no_other() {
     };
     assert_eq!(edited.reps().count(), 6);
     assert_eq!([repeat(5), repeat(6)], [true, false]);
+}
+
+// John's log read page by page, then the sets of one workout and of a movement, a line each.
+async fn read_log<C, W, S>(stores: &C, workouts: W, sets: S) -> Vec<String>
+where
+    C: CorpusStore<GymSection>,
+    W: WorkoutTable<<C::Store as Store>::Read>,
+    S: SetTable<<C::Store as Store>::Read>,
+{
+    let registry = Arc::clone(GymSection::binding().registry());
+    let state = Log::state(&[Log::new("john", 3, true), Log::new("jane", 2, false)]);
+    let state = ServerState::<GymSection>::seeded(&state, registry).unwrap();
+    let store = stores.seed(state).await.unwrap();
+    let mut read = store.read().await.unwrap();
+
+    let john = AccountId::new("john").unwrap();
+    let second = WorkoutId::new("john-workout-00001").unwrap();
+    let start = EpochMillis::new(Log::start(1));
+    let cursors = [
+        None,
+        Some(PageCursor::new(start, Some(second.clone())).unwrap()),
+        Some(PageCursor::new(start, None).unwrap()),
+        Some(PageCursor::new(EpochMillis::new(Log::start(1) + 1), None).unwrap()),
+    ];
+
+    let mut lines = Vec::new();
+    for cursor in &cursors {
+        let page = workouts.find_page(&mut read, &john, cursor.as_ref(), 2).await.unwrap();
+        let page: Vec<&str> = page.iter().map(|id| id.as_str()).collect();
+        lines.push(page.join(" "));
+    }
+
+    let squat = MovementId::new("back-squat").unwrap();
+    let press = MovementId::new("overhead-press").unwrap();
+    let of_second = sets.find_by_workouts(&mut read, &john, &[second]).await.unwrap();
+    let of_squat = sets.find_by_movements(&mut read, &john, &[squat]).await.unwrap();
+    let of_press = sets.find_by_movements(&mut read, &john, &[press]).await.unwrap();
+
+    let of_second: Vec<&str> = of_second.iter().map(|set| set.id().as_str()).collect();
+    lines.push(of_second.join(" "));
+    lines.push(format!(
+        "{} squats, {} presses",
+        of_squat.len(),
+        of_press.len()
+    ));
+    lines
+}
+
+#[tokio::test]
+async fn a_page_of_the_log_is_the_newest_workouts_before_its_cursor() {
+    let read = read_log(&InMemory, MemoryTables, MemoryTables).await;
+
+    assert_eq!(
+        read,
+        [
+            "john-workout-00003 john-workout-00002",
+            "john-workout-00000",
+            "john-workout-00000",
+            "john-workout-00001 john-workout-00000",
+            "john-set-00001-1 john-set-00001-2 john-set-00001-3",
+            "12 squats, 0 presses",
+        ]
+    );
+}
+
+#[cfg(postgres_tests)]
+#[tokio::test]
+async fn postgres_reads_the_log_as_the_memory_store_does() {
+    let on_postgres = crate::postgres::with_postgres("log_pages", async |stores| {
+        read_log(stores, PgWorkouts::new(), PgSets::new()).await
+    })
+    .await;
+
+    let in_memory = read_log(&InMemory, MemoryTables, MemoryTables).await;
+    assert_eq!(on_postgres, in_memory);
 }

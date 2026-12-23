@@ -1,5 +1,7 @@
 use std::ops::RangeInclusive;
 
+use unicode_normalization::UnicodeNormalization;
+
 use crate::errors::{RecordRef, Refusal, ValueError};
 
 // A load as a record holds it or a write brings it, not judged: today's bounds bind only what a write enters.
@@ -176,8 +178,16 @@ impl Revision {
 pub struct Name(String);
 
 impl Name {
+    pub const BYTES: RangeInclusive<usize> = 1..=240;
+
     pub fn new(text: &str) -> Name {
         Name(text.to_owned())
+    }
+
+    // A name a door is given, composed and trimmed as every client enters one.
+    pub fn entered(typed: &str) -> Result<Name, ValueError> {
+        let entered = EnteredText::new(typed).within_bytes("a name", Name::BYTES)?;
+        Ok(Name(entered.0))
     }
 
     pub fn as_str(&self) -> &str {
@@ -191,24 +201,79 @@ impl Name {
         }
     }
 
-    // JavaScript's blanks, which every client trims by: the byte order mark is one and U+0085 is not.
     pub fn is_blank(&self) -> bool {
-        self.0.chars().all(|letter| {
-            matches!(
-                letter,
-                '\u{9}'..='\u{d}'
-                    | ' '
-                    | '\u{a0}'
-                    | '\u{1680}'
-                    | '\u{2000}'..='\u{200a}'
-                    | '\u{2028}'
-                    | '\u{2029}'
-                    | '\u{202f}'
-                    | '\u{205f}'
-                    | '\u{3000}'
-                    | '\u{feff}'
-            )
-        })
+        self.0.chars().all(EnteredText::is_blank_letter)
+    }
+}
+
+// Text a door is given, as every client enters it: composed to NFC, without the blanks around it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EnteredText(String);
+
+impl EnteredText {
+    pub fn new(typed: &str) -> EnteredText {
+        let composed: String = typed.nfc().collect();
+        EnteredText(composed.trim_matches(EnteredText::is_blank_letter).to_owned())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    pub fn into_text(self) -> String {
+        self.0
+    }
+
+    pub fn within_chars(
+        self,
+        text: &'static str,
+        range: RangeInclusive<usize>,
+    ) -> Result<EnteredText, ValueError> {
+        let length = self.0.chars().count();
+        match range.contains(&length) {
+            true => Ok(self),
+            false => Err(ValueError::TextLength {
+                text,
+                unit: "characters",
+                length,
+                range,
+            }),
+        }
+    }
+
+    pub fn within_bytes(
+        self,
+        text: &'static str,
+        range: RangeInclusive<usize>,
+    ) -> Result<EnteredText, ValueError> {
+        let length = self.0.len();
+        match range.contains(&length) {
+            true => Ok(self),
+            false => Err(ValueError::TextLength {
+                text,
+                unit: "bytes",
+                length,
+                range,
+            }),
+        }
+    }
+
+    // JavaScript's blanks, which every client trims by: the byte order mark is one and U+0085 is not.
+    pub fn is_blank_letter(letter: char) -> bool {
+        matches!(
+            letter,
+            '\u{9}'..='\u{d}'
+                | ' '
+                | '\u{a0}'
+                | '\u{1680}'
+                | '\u{2000}'..='\u{200a}'
+                | '\u{2028}'
+                | '\u{2029}'
+                | '\u{202f}'
+                | '\u{205f}'
+                | '\u{3000}'
+                | '\u{feff}'
+        )
     }
 }
 

@@ -3,6 +3,22 @@
 version = 4
 
 [[package]]
+name = "actions"
+version = "0.0.0"
+dependencies = [
+ "binding",
+ "domain",
+ "sqlx",
+ "storage",
+ "sync_conformance",
+ "sync_core",
+ "sync_memory",
+ "sync_postgres",
+ "sync_server",
+ "tokio",
+]
+
+[[package]]
 name = "allocator-api2"
 version = "0.2.22"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -185,6 +201,7 @@ name = "domain"
 version = "0.0.0"
 dependencies = [
  "serde_json",
+ "unicode-normalization",
 ]
 
 [[package]]

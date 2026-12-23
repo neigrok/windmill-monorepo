@@ -138,6 +138,21 @@ impl<R> Named<R> {
         }
     }
 
+    // Whether a create was made before: any other record under its id keeps the id, and a deleted one does not return.
+    pub fn holds(
+        &self,
+        named: RecordRef,
+        created: &R,
+        is_same: fn(&R, &R) -> bool,
+    ) -> Result<bool, Refusal> {
+        match self {
+            Named::Unknown => Ok(false),
+            Named::Alive(held) if is_same(held, created) => Ok(true),
+            Named::Alive(_) | Named::Foreign => Err(Refusal::IdTaken(named)),
+            Named::Dead => Err(Refusal::RecordDead(named)),
+        }
+    }
+
     // Another account's record answers as one that never was.
     pub fn standing(&self, named: RecordRef) -> Result<&R, Refusal> {
         match self {
@@ -146,6 +161,13 @@ impl<R> Named<R> {
             Named::Unknown | Named::Foreign => Err(Refusal::UnknownRecord(named)),
         }
     }
+}
+
+// What a create comes to: a record to write, or nothing more, where the one it asks for stands already.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Creation<R> {
+    New(R),
+    Standing,
 }
 
 // A record an intent wrote, with what its rule asks of the write that the two rows cannot say.

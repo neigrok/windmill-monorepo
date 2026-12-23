@@ -76,6 +76,18 @@ impl Equipment {
             Equipment::Other => "other",
         }
     }
+
+    // The step of a new movement whose maker names none.
+    pub fn step(self) -> Step {
+        match self {
+            Equipment::Machine => Step(5.0),
+            Equipment::Kettlebell => Step(4.0),
+            Equipment::Dumbbell => Step(2.0),
+            Equipment::Barbell | Equipment::Cable | Equipment::Bodyweight | Equipment::Other => {
+                Step(2.5)
+            }
+        }
+    }
 }
 
 // How many dumbbells a load is lifted by: a pair unless the movement says one.
@@ -223,6 +235,27 @@ impl OwnMovement {
 
     pub fn aliases(&self) -> &Aliases {
         &self.aliases
+    }
+
+    pub fn pattern(&self) -> Pattern {
+        self.pattern
+    }
+
+    pub fn equipment(&self) -> Equipment {
+        self.equipment
+    }
+
+    pub fn step(&self) -> Step {
+        self.step
+    }
+
+    // Whether a create asks for this very movement, whatever name it has taken since.
+    pub fn was_made_as(&self, created: &OwnMovement) -> bool {
+        let was_named = self.name == created.name || self.aliases.0.contains(&created.name);
+        was_named
+            && self.pattern == created.pattern
+            && self.equipment == created.equipment
+            && self.step == created.step
     }
 
     pub fn with_name(self, name: Name) -> OwnMovement {
@@ -425,6 +458,19 @@ impl<'a> Movements<'a> {
         }
 
         self.own.get(id).map(|own| Movement::own(own, said))
+    }
+
+    // Every movement there is to log, by what it trains, then by its name.
+    pub fn all(&self) -> Vec<Movement> {
+        let seeds = self.seeds.all().map(|seed| Movement::seed(seed, self.overrides.get(&seed.id)));
+        let own = self.own.values().map(|own| Movement::own(own, self.overrides.get(&own.id)));
+
+        let mut movements: Vec<Movement> = seeds.chain(own).collect();
+        movements.sort_by(|left, right| {
+            let left_key = (left.pattern.name(), left.name.as_str(), &left.id);
+            left_key.cmp(&(right.pattern.name(), right.name.as_str(), &right.id))
+        });
+        movements
     }
 
     pub fn seed(&self, id: &MovementId) -> Option<&SeedMovement> {

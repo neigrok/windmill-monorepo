@@ -101,6 +101,22 @@ impl PageCursor {
         Ok(PageCursor { at, workout })
     }
 
+    // The page after the one this workout ends.
+    pub fn following(last: &Workout) -> PageCursor {
+        PageCursor {
+            at: last.started_at(),
+            workout: Some(last.id().clone()),
+        }
+    }
+
+    pub fn at(&self) -> EpochMillis {
+        self.at
+    }
+
+    pub fn workout(&self) -> Option<&WorkoutId> {
+        self.workout.as_ref()
+    }
+
     pub fn is_after(&self, workout: &Workout) -> bool {
         (workout.started_at(), Some(workout.id())) < (self.at, self.workout.as_ref())
     }

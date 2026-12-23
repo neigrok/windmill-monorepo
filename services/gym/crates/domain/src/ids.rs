@@ -28,6 +28,20 @@ impl IdText {
     }
 }
 
+// Whose gym it is, by the id the platform's credentials carry.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AccountId(Box<str>);
+
+impl AccountId {
+    pub fn new(value: &str) -> AccountId {
+        AccountId(value.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct WorkoutId(IdText);
 

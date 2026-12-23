@@ -267,6 +267,8 @@ replay compares.
   personal keys stay valid.
 - **Tools.** The 24 that MCP lists today, under their `gym_` names, from `catalog-3.json`: names, descriptions,
   inputs and levels are the file's. `propose_workout_change` stays Coach's own and is not listed.
+- **A key the schema does not declare is refused.** So are the ones `list_routines` answers with and no write takes: a
+  routine's `revision`, `lastTrainedAt` and `pendingProposal`, and a line's `position`. The C++ tools dropped them.
 - **Grants.** `gym:read`, `gym:write`, `gym:delete`, none implying another.
 - **What no tool does,** at any grant: apply a proposal, edit or delete a logged set, write a weigh-in, or read a
   conversation. The actions have no such operation, so no tool can reach one.

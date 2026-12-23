@@ -1,7 +1,7 @@
 use crate::changes::{Change, Changes, NewWorkout};
 use crate::commands::close_stale_workouts::close_stale_workouts;
-use crate::errors::Refusal;
-use crate::ids::WorkoutId;
+use crate::errors::{RecordRef, Refusal};
+use crate::ids::{RoutineId, WorkoutId};
 use crate::intent::Named;
 use crate::routine::Routine;
 use crate::time::EpochMillis;
@@ -23,6 +23,17 @@ pub enum StartAnswer {
     Joined(WorkoutId),
     Standing(WorkoutId),
     Deleted(WorkoutId),
+}
+
+impl StartAnswer {
+    pub fn workout(&self) -> &WorkoutId {
+        match self {
+            StartAnswer::Created(workout)
+            | StartAnswer::Joined(workout)
+            | StartAnswer::Standing(workout)
+            | StartAnswer::Deleted(workout) => workout,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +69,20 @@ impl StartWorkout {
             routine,
             joins_open,
         }
+    }
+
+    // What a door refuses of a workout it would begin: one ahead of the clock, or of a routine that is not there.
+    pub fn refuse_beginning(
+        &self,
+        routine: Option<&RoutineId>,
+        now: EpochMillis,
+    ) -> Result<(), Refusal> {
+        self.started_at.refuse_ahead(now)?;
+        if let (Some(id), Some(routine)) = (routine, &self.routine) {
+            routine.standing(RecordRef::Routine(id.clone()))?;
+        }
+
+        Ok(())
     }
 
     // `held` is what stands under the start's own id, `open` the account's open workouts.

@@ -4,6 +4,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[dependencies]
+# Every client composes a name or a note before it keeps it, so a door does too.
+unicode-normalization = { version = "0.1.26", default-features = false }
+
 [dev-dependencies]
 # The corpus writes estimates to their last digit, which serde_json reads to its last digit only with this feature.
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }

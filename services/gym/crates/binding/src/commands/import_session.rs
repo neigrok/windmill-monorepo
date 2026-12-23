@@ -9,19 +9,19 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope};
 
 use crate::commands::call_args::CallArgs;
-use crate::commands::desk::CommandDesk;
 use crate::declarations::GymType;
+use crate::desk::GymDesk;
 use crate::log_tables::WorkoutTable;
 use crate::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use crate::wire::WireValue;
 
 // `gym.importSession`: a workout that is over, logged whole.
 pub struct ImportSession<W, C> {
-    desk: Arc<CommandDesk<W, C>>,
+    desk: Arc<GymDesk<W, C>>,
 }
 
 impl<W, C> ImportSession<W, C> {
-    pub fn new(desk: Arc<CommandDesk<W, C>>) -> Self {
+    pub fn new(desk: Arc<GymDesk<W, C>>) -> Self {
         Self { desk }
     }
 
@@ -35,7 +35,7 @@ impl<W, C> ImportSession<W, C> {
         C: ReceiptTable<T>,
     {
         let id = CallArgs::new(call.args()).required("id", WireValue::text)?;
-        self.desk.find_receipt(call, ReceiptKind::Import, id, own).await
+        self.desk.find_receipt(call.intent().caller(), ReceiptKind::Import, id, own).await
     }
 
     // The same request again answers with what of it still stands.
@@ -60,8 +60,8 @@ impl<W, C> ImportSession<W, C> {
             set_ids.push(set.required("id", WireValue::text)?);
         }
 
-        let mut rows = self.desk.rows(call);
-        self.desk.find_open(call, &mut rows, locked).await?;
+        let mut rows = self.desk.rows(call.intent().scope());
+        self.desk.find_open(call.intent().caller(), &mut rows, locked).await?;
         rows.find(GymType::Workout, &BTreeSet::from([id]), locked).await?;
         rows.find(GymType::Set, &set_ids.iter().copied().collect(), locked).await?;
 
@@ -91,9 +91,9 @@ impl<W, C> ImportSession<W, C> {
         let sets = args.list("sets")?;
         let sets = sets.iter().map(|set| self.set(&id, set)).collect::<Result<Vec<_>, _>>()?;
 
-        let mut rows = self.desk.rows(call);
-        self.desk.find_open(call, &mut rows, locked).await?;
-        self.desk.find_crossed(call, span, &id, &mut rows, locked).await?;
+        let mut rows = self.desk.rows(call.intent().scope());
+        self.desk.find_open(call.intent().caller(), &mut rows, locked).await?;
+        self.desk.find_crossed(call.intent().caller(), span, &id, &mut rows, locked).await?;
         rows.find_claimed(GymType::Workout, id.as_str(), locked).await?;
         rows.find(GymType::Routine, &routine.into_iter().collect(), locked).await?;
 
@@ -109,7 +109,7 @@ impl<W, C> ImportSession<W, C> {
             .map_err(|refusal| self.desk.refused(refusal))?;
 
         let receipt = Receipt::import(&id, call.sent_args());
-        self.desk.add_receipt(call, receipt, locked).await?;
+        self.desk.add_receipt(call.intent().caller(), receipt, locked).await?;
         Ok(self.desk.answer(call, &changes, &rows))
     }
 

@@ -10,19 +10,19 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope, WriteEntry};
 
 use crate::commands::call_args::CallArgs;
-use crate::commands::desk::CommandDesk;
 use crate::declarations::GymType;
+use crate::desk::GymDesk;
 use crate::log_tables::WorkoutTable;
 use crate::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use crate::wire::WireValue;
 
 // `gym.start`: a workout under the id its device minted, or the one that is open already.
 pub struct Start<W, C> {
-    desk: Arc<CommandDesk<W, C>>,
+    desk: Arc<GymDesk<W, C>>,
 }
 
 impl<W, C> Start<W, C> {
-    pub fn new(desk: Arc<CommandDesk<W, C>>) -> Self {
+    pub fn new(desk: Arc<GymDesk<W, C>>) -> Self {
         Self { desk }
     }
 
@@ -36,7 +36,7 @@ impl<W, C> Start<W, C> {
         C: ReceiptTable<T>,
     {
         let called = CallArgs::new(call.args()).required("id", WireValue::text)?;
-        self.desk.find_receipt(call, ReceiptKind::Start, called, own).await
+        self.desk.find_receipt(call.intent().caller(), ReceiptKind::Start, called, own).await
     }
 
     // A receipt answers by the workout the first call began or joined, whatever has become of it.
@@ -61,8 +61,8 @@ impl<W, C> Start<W, C> {
         let answered = receipt.as_ref().and_then(Receipt::result);
         let resolved = answered.and_then(|id| WorkoutId::new(id).ok()).unwrap_or(called.clone());
 
-        let mut rows = self.desk.rows(call);
-        self.desk.find_open(call, &mut rows, locked).await?;
+        let mut rows = self.desk.rows(call.intent().scope());
+        self.desk.find_open(call.intent().caller(), &mut rows, locked).await?;
         rows.find(
             GymType::Workout,
             &BTreeSet::from([resolved.as_str()]),
@@ -84,11 +84,15 @@ impl<W, C> Start<W, C> {
         let changes = started.changes();
         let standing = match started.answer() {
             StartAnswer::Created(id) => {
-                self.desk.add_receipt(call, Receipt::start(&called, id), locked).await?;
+                self.desk
+                    .add_receipt(call.intent().caller(), Receipt::start(&called, id), locked)
+                    .await?;
                 return Ok(self.desk.answer(call, changes, &rows));
             }
             StartAnswer::Joined(id) => {
-                self.desk.add_receipt(call, Receipt::start(&called, id), locked).await?;
+                self.desk
+                    .add_receipt(call.intent().caller(), Receipt::start(&called, id), locked)
+                    .await?;
                 Some(id)
             }
             StartAnswer::Standing(id) => Some(id),

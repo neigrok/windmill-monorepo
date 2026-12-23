@@ -76,6 +76,22 @@ pub fn log_set(
     Ok(changes)
 }
 
+// A set an agent enters, which the app's own controls would have kept to its movement's floor.
+pub fn refuse_entered_set(set: &LoggedSet, movements: &Movements) -> Result<(), Refusal> {
+    let load = set.load().entered().map_err(Refusal::LoadBound)?;
+    let Some(movement) = movements.find(set.movement()) else {
+        return Err(Refusal::UnknownMovement(set.movement().clone()));
+    };
+
+    if load.is_assisted() && !movement.takes_assistance() {
+        return Err(Refusal::LoadFloor {
+            movement: set.movement().clone(),
+            load,
+        });
+    }
+    Ok(())
+}
+
 // A stored set's instant is changed by a correction alone, which checks it against the workout's own.
 pub fn correct_set(
     stored: &LoggedSet,

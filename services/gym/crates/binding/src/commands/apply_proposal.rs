@@ -9,18 +9,18 @@ use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked, OwnScope};
 
 use crate::commands::call_args::CallArgs;
-use crate::commands::desk::CommandDesk;
 use crate::declarations::GymType;
+use crate::desk::GymDesk;
 use crate::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use crate::wire::WireValue;
 
 // `gym.applyProposal`: the lifter takes a change to a routine as it was proposed.
 pub struct ApplyProposal<W, C> {
-    desk: Arc<CommandDesk<W, C>>,
+    desk: Arc<GymDesk<W, C>>,
 }
 
 impl<W, C> ApplyProposal<W, C> {
-    pub fn new(desk: Arc<CommandDesk<W, C>>) -> Self {
+    pub fn new(desk: Arc<GymDesk<W, C>>) -> Self {
         Self { desk }
     }
 
@@ -35,7 +35,14 @@ impl<W, C> ApplyProposal<W, C> {
         C: ReceiptTable<T>,
     {
         let id = CallArgs::new(call.args()).required("proposalId", WireValue::text)?;
-        self.desk.find_receipt(call, ReceiptKind::RoutineProposal, id, own).await
+        self.desk
+            .find_receipt(
+                call.intent().caller(),
+                ReceiptKind::RoutineProposal,
+                id,
+                own,
+            )
+            .await
     }
 
     pub async fn run<T, L>(
@@ -50,7 +57,7 @@ impl<W, C> ApplyProposal<W, C> {
         let args = CallArgs::new(call.args());
         let id = args.required("proposalId", WireValue::routine_proposal_id)?;
 
-        let mut rows = self.desk.rows(call);
+        let mut rows = self.desk.rows(call.intent().scope());
         rows.find(
             GymType::RoutineProposal,
             &BTreeSet::from([id.as_str()]),
@@ -70,7 +77,13 @@ impl<W, C> ApplyProposal<W, C> {
         let changes = ApplyRoutineProposal::new(id.clone())
             .run(&held, routine.alive(), self.desk.now(call))
             .map_err(|refusal| self.desk.refused(refusal))?;
-        self.desk.add_receipt(call, Receipt::routine_proposal(&id), locked).await?;
+        self.desk
+            .add_receipt(
+                call.intent().caller(),
+                Receipt::routine_proposal(&id),
+                locked,
+            )
+            .await?;
 
         // A routine that ends is told by the pull, and its proposal ends with it.
         match held.alive().map(RoutineProposal::intent) {

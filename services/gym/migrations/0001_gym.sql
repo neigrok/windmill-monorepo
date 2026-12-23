@@ -45,3 +45,13 @@ create table gym.receipts (
   result  text,
   primary key (account, kind, id)
 );
+
+-- The link a workout is read by, one at most. It goes with its workout, in the write that ends the workout.
+create table gym.session_shares (
+  account    text collate "C" not null,
+  session    text collate "C" not null,
+  token      text collate "C" not null unique,
+  expires_at bigint not null,
+  primary key (account, session),
+  foreign key (account, session) references gym.sessions (account, id) on delete cascade
+);

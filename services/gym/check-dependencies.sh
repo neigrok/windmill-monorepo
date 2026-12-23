@@ -49,7 +49,7 @@ copy -> sync_server
 copy -> sync_postgres'
 
 # Crates domain may depend on outside its tests, one per line. Each addition is a reviewed decision.
-DOMAIN_ALLOWED_CRATES=''
+DOMAIN_ALLOWED_CRATES='unicode-normalization'
 
 # The source of each crate whose code runs on the storage the engine lends the product, one per line, read by the
 # library's own product rules: no `sync.*` table, no advisory lock, no engine module of

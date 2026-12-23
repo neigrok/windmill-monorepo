@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::errors::ValueError;
+use crate::errors::{Refusal, ValueError};
 
 // An instant the lifter's wall clock reads, as the wire carries it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -11,8 +11,27 @@ impl EpochMillis {
     // 9999-12-31T23:59:59Z, the last instant a store's timestamp and a wire's date both hold.
     pub const MAX: EpochMillis = EpochMillis(253_402_300_799_000);
 
+    // How far ahead of the server's clock an agent's may run.
+    pub const SLACK: Duration = Duration::from_secs(5 * 60);
+
     pub fn new(millis: u64) -> EpochMillis {
         EpochMillis(millis)
+    }
+
+    // An instant a door is given: a real one, which the epoch itself never is.
+    pub fn entered(millis: i64) -> Result<EpochMillis, ValueError> {
+        match u64::try_from(millis) {
+            Ok(entered) if (1..=EpochMillis::MAX.0).contains(&entered) => Ok(EpochMillis(entered)),
+            Ok(_) | Err(_) => Err(ValueError::Instant { millis }),
+        }
+    }
+
+    pub fn refuse_ahead(self, now: EpochMillis) -> Result<(), Refusal> {
+        if self > now.after(EpochMillis::SLACK) {
+            return Err(Refusal::ClockAhead { at: self, now });
+        }
+
+        Ok(())
     }
 
     pub fn millis(self) -> u64 {

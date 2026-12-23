@@ -102,8 +102,8 @@ MCP, each an array of `{case, seat, now, zone, given, call: {name, input}, expec
   a refusal just outside the load bound (±2,000 kg), which no schema states.
 - `list_sessions.json` adds a case for each part of its row: the heaviest set and the best estimate on different
   movements, a tie across movements, and each source of `routineName`. The fields `list_routines` answers with
-  that a write ignores are not in the write schemas, so no case sends them; that a day read back over MCP is a day
-  sent is the server door's own test (`GymToolsTest.cpp`).
+  that no write takes are not in the write schemas, so no case sends them. The gym service refuses a call that sends
+  one, as it refuses any key a schema does not declare, and its own test of every tool pins it.
 - `start_session`, `log_set`, `log_sets`, `import_session`, `finish_session` and `update_exercise`
   are withheld from Coach; their files hold the refusals of their bounds and the load bound alone, for the server
   executor, which runs them for MCP.

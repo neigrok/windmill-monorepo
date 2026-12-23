@@ -51,6 +51,11 @@ impl Routine {
         self.revision
     }
 
+    // Whether it is the same day of the program: its name, its place and its lines.
+    pub fn reads_as(&self, other: &Routine) -> bool {
+        self.name == other.name && self.position == other.position && self.entries == other.entries
+    }
+
     pub fn asks_for(&self, movement: &MovementId) -> bool {
         self.entries.iter().any(|entry| entry.movement() == movement)
     }

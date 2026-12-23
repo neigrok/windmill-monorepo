@@ -47,6 +47,48 @@ impl PgSets {
 }
 
 impl<H: PgHandle> SetTable<H> for PgSets {
+    async fn find_by_workouts(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        workouts: &[WorkoutId],
+    ) -> Result<Vec<SetRow>, StoreFault> {
+        let workouts: Vec<&str> = workouts.iter().map(|id| id.as_str()).collect();
+
+        let found = sqlx::query(
+            "select id, session, exercise, number, load_kg::text as load_kg, reps, completed_at
+             from gym.sets where account = $1 and session = any($2::text[]) order by id",
+        )
+        .bind(account.as_str())
+        .bind(workouts)
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        found.iter().map(Self::stored_row).collect()
+    }
+
+    async fn find_by_movements(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        movements: &[MovementId],
+    ) -> Result<Vec<SetRow>, StoreFault> {
+        let movements: Vec<&str> = movements.iter().map(|id| id.as_str()).collect();
+
+        let found = sqlx::query(
+            "select id, session, exercise, number, load_kg::text as load_kg, reps, completed_at
+             from gym.sets where account = $1 and exercise = any($2::text[]) order by id",
+        )
+        .bind(account.as_str())
+        .bind(movements)
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        found.iter().map(Self::stored_row).collect()
+    }
+
     async fn find_all(
         &self,
         handle: &mut H,

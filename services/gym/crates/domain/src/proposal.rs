@@ -386,8 +386,12 @@ pub struct Proposal<I> {
     id: I,
     changes: Diff,
     source: ProposalSource,
+    summary: String,
+    created_at: Option<EpochMillis>,
     base_revision: Option<Revision>,
+    change_count: Option<u32>,
     state: ProposalState<I>,
+    settled_at: Option<EpochMillis>,
 }
 
 impl<I: Clone + PartialEq> Proposal<I> {
@@ -396,8 +400,12 @@ impl<I: Clone + PartialEq> Proposal<I> {
             id,
             changes,
             source,
+            summary: String::new(),
+            created_at: None,
             base_revision: None,
+            change_count: None,
             state: ProposalState::Pending,
+            settled_at: None,
         }
     }
 
@@ -413,13 +421,35 @@ impl<I: Clone + PartialEq> Proposal<I> {
         &self.source
     }
 
+    // Why, in the words of whoever proposed it, where they gave any.
+    pub fn summary(&self) -> &str {
+        &self.summary
+    }
+
+    pub fn created_at(&self) -> Option<EpochMillis> {
+        self.created_at
+    }
+
     // The revision it was proposed over, which the server freezes as it lands.
     pub fn base_revision(&self) -> Option<Revision> {
         self.base_revision
     }
 
+    // Counted by the server as it lands, a rename among the changes.
+    pub fn change_count(&self) -> Option<u32> {
+        self.change_count
+    }
+
     pub fn state(&self) -> &ProposalState<I> {
         &self.state
+    }
+
+    pub fn is_pending(&self) -> bool {
+        self.state == ProposalState::Pending
+    }
+
+    pub fn settled_at(&self) -> Option<EpochMillis> {
+        self.settled_at
     }
 
     // What the verdict makes of it: nothing more where it was given before. `outdated` is why an edit left it behind.
@@ -475,8 +505,33 @@ impl<I: Clone + PartialEq> Proposal<I> {
         }
     }
 
+    pub fn with_summary(self, summary: String) -> Proposal<I> {
+        Proposal { summary, ..self }
+    }
+
+    pub fn with_created_at(self, created_at: EpochMillis) -> Proposal<I> {
+        Proposal {
+            created_at: Some(created_at),
+            ..self
+        }
+    }
+
+    pub fn with_change_count(self, change_count: u32) -> Proposal<I> {
+        Proposal {
+            change_count: Some(change_count),
+            ..self
+        }
+    }
+
     pub fn with_state(self, state: ProposalState<I>) -> Proposal<I> {
         Proposal { state, ..self }
+    }
+
+    pub fn with_settled_at(self, settled_at: EpochMillis) -> Proposal<I> {
+        Proposal {
+            settled_at: Some(settled_at),
+            ..self
+        }
     }
 
     pub fn without_thread(self) -> Proposal<I> {
@@ -520,6 +575,7 @@ pub struct RoutineProposal {
     routine: RoutineId,
     intent: RoutineIntent,
     name: Name,
+    base_name: Option<Name>,
     proposal: Proposal<RoutineProposalId>,
 }
 
@@ -534,6 +590,7 @@ impl RoutineProposal {
             routine,
             intent,
             name,
+            base_name: None,
             proposal,
         }
     }
@@ -556,6 +613,18 @@ impl RoutineProposal {
 
     pub fn proposal(&self) -> &Proposal<RoutineProposalId> {
         &self.proposal
+    }
+
+    // The name the routine had as this was proposed, which the server freezes as it lands.
+    pub fn base_name(&self) -> Option<&Name> {
+        self.base_name.as_ref()
+    }
+
+    pub fn with_base_name(self, base_name: Name) -> RoutineProposal {
+        RoutineProposal {
+            base_name: Some(base_name),
+            ..self
+        }
     }
 
     // Whether the routine moved past the revision this was proposed over, or is gone.

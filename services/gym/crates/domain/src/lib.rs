@@ -13,6 +13,7 @@ pub mod reads;
 pub mod routine;
 pub mod rows;
 pub mod rules;
+pub mod share;
 pub mod time;
 pub mod values;
 pub mod workout;

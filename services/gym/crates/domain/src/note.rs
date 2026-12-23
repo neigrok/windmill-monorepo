@@ -1,3 +1,6 @@
+use std::cmp::Ordering;
+use std::ops::RangeInclusive;
+
 use crate::ids::NoteId;
 use crate::time::EpochMillis;
 use crate::values::Name;
@@ -13,6 +16,10 @@ pub struct Note {
 }
 
 impl Note {
+    pub const MOST: usize = 10;
+    pub const TITLE_CHARS: RangeInclusive<usize> = 1..=60;
+    pub const BODY_BYTES: RangeInclusive<usize> = 0..=500;
+
     pub fn new(id: NoteId, title: Name, body: String, order: String) -> Note {
         Note {
             id,
@@ -21,6 +28,11 @@ impl Note {
             order,
             updated_at: None,
         }
+    }
+
+    // The page's order: a note from before keys were kept has none, and stands before every one that does.
+    pub fn compare_place(&self, other: &Note) -> Ordering {
+        self.order.cmp(&other.order).then_with(|| self.id.cmp(&other.id))
     }
 
     pub fn id(&self) -> &NoteId {

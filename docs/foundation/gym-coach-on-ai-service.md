@@ -131,11 +131,11 @@ own executors and MCP. (R-11)
   `limit`, `review`. One whose absence means something no value says (every routine, the first
   page, keep the name, no summary, the equipment's step) is required and takes `null`. A field of a
   routine's or a workout's line stays optional.
-- The fields `list_routines` returns that a write ignores (a line's `position`; a new routine's
-  `revision`, `lastTrainedAt` and `pendingProposal`) are not declared on `create_routine` and
+- The fields `list_routines` returns that no write takes (a line's `position`; a routine's `revision`,
+  `lastTrainedAt` and `pendingProposal`) are not declared on `create_routine` and
   `propose_routine_change`, where they would spend strict mode's room on nothing. MCP, the one door
-  the server hosts, drops exactly those from the two tools' arguments before it checks them, so a day a model reads back is a day sent wherever
-  the model is not held to the schema. A device turn declares both tools strict, so its model never
+  the server hosts, refuses them as it refuses any key a schema does not declare, so a model that reads
+  a day sends it back without them. A device turn declares both tools strict, so its model never
   sends them.
 - The corpora for `catalog/3` are `abilities-3/`, and every executor claims them: the server's, Swift's, Kotlin's
   and the web's. The withheld abilities whose bounds moved have a file of refusals there, for the server executor,

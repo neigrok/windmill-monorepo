@@ -6,6 +6,7 @@ mod damaged_rows;
 mod database;
 mod differential;
 mod erasures;
+mod order_keys;
 mod registries;
 mod statement_faults;
 mod states;

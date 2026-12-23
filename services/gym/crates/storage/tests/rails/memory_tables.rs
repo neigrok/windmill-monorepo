@@ -1,6 +1,7 @@
 use binding::log_tables::{SetRow, SetTable, WorkoutRow, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
-use domain::ids::{SetId, WorkoutId};
+use domain::ids::{MovementId, SetId, WorkoutId};
+use domain::reads::history::PageCursor;
 use domain::workout::Span;
 use sync_core::id::AccountId;
 use sync_memory::store::{MemoryProductStorage, MemoryRead};
@@ -67,6 +68,26 @@ impl<H: SectionHandle> WorkoutTable<H> for MemoryTables {
         Ok(crossed.min_by_key(|row| (row.started_at(), row.id())).map(|row| row.id().clone()))
     }
 
+    async fn find_page(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        cursor: Option<&PageCursor>,
+        count: usize,
+    ) -> Result<Vec<WorkoutId>, StoreFault> {
+        let mut rows = WorkoutTable::find_all(self, handle, account).await?;
+        rows.retain(|row| {
+            cursor.is_none_or(|cursor| {
+                (row.started_at(), Some(row.id())) < (cursor.at(), cursor.workout())
+            })
+        });
+        rows.sort_by(|left, right| {
+            (right.started_at(), right.id()).cmp(&(left.started_at(), left.id()))
+        });
+
+        Ok(rows.iter().take(count).map(|row| row.id().clone()).collect())
+    }
+
     async fn find_all(
         &self,
         handle: &mut H,
@@ -108,6 +129,28 @@ impl<H: SectionHandle> WorkoutTable<H> for MemoryTables {
 }
 
 impl<H: SectionHandle> SetTable<H> for MemoryTables {
+    async fn find_by_workouts(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        workouts: &[WorkoutId],
+    ) -> Result<Vec<SetRow>, StoreFault> {
+        let mut rows = SetTable::find_all(self, handle, account).await?;
+        rows.retain(|row| workouts.contains(row.workout()));
+        Ok(rows)
+    }
+
+    async fn find_by_movements(
+        &self,
+        handle: &mut H,
+        account: &AccountId,
+        movements: &[MovementId],
+    ) -> Result<Vec<SetRow>, StoreFault> {
+        let mut rows = SetTable::find_all(self, handle, account).await?;
+        rows.retain(|row| movements.contains(row.movement()));
+        Ok(rows)
+    }
+
     async fn find_all(
         &self,
         handle: &mut H,

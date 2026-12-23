@@ -10,6 +10,7 @@ use crate::ids::{
 };
 use crate::intent::ServerField;
 use crate::movement::Step;
+use crate::note::Note;
 use crate::proposal::Outdated;
 use crate::time::{Day, EpochMillis};
 use crate::values::{Load, SetNumber};
@@ -72,6 +73,16 @@ pub enum ValueError {
     Day {
         text: String,
     },
+    Instant {
+        millis: i64,
+    },
+    EditEmpty,
+    TextLength {
+        text: &'static str,
+        unit: &'static str,
+        length: usize,
+        range: RangeInclusive<usize>,
+    },
 }
 
 impl fmt::Display for ValueError {
@@ -122,6 +133,28 @@ impl fmt::Display for ValueError {
                     "a day is written as 2026-01-31, and {text:?} is not"
                 )
             }
+            ValueError::Instant { millis } => write!(
+                formatter,
+                "an instant is 1 to {} epoch milliseconds, and {millis} is not",
+                EpochMillis::MAX.millis()
+            ),
+            ValueError::EditEmpty => {
+                write!(
+                    formatter,
+                    "an edit names what it changes, and this one names nothing"
+                )
+            }
+            ValueError::TextLength {
+                text,
+                unit,
+                length,
+                range,
+            } => write!(
+                formatter,
+                "{text} is {} to {} {unit}, and this one is {length}",
+                range.start(),
+                range.end()
+            ),
         }
     }
 }
@@ -215,6 +248,7 @@ pub enum RecordRef {
     Workout(WorkoutId),
     RoutineProposal(RoutineProposalId),
     WorkoutProposal(WorkoutProposalId),
+    Set(SetId),
 }
 
 impl fmt::Display for RecordRef {
@@ -230,6 +264,7 @@ impl fmt::Display for RecordRef {
             RecordRef::WorkoutProposal(id) => {
                 write!(formatter, "workout proposal {}", id.as_str())
             }
+            RecordRef::Set(id) => write!(formatter, "set {}", id.as_str()),
         }
     }
 }
@@ -346,6 +381,10 @@ pub enum Refusal {
         started_at: EpochMillis,
         finished_at: EpochMillis,
     },
+    SetBeforeWorkout {
+        completed_at: EpochMillis,
+        started_at: EpochMillis,
+    },
     SetNamedTwice(SetId),
     SetNumberTwice {
         movement: MovementId,
@@ -385,6 +424,21 @@ pub enum Refusal {
         day: Day,
         latest: Day,
     },
+
+    IdTaken(RecordRef),
+    EditRepeatDiffers(MovementId),
+    ClockAhead {
+        at: EpochMillis,
+        now: EpochMillis,
+    },
+    NotesFull {
+        count: usize,
+    },
+    ProposalChangesNothing(RoutineId),
+    SetRefused {
+        set: SetId,
+        because: Box<Refusal>,
+    },
 }
 
 impl Refusal {
@@ -418,6 +472,8 @@ impl Refusal {
             | Refusal::SetNumberTwice { .. }
             | Refusal::SetMovementChanged { .. }
             | Refusal::CorrectionEmpty(_)
+            | Refusal::NotesFull { .. }
+            | Refusal::ProposalChangesNothing(_)
             | Refusal::ProposalSourceForeign
             | Refusal::ProposalUnguarded(_)
             | Refusal::ProposalLines { .. }
@@ -433,12 +489,17 @@ impl Refusal {
             Refusal::WorkoutOpen(_) => Reason::WorkoutOpen,
             Refusal::WorkoutOverlap { crossed } => Reason::WorkoutOverlap { crossed },
             Refusal::WorkoutHeld(_) => Reason::WorkoutHeld,
-            Refusal::WorkoutIdTaken(_) => Reason::IdTaken,
+            Refusal::WorkoutIdTaken(_) | Refusal::IdTaken(_) | Refusal::EditRepeatDiffers(_) => {
+                Reason::IdTaken
+            }
             Refusal::FinishBeforeStart { .. }
             | Refusal::FinishAhead { .. }
             | Refusal::FinishUndated { .. }
             | Refusal::SetOutsideWorkout { .. }
+            | Refusal::ClockAhead { .. }
+            | Refusal::SetBeforeWorkout { .. }
             | Refusal::WeighInAhead { .. } => Reason::BadInstant,
+            Refusal::SetRefused { because, .. } => because.reason(),
             Refusal::PlanLogged(movement) => Reason::PlanLogged(movement),
             Refusal::ProposalSettled { state } => Reason::ProposalSettled { state },
             Refusal::ProposalSuperseded(outdated) => Reason::ProposalSuperseded(*outdated),
@@ -712,6 +773,47 @@ impl fmt::Display for Refusal {
                 latest.text(),
                 day.text()
             ),
+
+            Refusal::IdTaken(named) => {
+                write!(
+                    formatter,
+                    "{named} is there already and is not the one sent"
+                )
+            }
+            Refusal::EditRepeatDiffers(movement) => write!(
+                formatter,
+                "the request id was used for another edit than this one of movement {}",
+                movement.as_str()
+            ),
+            Refusal::ClockAhead { at, now } => write!(
+                formatter,
+                "{} is {} ms after now, which is {}",
+                at.millis(),
+                at.since(*now).as_millis(),
+                now.millis()
+            ),
+            Refusal::NotesFull { count } => write!(
+                formatter,
+                "Coach keeps {} notes at most, and there are {count}",
+                Note::MOST
+            ),
+            Refusal::SetBeforeWorkout {
+                completed_at,
+                started_at,
+            } => write!(
+                formatter,
+                "{} is before the workout began, at {}",
+                completed_at.millis(),
+                started_at.millis()
+            ),
+            Refusal::ProposalChangesNothing(routine) => write!(
+                formatter,
+                "routine {} reads as the proposal would leave it",
+                routine.as_str()
+            ),
+            Refusal::SetRefused { set, because } => {
+                write!(formatter, "set {}: {because}", set.as_str())
+            }
         }
     }
 }

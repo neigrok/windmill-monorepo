@@ -1,6 +1,8 @@
 use std::future::Future;
 
-use domain::ids::{RoutineProposalId, WorkoutId, WorkoutProposalId};
+use domain::commands::save_note::{FirstSave, NotePlace, SaveNote};
+use domain::commands::update_movement::UpdateMovement;
+use domain::ids::{NoteId, RoutineProposalId, WorkoutId, WorkoutProposalId};
 use domain::workout::LoggedSet;
 use sync_core::id::AccountId;
 use sync_core::json::{Json, ObjectBuilder};
@@ -135,17 +137,63 @@ impl Receipt {
 
     // A set as it was first logged, by a phone or a door alike, so either can send it again through the other.
     pub fn set(set: &LoggedSet) -> Self {
-        let request = ObjectBuilder::new()
-            .str("id", set.id().as_str())
-            .str("exerciseId", set.movement().as_str())
-            .json("weightKg", WireJson::load(set.load()))
-            .json("reps", WireJson::count(set.reps().count()))
-            .str("note", set.note())
-            .json("completedAt", WireJson::instant(set.completed_at()))
-            .object();
-
+        let request = WireJson::performed_set(set);
         let digest = RequestDigest::Request(RequestHash::set(&request, set.workout().as_str()));
         Self::new(ReceiptKind::Set, set.id().as_str(), Some(digest), None)
+    }
+
+    // Of the text its hash alone, so a deleted note is gone from here too, and what else its answer said: the place.
+    pub fn note(save: &SaveNote, place: &NotePlace) -> Self {
+        let answered = format!("{} {}", place.position(), place.note().as_str());
+        Self::new(
+            ReceiptKind::Note,
+            save.id().as_str(),
+            Some(RequestDigest::Request(Self::note_hash(save))),
+            Some(&answered),
+        )
+    }
+
+    pub fn note_hash(save: &SaveNote) -> RequestHash {
+        let request = ObjectBuilder::new()
+            .str("title", save.title().as_str())
+            .str("body", save.body())
+            .object();
+        RequestHash::canonical(&request)
+    }
+
+    // What the first save under this id came to, beside the one asked for now.
+    pub fn first_save(&self, save: &SaveNote) -> Option<FirstSave> {
+        let (position, note) = self.result()?.split_once(' ')?;
+        let place = NotePlace::new(NoteId::new(note).ok()?, position.parse().ok()?);
+
+        let asked = RequestDigest::Request(Self::note_hash(save));
+        Some(FirstSave::new(place, self.digest == Some(asked)))
+    }
+
+    pub fn movement(request_id: &str, update: &UpdateMovement) -> Self {
+        let digest = RequestDigest::Request(Self::movement_hash(update));
+        Self::new(ReceiptKind::Movement, request_id, Some(digest), None)
+    }
+
+    pub fn movement_hash(update: &UpdateMovement) -> RequestHash {
+        let request = ObjectBuilder::new().str("exerciseId", update.movement().as_str());
+        let request = match update.name() {
+            Some(name) => request.str("name", name.as_str()),
+            None => request,
+        };
+        let request = match update.equipment() {
+            Some(equipment) => request.str("equipment", equipment.name()),
+            None => request,
+        };
+        let request = match update.load_count() {
+            Some(load_count) => request.json("loadCount", WireJson::count(load_count.count())),
+            None => request,
+        };
+        RequestHash::canonical(&request.object())
+    }
+
+    pub fn answers_update(&self, update: &UpdateMovement) -> bool {
+        self.digest == Some(RequestDigest::Request(Self::movement_hash(update)))
     }
 
     pub fn kind(&self) -> ReceiptKind {
@@ -179,6 +227,10 @@ impl Receipt {
             None => false,
         };
         is_same_request && self.result() == Some(workout.as_str())
+    }
+
+    pub fn answers_logged(&self, set: &LoggedSet) -> bool {
+        self.answers_set(&WireJson::performed_set(set), set.workout())
     }
 
     pub fn answers_set(&self, request: &Json, workout: &WorkoutId) -> bool {

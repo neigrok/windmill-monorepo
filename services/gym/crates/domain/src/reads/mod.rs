@@ -2,6 +2,7 @@ pub mod estimate;
 pub mod history;
 pub mod last_time;
 pub mod log;
+pub mod program;
 pub mod progress;
 pub mod receipt;
 pub mod record;
