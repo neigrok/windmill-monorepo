@@ -14,7 +14,8 @@ const union = (stamps, more) => [...stamps, ...more.filter((stamp) => !holdsStam
 
 // `latest` is the document as last written and `stamp` its content stamp. `seen` are the content stamps of the pages whose
 // writing it holds: the confirmed one it was written over, and its own saves, which a server may have admitted. `over` are
-// the texts it was written over, each as a prediction keeps its base: by its rev, or whole.
+// the texts it was written over, each as a prediction keeps its base: by its rev, or whole. A device that held no page of the
+// day has written over none.
 export class UnsentPage {
   constructor({ latest, stamp, seen, over }) {
     Object.assign(this, { latest, stamp, seen, over });
@@ -66,9 +67,11 @@ export class UnsentPage {
     if (page === null || (page.stamp && holdsStamp(this.seen, page.stamp))) return { outcome: "saved", document: latest };
 
     const { document, stamp, rev, clearedOver } = page;
-    // A clearing takes this writing only where it was made on it. One that names nothing takes all written before it.
-    const hasSeenThis = clearedOver ? compareDocumentStamps(this.stamp, clearedOver) === 0 : stamp && compareDocumentStamps(this.stamp, stamp) < 0;
-    if (isBlank(document.body) && hasSeenThis) return { outcome: "cleared", document };
+    // A clearing takes this writing only where it was made on it. One that names nothing takes what was written before it over a
+    // page the device held, and no words of a day it held nothing for.
+    const isEarlier = stamp && compareDocumentStamps(this.stamp, stamp) < 0;
+    const isTaken = clearedOver ? compareDocumentStamps(this.stamp, clearedOver) === 0 : isEarlier && this.over.length > 0;
+    if (isBlank(document.body) && isTaken) return { outcome: "cleared", document };
 
     const isTextSeen = this.over.some((base) => (base.rev === undefined ? base.text === document.body : base.rev === rev));
     if (isTextSeen) return { outcome: "saved", document: normalized({ ...join.document(document, latest), body: latest.body }) };

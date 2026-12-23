@@ -58,6 +58,35 @@ test("a refused save an older build left is added once, however often the run is
   assert.deepEqual(notices, [["too-large", "2026-10-01"]]);
 });
 
+test("a day not yet read ends as version 16's claim of it does, saved before the first pull or typed before it and saved after", () => {
+  const accounts = {
+    "no page": [],
+    "a page": [["Account words", { mood: 7, source: "spoken" }]],
+    "a page of the same words": [["Tea", { energy: 2 }]],
+    "an emptied page": [["Account words"], [""]],
+  };
+  const stories = { written: [["Tea", { mood: 3 }]], "typed on": [["Tea"], ["Tea and cake"]], emptied: [["Tea"], [""]] };
+  const account = (pages) => pages.reduce((phone, [body, extra]) => phone.elsewhere(body, extra), new Scenario());
+
+  for (const [page, pages] of Object.entries(accounts)) for (const [story, texts] of Object.entries(stories)) {
+    const [last, extra] = texts.at(-1);
+
+    const older = account(pages);
+    if (last !== "") older.write(last, { ...OLDER, ...extra });
+    older.signIn("shared", { ...OLDER, decisions: { journal: "add" } }).sync("shared", OLDER);
+
+    const before = account(pages).signIn("shared", OLDER).switched().carry();
+    for (const [body, scales] of texts) before.write(body, scales);
+    before.sync("own");
+
+    const after = account(pages).signIn("shared", OLDER).switched().carry().sync("own");
+    after.write(last, { ...extra, typedOver: "" }).sync("own");
+
+    const ends = [before, after].map((phone) => phone.standing()?.document);
+    assert.deepEqual(ends, [older.standing()?.document, older.standing()?.document], `${page}, ${story}`);
+  }
+});
+
 test("an unsent page settles only after the first pull, and only over the whole page of rows its server holds", () => {
   const phone = new Scenario().elsewhere("Morning walk").signIn("shared", OLDER).sync("shared", OLDER).write("Morning walk then tea", OLDER).switched().carry();
   const settled = () => phone.stores.step({ op: "settle", store: "own", at: phone.now });

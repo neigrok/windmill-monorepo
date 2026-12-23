@@ -29,6 +29,8 @@ export const NOW = 1760000000000;
 const ACCOUNTS = { A: { name: "Ann" }, B: { name: "Bea" } };
 const scopeKey = (account) => `acct:${account}/journal`;
 const document = (body, extra = {}) => ({ body, mood: null, energy: null, source: "typed", ...extra });
+// The page a text was typed over, as a step names it: given as its text or whole, as null, or not at all.
+const typedOverPage = (page) => (page === undefined ? {} : { typedOver: typeof page === "string" ? document(page) : page });
 const replicaId = (n) => `rp_${String(n).padStart(32, "0")}`;
 
 // The two stores of a device, and the steps of ../../../journal/sync/corpus/README.md ("The carry"). `build` "older" is the build before the
@@ -85,7 +87,7 @@ export class TwoStores {
       }
       case "draft": {
         const room = this.room(step);
-        return keepDraft(room.replica, this.ctx(step, room.device, room.registry), step.day, step.document);
+        return keepDraft(room.replica, this.ctx(step, room.device, room.registry), step.day, step.document, step.typedOver);
       }
       case "restart":
         this.shared = new Device(this.shared.toJSON());
@@ -225,16 +227,18 @@ export class Scenario {
     return this;
   }
 
-  // `claimId` names the claim a writing signed out makes. A device mints it at random, so its order says nothing.
-  write(body, { day = DAY, build, retirements, claimId = `claim_${String(this.claims += 1).padStart(8, "0")}`, ...scales } = {}) {
-    this.step({ op: "write", day, document: document(body, scales), claimId,
+  // `claimId` names the claim a writing signed out makes. A device mints it at random, so its order says nothing. `typedOver`
+  // is the page the editor's screen showed, where the day has moved on from it.
+  write(body, { day = DAY, build, retirements, typedOver, claimId = `claim_${String(this.claims += 1).padStart(8, "0")}`, ...scales } = {}) {
+    this.step({ op: "write", day, document: document(body, scales), claimId, ...typedOverPage(typedOver),
       ...(retirements ? { retirements } : {}), ...(build ? { build } : {}) });
     return this;
   }
 
-  // Writing the device's own rules refused, which stays in the editor.
-  draft(body, { day = DAY, build } = {}) {
-    this.step({ op: "draft", day, document: document(body), ...(build ? { build } : {}) });
+  // Writing the device's own rules refused, which stays in the editor. An older build names the page it was typed over as
+  // null, where that is the account's own, or whole.
+  draft(body, { day = DAY, build, typedOver } = {}) {
+    this.step({ op: "draft", day, document: document(body), ...typedOverPage(typedOver), ...(build ? { build } : {}) });
     return this;
   }
 

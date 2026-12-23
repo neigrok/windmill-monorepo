@@ -62,8 +62,8 @@ shared composition. The own store sends nothing until journal lives in it.
 |---|---|---|---|
 | `carry` | `commits` | The carry at an engine start, stopped after its first `commits` transactions (of copy or add, let go, record), as a process that dies or a transaction that fails leaves it. | `copy`, `add` or `nothing` |
 | `restart` | | The process dies: both stores are read again, and a request in flight is forgotten. | `null` |
-| `write` | `day`, `document`, `claimId`, `retirements?` | The person writes a day in the room: a claim signed out, and otherwise an edit of the day as it is drawn. `claimId` names the claim this may make. The room reads the store journal lives in. | the commit's |
-| `draft` | `day`, `document` | The room keeps the editor's draft of a day. | the commit's |
+| `write` | `day`, `document`, `claimId`, `typedOver?`, `retirements?` | The person writes a day in the room: a claim signed out, and otherwise an edit of the day as it is drawn. `claimId` names the claim this may make. `typedOver` is the page an open editor showed, whole; left out, it is the one the day's draft names, else the day as it is drawn (engine.md A.3, "Words typed over a page"). The room reads the store journal lives in. | the commit's |
+| `draft` | `day`, `document`, `typedOver?` | The room keeps the editor's draft of a day. In journal's own store `typedOver` is as for `write`. In the shared store the row is the older build's: it holds `typedOver` as given, null for the account's own page, or left out. | the commit's |
 | `read` | | The pages the room draws, by day, each with `from`: `draft`, else `pendingClaim` where a claim of the day stands, else `refused`, `unsentPage` or `page`. | `[{day, from, body, mood, energy, source}]` |
 | `commit` | `store`, `scope`, `changes` | A commit of another product. | the commit's |
 | `push`, `pull` | `store` | The next request, `null` where there is nothing to send or the store is silent. A pull reconciles the subscription set first. | the request |
@@ -76,14 +76,17 @@ An unsent page's `outcome` is that of the line of A.3's table that decided, `sav
 or `already` where a `saved` page equals the one the service holds, or `too-long`.
 
 The cases are the carry signed out, signed in, dormant and offline, cut short after each transaction, failed and tried
-again, and run again over what an older build wrote since; drafts; every claim of a day, sent, edited and settled one after
-the other, some answered by the old server; every line of the unsent page's settling; a day cleared here or elsewhere, in
-part or whole, beside a claim that waits, is on its way or was answered; a delete made here over words another device wrote
+again, and run again over what an older build wrote since; words typed over a page the day moved on from, or one not yet
+read, saved and deleted in a draft and in an open editor; every claim of a day, sent, edited and settled one after the
+other, some answered by the old server; every line of the unsent page's settling; a day cleared here or elsewhere, in part
+or whole, beside a claim that waits, is on its way or was answered; a delete made here over words another device wrote
 since, beside saves that were sent and that were not, and words that waited here while another device deleted the day; and
-signed-out work beside a signed-in seat, whichever run finds it. A device never sees the older versions its server keeps: `admit.json` has those.
+signed-out work beside a signed-in seat, whichever run finds it. A device never sees the older versions its server keeps:
+`admit.json` has those.
 
-`sync/reference/test/fuzz/carry.test.js` plays the same steps at random, with drafts, clearings, two accounts, another
-device, lost answers and a store that is lost. It holds that a word stands somewhere until something the law names lets it
-go, that the screen shows what was written, that a word taken back does not return, that a cleared day keeps no older
-version, that nobody reads another seat's words, and that nothing takes effect twice. Both devices delete, online and off, and
-no delete of version 17 takes a word its device had not received, whether the word or the delete arrives first.
+`sync/reference/test/fuzz/carry.test.js` plays the same steps at random, with drafts, an editor left open, clearings, two
+accounts, another device, lost answers and a store that is lost. It holds that a word stands somewhere until something the
+law names lets it go, that the screen shows what was written, that a word taken back does not return, that a cleared day
+keeps no older version, that nobody reads another seat's words, and that nothing takes effect twice. Both devices delete,
+online and off, and no delete of version 17 takes a word its device had not received, whether the word or the delete arrives
+first.

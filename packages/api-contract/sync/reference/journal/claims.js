@@ -3,7 +3,7 @@
 
 import { hashText } from "../core/encoding.js";
 import { jcs } from "../core/jcs.js";
-import { DOCUMENT_FIELDS, isBlank, normalized } from "./join.js";
+import { BLANK_DOCUMENT, DOCUMENT_FIELDS, isBlank, normalized } from "./join.js";
 
 const PREFIX = "pendingClaim:";
 const RECOVERY_PREFIX = `${PREFIX}__editorRecovery__`;
@@ -13,8 +13,14 @@ export const pendingClaimKey = (claimId) => `${PREFIX}${claimId}`;
 export const isDraftKey = (key) => key === EDITOR_DRAFT_KEY || key.startsWith(RECOVERY_PREFIX);
 export const isClaimKey = (key) => key.startsWith(PREFIX) && !isDraftKey(key);
 
-// A draft another took the place of keeps its words under the digest of what it holds.
-export const recoveryKey = (draft) => `${RECOVERY_PREFIX}${hashText(jcs(draft))}`;
+// What tells one draft from another. One that another took the place of goes on under the digest of these.
+export const draftWords = ({ day, document }) => jcs({ day, document });
+export const recoveryKey = (draft) => `${RECOVERY_PREFIX}${hashText(draftWords(draft))}`;
+
+// A draft names the page it was typed over, whole, and none where that page held no writing. So one that names none, as an
+// older build's, joins whatever page stands.
+export const newDraft = (day, document, typedOver) => ({ day, document, ...(isBlank(typedOver.body) ? {} : { typedOver }) });
+export const draftTypedOver = ({ typedOver }) => typedOver ?? BLANK_DOCUMENT;
 
 export const claimEdited = (claim, latest) => ({
   ...claim, latest, touched: DOCUMENT_FIELDS.filter((name) => claim.touched.includes(name) || latest[name] !== claim.latest[name]),

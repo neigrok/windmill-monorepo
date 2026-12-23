@@ -1,18 +1,20 @@
 // The carry of journal (§7.13) and its unsent pages (A.3) in random play: a person writes on a phone and on the web, clears
-// pages, leaves drafts, signs in and out of two accounts, loses the network, answers and a whole store, has the app killed at
-// any step, puts an older build back, and the servers switch once. A word they wrote stands on a page or on the device until
-// they take it back, or until one of the few rules a word is lost by takes it; no page leaves the screen, no word reaches
-// another person, and nothing takes effect twice. From version 17 a delete takes no word its device had not received, whether
-// the word or the delete arrives first, but for words that had left the page already.
+// pages, leaves drafts and an editor open, signs in and out of two accounts, loses the network, answers and a whole store,
+// has the app killed at any step, puts an older build back, and the servers switch once. A word they wrote stands on a page
+// or on the device until they take it back, or until one of the few rules a word is lost by takes it; no page leaves the
+// screen, no word reaches another person, and nothing takes effect twice. From version 17 a delete takes no word its device
+// had not received, whether the word or the delete arrives first, but for words that had left the page already.
 
 import assert from "node:assert/strict";
 import test from "node:test";
 import { livesInOwnStore } from "../../client/carry.js";
+import { firstPullComplete } from "../../client/subscriptions.js";
 import { scopeDigest } from "../../core/digest.js";
 import { jcs } from "../../core/jcs.js";
 import { checkDomain } from "../../core/values.js";
-import { isClaimKey, isDraftKey } from "../../journal/claims.js";
-import { confirmedPage } from "../../journal/day.js";
+import { EDITOR_DRAFT_KEY, isClaimKey, isDraftKey } from "../../journal/claims.js";
+import { DayWriting, confirmedPage } from "../../journal/day.js";
+import { BLANK_DOCUMENT } from "../../journal/join.js";
 import { compareDocumentStamps } from "../../journal/product.js";
 import { Rng } from "../../vectors/fixtures.js";
 import { Scenario } from "../../vectors/carry-scenario.js";
@@ -26,10 +28,10 @@ const ACCOUNTS = ["A", "B"];
 const DAYS = ["2026-10-01", "2026-10-02"];
 const EVENTS = ["write", "clear", "draft", "elsewhere", "restart", "answer lost", "sign-in", "sign-in resumed", "sign-in between runs",
   "sign-out keep", "sign-out discard", "sign-out keep between runs", "sign-out discard between runs", "shared store lost", "own store lost",
-  "web deleted offline", "web deleted where words wait", "web deleted a page written on since", "phone deleted", "phone deleted a page written on since", "phone deleted what its sent save had replaced",
+  "web deleted offline", "web deleted where words wait", "web deleted a page written on since", "phone deleted", "phone deleted a page written on since",
   "a save came back over a delete that had not seen it", "an unsent page stood over a delete that had not seen it",
   "lost: to a later save", "lost: to a save sent before the page was pulled", "lost: under a draft", "settled saved", "settled already",
-  "settled held", "settled joined", "settled cleared", "settled unseen", "carry nothing 3",
+  "typed over an earlier page", "deleted over an earlier page", "settled held", "settled joined", "settled cleared", "settled unseen", "carry nothing 3",
   ...["copy", "add"].flatMap((kind) => [0, 1, 2, 3].map((commits) => `carry ${kind} ${commits}`))];
 
 const words = (text) => text.split(/\s+/u).filter((word) => word !== "");
@@ -64,6 +66,8 @@ class Play {
     this.received = new Map(ACCOUNTS.map((account) => [account, new Set()]));
     // Each clearing of version 17 by content stamp: the stamp of the page it was made on, and the words its device had received.
     this.clearings = new Map();
+    // The editor left open: its day, who sits there, and the page it shows.
+    this.editor = null;
     if (!this.hasMoved) return;
     this.scenario.signIn("shared", { build: "older" }).sync("shared", { build: "older" }).switched().carry().sync("own");
     this.build = "carry";
@@ -98,6 +102,10 @@ class Play {
 
   room() {
     return this.stores.room({ build: this.build });
+  }
+
+  get isOwnRoom() {
+    return this.room().device === this.stores.own;
   }
 
   // Who reads the screen: an account, or whoever is at the device signed out.
@@ -189,17 +197,41 @@ class Play {
     return this.build === "older" ? { build: "older" } : {};
   }
 
-  // A device draws a claim's id at random, so its order says nothing. A draft hides what else the device holds of its day,
-  // and writing the day replaces that too.
-  write() {
+  // The editor's draft of a day, where the room holds one.
+  dayDraft(day) {
+    const draft = this.room().replica.device.journal?.[EDITOR_DRAFT_KEY];
+    return draft?.day === day ? draft : undefined;
+  }
+
+  // The person leaves the editor open on a day, whose page may move on beneath it.
+  openEditor() {
+    if (this.isAlone || !this.isOwnRoom) return;
     const day = this.rng.pick(DAYS);
+    if (this.dayDraft(day)) return;
+    const { mood, energy, source, body } = this.read().find((page) => page.day === day) ?? BLANK_DOCUMENT;
+    this.editor = { day, seat: this.seat, page: { body, mood, energy, source } };
+  }
+
+  // The page the open editor shows of a day, unless a draft of the day stands or someone else sits here by now.
+  shownPage(day) {
+    const { editor } = this;
+    return editor?.day === day && editor.seat === this.seat && this.isOwnRoom && !this.dayDraft(day) ? editor.page : undefined;
+  }
+
+  // A device draws a claim's id at random, so its order says nothing. A draft hides what else the device holds of its day. Up
+  // to version 16 writing the day replaces that too. In journal's own store only the page the draft was typed over goes, and
+  // what version 16 had named so without having shown it.
+  write() {
+    const day = this.editor && this.rng.chance(0.6) ? this.editor.day : this.rng.pick(DAYS);
     const { replica } = this.room();
-    const seen = this.read().find((page) => page.day === day);
+    const typedOver = this.shownPage(day);
+    const drawn = this.read().find((page) => page.day === day);
+    const seen = typedOver ?? drawn;
     const confirmed = replica.confirmedRow(SCOPE, "page", day)?.x.body.text ?? "";
     const held = this.written({ replicas: [replica] }).filter((text) => text.day === day && !text.isDraft).map((text) => text.body);
-    const beneath = seen?.from === "draft" ? words([confirmed, ...held].join(" ")) : [];
+    const hidden = this.isOwnRoom ? this.dayDraft(day)?.typedOver?.body ?? "" : [confirmed, ...held].join(" ");
+    const beneath = drawn?.from === "draft" ? words(hidden) : [];
 
-    // A day drawn from a draft hides its page, which goes with it (journal-service.md R-19).
     for (const word of beneath) this.shown.add(word);
     const { reader } = this;
     const page = replica.confirmedRow(SCOPE, "page", day);
@@ -207,21 +239,44 @@ class Play {
     const erased = this.build === "carry" && seen === undefined && row ? this.takenByClearing(page, row) : [];
     const body = this.composed(seen?.body ?? "", reader, reader !== "signed out");
     const claimId = `claim_${String(this.rng.int(1e8)).padStart(8, "0")}`;
-    this.scenario.write(body, { day, claimId, ...this.ofBuild, mood: this.rng.pick([null, 3]) });
-    assert.equal(this.read().find((page) => page.day === day)?.body ?? "", body, `${day} is drawn as it was written`);
+    const mood = this.rng.pick([null, 3]);
+    const mayJoin = this.isOwnRoom && (typedOver !== undefined || drawn?.from === "draft");
+    this.scenario.write(body, { day, claimId, typedOver, ...this.ofBuild, mood });
+    if (typedOver) this.editor.page = body === "" ? BLANK_DOCUMENT : { body, mood, energy: null, source: "typed" };
+
+    const now = this.read().find((page) => page.day === day)?.body ?? "";
+    if (now !== body) this.count(body === "" ? "deleted over an earlier page" : "typed over an earlier page");
+    if (mayJoin) assert.ok(words(body).every((word) => words(now).includes(word)), `${day} is drawn with what was written`);
+    else assert.equal(now, body, `${day} is drawn as it was written`);
     // An older build draws one claim of a day, and an edit there leaves the others as they are.
     const left = this.build === "older" ? this.standing(this.room().replica) : [];
     for (const word of words(seen?.body ?? "")) if (![...words(body), ...left].includes(word)) this.takenBack.add(word);
-    this.lose(beneath.filter((word) => !words(body).includes(word)), "under a draft");
+    const places = this.places();
+    this.lose(beneath.filter((word) => !words(body).includes(word) && !(this.isOwnRoom && places.has(word))), "under a draft");
     this.lose(erased, "cleared since");
     this.count("write");
   }
 
   draft() {
     const day = this.rng.pick(DAYS);
-    const seen = this.read().find((page) => page.day === day)?.body ?? "";
-    this.scenario.draft(this.composed(seen, this.reader, false), { day, ...this.ofBuild });
+    const typedOver = this.isOwnRoom ? this.shownPage(day) : this.typedOverAt16(day);
+    const seen = (this.isOwnRoom ? typedOver : undefined) ?? this.read().find((page) => page.day === day);
+    this.scenario.draft(this.composed(seen?.body ?? "", this.reader, false), { day, typedOver, ...this.ofBuild });
     this.count("draft");
+  }
+
+  // The page version 16 names in a draft: null for the account's own, and none for one without writing. An earlier build
+  // names none at all.
+  typedOverAt16(day) {
+    if (!this.isAlone && this.rng.chance(0.2)) return undefined;
+    const draft = this.dayDraft(day);
+    if (draft) return draft.typedOver;
+
+    const { replica, registry } = this.room();
+    const writing = new DayWriting(replica.holding("journal"), day, registry);
+    const isClaimed = replica.meta.state === "anon" || writing.claims.length > 0 || (!writing.isHeld && !firstPullComplete(replica, SCOPE, [SCOPE]));
+    if (!isClaimed) return null;
+    return writing.document.body === "" ? undefined : writing.document;
   }
 
   // The web writes over the page its server holds, and at times what the phone shows its reader is typed there again. From
@@ -296,11 +351,12 @@ class Play {
     this.clearings.set(jcs(stamp), { over: earlier.over, received: new Set([...earlier.received, ...received]) });
   }
 
-  // The words of an unsent page a clearing may take: those its device had received, and up to version 16 all written before it.
-  takenByClearing(page, { stamp, latest }) {
+  // The words of an unsent page a clearing may take: those its device had received, and up to version 16 all written before it
+  // over a page the phone held.
+  takenByClearing(page, { stamp, latest, over }) {
     if (page?.x.body.text !== "") return [];
     const clearing = this.clearings.get(jcs(page.f.documentStamp[0]));
-    const isBefore = compareDocumentStamps(stamp, page.f.documentStamp[0]) < 0;
+    const isBefore = compareDocumentStamps(stamp, page.f.documentStamp[0]) < 0 && over.length > 0;
     return words(latest.body).filter((word) => (clearing ? clearing.received.has(word) : isBefore));
   }
 
@@ -373,7 +429,7 @@ class Play {
       for (const replica of store.replicas) {
         const rows = Object.entries(replica.device.journal ?? {}).filter(([key]) => key.startsWith("unsentPage:")).map(([, { stamp }]) => stamp);
         const saves = replica.entries().filter(({ intent }) => intent.cmd?.name === "journal.savePage").map(({ intent }) => intent.cmd.args.stamp);
-        for (const stamp of [...rows, ...saves]) if (!this.shownAt.has(jcs(stamp))) this.shownAt.set(jcs(stamp), { at: (this.moment += 1), words: new Set(this.shown) });
+        for (const stamp of [...rows, ...saves]) if (!this.shownAt.has(jcs(stamp))) this.shownAt.set(jcs(stamp), { at: (this.moment += 1), words: new Set(this.shown), build: this.build });
 
         const queued = new Map();
         for (const { intent } of replica.entries()) {
@@ -444,7 +500,7 @@ class Play {
 
   // The ruling on a delete (journal-service.md R-16): of the words it erased from the page and its older versions, the phone
   // had shown each one when the delete was written, or it had left the page by another writer's save, or by one of its own
-  // that was already sent.
+  // that was already sent. A delete an older build wrote goes after the saves it found unsent, and one of them may take it.
   checkDelete(key, { day, body, stamp }, saves, before, after) {
     const replaced = before.row(key, "page", day);
     if (body !== "" || !replaced || replaced.x.body.text === "") return;
@@ -464,7 +520,7 @@ class Play {
     for (const word of versions.filter((one) => !words(replaced.x.body.text).includes(one) && !written.words.has(one))) {
       const by = this.takenBy.get(word);
       if (by) this.count("phone deleted what its sent save had replaced");
-      assert.ok(!by || wasSent(by), `the delete of ${day} took ${word} from its older versions, never shown here`);
+      assert.ok(!by || written.build === "older" || wasSent(by), `the delete of ${day} took ${word} from its older versions, never shown here`);
     }
     this.count("phone deleted");
   }
@@ -530,6 +586,7 @@ class Play {
   // which may die or fail after any of its transactions.
   restart() {
     this.scenario.restart();
+    this.editor = null;
     this.count("restart");
     if (this.rng.chance(0.5) && !((this.isAlone || this.hasMoved) && this.build === "carry")) this.build = this.build === "older" ? "carry" : "older";
     if (this.build === "older") return;
@@ -629,7 +686,8 @@ class Play {
     const { rng } = this;
     const moves = [
       ["write", 5, () => this.write()],
-      ["draft", 0.4, () => this.draft()],
+      ["draft", 0.8, () => this.draft()],
+      ["openEditor", 2, () => this.openEditor()],
       ["elsewhere", this.hasMoved ? 4 : 1.2, () => this.elsewhere()],
       ["deletedWhereWordsWait", 4, () => this.deletedWhereWordsWait()],
       ["exchange", 9, () => this.exchange()],

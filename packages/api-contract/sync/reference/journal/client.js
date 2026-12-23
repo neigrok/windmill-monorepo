@@ -8,9 +8,9 @@ import { firstPullComplete } from "../client/subscriptions.js";
 import { sameJson } from "../core/jcs.js";
 import { utf8 } from "../core/encoding.js";
 import { Cursor } from "../core/wire.js";
-import { EDITOR_DRAFT_KEY, isClaimKey, pendingClaimKey, reconciledClaim, recoveryKey } from "./claims.js";
+import { EDITOR_DRAFT_KEY, draftTypedOver, isClaimKey, newDraft, pendingClaimKey, reconciledClaim, recoveryKey } from "./claims.js";
 import { DayWriting, keepsUnsentPages } from "./day.js";
-import { BLANK_DOCUMENT, DOCUMENT_FIELDS as fields, argsDocument as document, isBlank, rowDocument } from "./join.js";
+import { BLANK_DOCUMENT, DOCUMENT_FIELDS as fields, argsDocument as document, isBlank, normalized, rowDocument } from "./join.js";
 import { MAX_PAGE_BYTES, nextDocumentStamp } from "./product.js";
 import { UnsentPage, dayOfUnsentPage, isUnsentPageKey, unsentPageKey } from "./unsent.js";
 
@@ -31,9 +31,10 @@ function draftGivenWay(rows, day, written) {
   return { [EDITOR_DRAFT_KEY]: null, ...(sameJson(draft.document, written) ? {} : { [recoveryKey(draft)]: draft }) };
 }
 
-export function queueClaim(replica, ctx, args, changes = [], supersede = []) {
+// `typed` is what the editor held, where the claim holds more.
+export function queueClaim(replica, ctx, args, changes = [], supersede = [], typed = document(args)) {
   if (replica.meta.state !== "anon") throw new CommitError("claims are queued while anonymous");
-  const local = draftGivenWay(replica.deviceRows("journal"), args.day, document(args));
+  const local = draftGivenWay(replica.deviceRows("journal"), args.day, typed);
   for (const gesture of supersede) {
     const old = replica.entries(SCOPE).find((e) => e.gestureId === gesture);
     if (old?.intent.cmd?.name === "journal.claimPage")
@@ -65,36 +66,55 @@ export function editPendingClaim(replica, ctx, claimId, edits, retirements = {})
 }
 
 // What a room writes: signed out, a whole claim in place of the day's last; otherwise an edit of the day as it is drawn.
-// `claimId` names a claim this writing may make.
-export function writePage(replica, ctx, day, written, { claimId, retirements = {} } = {}) {
+// `claimId` names a claim this writing may make. `typedOver` is the page `typed` was typed over, where the editor's screen
+// showed another than the day as it stands; a draft of the day names its own. Journal's own store works the writing into the
+// day that stands, and saves nothing where that leaves the day as it is.
+export function writePage(replica, ctx, day, typed, { claimId, retirements = {}, typedOver } = {}) {
   const changes = Object.keys(retirements).length ? [{ op: "write", t: "journalState", id: "journalState", f: retirements }] : [];
+  const rows = replica.deviceRows("journal");
+  const local = draftGivenWay(rows, day, typed);
+  const writing = dayWriting(replica, ctx.registry, day);
+  const page = typedOver ?? (rows[EDITOR_DRAFT_KEY]?.day === day ? draftTypedOver(rows[EDITOR_DRAFT_KEY]) : writing.document);
+  // A day the first pull has yet to bring stands as the screen showed it.
+  const isUnread = !writing.isHeld && !firstPullComplete(replica, SCOPE, [SCOPE]);
+  const standing = isUnread ? page : writing.document;
+  const hasMovedOn = !writing.isShared && !sameJson(page, standing);
+  const written = hasMovedOn ? writing.workedIn(page, typed) : typed;
+  const isEmptied = !writing.isShared && isBlank(typed.body);
+  if ((hasMovedOn || isEmptied) && sameJson(normalized(written), standing)) return commit(replica, ctx, SCOPE, changes, { local });
+
   if (replica.meta.state === "anon") {
     const earlier = replica.entries(SCOPE).filter(({ intent }) => intent.cmd?.name === "journal.claimPage" && intent.cmd.args.day === day);
-    return queueClaim(replica, ctx, { day, ...written, claimId }, changes, earlier.map(({ gestureId }) => gestureId));
+    return queueClaim(replica, ctx, { day, ...written, claimId }, changes, earlier.map(({ gestureId }) => gestureId), typed);
   }
 
-  const local = draftGivenWay(replica.deviceRows("journal"), day, written);
-  const { first, claims } = dayWriting(replica, ctx.registry, day).edited(written);
+  const { first, claims } = writing.edited(written);
   const last = Object.keys(claims).at(-1);
-  if (last === undefined) return saveDocument(replica, ctx, day, first, { changes, local });
+  if (last === undefined) return saveDocument(replica, ctx, day, first, { changes, local, shown: isUnread && !isBlank(page.body) ? { document: page } : null });
 
   Object.assign(local, claims, { [last]: { ...claims[last], retirements: { ...claims[last].retirements, ...retirements } } });
   return first ? saveDocument(replica, ctx, day, first, { local }) : commit(replica, ctx, SCOPE, [], { local });
 }
 
-// Writing the device's own rules refused, kept as the editor's draft. A draft of another day keeps its words apart.
-export function keepDraft(replica, ctx, day, written) {
+// Writing the device's own rules refused, kept as the editor's draft with the page it was typed over: the one given, else
+// the one the day's draft already names, else the day as it is drawn. A draft of another day keeps its words apart. In a
+// shared store the row is the older build's own, which names the page as version 16 does or not at all.
+export function keepDraft(replica, ctx, day, written, typedOver) {
   const draft = replica.deviceRows("journal")[EDITOR_DRAFT_KEY];
   const apart = draft && draft.day !== day ? { [recoveryKey(draft)]: draft } : {};
-  return commit(replica, ctx, SCOPE, [], { local: { ...apart, [EDITOR_DRAFT_KEY]: { day, document: written } } });
+  const writing = dayWriting(replica, ctx.registry, day);
+  const page = typedOver ?? (draft?.day === day ? draftTypedOver(draft) : writing.document);
+  const row = writing.isShared ? { day, document: written, ...(typedOver === undefined ? {} : { typedOver }) } : newDraft(day, written, page);
+  return commit(replica, ctx, SCOPE, [], { local: { ...apart, [EDITOR_DRAFT_KEY]: row } });
 }
 
 // The one writer of a bound replica's page: the editor, Talk, and a claim or an unsent page settled here. `first` is the
 // day's first part, and it goes as a `savePage` with the claims the page already ends with. In journal's own store it goes to
 // the day's unsent page until the first pull is complete, while the day's row stands, and while a claim of the day is on its
 // way, since the service stamps a claim above every save it finds. There a save also names, by its content stamp, the page
-// it was written over. `local` and `changes` go in the same transaction.
-function saveDocument(replica, ctx, day, first, { changes = [], local = {} } = {}) {
+// it was written over: `shown` is the one the screen showed of a day not yet read. `local` and `changes` go in the same
+// transaction.
+function saveDocument(replica, ctx, day, first, { changes = [], local = {}, shown = null } = {}) {
   const { registry } = ctx;
   const holding = replica.holding("journal");
   const rows = Object.fromEntries(Object.entries({ ...holding.rows, ...local }).filter(([, row]) => row !== null));
@@ -114,7 +134,7 @@ function saveDocument(replica, ctx, day, first, { changes = [], local = {} } = {
   }
 
   if (!firstPullComplete(replica, SCOPE, [SCOPE]) || writing.unsent !== undefined || writing.claimUnderWay !== undefined) {
-    const row = { ...UnsentPage.writtenOver(page, writing.unsent, first, stamp) };
+    const row = { ...UnsentPage.writtenOver(page ?? shown, writing.unsent, first, stamp) };
     return commit(replica, ctx, SCOPE, changes, { local: { ...local, [unsentPageKey(day)]: row, contentClock } });
   }
 

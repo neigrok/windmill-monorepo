@@ -4687,15 +4687,17 @@ while the row stands or a claim of the day is on its way, from its numbering unt
 - `latest`, the document as last written, and `stamp`, the content stamp minted for it;
 - `seen`, the content stamps of the pages whose writing it holds: the confirmed one it was written over, and its own saves,
   any of which a server may have admitted;
-- `over`, the texts it was written over, each as a prediction keeps its base: `{rev}`, or `{text}` whole.
+- `over`, the texts it was written over, each as a prediction keeps its base: `{rev}`, or `{text}` whole. It is empty where
+  the device held no page of the day and the screen showed none.
 
 *Who writes it.*
 - The hook `entriesToRows` (§7.13) takes the `savePage` out of every queued entry, in commit order; what else the entry
   holds is still sent. The latest save gives `latest`, without the claims it was sent with, and `stamp`. The stamp of
-  every save is in `seen`, and so is the stamp the first of them names in `over`. A save of version 16 names none: there the
-  confirmed page's stamp is in `seen` where that page holds the save's base and the save is the later. The row's `over` is the
-  base the first save was predicted over, or its own text where it left the text alone. A base outlives a sign-out with Keep,
-  which deletes the rows, and the move to the own service, which keeps each body's rev.
+  every save is in `seen`, and so is the stamp the first of them names in `over`. A save of version 16 names none: there
+  the confirmed page's stamp is in `seen` where that page holds the save's base and the save is the later. The row's
+  `over` is the base the first save was predicted over, or its own text where it left the text alone, and none for a day
+  the device held nothing for, whose base is blank. A base outlives a sign-out with Keep, which deletes the rows, and
+  the move to the own service, which keeps each body's rev.
 - Every writer of a save then updates the row and commits no `savePage`: the editor, Talk and a claim reconciled here.
 - Where two rows of a day meet, at a second run, the one that knows every stamp of the other stands: it was written with the
   other's writing before it. Where neither does, the two are joined by `claimPage` steps 2 and 3, the one here first, and
@@ -4710,26 +4712,30 @@ first line that fits decides:
 | The page | Then | Outcome |
 |---|---|---|
 | there is none, or its stamp is in `seen` | nobody else wrote: `latest` is saved | `saved` |
-| holds no text, and its `clearedOver` is the row's stamp; or it has none, and its own stamp is above the row's | the clearing was made on this very writing, or up to version 16, which erases all written before it: the day is blank | `cleared` |
+| holds no text, and its `clearedOver` is the row's stamp; or it has none, its own stamp is above the row's, and `over` is not empty | the clearing was made on this very writing, or up to version 16, which erases all written before it on a page the device held: the day is blank | `cleared` |
 | its text is one of `over` | only its scales changed since: the text of `latest` is saved, with the scales and source of `claimPage` step 3 | `saved` |
 | holds text, and `latest` holds none | nobody deletes words they never saw: the page stands | `unseen` |
 | holds `latest` in whole words (`claimPage` step 2) | the page's text and source stand, with the scales of `claimPage` step 3 | `held` |
 | does not hold it | the two are joined by `claimPage` steps 2 and 3, the page as the account's | `joined` |
 
-A result that equals the page is not saved again. A save is an ordinary `savePage`, under a content stamp minted above the
-page's and the content clock, and its `over` is the stamp of the page the row was settled over. The second line takes only
-writing the clearing had seen: where `clearedOver` is any other stamp, a later page's among them, the device cannot tell
-whether that page took this writing in, so the writing stands. The fourth line sends no clearing over words this device has
-only now learned of. The service cannot hold it back for the device, since that clearing would name the very page it empties.
+A result that equals the page is not saved again. A save is an ordinary `savePage`, under a content stamp minted above
+the page's and the content clock, and its `over` is the stamp of the page the row was settled over. The second line
+takes only writing the clearing had seen: where `clearedOver` is any other stamp, a later page's among them, the device
+cannot tell whether that page took this writing in, so the writing stands. So do words on a day this device held nothing
+for, where the clearing names nothing: whoever made it cannot have seen them, unless a save of them had landed and its
+answer was lost, which the device cannot tell either. The fourth line sends no clearing over words this device has only
+now learned of. The service cannot hold it back for the device, since that clearing would name the very page it empties.
 - **Too long to join.** A result over the text cap is not saved. The row stays with its `latest`, takes the day's writing
   on, and is settled again at each change, until it fits.
 
 **The editor's draft** is writing the device's own rules refused to save, in a device row of its own:
-`pendingClaim:__editorDraft__`, with `day` and `document`. It is no claim: its key alone tells it from one, and nothing
-sends, orders or settles it. There is one. A write of its day clears it, and a draft of another day takes its place.
-Either way the old draft, where its words are not the ones just written, goes on under
-`pendingClaim:__editorRecovery__<hash>`, the SHA-256 of its JCS. Where two drafts meet, at a sign-in or a second run, the
-one here stays and the incoming one goes on as a recovery.
+`pendingClaim:__editorDraft__`, with `day`, `document` and `typedOver`, the page it was typed over (**Words typed over a
+page**, below). It is no claim: its key alone tells it from one, and nothing sends, orders or settles it. There is one. A
+write of its day clears it, and a draft of another day takes its place. Either way the old draft, where its words are not
+the ones just written, goes on under `pendingClaim:__editorRecovery__<hash>`, the SHA-256 of the JCS of its `day` and
+`document`. Where two drafts meet, at a sign-in or a second run, the one here stays, and the incoming one goes on as a
+recovery unless its `day` and `document` are the same. A row keeps its `typedOver` through all of this, and through a
+sign-out with Keep. A day's draft kept anew goes on naming the page the first was typed over.
 
 **Reading and pending work.** Every reader of a day takes the first of these: the editor's draft of the day; the day's
 parts, whose first part is a refused save newer than the day's queued saves, unsent page and confirmed page, else the
@@ -4737,7 +4743,32 @@ unsent page settled over the page, else the page. So an unsent page hides an old
 day whose parts hold no text is not drawn. In §7.10's pending work each unsent page, each draft and each recovery counts
 as one item, beside the claims counted above.
 
-**A day not yet read.** Up to version 16, on a bound replica whose first pull of the scope is not complete (`CursorRec.booted`, §7.9), a day it holds nothing for, no save of its own on the way included, is written as signed out: words are a claim the account joins, and none send nothing. Words typed before the pull and saved after it join the page it brought by `claimPage` step 2, as edits of the page they were typed over; so do a take's, over its own page as it last saved it. A draft kept on the device names the page it was typed over, so its words join the same way after a relaunch; one that names none joins as well.
+**Words typed over a page.** Words are saved as edits of the page the person saw, which is not always the page that stands.
+The editor remembers the page its words were typed over, `typedOver`, and a draft keeps it in its row, so what a relaunch
+finds is saved no differently. A take's words are spoken over its own page as it last saved it. So words join a page they
+were not typed over, the standing page first, and words that joined it already replace themselves. Where that leaves the
+page as it is, nothing is sent. This holds at every version:
+- *The page is the one they were typed over.* The words take its place.
+- *It is another: it moved on, or came with a pull, a sign-in or a carry.* If its text ends with that of `typedOver`, whole or
+  after `\n\n`, that much gives way. The words join the rest by `claimPage` step 2, and none add nothing: a day emptied in
+  an editor that shows an earlier page keeps what the editor never showed. Mood and energy are the words' where they differ
+  from those of `typedOver`, else the page's.
+- *It is not yet read:* the first pull of a bound replica's scope is not complete (`CursorRec.booted`, §7.9), and the device
+  holds nothing for the day, no save of its own on the way included. The words wait, and join the page the pull brings. None
+  typed over none send nothing.
+
+What differs is where the words wait, and what `typedOver` may be:
+
+| | Up to version 16 | From version 17, in journal's own store |
+|---|---|---|
+| Words on a day not yet read | wait as a claim, as signed out | wait as the day's unsent page. A page the screen showed is its `over`, so a delete of it is a delete once the pull brings that page |
+| `typedOver` left out | the page held no writing, or an older build kept the draft: the words join | the same |
+| `typedOver` null | the account's own page, whichever stands at the save: the words take its place | never written. A carry puts the page the device then holds in its place, whole |
+| Mood and energy where the day is emptied over a page that moved on | taken off the page that stays, where `typedOver` had them | stay with it, as on the settling table's `unseen` line |
+| `DeletePage`, which deletes a day whole | empties the page the device holds, whatever the editor shows | is a day emptied in the editor, as above |
+
+The two end a day not yet read with the same page, but for what version 17 changed in a join: words the page already holds are
+not added again (`held`), where version 16's claim adds them a second time.
 
 **First run.** The UI follows Journal's first-run principle in
 [brand foundations](../design/brand-foundations.md) and the first-run boards on
@@ -4774,8 +4805,9 @@ or refused saves keep their text and state what is unsaved.
 `journal.savePage` of the emptied page, minted past every page the device has observed, so it gives way to words another device
 writes after it. Up to version 16 a delete made offline removes everything that stood before it; from version 17 only what its
 device had received (**What a clearing had seen**, above). Its `over` is then the page the device holds, or its own save that
-the page was last written by. Saves of the day that have not been sent never go before a delete: it takes their place, with
-the `over` of the first of them, since that is the last page the service gave this device to write on. What else their
+the page was last written by. A day deleted there in an editor or a draft that shows an earlier page keeps what that page
+did not hold (**Words typed over a page**, above). Saves of the day that have not been sent never go before a delete: it
+takes their place, with the `over` of the first of them, since that is the last page the service gave this device to write on. What else their
 entries hold is still sent. Signed out, a page is withdrawn with its claim, and
 nothing is sent. Signed in, a page whose claim the account has not answered keeps its pending record, emptied, even where the
 claim has yet to be sent: the next push still carries the deleted words, and reconciliation then removes this device's words

@@ -701,8 +701,9 @@ replica's too, and so does a sign-in. After it, every writer of a save makes or 
 claim settled on the device. The row holds:
 - `latest` and `stamp`: the document as last written, and its content stamp;
 - `seen`: the content stamps of the pages whose writing it holds, which are the page last confirmed here and these saves;
-- `over`: the texts it was written over, each by its rev or whole. Signing out with Keep deletes the confirmed rows, and
-  `over` still tells what this device had seen. It is not the `over` of a save, which is a content stamp.
+- `over`: the texts it was written over, each by its rev or whole, and none for a day the device held nothing for. Signing
+  out with Keep deletes the confirmed rows, and `over` still tells what this device had seen. It is not the `over` of a
+  save, which is a content stamp.
 
 Once that pull is complete, one local transaction settles the row against the page the service holds. The first line that
 fits decides:
@@ -710,22 +711,31 @@ fits decides:
 | The service's page | Then | Outcome |
 |---|---|---|
 | there is none, or its stamp is in `seen` | nobody else wrote: the document is saved, unless the page already equals it | `saved`, or `already` |
-| it holds no text, and its `clearedOver` is the row's stamp; or it has none, and its own stamp is above the row's | the delete was made on this very writing, or up to version 16, where it erases all written before it: the day is blank, and nothing is sent | `cleared` |
+| it holds no text, and its `clearedOver` is the row's stamp; or it has none, its own stamp is above the row's, and `over` is not empty | the delete was made on this very writing, or up to version 16, where it erases all written before it on a page the device held: the day is blank, and nothing is sent | `cleared` |
 | its text is one of `over` | only its scales changed since: the row's text is saved, with the scales of `claimPage` step 3 | `saved` |
 | it holds text, and the row holds none | nobody deletes words they never saw (R-16): the page stands, and nothing is sent | `unseen` |
 | its text already holds the whole of the row's, trimmed and in whole words, as `claimPage` step 2 asks (E-2) | the page's text stands (R-14), and the scales are settled by `claimPage` step 3 | `held` |
 | it does not | **the texts are joined** by `claimPage` step 2, the account's first, and the scales by its step 3; the result is saved | `joined` |
 
-The save takes a content stamp above both, as A.3's reconciliation of a claim does, its `over` is the stamp of the page the
-row was settled over, and the row goes in that transaction. So writing that waited here while another device deleted the
-day comes back (R-18), unless that delete was made on it.
+The save takes a content stamp above both, as A.3's reconciliation of a claim does, its `over` is the stamp of the page
+the row was settled over, and the row goes in that transaction. So writing that waited here while another device deleted
+the day comes back (R-18), unless that delete was made on it. A delete of version 16 does not say what it was made on,
+so it takes such writing too, but not words on a day this device held nothing for (R-16).
 A joined page may repeat lines both texts hold, and a text cut mid-word shows twice. That is the price of losing none
 (R-12, R-15).
 
 - **A save once no row stands** names in `over` the page its text was written over: the one the room last took from the
-  store, or the day's own save before it. An editor that keeps its text while a newer page is pulled goes on naming the page
-  it showed. A delete takes the place of the day's saves that have not been sent, and their first one's `over` with it. Sent
-  after them it would name the edit, and the edit had already replaced words this device never received.
+  store, or the day's own save before it. A delete takes the place of the day's saves that have not been sent, and their
+  first one's `over` with it. Sent after them it would name the edit, and the edit had already replaced words this device
+  never received.
+- **A page on the screen that is not the page in the store.** An editor may go on showing a page while a newer one is
+  pulled, and a draft outlives the page it was typed over. Both remember that page, `typedOver`, and only it gives way (A.3,
+  "Words typed over a page"). *A save* joins its words to the page that stands, and names that page in `over`, whose text it
+  now holds. *A delete* takes the text of `typedOver` out of the day where the day still ends with it. Where it does not, the
+  page stands, the room draws it, and nothing is sent: a delete naming `typedOver` would write nothing at the service, and
+  until it was answered the screen would hide a page the person never saw. A day not yet read is the one a delete reaches by
+  name: `typedOver` is then the `over` of its unsent page. So a draft that comes in at a sign-in or a second run still hides
+  its day, and costs it nothing when it is saved or the day deleted.
 - **Too long to join.** A result over 131,072 bytes is not saved. The row stays, both texts are kept, and the page shows as not
   backed up until it is shortened.
 - **Every reader of a day reads the editor's draft of it first,** and otherwise the day's parts: the room, its write state,
@@ -815,6 +825,9 @@ After a week without a fault that would call for its tables, the C++ journal goe
   signed-in seat. For an unsent page: untouched since, already admitted, written on another device since, held whole by the
   service's page, held there only inside a longer word, shortened, too long to join and then edited, first written after the
   copy, and one whose last confirmed stamp is not known.
+- **Words typed over an earlier page,** in the same file: a draft's and an open editor's, saved and deleted, where the page
+  stands, moved on, came with a sign-in, or is not yet read; and a draft through a carry, a second run and a sign-out with
+  Keep. One test plays a day not yet read at version 16 and at 17, and finds the same page.
 - **A day in parts,** in the same file: a claim beside an unsent page, and several claims of a day, each edited, sent and
   settled in turn, some already answered by the C++ server.
 - **A clearing,** in the same file: here, elsewhere, before and after the unsent page was written, over words never seen,
@@ -846,6 +859,7 @@ After a week without a fault that would call for its tables, the C++ journal goe
 | R-16 | What does a delete erase? | Only what its device could see. Words of another device that it never received stay. It holds for every delete from version 17 on, whether it waits in an unsent page or goes at once (2026-12-23) |
 | R-17 | Version 16 can lose such words, in a rare case. Is it mended there? | No. Version 17 mends it (2026-12-23) |
 | R-18 | Words wait unsent on one device, and another device, which never saw them, deletes the day later | The words stay, and the day comes back whole when they arrive: with them, whatever deleted text that save still holds (2026-12-23) |
+| R-19 | A draft hides its day. What do a save of it and a delete of the day replace? | Only the page the draft was typed over, which it names. What another device wrote, or a claim or a carry brought, stays. Decided by R-16 and R-18; the iPhone's version 16 keeps `typedOver` since commits `715d18ed7`, `a78329623`, `a7bd3be46` and `56c18eae0`, and version 17 says the same (2026-12-23) |
 
 **Proposed.** Each stands as written unless the owner says otherwise:
 
@@ -856,12 +870,6 @@ After a week without a fault that would call for its tables, the C++ journal goe
 | R-6 | One PostgreSQL, or one for each service? | One container, a database and role for journal, as three services have | One each: stronger separation, more memory on a 3.8 GB host |
 | R-7 | Who signs Echoes' passes? | The platform, one for each call (§7.4) | Journal, with a key of its own: one hop less, and a second place that can sign |
 | R-9 | How long are overwritten pages kept? | A.3's rule, which needs L-1 | The newest 10 of each day, forever: no library change, but erased writing would stay past 90 days |
-
-**Open.** Nothing is built for these yet:
-
-| | Today | Proposed |
-|---|---|---|
-| R-19 | A draft that comes in at a sign-in or a second run is drawn in place of its day. It hides the day's writing, and saving it, or deleting the day, replaces text the person was not shown. The web does the same today | Keep such a draft apart where its day holds writing, as a draft of another day is kept, and draw the day |
 
 ## §15 Facts to establish first
 

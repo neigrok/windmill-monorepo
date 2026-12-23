@@ -53,6 +53,10 @@ export class DayWriting {
       : claims.sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1] || byKey(a, b));
   }
 
+  get isHeld() {
+    return this.page !== null || this.unsent !== undefined || this.refusedSave !== undefined || this.claims.length > 0;
+  }
+
   get claimUnderWay() {
     return this.claims.find(({ isUnderWay }) => isUnderWay);
   }
@@ -133,6 +137,19 @@ export class DayWriting {
       return [claim.key, claimEdited(this.rows[claim.key], latest)];
     });
     return { first: bodies.has(undefined) ? normalized({ ...this.first, body: bodies.get(undefined) }) : null, claims: Object.fromEntries(written) };
+  }
+
+  // The day's document once it takes in `written`, typed over a page the day has moved on from. It keeps what the screen never
+  // showed: only the text of `typedOver` gives way, where the day ends with it, and `written` is joined to the rest as an
+  // unsent page is.
+  workedIn(typedOver, written) {
+    const { document, join } = this;
+    const rest = { ...document, body: bodyBefore({ base: typedOver }, document.body) ?? document.body };
+    if (isBlank(written.body)) return normalized(rest);
+
+    const { body, source } = join.both(rest, written);
+    const scale = (name) => (written[name] === typedOver[name] ? document[name] : written[name]);
+    return { body, mood: scale("mood"), energy: scale("energy"), source };
   }
 
   // The first part once a claim is settled into it, and the unsent page before it. The claims written after it stay apart.

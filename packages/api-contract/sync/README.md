@@ -137,9 +137,9 @@ bundle.
 | `gym/rails.js` | those rules as gym's own service judges them, from version 17: a create carries every register gym reads its record by |
 | `journal/product.js` | journal's whole-page save and claim rules, what a clearing had seen, content clock and audit pruning (A.3) |
 | `journal/join.js` | how two texts of a day become one page (A.3 claimPage steps 2 and 3): any run of letters up to version 16, whole words from 17 |
-| `journal/claims.js` | the device rows under `pendingClaim:` (A.3): the claims, the editor's draft, and how a landed claim is settled |
+| `journal/claims.js` | the device rows under `pendingClaim:` (A.3): the claims, the editor's draft with the page it was typed over, and how a landed claim is settled |
 | `journal/unsent.js` | the unsent page of a day (A.3): its row, how two of them join, and its settle table |
-| `journal/day.js` | one day as the device holds it (A.3): its parts, the text they draw, where an edit goes, and which claim is next |
+| `journal/day.js` | one day as the device holds it (A.3): its parts, the text they draw, where an edit goes, what words typed over an earlier page make of it, and which claim is next |
 | `journal/hooks.js` | what the engine asks of journal: pending work, device rows merged, queued saves as unsent pages, a claim's turn (§7.4, §7.10, §7.13) |
 | `journal/client.js` | the claims of writing signed out, the one writer of a bound page, reconciling a claim, settling an unsent page, and the pages a reader draws (A.3) |
 | `roadmap/product.js` | roadmap's server rules (A.1): its commands and their inverses, a change's revival, a root's visibility and its branch's reach, a roadmap's death with its subtrees, its pointer steps and Coach's records about it, the owner's workspace and Coach's records |

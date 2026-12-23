@@ -2,7 +2,7 @@
 // stores meet, its queued saves as unsent pages, and the claims that wait their turn.
 
 import { jcs } from "../core/jcs.js";
-import { EDITOR_DRAFT_KEY, claimEdited, isClaimKey, isDraftKey, recoveryKey } from "./claims.js";
+import { EDITOR_DRAFT_KEY, claimEdited, draftWords, isClaimKey, isDraftKey, newDraft, recoveryKey } from "./claims.js";
 import { DayWriting, confirmedPage, keepsUnsentPages } from "./day.js";
 import { PageJoin } from "./join.js";
 import { compareDocumentStamps } from "./product.js";
@@ -21,7 +21,8 @@ export const pendingJournalWork = (product, rows) => product !== "journal" ? [] 
 function adoptedRows(incoming, kept, registry) {
   const rows = { ...incoming, ...kept };
   const met = Object.keys(incoming).filter((key) => Object.hasOwn(kept, key) && jcs(incoming[key]) !== jcs(kept[key]));
-  if (met.includes(EDITOR_DRAFT_KEY)) rows[recoveryKey(incoming[EDITOR_DRAFT_KEY])] = incoming[EDITOR_DRAFT_KEY];
+  const [draft, late] = [kept, incoming].map((side) => side[EDITOR_DRAFT_KEY]);
+  if (draft && late && draftWords(draft) !== draftWords(late)) rows[recoveryKey(late)] = late;
   if (!keepsUnsentPages(registry)) return rows;
 
   const join = new PageJoin(registry);
@@ -41,9 +42,14 @@ function adoptedRows(incoming, kept, registry) {
 }
 
 // The unsent pages of a replica's queued saves (§7.13), in place of the saves: what else an entry holds stays. Where
-// `meeting` is given, only the days it names.
-function rowsOfEntries({ entries, rows, confirmed, meeting }, registry) {
+// `meeting` is given, only the days it names. A draft of version 16 says with null that it was typed over the account's own
+// page, which may move on from here, so it names that page as the device holds it.
+function rowsOfEntries(holding, registry) {
+  const { entries, rows, confirmed, meeting } = holding;
   const next = structuredClone(rows);
+  for (const [key, { day, document, typedOver }] of Object.entries(rows))
+    if (isDraftKey(key) && typedOver === null) next[key] = newDraft(day, document, new DayWriting(holding, day, registry).document);
+
   const intents = {};
   for (const entry of entries) {
     const { localId, intent: { cmd, ...rest }, predict } = entry;
@@ -58,10 +64,12 @@ function rowsOfEntries({ entries, rows, confirmed, meeting }, registry) {
     const isOver = page !== null && (base.rev === undefined ? base.text === page.document.body : base.rev === page.rev)
       && compareDocumentStamps(page.stamp, stamp) < 0;
     const { over = isOver ? page.stamp : null } = cmd.args;
+    // A prediction over no page keeps a blank base.
+    const texts = base.text === "" ? [] : [base];
     // The claims the save was sent with stand beside the row.
     const { document: latest } = new DayWriting({ entries: [entry], rows, confirmed, notices: [], epoch: null }, cmd.args.day, registry).account.page;
     next[key] = { ...(next[key] ? new UnsentPage(next[key]).withSave(latest, stamp)
-      : new UnsentPage({ latest, stamp, seen: over === null ? [stamp] : [over, stamp], over: [base] })) };
+      : new UnsentPage({ latest, stamp, seen: over === null ? [stamp] : [over, stamp], over: texts })) };
     intents[localId] = rest;
   }
   return { rows: next, intents };

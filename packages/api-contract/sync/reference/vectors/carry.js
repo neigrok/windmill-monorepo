@@ -100,7 +100,7 @@ const theCarry = () => [
     return phone.begin().carry().read();
   }],
   ["a draft of the day goes across beside its unsent page, and is drawn until the day is written", () => {
-    const phone = signedIn(["Morning walk"]).write("Morning walk then tea", OLDER).draft("Morning walk then a draft", OLDER).begin().switched();
+    const phone = signedIn(["Morning walk"]).write("Morning walk then tea", OLDER).draft("Morning walk then a draft", { ...OLDER, typedOver: null }).begin().switched();
     phone.carry().read();
     arrives(phone);
     return arrives(phone.write("Morning walk, tea and toast"));
@@ -167,8 +167,9 @@ const laterRuns = () => {
       phone.restart().carry().switched().signIn("own");
       return arrives(phone);
     }],
-    ["a second run: the page of two writings has the stamp of the later, so a page cleared between them does not clear it", () => {
-      const phone = carried().restart().write("Late words", OLDER).switched().elsewhere("");
+    ["a second run: the page of two writings has the stamp of the later, so a page cleared between them up to version 16 does not clear it", () => {
+      const phone = carried().restart();
+      phone.sync("shared", OLDER).write("Late words", OLDER).elsewhere("").switched();
       phone.begin().restart().write("Evening tea").carry().read();
       return arrives(phone);
     }],
@@ -424,7 +425,8 @@ const unsentPages = () => {
 };
 
 // A page cleared on one side while the other still holds writing of it. Nobody deletes words they never saw, whichever side
-// they wait on, but for a clearing made up to version 16, which says nothing of what it had seen and erases all before it.
+// they wait on, but for a clearing made up to version 16, which says nothing of what it had seen: it erases all written before
+// it on a page the device held.
 const clearings = () => {
   const keeps = (phone) => phone.signOut("shared", "keep", OLDER);
   const carriedOver = (phone, ...signIns) => {
@@ -462,6 +464,19 @@ const clearings = () => {
     }],
     ["cleared elsewhere up to version 16, after the unsent page was written: that clearing says nothing of what it had seen, and the day is blank", () => (
       carriedOver(secret().write("Secret text and more", OLDER).elsewhere("").begin().switched()))],
+    ["cleared elsewhere up to version 16, after words were written on a day the device held nothing for: they stand", () => (
+      carriedOver(signedIn().write("Evening tea", OLDER).elsewhere("Written elsewhere").elsewhere("").begin().switched()))],
+    ["cleared elsewhere up to version 16, over words written on a day the device held nothing for, which the old server had taken, its answer lost: they come back", () => {
+      const phone = signedIn().write("Evening tea", OLDER);
+      phone.push("shared", { ...OLDER, isLost: true });
+      return carriedOver(phone.elsewhere("").begin().switched());
+    }],
+    ["cleared elsewhere up to version 16, after words were written on a day not yet read: they stand", () => (
+      arrives(signedOut().elsewhere("Written elsewhere").signIn("shared", OLDER).begin().carry().write("Evening tea").elsewhere("").switched().read()))],
+    ["cleared elsewhere up to version 16, after words were written on a page the device had shown and has yet to read again: the day is blank", () => {
+      const phone = secret().carry().begin().draft("Secret text and more").signOut("own", "keep").signIn("own");
+      return arrives(phone.write("Secret text and more").elsewhere("").switched().read());
+    }],
     ["cleared elsewhere over an older build's late save, which this store took in beside words of its own: they stand", () => {
       const phone = secret().carry().write("Written first").restart();
       phone.sync("shared", OLDER).write("Secret text and late words", OLDER);
@@ -587,6 +602,74 @@ const deletes = () => {
   ];
 };
 
+// Words typed over a page the day may have moved on from: a draft's, which names that page, and an open editor's.
+const typedOverPages = () => {
+  const drafted = (text, page) => signedIn(["Morning walk"]).draft(text, { ...OLDER, typedOver: page }).begin().switched().carry();
+  const inUse = () => signedIn(["Morning walk"]).switched().carry().sync("own").begin();
+  const keptAndBack = (phone) => phone.signOut("own", "keep").signIn("own");
+  const movedOn = (phone) => phone.elsewhere("Morning walk and bread").sync("own");
+  const signedOutDraft = () => signedOut().elsewhere("Written elsewhere").switched().carry().begin().write("Morning walk").draft("Morning walk then tea");
+  return [
+    ["a draft typed over the account's page: saved, it takes that page's place", () => (
+      arrives(drafted("Morning walk then tea", null).sync("own").write("Morning walk then tea").read()))],
+    ["a draft typed over the account's page, which another device wrote on since: saved, it joins the page that stands", () => (
+      arrives(movedOn(drafted("Morning walk then tea", null)).read().write("Morning walk then tea").read()))],
+    ["a draft typed over the account's page, and the day deleted: the page it was typed over goes with it", () => (
+      arrives(drafted("Morning walk then tea", null).sync("own").write("").read()))],
+    ["a draft typed over the account's page, which another device wrote on since, and the day deleted: the page that stands stays, and nothing is sent", () => (
+      arrives(movedOn(drafted("Morning walk then tea", null)).write("").read()))],
+    ["a draft that names no page, an older build's: saved, it joins the page that stands", () => arrives(drafted("Tea").sync("own").write("Tea").read())],
+    ["a draft that names no page, an older build's, and the day deleted: the page that stands stays, and nothing is sent", () => (
+      arrives(drafted("Tea").sync("own").write("").read()))],
+    ["a draft typed over a claim, through a sign-in: saved, it takes the place of the claim's words beside the account's page", () => (
+      arrives(signedOutDraft().signIn("own", ADD).sync("own").read().write("Morning walk then tea").read()))],
+    ["a draft typed over a claim, through a sign-in, and the day deleted: the claim's words go, and the account's page stays", () => (
+      arrives(signedOutDraft().signIn("own", ADD).sync("own").write("").read()))],
+    ["a draft through a sign-out with Keep, saved before its day is read: it takes the place of the page it was typed over", () => (
+      arrives(keptAndBack(inUse().draft("Morning walk then tea")).write("Morning walk then tea").read()))],
+    ["a draft through a sign-out with Keep, saved before its day is read, which another device wrote on since: the two are joined", () => (
+      arrives(keptAndBack(inUse().draft("Morning walk then tea").elsewhere("Morning walk and bread")).write("Morning walk then tea").read()))],
+    ["a draft through a sign-out with Keep, the day deleted before it is read: the page it was typed over goes with it", () => (
+      arrives(keptAndBack(inUse().draft("Morning walk then tea")).write("").read()))],
+    ["a draft through a sign-out with Keep, the day deleted before it is read, which another device wrote on since: that page stays", () => (
+      arrives(keptAndBack(inUse().draft("Morning walk then tea").elsewhere("Morning walk and bread")).write("").read()))],
+    ["a second run: a late draft is kept apart with the page it was typed over", () => {
+      const phone = inUse().draft("Morning walk then tea").restart();
+      return phone.draft("Late words", { ...OLDER, typedOver: "Late" }).restart().carry().read();
+    }],
+    ["a second run: a late draft of the words of the one here is no other draft, and the one here keeps the page it names", () => {
+      const phone = inUse().draft("Morning walk then tea").restart();
+      return phone.draft("Morning walk then tea", OLDER).restart().carry().read();
+    }],
+    ["a draft typed on goes on naming the page it was first typed over", () => (
+      arrives(movedOn(inUse().draft("Morning walk then")).draft("Morning walk then tea").write("Morning walk then tea").read()))],
+    ["an open editor that shows an earlier page: what is saved there joins the page that stands", () => (
+      arrives(movedOn(inUse()).write("Morning walk then tea", { typedOver: "Morning walk" }).read()))],
+    ["an open editor that shows an earlier page, and the day deleted there: the page that stands stays, and nothing is sent", () => (
+      arrives(movedOn(inUse()).write("", { typedOver: "Morning walk" }).read()))],
+    ["an open editor that shows the words that joined a page: typed on, they replace themselves there", () => (
+      arrives(movedOn(inUse()).write("Tea", { typedOver: "" }).write("Tea and toast", { typedOver: "Tea" }).read()))],
+    ["an open editor that shows the words that joined a page: deleted, they alone leave it", () => (
+      arrives(movedOn(inUse()).write("Tea", { typedOver: "" }).write("", { typedOver: "Tea" }).read()))],
+    ["words typed over an earlier page that the page that stands already holds: nothing is sent", () => (
+      arrives(movedOn(inUse()).write("and bread", { typedOver: "" }).read()))],
+    ["only the mood moved on: the text is replaced, and the mood stays", () => (
+      arrives(inUse().elsewhere("Morning walk", { mood: 7 }).sync("own").write("Morning walk then tea", { typedOver: "Morning walk" }).read()))],
+    ["a mood taken back over an earlier page goes from the page that stands", () => {
+      const phone = inUse().elsewhere("Morning walk and bread", { mood: 7 }).sync("own");
+      return arrives(phone.write("Morning walk then tea", { typedOver: { body: "Morning walk", mood: 7, energy: null, source: "typed" } }).read());
+    }],
+    ["emptied on a day the device holds nothing for, before it is read and after: nothing is sent", () => {
+      const phone = signedOut().elsewhere("Written elsewhere").switched().carry().signIn("own").begin().write("");
+      return arrives(arrives(phone).write("", { day: OTHER_DAY }));
+    }],
+    ["signed out, words typed over an earlier page join the claim that stands, and the day stays one claim", () => {
+      const phone = signedOut().switched().carry().begin().write("Morning walk").write("Tea", { typedOver: "" }).read();
+      return arrives(phone.signIn("own", ADD));
+    }],
+  ];
+};
+
 // A person signed in writes offline, signs out with Keep, writes on the same day signed out, and signs in again.
 const claimMeetsRow = () => {
   const met = (account) => {
@@ -645,6 +728,6 @@ const accountChanges = () => [
 ];
 
 export function files() {
-  const cases = [...theCarry(), ...laterRuns(), ...claims(), ...unsentPages(), ...clearings(), ...deletes(), ...claimMeetsRow(), ...accountChanges()];
+  const cases = [...theCarry(), ...laterRuns(), ...claims(), ...unsentPages(), ...clearings(), ...deletes(), ...typedOverPages(), ...claimMeetsRow(), ...accountChanges()];
   return { "carry.json": cases.map(([name, play]) => play().vector(name)) };
 }
