@@ -2,6 +2,7 @@
 #include "products/journal/adapters/json/PageJson.h"
 #include "products/journal/sync/JournalRules.h"
 #include "products/journal/sync/JournalFeed.h"
+#include "products/journal/adapters/postgres/PgEchoRepository.h"
 #include "products/journal/adapters/postgres/PgJournalRepository.h"
 #include "platform/application/WorkerPool.h"
 
@@ -93,10 +94,13 @@ Json::Value retentionVector(const Json::Value& input) {
   };
   for (const auto& row : input["revisions"])
     sql.exec("insert into journal_page_revision(user_id,day,body,superseded_at,engine_rev) values($1::uuid,$2::date,$3,to_timestamp($4::numeric/1000),$5)", pqxx::params{scope.account().str(), day(row["day"].asString()), std::string(row["bytes"].asUInt64(), 'x'), row["archivedAt"].asInt64(), row["rev"].asInt64()});
-  std::set<std::string> affected;
-  for (const auto& name : input["days"]) affected.insert(day(name.asString()));
-  journal::engine::PgJournalType page(*journal::engine::registry().type("page"));
-  page.pruneRevisions(*txn, scope, affected, input["serverNow"].asUInt64());
+  std::set<std::string> archived;
+  std::set<std::string> emptied;
+  for (const auto& name : input["days"]) archived.insert(day(name.asString()));
+  for (const auto& name : input["emptied"]) emptied.insert(day(name.asString()));
+  PgPageEchoes echoes;
+  journal::engine::PgJournalType page(*journal::engine::registry().type("page"), echoes);
+  page.pruneRevisions(*txn, scope, journal::engine::RevisedDays(archived, emptied), input["serverNow"].asUInt64());
   Json::Value answer(Json::objectValue);
   answer["kept"] = Json::Value(Json::arrayValue);
   for (const auto& row : sql.exec("select engine_rev from journal_page_revision where user_id=$1::uuid order by superseded_at desc,engine_rev desc", pqxx::params{scope.account().str()})) answer["kept"].append(Json::UInt64(row[0].template as<Seq>()));
@@ -243,22 +247,75 @@ TEST(journal_admitted_pages_read_back_through_the_rest_reads_with_their_notices_
   CHECK_EQ(jcs(world.dump()), jcs(before));
   CHECK_EQ(jcs(wm::toJson(*rest.load(user, day))), jcs(winner));
   CHECK_EQ(watcher.pages.size(), notices);
+
+  const auto scope = ScopeKey::product(user, "journal");
+  auto& pages = world.catalog().store("page");
+  const auto audit = [&](Seq rev) { return pages.revisionText(*world.store().begin(TxnMode::snapshot), scope, RecordId(day.iso()), "body", rev); };
+  CHECK_EQ(audit(firstRev), std::optional<std::string>("  café\n"));
+  CHECK_FALSE(audit(secondRev).has_value());
+
   accepted(savePage("2026-10-01", "", Json::nullValue, Json::nullValue, "typed", 9'000'000'000'000, 9, "writer:phone"), now + 3);
+  CHECK_FALSE(audit(firstRev).has_value());
+  CHECK_FALSE(audit(secondRev).has_value());
+
   CHECK_EQ(watcher.pages.size(), 4u);
   CHECK_EQ(world.feed.published.size(), 4u);
   CHECK(world.clock().state().ms <= now + 3);
   CHECK(world.failures.reports.empty());
   auto txn = world.store().begin(TxnMode::snapshot);
-  const auto scope = ScopeKey::product(user, "journal");
-  CHECK_EQ(world.catalog().store("page").count(*txn, scope, FeedQuery{.visibleOnly = true}), 0u);
-  CHECK_EQ(world.catalog().store("page").count(*txn, scope, FeedQuery{}), 1u);
-  auto& pages = world.catalog().store("page");
-  const auto firstAudit = pages.revisionText(*txn, scope, RecordId(day.iso()), "body", firstRev);
-  const auto secondAudit = pages.revisionText(*txn, scope, RecordId(day.iso()), "body", secondRev);
-  REQUIRE(firstAudit.has_value());
-  REQUIRE(secondAudit.has_value());
-  CHECK_EQ(*firstAudit, "  café\n");
-  CHECK_EQ(*secondAudit, "Kept");
+  CHECK_EQ(pages.count(*txn, scope, FeedQuery{.visibleOnly = true}), 0u);
+  CHECK_EQ(pages.count(*txn, scope, FeedQuery{}), 1u);
+}
+
+// Nothing here asks whether Echoes is on, so an account that turned it off is served the same.
+TEST(journal_a_page_left_with_no_writing_takes_its_passages_and_every_echo_that_touches_it) {
+  if (!test::postgresEnabled()) SKIP(test::kNeedsPostgres);
+  BlockingThread::Mark blocking;
+  test::PgWorld world(test::WorldProduct::journal);
+  world.seed(parseJson(R"({"accounts":{"A":{"name":"A"}}})"));
+  const auto user = world.account("A");
+  const Ms now = 1'760'000'000'000;
+  CountingWatcher watcher;
+  journal::engine::JournalFeed feed(watcher, world.feed);
+  Admission admission(world.catalog(), world.store(), feed, world.clock(), world.failures);
+  PgEchoRepository echoes(pgTestPool());
+
+  std::map<std::string, Vectored> passages;
+  for (const std::string day : {"2026-10-01", "2026-10-02", "2026-10-03"}) {
+    const std::string body = "Written on " + day;
+    admitted(admission, user, savePage(day, body, Json::nullValue, Json::nullValue, "typed", 1'000, 1, "writer:phone"), now);
+    const SpanWrite passage{0, Passage{0, 0, static_cast<int>(body.size()), body}, {1.0f, 0.0f}};
+    passages.emplace(day, echoes.replaceSpans(user, LocalDate(day), {passage}, "embedder-v1", body, 1'000).front());
+  }
+
+  const auto echo = [&](const std::string& trigger, const std::string& match) {
+    return EchoRow{passages.at(trigger).spanId, LocalDate(match), passages.at(match).spanId, 0.8f, 0.9f, true};
+  };
+  echoes.replaceEchoes(user, LocalDate("2026-10-02"), CuratedEchoes{"curator-v1", {echo("2026-10-02", "2026-10-01")}, {}});
+  echoes.replaceEchoes(user, LocalDate("2026-10-03"),
+                       CuratedEchoes{"curator-v1", {echo("2026-10-03", "2026-10-01"), echo("2026-10-03", "2026-10-02")}, {}});
+
+  const auto stored = [&] {
+    PgLease lease{*pgTestPool()};
+    pqxx::read_transaction sql{*lease};
+    std::vector<std::string> rows;
+    for (const auto& row : sql.exec("select text from journal_span where user_id=$1::uuid order by day", pqxx::params{user.str()}))
+      rows.push_back(row[0].as<std::string>());
+    for (const auto& row : sql.exec("select trigger_day::text||' echoes '||match_day::text from journal_echo where user_id=$1::uuid order by 1", pqxx::params{user.str()}))
+      rows.push_back(row[0].as<std::string>());
+    return rows;
+  };
+  const std::vector<std::string> everything{"Written on 2026-10-01", "Written on 2026-10-02", "Written on 2026-10-03",
+                                            "2026-10-02 echoes 2026-10-01", "2026-10-03 echoes 2026-10-01",
+                                            "2026-10-03 echoes 2026-10-02"};
+  CHECK(stored() == everything);
+
+  admitted(admission, user, savePage("2026-10-02", "", Json::nullValue, Json::nullValue, "typed", 999, 1, "writer:tablet"), now + 1);
+  CHECK(stored() == everything);
+
+  admitted(admission, user, savePage("2026-10-02", "", Json::nullValue, Json::nullValue, "typed", 1'001, 1, "writer:phone"), now + 2);
+  const std::vector<std::string> left{"Written on 2026-10-01", "Written on 2026-10-03", "2026-10-03 echoes 2026-10-01"};
+  CHECK(stored() == left);
 }
 
 // §2.4 visibleWhen [body] where the rows sit: a page counts while its body holds a code point outside ECMAScript's

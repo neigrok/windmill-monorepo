@@ -136,6 +136,8 @@ extension AppModel {
 // 27a–27g: the facts, the email that confirms and the act pinned above the home indicator; 27d's Done returns to You.
 struct DeleteAccountScreen: View {
   @Bindable var model: AppModel
+  // Leaves once the deletion has ended, its account gone from this phone or not.
+  let close: () -> Void
   @State var typed = ""
   @FocusState var typing: Bool
   @Environment(\.dismiss) var dismiss
@@ -149,7 +151,7 @@ struct DeleteAccountScreen: View {
     .background(ShellPalette.canvas)
     .onAppear { if model.deletion == nil { model.openAccountDeletion() } }
     .onDisappear { model.cancelAccountDeletion() }
-    .onChange(of: model.deletion) { _, deletion in if deletion == nil { dismiss() } }
+    .onChange(of: model.deletion) { _, deletion in if deletion == nil { close() } }
     .task(id: model.deletion) {
       // Read as the page opens and after a failed delete, which reset the plan. A read another page began is begun again
       // here, so Delete never waits on one that page let go of; a paused session reads the plan as not known.

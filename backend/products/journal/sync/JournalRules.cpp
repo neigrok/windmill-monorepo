@@ -196,14 +196,28 @@ std::vector<Delta> checkJournal(const Intent& intent) {
   return {};
 }
 
-std::vector<JournalRevision> pruneJournalRevisions(std::vector<JournalRevision> revisions,
-                                                  const std::set<std::string>& affected, Ms now) {
-  if (affected.empty()) return revisions;
+RevisedDays::RevisedDays(std::set<std::string> archived, std::set<std::string> emptied)
+    : archived(std::move(archived)), emptied(std::move(emptied)) {}
+
+RevisedDays::RevisedDays(const std::vector<RowWrite>& writes) {
+  for (const RowWrite& write : writes) {
+    if (!write.after || write.after->t != "page") continue;
+    const auto body = write.after->x.find("body");
+    if (body == write.after->x.end() || isBlank(body->second.text)) emptied.insert(write.id.column());
+    else if (!write.revisions.empty()) archived.insert(write.id.column());
+  }
+}
+
+std::vector<JournalRevision> pruneJournalRevisions(std::vector<JournalRevision> revisions, const RevisedDays& days,
+                                                  Ms now) {
+  std::erase_if(revisions, [&](const auto& row) { return days.emptied.contains(row.day); });
+  if (days.archived.empty()) return revisions;
+
   std::sort(revisions.begin(), revisions.end(), [](const auto& a, const auto& b) {
     return std::tie(a.archivedAt, a.rev) > std::tie(b.archivedAt, b.rev);
   });
   std::map<std::string, std::size_t> perDay;
-  std::erase_if(revisions, [&](const auto& row) { return affected.contains(row.day) && ++perDay[row.day] > 10; });
+  std::erase_if(revisions, [&](const auto& row) { return days.archived.contains(row.day) && ++perDay[row.day] > 10; });
   std::size_t bytes = 0;
   std::size_t index = 0;
   std::erase_if(revisions, [&](const auto& row) {
@@ -219,11 +233,15 @@ Json::Value retainedRevisions(const Json::Value& input) {
     revisions.push_back(JournalRevision{row["day"].asString(), row["rev"].asUInt64(),
                                         static_cast<std::size_t>(row["bytes"].asUInt64()), row["archivedAt"].asUInt64()});
   }
-  std::set<std::string> affected;
-  for (const auto& day : input["days"]) affected.insert(day.asString());
+  std::set<std::string> archived;
+  std::set<std::string> emptied;
+  for (const auto& day : input["days"]) archived.insert(day.asString());
+  for (const auto& day : input["emptied"]) emptied.insert(day.asString());
+  const RevisedDays days(std::move(archived), std::move(emptied));
+
   Json::Value result(Json::objectValue);
   result["kept"] = Json::Value(Json::arrayValue);
-  for (const auto& row : pruneJournalRevisions(std::move(revisions), affected, input["serverNow"].asUInt64())) {
+  for (const auto& row : pruneJournalRevisions(std::move(revisions), days, input["serverNow"].asUInt64())) {
     result["kept"].append(Json::UInt64(row.rev));
   }
   return result;

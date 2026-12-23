@@ -64,10 +64,7 @@ enum BoardFixture {
       }
       if board.hasPrefix("24") {
         model.sheet = .you; await model.loadSignInMethods()
-        if board == "24b" || board == "24c" {
-          await model.authenticateApple { token in try runtime.auth.authorizeFakeApple(token: token) }
-          if board == "24c" { model.removingApple = true }
-        }
+        if board == "24b" { await model.authenticateApple { token in try runtime.auth.authorizeFakeApple(token: token) } }
         if board == "24d" {
           server.state.withLock { state in
             state.appleDoors[state.appleSubject] = "model-other@example.com"

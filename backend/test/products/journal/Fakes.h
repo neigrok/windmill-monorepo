@@ -351,7 +351,6 @@ public:
   std::map<std::string, std::vector<LocalDate>> inbound;
   std::uint64_t stamp = 1;
   std::int64_t nextSpanId = 100;
-  int corpusLoads = 0;   // how many times the whole corpus was actually read off storage
 
   static std::string pageKey(const UserId& user, const LocalDate& day) {
     return user.str() + "|" + day.iso();
@@ -477,6 +476,8 @@ public:
                                      std::uint64_t bodyStampMs) override {
     // The ORDER pages were worked in, whether or not a page proposed anything.
     derived.push_back(pageKey(user, day));
+    const auto page = bodies.find(pageKey(user, day));
+    if (page == bodies.end() || page->second != body) return {};
     std::vector<SpanRow>& all = spans[user.str()];
     all.erase(std::remove_if(all.begin(), all.end(),
                              [&](const SpanRow& row) { return row.day == day; }),
@@ -492,7 +493,6 @@ public:
   }
 
   std::vector<Vectored> corpusOf(const UserId& user, const std::string& embedVersion) override {
-    ++corpusLoads;
     std::vector<Vectored> corpus;
     auto it = spans.find(user.str());
     if (it == spans.end()) return corpus;
@@ -626,7 +626,8 @@ public:
           replaced = true;
       if (!replaced) kept.rows.push_back(row);
     }
-    for (const EchoRow& row : curated.rows) kept.rows.push_back(row);
+    for (const EchoRow& row : curated.rows)
+      if (lives(row.triggerSpanId) && lives(row.matchSpanId)) kept.rows.push_back(row);
     echoesByPage[pageKey(user, day)] = kept;
   }
   void clearEchoes(const UserId& user, const LocalDate& day) override {

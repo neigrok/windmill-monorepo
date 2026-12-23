@@ -70,7 +70,6 @@ Three things make its move harder than roadmap's:
 | `POST /v1/journal/echoes/{day}/offer/dismiss`, `journal_echo_offer_dismissal`, and the fields `entitled`, `offerRetired` and `withheldWords` | burned: neither app reads or calls them |
 | Nudges: domain, sweep, API, repository, mail, webhook stream, `journal_nudge`, `journal_nudge_day`, the web's nudge panel | burned (R-3): off in production, where the repository sets no `JOURNAL_NUDGE_*` value, so the panel never shows |
 | `EchoDerivations` (the in-memory queue), `PageWatcher`, `JournalFeed`, the six-hour repair pass, the catch-up queue and its 24-hour scan | one owed row a page, and one worker (§7) |
-| `WarmEchoRepository`, a 15-minute cache of an account's passages | gone: a derivation reads the passages once and drops them (§7.3) |
 | `corpusStamp`, an md5 over the account's passages and body stamps | gone: a page is reopened by what changed (§7.2) |
 | `POST /v1/admin/journal/echo/sweep` | gone: with owed rows there is nothing to sweep. A rejudge is a version change |
 | `journal_page`'s stamp columns and `updated_at`, `journal_sync_state`, `journal_page_revision` | the library's own rows and revisions |
@@ -222,7 +221,7 @@ The pipeline's parts move one to one, each a file under one name:
   are the shared registry's at version 16, unchanged, but for one new device row, `unsentPage:<day>` (§10.2), which is
   never sent.
 - The shared composition drops journal in the same release (gym-service.md §3).
-- `corpus/` holds journal's vectors: `admit.json` (71 cases) and `revisions.json` (6), claimed by the service through
+- `corpus/` holds journal's vectors: `admit.json` (76 cases) and `revisions.json` (7), claimed by the service through
   `sync_conformance`. The three client files (`claim-edit`, `client`, `content-clock`) are the apps'.
 
 ### §6.2 Rules and commands
@@ -268,6 +267,14 @@ A.3 keeps every replaced body within a budget: the newest 10 of a day, then acro
 
 Both are one pull request in `packages/sync`, where changes go one at a time (§16). L-3 (§9) is not needed: the census found no text past its length.
 
+- **L-4.** A write can drop a record's revisions. A save or claim that leaves a page with no writing erases every revision
+  of its day in the same batch and archives nothing (the owner, 2026-12-23). A budget cannot say this, and no binding can
+  do it: `sync.*` is closed to a product's SQL ([sync-server.md](sync-server.md)). So the product says it in the write it
+  returns, and the store carries it out.
+
+L-4 is a unit of its own after `revision-budget`. Without it a deleted page's text would outlive the switch, so
+`revisions.json` and `admit.json` gate it.
+
 No door reads a revision: it is the operator's way to give someone back a page that was overwritten.
 R-9 offers a simpler rule.
 
@@ -276,6 +283,10 @@ R-9 offers a simpler rule.
 `project` is pure. For each `page` row an admission changed, it writes that day's echo page in the same transaction:
 whether it holds writing, its source, the hash of its body, and, where the body changed, that a derivation is owed
 (§7.2). A save that changed the mood alone moves no body, so it owes nothing.
+
+A save that leaves a page with no writing owes nothing either: the same transaction deletes the day's spans and every
+echo from it or into it, whether Echoes is on or off, and settles the page. The pages that quoted it are looked at again
+with the account's other later days (§7.2). No echo is served with either side on a page that holds no writing.
 
 `scopes_purged` and `account_erased` delete the account's rows from every table below.
 
@@ -350,13 +361,14 @@ what it spent in the last day, and how many pages of a backlog it cut this month
 
 | What happened | Which pages | When |
 |---|---|---|
-| A save changed the body | that page | after a quiet that grows with the judgements the page has had in the last day: 8 s, then 1 min, 10 min and 1 h. Before the first, at once where the body has grown or shrunk by 400 bytes since the wait opened |
+| A save changed the body and left writing | that page | after a quiet that grows with the judgements the page has had in the last day: 8 s, then 1 min, 10 min and 1 h. Before the first, at once where the body has grown or shrunk by 400 bytes since the wait opened |
 | A page's passages changed | the pages whose echoes point at it, the newest 20 | at once |
 | A page's passages changed | the account's settled pages of later days | after 6 h of quiet, so a day of edits is one new look |
 | A model, prompt or knob changed its version | the account's settled and resting pages, if it wrote in the last 24 h | when nothing else can be claimed, and after every other page |
 | The person turned Echoes on | none is marked: they have been due since they were saved | now that the account may be served |
 
-- **A save while Echoes is off still marks the page due.** So turning Echoes on needs no scan and no catch-up queue.
+- **A save while Echoes is off still marks the page due**, unless it leaves no writing (§6.4). So turning Echoes on needs
+  no scan and no catch-up queue.
 - **Why the quiet grows.** A page has four judgements a day (§7.5), and a save meanwhile refuses the answer of the one under
   way (INV-3). At 8 s each time, somebody who pauses and types on would spend all four before they stopped, and see no echo
   until the next day. Growing, the last look comes after the writing.
@@ -389,7 +401,9 @@ Each step is an action, and none holds a database connection while a model is as
    `cut` in one transaction. The cut is paid for, so a judgement that fails later does not buy it again, as today. Where
    only the embedder's version moved, the stored passages are embedded again and no cut is bought.
 3. **`JudgePage`** loads the page's passages and the account's newest 20,000, retrieves, selects and asks the curator, and
-   stores the echoes and the page's new state in one transaction.
+   stores the echoes and the page's new state in one transaction. An echo that names a passage cleared meanwhile is left
+   out: the echo page of each day it points at is locked first, in day order, its own included, and the span must still
+   stand.
 
 If the page was saved meanwhile, its row has moved on, either write is refused, and the page is due already. So **INV-3: no
 passage and no echo is stored from a body the page no longer has.**
@@ -812,9 +826,10 @@ One node a pull request, under `move-journal`. A node starts when all it needs i
 | `census`: §15's, one workflow with gym's | done on 2026-12-22 | yes |
 | `journal-law`: E-1 and E-2 in engine.md, the rails registry and corpus | nothing | yes |
 | `revision-budget`: L-1 and L-2 | `library-ready` | yes |
+| `forget-replaced-texts`: L-4 | `revision-budget` | yes |
 | `sync-rows`: `windmill_sync_rows`, one with gym's | L-2's form | yes |
 | `pages` | nothing | yes |
-| `binding` | `pages`, `journal-law`, `revision-budget` | yes |
+| `binding` | `pages`, `journal-law`, `revision-budget`, `forget-replaced-texts` | yes |
 | `echoes`: the pure pipeline and its differential | `pages`, for its values | yes, beside the two above |
 | `service-shell`, `shared-telemetry-crate`, both shared with gym | roadmap's service deployed dark | yes |
 | `platform-doors`: C-1 to C-6, shared with gym | nothing | yes |

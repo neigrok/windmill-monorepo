@@ -29,7 +29,7 @@ make *Zercher squat* — dumbbells, 3 × 10 at 16 each with 1:30 rest, then vari
 
 ## The screens
 
-- **Routines** (02L.1). The large title; *New routine* is the toolbar `+` beside the account button (owner
+- **Routines** (02L.1). The large title; *New routine* is the toolbar `+`, alone at the bar's trailing end (owner
   ruling 1), so the reach band holds only the transient. Rows read *name* over *N movements · trained 3 days
   ago*, swipe to the trash circle and hold *Start workout* and *Delete routine* in their menu; a waiting
   proposal keeps its row at the head.

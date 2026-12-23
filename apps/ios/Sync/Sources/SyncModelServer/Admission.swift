@@ -721,9 +721,7 @@ struct AdmissionRun {
         return Revision(key: place.key, field: field, rev: head.rev, text: head.text, metadata: metadata)
       }
     }
-    if !superseded.isEmpty {
-      state.revisions[written] = admission.rules.pruneRevisions((state.revisions[written] ?? []) + superseded, archived: superseded, serverNow: serverNow, scope: written, product: &state.product).sorted()
-    }
+    state.revisions[written] = admission.rules.pruneRevisions((state.revisions[written] ?? []) + superseded, archived: superseded, written: rows, serverNow: serverNow, scope: written, product: &state.product).sorted()
     commit(rows, into: written, as: record)
   }
 

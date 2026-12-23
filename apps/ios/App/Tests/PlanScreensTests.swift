@@ -272,7 +272,7 @@ import WindmillPlatform
     let atRest: Said = [nil, nil]
     let adding: Said = [nil, "Adding Windmill One to your account…"]
     let received: Said = ["Purchase received", "Windmill is still adding it to your account. You won’t pay twice."]
-    let on: Said = ["Windmill One is on", "Manage or cancel it anytime in You › Plan."]
+    let on: Said = ["Windmill One is on", "Manage or cancel it anytime in You › Windmill One."]
     #expect(said(.idle) == atRest)
     #expect(said(.cancelled) == atRest)
     #expect(said(.signedOut) == atRest)
@@ -566,30 +566,39 @@ import WindmillPlatform
     #expect(renewing.manageFooter(locale: usLocale, timeZone: utc) == "Cancel anytime in the App Store. Windmill One stays on until Dec 14.")
   }
 
-  @Test func thePlanRowOfYouNamesWhatTheAccountHolds() async {
-    let freeClosed = await makeModel(response: makeResponse(windmillOne: false, purchasable: []))
-    #expect(freeClosed.youPlanRowValue(locale: usLocale) == "Free")
+  // You's row says what the account holds where that is news, asks for the person where something waits on them, and names
+  // the plan alone to an account that cannot buy one (Shell · iOS S.13).
+  @Test func windmillOnesRowOfYouSaysWhatTheAccountHoldsAndWhatWaitsOnThePerson() {
+    let row = { (standing: PlanStanding, progress: PurchaseProgress, canBuy: Bool, paysTwice: Bool) in
+      WindmillOneLine(WindmillOneState(standing: standing, progress: progress, canBuy: canBuy), paysTwice: paysTwice, locale: self.usLocale)
+    }
+    let renewing = { (renewalSlack: Bool) in
+      PlanStanding.activeRenewing(renewsOn: self.dec14Ms, periodEnd: self.dec14Ms, nextCharge: nil, store: "app_store", sandbox: false,
+                                  renewalSlack: renewalSlack, funded: true)
+    }
+    let ended = PlanStanding.ended(endedOn: dec14Ms, reason: "cancelled", store: "app_store")
+    // Noon UTC is the fourteenth in every time zone these tests run in.
+    let noonDec14Ms = dec14Ms + 12 * 3_600_000
 
-    let freeOpen = await makeModel(response: makeResponse(windmillOne: false, purchasable: ["app_store"]))
-    #expect(freeOpen.youPlanRowValue(locale: usLocale) == "Free")
+    #expect(row(renewing(false), .idle, false, false) == .gives(on: true))
+    #expect(row(.ownerActive(withoutSubscription: true), .idle, false, false) == .gives(on: true))
+    #expect(row(.free, .idle, true, false) == .gives(on: false))
+    #expect(row(ended, .idle, true, false) == .gives(on: false))
 
-    let active = await makeModel(response: makeResponse(windmillOne: true, governing: makeRecord(state: .active, autoRenew: true)))
-    #expect(active.youPlanRowValue(locale: usLocale) == "Windmill One")
+    #expect(row(renewing(true), .idle, false, false) == .stands("Renewing"))
+    #expect(row(.activeEnds(endsOn: noonDec14Ms, store: "app_store", sandbox: false), .idle, false, false) == .stands("Ends Dec 14"))
+    #expect(row(.paused(store: "play_store", sandbox: false), .idle, false, false) == .stands("Paused"))
+    #expect(row(.free, .received, false, false) == .stands("Confirming"))
 
-    let grace = await makeModel(response: makeResponse(windmillOne: true, governing: makeRecord(state: .grace, autoRenew: true)))
-    #expect(grace.youPlanRowValue(locale: usLocale) == "Payment issue")
+    #expect(row(.grace(store: "app_store", sandbox: false, funded: false), .idle, false, true) == .needsYou("Payment didn’t go through"))
+    #expect(row(.onHold(store: "app_store", sandbox: false, accessOff: true), .idle, false, false) == .needsYou("Payment didn’t go through"))
+    #expect(row(.free, .notAdded, false, false) == .needsYou("Couldn’t add your purchase"))
+    #expect(row(renewing(false), .idle, false, true) == .needsYou("You’re paying twice"))
 
-    let paused = await makeModel(response: makeResponse(windmillOne: false, governing: makeRecord(store: "play_store", state: .paused, autoRenew: true)))
-    #expect(paused.youPlanRowValue(locale: usLocale) == "Paused")
-
-    let owner = await makeModel(response: makeResponse(windmillOne: true))
-    #expect(owner.youPlanRowValue(locale: usLocale) == "Windmill One")
-
-    let ownerEnded = await makeModel(response: makeResponse(windmillOne: true, governing: makeRecord(state: .expired, autoRenew: false)))
-    #expect(ownerEnded.youPlanRowValue(locale: usLocale) == "Windmill One")
-
-    let ended = await makeModel(response: makeResponse(windmillOne: false, governing: makeRecord(state: .expired, autoRenew: false)))
-    #expect(ended.youPlanRowValue(locale: usLocale) == "Free")
+    #expect(row(.free, .idle, false, false) == .plan("Free"))
+    #expect(row(.refunded(refundedOn: dec14Ms), .idle, false, false) == .plan("Free"))
+    #expect(row(.loading, .idle, false, false) == .plan(nil))
+    #expect(row(.unavailable, .idle, false, false) == .plan("Couldn’t load"))
   }
 
   @Test func allowanceIsTheAiServicesAnswerReadUnderANewPassEachReadAndClearsOnAccountChange() async throws {
@@ -788,7 +797,6 @@ import WindmillPlatform
     await model.buy()
     #expect(model.activityState == .claimUnavailable)
     #expect(!model.canBuyAppStore)
-    #expect(model.youPlanRowValue(locale: usLocale) == "Confirming")
     #expect(WindmillOneState(model, nowMs: nov14Ms) == WindmillOneState(standing: .free, progress: .received, canBuy: false))
     #expect(WindmillOneState(model, nowMs: nov14Ms).band == .progress)
     model.clearActivityState()

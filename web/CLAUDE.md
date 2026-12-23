@@ -146,7 +146,8 @@ Copy is read through a translator from catalogs, in eight languages: English (`e
 - To add a string, add `"gym.log.emptyTitle": "No workouts yet"` to the `en.json` beside the `index.js`
   your file imports `t` from (`i18n/index.js` unless the brand root, the app's chrome or home, the settings
   page or a landing loads the file), its translation to each of the seven `<locale>.json` beside it, and call
-  `t('gym.log.emptyTitle')`. A key is the owner's namespace plus dotted camelCase segments, at most 80
+  `t('gym.log.emptyTitle')`. [Translations](../docs/design/translations.md) says how one is written and holds each
+  language's words. A key is the owner's namespace plus dotted camelCase segments, at most 80
   characters, written as a string literal at its call site. Map an enum to copy with an object of `t()`
   calls, never a built key, and never pass `t` around or bind another `t`.
 - The first segment after the namespace names an area. A word an owner's surfaces share in one meaning —

@@ -45,7 +45,8 @@ struct JournalEchoTab: View {
   static func label(_ count: Int) -> String { String(localized: "\(count) passages you wrote before", locale: .app, comment: "A day's echo count, spoken") }
 }
 
-// One day's echoes in one stock sheet (Journal · iOS 02.3P–02.6P): passages at .medium, by year at .large, the way back lowered.
+// One day's echoes in one stock sheet (J.5): passages at .medium, by year at .large, the way back lowered. It draws no title;
+// VoiceOver hears whose words these are from the list.
 struct JournalEchoSheet: View {
   static let lowered = PresentationDetent.height(140)
   @Bindable var echoes: JournalEchoes
@@ -59,7 +60,7 @@ struct JournalEchoSheet: View {
       Group {
         if standing { whereYouStand } else { passages }
       }.background(JournalPalette.card)
-        .navigationTitle("From your journal").navigationBarTitleDisplayMode(.inline)
+        .navigationTitle("From your journal").navigationBarTitleDisplayMode(.inline).toolbar(removing: .title)
         .toolbar(standing ? .hidden : .visible, for: .navigationBar)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { close } }
         .roomBar(.journal)
@@ -92,27 +93,26 @@ struct JournalEchoSheet: View {
       } else {
         ForEach(matches, id: \.day) { row($0, namedYear: LocalDay(echoes.access.today)?.year) }
       }
-    }.listStyle(.plain).scrollContentBackground(.hidden).accessibilityIdentifier("echo-sheet")
+    }.listStyle(.plain).scrollContentBackground(.hidden)
+      .accessibilityLabel("From your journal").accessibilityIdentifier("echo-sheet")
       .reachBand(onSurface: true) { verdicts(matches) }
   }
 
   func row(_ match: JournalEchoMatch, namedYear: Int?) -> some View {
     Button { if echoes.walk(from: day, to: match) { detent = Self.lowered } } label: {
       JournalEchoRow(echoes: echoes, match: match, trigger: day, namedYear: namedYear)
-    }.buttonStyle(.plain).listRowBackground(Color.clear).listSectionSeparator(.hidden)
+    }.buttonStyle(.plain).listRowBackground(Color.clear).listRowSeparator(.hidden).listSectionSeparator(.hidden)
       .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 10, trailing: 20))
       .accessibilityHint("Opens this page in the canvas")
       .accessibilityIdentifier("echo-open-\(match.day)")
   }
 
-  // The first echo ever says once what echoes are, above its passages.
+  // The first echo ever says once what echoes are, above its passages (J.6).
   var introduction: some View {
-    VStack(alignment: .leading, spacing: 4) {
-      Text("Older lines that echo what you wrote today. Only you see them; they cost nothing.")
-        .font(.footnote).foregroundStyle(JournalPalette.inkDim).fixedSize(horizontal: false, vertical: true)
-      Button("Got it") { echoes.dismissIntroduction() }.buttonStyle(.borderless).font(.subheadline.weight(.semibold))
-        .frame(minHeight: RoomSpace.minimumTarget).accessibilityIdentifier("echo-introduction-done")
-    }.listRowBackground(Color.clear).listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 0, trailing: 20))
+    Text("Older lines that echo what you wrote today.")
+      .font(.footnote).foregroundStyle(JournalPalette.inkDim).fixedSize(horizontal: false, vertical: true)
+      .listRowBackground(Color.clear).listRowSeparator(.hidden).listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 0, trailing: 20))
+      .accessibilityIdentifier("echo-introduction")
   }
 
   // Quiet verdicts in thumb reach, side by side or stacked when the type will not fit; a chosen Useful fills its hand.
@@ -159,37 +159,29 @@ struct JournalEchoSheet: View {
   }
 }
 
-// One passage as the sheet draws it; drawn, it counts as shown.
+// One passage as the sheet draws it (J.5): its date over its words, in ink as the page has them; drawn, it counts as shown.
 struct JournalEchoRow: View {
   let echoes: JournalEchoes
   let match: JournalEchoMatch
   let trigger: String
   // The year the row's surroundings already name, left out of its stamp: this year at .medium, its header's at .large.
   let namedYear: Int?
-  @Environment(\.dynamicTypeSize) var typeSize
-  @ScaledMetric(relativeTo: .body) var stampColumn = 48.0
 
   var body: some View {
-    let stacked = typeSize.isAccessibilitySize
-    let layout = stacked ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-    layout {
-      VStack(alignment: .leading, spacing: 1) {
-        Text(JournalEchoStamp.date(match.day, namedYear: namedYear))
-        Text(JournalEchoStamp.distance(from: match.day, to: trigger))
-      }.font(JournalType.date).foregroundStyle(JournalPalette.inkFaint).frame(width: stacked ? nil : stampColumn, alignment: .leading)
-        .padding(.top, 3).accessibilityElement(children: .ignore).accessibilityLabel(JournalEchoStamp.long(match.day))
-      VStack(alignment: .leading, spacing: 6) {
-        Text(match.text).font(JournalType.body).lineSpacing(5).foregroundStyle(JournalPalette.lamp)
-          .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-        if let provenance = match.provenance { Text(provenance).font(.footnote).foregroundStyle(JournalPalette.inkDim) }
-      }.alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+    VStack(alignment: .leading, spacing: 6) {
+      Text(JournalEchoStamp.date(match.day, namedYear: namedYear)).font(JournalType.date).tracking(JournalType.dateTracking)
+        .foregroundStyle(JournalPalette.lamp).accessibilityLabel(JournalEchoStamp.long(match.day))
+      Text(match.text).font(JournalType.body).lineSpacing(5).foregroundStyle(JournalPalette.ink)
+        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+      if let provenance = match.provenance { Text(provenance).font(.footnote).foregroundStyle(JournalPalette.inkDim) }
     }.frame(maxWidth: .infinity, minHeight: RoomSpace.minimumTarget, alignment: .topLeading).contentShape(Rectangle())
       .accessibilityElement(children: .combine)
       .onAppear { echoes.shown(match, on: trigger) }
   }
 }
 
-// The echo stamp (Figma Journal · iOS 2c): 29 MAY over 4 MO, naming the year only when nothing around it does; months as `echoDates.js` counts.
+// The echo stamp: 29 MAY, naming the year only when nothing around it does, and where the canvas stands how long before
+// the day it was opened from, months as `echoDates.js` counts them.
 enum JournalEchoStamp {
   static let months = [
     String(localized: "JAN", comment: "January in an echo's date stamp"), String(localized: "FEB", comment: "February in an echo's date stamp"),
