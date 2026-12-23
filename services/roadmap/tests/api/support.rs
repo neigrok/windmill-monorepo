@@ -11,11 +11,12 @@ use axum::routing::{post, put};
 use futures_util::StreamExt;
 use reqwest::{Method, RequestBuilder};
 use serde_json::{Value, json};
-use server::clock::WallClock;
-use server::config::{Config, Variables};
-use server::errors::RunError;
+use server::config::Config;
 use server::service::Service;
-use server::telemetry::Telemetry;
+use service_shell::clock::WallClock;
+use service_shell::errors::RunError;
+use service_shell::settings::Variables;
+use service_shell::telemetry::Telemetry;
 use sqlx::{AssertSqlSafe, PgConnection};
 use sync_conformance::scratch_database::ScratchDatabase;
 use sync_server::ports::clock::Clock;
@@ -28,7 +29,6 @@ use tokio_util::sync::CancellationToken;
 use tracing::Dispatch;
 use tracing::subscriber::{DefaultGuard, NoSubscriber};
 use tracing_subscriber::Layer;
-use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 use url::Url;
@@ -231,16 +231,14 @@ impl Served {
     }
 }
 
-// Every line the service writes on this test's thread, kept as production keeps them: its crates' from INFO, as JSON.
+// Every line the service writes on this test's thread, kept as production keeps them, as JSON.
 #[derive(Clone, Default)]
 pub struct CapturedLines(Arc<Mutex<Vec<u8>>>);
 
 impl CapturedLines {
     // The lines go here while both stay: the service's tasks run on the test's thread, its engine's carry it along.
     pub fn install(&self) -> (DefaultGuard, Dispatch) {
-        let kept =
-            Targets::new().with_targets(Telemetry::CRATES.map(|name| (name, LevelFilter::INFO)));
-        let lines = Telemetry::json_lines(self.clone()).with_filter(kept);
+        let lines = Telemetry::json_lines(self.clone()).with_filter(Telemetry::kept());
         let capturing =
             tracing::subscriber::set_default(tracing_subscriber::registry().with(lines));
 

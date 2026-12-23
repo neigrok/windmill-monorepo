@@ -4,8 +4,9 @@ use domain::ids::TreeId;
 use domain::reads::reading::TreeRead;
 use domain::records::{Mark, MarkStatus};
 use serde_json::{Map, Value, json};
+use service_mcp::arguments::Arguments;
 
-use crate::arguments::{Arguments, Refusal};
+use crate::arguments::{Refusal, RoadmapArguments};
 use crate::shapes::ProgressField;
 
 // `get_progress`: the caller's own marks on the tree's present steps, in id order.

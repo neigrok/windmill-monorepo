@@ -170,6 +170,7 @@ jobs:
           context: services/roadmap
           build-contexts: |
             sync=packages/sync
+            service=packages/service
             contract=packages/api-contract
           load: true
           tags: ${{ env.IMAGE }}

@@ -434,7 +434,7 @@ async fn a_panic_in_a_socket_ends_it_alone_and_gives_back_its_place_its_clients_
     assert_eq!(*server.hub.metrics().closes(), [("departed", 3)].into());
 
     let upgraded = "INFO a sync request ended operation=live outcome=upgraded status=101 addressed=true received=0 sent=0";
-    let caught = "ERROR a live socket ended in a panic panic=a panic: Panic Doe's secret plan";
+    let caught = "ERROR a live socket ended in a panic";
     let socket_ended =
         "INFO a live socket ended reason=panicked sent=0 sent_bytes=0 received=0 ignored=0";
     assert_eq!(

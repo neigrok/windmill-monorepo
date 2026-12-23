@@ -3,8 +3,9 @@ use domain::reads::diagnostics::{Counted, Diagnostics, Listed, PointerDiagnostic
 use domain::reads::reading::TreeRead;
 use domain::records::Edge;
 use serde_json::{Map, Value, json};
+use service_mcp::arguments::Arguments;
 
-use crate::arguments::{Arguments, Refusal};
+use crate::arguments::{Refusal, RoadmapArguments};
 
 // `get_diagnostics`: what is wrong with the tree's graph, and to its owner what is wrong among the trees it opens.
 pub struct GetDiagnostics {

@@ -47,7 +47,7 @@ async fn each_request_is_answered_and_leaves_one_line_that_names_no_one() {
             "INFO a sync request ended operation=push outcome=unauthenticated status=401 addressed=true received=16 sent=75",
             "WARN a request has no answer operation=push fault=the store failed the request: transient lock timeout (memory: John Doe's row is locked)",
             "INFO a sync request ended operation=push outcome=faulted status=503 addressed=true received=5 sent=81",
-            "ERROR a request has no answer operation=push fault=the request ended in a panic: John Doe's secret plan",
+            "ERROR a request has no answer operation=push fault=the request ended in a panic",
             "INFO a sync request ended operation=push outcome=panicked status=503 addressed=true received=5 sent=81",
             "WARN a request has no answer operation=push fault=transient: the sessions did not resolve a token (sessions: John Doe's token went unread)",
             "INFO a sync request ended operation=push outcome=faulted status=503 addressed=true received=0 sent=81",
@@ -124,7 +124,7 @@ async fn a_fault_is_logged_once_where_it_happens_whoever_still_waits() {
         server.log.lines(),
         [
             "INFO a sync request ended operation=push outcome=unanswered addressed=true received=11 sent=0",
-            "ERROR a request has no answer operation=push fault=the request ended in a panic: John Doe's secret plan",
+            "ERROR a request has no answer operation=push fault=the request ended in a panic",
             "ERROR a request has no answer operation=push fault=fault: the sessions did not resolve a token (sessions: John Doe's token went unread)",
             "INFO a sync request ended operation=push outcome=faulted addressed=true received=4 sent=0",
         ]

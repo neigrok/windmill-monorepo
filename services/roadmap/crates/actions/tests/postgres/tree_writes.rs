@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 
 use actions::add_kind::AddKind;
-use actions::calls::{CallCeiling, CallPlace, PlannedCalls, ServerCalls};
+use actions::calls::{PlannedCalls, ServerCalls};
 use actions::create_subtree::{CreateSubtree, SubtreeAnswer};
 use actions::create_tree::CreateTree;
 use actions::delete_tree::DeleteTree;
@@ -50,6 +50,7 @@ use sync_server::ports::call::{Built, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::product::Locked;
 use sync_server::ports::store::{ReadTransaction, Store};
+use sync_server::threads::{CallCeiling, CallPlace};
 
 use crate::edit_tree::Racing;
 use crate::support::{

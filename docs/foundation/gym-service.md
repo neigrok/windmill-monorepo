@@ -98,12 +98,12 @@ services/gym/
   migrations/
 ```
 
-Two crates are shared and not written twice:
-- **The service shell:** credentials and their cache, revocation, the internal doors, rate limit, CORS and
-  telemetry. It is taken out of `services/roadmap/crates/server` once, for journal and gym (node `service-shell`).
-- **The MCP protocol:** sessions, versions, batches, wire form and gate. Gym is its second user, so gym's move
-  takes it out of `services/roadmap/crates/mcp`, which mixes it with roadmap's tools: `protocol.rs` imports each of
-  them by name. The shared crate holds the protocol and asks a `Tools` trait for the catalogue and the calls.
+Two crates of `packages/service` are shared and not written twice
+([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md) says what a product writes to be served):
+- **The service shell** (`service_shell`): credentials and their cache, revocation, the internal doors, rate limit, CORS,
+  settings, telemetry, the start and the stop.
+- **The MCP protocol** (`service_mcp`): sessions, versions, batches, wire form and gate. It asks a `Tools` trait for the
+  catalogue and the calls.
 
 ## §5 Domain (`domain`)
 

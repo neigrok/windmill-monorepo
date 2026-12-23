@@ -16,8 +16,9 @@ use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::store::Store;
 use sync_server::refusal::RefusalCode;
+use sync_server::threads::CallCeiling;
 
-use crate::calls::{CallCeiling, ServerCalls};
+use crate::calls::ServerCalls;
 use crate::edits::Sending;
 use crate::errors::{CallFailure, EditFailure, EditPart, Resend, SubtreeRefused};
 
