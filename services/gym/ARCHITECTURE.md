@@ -9,6 +9,7 @@ Gym's backend. Specification:
 Three crates. `domain` is gym's records, rules and reads. `binding` answers for gym's registry on the ports of the
 [sync library](../../packages/sync/ARCHITECTURE.md), and `storage` keeps gym's own tables in PostgreSQL. With them a gym
 write is admitted, stored and pulled. The actions, the doors and the server come later; until they do, nothing calls it.
+Beside them stands `tools/copy`, which fills the service's database once.
 
 ### `domain`
 
@@ -75,6 +76,20 @@ admitting transaction, a snapshot or a connection. `MIGRATOR` runs `migrations/`
 through a GiST index over the span (`btree_gist`, a trusted extension), so an import reads what it crosses and not the
 history.
 
+### `tools/copy`
+
+The one-off copy of the specification's §9, deleted once the switch is checked. `old_server/pull.py` writes a C++
+server's answers to a file, one a line. `gym-copy --pulls <file> --report <file> [--rehearse]` reads it, with
+`SOURCE_DATABASE_URL` and `DATABASE_URL` set:
+- `copy.rs` is the copy, step by step; `report.rs` names the step it reached, and how it ended.
+- `pulls.rs` reads the pulls and `source.rs` the C++ tables beside them, which `counts.rs` counts by type;
+  `SourceGym::prove` holds one to the other.
+- `import.rs` reads each record by the service's registry and writes the library's import form.
+- `verification.rs` reads back what was written, in the transaction that wrote it.
+
+`fixture/generate.py` made `fixture/pulls.jsonl` and `fixture/source.sql` on a C++ server of `main`: two people and one
+without a name, every type, and every way a record ends. The tests copy them, so CI needs no C++ server.
+
 ## Tests
 
 Each rule and command is pinned beside its code. `tests/vectors` claims the server's cases of
@@ -93,10 +108,13 @@ Each rule and command is pinned beside its code. `tests/vectors` claims the serv
 - **`proposals`** pins what a proposal's answer rests on beside it: its routine, its workout's sets, its movements.
 - **`tables`** and **`audited`** hold the receipts, an account's erasure, the audit, an import and the overlap's plan.
 
+`tools/copy/tests/postgres` copies the fixture whole, rehearses it, spoils the pulls or the source one way at a time, and
+spoils what was written before it is verified.
+
 The hashes are held to [what C++ recorded](../../packages/api-contract/gym/sync/receipts/README.md).
 
 ## Dependency rule
 
 `check-dependencies.sh` holds the crate table of the specification: an edge it does not name fails, and `domain`
 depends on no other crate. It reads the sources of `binding` and `storage` by the library's product rules: no `sync.*`
-table, no advisory lock, no engine module of `sync_postgres`. It also keeps every comment to one line.
+table, no advisory lock, no engine module of `sync_postgres`. It also keeps every comment to one line, in `tools` too.

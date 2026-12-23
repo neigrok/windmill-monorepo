@@ -6,7 +6,7 @@ name: Gym CI
 # corpus and the hashes its receipts remember in packages/api-contract/gym/sync. The service builds against the
 # sync-server library in packages/sync. The differential runs the JS reference's gym under Node: it draws histories of
 # writes over a fixed list of seeds and admits each, and the engine with gym's binding must answer each as it does, on
-# the memory store and on Postgres.
+# the memory store and on Postgres. The copy's tests run it over a database of the C++ server's schema, in backend/db.
 
 on:
   push:
@@ -20,6 +20,8 @@ on:
       - 'packages/api-contract/gym/movements.json'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/*.json'
+      - 'backend/db/schema.sql'
+      - 'backend/db/old_products.sql'
       - '.github/workflows/gym.yml'
       - '!services/gym/**/*.md'
       - '!packages/sync/**/*.md'
@@ -34,6 +36,8 @@ on:
       - 'packages/api-contract/gym/movements.json'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/*.json'
+      - 'backend/db/schema.sql'
+      - 'backend/db/old_products.sql'
       - '.github/workflows/gym.yml'
       - '!services/gym/**/*.md'
       - '!packages/sync/**/*.md'

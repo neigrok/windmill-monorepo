@@ -317,13 +317,29 @@ credential. An account's deletion completes only when every service has acknowle
 
 ## §9 The copy
 
-`tools/copy` fills the empty database once, on the day of the switch, from the dump and a scratch C++ server over it:
-1. **Read** each account's gym scope through that server's own sync address, with a session minted for it there. A pull
-   gives every row as the engine holds it, with its `seq`, `rc`, `ru` and stamps, so no typed table is mapped a second time.
-2. **Import** the rows in the library's form (sync-server.md §9.6), ids kept, under a fresh epoch.
-3. **Fill** gym's own tables: sessions and sets projected from the rows, and the share links from their C++ tables, so every
-   link sent keeps working.
-4. **Verify:** each scope's digest and row counts equal the C++ server's, and the library's audit is clean. Then commit.
+`tools/copy` fills the empty database once, on the day of the switch, from the dump restored on a scratch PostgreSQL
+and a scratch C++ server over it. `old_server/pull.py` asks that server; the Rust program `gym-copy` does the rest in
+one transaction of the target:
+1. **Read** each account's gym scope through that server's own sync address, with a session minted for it there. A
+   pull gives every row as the engine holds it, with its `seq`, `rc`, `ru` and stamps, and every spent id, so no typed
+   table is mapped a second time. The script writes the answers to a file, untouched: it holds the training log in the
+   clear, and is kept and destroyed as the dump is. By SQL the program reads what a pull does not say: the accounts'
+   names, and the share links.
+2. **Prove** the pull: the rows sum to the digest the server told and still keeps, at the same `seq`. The digest
+   covers no spent id, and a pull hides a row the engine never took, so the rows and the spent ids are also counted,
+   type by type, in the C++ tables.
+3. **Map** to this service's registry. Version 17 keeps every field of version 16 under the same rule, so gym drops
+   nothing and its digests stay as they were. A field it does not declare, or a value off its field's rule, stops the
+   copy, named by record and field and never by the value.
+4. **Write** the records through the library's import (sync-server.md §9.6), ids kept, under a fresh epoch; it takes
+   an empty store alone. Then gym's own tables: workouts and sets projected from the rows just written, and the share
+   links from their C++ tables, so every link sent keeps working.
+5. **Verify** what was written, read back: each head, row and spent id against the pull, each account against the
+   source, the library's digest audit and gym's audit of its own tables (§6.3). Then commit, or roll back for a
+   rehearsal.
+
+Whatever does not hold stops the copy with the target as empty as it was. The share links wait for their tables: until
+they land, a source that holds a link is refused.
 
 **Not copied:** receipts, since a call begun before the switch is not repeated after it.
 
