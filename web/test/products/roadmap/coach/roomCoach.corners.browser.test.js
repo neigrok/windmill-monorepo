@@ -171,6 +171,25 @@ test('the log is busy while a turn runs and still once it ends; one control choo
   });
 });
 
+test('a turn whose replies run out in reads says under its question that Coach couldn\'t finish, and the open field asks again', async (t) => {
+  const page = await room.ownersRoom(t);
+  await page.locator('[data-room-action="coach"]').click();
+  const panel = page.getByRole('complementary', { name: 'Coach', exact: true });
+  await panel.waitFor();
+  await play(page, ...Array.from({ length: 11 }, () => ({ calls: [{ name: 'list_trees', input: {} }] })));
+  await ask(page, 'Is my plan sound?');
+  await panel.locator('.st-coach-line', { hasText: 'Coach couldn’t finish.' }).waitFor();
+  await settled(page);
+  const ranOut = { log: await log(page), notices: await panel.locator('.st-coach-notice').count(), field: await panel.locator('.st-coach-input').isEnabled() };
+
+  await play(page, { text: 'It is.' });
+  await ask(page, 'Is my plan sound?');
+  await answered(page, 'It is.');
+  assert.deepEqual({ ranOut, failures: page.failures }, {
+    ranOut: { log: ['Is my plan sound?', 'Coach couldn’t finish. Ask again. | Read Learn to sail · 8 steps · your progress'], notices: 0, field: true }, failures: [],
+  });
+});
+
 test('the Enter that commits an input method\'s composition asks nothing, in the shape WebKit gives it, and the next Enter asks', async (t) => {
   const page = await room.ownersRoom(t);
   await page.locator('[data-room-action="coach"]').click();

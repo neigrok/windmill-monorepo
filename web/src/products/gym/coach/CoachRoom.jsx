@@ -254,6 +254,7 @@ function CoachAnswer({ message, live, stopping, catalog, movements }) {
       <p className="gym-coach-elsewhere"><Smartphone size={16} aria-hidden="true" />{t('gym.coach.answeringElsewhere')}<Working /></p>
     </li>;
   }
+  const receipt = receiptWords(message, catalog);
   const steps = [...new Set(message.steps.filter((step) => step.ok).map((step) => catalog?.ability(step.name)?.phrase).filter(Boolean))].join(' · ');
   return <li className="gym-coach-turn is-coach">
     {text && <p className="gym-coach-text">{text}</p>}
@@ -267,8 +268,8 @@ function CoachAnswer({ message, live, stopping, catalog, movements }) {
     {end && <p className="gym-coach-end">{end}</p>}
     {message.answering === 'here'
       ? <p className="gym-coach-steps">{stopping ? t('gym.coach.stopping') : steps || <Working label={t('gym.coach.thinking')} />}</p>
-      : message.read && <button type="button" className="gym-coach-receipt-door" onClick={() => setReading(true)}>
-        <BookOpen size={16} aria-hidden="true" />{receiptWords(message.read)}<ChevronRight size={16} aria-hidden="true" />
+      : receipt && <button type="button" className="gym-coach-receipt-door" onClick={() => setReading(true)}>
+        <BookOpen size={16} aria-hidden="true" />{receipt}<ChevronRight size={16} aria-hidden="true" />
       </button>}
     {message.workoutProposals.map((id) => <WorkoutProposalCard key={id} id={id} movements={movements} />)}
     {message.proposals.map((id) => <CoachProposalCard key={id} id={id} movements={movements} />)}
@@ -276,11 +277,17 @@ function CoachAnswer({ message, live, stopping, catalog, movements }) {
   </li>;
 }
 
-export function receiptWords(read) {
-  if (read.totalsOnly) return t('gym.coach.receipt.history');
-  if (!read.sessions && !read.sets && !read.weeks) return t('gym.coach.receipt.nothing');
-  if (read.thisWorkout) return t('gym.coach.receipt.thisWorkout', { weeks: read.weeks });
-  return t('gym.coach.receipt.read', { sessions: read.sessions, weeks: read.weeks });
+// The line under an answer, by the first that holds: the workouts it read; its movement history; that it read nothing, where
+// it made or proposed something and no read ran. None for a read these words do not name, and none for words alone.
+export function receiptWords({ read, steps }, catalog) {
+  if (read?.thisWorkout) return t('gym.coach.receipt.thisWorkout', { weeks: read.weeks });
+  if (read?.sessions > 0) return t('gym.coach.receipt.read', { sessions: read.sessions, weeks: read.weeks });
+
+  const ran = steps.filter((step) => step.ok);
+  if (ran.some((step) => step.name === 'get_stats')) return t('gym.coach.receipt.history');
+
+  const noneRead = ran.every((step) => (catalog?.ability(step.name)?.kind ?? 'read') !== 'read');
+  return noneRead && ran.some((step) => step.made) ? t('gym.coach.receipt.nothing') : null;
 }
 
 // What Coach read (08W.5): one row for each call of the answer, in order, as the catalog names it.

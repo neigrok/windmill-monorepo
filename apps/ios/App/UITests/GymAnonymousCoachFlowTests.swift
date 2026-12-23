@@ -82,9 +82,9 @@ import XCTest
     let created = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "coach-created-")).firstMatch
     XCTAssertTrue(created.waitForExistence(timeout: 60))
     XCTAssertTrue(app.buttons["coach-stop"].waitForNonExistence(timeout: 30))
-    let receipt = app.descendants(matching: .any)["coach-read"].firstMatch
-    XCTAssertTrue(receipt.waitForExistence(timeout: 10))
-    reveal(receipt, in: app); try capture(app, "anonymous-transcript")
+    let copy = app.buttons["coach-copy"].firstMatch
+    XCTAssertTrue(copy.waitForExistence(timeout: 10))
+    reveal(copy, in: app); try capture(app, "anonymous-transcript")
     reveal(created, in: app); try capture(app, "anonymous-created")
 
     question.tap(); question.typeText("Swap chin-ups for pulldowns")

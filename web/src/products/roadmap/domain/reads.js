@@ -57,17 +57,26 @@ export class LegendRead {
 /** @param {string} text */
 function asciiLower(text) { return text.replace(/[A-Z]/g, (letter) => letter.toLowerCase()); }
 
-/** @param {RoadmapTree} tree @param {{query?:string,color?:string,kind?:string}} filter */
-export function selectNodes(tree, filter = {}) {
+// Roadmap Coach §5.1: a text with the case of every letter folded, in any alphabet, as the iPhone folds it: in upper case and
+// then in lower case, each letter by Unicode's full mapping alone. JavaScript writes a sigma that ends a word as `ς`, the one
+// letter it maps by where it stands, so that one is put back.
+/** @param {string} text */
+export function foldedCase(text) { return text.toUpperCase().toLowerCase().replaceAll('ς', 'σ'); }
+
+// The present steps a filter keeps, the best match of its query first, as the server's own search ranks them. `folded` is
+// how the query and the words it is looked for in are read: ASCII letters alone in one case, as the server's search reads
+// them, unless the caller reads them otherwise.
+/** @param {RoadmapTree} tree @param {{query?:string,color?:string,kind?:string}} filter @param {(text: string) => string} folded */
+export function selectNodes(tree, filter = {}, folded = asciiLower) {
   const kind = filter.kind === undefined ? null : tree.kinds.find((item) => item.present && item.id === filter.kind);
   if (filter.kind !== undefined && !kind) return [];
-  const needle = asciiLower(filter.query ?? '');
+  const needle = folded(filter.query ?? '');
   const ranked = [];
   for (const node of tree.nodes) {
     if (!node.present || (filter.color !== undefined && node.color !== filter.color) || (kind && node.color !== kind.hue)) continue;
-    const id = asciiLower(node.id);
-    const rank = needle === '' ? 5 : id === needle ? 0 : id.startsWith(needle) ? 1 : asciiLower(node.label).includes(needle) ? 2
-      : id.includes(needle) ? 3 : asciiLower(node.description).includes(needle) ? 4 : -1;
+    const id = folded(node.id);
+    const rank = needle === '' ? 5 : id === needle ? 0 : id.startsWith(needle) ? 1 : folded(node.label).includes(needle) ? 2
+      : id.includes(needle) ? 3 : folded(node.description).includes(needle) ? 4 : -1;
     if (rank >= 0) ranked.push({ id: node.id, rank });
   }
   return ranked.sort((a, b) => a.rank - b.rank).map((match) => match.id);

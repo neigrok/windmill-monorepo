@@ -24,7 +24,7 @@ test('the picture is one Coach turn: the question, the receipt, the answer and t
 
 // The receipt and the proposal's words are the room's own messages, read from the same catalogue keys.
 test('the receipt, the unchanged lines and the decline are the room’s own sentences', () => {
-  assert.match(html, new RegExp(`<p class="gyPicture-receipt"><svg[^]*?</svg>${receiptWords({ sessions: 41, weeks: 14, sets: 412 })}<svg[^]*?</svg></p>`));
+  assert.match(html, new RegExp(`<p class="gyPicture-receipt"><svg[^]*?</svg>${receiptWords({ read: { sessions: 41, weeks: 14 }, steps: [] })}<svg[^]*?</svg></p>`));
   assert.match(html, new RegExp(`<p class="gyPicture-kept gyPicture-unfold">${keptRunLabel(2)}<span class="gyPicture-more">›</span></p>`));
   assert.match(html, new RegExp(`<span class="gyPicture-turnDown">${TURN_DOWN_VERB}</span>`));
 });

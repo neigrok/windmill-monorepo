@@ -905,6 +905,33 @@ import WindmillPlatform
     #expect(Set(try coachMessages(phone).map(\.state)) == [.failed, .completed], "the conversation takes the next question")
   }
 
+  // A turn whose twelve replies all go to reads ends failed with what it read recorded: its chat says Coach didn't answer over
+  // an open field, then, once that notice has gone, that Coach couldn't finish; and the next question is answered.
+  @Test func aTurnWhoseRepliesRunOutInReadsSaysSoAndTheNextQuestionIsAnswered() async throws {
+    let phone = try await phone()
+    let read: JSON = ["toolCall": ["id": "c1", "name": "get_tree", "input": ["treeId": .string(phone.planted.tree.description)]]]
+    phone.relay.round = [AiEvent(id: 1, name: "ended", data: ["stop": "tool_calls", "message": ["role": "assistant", "parts": [read]]])]
+    phone.coach.ask(in: phone.room, from: .foot)
+    phone.chat.field = "Is my plan sound?"
+    await phone.coach.send(in: phone.chat)
+    let answer = try #require(try coachMessages(phone).first)
+    #expect(phone.relay.requests.count == 12)
+    #expect(answer.state == .failed && answer.text.isEmpty && answer.calls?.count == 12)
+    #expect(events(phone, "roadmap_coach_turn").map { [$0["state"], $0["code"]] } == [["failed", "model-call-limit"]])
+    #expect(phone.chat.notice?.words == "Coach didn’t answer. Try again in a moment." && phone.coach.running == nil)
+
+    phone.chat.notice = nil
+    await land(phone)
+    let page = CoachThreadView(coach: phone.coach, roadmap: phone.room, chat: phone.chat, reader: TranscriptReader())
+    #expect(page.rows(in: phone.chat.conversation).last == .piece(.ended(answer.id, .failed)))
+    #expect(CoachThreadView.ending(.failed) == "Coach couldn’t finish. Ask again.")
+
+    phone.relay.round = nil
+    phone.chat.field = "What’s next?"
+    await phone.coach.send(in: phone.chat)
+    #expect(Set(try coachMessages(phone).map(\.state)) == [.failed, .completed])
+  }
+
   // An end the record refuses, and its failure after it: the mark lets go of the turn for another device's sweep to end, and
   // nothing is taken back: the question stays in the conversation and Coach's message as the record holds it, reported once.
   @Test func aTurnLetGoOfKeepsItsQuestionAndCoachsMessageWithNoMarkReportedOnce() async throws {

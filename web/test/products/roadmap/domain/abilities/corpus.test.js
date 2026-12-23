@@ -11,18 +11,20 @@ import { draftStep } from '../../../../../src/products/roadmap/domain/abilities/
 import { MAX_BYTES } from '../../../../../src/products/roadmap/domain/abilities/pages.js';
 import { ProposalAbilities, ProposalFold } from '../../../../../src/products/roadmap/domain/abilities/proposals.js';
 import { ReadAbilities } from '../../../../../src/products/roadmap/domain/abilities/reads.js';
-import { StandingRoadmaps, seenStamps } from '../../../../../src/products/roadmap/domain/abilities/standing.js';
+import { StandingRoadmaps } from '../../../../../src/products/roadmap/domain/abilities/standing.js';
+import { TurnReads } from '../../../../../src/products/roadmap/domain/abilities/turnReads.js';
 import { WriteAbilities } from '../../../../../src/products/roadmap/domain/abilities/writes.js';
 import { Contract } from '../../../../platform/domain-kit/vectors.js';
 
 /** @typedef {import('../../../../../src/products/roadmap/domain/abilities/standing.js').Standing} Standing */
 /** @typedef {import('../../../../../src/products/roadmap/domain/abilities/standing.js').RecordStamps} RecordStamps */
+/** @typedef {import('../../../../../src/products/roadmap/domain/abilities/turnReads.js').StepWords} StepWords */
 /** @typedef {import('../../../../../src/products/roadmap/domain/abilities/draftStep.js').StepDraft} StepDraft */
-/** @typedef {{ case: string, about: string | null, given: Standing & { ids?: string[], seen?: RecordStamps[], proposed?: string[], draft?: StepDraft | null }, call: { name: string, input: any }, expect: any }} AbilityCase */
+/** @typedef {{ case: string, about: string | null, given: Standing & { ids?: string[], seen?: RecordStamps[], words?: StepWords[], proposed?: string[], draft?: StepDraft | null }, call: { name: string, input: any }, expect: any }} AbilityCase */
 /** @typedef {{ case: string, about: string | null, step: string | null, given: Standing, expect: any }} SettingCase */
 
 const catalog = new Catalog(Contract.json('roadmap/catalog.json'));
-const abilities = /** @type {Record<string, (standing: any, input: any, about: string | null, ids: () => string, seen: RecordStamps[], proposed: string[]) => any>} */ ({
+const abilities = /** @type {Record<string, (standing: any, input: any, about: string | null, ids: () => string, reads: TurnReads, proposed: string[]) => any>} */ ({
   ...ReadAbilities, ...WriteAbilities, ...ProposalAbilities });
 const files = Contract.files('roadmap/abilities').filter((path) => path.endsWith('.json'));
 const claimed = Object.keys(abilities).map((name) => `roadmap/abilities/${name}.json`);
@@ -57,7 +59,7 @@ for (const path of claimed) {
         assert.ok(id !== undefined, 'the call draws no more ids than the case gives');
         return id;
       };
-      const answered = abilities[each.call.name]?.(each.given, each.call.input, each.about, ids, each.given.seen ?? [], each.given.proposed ?? []);
+      const answered = abilities[each.call.name]?.(each.given, each.call.input, each.about, ids, new TurnReads(each.given), each.given.proposed ?? []);
       const answer = 'proposal' in answered ? { ...answered, folded: foldedAgain(each.given, each.call.input.treeId, answered.proposal.changes) } : answered;
       assert.equal(jcs(answer), jcs(each.expect));
       if (!('result' in answer)) return;
@@ -87,13 +89,15 @@ function foldedAgain(standing, treeId, changes) {
   return over.fold.folded;
 }
 
-// §5 What a read saw, as the tool host notes it for a proposal's base: each case's read over the case's roadmaps, and the
-// stamps it notes.
+// §5 What a read saw, as the tool host notes it: each case's read over the case's roadmaps, the stamps it notes, and the words
+// the turn has read once it has.
 for (const each of /** @type {(AbilityCase & { call: { name: string, input: any } })[]} */ (Contract.json(seenFile))) {
   test(`${seenFile} · ${each.case}`, () => {
     const { name, input } = each.call;
-    const answer = abilities[name]?.(each.given, input, each.about, () => '', [], []);
-    assert.equal(jcs({ seen: 'result' in answer ? seenStamps(each.given, input.treeId ?? null, answer.result) : [] }), jcs(each.expect));
+    const reads = new TurnReads(each.given);
+    const answer = abilities[name]?.(each.given, input, each.about, () => '', reads, []);
+    if ('result' in answer) reads.note(each.given, input.treeId ?? null, answer.result);
+    assert.equal(jcs({ seen: reads.seen, words: reads.words }), jcs(each.expect));
   });
 }
 
