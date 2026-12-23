@@ -797,7 +797,7 @@ TEST(close_account_revokes_every_session_and_api_key_and_a_sign_in_within_the_gr
   CHECK_EQ(h.repo.sessions.size(), 0u);
   CHECK_FALSE(h.service.revalidate(h.service.digestOf(staleSession)).has_value());
   CHECK_FALSE(h.service.revalidate(h.service.digestOf(otherSession)).has_value());
-  CHECK_FALSE(keys.resolveKey(old.token).has_value());
+  CHECK_FALSE(keys.useKey(old.token).has_value());
   CHECK(h.repo.usersById[account.str()].deletedAt.has_value());
 
   h.clock.now += 1000;
@@ -806,10 +806,10 @@ TEST(close_account_revokes_every_session_and_api_key_and_a_sign_in_within_the_gr
   REQUIRE(restored.signedIn.has_value());
   CHECK_EQ(restored.signedIn->user.id, account);
   CHECK_FALSE(h.repo.usersById[account.str()].deletedAt.has_value());
-  CHECK_FALSE(keys.resolveKey(old.token).has_value());
+  CHECK_FALSE(keys.useKey(old.token).has_value());
   CHECK(keys.list(account).empty());
   const MintedKey fresh = *keys.mint(account, "d7", "Desktop");                        // s8/d8
-  const std::optional<ToolCaller> caller = keys.resolveKey(fresh.token);
+  const std::optional<ActiveKey> caller = keys.useKey(fresh.token);
   REQUIRE(caller.has_value());
   CHECK_EQ(caller->user, account);
 }

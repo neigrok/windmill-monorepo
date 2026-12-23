@@ -28,16 +28,16 @@ psql windmill -f db/schema.sql
 
 The server once kept roadmap, gym and journal in this database. `db/old_products.sql` holds the SQL of their tables, frozen:
 applied after `schema.sql`, it builds a database as production's stands until the products' data has moved, for the tools
-that copy it and their tests. `db/drop_old_products.sql` drops all of it, in one transaction, by hand and never by a deploy:
+that copy it and their tests. `db/drop_old_products.sql` drops all of it, by hand and never by a deploy
+([deploy/README.md](deploy/README.md#drop-the-old-products-tables)).
 
-```sh
-psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/drop_old_products.sql
-```
+Until it has run, two things hold for an account with rows there:
 
-It names each table, so a table outside its list that depends on one refuses the whole drop, and a second run finds
-nothing. Until it has run, an account that `sync_scopes`, `sync_replicas` or `sync_requests` names, so one that ever used a
-product signed in, can be neither erased nor folded into another: the erasure fails, is reported and stays due, and a
-sign-in that meets it answers `500`.
+- One that `sync_scopes`, `sync_replicas` or `sync_requests` names, so one that ever used a product signed in, can be
+  neither erased nor folded into another. The erasure fails, is reported and stays due, and a sign-in at its address
+  answers `503 account-erasing` as long as it does; a fold answers `500`.
+- Any other loses its old rows by cascade when it is folded, since the server asks the services alone what an account
+  holds. So no account is folded into another until all three copies are checked.
 
 ### The services' databases
 
@@ -150,7 +150,8 @@ It serves these paths, a service's own only while its secret is set, and the pub
   either, and journal, which gives an owner more curations, is told whether its account is an owner's (`owner`,
   `WINDMILL_OWNER_EMAILS`); a personal MCP key, and an OAuth token bound to the asking service's own MCP resource, to `mcp`
   alone, with the grants on that service's product: `<WINDMILL_API_URL>/roadmap/mcp` for roadmap, `/gym/mcp` for gym, and
-  none for journal, which has no MCP. Anything else answers `{"kind":"unknown"}`.
+  none for journal, which has no MCP. Beside the grants stands the agent's `name`, the key's or the one the OAuth client
+  registered, `""` for a client that gave none or is gone. Anything else answers `{"kind":"unknown"}`.
   A resolution is a use: a session resolved for `app` rolls forward as the
   platform's own requests roll it (one asked about for `mcp`, which MCP refuses, is only read), and a key or an OAuth
   grant stamps its last use, at most once a minute.

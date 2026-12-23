@@ -2,7 +2,6 @@
 
 #include "platform/domain/Ids.h"
 #include "platform/domain/OAuth.h"
-#include "platform/domain/ToolScope.h"
 #include "platform/ports/Clock.h"
 #include "platform/ports/OAuthRepository.h"
 #include "platform/ports/TokenGenerator.h"
@@ -67,9 +66,6 @@ public:
   // The access token `accessToken` is while it is unexpired and serves `serverResource`, or nullopt. A token used
   // advances its grant's last-used stamp (throttled).
   std::optional<AccessToken> useAccessToken(const std::string& accessToken, const std::string& serverResource);
-  // useAccessToken as the account it acts as, with the grant it carries and the client it was issued to.
-  std::optional<ToolCaller> resolveAccessToken(const std::string& accessToken,
-                                               const std::string& serverResource);
 
   // disconnect drops one tool's tokens, codes and grant; an account's close drops every tool's (AuthRepository).
   std::vector<GrantView> listGrants(const UserId& user);

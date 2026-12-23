@@ -124,17 +124,6 @@ std::optional<AccessToken> OAuthService::useAccessToken(const std::string& acces
   return access;
 }
 
-std::optional<ToolCaller> OAuthService::resolveAccessToken(const std::string& accessToken,
-                                                           const std::string& serverResource) {
-  const std::optional<AccessToken> access = useAccessToken(accessToken, serverResource);
-  if (!access) return std::nullopt;
-  const StoredToken& token = access->token;
-  // A missing client row costs the name and nothing else.
-  const std::optional<OAuthClient> client = repo_.findClient(token.clientId);
-  return ToolCaller{token.user, parseToolScope(token.scope),
-                    ToolConnection{token.clientId, client ? client->name : ""}};
-}
-
 std::vector<GrantView> OAuthService::listGrants(const UserId& user) { return repo_.listGrants(user); }
 
 void OAuthService::disconnect(const UserId& user, const std::string& clientId) {

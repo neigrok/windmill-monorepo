@@ -611,9 +611,11 @@ struct FakeOAuthRepository : OAuthRepository {
   std::optional<AccessToken> findAccessToken(const std::string& digest) override {
     auto token = access.find(digest);
     if (token == access.end()) return std::nullopt;
+    const auto client = clients.find(token->second.clientId);
+    const std::string clientName = client == clients.end() ? "" : client->second.name;
     auto grant = grants.find({token->second.user.str(), token->second.clientId});
-    if (grant == grants.end()) return AccessToken{token->second, std::nullopt};
-    return AccessToken{token->second, grant->second.id};
+    if (grant == grants.end()) return AccessToken{token->second, clientName, std::nullopt};
+    return AccessToken{token->second, clientName, grant->second.id};
   }
   // `rejectToken` plays an account whose generation moved on: nothing rotates. Whether the token's grant is revoked is
   // the Postgres store's to hold against a refresh (PgOwedCallsTest).

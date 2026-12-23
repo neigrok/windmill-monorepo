@@ -96,8 +96,8 @@ public:
   void revokeSessionsExcept(const UserId& userId, const std::string& keepDigest) override;
 
 private:
-  // The session not revoked whose `column` holds `value`.
-  std::optional<StoredSession> sessionWhere(const std::string& column, const std::string& value);
+  // The session not revoked that `condition` holds for, with `value` as its $1.
+  std::optional<StoredSession> sessionWhere(const std::string& condition, const std::string& value);
   // Every credential of the account, ended in `txn` with the account's row locked: the one list both closes, a link and
   // an Apple takeover take, so none can leave a credential another revokes.
   RevokedCredentials revokeCredentials(pqxx::work& txn, const UserId& userId);

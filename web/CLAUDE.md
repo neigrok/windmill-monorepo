@@ -277,7 +277,7 @@ Verify an existing build against a running local backend from the repository roo
 node web/scripts/serve-built.mjs --root web/dist --port 5300 --backend http://127.0.0.1:8088 --duration 1800
 ```
 
-The server binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`, `/mcp`,
+The server binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`,
 `/oauth` and `/og/` on the same origin. The backend argument is an HTTP(S) origin without credentials,
 path, query or fragment. WebSocket upgrades use fresh upstream connections because Drogon can
 reject an upgrade on a connection reused after an HTTP request. Missing assets return 404; `/app`
@@ -340,12 +340,12 @@ most 2.5 seconds, until the page draws in that language (Localization). `test/bo
 
 ## Production
 
-Production uses one origin: Caddy routes `/v1`, `/mcp` and `/oauth` to the backend. API requests are
+Production uses one origin: Caddy routes `/v1` and `/oauth` to the backend. API requests are
 relative and collaboration sockets use the page's `ws(s)` origin. `VITE_API_BASE_URL` overrides
-this only for preview builds. From the cut-over (roadmap-service.md §11) Caddy routes the roadmap service's own paths to it
-(`/roadmap/v1`, `/v1/trees`, `/v1/gallery`, `/og`), and a build whose `VITE_ROADMAP_RAILS` is `own` syncs roadmap there,
-under `/roadmap`; unset, it is `shared`, and vite refuses any other value. `VITE_ROADMAP_API_BASE_URL` points roadmap's sync
-and REST at a service elsewhere, as one on this machine (`http://localhost:18086`).
+this only for preview builds. Caddy routes the roadmap service's own paths to it (`/roadmap/v1`, `/roadmap/mcp`,
+`/v1/trees`, `/v1/gallery`, `/t`, `/gallery` and `/og`), and a build whose `VITE_ROADMAP_RAILS` is `own` syncs roadmap
+there, under `/roadmap`; unset, it is `shared`, and vite refuses any other value. `VITE_ROADMAP_API_BASE_URL` points
+roadmap's sync and REST at a service elsewhere, as one on this machine (`http://localhost:18086`).
 
 `.github/workflows/web.yml` builds and rsyncs `dist/` on trusted runs. On a fresh host, web must
 land before backend deployment because the embedder mounts weights from the web directory. Its paths

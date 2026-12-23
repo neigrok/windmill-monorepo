@@ -49,10 +49,4 @@ std::optional<ActiveKey> McpKeyService::useKey(const std::string& secret) {
   return key;
 }
 
-std::optional<ToolCaller> McpKeyService::resolveKey(const std::string& secret) {
-  const std::optional<ActiveKey> key = useKey(secret);
-  if (!key) return std::nullopt;
-  return ToolCaller{key->user, parseToolScope(key->scope), ToolConnection{key->id, key->name}};
-}
-
 }

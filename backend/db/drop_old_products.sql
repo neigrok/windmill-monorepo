@@ -1,8 +1,7 @@
 -- Drops everything old_products.sql made, once a product's service holds it: the switch day's last step, run by hand after
--- each copy has been checked (deploy/README.md), and never by a deploy. It names every table and asks for no cascade, so
--- something outside this list that still leans on one refuses the drop. All of it goes or none; a repeat finds nothing.
---
---   psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/drop_old_products.sql
+-- each copy has been checked, and never by a deploy (deploy/README.md, "Drop the old products' tables"). It names every
+-- table and asks for no cascade, so something outside this list that still leans on one refuses the drop. All of it goes
+-- or none; a repeat finds nothing.
 
 begin;
 

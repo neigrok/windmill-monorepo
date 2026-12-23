@@ -481,7 +481,7 @@ AuthService::RevokeOutcome AuthService::revokeSession(const std::optional<UserId
   if (!caller) return RevokeOutcome::unproven;
   if (!callers) return RevokeOutcome::anothers;
 
-  repo_.revokeSession(*caller, sessionId);
+  repo_.revokeSession(*caller, session->id);
   if (session->digest == currentDigest) return RevokeOutcome::endedCurrent;
   return RevokeOutcome::ended;
 }

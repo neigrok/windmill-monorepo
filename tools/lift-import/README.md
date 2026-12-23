@@ -3,6 +3,10 @@
 Carries training history out of **Lift**, a standalone iOS training log, into the Windmill gym log.
 A plain Node script speaking the public API — no backend surface, no importer in the app.
 
+**It imports nothing now.** Its door, `POST /v1/gym/sessions/import`, answers `404`: gym waits for its own service, whose
+agents import through `gym_import_session`, and this script goes when that service comes
+([gym-service.md](../../docs/foundation/gym-service.md), R-11).
+
 ```sh
 node tools/lift-import/import.js --export ~/Downloads/lift-export.json \
      --base-url https://windmill.works --token "$WINDMILL_SESSION" --dry-run

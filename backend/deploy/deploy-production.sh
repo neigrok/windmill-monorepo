@@ -27,24 +27,24 @@ if ! flock -n 9; then
   fi
 fi
 
+# The product services, in the order they are pinned and started (README.md, "What a new product adds"). Each runs on a
+# database of its own that `<product>-db` provisions, from the image <PRODUCT>_IMAGE pins.
+products=(roadmap)
+# What a product's variables begin with: ROADMAP for roadmap.
+prefix() {
+  tr '[:lower:]' '[:upper:]' <<< "$1"
+}
+# Every service with a database of its own, whose one-shot reads its rules from the folder of the same name.
+ledgers=(subscriptions ai analytics "${products[@]}")
+
 # Run from ~/windmill. All candidate files are uploaded under separate names so a rejected
 # image/configuration cannot change the live environment or recreate any old container.
-if [[ ! -d subscriptions-db.next ]]; then
-  printf 'FAIL candidate subscriptions-db folder is missing\n' >&2
-  exit 1
-fi
-if [[ ! -d ai-db.next ]]; then
-  printf 'FAIL candidate ai-db folder is missing\n' >&2
-  exit 1
-fi
-if [[ ! -d analytics-db.next ]]; then
-  printf 'FAIL candidate analytics-db folder is missing\n' >&2
-  exit 1
-fi
-if [[ ! -d roadmap-db.next ]]; then
-  printf 'FAIL candidate roadmap-db folder is missing\n' >&2
-  exit 1
-fi
+for ledger in "${ledgers[@]}"; do
+  if [[ ! -d "$ledger-db.next" ]]; then
+    printf 'FAIL candidate %s-db folder is missing\n' "$ledger" >&2
+    exit 1
+  fi
+done
 # The site's pause, which Caddy mounts and only Ops · maintenance sets and lifts (README.md, "Pause the site"), and the
 # App Store door's switch, which Ops · subscriptions sets and lifts; a deploy keeps both as they are.
 mkdir -p maintenance
@@ -149,14 +149,13 @@ prior_pg=$(live POSTGRES_PASSWORD | head -1)
 candidate=(docker compose --env-file "$candidate_env" -f docker-compose.next.yml)
 "${candidate[@]}" config -q
 # The backend starts before the services beside it and the one-shots of their databases; their runtime health cannot
-# hold it back.
+# hold it back. The subscription database's one-shot starts with it, and its outcome is read once the backend is verified.
 services=$("${candidate[@]}" config --services)
 backend=()
 while read -r service; do
-  case "$service" in
-    subscriptions | ai | ai-db | analytics | analytics-db | roadmap | roadmap-db) ;;
-    *) backend+=("$service") ;;
-  esac
+  if [[ "$service" == subscriptions-db || " ${ledgers[*]} " != *" ${service%-db} "* ]]; then
+    backend+=("$service")
+  fi
 done <<< "$services"
 # Images no container uses come back from their registry on demand; pruning them before the pull keeps the
 # disk to the live images plus the candidate. Volumes are never pruned.
@@ -287,7 +286,9 @@ pin_or_refuse() {
   fi
 }
 pin_or_refuse AI ai AI_INPUTS AI_IMAGE
-pin_or_refuse roadmap roadmap ROADMAP_INPUTS ROADMAP_IMAGE
+for product in "${products[@]}"; do
+  pin_or_refuse "$product" "$product" "$(prefix "$product")_INPUTS" "$(prefix "$product")_IMAGE"
+done
 if [[ -n "$analytics_password" && -z "$analytics_left_out" ]]; then
   pin analytics analytics ANALYTICS_INPUTS ANALYTICS_IMAGE
   analytics_left_out=$unpinned
@@ -297,14 +298,10 @@ fi
 [[ ! -f .env ]] || cp .env .env.bak
 mv "$candidate_env" .env
 mv docker-compose.next.yml docker-compose.yml
-rm -rf subscriptions-db
-mv subscriptions-db.next subscriptions-db
-rm -rf ai-db
-mv ai-db.next ai-db
-rm -rf analytics-db
-mv analytics-db.next analytics-db
-rm -rf roadmap-db
-mv roadmap-db.next roadmap-db
+for ledger in "${ledgers[@]}"; do
+  rm -rf "$ledger-db"
+  mv "$ledger-db.next" "$ledger-db"
+done
 if cmp -s Caddyfile.next Caddyfile; then
   rm Caddyfile.next
 else
@@ -459,7 +456,7 @@ start_subscriptions() {
 }
 # A service with a database of its own starts once the one-shot that provisions it has exited 0: under --no-deps compose
 # does not wait on its depends_on. Each one-shot rewrites HBA, so each starts only once the one before it has exited:
-# ai-db after subscriptions-db, read above, then analytics-db, then roadmap-db. None waits on another service. Compose
+# ai-db after subscriptions-db, read above, then analytics-db, then each product's. None waits on another service. Compose
 # leaves a running container whose image and configuration are unchanged; one it replaces waits out the old process's grace
 # first, `replacing` says how long, with nothing printed meanwhile. A one-shot that exits 3 provisioned the database and
 # not its reader (provision.sh): the service starts all the same, and the step returns 3 once it has passed.
@@ -523,25 +520,25 @@ start_after_ai_db() {
   fi
   start_beside "$@"
 }
-# Bash ignores errexit inside a function called with || or &&, so each step runs in a subshell under set -e of its own:
-# any command that fails in it ends that step.
+# Bash ignores errexit inside a function that if, || or && tests, so each step runs in a subshell under set -e of its own,
+# and its status is read after it: any command that fails in it ends that step. `failed` names each unit whose step did not pass.
 set +e
+failed=()
 (set -e; start_subscriptions)
-subscriptions_status=$?
+[[ $? -eq 0 ]] || failed+=('the subscription service')
 (set -e; start_beside AI ai ai-db AI_IMAGE 'waiting up to 720 s for it to drain')
-ai_status=$?
-analytics_status=0
+[[ $? -eq 0 ]] || failed+=('the AI service')
 reader_status=0
 if [[ -n "$analytics_left_out" ]]; then
   printf 'FAIL analytics service: %s, so its database is not provisioned and the service is not started; the backend is deployed and serving\n' \
     "$analytics_left_out" >&2
-  analytics_status=1
+  failed+=('the analytics service')
 elif [[ -n "$analytics_password" ]]; then
   (set -e; start_after_ai_db analytics analytics analytics-db ANALYTICS_IMAGE 'waiting up to 10 s for it to stop')
   case $? in
     0) ;;
     3) reader_status=1 ;;
-    *) analytics_status=1 ;;
+    *) failed+=('the analytics service') ;;
   esac
 else
   printf 'NOTE analytics service: ANALYTICS_DB_PASSWORD is not set, so its database is not provisioned and the service is not started\n'
@@ -551,19 +548,18 @@ if [[ -n "$reader_password_refused" ]]; then
     "$reader_password_refused" >&2
   reader_status=1
 fi
-# With no roadmap service running, Caddy answers its paths 502.
-(set -e; start_after_ai_db roadmap roadmap roadmap-db ROADMAP_IMAGE 'waiting up to 15 s for it to stop')
-roadmap_status=$?
+[[ $reader_status -eq 0 ]] || failed+=('the analytics reader')
+# With no service of a product running, Caddy answers that product's paths 502.
+for product in "${products[@]}"; do
+  (set -e; start_after_ai_db "$product" "$product" "$product-db" "$(prefix "$product")_IMAGE" 'waiting up to 15 s for it to stop')
+  [[ $? -eq 0 ]] || failed+=("the $product service")
+done
 set -e
-failed=
-[[ $subscriptions_status -eq 0 ]] || failed='the subscription service'
-[[ $ai_status -eq 0 ]] || failed="${failed:+$failed, }the AI service"
-[[ $analytics_status -eq 0 ]] || failed="${failed:+$failed, }the analytics service"
-[[ $reader_status -eq 0 ]] || failed="${failed:+$failed, }the analytics reader"
-[[ $roadmap_status -eq 0 ]] || failed="${failed:+$failed, }the roadmap service"
-if [[ -n "$failed" ]]; then
-  [[ "$failed" != *', '* ]] || failed="${failed%, *} and ${failed##*, }"
-  printf 'FAIL deploy: %s did not pass; the backend is deployed and serving\n' "$failed" >&2
+if [[ ${#failed[@]} -gt 0 ]]; then
+  units=$(printf ', %s' "${failed[@]}")
+  units=${units:2}
+  [[ "$units" != *', '* ]] || units="${units%, *} and ${units##*, }"
+  printf 'FAIL deploy: %s did not pass; the backend is deployed and serving\n' "$units" >&2
   exit 1
 fi
 printf 'PASS deployed: immutable image, process environment and Caddy verified; DB password preserved\n'

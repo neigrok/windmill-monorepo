@@ -12,6 +12,8 @@
 #include <json/json.h>
 #include <pqxx/pqxx>
 
+#include <algorithm>
+#include <cctype>
 #include <cstdlib>
 #include <iostream>
 #include <map>
@@ -60,14 +62,19 @@ TEST(pg_auth_a_session_is_ended_by_its_id_or_with_the_others_and_only_by_its_own
   const std::string first = repo.findSession("pgtest-sam-1")->id;
   const StoredSession byId = *repo.findSessionById(first);
   CHECK_EQ(byId.id + " " + byId.digest + " " + byId.user.str(), first + " pgtest-sam-1 " + kSam);
-  CHECK_FALSE(repo.findSessionById("not-a-uuid").has_value());
+  std::string capitals = first;
+  std::transform(capitals.begin(), capitals.end(), capitals.begin(), [](unsigned char c) { return std::toupper(c); });
+  CHECK_EQ(repo.findSessionById(capitals)->id, first);
 
   repo.revokeSession(UserId{kEve}, first);
   CHECK_EQ(standing(), (std::vector<std::string>{"pgtest-sam-1", "pgtest-sam-2", "pgtest-sam-3", "pgtest-eve-1"}));
-  repo.revokeSession(UserId{kSam}, first);
+  repo.revokeSession(UserId{kSam}, capitals);
   repo.revokeSession(UserId{kSam}, first);
   CHECK_EQ(standing(), (std::vector<std::string>{"pgtest-sam-2", "pgtest-sam-3", "pgtest-eve-1"}));
   CHECK_FALSE(repo.findSessionById(first).has_value());
+
+  CHECK_FALSE(repo.findSessionById("not-a-uuid").has_value());
+  repo.revokeSession(UserId{kSam}, "not-a-uuid");
 
   repo.revokeSessionsExcept(UserId{kSam}, "pgtest-sam-2");
   CHECK_EQ(standing(), (std::vector<std::string>{"pgtest-sam-2", "pgtest-eve-1"}));

@@ -184,6 +184,7 @@ add_executable(windmill_adapters_tests
   test/platform/subscriptions/SubscriptionServiceClientTest.cpp
   test/platform/subscriptions/UnbindSweepTest.cpp
   test/platform/application/AppleRevokeSweepTest.cpp
+  test/platform/application/RetentionSweepTest.cpp
   test/platform/adapters/json/JsonTextTest.cpp
   test/platform/adapters/http/EventsApiTest.cpp
   test/platform/adapters/http/FeedbackApiTest.cpp

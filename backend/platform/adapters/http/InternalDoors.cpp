@@ -165,7 +165,7 @@ std::string kindName(ResolvedCredential::Kind kind) {
 }
 
 // §8.5's answer: the kind, and for a credential its id, account and expiry where it has one, a session's owner where the
-// asker is told it, and an MCP credential's grants on the asker's product.
+// asker is told it, and an MCP credential's grants on the asker's product and its agent's name.
 Json::Value resolution(const std::optional<ResolvedCredential>& credential, ProductService asker) {
   Json::Value body(Json::objectValue);
   if (!credential) {
@@ -187,6 +187,7 @@ Json::Value resolution(const std::optional<ResolvedCredential>& credential, Prod
   Json::Value grants(Json::arrayValue);
   for (const std::string& grant : credential->grants.grantsFor(productServiceName(asker))) grants.append(grant);
   body["grants"] = grants;
+  body["name"] = credential->agent;
   return body;
 }
 }

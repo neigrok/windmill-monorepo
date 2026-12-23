@@ -129,7 +129,7 @@ TEST(mcp_key_the_secret_is_handed_over_once_and_never_appears_in_the_list) {
   CHECK_FALSE(rows["keys"][0].isMember("token"));
 
   h.clock->now += 5000;
-  CHECK(h.keys->resolveKey(minted["token"].asString()).has_value());
+  CHECK(h.keys->useKey(minted["token"].asString()).has_value());
   const Json::Value used = *list(h, "s-live")->getJsonObject();
   REQUIRE(used["keys"].size() == 1u);
   CHECK_EQ(used["keys"][0]["lastUsedMs"].asInt64(), static_cast<Json::Int64>(h.clock->now));

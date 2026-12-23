@@ -239,12 +239,12 @@ must be public.
 - **Migrations**: `db/schema.sql` is idempotent and re-applied on every deploy by the `migrate`
   one-shot, a plain `psql`. It leaves the tables roadmap, gym and journal kept in the backend's database: they go by
   `db/drop_old_products.sql`, which a person runs once, by hand, when the products' data has moved
-  ([RUNNING.md](../RUNNING.md#the-old-products-tables)).
+  ([Drop the old products' tables](#drop-the-old-products-tables)).
 - **Native Apple sign-in**: the identity-token exchange defaults off (`APPLE_NATIVE_ENABLED=0`);
   [AUTH.md](../AUTH.md) names its audience and app configuration.
-- **Backup**: the dispatch-only `gym-backup.yml` writes a custom-format dump of the backend's database,
-  and separate dumps of the subscription and AI databases once provisioned, to
-  `~/windmill/backups/` on the VPS, checks that `pg_restore --list` names each one's database, and
+- **Backup**: the dispatch-only `gym-backup.yml` (Actions → Production backup) writes a custom-format dump of
+  the backend's database, and one of each service's that is provisioned, the subscription, AI and roadmap
+  services', to `~/windmill/backups/` on the VPS, checks that `pg_restore --list` names each one's database, and
   records each sha256. The repository defines no scheduled
   database backup. Actions → Ops · backup retention → `list` names the dumps older than 30 days, and
   `delete` removes them; the newest dump of each database that still has its recorded sha256 always
@@ -566,7 +566,7 @@ a container on `default`, Caddy's among them, the aliases do not resolve and bot
 `test/deploy/roadmap_compose_test.py`, which Roadmap CI runs, shows it for the service.
 
 The container has a read-only root, a 1 MiB memory-backed `/tmp`, no Linux capabilities, no privilege escalation, core
-dumps disabled and a limit of 512 MiB, worked out with its workers and what its doors hold in
+dumps disabled and a limit of 768 MiB, worked out with its workers and what its doors hold in
 [its runbook](../../services/roadmap/RUNBOOK.md#memory). The deployed web, `~/windmill/web`, is mounted read-only: the
 service serves its pages from it and does not start on a host where the web was never deployed.
 
@@ -576,8 +576,20 @@ service serves its pages from it and does not start on a host where the web was 
   be resolved.
 - **DB shell**: `docker compose exec db psql -U windmill_roadmap windmill_roadmap`, which asks for the role's
   password, `ROADMAP_DB_PASSWORD` in `.env`.
-- **Backup**: `gym-backup.yml` does not dump `windmill_roadmap`, which holds nobody's data until the products' copy.
-  It must before that copy commits.
+- **Backup**: wherever `windmill_roadmap` exists, `gym-backup.yml` dumps it as its own role, with the password in `.env`,
+  to `backups/roadmap-<stamp>.dump`. No steps are written for putting one back: devices hold what it lacks, so its store
+  takes a new epoch (`sync-epoch rotate`) before the service starts on it.
+
+**What a new product adds.** Gym's and journal's services take the same five places, each in lower or upper case as
+roadmap is there; `deploy_production_test.py` refuses one that a list lacks:
+
+1. Its settings: `product_settings.py`'s `PRODUCTS`, and in `deploy.yml` its three secrets, in `env:` and in the key list.
+2. Its image: `image_inputs.py`, and `backend.yml`'s paths, checks and build of `<product>-<sha>`.
+3. Its containers: `<product>` and `<product>-db` in `docker-compose.yml`, `server`'s three variables for it, its paths in
+   the Caddyfile's `product_doors`.
+4. Its database: `<product>-db/pg_hba.conf`, `provision.sh`'s `ledgers`, and the lists of `gym-backup.yml`,
+   `backup-retention.sh` and `left-dump-delete.sh`.
+5. Its deploy: `products` in `deploy-production.sh`, which pins, provisions and starts each on that list.
 
 **When something goes wrong.** Each command runs in `~/windmill`:
 
@@ -760,7 +772,24 @@ stopped.
 
 The dump gives back the sessions it held: one ended since it was taken is alive again until it expires. A dump taken
 before `db/drop_old_products.sql` ran gives back the old products' tables too, so run that file again
-([RUNNING.md](../RUNNING.md#the-old-products-tables)).
+([Drop the old products' tables](#drop-the-old-products-tables)).
+
+## Drop the old products' tables
+
+Run once each product's service holds its data and its copy is checked
+([RUNNING.md](../RUNNING.md#the-old-products-tables)). Take a backup first, Actions → Production backup, and see its
+`PASS backup verified` for `products-<stamp>.dump`: the tables come back from nothing else. Then, from a checkout, with
+the deploy's SSH values:
+
+```sh
+ssh -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" \
+  'cd ~/windmill && docker compose exec -T db psql -X -v ON_ERROR_STOP=1 -U windmill windmill' \
+  < backend/db/drop_old_products.sql
+```
+
+It is one transaction, and `COMMIT` as the last line says that it went through. Anything else dropped nothing: an error,
+as when a table outside its list depends on one it names, or a connection cut before the end. A repeat finds nothing and
+ends with `COMMIT` too.
 
 ## The subscription service
 

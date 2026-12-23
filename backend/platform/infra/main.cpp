@@ -16,6 +16,7 @@
 #include "platform/adapters/http/AccessLog.h"
 #include "platform/adapters/http/WriteRoutes.h"
 #include "platform/application/WriteObservation.h"
+#include "platform/domain/ToolScope.h"
 #include "platform/adapters/sentry/LogTee.h"
 #include "platform/adapters/sentry/SentryClient.h"
 #include "platform/adapters/http/AuthApi.h"

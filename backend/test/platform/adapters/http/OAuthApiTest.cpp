@@ -1,5 +1,7 @@
 #include "platform/adapters/http/OAuthApi.h"
 
+#include "platform/domain/ToolScope.h"
+
 #include "test/platform/Fakes.h"
 #include "test/testing.h"
 #include "test/DrogonLoopback.h"
@@ -399,13 +401,10 @@ TEST(oauth_an_approved_consent_yields_a_code_the_client_spends_once_for_that_acc
   // The scope the token actually carries, echoed at issue (RFC 6749 §5.1).
   CHECK_EQ(body["scope"].asString(), std::string("roadmap:write"));
 
-  const std::optional<ToolCaller> resolved =
-      h.oauth->resolveAccessToken(body["access_token"].asString(), kResource);
-  REQUIRE(resolved.has_value());
-  CHECK_EQ(resolved->user, user);
-  CHECK(resolved->scope.allows("roadmap", Access::write));
-  CHECK_FALSE(resolved->scope.allows("roadmap", Access::read));
-  CHECK_FALSE(resolved->scope.allows("roadmap", Access::del));
+  const std::optional<AccessToken> used = h.oauth->useAccessToken(body["access_token"].asString(), kResource);
+  REQUIRE(used.has_value());
+  CHECK_EQ(used->token.user, user);
+  CHECK_EQ(used->token.scope, std::string("roadmap:write"));
 
   const drogon::HttpResponsePtr replay =
       exchange(h, "authorization_code",

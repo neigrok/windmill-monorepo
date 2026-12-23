@@ -308,19 +308,19 @@ TEST(resolve_door_answers_what_each_credential_is_to_each_audience) {
   CHECK_EQ(platform.resolve("s-session", "mcp"), session);
 
   CHECK_EQ(platform.resolve("s-key", "mcp"),
-           R"(200 {"account":"u1","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"key1","kind":"mcpKey"})");
+           R"(200 {"account":"u1","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"key1","kind":"mcpKey","name":"Laptop"})");
   CHECK_EQ(platform.resolve("s-narrow-key", "mcp"),
-           R"(200 {"account":"u1","expiresAt":1700000005000,"grants":["roadmap:read"],"id":"key2","kind":"mcpKey"})");
-  CHECK_EQ(platform.resolve("s-gym-key", "mcp"), R"(200 {"account":"u1","grants":[],"id":"key3","kind":"mcpKey"})");
+           R"(200 {"account":"u1","expiresAt":1700000005000,"grants":["roadmap:read"],"id":"key2","kind":"mcpKey","name":"Phone"})");
+  CHECK_EQ(platform.resolve("s-gym-key", "mcp"), R"(200 {"account":"u1","grants":[],"id":"key3","kind":"mcpKey","name":"Watch"})");
   CHECK_EQ(platform.resolve("s-key", "app"), unknown);
 
   CHECK_EQ(platform.resolve(roadmap.accessToken, "mcp"),
-           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write"],"id":"grant1","kind":"oauthToken"})");
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write"],"id":"grant1","kind":"oauthToken","name":"Claude"})");
   CHECK_EQ(platform.resolve(roadmap.accessToken, "app"), unknown);
   CHECK_EQ(platform.resolve(roadmap.refreshToken, "mcp"), unknown);
   CHECK_EQ(platform.resolve(platformMcp.accessToken, "mcp"), unknown);
   CHECK_EQ(platform.resolve(wholeOrigin.accessToken, "mcp"),
-           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"grant3","kind":"oauthToken"})");
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"grant3","kind":"oauthToken","name":"Zed"})");
 
   CHECK_EQ(platform.resolve("s-nobody", "mcp"), unknown);
   CHECK_EQ(platform.resolve("", "app"), unknown);
@@ -366,16 +366,60 @@ TEST(resolve_door_answers_each_service_what_it_may_know_of_a_credential) {
 
   CHECK_EQ(eachService("s-key", "mcp"),
            (std::vector<std::string>{
-               R"(200 {"account":"u1","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"key1","kind":"mcpKey"})",
-               R"(200 {"account":"u1","grants":["gym:read","gym:write","gym:delete"],"id":"key1","kind":"mcpKey"})", unknown}));
+               R"(200 {"account":"u1","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"key1","kind":"mcpKey","name":"Laptop"})",
+               R"(200 {"account":"u1","grants":["gym:read","gym:write","gym:delete"],"id":"key1","kind":"mcpKey","name":"Laptop"})", unknown}));
   CHECK_EQ(eachService(roadmap.accessToken, "mcp"),
            (std::vector<std::string>{
-               R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read"],"id":"grant1","kind":"oauthToken"})",
+               R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read"],"id":"grant1","kind":"oauthToken","name":"Claude"})",
                unknown, unknown}));
   CHECK_EQ(eachService(gym.accessToken, "mcp"),
            (std::vector<std::string>{
-               unknown, R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:read"],"id":"grant2","kind":"oauthToken"})",
+               unknown, R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:read"],"id":"grant2","kind":"oauthToken","name":"Cursor"})",
                unknown}));
+}
+
+TEST(resolve_door_names_a_key_s_agent_by_the_key_s_name) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  const UnixMs now = platform.clock.now;
+
+  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
+  sessions.insertSession("d-session", john.id, now + 1'000'000, "", now);
+  const MintedKey named = *platform.mcpKeys.mint(john.id, "d-session", "Gym \"bot\"");
+  const MintedKey unnamed = *platform.mcpKeys.mint(john.id, "d-session", "");
+
+  CHECK_EQ(platform.resolve(named.token, "mcp", ProductService::gym),
+           R"(200 {"account":"u1","grants":["gym:read","gym:write","gym:delete"],"id":"key1","kind":"mcpKey","name":"Gym \"bot\""})");
+  CHECK_EQ(platform.resolve(unnamed.token, "mcp", ProductService::gym),
+           R"(200 {"account":"u1","grants":["gym:read","gym:write","gym:delete"],"id":"key2","kind":"mcpKey","name":"MCP key"})");
+}
+
+TEST(resolve_door_names_an_oauth_token_s_agent_by_its_client_s_name_empty_where_it_has_none) {
+  FakeAuthRepository sessions;
+  FakeMcpKeyRepository keys;
+  FakeOAuthRepository oauth;
+  Platform platform{sessions, keys, oauth};
+  const UnixMs now = platform.clock.now;
+
+  const User john = sessions.createUser(Email{"john.doe@example.com"}, "John Doe");
+  sessions.insertSession("d-session", john.id, now + 1'000'000, "", now);
+  oauth.registerClient(OAuthClient{"claude", {"https://client.example/cb"}, "Claude"});
+  oauth.registerClient(OAuthClient{"unnamed", {"https://client.example/cb"}, ""});
+  const OAuthService::Tokens named =
+      platform.connect("claude", john.id, "d-session", "https://api.windmill.works/gym/mcp", "gym:write");
+  const OAuthService::Tokens unnamed =
+      platform.connect("unnamed", john.id, "d-session", "https://api.windmill.works/gym/mcp", "gym:write");
+
+  CHECK_EQ(platform.resolve(named.accessToken, "mcp", ProductService::gym),
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:write"],"id":"grant1","kind":"oauthToken","name":"Claude"})");
+  CHECK_EQ(platform.resolve(unnamed.accessToken, "mcp", ProductService::gym),
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:write"],"id":"grant2","kind":"oauthToken","name":""})");
+
+  oauth.clients.erase("claude");
+  CHECK_EQ(platform.resolve(named.accessToken, "mcp", ProductService::gym),
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["gym:write"],"id":"grant1","kind":"oauthToken","name":""})");
 }
 
 TEST(resolve_door_answers_unknown_for_a_credential_expired_revoked_rotated_or_of_a_closed_account) {
@@ -409,7 +453,7 @@ TEST(resolve_door_answers_unknown_for_a_credential_expired_revoked_rotated_or_of
   REQUIRE(rotated.tokens);
   CHECK_EQ(platform.resolve(rotating.accessToken, "mcp"), unknown);
   CHECK_EQ(platform.resolve(rotated.tokens->accessToken, "mcp"),
-           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"grant1","kind":"oauthToken"})");
+           R"(200 {"account":"u1","expiresAt":1700003600000,"grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":"grant1","kind":"oauthToken","name":"Claude"})");
 
   platform.authorization.disconnect(john.id, "cursor");
   CHECK_EQ(platform.resolve(disconnected.accessToken, "mcp"), unknown);
@@ -654,10 +698,13 @@ TEST(pg_resolve_door_names_each_credential_by_its_row_stamps_its_use_and_fences_
                               stored->id + R"(","kind":"session"})";
   const std::string key = R"(200 {"account":")" + john.str() +
                           R"(","grants":["roadmap:read","roadmap:write","roadmap:delete"],"id":")" + *keyId +
-                          R"(","kind":"mcpKey"})";
+                          R"(","kind":"mcpKey","name":"Laptop"})";
   const std::string token = R"(200 {"account":")" + john.str() +
                             R"(","expiresAt":1700003600000,"grants":["roadmap:read"],"id":")" + grantId +
-                            R"(","kind":"oauthToken"})";
+                            R"(","kind":"oauthToken","name":"Claude"})";
+  const std::string nameless = R"(200 {"account":")" + john.str() +
+                               R"(","expiresAt":1700003600000,"grants":["roadmap:read"],"id":")" + grantId +
+                               R"(","kind":"oauthToken","name":""})";
   const auto used = [&exec, &john] {
     return exec("SELECT (SELECT expires_ms FROM sessions WHERE user_id=$1::uuid)::text || ' ' || "
                 "coalesce((SELECT last_used_ms FROM mcp_keys WHERE user_id=$1::uuid)::text, 'never') || ' ' || "
@@ -691,15 +738,17 @@ TEST(pg_resolve_door_names_each_credential_by_its_row_stamps_its_use_and_fences_
   CHECK_EQ(platform.resolve("s-internal-doors-session", "app"), unknown);
   CHECK_EQ(platform.resolve("s-internal-doors-key", "mcp"), unknown);
   CHECK_EQ(platform.resolve(reconnected.accessToken, "mcp"), unknown);
-  CHECK_FALSE(platform.authorization.resolveAccessToken(reconnected.accessToken, "https://api.windmill.works/roadmap/mcp"));
+  CHECK_FALSE(platform.authorization.useAccessToken(reconnected.accessToken, "https://api.windmill.works/roadmap/mcp"));
 
   exec("UPDATE users SET deleted_at = NULL, closes_at = NULL WHERE id=$1::uuid", john.str());
+  exec("DELETE FROM oauth_clients WHERE client_id=$1", "internal-doors-client");
+  CHECK_EQ(platform.resolve(reconnected.accessToken, "mcp"), nameless);
+
   exec("DELETE FROM oauth_grants WHERE user_id=$1::uuid", john.str());
   CHECK_EQ(platform.resolve(reconnected.accessToken, "mcp"), unknown);
-  CHECK(platform.authorization.resolveAccessToken(reconnected.accessToken, "https://api.windmill.works/roadmap/mcp"));
+  CHECK(platform.authorization.useAccessToken(reconnected.accessToken, "https://api.windmill.works/roadmap/mcp"));
 
   exec("DELETE FROM users WHERE id=$1::uuid", john.str());
-  exec("DELETE FROM oauth_clients WHERE client_id=$1", "internal-doors-client");
 }
 
 TEST(pg_replica_door_records_a_live_session_s_replica_in_its_service_s_own_column) {

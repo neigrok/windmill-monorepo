@@ -1752,8 +1752,6 @@ class DeployWorkflowTest(unittest.TestCase):
         for key in ("ANALYTICS_DB_PASSWORD", "ANALYTICS_READER_DB_PASSWORD", "ANALYTICS_TIME_ZONE"):
             self.assertIn("\n          " + key + ": ${{ secrets." + key + " }}\n", workflow)
             self.assertEqual(render.count(key), 1)
-        self.assertIn("backend/deploy/analytics-db \"$SSH_USER@$SSH_HOST:windmill/analytics-db.next\"", workflow)
-        self.assertIn(" ~/windmill/analytics-db.next ", workflow)
 
     def test_the_telegram_values_render_all_three_or_none_and_a_warning_names_each_at_fault_never_its_value(self):
         text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
@@ -1877,20 +1875,96 @@ class DeployWorkflowTest(unittest.TestCase):
                 self.assertEqual((environment["ANALYTICS_TELEGRAM_TOKEN"], environment["ANALYTICS_TELEGRAM_CHAT_ID"],
                                   environment["ANALYTICS_TELEGRAM_OWNER_ID"]), sink)
 
-    def test_the_product_settings_render_once_and_are_checked_before_the_host_is_reached(self):
+    def test_the_product_settings_are_checked_before_the_host_is_reached(self):
         text = (SCRIPT.parents[2] / ".github/workflows/deploy.yml").read_text()
         workflow = text.split("\n          main < /dev/null\n", 1)[0]
-        render = re.search(r"for key in (POSTGRES_PASSWORD[\s\S]*?); do", workflow).group(1).split()
-        for key in ("ROADMAP_DB_PASSWORD", "ROADMAP_PLATFORM_SECRET", "ROADMAP_INTERNAL_SECRET"):
-            self.assertIn("\n          " + key + ": ${{ secrets." + key + " }}\n", workflow)
-            self.assertEqual(render.count(key), 1)
 
         checked = workflow.index("\n          python3 backend/deploy/product_settings.py rendered.env\n")
         self.assertLess(workflow.rindex(">> rendered.env"), checked)
         self.assertLess(checked, workflow.index("ssh -i deploy_key"))
         self.assertIn(" backend/deploy/product_settings.py rendered.env \\\n", workflow)
-        self.assertIn("backend/deploy/roadmap-db \"$SSH_USER@$SSH_HOST:windmill/roadmap-db.next\"", workflow)
-        self.assertIn(" ~/windmill/roadmap-db.next'", workflow)
+        self.assertIn(" && rm -rf ~/windmill/*-db.next'\n", workflow)
+        self.assertIn("          for folder in backend/deploy/*-db; do\n"
+                      "            scp -r -i deploy_key -P \"${PORT}\" ${OPTIONS} \\\n"
+                      "              \"$folder\" \"$SSH_USER@$SSH_HOST:windmill/$(basename \"$folder\").next\"\n"
+                      "          done\n", workflow)
+
+    def test_every_product_service_is_named_wherever_the_deploy_names_one(self):
+        root = SCRIPT.parents[2]
+        read = lambda path: (root / path).read_text()
+        listed = lambda path, pattern: re.search(pattern, read(path), re.M)[1].split()
+        specification = importlib.util.spec_from_file_location("product_settings", SCRIPT.with_name("product_settings.py"))
+        settings = importlib.util.module_from_spec(specification)
+        specification.loader.exec_module(settings)
+        products = [product.lower() for product in settings.PRODUCTS]
+        dumped = ["products", "subscriptions", "ai", *products]
+
+        self.assertEqual(listed("backend/deploy/deploy-production.sh", r"^products=\((.+)\)$"), products)
+        self.assertEqual(listed(".github/workflows/gym-backup.yml", r"^ +for service in (.+); do$"), dumped[1:])
+        self.assertEqual(listed(".github/ops/backup-retention.sh", r"^databases=\((.+)\)$"), dumped)
+        self.assertIn("^(" + "|".join(dumped) + ")-", read(".github/ops/left-dump-delete.sh"))
+
+        deploy = read(".github/workflows/deploy.yml")
+        rendered = re.search(r"for key in (POSTGRES_PASSWORD[\s\S]*?); do", deploy)[1].split()
+        for secret in settings.SECRETS:
+            self.assertIn("\n          " + secret + ": ${{ secrets." + secret + " }}\n", deploy)
+            self.assertEqual(rendered.count(secret), 1)
+
+        compose = read("backend/deploy/docker-compose.yml")
+        container = lambda name: re.split(r"\n  (?! )", compose.split("\n  " + name + ":", 1)[1], maxsplit=1)[0] + "\n"
+        ledgers = listed("backend/deploy/subscriptions-db/provision.sh", r"^ledgers=\((.+)\)$")
+        doors = read("backend/deploy/Caddyfile").split("\n(product_doors) {\n", 1)[1].split("\n}\n", 1)[0]
+        for product, prefix in zip(products, settings.PRODUCTS):
+            with self.subTest(product):
+                self.assertIn('    "' + prefix + '_INPUTS": {', read("backend/deploy/image_inputs.py"))
+                self.assertIn(" ${{ env.IMAGE }}:" + product + "-${{ github.sha }}\n", read(".github/workflows/backend.yml"))
+
+                self.assertIn("windmill_" + product, ledgers)
+                self.assertTrue((root / "backend/deploy" / (product + "-db") / "pg_hba.conf").is_file())
+                self.assertIn(f'"/subscriptions-db/provision.sh", "windmill_{product}", "{prefix}_DB_PASSWORD"',
+                              container(product + "-db"))
+
+                self.assertIn("\n    image: ${" + prefix + "_IMAGE:-", container(product))
+                # What the deploy says it waits for a replaced container.
+                self.assertIn("\n    stop_grace_period: 15s\n", container(product))
+                self.assertIn("\n      " + prefix + "_INTERNAL_URL: http://" + product + "-internal:", container("server"))
+                self.assertIn("\n\thandle @" + product + " {\n\t\treverse_proxy " + product + ":", doors)
+
+    def test_a_backup_dumps_each_database_that_exists_as_its_own_role_and_skips_the_rest(self):
+        workflow = (SCRIPT.parents[2] / ".github/workflows/gym-backup.yml").read_text()
+        remote = textwrap.dedent(workflow.split("<<'REMOTE'\n", 1)[1].split("          REMOTE\n", 1)[0])
+        # What docker compose answers here: windmill_ai is not provisioned, and a dump is the name of what it holds.
+        shim = """#!/usr/bin/env bash
+arguments="$*"
+case "$arguments" in
+  *'exec -T db printenv POSTGRES_DB') echo windmill ;;
+  *'psql -XAtq'*) read -r question; [[ "$question" == *windmill_ai* ]] || echo 1 ;;
+  *pg_restore*) cat ;;
+  *'--username="$POSTGRES_USER"'*) echo ';     dbname: windmill' ;;
+  *) role=${arguments##*--username=}; printf ';     dbname: %s\\n' "${role%% *}"; echo "$arguments as $PGPASSWORD" >> dumps ;;
+esac
+"""
+        with tempfile.TemporaryDirectory() as home:
+            host = Path(home) / "windmill"
+            host.mkdir()
+            (host / ".env").write_text("SUBSCRIPTIONS_DB_PASSWORD=subscriptions-password\nAI_DB_PASSWORD=ai-password\n"
+                                       "ROADMAP_DB_PASSWORD=roadmap-password\n")
+            docker = Path(home) / "docker"
+            docker.write_text(shim)
+            docker.chmod(0o755)
+            result = subprocess.run(["bash", "-seuo", "pipefail"], input=remote, capture_output=True, text=True,
+                                    env={**os.environ, "HOME": home, "PATH": home + ":" + os.environ["PATH"]})
+            self.assertEqual((result.returncode, result.stderr), (0, ""))
+            self.assertEqual([re.sub(r"\d{8}T\d{6}Z-\d+", "STAMP", Path(line).name) for line in result.stdout.splitlines()
+                              if line.startswith(("PASS", "SKIP"))],
+                             ["products-STAMP.dump", "subscriptions-STAMP.dump",
+                              "SKIP ai backup: windmill_ai does not exist", "roadmap-STAMP.dump"])
+            self.assertEqual((host / "dumps").read_text().splitlines(), [
+                f"compose exec -T -e PGPASSWORD db pg_dump --username=windmill_{service} --dbname=windmill_{service} "
+                f"--format=custom as {service}-password" for service in ("subscriptions", "roadmap")])
+            self.assertEqual(sorted(re.sub(r"-\d{8}T\d{6}Z-\d+", "", path.name) for path in (host / "backups").iterdir()),
+                             ["products.dump", "products.dump.sha256", "roadmap.dump", "roadmap.dump.sha256",
+                              "subscriptions.dump", "subscriptions.dump.sha256"])
 
     def test_the_roadmap_service_runs_on_its_own_database_with_each_internal_listener_on_internal_doors_alone(self):
         if not shutil.which("docker") or subprocess.run(["docker", "compose", "version"], capture_output=True).returncode:
@@ -1952,7 +2026,7 @@ class DeployWorkflowTest(unittest.TestCase):
 
         # 7 MiB at rest and 128 KiB of buffers a connection, as measured (services/roadmap/RUNBOOK.md, "Memory").
         most = 7 + held + workers * answer + opened * 128 // 1024
-        self.assertEqual((workers, held, answer, opened, most, limit), (2, 128, 68, 1024, 399, 512))
+        self.assertEqual((workers, held, answer, opened, most, limit), (4, 256, 68, 1024, 663, 768))
 
     def test_no_workflow_reads_an_address_or_an_account_list_from_a_plain_variable(self):
         workflows = sorted((SCRIPT.parents[2] / ".github/workflows").glob("*.yml"))

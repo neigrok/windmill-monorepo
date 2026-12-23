@@ -98,7 +98,7 @@ class RoadmapComposeTest(unittest.TestCase):
                           "web": [(mount["Destination"], mount["RW"]) for mount in described["Mounts"]],
                           "user": described["Config"]["User"] in ("", "0", "root")},
                          {"ports": {}, "root": True, "dropped": ["ALL"], "options": ["no-new-privileges:true"],
-                          "memory": 512, "core": [("core", 0, 0)], "web": [("/srv/windmill-web", False)], "user": False})
+                          "memory": 768, "core": [("core", 0, 0)], "web": [("/srv/windmill-web", False)], "user": False})
 
 
 if __name__ == "__main__":

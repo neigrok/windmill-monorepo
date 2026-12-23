@@ -688,20 +688,21 @@ void PgAuthRepository::insertForkedSession(const std::string& digest, const User
 }
 
 std::optional<StoredSession> PgAuthRepository::findSession(const std::string& digest) {
-  return sessionWhere("token_hash", digest);
+  return sessionWhere("token_hash = $1", digest);
 }
 
-// Compares id::text, so a malformed path id matches nothing instead of raising.
+// A session's id is a uuid, so text that is none names no session, and never reaches the cast.
 std::optional<StoredSession> PgAuthRepository::findSessionById(const std::string& sessionId) {
-  return sessionWhere("id::text", sessionId);
+  if (!isUuid(sessionId)) return std::nullopt;
+  return sessionWhere("id = $1::uuid", sessionId);
 }
 
-std::optional<StoredSession> PgAuthRepository::sessionWhere(const std::string& column, const std::string& value) {
+std::optional<StoredSession> PgAuthRepository::sessionWhere(const std::string& condition, const std::string& value) {
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result rows = txn.exec_params(
       "SELECT id::text, token_hash, user_id::text, expires_ms, roadmap_replica, gym_replica, journal_replica "
-      "FROM sessions WHERE " + column + " = $1 AND revoked_ms IS NULL",
+      "FROM sessions WHERE " + condition + " AND revoked_ms IS NULL",
       value);
   if (rows.empty()) return std::nullopt;
 
@@ -741,8 +742,8 @@ void PgAuthRepository::deleteSession(const std::string& digest) {
 
 bool PgAuthRepository::recordServiceReplica(ProductService service, const std::string& sessionId,
                                             const std::string& replica, UnixMs now) {
-  // A session's id is a uuid, so text that is none names no session, and never reaches the cast.
   if (!isUuid(sessionId)) return false;
+
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result recorded = txn.exec_params(
@@ -774,11 +775,12 @@ std::vector<SessionRow> PgAuthRepository::listSessions(const UserId& userId) {
 }
 
 void PgAuthRepository::revokeSession(const UserId& userId, const std::string& sessionId) {
-  // Compare id::text (not $1::uuid) so a malformed path id matches nothing instead of raising.
+  if (!isUuid(sessionId)) return;
+
   PgLease conn{*pool_};
   pqxx::work txn{*conn};
   const pqxx::result sessions = txn.exec_params(
-      "SELECT id::text FROM sessions WHERE id::text = $1 AND user_id = $2::uuid AND revoked_ms IS NULL FOR UPDATE",
+      "SELECT id::text FROM sessions WHERE id = $1::uuid AND user_id = $2::uuid AND revoked_ms IS NULL FOR UPDATE",
       sessionId, userId.str());
   endSessions(txn, sessions);
   txn.commit();

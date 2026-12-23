@@ -266,10 +266,9 @@ services:
       start_period: 10s
 
   # The journal's embedder, which the journal service calls for Echoes (docs/foundation/journal-service.md §7.4); until
-  # that service runs here, nothing does. It runs the bge-small weights the browser downloads, mounted from the site in
-  # ./web, so a passage and a device's search are placed alike. On a fresh host the web deploy lands first: with the
-  # mount empty, /health answers 503 and names the missing path, and the container stays up. Its image, `embedder-<sha>`,
-  # is pulled at the server's commit, BACKEND_TAG.
+  # that service runs here, nothing does. It reads its model's weights from the site in ./web, where the web's build puts
+  # them. On a fresh host the web deploy lands first: with the mount empty, /health answers 503 and names the missing
+  # path, and the container stays up. Its image, `embedder-<sha>`, is pulled at the server's commit, BACKEND_TAG.
   embedder:
     image: ghcr.io/neigrok/windmill-monorepo:embedder-${BACKEND_TAG:-latest}
     restart: unless-stopped
@@ -401,11 +400,11 @@ services:
     restart: unless-stopped
     # Its connections have 5 s to be answered, its database sessions and its reports about as long after that.
     stop_grace_period: 15s
-    # Room for the most it may hold with the two settings below, in MiB: 7 at rest, 128 held by the doors, 68 for an
-    # answer each of its 2 workers makes, 128 of connection buffers, 399 in all, and a quarter over
+    # Room for the most it may hold with the two settings below, in MiB: 7 at rest, 256 held by the doors, 68 for an
+    # answer each of its 4 workers makes, 128 of connection buffers, 663 in all, and 105 over
     # (services/roadmap/RUNBOOK.md, "Memory"). The three change together. Reaching the limit kills the process;
     # restart: unless-stopped starts it again.
-    mem_limit: 512m
+    mem_limit: 768m
     read_only: true
     tmpfs:
       - /tmp:noexec,nosuid,size=1m,mode=1777
@@ -419,8 +418,8 @@ services:
       roadmap-db:
         condition: service_completed_successfully
     environment:
-      ROADMAP_ENGINE_CONNECTIONS: "2"
-      ROADMAP_DOORS_HELD_MIB: "128"
+      ROADMAP_ENGINE_CONNECTIONS: "4"
+      ROADMAP_DOORS_HELD_MIB: "256"
       # ROADMAP_DB_PASSWORD is hex, so it sits in the URL unescaped.
       ROADMAP_DATABASE_URL: postgresql://windmill_roadmap:${ROADMAP_DB_PASSWORD:-}@db:5432/windmill_roadmap
       ROADMAP_PUBLIC_ADDRESS: 0.0.0.0:8086
