@@ -136,15 +136,16 @@ The ports are those of `room_stack.py`, in its order; the databases are on the P
 `PGPORT` names or 5432. The provider plays a story by the question a turn's first content ends with (`Provider` names each): a question
 answered in words, `create_routine`, `propose_routine_change` on the routine it made, `share_session` of the newest
 workout (Coach is not offered a workout's writes, so the suite trains the routine on the phone first), a picture seen,
-three full-body days created signed out, a round slow enough to stop, to lose the connection under or to end the app in,
+three full-body days created signed out and a change to the second, a round slow enough to stop, to lose the connection under or to end the app in,
 and one after which the stack spends the rest of the account's month in its throwaway ledger, so the next question is
 refused `subject_exhausted`. The origin cuts the
 stream of the round asked to lose the connection after its third text event, once, so the phone reads the round's result
-from where it broke.
+from where it broke. The provider takes the backend's mail too (`RESEND_BASE_URL`): a mailed code's row in `magic_links` takes
+`482913` before the phone hears of it, so a suite signs in with the code every played server takes.
 
 The suite reads `WM_COACH_E2E_SERVER`, `WM_COACH_E2E_SESSION`, `WM_COACH_E2E_SENTRY`, `WM_ANONYMOUS_COACH_SERVER` and
 `WM_GYM_E2E_SENTRY`, and the `TEST_RUNNER_` copies Xcode forwards: the iPhone's are `GymCoachIntegrationFlowTests`, skipped
-without them, and the signed-out half of
+without them, and
 `GymAnonymousCoachFlowTests.testSignedOutCoachCreatesRoutinesKeepsAndContinuesSignedIn`. Both Sentry values name a DSN on the
 origin, so the phone's reports reach the stack. `evidence.json` counts the passes signed, the calls, the pictures put and
 the shares through the origin, any request to the server's retired turn routes, the results read again, the Coach events
