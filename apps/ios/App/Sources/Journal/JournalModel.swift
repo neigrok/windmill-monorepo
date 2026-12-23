@@ -48,6 +48,16 @@ final class JournalModel {
   // The page what is typed stands over, where it is not the account's own: a claim's, or one the account has yet to join, as on
   // a day the first pull has not brought. A save hands it on, so its words join the account's page where that has come since.
   @ObservationIgnored private var typedOver: PageDocument?
+  // What the last read of the store found beside the room: that page for the editor's day, whether the account has yet to
+  // answer or cover a claim of this phone's, and whether a take's mark stands for Talk to recover.
+  @ObservationIgnored private var claimed: PageDocument?
+  @ObservationIgnored private var awaitsClaim = false
+  @ObservationIgnored private var markStands = false
+  // The store's last change that read saw, none once a read failed.
+  @ObservationIgnored private var readThrough: UInt64?
+  // The journal's records and notices, which the room follows once the app has started.
+  @ObservationIgnored private var recordViews: [RecordsView] = []
+  @ObservationIgnored private var noticesView: NoticesView?
   var readFailed = false
   var error: String?
   var inkVisible = false
@@ -104,6 +114,54 @@ final class JournalModel {
     }
     refresh()
   }
+
+  // The room follows its own records, whatever else the store takes: the pages and the journal's state, as drawn and as
+  // stored, and its notices. A claim may be covered with no record touched, so while one waits, each entry that ends is read.
+  func start() {
+    guard recordViews.isEmpty, let engine = runtime?.journalEngine else { return }
+    do {
+      recordViews = try [Page.type, JournalState.type].flatMap { type in
+        [try engine.records(Journal.scope, type, .drawn), try engine.records(Journal.scope, type, .stored)]
+      }
+    } catch {
+      reportBoundary("journal_read", error: error)
+      return
+    }
+    noticesView = engine.notices("journal")
+    followRecords()
+    let events = engine.events()
+    Task { [weak self] in
+      for await event in events {
+        guard let self else { return }
+        switch event {
+        case .ended: if awaitsClaim { readChange() }
+        case .digestMismatch, .pushMalformed, .orphanOriginGone, .activeReplicaChanged, .inverseSettled, .adoptionGaveUp, .compositionCleared: break
+        }
+      }
+    }
+    readChange()
+  }
+
+  // The views land a change one by one, after the store holds it: the first to land reads it all.
+  private func followRecords() {
+    withObservationTracking {
+      for view in recordViews { _ = view.state }
+      _ = noticesView?.notices
+    } onChange: { [weak self] in
+      Task { @MainActor [weak self] in
+        guard let self else { return }
+        followRecords()
+        readChange()
+      }
+    }
+  }
+
+  private func readChange() {
+    if runtime?.journalEngine.lastChange != readThrough { refresh() }
+  }
+
+  // The day the editor writes has ended, or the last read failed: the room is owed a read that no change of the store brings.
+  var readDue: Bool { readFailed || editorDay != today }
 
   var account: String? { app?.account ?? (try? runtime?.account()) }
   var sheet: AppModel.Sheet? { app?.sheet }
@@ -195,22 +253,29 @@ final class JournalModel {
         if case .committed(true, _) = outcome, claim.day == editorDay { claimLeft = true }
       }
 
-      let day = editorDay
-      let (value, claimed) = try runner.read(Journal.scope) { (try JournalRoom($0), try JournalWriteState($0, day: day).claimed) }
-      room = value
+      let day = editorDay, change = runtime?.journalEngine.lastChange
+      let (value, held, mark) = try runner.read(Journal.scope) {
+        (try JournalRoom($0), try JournalWriteState($0, day: day).claimed, try $0.device(TalkMark.key))
+      }
+      if room != value { room = value }
+      readThrough = change
+      claimed = held
+      awaitsClaim = !value.isAnonymous && claims.contains { $0.refusal == nil }
+      markStands = mark.map { !$0.isNull } ?? false
       if !typingUnsaved { typedOver = claimed }
       let hasHistory = value.stance == .holding || !value.days.isEmpty || value.state.firstPage == "retired" || document.isWritten
-      if hasHistory { firstOpenEligible = false }
+      if hasHistory, firstOpenEligible { firstOpenEligible = false }
       let journalIsOpen = !welcome && (app == nil || app?.selectedRoom == .journal)
       if hasHistory || journalIsOpen, !preferences.bool(forKey: "journalOpened") { preferences.set(true, forKey: "journalOpened") }
       if readFailed { error = nil; readFailed = false }
       let takesPage = JournalWriting.editorTakesPage(document, unsaved: typingUnsaved) || !typingUnsaved && (talkHolds || !editing || claimLeft || throughEditing)
-      if takesPage { document = value.days.first(where: { $0.day == editorDay })?.document ?? PageDocument() }
+      if takesPage { takePage() }
       if talkHolds && !talkRuns { pageHold = nil }
-      if value.days.contains(where: { if case .refused = $0.backup { return true }; return false }) {
-        error = String(localized: "Your writing is still on this phone. This page hasn't been backed up.")
+      if value.days.contains(where: { $0.backup == .refused }) {
+        say(String(localized: "Your writing is still on this phone. This page hasn't been backed up."))
       }
     } catch {
+      readThrough = nil
       switch pageHold {
       case .talk? where !talkRuns:
         pageHold = .unread(failures: 1)
@@ -221,12 +286,21 @@ final class JournalModel {
         if !readFailed { reportBoundary("journal_read", error: error) }
       }
 
-      readFailed = true
-      self.error = storeUnreadable
+      if !readFailed { readFailed = true }
+      say(storeUnreadable
         ? String(localized: "Your words are saved. To write, close Windmill and open it again.")
-        : String(localized: "Couldn't read the journal. Your current writing is kept here; try again.")
+        : String(localized: "Couldn't read the journal. Your current writing is kept here; try again."))
     }
     recordInvitations()
+  }
+
+  // The room's line, which a read that finds the same again leaves as it stands.
+  private func say(_ line: String) { if error != line { error = line } }
+
+  // The editor takes today's page as the room holds it.
+  private func takePage() {
+    let page = room?.days.first(where: { $0.day == editorDay })?.document ?? PageDocument()
+    if document != page { document = page }
   }
 
   // The editor's text after a change to it. `shown` is the text the change was made over, where an editor tells: one that is not
@@ -329,9 +403,10 @@ final class JournalModel {
     let current = try runner.moment().today
     guard editorDay != current else { return false }
     if !talkEndedByTheDay { answerLeft = true }
-    let (room, claimed) = try runner.read(Journal.scope) { (try JournalRoom($0), try JournalWriteState($0, day: current).claimed) }
+    let (room, held) = try runner.read(Journal.scope) { (try JournalRoom($0), try JournalWriteState($0, day: current).claimed) }
+    claimed = held
     let destination = room.days.first(where: { $0.day == current })?.document ?? PageDocument()
-    typedOver = claimed
+    typedOver = held
     if dirty || (editing && document.isWritten) {
       if composing {
         // The input method still holds these words, so they stay as they are, typed over none of today's page, and their save
@@ -352,7 +427,17 @@ final class JournalModel {
   // hold, and the room takes the new day once the hold lifts, from a page it has read.
   func background() { if !talkHolds && (dirty || editorDay != today) { _ = save() } }
 
-  func done() { if dirty { _ = save() }; editing = false; refresh() }
+  // Writing is done: typing that waits is saved, and the editor takes today's page as the room holds it, one that came while
+  // it was open included. Only that save reads the store. A room whose last read failed holds no page to take.
+  func done() {
+    if dirty { _ = save() }
+    if editing { editing = false }
+    if !dirty, !readFailed, room != nil {
+      typedOver = claimed
+      takePage()
+    }
+    recordInvitations()
+  }
 
   func reportBoundary(_ operation: String, error: any Error) {
     guard !SyncEngine.reported(error), !(error is KeychainError) else { return }
@@ -373,7 +458,7 @@ final class JournalModel {
   }
 
   func recordInvitations() {
-    if room?.keepDue != true { keepInvitationShown = false }
+    if keepInvitationShown, room?.keepDue != true { keepInvitationShown = false }
     guard !welcome, !editing, app == nil || app?.selectedRoom == .journal else { return }
     if keepDue && !keepInvitationShown { keepInvitationShown = true; screenViewed("keep") }
   }
@@ -485,9 +570,10 @@ final class JournalModel {
   // recovered (§5.6), never while a press is being checked or a take runs or still ends, nor while the room is held
   // (`editorReadOnly`), as for an account change or a discard owed, the hold a press answers to as well. The driver
   // begins it only once the scope is whole and a mark stands; a recovery takes no hold of the page and puts nothing in
-  // the band, and before it steps each answer the room saves its typing (R-16).
+  // the band, and before it steps each answer the room saves its typing (R-16). With no mark at the room's last read, the
+  // word asks nothing of the store.
   func recoverTalk() {
-    guard let talk, !talkRuns, !editorReadOnly else { return }
+    guard let talk, markStands, !talkRuns, !editorReadOnly else { return }
     talk.recover()
   }
 

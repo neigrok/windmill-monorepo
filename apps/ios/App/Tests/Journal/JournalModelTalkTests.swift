@@ -1527,13 +1527,27 @@ import WindmillPlatform
     #expect(try room.rig.stored().mark != nil && unsaved.count == 1 && room.model.dirty)
   }
 
-  // A4: a poll's read of the store that fails, with no take and no recovery under way, is the room's to report, never a
-  // take's failed read.
+  // A4: a poll's read of the store that fails, with a mark to recover and no take or recovery under way, is never a take's
+  // failed read, and the next poll begins the recovery.
   @Test func aPollsFailedReadIsNoTakesFailedRead() async throws {
+    let room = try marked(inApp: true)
+    let app = try #require(room.app)
+    room.rig.replica.failing.withLock { $0 = 1 }
+    app.poll()
+    #expect(room.driver.phase == nil && room.rig.replica.failing.withLock { $0 } == 0)
+    #expect(!room.rig.telemetry.all.contains { if case .failure("journal-talk-read", _, _) = $0 { true } else { false } })
+    app.poll()
+    #expect(room.driver.phase == .recovering)
+  }
+
+  // With no mark standing, a poll's word to Talk asks nothing of the store, however often the store moves.
+  @Test func aPollReadsNothingForTalkWithNoMarkStanding() async throws {
     let room = try room(inApp: true)
     room.rig.pull()
-    room.rig.replica.failing.withLock { $0 = 1 }
-    try #require(room.app).poll()
-    #expect(!room.rig.telemetry.all.contains { if case .failure("journal-talk-read", _, _) = $0 { true } else { false } })
+    let app = try #require(room.app)
+    let reads = { room.rig.replica.reads.withLock { $0 } + room.reads.reads.withLock { $0 } }
+    let before = reads()
+    for _ in 0..<3 { app.poll() }
+    #expect(reads() == before)
   }
 }

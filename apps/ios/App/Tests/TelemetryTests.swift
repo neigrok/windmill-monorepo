@@ -30,11 +30,11 @@ nonisolated final class TelemetryDelivery: Sendable {
 }
 
 nonisolated final class TelemetryRecorder: Telemetry {
-  struct Entry: Sendable { let name: String; let properties: [String: String] }
+  struct Entry: Sendable { let name: String; let properties: [String: String]; var durationMs: Int64? }
   let entries = Mutex<[Entry]>([])
   // Each failure as it was reported: its operation, and its own properties beside its kind.
   let failures = Mutex<[Entry]>([])
-  func event(_ name: String, properties: [String: String], durationMs: Int64?) { entries.withLock { $0.append(Entry(name: name, properties: properties)) } }
+  func event(_ name: String, properties: [String: String], durationMs: Int64?) { entries.withLock { $0.append(Entry(name: name, properties: properties, durationMs: durationMs)) } }
   func failure(_ operation: String, kind: String, properties: [String: String], durationMs: Int64?) {
     failures.withLock { $0.append(Entry(name: operation, properties: properties.merging(["failure_kind": kind]) { $1 })) }
     event("client_error", properties: ["operation": operation, "failure_kind": kind], durationMs: durationMs)

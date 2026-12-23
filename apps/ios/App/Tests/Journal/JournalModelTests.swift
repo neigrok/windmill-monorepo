@@ -10,6 +10,7 @@ import SyncModelServer
 import SyncSchema
 import SyncTesting
 import SyncStore
+import Observation
 import Synchronization
 import WindmillPlatform
 @testable import Windmill
@@ -593,6 +594,65 @@ import WindmillPlatform
     model.type(model.document.body + " More."); #expect(model.save())
     engine.sync(); model.refresh()
     #expect(model.room?.days.map(\.document.body) == ["Account words. More."] && model.room?.days.first?.backup == .backedUp)
+  }
+
+  // A page that came while the editor was open and held its words stands once writing is done, and the next words go on over it.
+  @Test func doneTakesThePageThatStands() throws {
+    let (harness, app) = try fixture()
+    let model = app.journal
+    app.openJournal()
+    model.editing = true
+    model.type("Typed here."); #expect(model.save())
+    _ = try harness.runner.run(SavePage(day: model.editorDay, document: PageDocument(body: "Written elsewhere.")))
+    model.refresh()
+    let whileWriting = model.document.body
+
+    model.done()
+    let done = model.document.body
+    model.type(done + " More."); model.done()
+
+    #expect([whileWriting, done] == ["Typed here.", "Written elsewhere."])
+    #expect(model.room?.days.map(\.document.body) == ["Written elsewhere. More."] && !model.dirty)
+  }
+
+  // A read that finds what the room holds already changes nothing the canvas draws, and Done after it neither.
+  @Test func aReadThatFindsNothingNewTellsNobody() throws {
+    let (_, app) = try fixture()
+    let model = app.journal
+    app.openJournal()
+    model.type("A page on this phone."); model.done()
+    let told = Mutex(0)
+    withObservationTracking {
+      _ = (model.room, model.document, model.editing, model.error, model.readFailed, model.keepInvitationShown, model.pageHold, model.editorDay)
+    } onChange: { told.withLock { $0 += 1 } }
+
+    model.refresh(); model.done()
+
+    #expect(told.withLock { $0 } == 0)
+  }
+
+  // What a read of the journal asks of the store does not grow with its pages.
+  @Test func aJournalReadAsksAsOftenForTwoPagesAsForTwoHundred() throws {
+    func asked(pages: Int) throws -> ReadCountingReplica.Counts {
+      let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_790_424_000_000, account: nil,
+                                 rules: ComposedServerRules.windmill(registry: SyncSchema.registry),
+                                 deviceHooks: DeviceHooks(commandResultWrites: JournalWriting.resultWrites, pendingWork: JournalWriting.pendingWork))
+      let replica = ReadCountingReplica(engine.replica)
+      let runner = ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0))
+      for _ in 0..<pages {
+        _ = try runner.run(SavePage(day: try runner.moment().today, document: PageDocument(body: "An earlier walk.")))
+        engine.advance(ms: 86_400_000)
+      }
+      let claims = try runner.read(Journal.scope) { try $0.devices(prefix: "pendingClaim:").keys }
+      for claim in claims { _ = try engine.replica.commit(Journal.scope, Gesture(changes: [], local: [DeviceWrite(key: claim, value: nil)])) }
+      replica.forget()
+      let room = try runner.read(Journal.scope, JournalRoom.init)
+      #expect(room.days.count == pages)
+      return replica.asked
+    }
+    let few = try asked(pages: 2)
+    let many = try asked(pages: 200)
+    #expect(few == many)
   }
 
   // The account takes a claim while its page is being written: the editor goes on over the page its words have joined.

@@ -19,8 +19,9 @@ import WindmillPlatform
 @testable import Windmill
 
 @Suite @MainActor struct AppModelTests {
-  // Where to start?'s Roadmap window opens the room and reports the choice, and a launch after it reopens the room.
-  @Test func theRoadmapWindowOpensTheRoomAndALaunchReopensIt() throws {
+  // Where to start?'s Roadmap window opens the room and reports the choice, each switch after it is told in order, the one
+  // left before its frame with no time, and a launch reopens the room.
+  @Test func theRoadmapWindowOpensTheRoomAndALaunchReopensIt() async throws {
     let suite = "roadmap-room-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
     defer { preferences.removePersistentDomain(forName: suite) }
     let telemetry = TelemetryRecorder()
@@ -31,8 +32,15 @@ import WindmillPlatform
     model.openRoom(.roadmap)
     #expect(model.selectedRoom == .roadmap && !model.welcome && preferences.string(forKey: "lastRoom") == "roadmap")
     model.switchRoom(.gym); model.switchRoom(.roadmap)
-    let rooms = telemetry.entries.withLock { $0.filter { ["first_run_choice", "room_switched"].contains($0.name) }.map { "\($0.name) \($0.properties["action"] ?? $0.properties["room"] ?? "")" } }
-    #expect(rooms == ["first_run_choice open_roadmap", "room_switched gym", "room_switched roadmap"])
+    func rooms() -> [String] {
+      telemetry.entries.withLock { $0.filter { ["first_run_choice", "room_switched"].contains($0.name) }.map {
+        "\($0.name) \($0.properties["action"] ?? $0.properties["room"] ?? "")\($0.durationMs == nil ? "" : " timed")"
+      } }
+    }
+    for _ in 0..<250 where rooms().count < 3 { try await Task.sleep(for: .milliseconds(20)) }
+    model.switchRoom(.gym); model.scenePhaseChanged(.background)
+    #expect(rooms() == ["first_run_choice open_roadmap", "room_switched gym", "room_switched roadmap timed", "room_switched gym"])
+    model.switchRoom(.roadmap)
     #expect(try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime).selectedRoom == .roadmap)
   }
 
