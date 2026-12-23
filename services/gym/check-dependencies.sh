@@ -19,6 +19,7 @@ binding -> sync_core
 binding -> sync_server
 storage -> domain
 storage -> binding
+storage -> sync_core
 storage -> sync_server
 storage -> sync_postgres
 actions -> domain
@@ -52,8 +53,9 @@ DOMAIN_ALLOWED_CRATES=''
 
 # The source of each crate whose code runs on the storage the engine lends the product, one per line, read by the
 # library's own product rules: no `sync.*` table, no advisory lock, no engine module of
-# sync_postgres. No crate holds the product's SQL yet; `binding` and `storage` join it as they land.
-PRODUCT_SOURCES=''
+# sync_postgres. A crate that comes to hold the product's SQL joins it.
+PRODUCT_SOURCES='crates/binding/src
+crates/storage/src'
 PRODUCT_RULES='../../packages/sync/check-product-source.pl'
 
 # The library's one-line comment rule, which the service's sources keep as the library's do.

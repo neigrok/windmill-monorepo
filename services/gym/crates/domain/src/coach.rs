@@ -251,6 +251,13 @@ pub enum Held<T> {
 }
 
 impl<T> Held<T> {
+    pub fn new(read: Result<T, ShapeError>) -> Held<T> {
+        match read {
+            Ok(value) => Held::Shaped(value),
+            Err(error) => Held::OffShape(error),
+        }
+    }
+
     pub fn entered(&self) -> Result<&T, ShapeError> {
         match self {
             Held::Shaped(value) => Ok(value),

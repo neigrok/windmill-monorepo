@@ -6,9 +6,13 @@ Gym's backend, rewritten in Rust from the C++ `backend/products/gym`. Specificat
 
 ## What exists
 
-The workspace and its first crate, `domain`: gym's records, rules and reads. It holds no I/O, reads no clock, zone
-or random source, names no register stamp, and depends on no crate. The sync binding, storage, the actions and the
-doors come later; until they do, nothing calls it.
+Three crates. `domain` is gym's records, rules and reads. `binding` answers for gym's registry on the ports of the
+[sync library](../../packages/sync/ARCHITECTURE.md), and `storage` keeps gym's own tables in PostgreSQL. With them a gym
+write is admitted, stored and pulled. The actions, the doors and the server come later; until they do, nothing calls it.
+
+### `domain`
+
+It holds no I/O, reads no clock, zone or random source, names no register stamp, and depends on no crate.
 
 - **Records** (`workout.rs`, `routine.rs`, `movement.rs`, `proposal.rs`, `note.rs`, `body.rs`, `coach.rs`,
   `plan.rs`): each with private fields, getters, and `with_*` methods for what may change. `LoggedWorkout` is a
@@ -42,6 +46,34 @@ doors come later; until they do, nothing calls it.
   totals and facets, and the receipt of what a read covered. `Standing` holds the bests of every movement up to a
   point in the log and takes the next workout, so a page of the log is one walk whatever its length.
 
+### `binding`
+
+- **Declarations** (`declarations.rs`): the registry's types as `GymType` and its references as `GymLink`, resolved
+  once and matched exhaustively, so a type the registry gains breaks the build.
+- **Codec** (`records.rs`, `wire.rs`, `coach_shapes.rs`, `deltas.rs`): `GymRecord` reads a stored row as a domain
+  record, and `ChangeDeltas` writes a domain `Change` as the server's registers. A value from before today's bounds is
+  read as held. A register a client's write left out is its refusal; one a stored row lacks is a fault that names the row.
+- **Reads** (`neighbours.rs`, `stored_rows.rs`): `Neighbours` states what each write reads, from the intent alone, and
+  `StoredRows` finds it: by id, by parent or by reference, each row once. No write reads a history.
+- **Rules** (`rules.rs`, `intent_writes.rs`): the joined records become a domain `Intent`, the domain settles it over
+  what `Neighbours` found, and its changes are the check's effects.
+- **Commands** (`commands/`): one file each over `CommandDesk`, which holds what they share: the rows, the two log
+  lookups and the receipts. `dispatch.rs` names them all.
+- **Projection** (`log_tables.rs`, `projection.rs`): `gym.sessions` and `gym.sets`, a row for each alive workout and set,
+  written in the admission's own commit. A rule takes only ids from them and reads the rows again as the engine
+  holds them.
+- **Audit** (`audit.rs`): `LogAudit` rebuilds both tables from the engine's rows in one read and answers what differs.
+  `rebuild` is also how the copy fills them.
+- **Receipts** (`receipts.rs`, `request_hash.rs`): what a repeated call or set is answered from. `RequestHash` makes
+  every hash the C++ server's receipts hold; a hash its doors made is stored with the prefix `door:`.
+
+### `storage`
+
+`PgWorkouts`, `PgSets` and `PgReceipts`, each over its own table, on any `PgHandle`: the admitting transaction, a
+snapshot or a connection. `MIGRATOR` runs `migrations/` after the library's own. The workouts a span crosses are found
+through a GiST index over the span (`btree_gist`, a trusted extension), so an import reads what it crosses and not the
+history.
+
 ## Tests
 
 Each rule and command is pinned beside its code. `tests/vectors` claims the server's cases of
@@ -49,7 +81,21 @@ Each rule and command is pinned beside its code. `tests/vectors` claims the serv
 `coach-message.schema.json`. Loads are compared exactly, so a decoder must read a JSON number to the nearest `f64`:
 `serde_json` does so only with its `float_roundtrip` feature.
 
+`crates/storage/tests/rails` drives the binding through the library's engine, on the memory store and, where
+`GYM_TEST_DATABASE_URL` names a server, on PostgreSQL in databases it makes and drops:
+- **`corpus`** claims every case of [admit.json](../../packages/api-contract/gym/sync/corpus/README.md), the state left
+  included.
+- **`differential`** replays histories that `fuzz.mjs` draws from the JS reference, a seed each: every answer, the state
+  at the end, and an audit that finds nothing. `GYM_FUZZ_SEED` and `GYM_FUZZ_HISTORIES` make another or a longer run.
+  It needs Node.
+- **`costs`** pins the statements and rows of a set and of an idle pull at 10 and 2 000 workouts.
+- **`proposals`** pins what a proposal's answer rests on beside it: its routine, its workout's sets, its movements.
+- **`tables`** and **`audited`** hold the receipts, an account's erasure, the audit, an import and the overlap's plan.
+
+The hashes are held to [what C++ recorded](../../packages/api-contract/gym/sync/receipts/README.md).
+
 ## Dependency rule
 
 `check-dependencies.sh` holds the crate table of the specification: an edge it does not name fails, and `domain`
-depends on no other crate. It also keeps every comment to one line.
+depends on no other crate. It reads the sources of `binding` and `storage` by the library's product rules: no `sync.*`
+table, no advisory lock, no engine module of `sync_postgres`. It also keeps every comment to one line.
