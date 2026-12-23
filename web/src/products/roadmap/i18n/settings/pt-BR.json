@@ -1,12 +1,12 @@
 {
-  "roadmap.export.action": "Exportar árvores",
-  "roadmap.export.detail": "Um .zip de Markdown, um arquivo por árvore, com os guias.",
-  "roadmap.export.done": "{count, plural, one {# roteiro exportado.} many {# de roteiros exportados.} other {# roteiros exportados.}}",
-  "roadmap.export.failed": "Não foi possível gerar sua exportação agora. Tente de novo.",
+  "roadmap.export.action": "Exportar roadmaps",
+  "roadmap.export.detail": "Um .zip de Markdown, um arquivo pra cada roadmap, com os guias junto.",
+  "roadmap.export.done": "{count, plural, one {# roadmap exportado.} many {# de roadmaps exportados.} other {# roadmaps exportados.}}",
+  "roadmap.export.failed": "Não deu pra montar o arquivo agora. Tenta de novo.",
   "roadmap.export.label": "Exportar",
-  "roadmap.export.nothing": "Nenhum roteiro para exportar ainda.",
-  "roadmap.export.partial": "{count} de {total, plural, one {# roteiro exportado} many {# de roteiros exportados} other {# roteiros exportados}}.",
+  "roadmap.export.nothing": "Ainda não tem roadmap pra exportar.",
+  "roadmap.export.partial": "{count} de {total, plural, one {# roadmap exportado} many {# de roadmaps exportados} other {# roadmaps exportados}}.",
   "roadmap.export.preparing": "Preparando…",
-  "roadmap.settings.purpose": "Suas árvores, em arquivos.",
-  "roadmap.settings.purposeSignedOut": "Suas árvores deste navegador, em arquivos."
+  "roadmap.settings.purpose": "Seus roadmaps, em arquivos.",
+  "roadmap.settings.purposeSignedOut": "Os roadmaps desse navegador, em arquivos."
 }

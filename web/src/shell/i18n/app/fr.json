@@ -1,15 +1,15 @@
 {
   "shell.chrome.home": "Accueil",
   "shell.chrome.homeMark": "Windmill, accueil",
-  "shell.chrome.rooms": "Espaces",
-  "shell.chrome.roomActions": "Plus d’actions",
+  "shell.chrome.rooms": "Les parties de Windmill",
+  "shell.chrome.roomActions": "D’autres actions",
   "shell.home.notOpen": "pas encore ouvert",
-  "shell.home.preOpenBody": "{tagline}. Cet espace n’est pas encore ouvert : sa page de présentation te dit où il en est.",
-  "shell.home.readAbout": "En savoir plus →",
-  "shell.home.statusBoth": "{open} {openCount, plural, one {est ouvert} many {sont ouverts} other {sont ouverts}} aujourd’hui ; {preOpen} {preOpenCount, plural, one {suivra dès son ouverture} many {suivront dès leur ouverture} other {suivront dès leur ouverture}}.",
-  "shell.home.statusOpen": "{products} {count, plural, one {est ouvert} many {sont ouverts} other {sont ouverts}} aujourd’hui.",
-  "shell.home.statusPreOpen": "{products} {count, plural, one {suivra dès son ouverture} many {suivront dès leur ouverture} other {suivront dès leur ouverture}}.",
-  "shell.install.copy": "Installe Windmill sur ton écran d’accueil : il s’ouvre même hors ligne.",
+  "shell.home.preOpenBody": "{tagline}. Cette partie est pas encore ouverte : sa page te dit où ça en est.",
+  "shell.home.readAbout": "Voir ce que c’est →",
+  "shell.home.statusBoth": "{open} {openCount, plural, one {marche} many {marchent} other {marchent}} déjà ; {preOpen} {preOpenCount, plural, one {ouvrira plus tard} many {ouvriront plus tard} other {ouvriront plus tard}}.",
+  "shell.home.statusOpen": "{products} {count, plural, one {marche} many {marchent} other {marchent}} déjà.",
+  "shell.home.statusPreOpen": "{products} {count, plural, one {ouvrira plus tard} many {ouvriront plus tard} other {ouvriront plus tard}}.",
+  "shell.install.copy": "Mets Windmill sur ton écran d’accueil : ça s’ouvre même sans réseau.",
   "shell.install.install": "Installer",
-  "shell.install.notNow": "Pas maintenant"
+  "shell.install.notNow": "Plus tard"
 }

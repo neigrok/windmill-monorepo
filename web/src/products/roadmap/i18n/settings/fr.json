@@ -1,12 +1,12 @@
 {
-  "roadmap.export.action": "Exporter les arbres",
-  "roadmap.export.detail": "Un .zip de Markdown, un fichier par arbre, guides compris.",
-  "roadmap.export.done": "{count, plural, one {# parcours exporté.} many {# de parcours exportés.} other {# parcours exportés.}}",
-  "roadmap.export.failed": "Impossible de préparer ton export pour l’instant. Réessaie.",
+  "roadmap.export.action": "Exporter les roadmaps",
+  "roadmap.export.detail": "Un .zip en Markdown, un fichier par roadmap, guides compris.",
+  "roadmap.export.done": "{count, plural, one {# roadmap exportée.} many {# de roadmaps exportées.} other {# roadmaps exportées.}}",
+  "roadmap.export.failed": "Ton fichier s’est pas préparé. Réessaie.",
   "roadmap.export.label": "Export",
-  "roadmap.export.nothing": "Aucun parcours à exporter pour l’instant.",
-  "roadmap.export.partial": "Exportés : {count} sur {total, plural, one {# parcours} many {# de parcours} other {# parcours}}.",
-  "roadmap.export.preparing": "Préparation…",
-  "roadmap.settings.purpose": "Tes arbres, en fichiers.",
-  "roadmap.settings.purposeSignedOut": "Tes arbres de ce navigateur, en fichiers."
+  "roadmap.export.nothing": "Pas encore de roadmap à exporter.",
+  "roadmap.export.partial": "Exportées : {count} sur {total, plural, one {# roadmap} many {# de roadmaps} other {# roadmaps}}.",
+  "roadmap.export.preparing": "Ça se prépare…",
+  "roadmap.settings.purpose": "Tes roadmaps, en fichiers.",
+  "roadmap.settings.purposeSignedOut": "Tes roadmaps de ce navigateur, en fichiers."
 }
