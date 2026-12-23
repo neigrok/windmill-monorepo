@@ -66,9 +66,11 @@ nonisolated struct LiveAnswer: Equatable, Sendable {
   let text: String
 }
 
-// What the room asks of its transcript, and whether the reader left the end.
+// What the room asks of its transcript, whether the reader left the end, and what they opened in its rows.
 @Observable final class TranscriptReader {
   fileprivate(set) var showsJump = false
+  // Kept here since a row's cell, and any state in it, goes as the row leaves the screen.
+  var opened: Set<String> = []
   @ObservationIgnored fileprivate weak var list: (any TranscriptJumping)?
   // A row to show from its head, once the conversation holds it.
   @ObservationIgnored fileprivate var revealing: String?
@@ -92,6 +94,7 @@ struct TranscriptSetting: Equatable {
   let appearance: ColorScheme
   let phase: ScenePhase
   let locale: Locale
+  let scale: CGFloat
 
   func keepsHeights(from other: TranscriptSetting) -> Bool { typeSize == other.typeSize && locale == other.locale }
 }
@@ -113,10 +116,11 @@ struct CoachTranscript<Piece: Equatable & Identifiable & Sendable, PieceView: Vi
   @Environment(\.colorScheme) private var appearance
   @Environment(\.scenePhase) private var phase
   @Environment(\.locale) private var locale
+  @Environment(\.displayScale) private var scale
 
   var body: some View {
     let content = content.drawn(live())
-    let setting = TranscriptSetting(typeSize: typeSize, appearance: appearance, phase: phase, locale: locale)
+    let setting = TranscriptSetting(typeSize: typeSize, appearance: appearance, phase: phase, locale: locale, scale: scale)
     let doors = TranscriptDoors(openReceipt: openReceipt, openLink: openLink)
     GeometryReader { room in
       TranscriptList(content: content, style: style, reader: reader, setting: setting, reducesMotion: reduceMotion, foot: room.safeAreaInsets.bottom, doors: doors) {
@@ -198,11 +202,11 @@ where Piece.ID == String {
   var reducesMotion = false
   var piece: (Piece) -> AnyView
 
-  private let layout = TranscriptLayout(stack: RowStack(margin: 12))
+  private let layout: TranscriptLayout
   private lazy var list = PagedList(frame: .zero, collectionViewLayout: layout)
   private lazy var source = UICollectionViewDiffableDataSource<Int, String>(collectionView: list) { [weak self] list, path, id in
     let cell = list.dequeueReusableCell(withReuseIdentifier: "row", for: path)
-    if let self, let cell = cell as? TranscriptCell { _ = fill(cell, with: id) }
+    if let self, let cell = cell as? TranscriptCell { seat(id, in: cell) }
     return cell
   }
   private let sizer = TranscriptCell()
@@ -223,6 +227,11 @@ where Piece.ID == String {
   var foot: CGFloat = 0 {
     didSet { fitFoot() }
   }
+  // How much of the list's end the composer and the keyboard, or the screen's own edge, cover now.
+  private var covered: CGFloat = 0
+  private var heldRoom = HeldRoom()
+  // Text came while a finger held a following reader, who is glided to the end once it lifts.
+  private var fellBehind = false
 
   init(style: TranscriptStyle, reader: TranscriptReader, setting: TranscriptSetting, doors: TranscriptDoors, piece: @escaping (Piece) -> AnyView) {
     self.style = style
@@ -230,6 +239,7 @@ where Piece.ID == String {
     self.setting = setting
     self.doors = doors
     self.piece = piece
+    layout = TranscriptLayout(stack: RowStack(margin: 12, scale: setting.scale))
     super.init(nibName: nil, bundle: nil)
     reader.list = self
     showJump()
@@ -369,9 +379,21 @@ where Piece.ID == String {
 
   private func gap(at index: Int) -> CGFloat { rows[index].gap(below: index == 0 ? nil : rows[index - 1]) }
 
+  // Draws a row into the cell it is about to be seen in, at the height it is known to take.
+  private func seat(_ id: String, in cell: TranscriptCell) {
+    draw(id, in: cell)
+    let row = layout.stack.rowIndex(id).map { layout.stack.rows[$0] }
+    if let row, row.isMeasured { cell.takeHeight(row.content) } else { _ = cell.measuredHeight(width: list.bounds.width) }
+  }
+
   // Draws a row into a cell, and answers the height it takes.
   private func fill(_ cell: TranscriptCell, with id: String) -> CGFloat {
-    guard let index = rows.firstIndex(where: { $0.id == id }) else { return 0 }
+    draw(id, in: cell)
+    return cell.measuredHeight(width: list.bounds.width)
+  }
+
+  private func draw(_ id: String, in cell: TranscriptCell) {
+    guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
     let gap = gap(at: index)
 
     // A cell takes another row's place with none of its state, and content keeps its whole height while its row grows.
@@ -379,9 +401,8 @@ where Piece.ID == String {
       .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in self?.resized(id, to: height + gap) }
       .tint(style.room.accent).environment(\.openURL, OpenURLAction { [weak self] in self?.doors.openLink($0) ?? .discarded })
       .environment(\.dynamicTypeSize, setting.typeSize).environment(\.colorScheme, setting.appearance).environment(\.scenePhase, setting.phase)
-      .environment(\.locale, setting.locale).environment(\.calendar, setting.locale.calendar)
+      .environment(\.locale, setting.locale).environment(\.calendar, setting.locale.calendar).environment(reader)
     cell.show(content, gap: gap)
-    return cell.measuredHeight(width: list.bounds.width)
   }
 
   @ViewBuilder private func rowView(_ row: TranscriptRow<Piece>) -> some View {
@@ -475,7 +496,7 @@ where Piece.ID == String {
   // MARK: The reader
 
   private var top: CGFloat { -list.adjustedContentInset.top }
-  private var end: CGFloat { max(top, layout.stack.height + list.adjustedContentInset.bottom - list.bounds.height) }
+  private var end: CGFloat { max(top, layout.stack.height + covered - list.bounds.height) }
   private var isHeld: Bool { list.isTracking || list.isDragging || list.isDecelerating }
 
   // Changes the rows' places while the row a browsing or scrolling reader reads stays where it is on screen.
@@ -489,21 +510,48 @@ where Piece.ID == String {
 
     let after = read.flatMap { stack.rowIndex(before.rows[$0].id) }
     let shift = if let read, let after { stack.places[after].y - before.places[read].y } else { CGFloat(0) }
+    place.carried(by: shift)
     layout.show(stack, shift: shift)
   }
 
-  // The system insets the list by the screen's own edges; the room's foot adds what stands above them.
+  // A foot that falls under a finger, as the keyboard leaves, leaves its room there: the system would drop the words at once.
   private func fitFoot() {
-    let above = max(0, foot - view.safeAreaInsets.bottom)
-    list.contentInset.bottom = above
-    list.verticalScrollIndicatorInsets.bottom = above
+    let fell = covered - max(foot, view.safeAreaInsets.bottom)
+    covered -= fell
+    if isHeld { heldRoom.footFell(by: fell, standing: list.contentOffset.y - end) }
+
+    fitInset()
     footMask.cover(view.bounds.size, foot: foot)
     settleOnEnd()
+    run()
+  }
+
+  // The system insets the list by the screen's own edges; the room's foot adds what stands above them.
+  private func fitInset() {
+    let above = covered - view.safeAreaInsets.bottom
+    list.contentInset.bottom = above + heldRoom.height
+    list.verticalScrollIndicatorInsets.bottom = above
+  }
+
+  // The words ride down after the composer, under the finger or after it lifts.
+  private func drainRoom(by frame: TimeInterval) {
+    let ride = heldRoom.advance(by: frame, standing: list.contentOffset.y - end)
+    place.carried(by: -ride)
+    layout.show(layout.stack, shift: -ride)
+    fitInset()
   }
 
   private func settleOnEnd() {
-    guard place.mode == .following, !isHeld, glide == nil else { return }
-    moveToEnd()
+    guard place.mode == .following, glide == nil, heldRoom.height == 0 else { return }
+
+    let isBehind = end - list.contentOffset.y > ReaderPlace.restDistance
+    guard !isHeld else {
+      fellBehind = isBehind
+      return
+    }
+
+    if fellBehind, isBehind { jumpToLatest() } else { moveToEnd() }
+    fellBehind = false
   }
 
   // The rows there take their real heights first, which say where the end is.
@@ -517,7 +565,7 @@ where Piece.ID == String {
   private func ask(_ question: String) {
     guard place.mode == .following else { return jumpToLatest() }
     guard eases, glide == nil else { return }
-    flight = SendFlight(row: question, from: list.bounds.height - list.adjustedContentInset.bottom)
+    flight = SendFlight(row: question, from: list.bounds.height - covered)
   }
 
   // The flight ends where the row will stand once every row has its height, wherever that is by now.
@@ -526,7 +574,7 @@ where Piece.ID == String {
     var landed = layout.stack
     landed.land()
 
-    let landedEnd = max(top, landed.height + list.adjustedContentInset.bottom - list.bounds.height)
+    let landedEnd = max(top, landed.height + covered - list.bounds.height)
     let place = landed.places[index].y - (isHeld ? list.contentOffset.y : landedEnd)
     let drawn = layout.stack.places[index].y - list.contentOffset.y
     cell.fly(by: flight.position(toward: place) - drawn, opacity: flight.opacity)
@@ -536,6 +584,8 @@ where Piece.ID == String {
   func jumpToLatest() {
     list.setContentOffset(list.contentOffset, animated: false)
     place.returned()
+    heldRoom = HeldRoom()
+    fitInset()
     showJump()
 
     let start = list.contentOffset.y
@@ -546,7 +596,7 @@ where Piece.ID == String {
     let isFar = end - start > JumpGlide.reach * screen
     list.contentOffset.y = isFar ? end - JumpGlide.lead * screen : start
 
-    glide = JumpGlide(curve: isFar ? .fromCut : .fromRest)
+    glide = JumpGlide(curve: isFar ? .fromCut : .fromRest, from: list.contentOffset.y)
     measureNearby()
     run()
   }
@@ -565,7 +615,9 @@ where Piece.ID == String {
 
   // MARK: Motion
 
-  private var isMoving: Bool { layout.stack.isMoving || glide != nil || flight != nil }
+  private var isMoving: Bool {
+    layout.stack.isMoving || glide != nil || flight != nil || heldRoom.height > 0 || fellBehind && place.mode == .following
+  }
 
   private func run() {
     guard link == nil, isMoving else { return }
@@ -581,9 +633,11 @@ where Piece.ID == String {
 
     UIView.performWithoutAnimation {
       if layout.stack.isMoving { move { $0.advance(by: frame) } }
+      if heldRoom.height > 0 { drainRoom(by: frame) }
 
       if var glide {
-        list.contentOffset.y += (end - list.contentOffset.y) * glide.advance(by: frame)
+        glide.advance(by: frame, toward: end)
+        list.contentOffset.y = glide.position
         self.glide = glide.isFinished ? nil : glide
         measureNearby()
       }
@@ -609,6 +663,8 @@ where Piece.ID == String {
     glide = nil
     if let flight { preparedCell(flight.row)?.settled() }
     flight = nil
+    heldRoom = HeldRoom()
+    fitInset()
     move { $0.land() }
     settleOnEnd()
   }
@@ -629,6 +685,11 @@ where Piece.ID == String {
     place.dragged(to: scroll.contentOffset.y, end: end)
     showJump()
     measureNearby()
+  }
+
+  // A coast that ends by the end lands right on it, in the one motion the hand began.
+  func scrollViewWillEndDragging(_ scroll: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset target: UnsafeMutablePointer<CGPoint>) {
+    target.pointee.y = place.released(toward: target.pointee.y, end: end)
   }
 
   func scrollViewDidEndDragging(_ scroll: UIScrollView, willDecelerate decelerates: Bool) {

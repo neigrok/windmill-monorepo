@@ -339,7 +339,7 @@ and the review sheet, whose Graph seats the review's union on the room's `Roadma
 `Sources/Coach/Transcript/` is the chat both rooms draw, ported in look and timing from opencode's iPhone app (MIT, its notice
 in `Resources/Licenses/opencode-MIT.txt`): `AnswerMarkdown` reads an answer into blocks, `StreamedAnswer` holds which
 characters came when and when each has settled, `ArrivingText` fades them in, `RowStack` owns every row's height and eases its
-growth, `ReaderPlace`, `JumpGlide` and `SendFlight` are the motion, and `CoachTranscript` is the list, which redraws only the
+growth, `ReaderPlace`, `HeldRoom`, `JumpGlide` and `SendFlight` are the motion, `TranscriptReader` keeps what the reader opened, and `CoachTranscript` is the list, which redraws only the
 growing answer. A room gives it a `TranscriptContent`: its rows, which conversation they are, and which question just left; `Sources/Coach/CoachCapsule.swift` is the composer's glass capsule; and
 `PlayedAiService`, Debug alone, is the AI service a launch plays with `-coach-play` (and `-coach-allowance spent` or
 `capacity`), which the flows (`RoadmapCoachFlowTests`, `RoadmapProposalFlowTests`) and captures (`RoadmapCoachCaptures`)
