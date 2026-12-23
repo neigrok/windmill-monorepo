@@ -118,6 +118,11 @@ import WindmillPlatform
     let review: ProposalReview?
     let rows: [ProposalReview.Row]
     let deleted: [ProposalReview.Named]
+    // The words Apply would replace, and once it did, those this phone kept of them.
+    let words: ReplacedWords?
+
+    // Applied and standing: what is left of it is the record of what it did (F.33, F.34).
+    var isRecord: Bool { outcome == .applied }
 
     // What a decided card says, none while it is pending.
     var outcome: ProposalWords.Outcome? {
@@ -471,12 +476,24 @@ import WindmillPlatform
     if let read = proposalsRead[record.id], read.revision == revision, read.proposal?.state == shown.state { return read.proposal }
     guard let treeId = record.treeId, let standing = standingRead ?? reported({ try StandingRoadmaps(reading: runner) }) else { return nil }
     standingRead = standing
+    let proposal = shown.state == .applied && !record.undone ? applied(record, to: treeId, in: standing) : suggested(record, shown.state, of: treeId, over: standing)
+    proposalsRead[record.id] = (revision, proposal)
+    return proposal
+  }
+
+  func suggested(_ record: CoachProposal, _ state: CoachProposalState, of treeId: String, over standing: StandingRoadmaps) -> Proposal {
     let review = try? ProposalReview.over(standing, treeId: treeId, changes: record.changes).get()
     let rows = review?.rows ?? ProposalReview.recorded(standing, treeId: treeId, changes: record.changes)
     let deleted = review == nil ? ProposalReview.deleted(standing, treeId: treeId, changes: record.changes) : []
-    let proposal = Proposal(record: record, state: shown.state, review: review, rows: rows, deleted: deleted)
-    proposalsRead[record.id] = (revision, proposal)
-    return proposal
+    let words = review.flatMap { review in reported { try ReplacedWords(by: review.rows, of: treeId, over: standing, reading: runner) } }
+    return Proposal(record: record, state: state, review: review, rows: rows, deleted: deleted, words: words)
+  }
+
+  func applied(_ record: CoachProposal, to treeId: String, in standing: StandingRoadmaps) -> Proposal {
+    let words = reported { try runner.read(CoachProposal.scope) { try ReplacedWords(of: record.id, in: $0) } } ?? nil
+    let rows = ProposalReview.recorded(standing, treeId: treeId, changes: record.changes).map { $0.applied(over: words) }
+    let review = ProposalReview.applied(rows, to: treeId, in: standing)
+    return Proposal(record: record, state: .applied, review: review, rows: rows, deleted: [], words: words)
   }
 
   // The proposal the review shows, as the conversation reads it.
@@ -488,6 +505,18 @@ import WindmillPlatform
       }
     } ?? nil
     return shown.flatMap { proposal($0) }
+  }
+
+  // An applied card opens its record (F.34), in the review's sheet.
+  func openRecord(_ proposal: CoachProposal) {
+    reviewing = Review(proposal: proposal.id, seat: room?.sync.binding())
+    telemetry.event("roadmap_proposal_review_opened", properties: ["decision": CoachProposalState.applied.rawValue])
+  }
+
+  // The words a proposal replaced, copied from its record.
+  func copy(_ words: String) {
+    room?.clipboard.copy(words)
+    telemetry.event("roadmap_proposal_words_copied")
   }
 
   // Review (11.10): the review sheet over the chat. Opening it marks out of date a proposal whose changes no longer fold
@@ -520,7 +549,13 @@ import WindmillPlatform
     let open = chats.values.compactMap(\.thread)
     let gone = reported { try runner.read(CoachThread.scope) { read in try open.filter { try read.repository(CoachThread.self).find($0, in: .drawn) == nil } } }
     for thread in gone ?? [] { forget(thread) }
+    forgetReplacedWords(.orphaned)
     reviewAgain()
+  }
+
+  // What this phone kept of the words its Applies replaced goes with what it belonged to.
+  func forgetReplacedWords(_ reach: ForgetReplacedWords.Reach) {
+    do { _ = try runner.runAct(ForgetReplacedWords(reach)) } catch { telemetry.failure("roadmap-coach-apply", kind: Self.kind(error)) }
   }
 
   // The copy changed under an open review: where its pending proposal stops folding, the opening runs
@@ -549,7 +584,7 @@ import WindmillPlatform
     #endif
     let read = reviewed()
     let outcome: ActOutcome<CoachProposalState, RoadmapRefusal>
-    do { outcome = try runner.runAct(ApplyProposal(id), binding: reviewing?.seat) } catch is ReplicaChanged {
+    do { outcome = try runner.runAct(ApplyKeepingWords(id), binding: reviewing?.seat) } catch is ReplicaChanged {
       return
     } catch {
       return telemetry.failure("roadmap-coach-apply", kind: Self.kind(error))
@@ -693,6 +728,8 @@ import WindmillPlatform
   func seatWillChange() async {
     seatChanges += 1
     await engine.turn.seatWillChange()
+    // An account that signs out leaves none of its words on the phone; what was applied signed out goes on into the account.
+    if (try? seat().kind) == .bound { forgetReplacedWords(.all) }
     engine.host.seatDidChange()
     closeTools()
     notice = nil

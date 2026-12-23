@@ -10,7 +10,7 @@ is set aside ([Roadmap on iOS](../../foundation/roadmap-ios.md) R-13).
 Built from F: the bar with the title menu and one button for the other view, the Board of two-line rows, Locked's five
 nearest and Done on a list of its own, the foot, Find with its kinds, several steps selected, Roadmap Details, a
 roadmap gone into, a reader's cover, deletes that ask once and are final, and Coach over the whole screen. Built from S: a
-step's page with its words edited in place, its Details, and New Step. Not built: an applied proposal's record (F.33, F.34).
+step's page with its words edited in place, its Details, and New Step.
 [Roadmap on iOS](../../foundation/roadmap-ios.md) §13 lists the rest.
 Sections 00 to 14 are on the Roadmap file's [Roadmap ·
 iOS](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=648-2) page. Each board's caption names the SwiftUI
@@ -121,7 +121,12 @@ as in every room's chat (10q in [consistency](../consistency.md)), where F.11 dr
   once, naming the suggested changes that go with it (F.30).
 - **The conversation** is drawn as 11T draws it, in the chat both rooms share (10q in [consistency](../consistency.md)).
 - **A proposal's card** offers *Reject* and *Review*. *Review* opens the one large sheet over the chat, the changes on
-  the Graph and *Changes* one segment away, and *Apply* exists only there.
+  the Graph and *Changes* one segment away, and *Apply* exists only there. A change that removes a step says what goes
+  with it, its note, its subtasks and its links.
+- **An applied card opens its record** (F.33, F.34), the same sheet on *Changes* with nothing at its foot: what changed,
+  and under *Before* the words each change replaced, each with *Copy*, over what stands *Now*. The phone that applied
+  keeps those words, and lets go of them with the conversation, the roadmap or the account. On another device the record
+  says *Now* alone.
 
 ## Rules of the room
 

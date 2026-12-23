@@ -3950,7 +3950,9 @@ the old bundle's roadmap `T` and the words of each record it set aside, Roadmap 
 (`{}`: this device made the roadmap `T`, which reads as read while its scopes boot; an account change lets it go, and a
 subtree the server joins to another loses it, §7.7 step 1), `stepDrafts:<T>` (`localOnly`: the words a person typed on the
 steps of the roadmap `T` and has not confirmed, one draft per step by the step's id, with the text each started from; pending
-work a sign-out counts), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`) and `picture:<id>` (`localOnly`), as
+work a sign-out counts), `runningTurn:<turnId>`, `applying:<proposalId>` (`{stamp}`), `replaced:<proposalId>`
+(`localOnly`: the words an Apply on this device replaced or removed, kept until the proposal, its conversation or its roadmap
+is deleted or the account signs out) and `picture:<id>` (`localOnly`), as
 [Roadmap Coach](roadmap-coach.md) §7–§9 use them.
 **Surfaces:** web, iOS. Roadmap's server-origin doors (MCP, the fork) are Roadmap on the sync engine
 §7's. **Subscriptions** (§7.9): a tree and its overlay for each `tree` record the replica holds; a reader's

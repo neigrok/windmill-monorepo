@@ -938,8 +938,9 @@ The roadmap tools an outside assistant reaches over MCP stay on the server as th
   - `roadmap_coach_stopped`, with no property, as Stop is pressed; `roadmap_coach_picture_added`, with `source`, where the photo came from: `library`, `camera`
     or `file`; `roadmap_coach_picture_failed`, with `source` and `reason`, `unloaded` where the library, the file or the
     camera could not hand the photo over and `unsupported` where it is no photo the phone reads; `roadmap_coach_picture_removed`,
-    with no property, as the photo is taken out of the draft; and `roadmap_proposal_review_opened`, with no property, since
-    one door opens it;
+    with no property, as the photo is taken out of the draft; and `roadmap_proposal_review_opened`, with no property as
+    Review opens it, and on the iPhone with `decision` `applied` as an applied card opens its record; `roadmap_proposal_words_copied`,
+    with no property, as the words a change replaced are copied from that record;
   - `roadmap_proposal_decided`, with `decision`, the state a person's Apply or Reject, or the review's opening, left the
     proposal in (`applied`, `rejected`, `stale`, `replaced`), and `door`, where it was decided (`card`, `review`); an Apply
     that writes nothing tells it with `door` and `code`: the refusal's (`roadmap-unavailable`, `roadmap-not-ready`, `gone`),

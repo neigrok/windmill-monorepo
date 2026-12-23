@@ -3,12 +3,14 @@ import DomainKit
 import RoadmapDomain
 import RoadmapLayout
 
-// A proposal in the conversation and its review (Roadmap · iOS 11.9 to 11.15, 11.24): the card in the thread, which never
-// applies, and the one review sheet, with the Graph drawing the changes, Changes one segment away, and Reject and Apply at its
-// foot, Apply the sheet's one fill. The words are the shared ones (`ProposalWords`), made from the review's facts.
+// A proposal in the conversation and its review (Roadmap · iOS 11.9 to 11.15, 11.24, F.33, F.34): the card in the thread,
+// which never applies, and the one review sheet, with the Graph drawing the changes, Changes one segment away, and Reject and
+// Apply at its foot, Apply the sheet's one fill. Once applied the same sheet is its record, with nothing at its foot. The words
+// are the shared ones (`ProposalWords`), made from the review's facts.
 
 // The card (11.9): its changes counted and the first three by their symbols, then Reject and Review while it is pending; once
-// decided, the changes stay as the record with one quiet line and no buttons (11.9b, 11.12 to 11.14, 11.24).
+// decided, the changes stay with one quiet line and no buttons (11.9b, 11.13, 11.14, 11.24), and an applied card opens its
+// record (F.33).
 struct CoachProposalCard: View {
   let coach: RoadmapCoach
   let proposal: RoadmapCoach.Proposal
@@ -18,6 +20,14 @@ struct CoachProposalCard: View {
   @ScaledMetric(relativeTo: .subheadline) private var symbols = 18.0
 
   var body: some View {
+    if proposal.isRecord {
+      Button { coach.openRecord(proposal.record) } label: { card }.buttonStyle(.plain).accessibilityIdentifier("roadmap-coach-proposal")
+    } else {
+      card.accessibilityElement(children: .contain).accessibilityIdentifier("roadmap-coach-proposal")
+    }
+  }
+
+  var card: some View {
     VStack(alignment: .leading, spacing: 12) {
       Text(ProposalWords.count(proposal.rows.count)).font(.headline).foregroundStyle(RoadmapPalette.ink)
       changes
@@ -25,7 +35,6 @@ struct CoachProposalCard: View {
     }
     .padding(RoomSpace.inset).frame(maxWidth: .infinity, alignment: .leading)
     .background(RoadmapPalette.card, in: .card).overlay { RoundedRectangle.card.strokeBorder(RoadmapPalette.line) }
-    .accessibilityElement(children: .contain).accessibilityIdentifier("roadmap-coach-proposal")
   }
 
   var changes: some View {
@@ -67,12 +76,16 @@ struct CoachProposalCard: View {
   @ViewBuilder func decided(_ outcome: ProposalWords.Outcome) -> some View {
     switch outcome {
     case .applied:
-      Label {
-        Text(ProposalWords.outcome(outcome)).foregroundStyle(RoadmapPalette.inkDim)
-      } icon: {
-        Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(RoadmapPalette.card, RoadmapPalette.accent)
-          .accessibilityHidden(true)
-      }.font(.footnote.weight(.semibold)).accessibilityIdentifier("roadmap-coach-proposal-outcome")
+      HStack {
+        Label {
+          Text(ProposalWords.outcome(outcome)).foregroundStyle(RoadmapPalette.inkDim)
+        } icon: {
+          Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette).foregroundStyle(RoadmapPalette.card, RoadmapPalette.accent)
+            .accessibilityHidden(true)
+        }
+        Spacer()
+        DoorChevron(room: .roadmap)
+      }.font(.footnote.weight(.semibold))
     case .undone:
       Label(ProposalWords.outcome(outcome), systemImage: "arrow.uturn.backward").font(.footnote.weight(.semibold)).foregroundStyle(RoadmapPalette.inkDim)
         .accessibilityIdentifier("roadmap-coach-proposal-outcome")
@@ -98,7 +111,8 @@ struct CoachProposalCard: View {
 
 // The review sheet (11.10, 11.11, 11.11b, 11.11c, 11.14b, 11.14d): the roadmap's name over how many changes, Graph and
 // Changes one segment apart, a band saying why nothing was written where it says so, and Reject and Apply in the room's foot,
-// never in a toolbar, under the room's own band.
+// never in a toolbar, under the room's own band. An applied proposal's record (F.34) says how many changes it made, opens on
+// Changes and offers nothing.
 struct CoachReviewSheet: View {
   enum Segment: Hashable {
     case graph, changes
@@ -106,8 +120,14 @@ struct CoachReviewSheet: View {
 
   let coach: RoadmapCoach
   let roadmap: RoadmapModel
-  @State private var segment = Segment.graph
+  @State private var segment: Segment
   @Environment(\.dynamicTypeSize) private var typeSize
+
+  init(coach: RoadmapCoach, roadmap: RoadmapModel) {
+    self.coach = coach
+    self.roadmap = roadmap
+    segment = coach.reviewed()?.isRecord == true ? .changes : .graph
+  }
 
   var body: some View {
     let _ = coach.revision
@@ -121,7 +141,7 @@ struct CoachReviewSheet: View {
         if let proposal {
           switch segment {
           case .graph: ReviewGraph(review: proposal.review, of: proposal.record.treeId ?? "", roadmap: roadmap)
-          case .changes: ReviewChanges(proposal: proposal)
+          case .changes: ReviewChanges(coach: coach, proposal: proposal)
           }
         } else {
           Spacer()
@@ -129,13 +149,13 @@ struct CoachReviewSheet: View {
       }
       .background(RoadmapPalette.canvas)
       .navigationBarTitleDisplayMode(.inline)
-      .roomTitle(proposal.map { roadmap.title(of: $0.record.treeId ?? "") } ?? "", subtitle: ProposalWords.count(proposal?.rows.count ?? 0))
+      .roomTitle(proposal.map { roadmap.title(of: $0.record.treeId ?? "") } ?? "", subtitle: proposal.map(ProposalWords.title) ?? "")
       .toolbar {
         ToolbarItem(placement: .cancellationAction) {
           SheetClose(word: "Close") { coach.closeReview() }.tint(RoadmapPalette.ink).accessibilityIdentifier("roadmap-review-close")
         }
       }
-      .roadmapFoot(roadmap, inSheet: true) { if let proposal { foot(proposal) } }
+      .roadmapFoot(roadmap, inSheet: true) { if let proposal, !proposal.isRecord { foot(proposal) } }
     }
     .tint(RoadmapPalette.accent)
     .sensoryFeedback(.warning, trigger: coach.reviewing?.refused) { _, refused in refused != nil }
@@ -224,7 +244,8 @@ struct ReviewGraph: View {
       GraphPicture.Seated(id: UTF16Text(step.id), label: UTF16Text(step.label), ord: UTF16Text(step.ord), born: tree?.step(step.id)?.born ?? .unset,
                           follows: step.follows.map { UTF16Text($0.id) }, hue: UTF16Text(step.color))
     }
-    return GraphPicture.Steps(seated: seated, done: review.steps.map(\.done), proposed: review.steps.filter { $0.mark == .added }.map { UTF16Text($0.id) })
+    let proposed = review.steps.filter { $0.mark == .added && tree?.step($0.id) == nil }
+    return GraphPicture.Steps(seated: seated, done: review.steps.map(\.done), proposed: proposed.map { UTF16Text($0.id) })
   }
 
   // The legend under the picture: what each mark means, on one line where it fits, else one mark to a line.
@@ -272,16 +293,19 @@ struct ReviewLegendStyle: LabelStyle {
 }
 
 // The Changes segment (11.11, 11.11b, 12.4): one section for each row, its symbol in its own column beside its step's name
-// over what the row does, then what changes, the old words struck over the new where a description is rewritten, and a
-// removal's cost in its footer.
+// over what the row does, then what changes, the old words struck over the new where a description is rewritten, and what a
+// removal costs and takes with it in its footer. A record says each in the past, with the words it replaced over those that
+// stand, each earlier one with its Copy.
 struct ReviewChanges: View {
+  let coach: RoadmapCoach
   let proposal: RoadmapCoach.Proposal
 
   var body: some View {
     let after = proposal.review.map(\.after)
     Form {
       ForEach(Array(proposal.rows.enumerated()), id: \.offset) { _, row in
-        let words = ProposalWords.section(row, after: after)
+        let words = proposal.isRecord ? ProposalWords.record(row) : ProposalWords.section(row, after: after, taking: proposal.words)
+        let passages = proposal.isRecord ? ProposalWords.passages(row, proposal.words) : []
         Section {
           HStack(alignment: .firstTextBaseline, spacing: 12) {
             Image(systemName: CoachProposalCard.symbol(row)).foregroundStyle(row.removed ? RoadmapPalette.inkDim : RoadmapPalette.accent)
@@ -298,7 +322,12 @@ struct ReviewChanges: View {
               Text(detail.label).foregroundStyle(RoadmapPalette.ink)
             }
           }
-          if let described = row.described {
+          if !passages.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+              ForEach(Array(passages.enumerated()), id: \.offset) { _, passage in kept(passage) }
+            }
+          }
+          if let described = row.described, !proposal.isRecord {
             VStack(alignment: .leading, spacing: 6) {
               if !described.from.isEmpty { Text(described.from).strikethrough().foregroundStyle(RoadmapPalette.inkDim) }
               Text(described.to).foregroundStyle(RoadmapPalette.ink)
@@ -310,6 +339,19 @@ struct ReviewChanges: View {
       }
     }
     .scrollContentBackground(.hidden).background(RoadmapPalette.canvas).accessibilityIdentifier("roadmap-review-changes")
+  }
+
+  func kept(_ passage: ProposalWords.Passage) -> some View {
+    HStack(spacing: 12) {
+      VStack(alignment: .leading, spacing: 2) {
+        Text(passage.label).font(.caption).foregroundStyle(RoadmapPalette.inkDim)
+        Text(passage.text).foregroundStyle(passage.isEarlier ? RoadmapPalette.inkDim : RoadmapPalette.ink).textSelection(.enabled)
+      }.frame(maxWidth: .infinity, alignment: .leading)
+      if passage.isEarlier {
+        Button("Copy", systemImage: "square.on.square") { coach.copy(passage.text) }.labelStyle(.iconOnly).buttonStyle(.borderless)
+          .accessibilityIdentifier("roadmap-review-copy")
+      }
+    }
   }
 }
 

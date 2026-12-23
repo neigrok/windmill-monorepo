@@ -846,6 +846,54 @@ import WindmillPlatform
     #expect(phone.room.reading.settling.washed == [added.id] && phone.room.reading.brought == added.id)
   }
 
+  // F.33, F.34: an applied card opens the record of its Apply, which offers nothing and keeps the words it replaced on this
+  // phone, to copy; its conversation deleted, or the account signed out, the phone keeps none of them.
+  @Test func anAppliedProposalsRecordKeepsTheWordsItReplacedAndCopiesThem() async throws {
+    let phone = try await phone()
+    phone.coach.ask(in: phone.room, from: .foot)
+    await phone.coach.send("Plan a supervised sail", in: phone.chat)
+    let suggested = try #require(proposals(phone).first)
+    let earlier = try #require(phone.room.shown?.step(step("rig", of: phone).id)?.step.description)
+    #expect(!suggested.isRecord && ProposalWords.title(suggested) == "3 suggested changes")
+    phone.coach.review(suggested.record)
+    phone.coach.apply(suggested.record.id)
+    await settle(phone) { proposals(phone).first?.review?.steps.contains { $0.label == "Sail with an instructor" } == true }
+
+    let record = try #require(proposals(phone).first)
+    phone.coach.openRecord(record.record)
+    #expect(record.isRecord && phone.coach.reviewed()?.isRecord == true && ProposalWords.title(record) == "3 changes applied")
+    #expect(record.rows.map { ProposalWords.record($0).subtitle } == ["New step", "Requires changed", "Description rewritten"])
+    #expect(record.rows.map { ProposalWords.record($0).details.map { "\($0.label): \($0.value)" } } == [
+      ["Kind: Build", "Requires: Sail a triangle"], ["Requires: Sail with an instructor", "Removed: Link from Sail a triangle"], [],
+    ])
+    #expect(record.rows.flatMap { ProposalWords.passages($0, record.words) }.map { [$0.label, $0.text] } == [
+      ["Before", earlier], ["Now", "Step the mast, bend on the sails, then check every line before launch."],
+    ])
+    #expect(record.review?.steps.filter { $0.mark != .kept }.map(\.label).sorted() == ["Rig the boat", "Sail solo", "Sail with an instructor"])
+    #expect(events(phone, "roadmap_proposal_review_opened") == [[:], ["decision": "applied"]])
+
+    phone.coach.delete(try #require(phone.chat.thread))
+    #expect(try kept(phone).isEmpty)
+  }
+
+  // The words the phone kept as it applied, by the rows they stand in.
+  func kept(_ phone: Phone) throws -> [String] {
+    try phone.runner.read(CoachProposal.scope) { try $0.devices(prefix: "replaced:") }.members.map(\.key)
+  }
+
+  @Test func theWordsAnApplyReplacedLeaveThePhoneWithTheAccount() async throws {
+    let phone = try await phone()
+    phone.coach.ask(in: phone.room, from: .foot)
+    await phone.coach.send("Remove Rig the boat", in: phone.chat)
+    let suggested = try #require(proposals(phone).first)
+    phone.coach.review(suggested.record)
+    phone.coach.apply(suggested.record.id)
+    #expect(try kept(phone).count == 1)
+
+    await phone.coach.seatWillChange()
+    #expect(try kept(phone).isEmpty)
+  }
+
   // 11.9b: a newer proposal about the roadmap replaces the pending one, whose card stays as the record with no buttons.
   @Test func aNewerProposalReplacesThePendingOne() async throws {
     let phone = try await phone()
@@ -1050,7 +1098,7 @@ import WindmillPlatform
     let words: JSON
     if let row = input["row"] {
       let after = try input.member("after")
-      let section = ProposalWords.section(try ProposalReview.Row(json: row), after: (Int(try after.member("done").asInteger()), Int(try after.member("total").asInteger())))
+      let section = ProposalWords.section(try ProposalReview.Row(json: row), after: (Int(try after.member("done").asInteger()), Int(try after.member("total").asInteger())), taking: nil)
       words = ["line": .string(section.line), "subtitle": .string(section.subtitle),
                "details": .array(section.details.map { ["label": .string($0.label), "value": .string($0.value)] }), "footer": .of(section.footer)]
     } else if let outcome = input["outcome"] {

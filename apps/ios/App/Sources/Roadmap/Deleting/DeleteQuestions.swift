@@ -40,9 +40,11 @@ struct DeleteQuestion: ViewModifier {
     return [goes(belongings), left, String(localized: "You can’t undo this.")].compactMap { $0 }.joined(separator: " ")
   }
 
-  // The step's belongings as one sentence: its subtree's steps first, then its note, its subtasks and its links; none where
-  // it has none of them.
-  static func goes(_ belongings: RoadmapModel.Belongings) -> String? {
+  static func goes(_ belongings: RoadmapModel.Belongings) -> String? { listed(belongings).map { goes($0.things, count: $0.count) } }
+
+  // The step's belongings in one list: its subtree's steps first, then its note, its subtasks and its links; none where it
+  // has none of them.
+  static func listed(_ belongings: RoadmapModel.Belongings) -> (things: String, count: Int)? {
     var things: [String] = []
     var count = 0
     switch belongings.subtree {
@@ -67,7 +69,7 @@ struct DeleteQuestion: ViewModifier {
       count += belongings.links
     }
 
-    return count > 0 ? goes(things.formatted(.list(type: .and).locale(.app)), count: count) : nil
+    return count > 0 ? (things.formatted(.list(type: .and).locale(.app)), count) : nil
   }
 
   // What goes with the thing a question deletes, listed, as one sentence.

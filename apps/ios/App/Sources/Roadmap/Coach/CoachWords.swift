@@ -85,6 +85,13 @@ enum ProposalWords {
     let footer: String?
   }
 
+  // Words a record keeps, under what they are; the earlier ones are what the change replaced or removed.
+  struct Passage: Equatable {
+    let label: String
+    let text: String
+    let isEarlier: Bool
+  }
+
   // What a decided card says, by the state the device shows it in, or Undone once an Undo on the web took something back.
   enum Outcome: String {
     case applied, rejected, stale, replaced, undone
@@ -96,9 +103,35 @@ enum ProposalWords {
     case gone
   }
 
-  static func section(_ row: ProposalReview.Row, after: (done: Int, total: Int)?) -> Section {
+  static func section(_ row: ProposalReview.Row, after: (done: Int, total: Int)?, taking words: ReplacedWords?) -> Section {
     let (line, subtitle) = headline(row)
-    return Section(line: line, subtitle: subtitle, details: details(row), footer: footer(row, after: after))
+    let footers = [footer(row, after: after), goes(row, words)].compactMap(\.self)
+    return Section(line: line, subtitle: subtitle, details: details(row, removes: String(localized: "Removes")), footer: footers.isEmpty ? nil : footers.joined(separator: " "))
+  }
+
+  // A row as the record of its Apply says it (F.34): what the change did, with nothing of what it would cost.
+  static func record(_ row: ProposalReview.Row) -> Section {
+    let (line, subtitle) = headline(row)
+    let removed = String(localized: "Removed")
+    return Section(line: line, subtitle: row.removed && row.parts.isEmpty ? removed : subtitle, details: details(row, removes: removed), footer: nil)
+  }
+
+  // The words a record shows of a row, to read and copy: a rewritten description before and now, and of each step that went,
+  // removed or folded into another, its description, its note, its subtasks and its links.
+  static func passages(_ row: ProposalReview.Row, _ words: ReplacedWords?) -> [Passage] {
+    var passages: [Passage] = []
+    if let described = row.described {
+      passages.append(Passage(label: String(localized: "Before", comment: "A record's section: the description as it stood before the change"), text: described.from, isEarlier: true))
+      passages.append(Passage(label: String(localized: "Now", comment: "A record's section: the description the change wrote"), text: described.to, isEarlier: false))
+    }
+
+    let gone = row.removed ? [row.id] : row.merged.map(\.id)
+    for held in gone.compactMap({ words?.step($0) }) {
+      let parts = [(String(localized: "Description"), held.description), (String(localized: "Note"), held.note),
+                   (String(localized: "Subtasks"), held.subtasks.joined(separator: "\n")), (String(localized: "Links"), held.links.joined(separator: "\n"))]
+      passages += parts.map { Passage(label: row.removed ? $0 : "\(held.label) · \($0)", text: $1, isEarlier: true) }
+    }
+    return passages.filter { !$0.text.isEmpty }
   }
 
   static func names(_ steps: [ProposalReview.Named]) -> String { steps.map(\.label).formatted(.list(type: .and).locale(.app)) }
@@ -107,6 +140,7 @@ enum ProposalWords {
     let step = row.label
     if row.subject == .kind {
       if row.added { return (String(localized: "Add the kind \(step)", comment: "A proposal's change: a new kind, by its name"), String(localized: "New kind")) }
+      if row.renamed == step { return (String(localized: "Rename a kind to \(step)", comment: "An applied proposal's change on a phone that did not apply it: the kind's new name"), String(localized: "Kind renamed")) }
       if let from = row.renamed {
         return (String(localized: "Rename the kind \(from) to \(step)", comment: "A proposal's change: a kind's old name and its new one"), String(localized: "Kind renamed"))
       }
@@ -137,6 +171,7 @@ enum ProposalWords {
       }
       return (String(localized: "\(step) no longer follows \(row.drops.count) steps", locale: .app, comment: "A proposal's change: the step, and how many steps it stops following"), subtitle)
     }
+    if row.renamed == step { return (String(localized: "Rename a step to \(step)", comment: "An applied proposal's change on a phone that did not apply it: the step's new name"), String(localized: "Renamed")) }
     if let from = row.renamed {
       return (String(localized: "Rename \(from) to \(step)", comment: "A proposal's change: a step's old name and its new one"), String(localized: "Renamed"))
     }
@@ -153,7 +188,8 @@ enum ProposalWords {
 
   // The facts under a row's section, each a label and its value, in the order a person reads them: every fact Apply writes that
   // the row's line does not say already. A fact with no value of its own is its words alone, with an empty value.
-  static func details(_ row: ProposalReview.Row) -> [Section.Detail] {
+  // `removes` leads a link that goes: a suggestion removes it, and a record has.
+  static func details(_ row: ProposalReview.Row, removes: String) -> [Section.Detail] {
     let (_, subtitle) = headline(row)
     var said: [Section.Detail] = []
     guard row.subject == .step else {
@@ -164,9 +200,9 @@ enum ProposalWords {
     if let kind = row.kind { said.append(Section.Detail(label: String(localized: "Kind"), value: kind.label)) }
     if !row.requires.isEmpty { said.append(Section.Detail(label: String(localized: "Requires"), value: names(row.requires))) }
     for drop in row.drops {
-      said.append(Section.Detail(label: String(localized: "Removes"), value: String(localized: "Link from \(drop.label)", comment: "A proposal's section: the link it removes, by the step it comes from")))
+      said.append(Section.Detail(label: removes, value: String(localized: "Link from \(drop.label)", comment: "A proposal's section: the link it removes, by the step it comes from")))
     }
-    if let renamed = row.renamed { said.append(Section.Detail(label: String(localized: "Was"), value: renamed)) }
+    if let renamed = row.renamed, renamed != row.label { said.append(Section.Detail(label: String(localized: "Was"), value: renamed)) }
     let links = String(localized: "Links changed")
     if row.linksChanged, subtitle != links { said.append(Section.Detail(label: links, value: "")) }
     if !row.merged.isEmpty { said.append(Section.Detail(label: String(localized: "Takes in"), value: names(row.merged))) }
@@ -224,6 +260,23 @@ enum ProposalWords {
 
   static func count(_ count: Int) -> String {
     count == 1 ? String(localized: "1 suggested change") : String(localized: "\(count) suggested changes", locale: .app, comment: "A proposal's title on its card and its review: how many changes it suggests")
+  }
+
+  // What stands under the roadmap's name in the review: how many changes are suggested, or in a record how many were made.
+  static func title(_ proposal: RoadmapCoach.Proposal) -> String {
+    let changes = proposal.rows.count
+    if !proposal.isRecord { return count(changes) }
+    return String(localized: "\(changes) changes applied", locale: .app, comment: "The title of an applied proposal's record: how many changes it made")
+  }
+
+  // What goes with each step a change removes or folds into another, before Apply: its note, its subtasks and its links.
+  static func goes(_ row: ProposalReview.Row, _ words: ReplacedWords?) -> String? {
+    if row.removed { return words?.step(row.id).map(RoadmapModel.Belongings.init(of:)).flatMap(DeleteQuestion.goes) }
+    let folded = row.merged.compactMap { merged -> String? in
+      guard let held = words?.step(merged.id), let listed = DeleteQuestion.listed(RoadmapModel.Belongings(of: held)) else { return nil }
+      return String(localized: "Not kept: \(held.label)’s \(listed.things).", comment: "A merge's section: the step folded into another, and what the phone's person kept beside it, as note and 2 subtasks")
+    }
+    return folded.isEmpty ? nil : folded.joined(separator: " ")
   }
 
   static func more(_ count: Int) -> String {

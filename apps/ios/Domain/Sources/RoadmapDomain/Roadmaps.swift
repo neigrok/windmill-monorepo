@@ -384,7 +384,7 @@ public struct DeleteRoadmap: ActAction {
   public struct Loaded {
     let roadmap: RoadmapEntry?
     // The device's rows of the roadmap and of each subtree under it, tree by tree: its note, that it made it, and the
-    // drafts of its steps.
+    // drafts of its steps; and then those of the words its applied proposals replaced.
     let rows: [String]
     let conversations: [ID<CoachThread>]
     let messages: [CoachMessage]
@@ -408,7 +408,8 @@ public struct DeleteRoadmap: ActAction {
       let proposals = try account.repository(CoachProposal.self).records(in: .drawn).filter(\.isVisible)
         .compactMap { try? CoachProposal(Fields($0)) }.filter { $0.treeId.map(trees.contains) ?? false }.map(\.id).sorted()
       let messages = try conversations.flatMap { try account.repository(CoachMessage.self).children(of: $0, via: "threadId", in: .stored) }
-      let rows = try under.flatMap { [LandingNote.key(of: $0), $0.made, StepDrafts.key(of: $0)] }.filter { try account.device($0) != nil }
+      let keys = under.flatMap { [LandingNote.key(of: $0), $0.made, StepDrafts.key(of: $0)] } + proposals.map(ReplacedWords.key(of:))
+      let rows = try keys.filter { try account.device($0) != nil }
       return Loaded(roadmap: try account.repository(RoadmapEntry.self).find(tree, in: .drawn), rows: rows,
                     conversations: conversations, messages: messages, proposals: proposals)
     }

@@ -53,9 +53,9 @@ import XCTest
     XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "the person came to read")
   }
 
-  // The card once it says what became of its proposal.
-  func outcome(_ words: String, in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-coach-proposal-outcome", words)).firstMatch
+  // The card of an applied proposal, one button that opens its record.
+  func applied(in app: XCUIApplication) -> XCUIElement {
+    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-proposal", "Applied")).firstMatch
   }
 
   func testAProposalIsItsCardItsReviewAndOneApply() {
@@ -70,8 +70,17 @@ import XCTest
     XCTAssertTrue(app.staticTexts["Requires changed"].waitForExistence(timeout: 10))
     XCTAssertTrue(saying("Link from Sail a triangle", in: app).waitForExistence(timeout: 10))
     app.buttons["roadmap-review-apply"].tap()
-    XCTAssertTrue(outcome("Applied", in: app).waitForExistence(timeout: 30), "the card reads Applied")
-    // 11.12: the chat closed, the Board brings the new step into view.
+    XCTAssertTrue(applied(in: app).waitForHittable(timeout: 30), "the card reads Applied")
+
+    // F.33, F.34: the card opens its record, on Changes, which keeps the words it replaced and offers nothing.
+    applied(in: app).tap()
+    XCTAssertTrue(app.staticTexts["3 changes applied"].waitForExistence(timeout: 10))
+    XCTAssertTrue(app.staticTexts["Before"].waitForExistence(timeout: 10) && app.staticTexts["Now"].exists)
+    XCTAssertTrue(app.buttons["roadmap-review-copy"].waitForHittable(timeout: 10))
+    XCTAssertFalse(app.buttons["roadmap-review-apply"].exists || app.buttons["roadmap-review-reject"].exists)
+    element("roadmap-review-close", in: app).tap()
+
+    // The chat closed, the Board brings the new step into view.
     app.closeRoadmapCoach()
     XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForHittable(timeout: 30))
   }
@@ -113,7 +122,7 @@ import XCTest
     history("Plan a supervised sail", in: app)
     review(in: app)
     app.buttons["roadmap-review-apply"].tap()
-    XCTAssertTrue(outcome("Applied", in: app).waitForExistence(timeout: 30))
+    XCTAssertTrue(applied(in: app).waitForExistence(timeout: 30))
     app.closeRoadmapCoach()
     XCTAssertTrue(app.roadmapStep("Sail with an instructor").waitForExistence(timeout: 30), "the new step stands on the Board")
   }

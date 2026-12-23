@@ -867,7 +867,8 @@ words centred beneath in balanced lines.
 - **Roadmap · iOS · what Coach over the whole screen leaves for the boards.** The chat is built from F.11 to F.17 and F.30. To
   draw or rule: History keeps its title menu, which lists the conversations of one roadmap or of every one, so its title
   has a chevron F.30 does not draw; F.17 draws the answer that is ready, and a turn that failed while its chat was closed
-  says *Coach couldn’t finish* in the same place; and the card's *Applied* opens nothing until F.33 is built.
+  says *Coach couldn’t finish* in the same place; and a record (F.34) keeps the words a proposal replaced on the phone
+  that applied it, so on another device it shows *Now* alone.
 - **Roadmap · iOS · what the step page leaves for the boards.** A step's page is built from 03.1 and
   03.4 to 03.9, with the row's chevron of 01.1. To draw or rule: 03.4 draws a just-completed step's status row as
   *Sky* alone, where the section's NOTE keeps what Reset would do on a Done step's second line always and 03.6

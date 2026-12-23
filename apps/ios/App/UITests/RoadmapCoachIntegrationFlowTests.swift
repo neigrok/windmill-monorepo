@@ -38,7 +38,7 @@ import XCTest
 
   // The card of a proposal applied.
   func applied(in app: XCUIApplication) -> XCUIElement {
-    app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-coach-proposal-outcome", "Applied")).firstMatch
+    app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-proposal", "Applied")).firstMatch
   }
 
   func testAConversationBegunInABrowserOpensAndATurnRunsAgainstTheStack() throws {

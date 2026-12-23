@@ -131,3 +131,10 @@ extension RoadmapModel {
                                                      "openers": openers.map { $0.steps == 0 ? "none" : "some" } ?? "unknown"])
   }
 }
+
+extension RoadmapModel.Belongings {
+  // Those of a step a proposal removes, which owns no subtree.
+  init(of held: ReplacedWords.Held) {
+    self.init(subtree: .none, note: !held.note.isEmpty, subtasks: held.subtasks.count, links: held.links.count)
+  }
+}

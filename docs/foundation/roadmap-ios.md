@@ -339,6 +339,8 @@ chat over the whole screen, a page on the room's stack. New Step has no Coach: h
 - Its composer, a turn on the engine, a direct write's receipt, the chat's page, New Chat, History, What
   Coach Read, Ask Coach from a Board row and a step's page, and the access states are built (`App/Sources/Roadmap/Coach/`);
   the proposal card, its review on the Graph and in a list, Apply as one act, and a photo are built too.
+- An Apply keeps the words it replaces or removes in one row of this device's (`ReplacedWords`, `replaced:<proposal>`), since
+  the phone has no Undo: the applied card's record shows them, and they go with the conversation, the roadmap or the account.
 
 ## §9 Forms, colour and words
 

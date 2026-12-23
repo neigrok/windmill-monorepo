@@ -1,6 +1,6 @@
 import XCTest
 
-// Roadmap Coach over the whole screen (Roadmap · iOS F.11 to F.17 and F.30, and section 11 where section F draws nothing
+// Roadmap Coach over the whole screen (Roadmap · iOS F.11 to F.17, F.30, F.33 and F.34, and section 11 where section F draws nothing
 // else), on *Learn to sail* with a turn played by the service a Debug launch plays: the chat, the foot while a turn runs and
 // once it has ended, History, the access states, proposals with their review, a photo, and section 12's review at the largest
 // text.
@@ -256,18 +256,27 @@ final class RoadmapCoachCaptures: DesignCapture {
   }
 
   // The card of a proposal applied.
-  func applied(_ app: XCUIApplication) {
-    let outcome = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == %@ AND label == %@", "roadmap-coach-proposal-outcome", "Applied")).firstMatch
-    XCTAssertTrue(outcome.waitForExistence(timeout: 30))
+  func applied(_ app: XCUIApplication) -> XCUIElement {
+    let card = app.buttons.matching(NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "roadmap-coach-proposal", "Applied")).firstMatch
+    XCTAssertTrue(card.waitForHittable(timeout: 30))
+    return card
   }
 
-  // 11.12: applied; 11.13: rejected.
+  // F.33: applied; F.34: its record; 11.13: rejected.
   func testDecisions() {
-    captureBoard("11.12-roadmap-coach-applied") { look in
+    captureBoard("F.33-roadmap-coach-applied") { look in
       let app = proposed(look)
       review(app)
       app.buttons["roadmap-review-apply"].tap()
-      applied(app)
+      _ = applied(app)
+      return app
+    }
+    captureBoard("F.34-roadmap-coach-record", in: Look.both + Look.bothAtAX5) { look in
+      let app = proposed(look)
+      review(app)
+      app.buttons["roadmap-review-apply"].tap()
+      applied(app).tap()
+      XCTAssertTrue(app.staticTexts["3 changes applied"].waitForExistence(timeout: 10))
       return app
     }
     captureBoard("11.13-roadmap-coach-rejected") { look in
@@ -318,7 +327,7 @@ final class RoadmapCoachCaptures: DesignCapture {
       row.tap()
       review(app)
       app.buttons["roadmap-review-apply"].tap()
-      applied(app)
+      _ = applied(app)
       return app
     }
   }
