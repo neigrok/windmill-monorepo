@@ -453,7 +453,7 @@ import XCTest
 
   // MARK: Echoes at large text
 
-  // At rest the canvas's end clears Write; the first echo's sheet opens at .medium with its introduction and passage in reach.
+  // At rest the canvas's end clears Write; the first echo's sheet opens at .medium with its one line and passage in reach.
   func testTheCanvasEndClearsWriteAndTheFirstEchoSheetOpensAtMedium() {
     let app = EchoCanvas.launch("light", board: "journal-echoes-first").app
     let write = app.buttons["write-today"]
@@ -461,12 +461,12 @@ import XCTest
     XCTAssertLessThanOrEqual(app.textViews["journal-editor"].frame.maxY, write.frame.minY, "At rest the page ends above Write")
     let disclosure = app.buttons["journal-echo-\(EchoCanvas.today)"]
     XCTAssertTrue(disclosure.wait(for: \.isHittable, toEqual: true, timeout: 10)); disclosure.tap()
-    let gotIt = app.buttons["echo-introduction-done"]
-    XCTAssertTrue(gotIt.waitForExistence(timeout: 5))
+    let introduction = app.descendants(matching: .any)["echo-introduction"]
+    XCTAssertTrue(introduction.waitForExistence(timeout: 5))
     let passage = app.buttons["echo-open-\(EchoCanvas.firstSource)"]
-    let ready = NSPredicate { _, _ in gotIt.isHittable && passage.isHittable && app.frame.contains(passage.frame) }
+    let ready = NSPredicate { _, _ in app.frame.contains(introduction.frame) && passage.isHittable && app.frame.contains(passage.frame) }
     XCTAssertEqual(XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: ready, object: nil)], timeout: 5), .completed,
-                   "The introduction and its first passage stand in the sheet: \(gotIt.frame), \(passage.frame)")
+                   "The introduction and its first passage stand in the sheet: \(introduction.frame), \(passage.frame)")
     XCTAssertGreaterThan(app.descendants(matching: .any)["echo-sheet"].frame.minY, app.frame.height * 0.3)
   }
 

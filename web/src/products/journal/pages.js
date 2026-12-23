@@ -64,22 +64,19 @@ export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) 
     const updated = engine.device.activeReplica.confirmedRow(SCOPE, 'page', day)?.ru;
     return [day, { day, ...page.document.fields(), updatedAt: updated ? new Date(updated).toISOString() : undefined }];
   }));
-  // Refused commands leave the outbox, but their full document remains durable in the notice.
+  // A refused save leaves the outbox, but its full document remains durable in the notice; a claim's words live in its row.
   const replica = engine.device.activeReplica;
   const rows = engine.readDeviceRows('journal');
   for (const notice of snapshot.notices) {
     const cmd = notice.content.cmd;
-    if (notice.dismissed || !['journal.savePage', 'journal.claimPage'].includes(cmd?.name)) continue;
+    if (notice.dismissed || cmd?.name !== 'journal.savePage') continue;
     const args = cmd.args;
     if (Object.values(rows).some((row) => row?.claimId && row.day === args.day)) continue;
-    if (cmd.name === 'journal.savePage') {
-      const newer = [replica.confirmedRow(SCOPE, 'page', args.day)?.f.documentStamp?.[0],
-        ...replica.entries(SCOPE).filter((entry) => entry.intent.cmd?.name === 'journal.savePage' && entry.intent.cmd.args.day === args.day)
-          .map((entry) => entry.intent.cmd.args.stamp)].filter(Boolean);
-      if (newer.some((stamp) => compareDocumentStamps(stamp, args.stamp) >= 0)) continue;
-    }
-    const pending = args.claimId && rows[pendingClaimKey(args.claimId)];
-    pages.set(args.day, { ...normalizePage(args), ...(pending ? pending.latest : {}) });
+    const newer = [replica.confirmedRow(SCOPE, 'page', args.day)?.f.documentStamp?.[0],
+      ...replica.entries(SCOPE).filter((entry) => entry.intent.cmd?.name === 'journal.savePage' && entry.intent.cmd.args.day === args.day)
+        .map((entry) => entry.intent.cmd.args.stamp)].filter(Boolean);
+    if (newer.some((stamp) => compareDocumentStamps(stamp, args.stamp) >= 0)) continue;
+    pages.set(args.day, normalizePage(args));
   }
   const draft = rows[EditorDraft.key];
   if (draft) {
@@ -88,8 +85,11 @@ export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) 
   }
   return [...pages.values()].sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0);
 }
-export async function savePage(engine, doc, binding = engine.activeBinding(), retirements = {}, priorDraft = null) {
-  const action = new SavePage({ day: doc.day, document: doc, retiring: Object.keys(retirements) });
+// Saves `doc`, the day's page as the editor holds it. `typedOver` is the claimed page its words were typed over, none where
+// they stand over the account's own, and what it answers is that page for the words typed next, which the save after this one
+// takes: a save that joined the account's page leaves its own words there, so the next replace them and never join again.
+export async function savePage(engine, doc, { binding = engine.activeBinding(), priorDraft = null, typedOver = null } = {}) {
+  const action = new SavePage({ day: doc.day, document: doc, typedOver: typedOver?.day === doc.day ? typedOver : null });
   const runner = journalRunner(engine, binding);
   const observed = engine.observe(SCOPE);
   const notices = observed.getSnapshot().notices
@@ -103,7 +103,7 @@ export async function savePage(engine, doc, binding = engine.activeBinding(), re
     },
     decide: ({ state: loaded, retained }, ids) => {
       // The editor types: the page it writes over keeps its source when Talk has written into it.
-      const typed = new SavePage({ day: action.day, document: action.document.keepingSpoken(loaded.held), retiring: action.retiring });
+      const typed = new SavePage({ day: action.day, document: action.document.keepingSpoken(loaded.held), typedOver: action.typedOver });
       const saved = decision(typed, loaded, ids);
       if (saved.kind !== 'refuse') {
         if (retained && saved.kind === 'write') {
@@ -111,7 +111,7 @@ export async function savePage(engine, doc, binding = engine.activeBinding(), re
           if (draft.day.text !== doc.day || !draft.document.equals(action.document)) saved.plan.device(draft.recoveryKey, draft.json);
         }
         if (priorDraft && saved.kind === 'write' && !loaded.hasEditorDraft) saved.plan.device(EditorDraft.key, null);
-        return saved;
+        return { ...saved, result: { typedOver: typed.leavesClaimed(loaded) ? doc : null } };
       }
       if (retained && retained.day !== doc.day && !priorDraft) return saved;
       const preserved = new PreserveEditorDraft({ day: doc.day, document: doc }).decide(null, ids);
@@ -124,13 +124,14 @@ export async function savePage(engine, doc, binding = engine.activeBinding(), re
   });
   const refusal = outcome.kind === 'refused' ? outcome.refusal : outcome.result?.refusal;
   if (refusal) throw Object.assign(new Error('journal-local-refusal'), { refusal });
-  if (!notices.length) return outcome;
+  const { typedOver: next } = outcome.result;
+  if (!notices.length) return next;
   // The day's words are kept, so the refusal notices it held before stop speaking, all in one write that reads whether a
   // refused claim of the day still speaks for its words.
   try {
     await runner.dismissNotices(SCOPE, notices, ({ devices = {} }) => !JournalWriting.keepsRefusalNotices(devices, action.day));
   } catch (error) { captureError('journal', 'journal-notice-cleanup', error?.stack ?? '', '/journal'); }
-  return outcome;
+  return next;
 }
 
 export function recoveredDrafts(engine) {
@@ -164,12 +165,18 @@ export function onSyncResult(answer) {
   });
 }
 
-// Each claim the account answered is reconciled into its day's page. A pass a sign-in or a sign-out overtakes is refused
-// (`ReplicaChanged`), which the engine told as `not-writable`, and ends quietly: the next seat's publication starts another.
+// The watch each engine's claims are under, for the editor that holds typing over them.
+const watches = new WeakMap();
+
+// Each claim the account answered is reconciled into its day's page once nothing typed is unsaved (`holdClaims`), and a
+// refusal's notice goes once its claim has left. A pass a sign-in or a sign-out overtakes is refused (`ReplicaChanged`), which
+// the engine told as `not-writable`, and ends quietly: the next seat's publication starts another.
 export function watchClaims(engine, { report = (error) => captureError('journal', 'journal-claim-reconcile', error?.stack ?? '', '/journal') } = {}) {
+  const observed = engine.observe(SCOPE);
+  const watch = { unsaved: false, reconcile };
   let running = false;
   let dirty = false;
-  const reconcile = async () => {
+  async function reconcile() {
     dirty = true;
     if (running || engine.closed) return;
     running = true;
@@ -177,20 +184,33 @@ export function watchClaims(engine, { report = (error) => captureError('journal'
       while (dirty && !engine.closed) {
         dirty = false;
         if (engine.device.activeReplica.meta.state !== 'bound') continue;
-        const pending = Object.values(engine.readDeviceRows('journal')).filter((row) => row?.claimResult && !row.refusal);
-        if (!pending.length) continue;
         const runner = journalRunner(engine);
-        for (const row of pending) {
-          const result = await runner.run(new ReconcileClaim({ day: row.day, claimId: row.claimId }));
+        const answered = Object.values(engine.readDeviceRows('journal')).filter((row) => row?.claimResult || row?.refusal);
+        for (const row of answered) {
+          const result = await runner.run(new ReconcileClaim({ day: row.day, claimId: row.claimId, unsaved: watch.unsaved }));
           if (result.kind === 'refused') track('sync_commit', { outcome: 'failed' });
         }
+
+        const rows = engine.readDeviceRows('journal');
+        const spent = observed.getSnapshot().notices.filter(({ dismissed, content: { cmd } }) => !dismissed
+          && cmd?.name === 'journal.claimPage' && !rows[pendingClaimKey(cmd.args.claimId)]).map((notice) => notice.id);
+        if (spent.length) await runner.dismissNotices(SCOPE, spent, () => true);
       }
     } catch (error) {
       if (!(error instanceof ReplicaChanged)) report(error);
     } finally { running = false; }
-  };
-  engine.observe(SCOPE).subscribe(reconcile);
+  }
+  watches.set(engine, watch);
+  observed.subscribe(reconcile);
   reconcile();
+}
+
+// The editor's word on whether it holds typing no save has taken: the claims stay while it does, and are reconciled after.
+export function holdClaims(engine, unsaved) {
+  const watch = watches.get(engine);
+  if (!watch || watch.unsaved === unsaved) return;
+  watch.unsaved = unsaved;
+  if (!unsaved) watch.reconcile();
 }
 
 export function corpus(session, { account = null } = {}) {

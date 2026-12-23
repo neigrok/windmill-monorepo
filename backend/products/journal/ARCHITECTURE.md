@@ -153,10 +153,10 @@ its passages and every echo that touches it ([ECHOES.md](ECHOES.md#persistence))
 Engine D.4 fixes `firstRunPolicy = retire-existing`: an account that had written pages at the
 adoption has all four `journalState` fields retired and sees no re-onboarding. Mood and energy are
 visible on first open, unasked. The privacy fact is "Only you. No prompts, no fields, nothing to
-fill in — write a line or a page." The quiet Keep invitation appears only after the scale
+fill in — write a line or a page.", which the web alone draws. The quiet Keep invitation appears only after the scale
 invitation is answered or dismissed, one invitation at a time; signed-in pages never show Keep.
 Both invitations require a written day; erased writing leaves its retirement state without an offer to keep empty data.
-Native first run writes today's page only; past days remain read-only, as on web.
+The editor writes today's page only; an earlier page can be deleted, which reaches the log as the save of an emptied page.
 
 Sign-in with signed-out pages asks **Add/Discard** when the account already holds pages, on web
 and native, by the engine's sign-in lineage rule (engine §7.10); an empty account takes them

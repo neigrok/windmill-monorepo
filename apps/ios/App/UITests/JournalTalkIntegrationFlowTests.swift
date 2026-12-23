@@ -141,6 +141,9 @@ import XCTest
 
   func band(_ app: XCUIApplication) -> XCUIElement { app.descendants(matching: .any)["talk-band"] }
 
+  // The bar's Undo, once a take the person ended has settled.
+  func undo(_ app: XCUIApplication) -> XCUIElement { app.buttons["talk-undo"] }
+
   // A take's events as the app names them (docs/IOS_OBSERVABILITY.md): a tap's take that opened slow, its account's first
   // press, started, then ended by `cause` with its bridges and no failed read of the page. Its wait, length, turns and
   // commits follow the clock, and the stack lets them be.
@@ -154,8 +157,7 @@ import XCTest
     talk(app)
     wait("Three turns settle", on: control) { $0.sessions.first.map { $0.settled.count >= 3 } ?? false }
     app.buttons["talk-stop"].tap()
-    XCTAssertTrue(band(app).waitForExistence(timeout: 30))
-    XCTAssertTrue(band(app).staticTexts["Added to today"].exists)
+    XCTAssertTrue(undo(app).waitForExistence(timeout: 30))
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 1))
     let state = try control.state()
     XCTAssertGreaterThanOrEqual(state.sentences, 3)
@@ -204,7 +206,7 @@ import XCTest
       $0.sessions.count == 2 && $0.sessions[1].settled.count >= 2 && $0.results >= 1
     }
     app.buttons["talk-stop"].tap()
-    XCTAssertTrue(band(app).waitForExistence(timeout: 30))
+    XCTAssertTrue(undo(app).waitForExistence(timeout: 30))
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 2))
     assertPage(app, holds: try control.state())
   }
@@ -220,7 +222,7 @@ import XCTest
       $0.sessions.count == 2 && !$0.sessions[1].settled.isEmpty && $0.results >= 1
     }
     app.buttons["talk-stop"].tap()
-    XCTAssertTrue(band(app).waitForExistence(timeout: 30))
+    XCTAssertTrue(undo(app).waitForExistence(timeout: 30))
     XCTAssertEqual(try control.end(), Control.Settled(sessions: 2))
     assertPage(app, holds: try control.state())
   }

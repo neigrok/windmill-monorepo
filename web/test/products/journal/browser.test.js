@@ -777,6 +777,188 @@ test('Chromium: words a sign-in refuses stay on the screen unsaved, and reach th
   } finally { await context.close(); }
 });
 
+test('Chromium: words a sign-in refused join the account\'s page at the next key, where another tab let their claim leave meanwhile', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const page = await open(context, 'journal-seat-claim-left', null, { carry: true });
+    const other = await open(context, 'journal-seat-claim-left', null, { carry: true });
+    const textbox = page.getByRole('textbox', { name: 'Body' });
+    await textbox.fill('first words');
+    await saves(page, 1);
+
+    await textbox.fill('first words, and more');
+    await page.evaluate(async () => { window.helloAs = 'A'; await engine.signIn('A'); });
+    await page.waitForFunction(() => document.querySelector('main').dataset.saveState === 'unsaved');
+    // The account takes the claim beside the page it holds, and the other tab lets it leave.
+    await other.evaluate(async () => {
+      const { localDay } = await import('/src/products/journal/localDay.js');
+      await engine.write(null, (device) => {
+        const replica = device.activeReplica;
+        const rows = replica.deviceRows('journal');
+        for (const key of Object.keys(rows)) if (key.startsWith('pendingClaim:')) delete rows[key];
+        replica.outbox = replica.outbox.filter((entry) => entry.intent.cmd?.name !== 'journal.claimPage');
+        replica.putConfirmed('self/journal', { t: 'page', id: localDay(), seq: 1, rc: 1, ru: 1,
+          f: { mood: [null, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'],
+            documentStamp: [{ ms: 1, counter: 0, actor: 'srv' }, '1:0:srv'] },
+          x: { body: { text: 'account text\n\nfirst words', rev: 1, base: null } } });
+        replica.cursorOf('self/journal').booted = true;
+      }, ['self/journal']);
+    });
+    await page.waitForFunction(() => !Object.keys(engine.readDeviceRows('journal')).some((key) => key.startsWith('pendingClaim:')));
+
+    await textbox.press('End');
+    await textbox.pressSequentially(' again');
+    await saves(page, 2);
+    assert.deepEqual(await claimedDay(page), { shown: 'account text\n\nfirst words, and more again', claim: null, account: 'account text\n\nfirst words',
+      sent: ['account text\n\nfirst words, and more again'] });
+  } finally { await context.close(); }
+});
+
+// The day's claim as the browser holds it, watched as the room's engine watches it, and the account's answer to it.
+async function claimDay(page, latest) {
+  await page.evaluate(async (latest) => {
+    const { watchClaims } = await import('/src/products/journal/pages.js');
+    const { localDay } = await import('/src/products/journal/localDay.js');
+    const base = { body: latest, mood: null, energy: null, source: 'typed' };
+    watchClaims(engine);
+    await engine.write(null, (device) => {
+      device.activeReplica.deviceRows('journal')['pendingClaim:early'] = { day: localDay(), claimId: 'early', base, latest: base,
+        touched: [], retirements: {}, claimResult: null, refusal: null };
+    }, ['self/journal']);
+  }, latest);
+  await body(page, latest);
+}
+async function refuseClaim(page) {
+  await page.evaluate(() => engine.write(null, (device) => {
+    device.activeReplica.deviceRows('journal')['pendingClaim:early'].refusal = 'too-large';
+  }, ['self/journal']));
+}
+function claimedDay(page) {
+  return page.evaluate(async () => {
+    const { localDay } = await import('/src/products/journal/localDay.js');
+    const replica = engine.device.activeReplica;
+    return { shown: document.querySelector('textarea').value, claim: replica.deviceRows('journal')['pendingClaim:early']?.latest.body ?? null,
+      account: replica.confirmedRow('self/journal', 'page', localDay()).x.body.text,
+      sent: replica.entries('self/journal').flatMap((entry) => entry.intent.cmd?.args.body ?? []) };
+  });
+}
+// Another tab, whose own editor holds nothing typed, refuses the claim and lets it leave.
+async function claimLeft(page) {
+  await page.evaluate(async () => {
+    const { watchClaims } = await import('/src/products/journal/pages.js');
+    watchClaims(engine);
+  });
+  await refuseClaim(page);
+  await page.waitForFunction(() => engine.readDeviceRows('journal')['pendingClaim:early'] === undefined);
+}
+const saves = (page, count) => page.waitForFunction((count) => Number(document.querySelector('main').dataset.saveTick) === count, count);
+// The page's clock stands still, so what is typed waits staged until the test lets the 600 ms pass.
+async function holdClock(page) {
+  await page.clock.install();
+  await page.clock.pauseAt(await page.evaluate(() => Date.now()) + 1000);
+}
+const passStage = (page) => page.clock.runFor(600);
+
+test('Chromium: words typed on after a cleared claim stay in the claim the account then refuses, and a line break alone gives the day back', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const page = await open(context, 'journal-claim-typed-on');
+    const textbox = page.getByRole('textbox', { name: 'Body' });
+    await claimDay(page, 'Early words');
+    await textbox.fill('');
+    await saves(page, 1);
+
+    await holdClock(page);
+    await textbox.fill('New words');
+    await refuseClaim(page);
+    await page.waitForTimeout(300);
+    await passStage(page);
+    await saves(page, 2);
+    await page.waitForTimeout(300);
+    assert.deepEqual(await claimedDay(page), { shown: 'New words', claim: 'New words', account: 'account text', sent: [] });
+
+    await textbox.fill('\n');
+    await passStage(page);
+    await body(page, 'account text');
+    assert.deepEqual(await claimedDay(page), { shown: 'account text', claim: null, account: 'account text', sent: [] });
+  } finally { await context.close(); }
+});
+
+test('Chromium: words typed over a claim another tab saw leave join the page the account holds once, however slowly they are saved', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const writing = await open(context, 'journal-claim-left-elsewhere');
+    const other = await open(context, 'journal-claim-left-elsewhere');
+    const textbox = writing.getByRole('textbox', { name: 'Body' });
+    await claimDay(writing, 'Early words');
+    await textbox.fill('');
+    await saves(writing, 1);
+
+    await holdClock(writing);
+    await textbox.fill('New words');
+    await claimLeft(other);
+    await writing.evaluate(() => {
+      const transact = engine.store.transact;
+      const landing = new Promise((resolve) => { window.land = resolve; });
+      engine.store.transact = async (body, options) => { await landing; return transact(body, options); };
+    });
+    await passStage(writing);
+    await textbox.fill('New words and more');
+    await writing.evaluate(() => window.land());
+    await saves(writing, 2);
+    assert.deepEqual(await claimedDay(writing), { shown: 'New words and more', claim: null, account: 'account text', sent: ['account text\n\nNew words'] });
+
+    await passStage(writing);
+    await saves(writing, 3);
+    assert.deepEqual(await claimedDay(writing), { shown: 'account text\n\nNew words and more', claim: null, account: 'account text',
+      sent: ['account text\n\nNew words', 'account text\n\nNew words and more'] });
+  } finally { await context.close(); }
+});
+
+test('Chromium: words typed as a joining save lands, before the joined page is drawn, stay beside the account\'s', async () => {
+  await ready;
+  const context = await browser.newContext();
+  try {
+    const writing = await open(context, 'journal-claim-joined-undrawn');
+    const other = await open(context, 'journal-claim-joined-undrawn');
+    const textbox = writing.getByRole('textbox', { name: 'Body' });
+    await claimDay(writing, 'Early words');
+    await textbox.fill('');
+    await saves(writing, 1);
+
+    await holdClock(writing);
+    await textbox.fill('New words');
+    await claimLeft(other);
+    // The next key arrives once the save has settled and before a task draws what it left.
+    await writing.evaluate(() => {
+      const transact = engine.store.transact;
+      const type = async () => {
+        for (let turn = 0; turn < 500; turn += 1) await null;
+        const editor = document.querySelector('textarea');
+        window.drawnAtKey = editor.value;
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, `${editor.value} and more`);
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      engine.store.transact = async (body, options) => {
+        engine.store.transact = transact;
+        const landed = await transact(body, options);
+        type();
+        return landed;
+      };
+    });
+    await passStage(writing);
+    await writing.waitForFunction(() => window.drawnAtKey !== undefined);
+    await passStage(writing);
+    await saves(writing, 3);
+    assert.deepEqual({ drawn: await writing.evaluate(() => window.drawnAtKey), ...await claimedDay(writing) }, { drawn: 'New words',
+      shown: 'account text\n\nNew words and more', claim: null, account: 'account text',
+      sent: ['account text\n\nNew words', 'account text\n\nNew words and more'] });
+  } finally { await context.close(); }
+});
+
 test('Chromium: unmounting the editor sends the staged body', async () => {
   await ready;
   const context = await browser.newContext();
