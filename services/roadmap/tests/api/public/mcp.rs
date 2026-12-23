@@ -1,3 +1,4 @@
+use std::iter;
 use std::sync::Arc;
 
 use axum::Json;
@@ -7,7 +8,8 @@ use serde_json::{Value, json};
 use server::clock::WallClock;
 use sync_core::clock::EpochMs;
 use sync_memory::clock::MemoryClock;
-use tokio::net::TcpListener;
+use tokio::io::AsyncWriteExt;
+use tokio::net::{TcpListener, TcpStream};
 
 use crate::support::{Push, Served, roadmap, with_database};
 
@@ -709,7 +711,8 @@ async fn a_write_key_makes_files_branches_and_deletes_a_roadmap_through_the_tool
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn an_import_under_the_description_cap_lands_and_one_past_it_is_refused_by_name() {
+async fn the_longest_import_lands_and_is_read_a_page_at_a_time_and_one_past_the_description_cap_is_refused()
+ {
     with_database("mcp_body_limit", async |database_url| {
         let platform = axum::Router::new()
             .route(
@@ -763,25 +766,22 @@ async fn an_import_under_the_description_cap_lands_and_one_past_it_is_refused_by
             .await
             .unwrap();
         let session = initialized.headers()["mcp-session-id"].to_str().unwrap().to_owned();
-        let import = async |id: u64, description: &str| -> (u16, Value) {
-            let nodes: Vec<Value> = (0..200)
-                .map(|node| json!({"id": format!("task-{node}"), "label": "Big task", "description": description}))
-                .collect();
+        // Each call is sent as the longest body the door takes: spaces fill what its JSON leaves.
+        let call = async |id: u64, name: &str, arguments: Value| -> (u16, Value) {
             let body = json!({
                 "jsonrpc": "2.0",
                 "id": id,
                 "method": "tools/call",
-                "params": {
-                    "name": "roadmap_import_subgraph",
-                    "arguments": {"treeId": "t_0000000000000001", "nodes": nodes},
-                },
+                "params": {"name": name, "arguments": arguments},
             });
+            let mut sent = body.to_string();
+            sent.extend(iter::repeat_n(' ', 8 * 1024 * 1024 - sent.len()));
             let answered = client
                 .post(&endpoint)
                 .bearer_auth("john-doe-key")
                 .header("mcp-session-id", &session)
                 .header("mcp-protocol-version", "2025-06-18")
-                .json(&body)
+                .body(sent)
                 .send()
                 .await
                 .unwrap();
@@ -789,9 +789,17 @@ async fn an_import_under_the_description_cap_lands_and_one_past_it_is_refused_by
             let answer: Value = answered.json().await.unwrap();
             (status, answer)
         };
+        let import = |count: usize, description: &str| -> Value {
+            let nodes: Vec<Value> = (1..=count)
+                .map(|node| json!({"id": format!("task-{node:03}"), "label": "Big task", "description": description}))
+                .collect();
+            json!({"treeId": "t_0000000000000001", "nodes": nodes})
+        };
 
-        let landed = import(2, &"x".repeat(15_000)).await;
-        let past_the_cap = import(3, &"é".repeat(16_000)).await;
+        let landed = call(2, "roadmap_import_subgraph", import(393, &"x".repeat(16_000))).await;
+        let past_the_cap = call(3, "roadmap_import_subgraph", import(200, &"é".repeat(16_000))).await;
+        let page = json!({"treeId": "t_0000000000000001", "fields": ["id", "description"], "limit": 1000});
+        let (read_status, read) = call(4, "roadmap_get_tree", page).await;
 
         assert_eq!(pushed, ["ok", "ok", "ok"]);
 
@@ -806,9 +814,9 @@ async fn an_import_under_the_description_cap_lands_and_one_past_it_is_refused_by
             "kindCollisions": [],
             "kinds": 0,
             "newKinds": 0,
-            "newNodes": 200,
+            "newNodes": 393,
             "nodeCollisions": [],
-            "nodes": 200,
+            "nodes": 393,
             "prerequisiteMode": "merge",
             "progressApplied": true,
             "seq": 3,
@@ -847,6 +855,110 @@ async fn an_import_under_the_description_cap_lands_and_one_past_it_is_refused_by
                 })
             )
         );
+
+        let page = &read["result"]["structuredContent"];
+        let shown = page["tree"]["nodes"].as_array().unwrap().len();
+        assert_eq!((read_status, shown, &page["nextCursor"]), (200, 263, &json!("task-262")));
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn agents_whose_messages_never_end_fill_a_room_of_their_own_and_every_push_still_lands() {
+    with_database("mcp_stalled", async |database_url| {
+        let platform = axum::Router::new()
+            .route(
+                "/internal/credentials/resolve",
+                post(async |Json(body): Json<Value>| {
+                    let token = body["token"].as_str().unwrap();
+                    match token.split_once('-') {
+                        Some((name, "key")) => Json(json!({
+                            "kind": "mcpKey",
+                            "id": format!("k-{name}"),
+                            "account": name,
+                            "grants": ["roadmap:read"],
+                        })),
+                        Some((name, _)) => Json(json!({
+                            "kind": "session",
+                            "id": format!("s-{name}"),
+                            "account": name,
+                            "expiresAt": 4_102_444_800_000_u64,
+                        })),
+                        None => Json(json!({"kind": "unknown"})),
+                    }
+                }),
+            )
+            .route("/internal/sessions/{sid}/replicas/roadmap", put(async || StatusCode::NO_CONTENT));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let platform_url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, platform).await });
+        let served = Served::serve(
+            &Served::config_with_platform(database_url, &platform_url),
+            Arc::new(WallClock),
+        )
+        .await;
+
+        let client = reqwest::Client::new();
+        let small_call = async |name: &str| {
+            let answered = client
+                .post(served.public_url("/roadmap/mcp"))
+                .bearer_auth(format!("{name}-key"))
+                .body(r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#)
+                .send()
+                .await
+                .unwrap();
+            answered.status().as_u16()
+        };
+        let longest = 8 * 1024 * 1024;
+        let unfinished = vec![b' '; longest - 1];
+        let stall_until_refused = async |name: &str| {
+            let mut stalled = Vec::new();
+            for _ in 0..8 {
+                let mut post = TcpStream::connect(served.public_address()).await.unwrap();
+                let head = format!(
+                    "POST /roadmap/mcp HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer {name}-key\r\n\
+                     Content-Length: {longest}\r\n\r\n"
+                );
+                post.write_all(head.as_bytes()).await.unwrap();
+                // One past the bound is refused as it is sent, and its connection may be reset.
+                let _sent = post.write_all(&unfinished).await;
+                stalled.push(post);
+
+                if small_call(name).await == 503 {
+                    return stalled;
+                }
+            }
+            panic!("{name}'s agents hold {} unfinished messages and are not refused", stalled.len());
+        };
+
+        let anns = stall_until_refused("ann").await;
+        let carl_beside_ann = small_call("carl").await;
+        let bobs = stall_until_refused("bob").await;
+        let carl_beside_both = small_call("carl").await;
+
+        let mut landed = Vec::new();
+        for (account, replica, tree) in [
+            ("ann", "rp_00000000000000000000000000000001", "t_0000000000000001"),
+            ("carl", "rp_00000000000000000000000000000002", "t_0000000000000002"),
+        ] {
+            let pushed = served
+                .push(Push {
+                    token: &format!("{account}-session"),
+                    account,
+                    replica,
+                    intents: roadmap(tree),
+                })
+                .await;
+            landed.extend(pushed.into_iter().map(|result| result["s"].clone()));
+        }
+        let still_full = small_call("ann").await;
+
+        drop((anns, bobs));
+        served.stop().await.unwrap();
+
+        assert_eq!(landed, ["ok", "ok", "ok", "ok"]);
+        assert_eq!([carl_beside_ann, carl_beside_both, still_full], [200, 503, 503]);
     })
     .await;
 }

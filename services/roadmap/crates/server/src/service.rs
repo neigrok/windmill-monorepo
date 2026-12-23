@@ -63,6 +63,7 @@ use crate::internal::accounts::EngineAccounts;
 use crate::internal::routes::InternalDoors;
 use crate::internal::signup_forks::ActionForks;
 use crate::listing_worker::{ListingWorker, PgListingPass};
+use crate::public::body::BodyReader;
 use crate::public::cors::Cors;
 use crate::public::layer::PublicLayer;
 use crate::public::pages;
@@ -70,9 +71,10 @@ use crate::public::pages::routes::PageRoutes;
 use crate::public::pages::shell::WebRoot;
 use crate::public::rate_limit::RateLimit;
 use crate::public::routes;
-use crate::public::routes::AppRoutes;
+use crate::public::routes::fork_tree::ForkTreeIn;
 use crate::public::routes::mcp::McpRoute;
 use crate::public::routes::protected_resource::ProtectedResource;
+use crate::public::routes::{AppRoutes, ServedMcp};
 
 // One of the service's two listeners.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -238,7 +240,6 @@ impl Service {
             .map_err(StartError::EngineRefused)?;
         let composed = Arc::new(composed.map_err(StartError::Engine)?);
 
-        // The sync doors' allowance is every door's: an account's engine calls share its turns with its pushes and pulls.
         let (replica_reports, _reporting) = ReplicaReporter::new(platform_replicas).start();
         // `with_registry` copies the door store, which is not Clone: the doors' reads share its pool.
         let door_reads = door_store.with_registry(Arc::clone(door_store.registry()));
@@ -256,12 +257,15 @@ impl Service {
         let doors = Doors::new(
             actions,
             Arc::clone(&engine),
-            config.doors_held(),
+            config.held().doors(),
             addresses.clone(),
             origins,
             epoch,
         );
+        // The apps' calls and bodies count with their pushes and pulls; agents have a room apart and the same turns.
         let allowance = Arc::clone(doors.allowance());
+        let held = config.held();
+        let agents_room = Arc::new(allowance.beside(held.agents(), held.account_agents()));
 
         // Forks (both doors together) and erasures each run under a ceiling, so no long call holds every thread.
         let fork_ceiling = Arc::new(CallCeiling::new(workers.get()));
@@ -300,8 +304,15 @@ impl Service {
             Arc::clone(&codec),
             Arc::clone(&allowance),
         );
+        let fork_bodies = BodyReader::new(
+            allowance,
+            Arc::clone(&engine),
+            addresses.clone(),
+            ForkTreeIn::BODY_BYTES,
+        );
         let app = AppRoutes::new(
             AppAdmission::new(Arc::clone(&credentials)),
+            fork_bodies,
             ForkTree::new(
                 Arc::clone(&app_store),
                 app_calls,
@@ -342,7 +353,7 @@ impl Service {
                 Arc::clone(&engine),
                 Arc::clone(&composed),
                 Arc::clone(&codec),
-                Arc::clone(&allowance),
+                Arc::clone(&agents_room),
             )
         };
         // Foundings and plantings run under their own ceiling, as forks do; ids sent with no requestId are the host's.
@@ -374,7 +385,18 @@ impl Service {
         let protected_resource = ProtectedResource::new(mcp_config.api_url());
         let admission =
             McpAdmission::new(Arc::clone(&credentials), &protected_resource.metadata_url());
-        let mcp = McpRoute::new(endpoint, admission, mcp_config.origins().clone());
+        let mcp_bodies = BodyReader::new(
+            agents_room,
+            Arc::clone(&engine),
+            addresses.clone(),
+            ServedMcp::BODY_BYTES,
+        );
+        let mcp = McpRoute::new(
+            endpoint,
+            admission,
+            mcp_config.origins().clone(),
+            mcp_bodies,
+        );
         let sync = Router::new()
             .nest(Self::SYNC_BASE, router(doors))
             .merge(routes::router(
