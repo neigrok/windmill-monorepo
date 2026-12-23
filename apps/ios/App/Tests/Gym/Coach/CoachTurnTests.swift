@@ -393,7 +393,7 @@ import WindmillPlatform
   }
 
   // Signed out this phone is the log: a change Coach proposes applies as the lifter decides it, its card settles at once with
-  // nothing to wait on, and the account takes the change at sign-in.
+  // nothing to wait on, and the next change applies over it. At sign-in the account takes both, in their order.
   @Test func aSignedOutChangeAppliesOnThePhoneAndStaysAtSignIn() async throws {
     let phone = try await phone(seat: "anon"), gym = phone.gym
     defer { try? FileManager.default.removeItem(at: phone.cache.directory) }
@@ -411,15 +411,24 @@ import WindmillPlatform
 
     #expect(gym.coachDecideProposal(proposal, apply: true) && gym.error == nil)
     #expect(card.stance == .applied && card.landed && !card.pending && card.failure == nil)
-    #expect(card.title == "Applied · Push A" && card.subtitle == "2 changes" && gym.coachDiff(try #require(gym.proposals.first)).blocks == blocks)
+    let applied = try #require(gym.proposals.first)
+    #expect(card.title == "Applied · Push A" && card.subtitle == "2 changes" && gym.coachDiff(applied).blocks == blocks)
     #expect(gym.routines.map { "\($0.name) \($0.entries[0].sets?.compactMap(\.weightKg) ?? [])" }.sorted() == ["Pull A []", "Push B [85.0]"])
     let decided = [["screen": "coach", "target": "routine", "action": "apply", "outcome": "decided"]]
     #expect(events(phone, "gym_proposal_outcome") == decided && !gym.coachDecisionStalled(proposal.id))
 
+    phone.service.rounds = [
+      .events(try asks([("propose_routine_change", ["id": "proposal-0002", "routineId": "rt_00000001", "name": .null, "summary": "Five more.",
+                                                    "entries": [["exerciseId": "bench-press", "sets": [["reps": 5, "weightKg": 90]]]]])])),
+      .events(try said("Apply it when you are ready."))]
+    try await send(phone, "Heavier still")
+    let next = try #require(gym.proposals.first { $0.id == ID("proposal-0002") })
+    #expect(gym.coachDecideProposal(next, apply: true) && gym.error == nil)
+
     try await signIn(phone)
-    #expect(card.stance == .applied && gym.notices.isEmpty)
-    #expect(gym.routines.map { "\($0.name) \($0.revision ?? 0)" }.sorted() == ["Pull A 1", "Push B 2"])
-    #expect(events(phone, "gym_proposal_outcome") == decided)
+    #expect(gym.notices.isEmpty && gym.proposals.map { "\($0.id) \($0.state)" }.sorted() == ["proposal-0001 applied", "proposal-0002 applied"])
+    #expect(gym.routines.map { "\($0.name) \($0.revision ?? 0) \($0.entries[0].sets?.compactMap(\.weightKg) ?? [])" }.sorted() == ["Pull A 1 []", "Push B 3 [90.0]"])
+    #expect(card.stance == .applied && events(phone, "gym_proposal_outcome") == decided + decided)
   }
 
   // A routine Coach removes signed out goes as the lifter decides it, with no receipt to wait on, and is gone from the account.
