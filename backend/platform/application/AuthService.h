@@ -203,11 +203,12 @@ private:
   // AccountErasing where that erasure is owed to the roadmap service instead.
   using Met = UnlessErasing<std::optional<User>>;
   Met unlessFinal(std::optional<User> found, UnixMs now);
-  // The account a sign-in opens: `met`, its within-grace close cleared first. nullopt when there is none, or when the
-  // sweep erased it between.
-  std::optional<User> standing(std::optional<User> met, UnixMs now);
-  // A session for `met` standing, or for an account made here at `email` named `name`.
-  SignedIn mintSessionFor(const std::optional<User>& met, const Email& email, const std::string& name,
+  // The account a sign-in opens: the one unlessFinal meets, its within-grace close cleared, before the sign-in spends
+  // anything it came with. Where it was no longer closed, the account as another sign-in revived it, or none where it
+  // was erased; and AccountErasing where its erasure was owed since, by a sweep whose clock was ahead of this sign-in's.
+  Met standing(std::optional<User> found, UnixMs now);
+  // A session for `opened`, the account standing met, or for one made here at `email` named `name`.
+  SignedIn mintSessionFor(const std::optional<User>& opened, const Email& email, const std::string& name,
                           const SessionContext& ctx, UnixMs now, const std::string& forkSource = "");
   // `door` is who met the final close: a sign-in ("server-origin") or the sweep ("background").
   AuthRepository::AccountEnd erase(const UserId& userId, UnixMs now, const std::string& door);

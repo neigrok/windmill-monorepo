@@ -11,6 +11,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <variant>
 #include <vector>
 
 namespace wm {
@@ -53,7 +54,7 @@ public:
   AccountCloseResult closeWithReceipt(const UserId& userId, const AccountClosure& operation,
       const std::string& sessionDigest, Clock& clock) override;
   ClosureReceipt closureReceipt(const UserId& userId, const AccountClosure& operation, UnixMs now) override;
-  bool reviveUser(const UserId& userId, UnixMs now) override;
+  Revival reviveUser(const UserId& userId, UnixMs now) override;
   std::vector<UserId> finalClosedAccounts(UnixMs now, int limit) override;
   bool eraseAccount(const UserId& userId, UnixMs now) override;
   AccountEnd endAccount(const UserId& userId, UnixMs now) override;
@@ -65,7 +66,7 @@ public:
   void bindIdentity(Provider provider, const std::string& subject, const UserId& userId,
                     const std::string& emailAtLink) override;
   bool tryBindIdentity(const ProviderIdentity& identity, const UserId& userId) override;
-  std::optional<User> signInApple(const ProviderIdentity& identity, const UserId& userId,
+  std::variant<std::optional<User>, ErasureOwed> signInApple(const ProviderIdentity& identity, const UserId& userId,
       const std::string& sessionDigest, UnixMs expiresAt, const std::string& userAgent, UnixMs now) override;
   std::vector<SignInMethod> signInMethods(const UserId& userId) override;
   bool unbindIdentity(Provider provider, const UserId& userId) override;

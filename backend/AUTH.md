@@ -249,6 +249,14 @@ Google's callback, whose code Google has spent already, bounces to `/?signin=acc
 door words; a callback refused otherwise bounces to `/?signin=google_failed`. The call is made
 within a second and retried from 1 s doubling to 5 min.
 
+An owed erasure is never undone by a sign-in, whatever its clock read. A sign-in that read the close as not yet final may
+reach the account after the sweep, on a later clock, owed its erasure. Every owing of an erasure holds the account's
+`users` row, and so does every revive (`reviveUser`, `signInApple`, `redeemAppleTicket`), which asks
+`RoadmapOwing::erasureOwed` once it holds the row, before it commits: whichever holds the row first decides. A revive that
+came first leaves the sweep a standing account and nothing to owe; one that came second rolls back and the sign-in answers
+the same `503 account-erasing`. An account is revived before its link or code is spent, and in the transaction that
+spends an Apple ticket, so what the refused sign-in came with is unspent.
+
 Rows that a foreign key to `users` does not cascade from are named in
 `PgAuthRepository::eraseAccount` (the sync engine, telemetry, billing, org membership, and feedback:
 the account's own, plus feedback left signed out with its address; an open account's feedback
@@ -623,7 +631,9 @@ erasure, which a release landing first would undo by reopening the fence. And no
 lock to reach, so a fold and a later link of its account never deadlock. A link that finds the erasure owed when it owes its release answers by the rows it locks: `401` "sign in to link
 this account" where an earlier link folded its account, `409` `identity-taken` where an earlier takeover moved the
 Apple ID, and `503` "… is being erased" while a final close's erasure is owed. An erasure the service answers before
-the link holds those rows leaves none, so the link answers `401` and the takeover `409` then too.
+the link holds those rows leaves none, so the link answers `401` and the takeover `409` then too. Were the row to
+outlast that answer, the link still answers `503` "… is being erased": it holds no release to drop the account in place
+of, and its retry owes one.
 
 A footprint or fence that gave no answer at all (a timeout, no connection) answers `503 unavailable` worded from the
 door and the fault, with Retry-After 1 s, and is no unexpected failure; any other answer that is no footprint fails the

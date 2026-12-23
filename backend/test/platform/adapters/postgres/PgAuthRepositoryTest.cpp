@@ -453,11 +453,11 @@ TEST(pg_auth_a_revive_that_commits_first_keeps_the_account_from_erasure) {
   }
   repo.closeAccount(UserId{kErased}, kClosedAt - AuthPolicy::closeGraceMs, kClosedAt);
 
-  CHECK_FALSE(repo.reviveUser(UserId{kErased}, kClosedAt));          // final from closes_at on
+  CHECK(repo.reviveUser(UserId{kErased}, kClosedAt) == AuthRepository::Revival::refused);  // final from closes_at on
   bool listed = false;
   for (const UserId& closed : repo.finalClosedAccounts(kClosedAt, 100000)) listed = listed || closed.str() == kErased;
   CHECK(listed);
-  CHECK(repo.reviveUser(UserId{kErased}, kClosedAt - 1));
+  CHECK(repo.reviveUser(UserId{kErased}, kClosedAt - 1) == AuthRepository::Revival::revived);
   REQUIRE(repo.findUserById(UserId{kErased}).has_value());
   CHECK_FALSE(repo.findUserById(UserId{kErased})->closesAt.has_value());
   CHECK_FALSE(repo.eraseAccount(UserId{kErased}, kClosedAt));
@@ -478,7 +478,7 @@ TEST(pg_auth_a_close_from_before_closes_at_existed_is_never_final_until_a_deploy
   }
   CHECK_FALSE(repo.eraseAccount(UserId{kErased}, kClosedAt));
   for (const UserId& closed : repo.finalClosedAccounts(kClosedAt, 100000)) CHECK(closed.str() != kErased);
-  CHECK(repo.reviveUser(UserId{kErased}, kClosedAt));
+  CHECK(repo.reviveUser(UserId{kErased}, kClosedAt) == AuthRepository::Revival::revived);
   eraseLeftovers(repo);
 }
 

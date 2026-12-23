@@ -29,6 +29,8 @@ AuthRepository::ReleaseMoved OwingNothing::fenceSuperseded(pqxx::work&, const Us
   throw std::logic_error("no fence is asked with no roadmap service, so none comes back superseded");
 }
 
+bool OwingNothing::erasureOwed(pqxx::work&, const UserId&) { return false; }
+
 std::vector<UserId> OwingNothing::erasuresOwed(pqxx::work&) { return {}; }
 
 }
