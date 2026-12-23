@@ -1,11 +1,11 @@
 {
   "ds.chart.focusedLabel": "{chart}. {point}",
-  "ds.chart.hint": "Passe o mouse ou use ← → para ver cada treino",
+  "ds.chart.hint": "Passa o mouse ou usa ← → pra ver cada treino",
   "ds.chart.label": "gráfico",
-  "ds.crash.message": "Algo deu errado nesta tela.",
+  "ds.crash.message": "Alguma coisa deu errado nessa tela.",
   "ds.crash.reload": "Recarregar",
   "ds.dialog.close": "Fechar",
-  "ds.tabRail.label": "Áreas",
-  "ds.tag.remove": "Remover",
-  "ds.toast.dismiss": "Dispensar"
+  "ds.tabRail.label": "Partes do Windmill",
+  "ds.tag.remove": "Tirar",
+  "ds.toast.dismiss": "Fechar"
 }

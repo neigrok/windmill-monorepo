@@ -47,9 +47,11 @@
 }
 
 .wm-switch-btn {
+  --wm-tab-side: 13px;
+  --wm-tab-side-least: var(--wm-tab-side);
   height: 30px;
-  padding: 0 13px;
   display: inline-grid;
+  grid-template-columns: minmax(var(--wm-tab-side-least), var(--wm-tab-side)) auto minmax(var(--wm-tab-side-least), var(--wm-tab-side));
   place-items: center;
   border-radius: var(--radius-pill);
   color: var(--text-secondary);
@@ -68,7 +70,7 @@
 
 .wm-switch-btn > span,
 .wm-switch-btn::after {
-  grid-area: 1 / 1;
+  grid-area: 1 / 2;
 }
 
 /* The room's name at the current room's weight, unseen, holds each tab at the width it takes when current. */
@@ -197,7 +199,8 @@ a.wm-switch-btn:hover {
     gap: 4px;
   }
 
-  /* Where the tabs do not fit beside the head's ends they scroll, never under them; the padding keeps the focus ring. */
+  /* Where the tabs do not fit beside the head's ends their sides narrow, then they scroll, never under the ends; the
+     padding keeps the focus ring. */
   .wm-switch {
     flex: 0 1 auto;
     min-width: 0;
@@ -212,7 +215,9 @@ a.wm-switch-btn:hover {
   }
 
   .wm-switch-btn {
-    flex: none;
+    --wm-tab-side-least: 3px;
+    flex: 0 1 auto;
+    min-width: min-content;
   }
 
   .wm-switch-btn::after {
@@ -238,7 +243,7 @@ a.wm-switch-btn:hover {
   .wm-head--status .wm-switch-btn,
   .wm-head--sign-in .wm-switch-btn,
   .wm-head--actions .wm-switch-btn {
-    padding-inline: 6px;
+    --wm-tab-side: 6px;
     font-size: 12px;
   }
 
@@ -288,7 +293,7 @@ a.wm-switch-btn:hover {
   .wm-head--status .wm-switch-btn,
   .wm-head--sign-in .wm-switch-btn,
   .wm-head--actions .wm-switch-btn {
-    padding-inline: 4px;
+    --wm-tab-side: 4px;
   }
 
   .wm-head--sign-in .wm-switch {
@@ -445,7 +450,7 @@ a.wm-switch-btn:hover {
   }
 
   .wm-switch-btn {
-    padding: 0 6px;
+    --wm-tab-side: 6px;
     font-size: 12.5px;
   }
 

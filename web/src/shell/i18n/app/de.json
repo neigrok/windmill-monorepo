@@ -4,12 +4,12 @@
   "shell.chrome.rooms": "Bereiche",
   "shell.chrome.roomActions": "Weitere Aktionen",
   "shell.home.notOpen": "noch nicht offen",
-  "shell.home.preOpenBody": "{tagline}. Einen eigenen Bereich gibt es hier noch nicht. Wie es damit steht, liest du auf der Produktseite.",
+  "shell.home.preOpenBody": "{tagline}. Hier drin gibt's dazu noch nichts. Wie weit es ist, steht auf der Produktseite.",
   "shell.home.readAbout": "Mehr dazu →",
   "shell.home.statusBoth": "{open} {openCount, plural, one {ist} other {sind}} schon da, {preOpen} {preOpenCount, plural, one {kommt später dazu} other {kommen später dazu}}.",
   "shell.home.statusOpen": "{products} {count, plural, one {ist} other {sind}} schon da.",
   "shell.home.statusPreOpen": "{products} {count, plural, one {kommt später dazu} other {kommen später dazu}}.",
-  "shell.install.copy": "Leg dir Windmill auf den Home-Bildschirm. Es öffnet sich sogar offline.",
+  "shell.install.copy": "Leg dir Windmill auf den Home-Bildschirm. Das geht dann sogar offline.",
   "shell.install.install": "Installieren",
   "shell.install.notNow": "Nicht jetzt"
 }

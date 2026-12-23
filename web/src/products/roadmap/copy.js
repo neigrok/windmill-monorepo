@@ -107,7 +107,7 @@ export const PICKER = {
   title: t('roadmap.picker.title'),
   allSteps: t('roadmap.picker.allSteps'),
   cantBe: t('roadmap.picker.cantBe'),
-  apply: t('roadmap.common.apply'),
+  apply: t('roadmap.common.applyEdit'),
   cancel: t('roadmap.common.cancel'),
   selectionKept: t('roadmap.picker.selectionKept'),
   clearSearch: t('roadmap.picker.clearSearch'),
@@ -132,7 +132,7 @@ export const LINK_EDITOR = {
   text: t('roadmap.linkEditor.text'),
   url: t('roadmap.linkEditor.url'),
   urlPlaceholder: t('roadmap.linkEditor.urlPlaceholder'),
-  apply: t('roadmap.common.apply'),
+  apply: t('roadmap.common.applyEdit'),
 };
 export const BULK = {
   region: t('roadmap.bulk.region'), done: t('roadmap.bulk.done'), recolor: LABELS.recolor,
