@@ -12,7 +12,6 @@ use hyper::service::Service;
 use hyper_util::rt::TokioIo;
 use hyper_util::service::TowerToHyperService;
 use sync_core::limits::{ByteCount, REQUEST_TIMEOUT};
-use sync_server::errors::Panic;
 use sync_server::threads::EngineThreads;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinSet;
@@ -108,9 +107,9 @@ impl Connections {
                 biased;
                 () = stop.cancelled() => break,
                 Some(ended) = open.join_next() => {
+                    // Its message may hold a person's words, and the process's own panic hook tells its place.
                     if let Err(error) = ended && error.is_panic() {
-                        let panic = Panic::new(&*error.into_panic());
-                        tracing::error!(%panic, "a connection ended with no answer");
+                        tracing::error!("a connection ended in a panic, with no answer");
                     }
                     continue;
                 }

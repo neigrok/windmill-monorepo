@@ -2,9 +2,11 @@
 # Fails, naming each offending edge or comment, unless the crates keep the dependency rule in ARCHITECTURE.md.
 set -euo pipefail
 
-# The sync-server library's crates, governed beside the service's own: an edge to one the
-# table below does not name fails, test-only ones included.
-SHARED_CRATES='sync_core
+# The shared packages' crates, the sync-server library's and what every product's service shares, governed beside the
+# service's own: an edge to one the table below does not name fails, test-only ones included.
+SHARED_CRATES='service_mcp
+service_shell
+sync_core
 sync_server
 sync_postgres
 sync_http
@@ -26,6 +28,7 @@ actions -> binding
 actions -> sync_server
 mcp -> domain
 mcp -> actions
+mcp -> service_mcp
 rest -> domain
 server -> domain
 server -> binding
@@ -33,6 +36,7 @@ server -> storage
 server -> actions
 server -> mcp
 server -> rest
+server -> service_shell
 server -> sync_core
 server -> sync_server
 server -> sync_postgres
@@ -43,6 +47,7 @@ copy -> actions
 copy -> storage
 copy -> mcp
 copy -> rest
+copy -> service_mcp
 copy -> sync_core
 copy -> sync_server
 copy -> sync_postgres'

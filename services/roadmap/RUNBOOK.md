@@ -31,7 +31,7 @@ docker rm -f roadmap-test-pg
 The image builds from the repository root, with the sync-server library and the contract as named contexts:
 
 ```sh
-docker build --build-context sync=packages/sync --build-context contract=packages/api-contract -t windmill-roadmap services/roadmap
+docker build --build-context sync=packages/sync --build-context service=packages/service --build-context contract=packages/api-contract -t windmill-roadmap services/roadmap
 ```
 
 ## Configuration
@@ -72,56 +72,71 @@ So three numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml
 (`ROADMAP_ENGINE_CONNECTIONS`), what requests may hold (`ROADMAP_DOORS_HELD_MIB`) and the limit. The most they can
 take is a sum ([sync-server.md](../../docs/foundation/sync-server.md) §11), in MiB:
 
-| | Dark, as deployed | Proposed for the cut-over | The defaults |
-|---|---|---|---|
-| at rest | 7 | 7 | 7 |
-| held by the doors: three quarters of the setting | 96 | 192 | 192 |
-| held by agents: the other quarter | 32 | 64 | 64 |
-| an answer each worker makes, 68 each | 136, for 2 | 272, for 4 | 544, for 8 |
-| buffers of 1 024 connections, 128 KiB each | 128 | 128 | 128 |
-| **the most** | **399** | **663** | **935** |
-| `mem_limit` | 512 | 768 | over 1 024 |
+| | As deployed | The defaults |
+|---|---|---|
+| at rest | 7 | 7 |
+| held by the doors: three quarters of the setting | 192 | 192 |
+| held by agents, their messages and then their answers: the other quarter | 64 | 64 |
+| an answer each worker makes, 68 each | 272, for 4 | 544, for 8 |
+| buffers of 1 024 connections, 128 KiB each | 128 | 128 |
+| **the most** | **663** | **935** |
+| `mem_limit` | 768 | over 1 024 |
 
 `backend/test/deploy/deploy_production_test.py` holds the deployed column to the compose file and the library's limits.
 
-Measured on 2026-12-23 in the container as compose runs it, by the cgroup's `memory.peak`:
+Measured on 2026-12-23 in the container as compose runs it, by the cgroup's `memory.peak`, with the settings deployed
+and with smaller ones, 2 workers and 128 MiB held in a limit of 512:
 
 | Under way | Settings | Peak |
 |---|---|---|
-| nothing | dark | 9 MiB |
-| 4 accounts pulling 64 MiB each, three times | dark | 201 MiB |
-| 1 000 heads of 60 KB that never end, an answer of 64 MiB no one reads, 6 accounts pulling 64 MiB twice | dark | 279 MiB |
-| the same with 3 such answers no one reads | cut-over | 537 MiB |
+| nothing | smaller | 9 MiB |
+| 4 accounts pulling 64 MiB each, three times | smaller | 201 MiB |
+| 1 000 heads of 60 KB that never end, an answer of 64 MiB no one reads, 6 accounts pulling 64 MiB twice | smaller | 279 MiB |
+| the same with 3 such answers no one reads | deployed | 537 MiB |
 
 A pull that finds no room is answered `503 unavailable` and asked again by the client.
 
 **The host** has 3 814 MiB and no swap. On 2026-12-04 it had 2 394 MiB available with the AI service idle, so 1 114 MiB
-with that service at its limit of 1 280 MiB. Of those 1 114:
-- the dark limit leaves 602 MiB, and the service at rest takes about 10 MiB of it;
-- the cut-over's 768 MiB leaves 346 MiB;
-- the defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
+with that service at its limit of 1 280 MiB. Of those 1 114, this service's limit of 768 leaves 346 MiB, and at rest it
+takes about 10. The defaults need more than 1 GiB, so 8 workers do not fit beside the AI service at its limit.
 
 **The bodies of `/roadmap/mcp` and the REST fork** are in the sums. A post's caller is known before its body is read; a
 refused one's body is thrown away as it arrives, and an admitted one's is held until it is answered: an agent's in the
-agents' room, a fork's in the doors' (roadmap-service.md §7.3, §8.3). So what agents hold is no phone's. Measured the
-same day and way, each body as long as its route takes, sent but for its last byte and held open:
+agents' room, a fork's in the doors' (roadmap-service.md §7.3, §8.3). An agent's answer takes its message's place there
+until its client has read it all, so an agent that reads nothing is refused past its account's 32 MiB: nine accounts that
+asked for five pages of 8 MiB each and read none had seven held and the rest refused, at a peak of 96 MiB. So what agents
+hold is no phone's. Measured the same day and way, each body as long as its route takes, sent but for its last byte and
+held open:
 
 | Under way | Settings | Peak |
 |---|---|---|
-| 250 forks of 2 MiB without a credential, then each answered `401` | dark | 58 MiB |
-| 1 000 of them | dark | 157 MiB |
-| the same 1 000 | cut-over | 158 MiB |
-| 200 accounts' signed-in forks: 64 held of 128 MiB, before the agents' room was split off | dark | 193 MiB |
+| 250 forks of 2 MiB without a credential, then each answered `401` | smaller | 58 MiB |
+| 1 000 of them | smaller | 157 MiB |
+| the same 1 000 | deployed | 158 MiB |
+| 200 accounts' signed-in forks: 64 held of 128 MiB, before the agents' room was split off | smaller | 193 MiB |
 
-**What a request makes of its message and of the store is in none of the sums.** An account's agents have four requests
-in hand at once, each of 1 MiB at most and of four calls. The densest 1 MiB of JSON takes 112 MiB once it is parsed, 16
-of the longest pages answered at once 358 MiB, and a roadmap read about twice what it stores. So an owner's own agents
-can still take the container past its limit, with several of the densest messages or a roadmap of some 200 MiB (an
-estimate), and Docker restarts it on the same store: a call it cut off is sent again under its `requestId` and lands
-once.
+**What an agent's call makes and does not yet hold is in none of the sums.** An account's agents have four requests in
+hand at once, so four of each of these:
+- **its message, parsed:** at most 200 000 marks (roadmap-service.md §7.3), which take up to 60 MiB; four at once from one
+  account 231, and 32 from eight accounts 542;
+- **the roadmap it reads:** the same for every read, since each loads the whole roadmap;
+- **its answer, before it is counted and held:** at most one on each of the runtime's threads, one for each processor. The
+  longest takes some 50 MiB, the list of an account of 20 000 roadmaps. An answer past 16 MiB is counted to there and
+  never written.
+
+Measured the same day and way, with the deployed settings, but the parsed messages, which are heap in a test program:
+
+| Under way | One call | Four of one account at once |
+|---|---|---|
+| the marks and the tree of 10 000 steps with short ids, 20 000 edges, all done | 58, 47 MiB | 114, 153 MiB |
+| each read of the fullest roadmap: as many steps and edges, ids of 128 emoji and labels of 200 | 151 MiB | 233 to 498 MiB |
+
+So two accounts that read such a roadmap four times at once, or three that send four of the densest messages, can still
+take the container past its limit (estimates), and Docker restarts it on the same store: a call it cut off is sent again
+under its `requestId` and lands once.
 
 **glibc keeps to two arenas** (`MALLOC_ARENA_MAX` in the image). By itself it gives each thread one, up to eight a
-processor, and each keeps what it freed: 16 imports at once with the cut-over's settings peaked at 244 MiB on a machine
+processor, and each keeps what it freed: 16 imports at once with the deployed settings peaked at 244 MiB on a machine
 of 11 processors, and with two arenas at 87 and 101 in two runs. What two cost in speed was not measured.
 
 ## Start and stop

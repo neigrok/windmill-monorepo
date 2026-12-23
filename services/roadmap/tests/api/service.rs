@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use server::clock::WallClock;
-use server::errors::RunError;
 use server::service::Service;
+use service_shell::clock::WallClock;
+use service_shell::errors::RunError;
 use sqlx::{Connection, PgConnection};
 use tokio_util::sync::CancellationToken;
 

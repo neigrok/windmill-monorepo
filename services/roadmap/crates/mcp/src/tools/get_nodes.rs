@@ -4,8 +4,9 @@ use domain::addresses::AppOrigin;
 use domain::ids::TreeId;
 use domain::reads::reading::TreeRead;
 use serde_json::{Value, json};
+use service_mcp::arguments::Arguments;
 
-use crate::arguments::{Arguments, Refusal};
+use crate::arguments::{Refusal, RoadmapArguments};
 use crate::shapes::{NodeField, NodeView};
 
 // `get_nodes`: the steps asked for by id, in the order asked, and the ids the tree does not hold.

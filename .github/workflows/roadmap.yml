@@ -6,7 +6,7 @@ name: Roadmap CI
 # vectors, the roadmap's addresses and link urls, and the MCP transcript with the service's own answers beside it,
 # whose changes the contract's README names; then the image, built and run once beside a Postgres and once as the
 # production compose runs it, and the database the deploy provisions for it. Backend CI publishes the image once
-# every job passes. The service builds against the sync-server library in packages/sync. The differential runs the JS
+# every job passes. The service builds against packages/sync and packages/service. The differential runs the JS
 # reference's roadmap product under Node: it draws cases from the rails corpus over a fixed list of seeds and admits
 # each, and the engine with roadmap's binding must answer each as it does, on the memory store and on Postgres, but
 # for the cases the test lists.
@@ -17,6 +17,7 @@ on:
     paths:
       - 'services/roadmap/**'
       - 'packages/sync/**'
+      - 'packages/service/**'
       - 'packages/api-contract/roadmap/**'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/roadmap.registry.json'
@@ -33,12 +34,14 @@ on:
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
       - '!packages/sync/**/*.md'
+      - '!packages/service/**/*.md'
       - '!packages/api-contract/roadmap/**/*.md'
       - 'packages/api-contract/roadmap/mcp/README.md'
   pull_request:
     paths:
       - 'services/roadmap/**'
       - 'packages/sync/**'
+      - 'packages/service/**'
       - 'packages/api-contract/roadmap/**'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/roadmap.registry.json'
@@ -55,6 +58,7 @@ on:
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
       - '!packages/sync/**/*.md'
+      - '!packages/service/**/*.md'
       - '!packages/api-contract/roadmap/**/*.md'
       - 'packages/api-contract/roadmap/mcp/README.md'
   workflow_dispatch:
@@ -149,6 +153,7 @@ jobs:
           context: services/roadmap
           build-contexts: |
             sync=packages/sync
+            service=packages/service
             contract=packages/api-contract
           load: true
           tags: windmill-roadmap:ci

@@ -4,11 +4,12 @@ use domain::plans::update_kind::{KindEdit, KindUpdated};
 use domain::records::Hue;
 use domain::values::{KindDescription, KindLabel};
 use serde_json::json;
+use service_mcp::arguments::Arguments;
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal, SentText};
+use crate::arguments::{Refusal, RoadmapArguments, SentText};
 use crate::catalogue::Tool;
 use crate::shapes::IntroducedView;
-use crate::wire::WireText;
 
 // `update_kind`: a living kind's label, description or hue; a new hue repaints the nodes that wore the old one.
 pub struct UpdateKind {
