@@ -42,22 +42,14 @@ final class ShellCaptures: DesignCapture {
     }
   }
 
-  // S.1–S.7, S.14: You signed in with tools connected, signed out with a workout on the phone, paused, the step that signs in
-  // again, and Account behind the name; You at the largest text. Run on a 320 pt phone for S.15.
+  // S.3–S.7: You signed out with workouts on the phone, paused, the step that signs in again, and Account behind the name. S.17
+  // is S.3 in Dark. You with Windmill One's row, S.1, S.2 and S.13–S.16, is `PlanCaptures`'.
   func launchYou(_ fixture: String, _ look: Look, arguments: [String] = []) -> XCUIApplication {
     let app = launch(fixture, look, arguments: arguments)
     app.openYou()
     return app
   }
-  func launchYouWithTools(_ look: Look) -> XCUIApplication {
-    let app = launchSignedInCoach(look)
-    app.openYou()
-    XCTAssertTrue(app.buttons["you-account"].waitForExistence(timeout: 10))
-    return app
-  }
   func testYou() {
-    captureBoard("S.1-you", settle: 2.5) { look in launchYouWithTools(look) }
-    captureBoard("S.14-you", in: Look.bothAtAX5, settle: 2.5) { look in launchYouWithTools(look) }
     captureBoard("S.3-you-signed-out", in: Look.both + Look.bothAtAX5) { look in
       let app = launch("shell-anonymous", look, arguments: ["-gym-log-fixture"])
       openGymFromWelcome(app, opensOn: .coach)
@@ -85,6 +77,23 @@ final class ShellCaptures: DesignCapture {
       XCTAssertTrue(app.buttons["sign-in-again"].waitForHittable(timeout: 30)); app.buttons["sign-in-again"].tap()
       XCTAssertTrue(app.buttons["email-sign-in"].waitForHittable(timeout: 10))
       return app
+    }
+  }
+
+  // S.11, S.12: the room menu, You last in it, at rest and while syncing is paused.
+  func testRoomMenu() {
+    for look in Look.both {
+      let app = launch("shell-last-room", look)
+      roomMenuOpen("S.11-room-menu", look, app, current: "Journal")
+      app.terminate()
+
+      let paused = launch("update-required", look)
+      let alert = paused.alerts["Update required"]
+      XCTAssertTrue(alert.waitForExistence(timeout: 20))
+      alert.buttons["Keep working on this phone"].tap()
+      XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
+      roomMenuOpen("S.12-room-menu-paused", look, paused, current: "Journal")
+      paused.terminate()
     }
   }
 

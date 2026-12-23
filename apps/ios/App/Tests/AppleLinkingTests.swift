@@ -220,6 +220,36 @@ import Synchronization
     #expect(subjectMatch.account == existing.account && server.state.withLock { $0.tickets.isEmpty })
   }
 
+  // Sign in again closed while a verified sign-in still attaches Apple: You says the sign-in waits, and its Try again
+  // attaches Apple and leaves You standing.
+  @Test func signInAgainClosedBeforeAppleIsAttachedLeavesItToTryAgain() async throws {
+    let server = JournalModelTransport(), model = try fixture(server)
+    let identity = server.identity(email: "sam@example.com")
+    try await model.signIn(identity)
+    let runtime = try #require(model.runtime)
+    try await runtime.auth.logout(token: identity.token); await runtime.replicas.start()
+    for _ in 0..<100 where !model.authPaused { try await Task.sleep(for: .milliseconds(20)) }
+    model.sheet = .you; model.signInAgain()
+
+    var attaches = 0
+    await model.authenticateApple { token in
+      if token != nil { attaches += 1 }
+      if attaches == 1 { try await Task.sleep(for: .seconds(20)) }
+      return try runtime.auth.authorizeFakeApple(token: token)
+    }
+    #expect(model.sheet == .appleAddress && model.signingInAgain)
+    await model.sendCode(); model.code = "482913"
+    model.performAuthentication { await model.verifyCode() }
+    for _ in 0..<200 where attaches == 0 { try await Task.sleep(for: .milliseconds(20)) }
+
+    model.closeSignInAgain()
+    #expect(attaches == 1 && model.sheet == .you && model.signInPending && !model.signingInAgain)
+    await model.retryAuthenticatedSignIn()
+    #expect(attaches == 2 && model.sheet == .you && !model.signInPending && model.account == identity.account)
+    await model.loadSignInMethods()
+    #expect(model.signInMethods.map(\.kind) == ["email", "apple"])
+  }
+
   @Test func pausedAccountSkipsQuestionWithItsAddressAndKeepsReplica() async throws {
     let server = JournalModelTransport(), model = try fixture(server)
     let identity = server.identity(email: "sam@example.com")

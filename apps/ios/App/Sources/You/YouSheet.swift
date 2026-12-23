@@ -2,7 +2,7 @@ import SwiftUI
 import SyncReplica
 
 // You (Shell · iOS S.1–S.6): whose rooms these are and what waits on the person, Windmill One, then the four rows that open
-// signed in or out. Signing a paused account in again rises over it (S.5).
+// signed in or out. Signing a paused account in again rises over it (S.5, AccountSheet).
 struct YouSheet: View {
   enum Page: Hashable { case account, windmillOne, aiServices, connectedTools, deleteAccount }
 
@@ -14,9 +14,9 @@ struct YouSheet: View {
   @State private var answeringSignOut = false
   @Environment(\.openURL) private var openURL
 
-  init(model: AppModel) {
+  init(model: AppModel, tools: CoachConnections? = nil) {
     self.model = model
-    _tools = State(initialValue: CoachConnections(gym: model.gym))
+    _tools = State(initialValue: tools ?? CoachConnections(gym: model.gym))
   }
 
   var body: some View {
@@ -53,10 +53,7 @@ struct YouSheet: View {
     .presentationDetents([.large])
     .presentationBackground(ShellPalette.canvas)
     .disabled(answeringSignOut)
-    .sheet(isPresented: Binding(get: { model.signingInAgain }, set: { if !$0 { model.closeSignInAgain() } }), onDismiss: { model.signInFor = nil }) {
-      SignInSheet(model: model)
-    }
-    .task(id: model.sheet) {
+    .task(id: "\(model.sheet?.rawValue ?? ""):\(model.authPaused)") {
       guard model.sheet == .you else { return }
       async let methods: Void = model.loadSignInMethods()
       if model.account != nil, !model.authPaused { await model.subscription.refresh(quietly: true) }
@@ -106,6 +103,8 @@ extension YouSheet {
   }
 
   var signsIn: Bool { model.canSignIn && !model.signInPending && (model.account == nil || model.authPaused) }
+  // What the doors under a signed-out phone wait for, said beneath them.
+  var signInNote: LocalizedStringResource? { signsIn && model.account == nil && model.offline ? "Sign-in needs a connection." : nil }
 
   // The account, or this phone while signed out; then the one act that syncing or the phone's work waits for; then Windmill One.
   private var person: some View {
@@ -135,7 +134,7 @@ extension YouSheet {
         }.accessibilityIdentifier("account-plan")
       }
     } footer: {
-      if signsIn, model.account == nil, model.offline { Text("Sign-in needs a connection.").foregroundStyle(ShellPalette.inkDim) }
+      if let signInNote { Text(signInNote).foregroundStyle(ShellPalette.inkDim) }
     }.listRowBackground(ShellPalette.card)
   }
 
@@ -157,9 +156,7 @@ extension YouSheet {
 
   private var settings: some View {
     Section {
-      Picker(selection: Binding(get: { model.appearance }, set: { model.chooseAppearance($0) })) {
-        ForEach(AppModel.Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
-      } label: { Text("Appearance").foregroundStyle(ShellPalette.ink) }.pickerStyle(.menu).tint(ShellPalette.inkDim).accessibilityIdentifier("appearance")
+      AppearanceRow(model: model).accessibilityIdentifier("appearance")
       NavigationLink(value: Page.aiServices) { SettingRow(title: "AI services", values: [model.aiServices.answers.summary]) }
         .accessibilityIdentifier("settings-ai-services")
       NavigationLink(value: Page.connectedTools) { SettingRow(title: "Connected tools", values: tools.summary) }

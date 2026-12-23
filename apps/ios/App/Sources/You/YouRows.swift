@@ -62,3 +62,32 @@ struct SettingRow: View {
     }
   }
 }
+
+// Appearance, a menu of its choices. The system's row insets a value that stands under its name, so at the accessibility text
+// sizes the row is drawn here, both on one edge.
+struct AppearanceRow: View {
+  let model: AppModel
+  @Environment(\.dynamicTypeSize) private var typeSize
+
+  var body: some View {
+    let choices = Picker(selection: Binding(get: { model.appearance }, set: { model.chooseAppearance($0) })) {
+      ForEach(AppModel.Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
+    } label: {
+      Text("Appearance").foregroundStyle(ShellPalette.ink)
+    }
+
+    if typeSize.isAccessibilitySize {
+      Menu { choices.pickerStyle(.inline) } label: {
+        VStack(alignment: .leading, spacing: 3) {
+          Text("Appearance").foregroundStyle(ShellPalette.ink)
+          HStack(spacing: RoomSpace.related) {
+            Text(model.appearance.title)
+            Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+          }.foregroundStyle(ShellPalette.inkDim)
+        }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+      }.accessibilityLabel("Appearance").accessibilityValue(Text(model.appearance.title))
+    } else {
+      choices.pickerStyle(.menu).tint(ShellPalette.inkDim)
+    }
+  }
+}

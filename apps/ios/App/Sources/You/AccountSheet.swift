@@ -1,19 +1,20 @@
 import SwiftUI
 import UIKit
 
-// The shell's one sheet: You, under the step that signs a paused account in again, or a sign-in on its own.
+// The shell's one sheet: You, under the step that signs a paused account in again and the question that ends in, or a sign-in
+// on its own.
 struct AccountSheet: View {
   let model: AppModel
+  // The step that signs in again is on screen, its leaving included: until it has gone no alert can stand over You.
+  @State private var stepUp = false
   @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-  // The questions a sign-in asks rise once Sign in again has gone: an alert cannot stand over You under another sheet.
-  private var asks: Bool {
-    (model.identityTaken || model.sheet == .adoption || model.sheet == .discardAdoption) && model.signInFor != .again
-  }
 
   var body: some View {
     Group {
-      if model.sheet == .you || model.signingInAgain { YouSheet(model: model) } else { SignInSheet(model: model) }
+      if model.sheet == .you || model.signsInOverYou { YouSheet(model: model) } else { SignInSheet(model: model) }
+    }
+    .sheet(isPresented: Binding(get: { model.signingInAgain }, set: { if !$0 { model.closeSignInAgain() } }), onDismiss: { stepUp = false }) {
+      SignInSheet(model: model).onAppear { stepUp = true }
     }
     .presentationDragIndicator(.hidden)
     .interactiveDismissDisabled(model.signInSession?.isComplete == false || model.signOutSession != nil || model.deletion == .deleting
@@ -24,7 +25,7 @@ struct AccountSheet: View {
     .onChange(of: model.sheet, initial: true) { _, sheet in
       if let sheet { model.screenViewed(sheet.telemetryName) }
     }
-    .background { AccountConfirmation(model: model, isPresented: asks).frame(width: 0, height: 0) }
+    .background { AccountConfirmation(model: model, isPresented: (model.identityTaken || model.sheet?.asks == true) && !stepUp).frame(width: 0, height: 0) }
   }
 }
 
@@ -56,7 +57,7 @@ struct AccountConfirmation: UIViewControllerRepresentable {
     }
     func showConfirmation() {
       guard let model, !settling, view.window != nil else { return }
-      guard model.identityTaken || model.sheet == .adoption || model.sheet == .discardAdoption else {
+      guard model.identityTaken || model.sheet?.asks == true else {
         dialog?.dismiss(animated: true); return
       }
       var host: UIViewController = self

@@ -1078,9 +1078,10 @@ or *Get the update*; then Windmill One's row, whose line is `WindmillOneLine`, o
 buy. Signed out it says what this phone holds in one line (`AppModel.phoneHoldings`) over the Apple and email doors
 (disabled offline, with *Sign-in needs a connection.* as their footer). The second card is the same signed in or out:
 Appearance, AI services, Connected tools and About Windmill, each value beside its name while it fits and under it when it
-does not (`SettingRow`). *Sign in again* raises the sign-in steps over You (`AppModel.signInAgain`), which stands until the
-account is back; only then do the questions a sign-in asks rise. The gym's Notes opens from Coach's bar beside History,
-signed in or out. A sign-in link is offered only on the code step.
+does not (`SettingRow`). *Sign in again* raises the sign-in steps over You (`AppModel.signInAgain`). The step leaves once the
+account's pause has cleared, 3 seconds after its sign-in at most, and You stands under it and under the question that sign-in
+may end in, which rises once the step has gone. The gym's Notes opens from Coach's bar beside History, signed in or out. A
+sign-in link is offered only on the code step.
 
 When the server needs a newer app — the engine's `status.upgradeRequired`, or a 426 at sign-in — one *Update
 required* alert speaks when the flag flips, and once more per cold launch while it holds; a sign-in refused for it
@@ -1835,12 +1836,14 @@ earlier export, and a `capture-manifest.json` linking each PNG to its test and r
 name in a result fail the export.
 
 The Windmill One screens are captured from the unit tests, since an automated launch has no StoreKit product and no
-subscription service: `Tests/PlanCaptures.swift` hosts the Windmill One screen, over a room and pushed from You, its row in You, and Delete account over a played store
-and service, and writes one `<state>.png` per state into the folder `WM_PLAN_CAPTURE` names. Without that variable the
-suite is skipped. The captures are Dark; `WM_PLAN_CAPTURE_LOOK=daylight` writes `<state>-daylight.png`, and `ax5` writes
-`<state>-ax5.png` at the largest text size with `<state>-ax5-whole.png`, the same screen on a window tall enough to show
-what that size scrolls to. The screens speak the simulator's language, which `-testLanguage` does not set for the unit
-tests, so boot the simulator and set its language before each run:
+subscription service: `Tests/PlanCaptures.swift` hosts the Windmill One screen, over a room and pushed from You, its row in You,
+You with it on, free and unpaid, and Delete account over a played store and service, and writes one `<state>.png` per state
+into the folder `WM_PLAN_CAPTURE` names. Without that variable the suite is skipped. The captures are Dark unless
+`WM_PLAN_CAPTURE_LOOK` names other looks, with commas between them: `daylight` writes `<state>-daylight.png`; `ax5` writes
+`<state>-ax5.png` at the largest text size and `<state>-ax5-whole.png`, the same screen on a window tall enough to show
+what that size scrolls to; `320` writes `<state>-320.png` on a screen that many points wide; and `ax5-daylight` joins two.
+The screens speak the simulator's language, which `-testLanguage` does not set for the unit tests, so boot the simulator
+and set its language before each run:
 
 ```sh
 xcrun simctl bootstatus "$SIMULATOR_ID" -b

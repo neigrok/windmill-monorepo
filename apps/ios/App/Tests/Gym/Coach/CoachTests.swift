@@ -136,6 +136,28 @@ import SyncTesting
     #expect(connections.failed && connections.rows == nil && !connections.reading && !connections.connectionRequired)
   }
 
+  // You's row and the page it opens share the connections: leaving the page before its read ends leaves the read to the row.
+  @Test func leavingConnectedToolsBeforeItsReadEndsStillFillsTheRowOfYou() async throws {
+    let (gym, rest, _) = try await authed(.stalled)
+    let connections = CoachConnections(gym: gym, rest: rest)
+    let row = Task { await connections.load() }
+    try await settle { CoachTestProtocol.state.withLock { $0.requests.count } == 2 }
+    let page = Task { await connections.load() }
+    try await settle { CoachTestProtocol.state.withLock { $0.requests.count } == 4 }
+
+    page.cancel()
+    try await Task.sleep(for: .milliseconds(50))
+    let reads = CoachTestProtocol.state.withLock { $0.activeByPath }
+    reads["/v1/oauth/grants"]?.respond(200, #"{"grants":[{"clientId":"a","name":"Claude","grantedMs":1790448120000}]}"#)
+    reads["/v1/mcp-keys"]?.respond(200, #"{"keys":[]}"#)
+    try await settle { connections.rows != nil }
+    #expect(connections.summary == ["Claude", "1"] && !connections.reading && !connections.failed)
+
+    rest.cancel()
+    await row.value; await page.value
+    #expect(connections.summary == ["Claude", "1"])
+  }
+
   @Test func connectedLogReadsGrantsAndKeysAsAuthenticatedGetsAndListsBoth() async throws {
     let (gym, rest, _) = try await authed(.http(200, #"{"keys":[{"id":"k","createdMs":1758888000000,"name":"Laptop"}]}"#))
     CoachTestProtocol.state.withLock { $0.replies["/v1/oauth/grants"] = .http(200, #"{"grants":[{"clientId":"a","name":"Claude","grantedMs":1790448120000,"scope":"gym:read"}]}"#) }

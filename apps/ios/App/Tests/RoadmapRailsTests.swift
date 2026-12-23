@@ -1,5 +1,7 @@
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 import Synchronization
 import DomainKit
 import RoadmapDomain
@@ -272,6 +274,85 @@ import struct SyncModelServer.ServerState
       #expect(model.keptWork)
       runtime.replicas.leave()
     }
+  }
+
+  // A paused account's sign-in again can end in the question: at `own`, opened after `shared` signed the phone in, roadmap's
+  // store is signed out and holds a roadmap of its own. The step leaves once the seat's account is back, You stands under the
+  // question, which rises over it, and the answer leaves You standing with nothing pending.
+  @Test(.timeLimit(.minutes(1))) func aSignInAgainThatEndsInTheQuestionAsksItOverYou() async throws {
+    let server = JournalModelTransport(), service = RailsModelTransport(platform: server)
+    let identity = server.identity(email: "john.doe@example.com")
+    // The platform's REST doors on a port that refuses at once, so the model's own requests (AI services) reach no real
+    // server; sync goes through the given transports.
+    let settings = AppSettings(arguments: ["app", "-server", "http://127.0.0.1:1"], bundle: .tests)
+    let transports = GivenTransports(shared: server, rails: ["roadmap": service])
+    // A model keeps its runtime, and so its stores, open past the test (its AI services outlive it), so the directory
+    // stays in the app's tmp rather than be deleted under an open database.
+    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    let keychain = "works.windmill.rails-tests.\(UUID())"
+    defer {
+      for service in [keychain, keychain + ".rails.roadmap", keychain + ".other", keychain + ".other.rails.roadmap"] {
+        try? KeychainTokenStore(service: service).delete(for: identity.account)
+      }
+    }
+    let suite = "rails-tests-\(UUID().uuidString)", preferences = UserDefaults(suiteName: suite)!
+    defer { preferences.removePersistentDomain(forName: suite) }
+    let stores = OpenStores()
+
+    do {
+      let other = try AppRuntime(settings: settings, rails: .own, directory: directory.appending(path: "other"),
+                                 service: keychain + ".other", transports: transports)
+      stores.keep(other)
+      _ = try await other.replicas.signIn(account: identity.account, token: identity.token)
+      _ = try RoadmapFixture.plantLearnToSail(other.roadmapRunner)
+      await other.replicas.start()
+      for _ in 0..<300 where other.unsentChanges > 0 { try await Task.sleep(for: .milliseconds(10)) }
+      #expect(other.unsentChanges == 0)
+      other.replicas.leave()
+    }
+    try await stores.closed()
+
+    do {
+      let shared = try AppRuntime(settings: settings, directory: directory.appending(path: "phone"), service: keychain, transports: transports)
+      stores.keep(shared)
+      _ = try await shared.replicas.signIn(account: identity.account, token: identity.token)
+    }
+    try await stores.closed()
+
+    let runtime = try AppRuntime(settings: settings, rails: .own, directory: directory.appending(path: "phone"), service: keychain,
+                                 transports: transports)
+    let model = try AppModel(runner: runtime.runner, preferences: preferences, runtime: runtime)
+    _ = try RoadmapFixture.plantLearnToSail(runtime.roadmapRunner, titled: "Learn to cook")
+    server.state.withLock { _ = $0.sessions.removeValue(forKey: identity.token.value) }
+    await runtime.replicas.start()
+    for _ in 0..<300 where !model.authPaused { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.account == identity.account && model.authPaused)
+
+    let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+    let window = UIWindow(windowScene: scene)
+    window.frame = scene.screen.bounds
+    model.sheet = .you
+    window.rootViewController = UIHostingController(rootView: AccountSheet(model: model))
+    window.makeKeyAndVisible()
+    defer { window.rootViewController?.dismiss(animated: false); window.isHidden = true; window.rootViewController = nil }
+    let host = try #require(window.rootViewController)
+
+    model.signInAgain(); model.sheet = .code
+    for _ in 0..<500 where host.presentedViewController?.isBeingPresented != false { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.signingInAgain && host.presentedViewController != nil)
+
+    try await model.signIn(server.identity(email: "john.doe@example.com"))
+    #expect(model.sheet == .adoption && !model.signingInAgain && model.signsInOverYou && !model.authPaused)
+    #expect(model.pendingAdoptions.map(\.product) == ["roadmap"])
+    for _ in 0..<500 where !(host.presentedViewController is UIAlertController) { try await Task.sleep(for: .milliseconds(10)) }
+    let question = try await GymRowsTests().presented(over: host)
+    #expect(question.message
+            == "This phone has 1 roadmap from before you signed in. Your account already has roadmaps. Add it, or discard it from this phone.")
+
+    try await GymRowsTests().press("Add", in: question, over: host)
+    for _ in 0..<500 where model.sheet != .you { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.sheet == .you && !model.signInPending && model.account == identity.account)
+    runtime.replicas.leave()
   }
 
   // The seat leads from the moment the stores open. A build at `own` signs in as A and makes a roadmap there; a build at

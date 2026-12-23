@@ -58,8 +58,10 @@ nonisolated struct CoachConnection: Identifiable, Equatable {
     guard let rows, !rows.isEmpty else { return [] }
     return [rows.map(\.name).formatted(.list(type: .and, width: .narrow).locale(.app)), rows.count.formatted(.number.locale(.app))]
   }
+  // You's row and the page share one answer, so a view that leaves takes no read from the other: each runs to its end.
+  func load() async { await Task { await read() }.value }
   // What was read stands for its account until the next answer.
-  func load() async {
+  private func read() async {
     generation += 1; let generation = generation
     guard gym.coachAccountAvailable, !gym.authPaused else { rows = nil; reading = false; failed = false; owner = nil; return }
     let account = gym.account

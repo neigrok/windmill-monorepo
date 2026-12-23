@@ -187,6 +187,8 @@ final class AppModel {
       default: rawValue
       }
     }
+    // The sign-in question, which an alert asks over what stands: the phone's work added or discarded, then the discard once more.
+    var asks: Bool { self == .adoption || self == .discardAdoption }
   }
 
   // The catch-up of the replicas a stop left behind: one runs at a time, and a stop that clears while it runs owes one
@@ -390,7 +392,7 @@ final class AppModel {
   // One count for each room that holds something: 3 pages, 1 workout, 1 roadmap.
   var phoneHoldings: String? {
     let pages = journal.room?.days.filter { $0.document.isWritten }.count ?? 0
-    let roadmaps = roadmap?.roadmaps.count ?? 0
+    let roadmaps = (try? standingRoadmaps()) ?? 0
     let counts = [
       pages == 0 ? nil : String(localized: "\(pages) pages", locale: .app, comment: "The written journal pages this phone holds, in You"),
       gym.phoneCount,
@@ -398,6 +400,13 @@ final class AppModel {
     ].compactMap { $0 }
     return counts.isEmpty ? nil : counts.formatted(.list(type: .and, width: .narrow).locale(.app))
   }
+
+  // The roadmaps on this phone that stand on their own, read from the store that serves roadmap, its own once roadmap syncs
+  // on its own rails: the Roadmap room lists them only once it has been opened.
+  func standingRoadmaps() throws -> Int {
+    try runtime?.roadmapRunner.read(RoadmapEntry.scope) { try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil } } ?? 0
+  }
+
   func openRoom(_ room: Room) {
     guard !editorReadOnly else { return }
     if !welcome, selectedRoom == .journal { journal.liftInk() }
@@ -684,8 +693,10 @@ final class AppModel {
     signInFor = reason; sheet = .roomSignIn
   }
 
-  // You signs its paused account in again: the step rises over You, which stands until the account is back or the step is closed.
-  var signingInAgain: Bool { signInFor == .again && sheet != nil && sheet != .you }
+  // You signs its paused account in again and stands under all of it until the sheet closes: under the step, which leaves
+  // once the account is back or the step is closed, and under the question the sign-in may end in.
+  var signsInOverYou: Bool { signInFor == .again && account != nil }
+  var signingInAgain: Bool { signsInOverYou && sheet != .you && sheet?.asks == false }
 
   func signInAgain() {
     guard sheet == .you, account != nil, authPaused else { return }
@@ -693,11 +704,13 @@ final class AppModel {
     error = nil; signInFor = .again; sheet = .roomSignIn
   }
 
+  // A verified sign-in still attaching Apple keeps what attaches it, for You's Try again.
   func closeSignInAgain() {
     guard signingInAgain else { return }
     choose("close", screen: sheet?.telemetryName ?? "room_sign_in")
     cancelAuthentication()
-    appleTicket = nil; appleAuthorization = nil; error = nil; sheet = .you
+    if pendingSignIn == nil { appleAuthorization = nil }
+    appleTicket = nil; error = nil; sheet = .you
   }
 
   // The shell's sheet closes as its Close or a swipe closes it: an authentication under way ends with it.
@@ -987,6 +1000,7 @@ final class AppModel {
       if reauthenticating { presentSignInResult() }
       else { try await signIn(pending.identity) }
       pendingSignIn = nil; appleAuthorization = nil; error = nil
+      if !signInPending { signInDeferred = false }
       preferences.removeObject(forKey: "pendingAuthMethod"); preferences.removeObject(forKey: "pendingAuthLinked")
       telemetry.event("auth_signed_in", properties: ["method": pending.method, "outcome": pending.linked ? "linked" : "ok"])
     } catch {
@@ -1075,6 +1089,7 @@ final class AppModel {
     do {
       try? await runtime.installation.bind(account: identity.account, token: identity.token)
       setSignInSession(try await runtime.replicas.signIn(account: identity.account, token: identity.token))
+      if !changing { await pauseCleared() }
       if let session = signInSession, !session.isComplete, pendingAdoptions.isEmpty { try await completeAdoption(session) }
       if signInSession?.isComplete == true { try finishCoachAdoption(discard: preferences.bool(forKey: "coachAdoptionDiscard")) }
     }
@@ -1082,14 +1097,24 @@ final class AppModel {
     runtime.updateTelemetryIdentity()
     subscription.sessionRefreshed()
     refreshSubscriptionIfNeeded()
-    if presentResult { presentSignInResult() }
+    // Closed while it finished, a sign-in presents nothing: what the person opened since stands.
+    if presentResult, authGeneration == generation { presentSignInResult() }
+  }
+
+  // A replica says its pause is over a moment after it takes the sign-in again, and until then the account has no token to
+  // read with. What follows that sign-in waits for it, 3 s at most, so a replica that never says so holds no step up.
+  func pauseCleared() async {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(3))
+    while authPaused, ContinuousClock.now < deadline {
+      guard (try? await Task.sleep(for: .milliseconds(20))) != nil else { return }
+    }
   }
 
   // A sign-in from Where to start? on a phone holding nothing brings the account's rooms back (02c); one that brings a paused
   // account back leaves You standing, its status turned.
   func presentSignInResult() {
     if signInSession?.isComplete == false { sheet = .adoption; return }
-    if signInFor == .again { sheet = .you; authSuccess += 1; refresh(); return }
+    if signsInOverYou { sheet = .you; authSuccess += 1; refresh(); return }
     let returning = welcome
     sheet = nil; welcome = false; refresh()
     guard returning, let account, let restore = SignInRestore(method: pendingSignIn?.method ?? "email",
@@ -1293,7 +1318,7 @@ final class AppModel {
     case .ok: identityTaken = false
     case .add: await adopt(.add, asked: asked)
     case .discard: choose("discard", screen: "adoption"); sheet = .discardAdoption
-    case .cancelSignIn: cancelAuthentication(); choose("cancel", screen: "adoption"); sheet = nil
+    case .cancelSignIn: cancelAuthentication(); choose("cancel", screen: "adoption"); sheet = signsInOverYou ? .you : nil
     case .cancelDiscard: choose("cancel", screen: "discard_adoption"); sheet = .adoption
     case .confirmDiscard: await adopt(.discard, asked: asked)
     }
@@ -1333,11 +1358,9 @@ final class AppModel {
     if session.decisions.contains(where: { $0.product == Room.roadmap.rawValue }), adoptionAnswers[Room.roadmap.rawValue] == nil,
       let roadmapRunner = runtime?.roadmapRunner {
       do {
-        let (standing, conversations) = try roadmapRunner.read(RoadmapEntry.scope) {
-          (try $0.repository(RoadmapEntry.self).all(in: .drawn).count { $0.parent == nil }, try $0.repository(RoadmapDomain.CoachThread.self).all(in: .drawn).count)
-        }
+        let standing = try standingRoadmaps()
         roadmapsMadeSignedOut = standing
-        conversationsMadeSignedOut = conversations
+        conversationsMadeSignedOut = try roadmapRunner.read(RoadmapDomain.CoachThread.scope) { try $0.repository(RoadmapDomain.CoachThread.self).all(in: .drawn).count }
         if standing == 0 { adoptionAnswers[Room.roadmap.rawValue] = .add }
       } catch { reportBoundary("auth_adopt", error: error) }
     }
@@ -1373,7 +1396,7 @@ final class AppModel {
     try finishCoachAdoption(discard: discardGym)
     runtime?.updateTelemetryIdentity()
     journal.document = PageDocument(); journal.dirty = false; journal.editing = false
-    signInSession = nil; clearAdoptionAnswers(); sheet = nil; welcome = false; refresh()
+    signInSession = nil; clearAdoptionAnswers(); sheet = signsInOverYou ? .you : nil; welcome = false; refresh()
   }
 
   // `asked` is what the question named when it was shown: the answer applies to those decisions only.

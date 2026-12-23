@@ -746,6 +746,9 @@ import WindmillPlatform
     #expect(identity() == ["Only on this phone", "1 routine"])
     model.journal.type("A page"); model.journal.save(); model.journal.done(); model.refresh()
     #expect(identity() == ["Only on this phone", "1 page, 1 routine"])
+    _ = try RoadmapFixture.plantLearnToSail(try #require(model.runtime).roadmapRunner)
+    #expect(model.roadmap?.roadmaps.isEmpty == true, "The Roadmap room has not been opened in this launch")
+    #expect(identity() == ["Only on this phone", "1 page, 1 routine, 1 roadmap"])
   }
 
   // A paused account signs in again from You: the step stands over it, closing the step leaves You paused, and the account's
@@ -755,7 +758,9 @@ import WindmillPlatform
     let model = try LineageFlowTests().fixture(server, telemetry: recorder)
     let identity = server.identity(email: "again@example.com")
     try await model.signIn(identity)
-    model.sheet = .you; model.signInAgain()
+    model.sheet = .you
+    await model.authenticateApple { [auth = model.runtime!.auth] token in try auth.authorizeFakeApple(token: token) }
+    model.signInAgain()
     #expect(model.sheet == .you && !model.signingInAgain, "A session in force has nothing to sign in again")
 
     server.state.withLock { $0.sessions[identity.token.value] = nil }
@@ -774,8 +779,11 @@ import WindmillPlatform
     #expect(model.signingInAgain, "Its steps stand over You as the doors do")
     await model.sendCode(); model.code = "482913"; await model.verifyCode()
     #expect(model.sheet == .you && !model.signingInAgain && model.account == identity.account)
+    #expect(!model.authPaused, "The step stays up until the pause has cleared, so You never draws it again")
+    await model.loadSignInMethods()
+    #expect(model.signInMethods.map(\.kind) == ["email", "apple"], "You reads the account's doors as it returns")
     for _ in 0..<200 where model.identityStatus != "Backed up" { try await Task.sleep(for: .milliseconds(20)) }
-    #expect(model.identityStatus == "Backed up" && !model.authPaused)
+    #expect(model.identityStatus == "Backed up")
     #expect(recorder.entries.withLock { $0.filter { $0.name == "first_run_choice" }.map(\.properties) } == [
       ["action": "sign_in", "screen": "you"], ["action": "close", "screen": "room_sign_in"], ["action": "sign_in", "screen": "you"]])
   }
