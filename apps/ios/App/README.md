@@ -917,8 +917,8 @@ A conversation's messages are engine records (`thread`, `message`; Coach §9.1) 
 stay on the phone signed out. Each turn runs on this phone on the Coach engine (`apps/ios/Agent`) with gym's host
 and profile (`Coach/Turn/`; gym Coach on the AI service §4): admitted locally (a connection, the replica's first
 pull, 8,000 bytes, one picture), recorded in one engine gesture as the lifter message and the running Coach
-message, and opened with the four context reads (and `get_session` of the open workout during one), the newest
-completed turns and the question, led by the words the bundle carries under `gym/coach`. The records are admitted in
+message, and opened with the newest completed turns, which workout is open when one is, and the question, in the words
+the bundle carries under `gym/coach`: Coach reads the log itself, through its tools. The records are admitted in
 the same span as the check of the seat they are written under, and pass to the engine only once its open has read
 everything: a seat change before then ends them interrupted, and records the engine never took (another turn held it,
 or its open failed) are withdrawn, the question going back to the field. A question asked while the mark still names a

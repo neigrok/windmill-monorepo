@@ -72,9 +72,10 @@ import SyncTesting
     #expect(CoachTestProtocol.state.withLock { $0.requests.isEmpty } && rest.tasks.isEmpty)
   }
 
-  // What Coach read lists one step per call, in order, from its catalog phrase (08.36): a read that served workouts says
-  // how many over which weeks and days, by identity, a write names what it made, and a refused call is no step at all;
-  // the step line under a running answer is the same phrases in order (08.35).
+  // What Coach read lists one step per call, in order, from its catalog phrase (08.36), the reads an app made by itself as
+  // an older turn opened (`context-…`) included: a read that served workouts says how many over which weeks and days, by
+  // identity, a write names what it made, and a refused call is no step at all; the step line under a running answer is the
+  // same phrases in order (08.35).
   @Test func whatCoachReadListsOneStepPerCallInOrder() throws {
     let (h, gym) = fixture()
     #expect(gym.run(CreateExercise(Exercise(id: ID("source-other"), name: "Other", pattern: "press", equipment: "other", stepKg: 2.5)))?.receipt != nil)
@@ -89,8 +90,8 @@ import SyncTesting
       served.saw(session: try #require(gym.sessions.first { $0.id == id }))
     }
     let calls = [
-      AbilityCall(callId: "c1", name: "list_notes", input: nil, outcome: .ok),
-      AbilityCall(callId: "c2", name: "list_sessions", input: nil, outcome: .ok, read: .ids(served)),
+      AbilityCall(callId: "context-list_notes", name: "list_notes", input: nil, outcome: .ok),
+      AbilityCall(callId: "context-list_sessions", name: "list_sessions", input: nil, outcome: .ok, read: .ids(served)),
       AbilityCall(callId: "c3", name: "get_session", input: nil, outcome: .ok, read: .ids(.none)),
       AbilityCall(callId: "c4", name: "save_note", input: nil, outcome: .refused(.seatRequired)),
       AbilityCall(callId: "c5", name: "create_exercise", input: nil, outcome: .ok, created: [RecordRef(type: Exercise.type, id: "source-other")]),
