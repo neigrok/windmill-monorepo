@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::errors::{AccountNameError, FoundValue, IdError};
+use crate::errors::{AccountNameError, IdError};
 use crate::jcs::Canonical;
 use crate::json::Json;
 use crate::limits::{ACCOUNT_ID_BYTES, REQUEST_ID_MAX_BYTES};
@@ -75,8 +75,7 @@ impl RecordId {
                 Json::String(_) => {}
                 Json::Array(parts) if !parts.is_empty() => unvisited.extend(parts.iter()),
                 Json::Null | Json::Bool(_) | Json::Number(_) | Json::Array(_) | Json::Object(_) => {
-                    let found = FoundValue::new(value).to_string();
-                    return Err(IdError::NotAnId(found.into()));
+                    return Err(IdError::NotAnId(value.kind()));
                 }
             }
         }
@@ -751,9 +750,9 @@ mod tests {
         assert_eq!(
             refused,
             [
-                IdError::NotAnId("an array".into()),
-                IdError::NotAnId("an array".into()),
-                IdError::NotAnId("null".into()),
+                IdError::NotAnId("an array"),
+                IdError::NotAnId("an array"),
+                IdError::NotAnId("null"),
             ]
         );
     }

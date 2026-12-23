@@ -1281,7 +1281,7 @@ mod tests {
         );
         assert_eq!(
             refusals[3].to_string(),
-            "state.clock.counter holds 4294967296, not a 32-bit counter"
+            "state.clock.counter holds a number, not a 32-bit counter"
         );
         assert_eq!(
             refusals[14].to_string(),

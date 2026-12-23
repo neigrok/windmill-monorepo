@@ -37,7 +37,6 @@ use sync_memory::session_replicas::MemorySessionReplicas;
 use sync_memory::state::ServerState;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
@@ -45,6 +44,7 @@ use sync_probe::tables::ProbeTables;
 use sync_server::admission::gates::Gates;
 use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::live::hub::LiveHub;
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::store::{Epoch, Store};
 use sync_server::runtimes::TokioRuntime;
 use sync_server::threads::EngineThreads;
@@ -60,7 +60,7 @@ type ProbeEngine<S> = Engine<
     ProbeRules,
     ProbeCommands,
     ProbeInverses,
-    ProbeElsewhere,
+    NothingElsewhere,
     ProbeProjection,
     TokioRuntime,
 >;

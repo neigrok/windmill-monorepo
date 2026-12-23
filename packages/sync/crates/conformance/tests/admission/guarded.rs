@@ -14,13 +14,13 @@ use sync_core::json::Json;
 use sync_core::row::Row;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::ProbeInverses;
-use sync_probe::elsewhere::ProbeElsewhere;
 use sync_probe::projection::ProbeProjection;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, InOrder, Initial, IntentBuilder};
 use sync_server::ports::product::{
     Binding, Change, CommandCall, CommandOutcome, Commands, Declared, Discovery, Effects,
-    IntentView, Locked, Origin, OwnScope, ResolvedPart, RevisionsKept, Rules, ServerDelta,
+    IntentView, Locked, NothingElsewhere, Origin, OwnScope, ResolvedPart, RevisionsKept, Rules,
+    ServerDelta,
 };
 use sync_server::ports::store::Stored;
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -123,14 +123,14 @@ impl Reading {
         Ok(Json::Array(ids.iter().map(RecordId::to_json).collect()))
     }
 
-    fn binding(self) -> Binding<Self, Self, ProbeInverses, ProbeElsewhere, ProbeProjection> {
+    fn binding(self) -> Binding<Self, Self, ProbeInverses, NothingElsewhere, ProbeProjection> {
         let registry = Arc::clone(&self.registry);
         Binding::new(
             Arc::clone(&registry),
             self.clone(),
             self,
             ProbeInverses::new(&registry).unwrap(),
-            ProbeElsewhere::new(),
+            NothingElsewhere,
             ProbeProjection::new(&registry).unwrap(),
             RevisionsKept::Latest(1),
         )

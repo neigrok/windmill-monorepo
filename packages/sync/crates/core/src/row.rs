@@ -63,7 +63,7 @@ impl Row {
 
         let type_name = members.required("t")?;
         let Some(type_name) = type_name.as_str() else {
-            let fault = RecordFault::NotATypeName(type_name.clone());
+            let fault = RecordFault::NotATypeName(type_name.kind());
             return Err(RecordError::new("t", fault));
         };
         let Some(type_decl) = registry.type_decl(type_name) else {
@@ -77,17 +77,17 @@ impl Row {
 
         let seq = members.required("seq")?;
         let Some(seq) = Seq::parse(seq) else {
-            return Err(RecordError::new("seq", RecordFault::NotASeq(seq.clone())));
+            return Err(RecordError::new("seq", RecordFault::NotASeq(seq.kind())));
         };
 
         let rc = members.required("rc")?;
         let Some(rc) = EpochMs::parse(rc) else {
-            return Err(RecordError::new("rc", RecordFault::NotEpochMs(rc.clone())));
+            return Err(RecordError::new("rc", RecordFault::NotEpochMs(rc.kind())));
         };
 
         let ru = members.required("ru")?;
         let Some(ru) = EpochMs::parse(ru) else {
-            return Err(RecordError::new("ru", RecordFault::NotEpochMs(ru.clone())));
+            return Err(RecordError::new("ru", RecordFault::NotEpochMs(ru.kind())));
         };
 
         let record = Record::decode(type_decl, row)?;
@@ -276,10 +276,10 @@ mod tests {
             [
                 "missing member t",
                 r#"t: "widget" is no type the registry declares"#,
-                "id: 7 is neither a string nor a nonempty array of ids",
-                "seq: -1 is not a seq from 0 to 2^53 - 1",
-                "rc: 1.5 is not an epoch ms from 0 to 2^53 - 1",
-                "ru: -1 is not an epoch ms from 0 to 2^53 - 1",
+                "id: a number is neither a string nor a nonempty array of ids",
+                "seq: a number is not a seq from 0 to 2^53 - 1",
+                "rc: a number is not an epoch ms from 0 to 2^53 - 1",
+                "ru: a number is not an epoch ms from 0 to 2^53 - 1",
             ]
         );
     }

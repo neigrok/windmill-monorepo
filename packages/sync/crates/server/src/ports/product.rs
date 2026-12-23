@@ -370,6 +370,62 @@ pub trait Commands<T>: Send + Sync {
     ) -> impl Future<Output = Result<CommandOutcome, RuleError>> + Send;
 }
 
+// For a product declaring no command; a registry that declares one is refused, so no call reaches it unbound.
+pub struct NoCommands(RegistryFingerprint);
+
+impl NoCommands {
+    pub fn new(registry: &Registry) -> Result<Self, BindingError> {
+        let mut products = registry.commands().iter().filter(|command| command.engine().is_none());
+        match products.find(|command| !command.inverse()) {
+            Some(unbound) => Err(BindingError::UnboundCommand(unbound.name().into())),
+            None => Ok(Self(registry.fingerprint())),
+        }
+    }
+}
+
+impl ResolvedPart for NoCommands {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        Some(self.0)
+    }
+}
+
+impl<T> Commands<T> for NoCommands {
+    type Replay = ();
+
+    async fn find_replay<O: OwnScope<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _own: &mut O,
+    ) -> Result<Option<()>, RuleError> {
+        unreachable!("the registry declares no command")
+    }
+
+    async fn declare<D: Discovery<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _discovery: &mut D,
+    ) -> Result<Declared, RuleError> {
+        unreachable!("the registry declares no command")
+    }
+
+    async fn replay<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _replay: (),
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        unreachable!("the registry declares no command")
+    }
+
+    async fn run<L: Locked<T>>(
+        &self,
+        _call: &CommandCall<'_>,
+        _locked: &mut L,
+    ) -> Result<CommandOutcome, RuleError> {
+        unreachable!("the registry declares no command")
+    }
+}
+
 // Global ids a product holds outside every scope, read under the locks of those ids.
 pub trait Elsewhere<T>: Send + Sync {
     fn held<L: Locked<T>>(
@@ -377,6 +433,25 @@ pub trait Elsewhere<T>: Send + Sync {
         keys: &[RecordKey],
         locked: &mut L,
     ) -> impl Future<Output = Result<Vec<RecordKey>, StoreFault>> + Send;
+}
+
+// For a product that holds no global id outside its scopes.
+pub struct NothingElsewhere;
+
+impl ResolvedPart for NothingElsewhere {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
+}
+
+impl<T> Elsewhere<T> for NothingElsewhere {
+    async fn held<L: Locked<T>>(
+        &self,
+        _keys: &[RecordKey],
+        _locked: &mut L,
+    ) -> Result<Vec<RecordKey>, StoreFault> {
+        Ok(Vec::new())
+    }
 }
 
 // A pure projection of the committed admission, written in its commit through the product storage it is handed.
@@ -895,7 +970,7 @@ impl Stamped<Json> {
     // `[value, stamp]`, as a register's wire writes it.
     pub fn decode(register: &Json) -> Result<Self, RecordError> {
         let Some([value, stamp]) = register.as_array() else {
-            let fault = RecordFault::NotARegister(register.clone());
+            let fault = RecordFault::NotARegister(register.kind());
             return Err(RecordError::new("", fault));
         };
         Ok(Self::new(value.clone(), WriteStamp::decode(stamp)?))
@@ -910,7 +985,7 @@ impl Stamped<LifeState> {
     // `['alive'|'dead', stamp]`, as a life's wire writes it.
     pub fn decode(life: &Json) -> Result<Self, RecordError> {
         let Some([state, stamp]) = life.as_array() else {
-            return Err(RecordError::new("", RecordFault::NotALife(life.clone())));
+            return Err(RecordError::new("", RecordFault::NotALife(life.kind())));
         };
         Ok(Self::new(
             LifeState::decode(state)?,
@@ -979,7 +1054,7 @@ impl ServerDelta {
 
         let type_name = members.required("t")?;
         let Some(type_name) = type_name.as_str() else {
-            let fault = RecordFault::NotATypeName(type_name.clone());
+            let fault = RecordFault::NotATypeName(type_name.kind());
             return Err(RecordError::new("t", fault));
         };
         let Some(type_decl) = registry.type_decl(type_name) else {
@@ -1020,7 +1095,7 @@ impl ServerDelta {
                     }
                     Part::Serials => Serial::parse(written)
                         .ok_or_else(|| {
-                            RecordError::new("", RecordFault::NotASerial(written.clone()))
+                            RecordError::new("", RecordFault::NotASerial(written.kind()))
                         })
                         .and_then(|serial| decoded.with_serial(field, serial)),
                 };
@@ -1572,6 +1647,31 @@ mod tests {
             types.join(", ")
         );
         Arc::new(Registry::load(&Json::parse(document.as_bytes()).unwrap()).unwrap())
+    }
+
+    #[test]
+    fn a_product_binds_no_command_only_where_its_registry_declares_none_and_answers_that_registry()
+    {
+        let documents = [
+            include_bytes!("../../../../../api-contract/gym/sync/gym.registry.json").as_slice(),
+            include_bytes!("../../../../../api-contract/journal/sync/journal.registry.json")
+                .as_slice(),
+        ];
+        let registries =
+            documents.map(|document| Registry::load(&Json::parse(document).unwrap()).unwrap());
+
+        let bound = registries.each_ref().map(|registry| {
+            NoCommands::new(registry).map(|commands| commands.registry_fingerprint())
+        });
+
+        let [_, journal] = registries;
+        assert_eq!(
+            bound,
+            [
+                Err(BindingError::UnboundCommand("gym.applyProposal".into())),
+                Ok(Some(journal.fingerprint())),
+            ]
+        );
     }
 
     #[test]

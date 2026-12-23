@@ -9,7 +9,7 @@ use actions::edit_account::EditAccount;
 use actions::edit_tree::EditTree;
 use actions::edits::StoreEdits;
 use actions::reads::StoreReads;
-use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
+use binding::binding::{RoadmapBinding, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use domain::addresses::AppOrigin;
@@ -38,6 +38,7 @@ use sync_server::admission::gates::Gates;
 use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::errors::{OpenError, StoreFault};
 use sync_server::ports::clock::{Clock, Entropy};
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::store::{Account, Epoch, Store};
 use sync_server::runtimes::TokioRuntime;
 use sync_server::threads::EngineThreads;
@@ -50,7 +51,7 @@ type Calls = EngineCalls<
         RoadmapRules,
         RoadmapCommands,
         RoadmapInverses,
-        RoadmapElsewhere,
+        NothingElsewhere,
         RoadmapProjection<UnreadTables, UnreadTables, UnreadTables>,
         TokioRuntime,
     >,

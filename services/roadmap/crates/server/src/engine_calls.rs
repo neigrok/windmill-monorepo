@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use actions::calls::{CallPlace, PlannedCalls, ServerCalls};
 use actions::errors::CallFailure;
-use binding::binding::{RoadmapElsewhere, RoadmapProjection};
+use binding::binding::RoadmapProjection;
 use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
 use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedRefusal};
 use binding::codec::RecordCodec;
@@ -23,7 +23,7 @@ use sync_server::engine::Engine;
 use sync_server::errors::{CallError, EngineRefusal};
 use sync_server::ports::call::CallAdmits;
 use sync_server::ports::inverse::Inverses;
-use sync_server::ports::product::{Commands, Elsewhere, Projection, Rules};
+use sync_server::ports::product::{Commands, Elsewhere, NothingElsewhere, Projection, Rules};
 use sync_server::ports::runtime::Runtime;
 use sync_server::ports::store::Store;
 use sync_server::runtimes::TokioRuntime;
@@ -74,7 +74,7 @@ pub type ServedCalls = EngineCalls<
         RoadmapRules,
         RoadmapCommands,
         RoadmapInverses,
-        RoadmapElsewhere,
+        NothingElsewhere,
         RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
         TokioRuntime,
     >,

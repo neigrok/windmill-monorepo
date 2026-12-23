@@ -5,7 +5,7 @@ use actions::calls::{CallPlace, PlannedCalls, ServerCalls};
 use actions::claim_listing_refresh::ClaimListingRefresh;
 use actions::errors::CallFailure;
 use actions::refresh_listing::RefreshListing;
-use binding::binding::{RoadmapBinding, RoadmapElsewhere, RoadmapProjection};
+use binding::binding::{RoadmapBinding, RoadmapProjection};
 use binding::calls::built::{BuiltAdmits, BuiltCall, CallAnswer};
 use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedRefusal};
 use binding::codec::RecordCodec;
@@ -39,7 +39,7 @@ use sync_server::admission::gates::Gates;
 use sync_server::engine::{Engine as SyncEngine, EngineClock, ServedStore};
 use sync_server::ports::call::{FixedIntent, InOrder};
 use sync_server::ports::clock::Clock;
-use sync_server::ports::product::Binding;
+use sync_server::ports::product::{Binding, NothingElsewhere};
 use sync_server::ports::store::{ReadTransaction, Store};
 use sync_server::runtimes::InlineRuntime;
 
@@ -51,7 +51,7 @@ impl
         RoadmapRules,
         RoadmapCommands,
         RoadmapInverses,
-        RoadmapElsewhere,
+        NothingElsewhere,
         RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
     > for ProjectedAdmission
 {
@@ -64,7 +64,7 @@ impl
             RoadmapRules,
             RoadmapCommands,
             RoadmapInverses,
-            RoadmapElsewhere,
+            NothingElsewhere,
             RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
         >,
         StateError,
@@ -223,7 +223,7 @@ pub type Engine<'c> = CorpusEngine<
     RoadmapRules,
     RoadmapCommands,
     RoadmapInverses,
-    RoadmapElsewhere,
+    NothingElsewhere,
     Projection,
     KeptSection,
 >;
@@ -390,7 +390,7 @@ pub type EngineBeside = SyncEngine<
     RoadmapRules,
     RoadmapCommands,
     RoadmapInverses,
-    RoadmapElsewhere,
+    NothingElsewhere,
     Projection,
     InlineRuntime,
 >;

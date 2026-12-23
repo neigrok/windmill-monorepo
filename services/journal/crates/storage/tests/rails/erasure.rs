@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use binding::binding::{NoCommands, NothingElsewhere};
 use binding::projection::JournalProjection;
 use binding::rules::JournalRules;
 use echoes::echo_page::{Derivation, DueCause, EchoPage, Settlement};
@@ -18,7 +17,7 @@ use sync_core::json::Json;
 use sync_core::seq::IntentNumber;
 use sync_postgres::store::PgProductStorage;
 use sync_server::ports::inverse::NoInverses;
-use sync_server::ports::product::{Origin, Projection};
+use sync_server::ports::product::{NoCommands, NothingElsewhere, Origin, Projection};
 use sync_server::ports::store::{Batch, Store, WriteTransaction};
 
 use crate::postgres::{find_all, tables, with_postgres};

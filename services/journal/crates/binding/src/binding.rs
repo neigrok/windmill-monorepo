@@ -2,15 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use sync_core::declarations::registry::Registry;
-use sync_core::digest::RegistryFingerprint;
-use sync_core::id::RecordKey;
 use sync_core::json::Json;
 use sync_core::limits::ByteCount;
-use sync_server::errors::{BindingError, RuleError, StoreFault};
 use sync_server::ports::inverse::NoInverses;
 use sync_server::ports::product::{
-    Binding, CommandCall, CommandOutcome, Commands, Declared, Discovery, Elsewhere, Locked,
-    OwnScope, ResolvedPart, RevisionsKept, TypeTable,
+    Binding, NoCommands, NothingElsewhere, RevisionsKept, TypeTable,
 };
 use sync_server::revisions::RevisionBudget;
 
@@ -76,80 +72,5 @@ impl JournalBinding {
             Self::revisions_kept(),
         )?;
         Ok(binding)
-    }
-}
-
-// Every write of a page is a plain one. The engine refuses a command the registry does not declare before it asks.
-pub struct NoCommands(RegistryFingerprint);
-
-impl NoCommands {
-    pub fn new(registry: &Registry) -> Result<Self, BindingError> {
-        let mut commands = registry.commands().iter();
-        match commands.find(|command| command.engine().is_none() && !command.inverse()) {
-            Some(unbound) => Err(BindingError::UnboundCommand(unbound.name().into())),
-            None => Ok(Self(registry.fingerprint())),
-        }
-    }
-}
-
-impl ResolvedPart for NoCommands {
-    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
-        Some(self.0)
-    }
-}
-
-impl<T> Commands<T> for NoCommands {
-    type Replay = ();
-
-    async fn find_replay<O: OwnScope<T>>(
-        &self,
-        _call: &CommandCall<'_>,
-        _own: &mut O,
-    ) -> Result<Option<()>, RuleError> {
-        unreachable!("the registry declares no command")
-    }
-
-    async fn declare<D: Discovery<T>>(
-        &self,
-        _call: &CommandCall<'_>,
-        _discovery: &mut D,
-    ) -> Result<Declared, RuleError> {
-        unreachable!("the registry declares no command")
-    }
-
-    async fn replay<L: Locked<T>>(
-        &self,
-        _call: &CommandCall<'_>,
-        _replay: (),
-        _locked: &mut L,
-    ) -> Result<CommandOutcome, RuleError> {
-        unreachable!("the registry declares no command")
-    }
-
-    async fn run<L: Locked<T>>(
-        &self,
-        _call: &CommandCall<'_>,
-        _locked: &mut L,
-    ) -> Result<CommandOutcome, RuleError> {
-        unreachable!("the registry declares no command")
-    }
-}
-
-// Journal holds no id outside its scopes.
-pub struct NothingElsewhere;
-
-impl ResolvedPart for NothingElsewhere {
-    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
-        None
-    }
-}
-
-impl<T> Elsewhere<T> for NothingElsewhere {
-    async fn held<L: Locked<T>>(
-        &self,
-        _keys: &[RecordKey],
-        _locked: &mut L,
-    ) -> Result<Vec<RecordKey>, StoreFault> {
-        Ok(Vec::new())
     }
 }

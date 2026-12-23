@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use binding::binding::{BoundJournal, JournalBinding, NoCommands, NothingElsewhere};
+use binding::binding::{BoundJournal, JournalBinding};
 use binding::projection::JournalProjection;
 use binding::rules::JournalRules;
 use sync_conformance::families::admit::AdmitProduct;
@@ -8,6 +8,7 @@ use sync_core::json::Json;
 use sync_memory::errors::{StateError, StateFault};
 use sync_memory::state::ServerState;
 use sync_server::ports::inverse::NoInverses;
+use sync_server::ports::product::{NoCommands, NothingElsewhere};
 use sync_server::ports::store::Store;
 
 use crate::section::JournalSection;
