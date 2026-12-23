@@ -570,7 +570,8 @@ the act out through the room's door (`take(_:)`), one write after another:
   *Discard* at a sign-out. An editor the room no longer holds keeps nothing: a field may give its last word, corrected by
   the keyboard, after *Create* ended its draft.
 - **The check writes everything typed**: a note by the kit's own `Draft<StepNote>`, which merges it, then the rest as one
-  gesture, which lets the kept draft go. Return on a new subtask or link writes that line alone, and a pick in Details its
+  gesture, which lets the kept draft go. On a step deleted elsewhere the rest goes first, which brings the step back, and
+  the note after it. Return on a new subtask or link writes that line alone, and a pick in Details its
   own part, whatever else is still being typed. A link typed in Details and left waits on the page for the check. Refused or
   failed, the words stay and the line at the foot says so (`UnsavedLine`), or that the choice was not made, and VoiceOver
   hears it.

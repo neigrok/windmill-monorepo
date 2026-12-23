@@ -227,7 +227,8 @@ struct ChoiceName: View {
 }
 
 // Links, the ones the step shares, each opening its address, renamed where it stands or deleted, and a place for a new one
-// at the end; under them the ones that are the person's alone.
+// at the end; under them the ones that are the person's alone. A line being written on the step's card stays there, and this
+// list takes none beside it.
 struct StepLinks: View {
   let roadmap: RoadmapModel
   let editor: StepEditor
@@ -235,6 +236,7 @@ struct StepLinks: View {
   @FocusState private var focused: StepField?
 
   var body: some View {
+    let takesLine = editor.draft.line.map { $0.kind == .shared } ?? true
     List {
       Group {
         ForEach(Array(editor.fields.links.enumerated()), id: \.offset) { link in
@@ -244,7 +246,7 @@ struct StepLinks: View {
             shared(link.element)
           }
         }
-        if editor.draft.line?.renames == nil, editor.takesLink { LineField(editor: editor, kind: .shared, focused: $focused, starts: $starts) }
+        if takesLine, editor.draft.line?.renames == nil, editor.takesLink { LineField(editor: editor, kind: .shared, focused: $focused, starts: $starts) }
         if !editor.workspace.links.isEmpty {
           StepSectionHeader(title: "Only you").frame(maxHeight: .infinity, alignment: .bottom)
           ForEach(editor.workspace.links) { link in
@@ -255,7 +257,7 @@ struct StepLinks: View {
     }.listStyle(.plain).environment(\.defaultMinListRowHeight, RoomSpace.minimumTarget).scrollContentBackground(.hidden)
       .navigationTitle("Links").navigationBarTitleDisplayMode(.inline).roomBar(.roadmap)
       .reachBand {
-        if focused == .line || editor.writesLine {
+        if takesLine, focused == .line || editor.writesLine {
           EditBar(editor: editor, saves: editor.draft.line?.isReady == true) {
             focused = nil
             editor.dropLine()

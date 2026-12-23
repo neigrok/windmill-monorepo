@@ -56,7 +56,7 @@ extension RoadmapModel {
     default: .none
     }
     return Belongings(subtree: subtree, note: workspace.note != nil, subtasks: workspace.subtasks.count, links: workspace.links.count,
-                      words: keptDrafts(goingWith: row.id).contains { !$0.words.isEmpty })
+                      words: shown.map { keepsWords(of: row.id, in: $0.id.description) } ?? false)
   }
 
   // The steps elsewhere that open the roadmap `roadmap` or one under it. None until the phone has read every roadmap of the

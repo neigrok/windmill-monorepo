@@ -162,11 +162,12 @@ public struct StepDraft: Equatable, Sendable {
   public var deletesNote: Bool { TextSpec.isBlank(held.note) && !TextSpec.isBlank(base.note) }
 
   // The step read anew, changed here or by another device. What the person left alone follows it; a name or a description
-  // they typed stays theirs, to be written over it, and a note keeps the text they typed over, which its save merges by.
+  // they typed stays theirs, to be written over it, and a note keeps the text they typed over, which its save merges by,
+  // unless the step already holds what they typed.
   // `items` are the ids of the person's own subtasks and links of the step.
   public mutating func follow(_ now: Held, items: Set<String>) {
     var followed = standing(over: now)
-    if held.note != base.note { followed.base.note = base.note }
+    if held.note != base.note, held.note != now.note { followed.base.note = base.note }
     followed.line = line?.following(now, from: base, items: items)
     self = followed
   }
@@ -265,12 +266,14 @@ extension StepDraft {
     switch act {
     case .confirm:
       guard isReady else { return nil }
+      guard stands else {
+        // The step comes back before its note is written, which alone would lie under a step nobody sees.
+        let rest = restTaken(in: tree)
+        return [rest, rest.left?.noteTaken(in: tree)].compactMap { $0 }
+      }
       let note = noteTaken(in: tree)
-      var whole = note?.left ?? self
-      whole.takeLine()
-      let left = isNew ? nil : StepDraft(of: step, holding: whole.held)
-      let step = Taken(write: .acts(whole.acts(in: tree, leaving: left), of: whole), left: left)
-      return note.map { [$0, step] } ?? [step]
+      let rest = (note?.left ?? self).restTaken(in: tree)
+      return [note, rest].compactMap { $0 }
     case .note:
       guard stands else { return nil }
       return noteTaken(in: tree).map { [$0] } ?? []
@@ -310,6 +313,19 @@ extension StepDraft {
     var now = base
     now.note = held.note
     return Taken(write: .note(note), left: standing(over: now))
+  }
+
+  // Everything but the note, which the draft left holds as the person typed it; a new step's draft ends with it.
+  func restTaken(in tree: ID<RoadmapEntry>) -> Taken {
+    var whole = self
+    whole.takeLine()
+    guard !isNew else { return Taken(write: .acts(whole.acts(in: tree), of: whole), left: nil) }
+
+    var now = whole.held
+    now.note = base.note
+    var left = StepDraft(of: step, holding: now)
+    left.held.note = held.note
+    return Taken(write: .acts(whole.acts(in: tree, leaving: left), of: whole), left: left)
   }
 
   // One part of the step alone, a line of the person's own or a change of what the step holds. New Step's draft takes it.
@@ -423,20 +439,26 @@ public struct StepDrafts: Sendable {
   }
 
   // The drafts that can be written no more where they were typed, each with why. A roadmap the device has yet to bring or
-  // to read looks like one that went, so none is lost until the person's list has come whole and the account reads every
-  // roadmap it holds.
+  // to read looks like one that went, so none is lost until the person's list has come whole, and then none of a roadmap
+  // the list holds and the account does not know yet.
   public static func lost(of account: RoadmapAccount, in list: Reader) throws -> [(tree: ID<RoadmapEntry>, draft: StepDraft, reason: CannotLand.Reason)] {
-    let listed = try list.repository(RoadmapEntry.self).all(in: .drawn)
-    guard try list.isAnonymous || list.firstPullComplete(), listed.allSatisfy({ account.byId[$0.id.description]?.read == .loaded }) else { return [] }
-    return try all(in: list).compactMap { tree, draft in draft.lost(in: tree, of: account).map { (tree, draft, $0) } }
+    guard try list.isAnonymous || list.firstPullComplete() else { return [] }
+    let roadmaps = list.repository(RoadmapEntry.self)
+    return try all(in: list).compactMap { tree, draft in
+      if account.location(of: tree.description).standing == .unknown, try roadmaps.find(tree, in: .drawn) != nil { return nil }
+      return draft.lost(in: tree, of: account).map { (tree, draft, $0) }
+    }
   }
 
-  // The drafts a step's delete takes with it: its own, and those of the steps of every roadmap under it.
-  public static func going(with step: ID<RoadmapStep>, of tree: ID<RoadmapEntry>, in account: RoadmapAccount, from list: Reader) throws -> [StepDraft] {
+  // The drafts a delete takes with it: a step's own, or where it names none those of every step of the roadmap, and those of
+  // the steps of every roadmap under it.
+  public static func going(with step: ID<RoadmapStep>? = nil, of tree: ID<RoadmapEntry>, in account: RoadmapAccount, from list: Reader) throws -> [StepDraft] {
     try all(in: list).filter { (each: (tree: ID<RoadmapEntry>, draft: StepDraft)) -> Bool in
-      guard each.tree != tree else { return each.draft.step == step }
+      guard each.tree != tree else { return step == nil || each.draft.step == step }
       let way = account.location(of: each.tree.description).place?.path ?? []
-      return way.contains { $0.tree.utf8.elementsEqual(tree.description.utf8) && $0.step.utf8.elementsEqual(step.description.utf8) }
+      return way.contains { down in
+        down.tree.utf8.elementsEqual(tree.description.utf8) && (step.map { down.step.utf8.elementsEqual($0.description.utf8) } ?? true)
+      }
     }.map(\.draft)
   }
 

@@ -42,7 +42,7 @@ struct DeleteQuestion: ViewModifier {
   }
 
   static var unsaved: String {
-    String(localized: "Your unsaved words go too.", comment: "The delete question of a step or of several: what the person typed of them and has not saved goes with them")
+    String(localized: "Your unsaved words go too.", comment: "A delete's question, of a step, of several or of a roadmap: what the person typed there and has not saved goes too")
   }
 
   // The step's belongings as one sentence: its subtree's steps first, then its note, its subtasks and its links; none where
@@ -209,9 +209,9 @@ struct DeleteKindQuestion: ViewModifier {
   }
 }
 
-// A roadmap's, on Roadmap Details' Delete Roadmap or the roadmap's row in All Roadmaps: what else goes, until the phone has
-// read every roadmap of the person's nothing, as a count from fewer would say less than goes, and once those reads land
-// the steps elsewhere that open it.
+// A roadmap's, on Roadmap Details' Delete Roadmap or the roadmap's row in All Roadmaps: what else goes. The words typed in it
+// and not saved do, and the steps elsewhere that open it, once the phone has read every roadmap of the person's, as a count
+// from fewer would say less than goes.
 struct DeleteRoadmapQuestion: ViewModifier {
   let roadmap: RoadmapModel
   let asked: (name: String, message: String)?
@@ -223,7 +223,7 @@ struct DeleteRoadmapQuestion: ViewModifier {
       asked = nil
       return
     }
-    asked = (listed.name, Self.message(openers: roadmap.openers(of: listed.id)))
+    asked = (listed.name, Self.message(openers: roadmap.openers(of: listed.id), words: roadmap.keepsWords(in: listed.id)))
   }
 
   func body(content: Content) -> some View {
@@ -235,8 +235,8 @@ struct DeleteRoadmapQuestion: ViewModifier {
     }
   }
 
-  static func message(openers: RoadmapModel.Openers?) -> String {
-    let final = String(localized: "You can’t undo this.")
+  static func message(openers: RoadmapModel.Openers?, words: Bool) -> String {
+    let final = [words ? DeleteQuestion.unsaved : nil, String(localized: "You can’t undo this.")].compactMap { $0 }.joined(separator: " ")
     guard let openers, openers.steps > 0 else { return final }
     return String(localized: "\(cost(openers)). \(final)", comment: "A roadmap's delete question: what else goes, then that the delete is final")
   }

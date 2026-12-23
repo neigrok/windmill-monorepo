@@ -19,17 +19,17 @@ extension RoadmapModel {
     }
   }
 
-  // The drafts the device keeps that a step's delete takes with it, the ones of the steps under it included.
-  func keptDrafts(goingWith step: String) -> [StepDraft] {
-    guard let tree = shown?.id else { return [] }
+  // Whether the device keeps words the person typed and has not saved that a delete takes with it: a step's, or where it
+  // names none a whole roadmap's, those of the roadmaps under it included.
+  func keepsWords(of step: String? = nil, in roadmap: String) -> Bool {
     let account = self.account
     do {
-      return try runner.read(RoadmapEntry.scope) { (list: Reader) throws -> [StepDraft] in
-        try StepDrafts.going(with: ID(RecordID(step)), of: tree, in: account, from: list)
+      return try runner.read(RoadmapEntry.scope) { (list: Reader) throws -> Bool in
+        try StepDrafts.going(with: step.map { ID(RecordID($0)) }, of: ID(RecordID(roadmap)), in: account, from: list).contains { !$0.words.isEmpty }
       }
     } catch {
       report(read: error)
-      return []
+      return false
     }
   }
 

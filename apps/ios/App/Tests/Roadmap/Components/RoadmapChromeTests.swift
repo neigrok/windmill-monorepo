@@ -100,11 +100,13 @@ import SyncCore
     ])
   }
 
-  // Roadmap · iOS 01.10: a roadmap's delete says what else goes, once it is known, and that it is final.
+  // Roadmap · iOS 01.10: a roadmap's delete says what else goes, once it is known, the words not saved, and that it is final.
   @Test func aRoadmapsDeleteQuestionEndsBySayingItIsFinal() {
     let openers = [nil, RoadmapModel.Openers(steps: 0, roadmaps: [], subtrees: false), RoadmapModel.Openers(steps: 1, roadmaps: ["Holidays"], subtrees: false)]
-    #expect(openers.map(DeleteRoadmapQuestion.message) == [
+    #expect(openers.map { DeleteRoadmapQuestion.message(openers: $0, words: false) } == [
       "You can’t undo this.", "You can’t undo this.", "Also removes the step that opens it in Holidays. You can’t undo this.",
     ])
+    #expect(DeleteRoadmapQuestion.message(openers: openers[2], words: true)
+      == "Also removes the step that opens it in Holidays. Your unsaved words go too. You can’t undo this.")
   }
 }

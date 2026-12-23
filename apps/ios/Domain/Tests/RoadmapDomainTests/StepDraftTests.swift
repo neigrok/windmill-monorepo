@@ -18,9 +18,9 @@ struct StepDraftTests {
     try phone.runner.read(RoadmapEntry.scope) { (account: Reader) throws -> [StepDraft] in try StepDrafts(of: tree, in: account).drafts }
   }
 
-  // Every draft the device lists as lost, by its reason and its words.
-  static func lost(on phone: Harness) throws -> [String] {
-    let account = try account(on: phone)
+  // Every draft the device lists as lost, by its reason and its words, to an account read before or as it reads now.
+  static func lost(on phone: Harness, to read: RoadmapAccount? = nil) throws -> [String] {
+    let account = try read ?? account(on: phone)
     return try phone.runner.read(RoadmapEntry.scope) { (list: Reader) throws -> [String] in
       try StepDrafts.lost(of: account, in: list).map { "\($0.reason.rawValue): \($0.draft.words.joined(separator: ", "))" }
     }
@@ -107,6 +107,10 @@ struct StepDraftTests {
     #expect(Self.words(draft.held) == ["Bigger task", "Typed", "plum", "", "Original note, typed on"])
     #expect(Self.words(draft.base) == ["Bigger task", "Changed elsewhere", "plum", "", "Original note"])
     #expect(draft.isChanged)
+
+    // The note reached the step as it was typed, and none of it waits any more.
+    draft.follow(StepDraft.Held(fields: changed.fields, note: "Original note, typed on"), items: ["subtask1"])
+    #expect(draft.words == ["Typed", "Small task, typed on"])
   }
 
   @Test func aPartWrittenAloneLeavesTheOtherWordsStandingOverIt() {
@@ -166,12 +170,41 @@ struct StepDraftTests {
     #expect(try draft.lost(in: tree, of: Self.account(on: phone)) == .stepDeleted)
 
     draft.followDeletion()
-    try Self.take(.confirm, of: draft, stands: false, in: tree, on: phone)
+    let left = try Self.take(.confirm, of: draft, stands: false, in: tree, on: phone)
 
+    #expect(left?.isChanged == false)
     #expect(Set(try phone.drawn(RoadmapStep.self, in: tree.tree).map(\.label)) == ["Basics", "Small task"])
     #expect(try phone.drawn(StepNote.self, in: tree.overlay).map(\.text) == ["Typed on the phone"])
-    #expect(try Self.drafts(of: tree, on: phone).isEmpty)
     #expect(try draft.lost(in: ID("t_0123456789abcdef"), of: Self.account(on: phone)) == .roadmapDeleted)
+  }
+
+  // A step comes back before its note is written. While it is gone a failed write leaves no note under it, and one that
+  // fails once it is back leaves the note typed on the step, to be confirmed there.
+  @Test func aStepDeletedElsewhereComesBackBeforeItsNote() throws {
+    let phone = RoadmapsTests.phone()
+    let (tree, _) = try RoadmapsTests.rooted(on: phone)
+    let small = try Self.smallTaskGone(from: tree, on: phone)
+    var draft = StepDraft(of: small, holding: StepDraft.Held(fields: StepDraftFields(label: "Small task", color: "terracotta")))
+    draft.held.note = "Typed note"
+    draft.followDeletion()
+    try Self.keep(draft, in: tree, on: phone)
+
+    phone.failNextCommit()
+    #expect(throws: (any Error).self) { try Self.take(.confirm, of: draft, stands: false, in: tree, on: phone) }
+    #expect(try phone.drawn(StepNote.self, in: tree.overlay).isEmpty)
+    #expect(try Self.lost(on: phone) == ["stepDeleted: Small task, Typed note"])
+
+    guard case .acts(let acts, of: _)? = draft.taking(.confirm, stands: false, in: tree)?.first?.write else {
+      throw ContractError("the step does not come back first")
+    }
+    _ = try phone.runner.runComposed(acts)
+    let kept = try Self.drafts(of: tree, on: phone)
+    #expect(try Self.drawn(tree, on: phone) == ["Basics |  | ", "Small task |  | "])
+    #expect(kept.map(\.words) == [["Typed note"]])
+
+    try Self.take(.confirm, of: kept[0], in: tree, on: phone)
+    #expect(try phone.drawn(StepNote.self, in: tree.overlay).map(\.text) == ["Typed note"])
+    #expect(try Self.drafts(of: tree, on: phone).isEmpty)
   }
 
   @Test func aStepAndARoadmapDeletedHereTakeTheirDraftsWithThem() throws {
@@ -318,7 +351,8 @@ struct StepDraftTests {
     try Self.keep(draft, in: made.subtree, on: phone)
     let account = try Self.account(on: phone)
     let going = try phone.runner.read(RoadmapEntry.scope) { (list: Reader) in try StepDrafts.going(with: small, of: tree, in: account, from: list) }
-    #expect(going == [draft])
+    let goingWithAll = try phone.runner.read(RoadmapEntry.scope) { (list: Reader) in try StepDrafts.going(of: tree, in: account, from: list) }
+    #expect(going == [draft] && goingWithAll == [draft])
     #expect(try Self.lost(on: phone).isEmpty)
 
     _ = try tablet.runner.runAct(DeleteStep(tree: tree, step: small))
@@ -342,7 +376,7 @@ struct StepDraftTests {
     #expect(try Self.lost(on: back).isEmpty)
     phone.sync()
     back.sync()
-    #expect(try back.runner.read(RoadmapEntry.scope) { (list: Reader) in try StepDrafts.lost(of: early, in: list) }.isEmpty)
+    #expect(try Self.lost(on: back, to: early).isEmpty)
     #expect(try Self.lost(on: back).isEmpty)
 
     _ = try phone.runner.runAct(DeleteRoadmap(tree: tree))
@@ -350,6 +384,28 @@ struct StepDraftTests {
     back.sync()
 
     #expect(try Self.lost(on: back) == ["roadmapDeleted: Typed before the sign-out"])
+  }
+
+  // Words listed as lost stay listed while the phone has yet to read a roadmap the tablet has just made.
+  @Test func aRoadmapOnItsWayHidesNothingThatIsLost() throws {
+    let phone = RoadmapsTests.phone()
+    let (tree, basics) = try RoadmapsTests.rooted(on: phone)
+    let tablet = phone.device()
+    phone.sync()
+    var draft = StepDraft(of: basics, holding: StepDraft.Held(fields: StepDraftFields(label: "Basics", color: "terracotta")))
+    draft.held.fields.description = "Typed before it went"
+    try Self.keep(draft, in: tree, on: phone)
+    _ = try tablet.runner.runAct(DeleteRoadmap(tree: tree))
+    tablet.leave()
+    phone.sync()
+    let early = try Self.account(on: phone)
+    #expect(try Self.lost(on: phone, to: early) == ["roadmapDeleted: Typed before it went"])
+
+    _ = try tablet.runner.runAct(CreateRoadmap(title: "Made elsewhere"))
+    tablet.leave()
+    phone.sync()
+
+    #expect(try Self.lost(on: phone, to: early) == ["roadmapDeleted: Typed before it went"])
   }
 
   @Test func aNewStepsDraftTakesALinkAsItsOwnAndCreateWritesItAll() throws {

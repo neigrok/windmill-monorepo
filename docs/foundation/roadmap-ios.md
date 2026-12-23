@@ -105,9 +105,9 @@ Activity and the web demo. The public gallery of other people's roadmaps, which 
   - The step changed elsewhere: what the person left alone follows it, a name or a description they typed is written over
     it, and a note merges.
   - The step was deleted elsewhere: its open page stays with the words and says so; the check alone writes, and brings the
-    step back with them, and the cross lets both go. With no page open, or with the roadmap gone, alone or with the step
-    that owned it, the words are listed in Set Aside, once the account's list has come whole and each roadmap in it is
-    read, which alone says what went.
+    step back with them, its note last, and the cross lets both go. With no page open, or with the roadmap gone, alone or
+    with the step that owned it, the words are listed in Set Aside, once the account's list has come whole. A roadmap the
+    list holds and the phone has yet to read is not gone.
 - **A limit** is checked where the gesture is made: a loop, a seventh kind, a hue already worn, a
   roadmap that is full. The gesture is refused there, and the design says how that shows.
 - **A change that met one made elsewhere** is told once, at the foot and in the footer the design

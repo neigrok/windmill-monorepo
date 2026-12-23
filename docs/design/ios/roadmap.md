@@ -147,9 +147,9 @@ told by its receipt in the conversation, and nothing takes it back but an ordina
   elsewhere is set aside and listed in one place, with *Copy* and *Discard*. A limit is refused where the gesture is
   made, in a popover over the control, which stays in sight.
 - **No Undo.** The delete of a step, a roadmap or a kind asks once, names what goes with it, says *You can’t undo
-  this.* and is written at once. Where words of the step were typed and not saved, its question says *Your unsaved
-  words go too.* A note emptied and checked asks once too; a subtask or a link goes with its swipe, without a
-  question. A completed step is reset, by the same ring or in *Complete*'s place for two seconds, and by *Reset* after
+  this.* and is written at once. Where words of the step, or of any in the roadmap, were typed and not saved, the
+  question says *Your unsaved words go too.* A note emptied and checked asks once too; a subtask or a link goes with its
+  swipe, without a question. A completed step is reset, by the same ring or in *Complete*'s place for two seconds, and by *Reset* after
   that. Every other change is taken back by an ordinary edit.
 - **Signed out is first class.** Everything works on the phone's copy with no banner. Where signed out and
   signed in differ — Share, Fork, the sign-in question — both are drawn. *Activity* and a step's

@@ -108,7 +108,9 @@ struct RoadmapStepPage: View {
             focused = nil
             editor.confirm()
           } between: {
-            if focused == .line, editor.draft.line?.renames == nil { LineKinds(editor: editor) { starts = .note } }
+            if focused == .line, let line = editor.draft.line, line.kind != .shared, line.renames == nil {
+              LineKinds(editor: editor) { starts = .note }
+            }
           }.modifier(DiscardQuestion(editor: editor, isShown: isShown)).modifier(DeleteNoteQuestion(editor: editor, saves: true, isShown: isShown))
         } else if roadmap.owns {
           StepFoot(roadmap: roadmap, row: row)

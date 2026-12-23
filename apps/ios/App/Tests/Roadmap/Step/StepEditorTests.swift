@@ -822,11 +822,11 @@ import SyncTesting
   }
 
   // Delete Step takes what was typed of the step and not saved, so its question says so, whether the step was asked of on
-  // its page or on the Board, where the words are the device's.
-  @Test func aStepsDeleteNamesTheWordsNotSaved() async throws {
+  // its page or on the Board, where the words are the device's. So does Delete Roadmap's.
+  @Test func aDeleteNamesTheWordsNotSaved() async throws {
     let (engine, runner, memory, suite) = phone(account: nil)
     defer { memory.removePersistentDomain(forName: suite) }
-    _ = try learnToSail(on: engine, runner)
+    let sail = try learnToSail(on: engine, runner)
     let model = room(engine, runner, memory)
     model.roomOpened()
     await shows(model, board: ["3 of 8", "upNext: Read the wind, Tie a bowline", "locked: Leave the dock, Sail a triangle, Sail solo",
@@ -846,6 +846,10 @@ import SyncTesting
     #expect(asked() == "Your unsaved words go too. You can’t undo this.")
     #expect(DeleteStepsQuestion.message([tie, wind], in: model) == "Your unsaved words go too. You can’t undo this.")
     #expect(DeleteStepsQuestion.message([wind], in: model) == "You can’t undo this.")
+    model.askDelete(try #require(model.shown?.listed), from: .details)
+    #expect(DeleteRoadmapQuestion(roadmap: model, row: nil).asked?.message == "Your unsaved words go too. You can’t undo this.")
+    model.answer(delete: true)
+    #expect(model.keptDrafts(of: sail.tree)?.drafts.isEmpty == true)
   }
 
   // Words typed before a sign-out are their account's: they count among the work it has not taken, another account that signs

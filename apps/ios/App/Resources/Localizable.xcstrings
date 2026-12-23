@@ -82065,7 +82065,7 @@
       }
     },
     "Your unsaved words go too." : {
-      "comment" : "The delete question of a step or of several: what the person typed of them and has not saved goes with them",
+      "comment" : "A delete's question, of a step, of several or of a roadmap: what the person typed there and has not saved goes too",
       "localizations" : {
         "bn" : {
           "stringUnit" : {
