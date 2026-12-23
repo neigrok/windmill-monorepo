@@ -96,8 +96,9 @@ extension RoadmapCoach {
   // there are, so none is told.
   func chat(about: About) -> Chat {
     if let held = chats[about] { return held }
-    let kept = keptDraft(about: about)
-    let chat = Chat(about: about, seat: room?.sync.binding(), field: kept?.text ?? "", picture: kept?.picture.flatMap { self.kept($0) }, coach: self)
+    let draft = keptDraft(about: about)
+    let picture = draft?.picture.flatMap { id in reported { try kept(id) } ?? nil }
+    let chat = Chat(about: about, seat: room?.sync.binding(), field: draft?.text ?? "", picture: picture, coach: self)
     chats[about] = chat
     return chat
   }

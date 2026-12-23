@@ -47,13 +47,14 @@ import WindmillPlatform
   }
 
   // The phone's replica, but for what a test has it do: refuse the writes `refuses` names, `stale`, as a sync engine refuses
-  // a write it cannot take; and fail the first read after a write `breaksReads` names has landed.
+  // a write it cannot take; fail the first read after a write `breaksReads` names has landed; and fail the read `failsAfter`
+  // that many more.
   nonisolated final class FaultyReplica: Replica {
     struct Broken: Error {}
     let base: any Replica
     let refuses = Mutex<@Sendable (SyncAPI.Gesture) -> Bool>({ _ in false })
     let breaksReads = Mutex<@Sendable (SyncAPI.Gesture) -> Bool>({ _ in false })
-    let broken = Mutex(false)
+    let failsAfter = Mutex<Int?>(nil)
 
     init(_ base: any Replica) { self.base = base }
 
@@ -73,7 +74,7 @@ import WindmillPlatform
           breaking = breaking || breaks(gesture)
           return gesture
         })
-        if breaking { broken.withLock { $0 = true } }
+        if breaking { failsAfter.withLock { $0 = 0 } }
         return committed
       } catch is Broken {
         return (.refused(segment: 0, code: .stale, detail: nil), prepared!)
@@ -81,7 +82,11 @@ import WindmillPlatform
     }
 
     func read<T>(_ scope: ScopeRef, _ body: (any ScopeReader) throws -> T) throws -> T {
-      if broken.withLock({ let was = $0; $0 = false; return was }) { throw Broken() }
+      let fails = failsAfter.withLock { left in
+        defer { left = left.flatMap { $0 == 0 ? nil : $0 - 1 } }
+        return left == 0
+      }
+      if fails { throw Broken() }
       return try base.read(scope, body)
     }
 
@@ -733,7 +738,7 @@ import WindmillPlatform
 
     await phone.coach.send(in: phone.chat)
     phone.coach.chats = [:]
-    #expect(phone.chat.isBlank && phone.coach.kept(photo.id) == photo, "the question sent keeps its photo")
+    #expect(try phone.chat.isBlank && phone.coach.kept(photo.id) == photo, "the question sent keeps its photo")
     #expect(phone.coach.chat(about: read).field == "How do I start?")
   }
 
@@ -1670,7 +1675,7 @@ import WindmillPlatform
     await land(phone)
     let question = try #require(phone.chat.conversation?.messages.first)
     #expect(question.pictures == [CoachPicture(id: picture.id, mediaType: picture.mediaType, localOnly: true)])
-    #expect(phone.coach.kept(question.pictures[0].id) == picture, "the photo is kept on this phone, in its row")
+    #expect(try phone.coach.kept(question.pictures[0].id) == picture, "the photo is kept on this phone, in its row")
     let card = try #require(proposals(phone).first)
     #expect(card.rows.map { ProposalWords.headline($0).0 } == ["Add Sail with an instructor", "Add Capsize drill", "Add Man overboard", "Add Heave to"])
     let answer = try #require(phone.chat.conversation?.messages.last)
@@ -1898,9 +1903,39 @@ import WindmillPlatform
     let thread = try #require(phone.chat.thread)
     await land(phone)
     let picture = try #require(phone.chat.conversation?.messages.first?.pictures.first)
-    #expect(phone.coach.kept(picture.id) != nil)
+    #expect(try phone.coach.kept(picture.id) != nil)
     phone.coach.delete(thread)
-    #expect(phone.coach.kept(picture.id) == nil && phone.coach.image(picture) == nil)
+    #expect(try phone.coach.kept(picture.id) == nil && phone.coach.image(picture) == nil)
+  }
+
+  // A read of the phone's copy that failed is no answer. A question's photo is unavailable, asked for no more as it is drawn
+  // again, and a card stays as it was, until the records or the roadmaps next move or a page is next shown.
+  @Test func aReadThatFailedIsAskedAgainAtTheNextMove() async throws {
+    let phone = try await phone()
+    phone.coach.ask(in: phone.room, from: .foot)
+    await phone.coach.attach(Self.photo(), from: .library, to: phone.chat)
+    phone.chat.field = "Turn this into steps"
+    await phone.coach.send(in: phone.chat)
+    await phone.coach.send("Plan a supervised sail", in: phone.chat)
+    await land(phone)
+
+    let picture = try #require(phone.chat.conversation?.messages.first?.pictures.first)
+    phone.replica.failsAfter.withLock { $0 = 0 }
+    let drawn = [phone.coach.image(picture), phone.coach.image(picture)]
+    #expect(drawn == [nil, nil] && phone.coach.unreadPhotos == [picture.id])
+    phone.coach.followScreen()
+    #expect(phone.coach.image(picture) != nil && phone.coach.unreadPhotos.isEmpty)
+
+    let suggested = try #require(proposals(phone).last)
+    _ = try phone.runner.runAct(ApplyKeepingWords(suggested.record.id))
+    // The applying row is read, and the words the Apply replaced are not.
+    phone.replica.failsAfter.withLock { $0 = 1 }
+    phone.coach.readApplying()
+    let unread = try #require(proposals(phone).last)
+    #expect(unread == suggested, "\(difference(unread, suggested) ?? "")")
+    phone.coach.followScreen()
+    let applied = try #require(proposals(phone).last)
+    #expect(applied.state == .applied && applied.rows.flatMap { ProposalWords.passages($0, applied.words) }.map(\.label) == ["Before", "Now"])
   }
 
   // As Coach starts, the photo of a conversation deleted on another device, whose message left by a pull, leaves this phone,

@@ -195,6 +195,8 @@ import WindmillPlatform
   @ObservationIgnored var owesForgetting = false
   // Each photo this phone keeps, decoded once, by its id; none for one it does not keep.
   @ObservationIgnored var images: [String: UIImage?] = [:]
+  // The photos whose read failed, which draw as unavailable until `readShown` has them asked for again.
+  private(set) var unreadPhotos: Set<String> = []
   // The kinds of failure a read of Coach's records has reported, once each while the room lives.
   @ObservationIgnored var readFailures: Set<String> = []
   // The question a turn took from its chat's field, and its photo, given back if the turn is withdrawn.
@@ -454,14 +456,20 @@ import WindmillPlatform
 
   // The photo a message sent from this phone, or a draft, keeps here, by its id; none on another device, which shows it
   // unavailable.
-  func kept(_ picture: String) -> CoachPictureRow? {
-    CoachPictureRow(id: picture, json: reported { try runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey(picture)) } } ?? nil)
+  func kept(_ picture: String) throws -> CoachPictureRow? {
+    CoachPictureRow(id: picture, json: try runner.read(CoachMessage.scope) { try $0.device(CoachPicture.rowKey(picture)) })
   }
 
-  // The photo a message sent from this phone keeps here, asked of the store once.
+  // The photo a message sent from this phone keeps here, asked of the store once, and again only where that read failed.
   func image(_ picture: CoachPicture) -> UIImage? {
     if let decoded = images[picture.id] { return decoded }
-    let decoded = kept(picture.id).flatMap { UIImage(data: $0.original) }
+    guard !unreadPhotos.contains(picture.id) else { return nil }
+    guard let row = reported({ try kept(picture.id) }) else {
+      unreadPhotos.insert(picture.id)
+      return nil
+    }
+
+    let decoded = row.flatMap { UIImage(data: $0.original) }
     images[picture.id] = .some(decoded)
     return decoded
   }
@@ -477,12 +485,16 @@ import WindmillPlatform
   // MARK: - Proposals
 
   // The proposals before the person, on the cards of the chats that stand and in the review, each read once until it or the
-  // roadmaps move. One whose chat closed stays as it was, for the page that goes, and is read again as it is next shown.
+  // roadmaps move. One whose chat closed stays as it was, for the page that goes, and is read again as it is next shown. One
+  // whose read failed stays as it was too, and is read again as the records or the roadmaps next move or a page is next shown,
+  // and so is a photo whose read failed.
   func readShown() {
+    if !unreadPhotos.isEmpty { unreadPhotos = [] }
     let carded = openChats.flatMap { $0.conversation?.proposals ?? [] }
     let reviewed = reviewing.flatMap { reviewing in reported { try records?.proposal(reviewing.proposal) } ?? nil }
     for shown in carded + [reviewed].compactMap({ $0 }) where folded[shown.proposal.id] != shown {
-      let read = read(shown)
+      guard let read = reported({ try read(shown) }) else { continue }
+
       folded[shown.proposal.id] = shown
       if read != proposals[shown.proposal.id] { proposals[shown.proposal.id] = read }
     }
@@ -491,22 +503,25 @@ import WindmillPlatform
   // The card and the review of one proposal over the standing roadmaps: its rows from the review where its changes fold, else
   // from the record without opening the copy, a roadmap still arriving or gone among them; none for a record that names no
   // roadmap.
-  func read(_ shown: Conversation.Shown) -> Proposal? {
+  func read(_ shown: Conversation.Shown) throws -> Proposal? {
     let record = shown.proposal
-    guard let treeId = record.treeId, let standing = reported({ try standing() }) else { return nil }
-    return shown.state == .applied && !record.undone ? applied(record, to: treeId, in: standing) : suggested(record, shown.state, of: treeId, over: standing)
+    guard let treeId = record.treeId else { return nil }
+
+    let standing = try standing()
+    return shown.state == .applied && !record.undone
+      ? try applied(record, to: treeId, in: standing) : try suggested(record, shown.state, of: treeId, over: standing)
   }
 
-  func suggested(_ record: CoachProposal, _ state: CoachProposalState, of treeId: String, over standing: StandingRoadmaps) -> Proposal {
+  func suggested(_ record: CoachProposal, _ state: CoachProposalState, of treeId: String, over standing: StandingRoadmaps) throws -> Proposal {
     let review = try? ProposalReview.over(standing, treeId: treeId, changes: record.changes).get()
     let rows = review?.rows ?? ProposalReview.recorded(standing, treeId: treeId, changes: record.changes)
     let deleted = review == nil ? ProposalReview.deleted(standing, treeId: treeId, changes: record.changes) : []
-    let words = review.flatMap { review in reported { try ReplacedWords(by: review.rows, of: treeId, over: standing, reading: runner) } }
+    let words = try review.map { try ReplacedWords(by: $0.rows, of: treeId, over: standing, reading: runner) }
     return Proposal(record: record, state: state, review: review, rows: rows, deleted: deleted, words: words)
   }
 
-  func applied(_ record: CoachProposal, to treeId: String, in standing: StandingRoadmaps) -> Proposal {
-    let words = reported { try runner.read(CoachProposal.scope) { try ReplacedWords(of: record.id, in: $0) } } ?? nil
+  func applied(_ record: CoachProposal, to treeId: String, in standing: StandingRoadmaps) throws -> Proposal {
+    let words = try runner.read(CoachProposal.scope) { try ReplacedWords(of: record.id, in: $0) }
     let (rows, review) = ProposalReview.applied(record.changes, to: treeId, over: words, in: standing)
     return Proposal(record: record, state: .applied, review: review, rows: rows, deleted: [], words: words)
   }
@@ -861,7 +876,7 @@ import WindmillPlatform
         (chat.seat, chat.thread, chat.ended, chat.notice) = (room?.sync.binding(), nil, nil, nil)
         if let draft = keptDraft(about: chat.about) {
           if draft.text != chat.field { chat.field = ChatDraft.joined(draft.text, chat.field) }
-          chat.picture = chat.picture ?? draft.picture.flatMap(kept)
+          chat.picture = chat.picture ?? draft.picture.flatMap { id in reported { try kept(id) } ?? nil }
         }
         keep(chat)
       }
