@@ -105,7 +105,8 @@ person's roadmaps it is null.
 
 A rule the server keeps too is pinned where the server already holds it, and a case here leans on it rather than state it
 again: a cap in `../limits.json`; how a step's state follows its prerequisites, what it follows and what it unlocks in
-`../domain/graph.json`; which kind owns a hue in `../domain/legend.json`; `find_nodes`' order in `../domain/search.json`;
+`../domain/graph.json`; which kind owns a hue in `../domain/legend.json`; `find_nodes`' order in `../domain/search.json`,
+whose server folds ASCII letters alone where `find_nodes` folds every letter (§5.1);
 and what `get_diagnostics` reports in `../domain/diagnostics.json` and `../domain/pointers.json`. The server's read domain
 claims those files.
 
@@ -124,6 +125,8 @@ running an ability:
   all and of each kind; its guides end with the roadmap's own, at most eight, and on a roadmap the person only reads are its
   own alone, not theirs; and its first page holds every step or none. `get_progress`' completions are newest first, and a row
   of `list_trees` names the first ten titles of its available steps;
+- a step `find_nodes` answers of a text holds it, in either case of every letter, and a call of a text alone leaves out no
+  step that holds it;
 - a write is an action §6 gives the ability, its input of the shape the domain's cases give that action, and
   `create_node`'s answer the id minted;
 - a draft's fill keeps the form's step, writes each field the call names as the domain stores it (a list without an id

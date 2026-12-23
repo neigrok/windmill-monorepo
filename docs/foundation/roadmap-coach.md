@@ -311,9 +311,14 @@ step comes with, and `id` comes always; a call without `fields` is given a step'
   `invalid-input`, and an id the roadmap does not hold refuses the call as `unknown-step`, naming
   the first such id in the order asked.
 - `find_nodes` answers `{steps, nextCursor?}` in the order of the domain's `search` read, which the
-  server claims: a step must match every filter sent, `query` folds ASCII letters alone to one case
-  as that read does, `prerequisiteId` keeps the steps that wait on that step, whose `prerequisites`
-  name it, and a `kind` or a step the roadmap does not have matches no step.
+  server claims: a step must match every filter sent, `query` is found in either case of every letter,
+  `prerequisiteId` keeps the steps that wait on that step, whose `prerequisites` name it, and a `kind`
+  or a step the roadmap does not have matches no step. The text of `query` and the words it is looked
+  for in are each read in upper case and then in lower case, every letter by Unicode's full mapping
+  alone, with no locale and wherever in its word it stands: `завязать` finds *Завязать*, `strasse`
+  finds *Straße*, and a Greek word is found whichever sigma ends it. An accent stays part of its
+  letter, and nothing is trimmed. The server's own search, for an outside assistant, folds ASCII
+  letters alone.
 - `get_progress` answers `{completed, nextCursor?}`: each step the person has completed, `{id, at}`,
   newest first, `at` the date the domain's `progress` read gives it, or null where it gives none; two of
   one date in id byte order, and those of no date last.

@@ -219,6 +219,14 @@ class VectorsTest(Rows):
             self.vector('get_nodes', 6, lambda case, c: case['expect']['result']['steps'][0]['subtasks'].reverse(), ': `b`\'s subtasks, which is not the step\'s'),
         ], 'check_vectors')
 
+    # §5.1: a text finds every step that holds it, in either case of every letter, and no other.
+    def test_a_text_finding_other_steps_than_hold_it_is_refused(self):
+        self.refused([
+            self.vector('find_nodes', 2, lambda case, c: case['expect']['result']['steps'].clear(), ': no step `a`, which holds the text'),
+            self.vector('find_nodes', 5, lambda case, c: case['expect']['result']['steps'].clear(), ': no step `d`, which holds the text'),
+            self.vector('find_nodes', 3, lambda case, c: case['call']['input'].update(query='ecole'), ': a step `b` that does not hold the text'),
+        ], 'check_vectors')
+
     def test_a_write_other_than_section_6_gives_is_refused(self):
         self.refused([
             self.vector('set_progress', 0, lambda case, c: case['expect'].update(writes=[]), ': writes that are not a list of actions'),

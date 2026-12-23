@@ -88,8 +88,9 @@ struct GetNodes: RoadmapAbility {
   }
 }
 
-// `find_nodes`: the steps that match every filter sent, in the order of the domain's search: a kind the roadmap does not
-// have matches none, nor does a prerequisite no step waits on, and a step whose state is unknown matches no state.
+// `find_nodes`: the steps that match every filter sent, in the order of the domain's search, a text in either case of every
+// letter: a kind the roadmap does not have matches none, nor does a prerequisite no step waits on, and a step whose state is
+// unknown matches no state.
 struct FindNodes: RoadmapAbility {
   static let name = "find_nodes"
 
@@ -113,7 +114,7 @@ struct FindNodes: RoadmapAbility {
 
   func answer(over standing: StandingRoadmaps, about: String?, ids: () -> String) throws(CoachRefusal) -> AbilityResponse {
     let roadmap = try standing.open(treeId, about: about)
-    let found = roadmap.tree.selectNodes(NodeFilter(query: query ?? "", kind: kind)).filter { (id: String) -> Bool in
+    let found = roadmap.tree.selectNodes(NodeFilter(query: query ?? "", kind: kind), reading: .folded).filter { (id: String) -> Bool in
       state.map { roadmap.state(id)?.rawValue.utf8.elementsEqual($0.utf8) == true } ?? true
     }.filter { (id: String) -> Bool in
       prerequisiteId.map { prerequisite in roadmap.graph.followed(id).contains { $0.id.utf8.elementsEqual(prerequisite.utf8) } } ?? true

@@ -4,7 +4,7 @@
 // or the refusal of the call. The roadmap a call names is checked first, then the rules of its input, then its cursor.
 
 import { compareText } from '../../../../platform/domain-kit/entities.js';
-import { selectNodes } from '../reads.js';
+import { foldedCase, selectNodes } from '../reads.js';
 import { AbilityCodes, refusal } from './answers.js';
 import { Pages } from './pages.js';
 import { STEP_LINE, StandingRoadmaps } from './standing.js';
@@ -62,14 +62,15 @@ function getNodes(standing, { treeId, nodeIds, fields = STEP_LINE, cursor }, abo
   return paged(new Pages({ lists: ['steps'], entries: steps.map((step) => ({ under: 'steps', make: () => step })), read: steps }), cursor, treeId);
 }
 
-// `find_nodes`: the steps that match every filter sent, in the order of the domain's search: a kind the roadmap does not
-// have matches none, nor does a prerequisite no step waits on, and a step whose state is unknown matches no state.
+// `find_nodes`: the steps that match every filter sent, in the order of the domain's search, a text in either case of every
+// letter: a kind the roadmap does not have matches none, nor does a prerequisite no step waits on, and a step whose state
+// is unknown matches no state.
 /** @param {Standing} standing @param {FindRequest} input @param {string | null} about @returns {AbilityResponse} */
 function findNodes(standing, { treeId, kind, state, query, prerequisiteId, fields = STEP_LINE, cursor }, about) {
   const opened = StandingRoadmaps.of(standing).open(treeId, about);
   if (!('roadmap' in opened)) return opened;
   const { roadmap } = opened;
-  const found = selectNodes(roadmap.tree, { ...(query === undefined ? {} : { query }), ...(kind === undefined ? {} : { kind }) })
+  const found = selectNodes(roadmap.tree, { ...(query === undefined ? {} : { query }), ...(kind === undefined ? {} : { kind }) }, foldedCase)
     .filter((id) => state === undefined || roadmap.state(id) === state)
     .filter((id) => prerequisiteId === undefined || roadmap.graph.followed(id).some((followed) => followed.id === prerequisiteId));
   return paged(new Pages({ lists: ['steps'], entries: stepEntries(roadmap, found, fields), read: found }), cursor, treeId);

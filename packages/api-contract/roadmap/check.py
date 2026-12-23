@@ -239,6 +239,19 @@ def check_projection(item, node, checklist, where):
     if 'label' in item and item['label'] != node['label']: refuse(where, f'`{item["id"]}`\'s label, which is not the step\'s')
     if 'summary' in item and item['summary'] != (node['description'][:160] + '…' if len(node['description']) > 160 else node['description']): refuse(where, f'`{item["id"]}`\'s summary, which is not its description cut after 160 characters')
 
+# A text as `find_nodes` reads it (§5.1): in upper case and then in lower case, each letter by its own mapping alone.
+def folded(text):
+    return ''.join(letter.lower() for letter in text.upper())
+
+# What `find_nodes` answers of a text (§5.1): each step found holds it in its id, label or description, in either case of
+# every letter, and where the text is all the call asks, and the answer whole, it leaves out no step that does.
+def check_found(page, tree, input, where):
+    if 'query' not in input: return
+    holding = {node['id'] for node in tree['nodes'] if node['present'] and any(folded(input['query']) in folded(node[field]) for field in ('id', 'label', 'description'))}
+    found = {step['id'] for step in page['steps']}
+    if found - holding: refuse(where, f'a step `{min(found - holding)}` that does not hold the text')
+    if holding - found and not set(input) - {'treeId', 'query', 'fields'} and 'nextCursor' not in page: refuse(where, f'no step `{min(holding - found)}`, which holds the text')
+
 # The room's actions, and the inputs the domain corpus gives each: the keys every case holds, and every key one holds.
 class Actions:
     def __init__(self, directory):
@@ -452,6 +465,7 @@ class Contract:
             if item['id'] not in nodes or not nodes[item['id']]['present']: refuse(where, f'a step `{item["id"]}` the roadmap does not hold')
             check_projection(item, nodes[item['id']], checklist_of(case['given'], tree['id'], item['id']), where)
         if ability['name'] == 'get_tree': self.check_opening(expect['result'], tree, case['call']['input'], where)
+        if ability['name'] == 'find_nodes': check_found(expect['result'], tree, case['call']['input'], where)
         if ability['name'] == 'get_progress': self.check_completions(expect['result']['completed'], where)
 
     # What opens get_tree's answer (§5.1): on the first page the roadmap's header, its steps counted by state and again for

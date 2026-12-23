@@ -266,7 +266,7 @@ extension Catalog {
           "kind": ["description": "A kind's id.", "type": "string"],
           "prerequisiteId": ["description": "A step's id: the steps that wait on it.", "type": "string"],
           "query": [
-            "description": "Text to find in a step's id, label or description. ASCII letters match in either case; other letters match only as written.",
+            "description": "Text to find in a step's id, label or description, in either case of every letter.",
             "type": "string",
           ],
           "state": ["enum": ["locked", "available", "complete"], "type": "string"],
