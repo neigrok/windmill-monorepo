@@ -179,7 +179,8 @@ extension XCUIApplication {
     XCTAssertTrue(field.waitForValue(load))
   }
 
-  // The open workout's name opens its menu, and one of its items is taken.
+  // The open workout's name opens its menu, and one of its items is taken by its name: a title's menu carries no identifier
+  // of its items.
   func chooseFromWorkoutTitle(_ item: String, file: StaticString = #filePath, line: UInt = #line) {
     let bar = navigationBars.containing(.button, identifier: "workout-assembly").firstMatch
     XCTAssertTrue(bar.waitForExistence(timeout: 15), "the workout's bar", file: file, line: line)

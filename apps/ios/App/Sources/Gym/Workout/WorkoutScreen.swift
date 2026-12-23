@@ -79,9 +79,9 @@ struct WorkoutScreen: View {
   // The workout's name is its menu (W.11): the two ways to leave it without finishing it.
   @ViewBuilder func menu(_ session: Session) -> some View {
     Button("Hide Workout", systemImage: "chevron.down") { gym.hideWorkout() }.tint(GymPalette.ink)
-      .disabled(gym.accountTransition).accessibilityIdentifier("workout-hide")
+      .disabled(gym.accountTransition)
     Button("Discard Workout", systemImage: "trash", role: .destructive) { discarding = session.id }
-      .disabled(gym.accountTransition || gym.readFailed).accessibilityIdentifier("workout-discard")
+      .disabled(gym.accountTransition || gym.readFailed)
   }
 
   var presentation: some View {

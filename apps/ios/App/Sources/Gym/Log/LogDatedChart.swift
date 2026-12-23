@@ -151,7 +151,10 @@ struct LogDatedChart: View {
             .onChange(of: revealID) { _, id in if let id { proxy.scrollTo(id, anchor: .center) } }
           }
         }.frame(height: height + 18).contentShape(Rectangle()).clipped()
-      }.overlay(alignment: .bottom) {
+      }
+      // The axis words hold a size their 14 pt rows fit whole; the headline, the scrub reading and VoiceOver say the values.
+      .dynamicTypeSize(...DynamicTypeSize.xLarge)
+      .overlay(alignment: .bottom) {
         let first = day(visibleDates.lowerBound), last = day(visibleDates.upperBound)
         Color.clear.frame(height: 1)
           .accessibilityElement(children: .ignore).accessibilityLabel("Visible dates")
@@ -159,7 +162,7 @@ struct LogDatedChart: View {
       }
       ForEach(Array(gaps.enumerated()), id: \.offset) { _, gap in
         Text(series.gap(day(gap.0.date), day(gap.1.date)))
-          .font(.caption).foregroundStyle(GymPalette.inkDim)
+          .font(.caption).foregroundStyle(GymPalette.inkDim).padding(.horizontal, RoomSpace.inset)
       }
       let reading = ordered.first { $0.id == inspected }
       ChartWindowRow(series: series, window: $window, holding: holding, reading: reading?.label, best: reading != nil && reading?.id == bestID)

@@ -146,7 +146,7 @@ final class RoutinesCaptures: DesignCapture {
   func testEmptySignedIn() {
     for look in Look.both {
       let app = launch("workout-notice", look)
-      app.chooseFromWorkoutTitle("workout-hide")
+      app.chooseFromWorkoutTitle("Hide Workout")
       XCTAssertTrue(app.buttons["new-routine"].waitForExistence(timeout: 10))
       for _ in 0..<3 where app.buttons["Dismiss message"].exists { app.buttons["Dismiss message"].firstMatch.tap() }
       capture("gym-routines-empty-signed-in", look, app)

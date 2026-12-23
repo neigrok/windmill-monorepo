@@ -285,14 +285,14 @@ import XCTest
     app.launch()
     let question = app.alerts["Discard this workout?"]
 
-    app.chooseFromWorkoutTitle("workout-discard")
+    app.chooseFromWorkoutTitle("Discard Workout")
     XCTAssertTrue(question.waitForExistence(timeout: 5))
     XCTAssertTrue(question.staticTexts["This deletes the workout and its 2 sets. You can’t undo this."].exists)
     question.buttons["Cancel"].tap()
     XCTAssertTrue(question.waitForNonExistence(timeout: 5))
     XCTAssertTrue(app.buttons["workout-log"].isHittable)
 
-    app.chooseFromWorkoutTitle("workout-discard")
+    app.chooseFromWorkoutTitle("Discard Workout")
     XCTAssertTrue(question.waitForExistence(timeout: 5)); question.buttons["Discard"].tap()
     XCTAssertTrue(app.buttons["workout-log"].waitForNonExistence(timeout: 10))
     XCTAssertFalse(app.buttons["workout-done"].exists || app.buttons["gym-hidden-workout"].exists)

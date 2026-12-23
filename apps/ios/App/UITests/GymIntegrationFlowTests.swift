@@ -286,7 +286,7 @@ import XCTest
   // iOS 26 keeps a hidden workout in the tab bar's accessory, which goes where the tab bar goes: a routine's summary over
   // the room draws neither, and back at the root one tap brings the logger back.
   func hideAndReturn(_ app: XCUIApplication) {
-    app.chooseFromWorkoutTitle("workout-hide")
+    app.chooseFromWorkoutTitle("Hide Workout")
     let accessory = app.buttons["gym-hidden-workout"]
     XCTAssertTrue(accessory.waitForExistence(timeout: 5))
     XCTAssertEqual(accessory.label, "Integration A, in progress")
@@ -353,7 +353,7 @@ import XCTest
     app.buttons["workout-log"].tap()
     XCTAssertTrue(currentSet.waitForLabel("Set 3, current, open target"))
     XCTAssertEqual(loggedSets.count, 2)
-    app.chooseFromWorkoutTitle("workout-hide")
+    app.chooseFromWorkoutTitle("Hide Workout")
     app.openYou()
     if server != nil {
       let link = try XCTUnwrap(identity["link"])
@@ -408,7 +408,7 @@ import XCTest
     let log = app.tabBars.buttons["The log"], rack = app.buttons["workout-log"]
     let either = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in rack.exists || log.isHittable }, object: nil)
     XCTAssertEqual(XCTWaiter.wait(for: [either], timeout: 30), .completed)
-    if rack.exists { app.chooseFromWorkoutTitle("workout-hide") }
+    if rack.exists { app.chooseFromWorkoutTitle("Hide Workout") }
     XCTAssertTrue(log.wait(for: \.isHittable, toEqual: true, timeout: 30)); log.tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-log"].waitForExistence(timeout: 20))
   }
@@ -432,7 +432,7 @@ import XCTest
   func verifyConflictServer(_ app: XCUIApplication, identity: [String: String], stage: String, recoveryID: String? = nil) -> Set<String> {
     if server == nil {
       if app.buttons["workout-log"].exists {
-        app.chooseFromWorkoutTitle("workout-hide")
+        app.chooseFromWorkoutTitle("Hide Workout")
         XCTAssertTrue(app.buttons["room-menu"].waitForExistence(timeout: 5))
       }
       do {

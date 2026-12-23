@@ -329,7 +329,8 @@ final class WorkoutCaptures: DesignCapture {
       app.buttons["edit-sets-save"].tap()
       XCTAssertTrue(open.waitForLabel("Set 1, current, 15 kilograms, 15 reps"))
       app.buttons["workout-finish"].tap()
-      XCTAssertTrue(app.switches["workout-receipt-save-plan"].waitForExistence(timeout: 15))
+      // At the largest text the list's last row, the switch, is below what the sheet has drawn.
+      XCTAssertTrue(app.buttons["workout-done"].waitForExistence(timeout: 15))
       return app
     }
   }
@@ -464,7 +465,7 @@ final class WorkoutCaptures: DesignCapture {
   func testHiddenWorkout() {
     for look in Look.both {
       let app = launch("workout-planned", look)
-      app.chooseFromWorkoutTitle("workout-hide")
+      app.chooseFromWorkoutTitle("Hide Workout")
       XCTAssertTrue(app.buttons["gym-hidden-workout"].waitForExistence(timeout: 5))
       capture("gym-hidden-workout-accessory", look, app, settle: 1.5)
       open(.log, app)
@@ -479,9 +480,9 @@ final class WorkoutCaptures: DesignCapture {
       let bar = app.navigationBars.containing(.button, identifier: "workout-assembly").firstMatch
       XCTAssertTrue(bar.waitForExistence(timeout: 15))
       bar.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", bar.identifier)).firstMatch.tap()
-      XCTAssertTrue(app.buttons["workout-hide"].waitForExistence(timeout: 5) && app.buttons["workout-discard"].exists)
+      XCTAssertTrue(app.buttons["Hide Workout"].waitForExistence(timeout: 5) && app.buttons["Discard Workout"].exists)
       capture("W.11-title-menu", look, app)
-      app.buttons["workout-discard"].tap()
+      app.buttons["Discard Workout"].tap()
       XCTAssertTrue(app.alerts["Discard this workout?"].waitForExistence(timeout: 5))
       capture("W.11-discard-question", look, app)
     }

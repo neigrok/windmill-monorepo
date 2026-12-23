@@ -105,7 +105,7 @@ import XCTest
       ready(app.buttons["routine-start"]); app.buttons["routine-start"].tap()
     }
     ready(app.buttons["workout-log"])
-    app.chooseFromWorkoutTitle("workout-hide")
+    app.chooseFromWorkoutTitle("Hide Workout")
     ready(app.tabBars.buttons["Coach"])
     app.tabBars.buttons["Coach"].tap()
     XCTAssertTrue(app.descendants(matching: .any)["gym-coach"].waitForExistence(timeout: 3))
