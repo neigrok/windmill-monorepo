@@ -47,11 +47,20 @@ test('History names what a conversation\'s last turn made, newest first, and a r
   assert.equal(historyRows(reader(running))[0].line, null);
 });
 
-test('an answer whose one workout read is the workout open at its opening says it read this workout', () => {
-  const opened = records.map((each) => (each.id === 'coach00001' ? row('message', 'coach00001', { threadId: 'thread0001', role: 'coach',
-    at: 1_799_999_000_000, replica, text: 'Bench stays as logged.', state: 'completed', truncated: false,
-    receipt: { read: { sets: 4, sessions: 1, weeks: 6 }, results: [] }, calls: [{ ...call('get_session'), callId: 'context-get_session' }] }) : each));
-  assert.equal(conversationView(reader(opened), 'thread0001', null).messages[1].read.thisWorkout, true);
+test('an answer whose one workout read was going on as it was asked says it read this workout, the calls an app made at its opening included; one that read a finished workout names a count', () => {
+  const answered = (workout, callId) => {
+    const read = { ...call('get_session'), callId, read: { sessions: ['session001'], sets: [], weeks: [] } };
+    const rows = [...records.filter((each) => each.id !== 'coach00001'), row('session', 'session001', workout),
+      row('message', 'coach00001', { threadId: 'thread0001', role: 'coach', at: 1_799_999_000_000, replica, text: 'Bench stays as logged.', state: 'completed',
+        truncated: false, receipt: { read: { sets: 4, sessions: 1, weeks: 6 }, results: [] }, calls: [call('list_notes'), read] })];
+    const [, answer] = conversationView(reader(rows), 'thread0001', null).messages;
+    return [answer.read.thisWorkout, answer.steps.map((step) => [step.name, step.read.sessions])];
+  };
+  const steps = [['list_notes', 0], ['get_session', 1]];
+
+  assert.deepEqual(answered({ startedAt: 1_799_998_000_000 }, 'toolu_1'), [true, steps]);
+  assert.deepEqual(answered({ startedAt: 1_799_998_000_000, finishedAt: 1_799_999_500_000, closedBy: 'finish' }, 'context-get_session'), [true, steps]);
+  assert.deepEqual(answered({ startedAt: 1_799_990_000_000, finishedAt: 1_799_994_000_000, closedBy: 'finish' }, 'toolu_1'), [false, steps]);
 });
 
 test('History counts a workout proposal\'s changes as its card does: the lines that change in its workout\'s plan, until the log counts', () => {

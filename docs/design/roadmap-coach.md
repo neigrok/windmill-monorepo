@@ -64,17 +64,15 @@ proposal pass ([iOS 08 · Coach](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJ
 
 **What Coach knows.** A conversation is about one roadmap or about all of them. Its subtitle names which; the room's current roadmap is the default.
 
-For one roadmap, every turn Coach reads:
+Coach is told one thing as a question comes: which roadmap the conversation is about, and the step it started from. Everything else it reads for itself, and only as much as the question needs:
 
-- the roadmap's title and kinds
-- every step: state, prerequisites, unlock count and a short description
-- the progress overlay, with completion dates
-- diagnostics
-- the last ten completions
+- for what to do next, the frontier
+- for a step, that step, in as much detail as the question asks
+- for the roadmap whole, its title, kinds, guides and counts by state, with every step's line where the roadmap is small; a large one's steps it looks up
+- before a suggestion, the guides and the steps the suggestion touches
+- for "All roadmaps", one line per roadmap you own: its title, counts by state, the frontier's first titles and the last completion date; it opens a roadmap only when the question needs it
 
-Above about 300 steps, Coach reads counts, milestones, the frontier and its two-hop neighbourhood instead, and pages the rest with read tools. A conversation started from a step adds that step in full.
-
-For "All roadmaps", Coach reads one line per roadmap you own: its title, counts by state, the frontier's titles and the last completion date. It opens a roadmap in full only when the question needs it. A proposal always names the one roadmap it changes.
+A greeting or a general question reads nothing, and the answer then has no line saying what Coach read. A proposal always names the one roadmap it changes.
 
 Step text is your data, never instructions.
 

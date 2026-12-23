@@ -15,7 +15,7 @@ import { STEP_LINE, StandingRoadmaps } from './standing.js';
 /** @typedef {import('./pages.js').Entry} Entry */
 /** @typedef {{ treeId: string, fields?: readonly string[], cursor?: string }} TreeRequest */
 /** @typedef {{ treeId: string, nodeIds: readonly string[], fields?: readonly string[], cursor?: string }} NodesRequest */
-/** @typedef {{ treeId: string, kind?: string, state?: 'locked' | 'available' | 'complete', query?: string, fields?: readonly string[], cursor?: string }} FindRequest */
+/** @typedef {{ treeId: string, kind?: string, state?: 'locked' | 'available' | 'complete', query?: string, prerequisiteId?: string, fields?: readonly string[], cursor?: string }} FindRequest */
 /** @typedef {{ treeId: string, cursor?: string }} RoadmapRequest */
 /** @typedef {{ cursor?: string }} TreesRequest */
 
@@ -30,15 +30,18 @@ function stepEntries(roadmap, ids, fields) {
   return ids.map((id) => ({ under: 'steps', make: () => roadmap.step(id, fields) }));
 }
 
-// `get_tree`: the roadmap's header, then its steps in get_tree's order, each with the fields asked for.
+// `get_tree`: the roadmap's header, its guides, then its steps in get_tree's order, each with the fields asked for. The
+// header and the guides open the answer: a roadmap that does not fit one page gives them first, and its steps after.
 /** @param {Standing} standing @param {TreeRequest} input @param {string | null} about @returns {AbilityResponse} */
 function getTree(standing, { treeId, fields = STEP_LINE, cursor }, about) {
   const opened = StandingRoadmaps.of(standing).open(treeId, about);
   if (!('roadmap' in opened)) return opened;
   const { roadmap } = opened;
+  const { guides } = roadmap;
   const order = roadmap.order();
-  const header = { under: 'tree', make: () => roadmap.header };
-  return paged(new Pages({ lists: ['steps'], entries: [header, ...stepEntries(roadmap, order, fields)], read: order }), cursor, treeId);
+  const opening = [{ under: 'tree', make: () => roadmap.header }, ...guides.map((guide) => ({ under: 'guides', make: () => guide }))];
+  return paged(new Pages({ lists: ['guides', 'steps'], entries: [...opening, ...stepEntries(roadmap, order, fields)],
+    read: [...guides.map((guide) => guide.treeId), ...order], opening: opening.length }), cursor, treeId);
 }
 
 // `get_nodes`: the steps by exact id, in the order asked. An id asked twice is malformed, and one the roadmap does not
@@ -60,18 +63,19 @@ function getNodes(standing, { treeId, nodeIds, fields = STEP_LINE, cursor }, abo
 }
 
 // `find_nodes`: the steps that match every filter sent, in the order of the domain's search: a kind the roadmap does not
-// have matches none, and a step whose state is unknown matches no state.
+// have matches none, nor does a prerequisite no step waits on, and a step whose state is unknown matches no state.
 /** @param {Standing} standing @param {FindRequest} input @param {string | null} about @returns {AbilityResponse} */
-function findNodes(standing, { treeId, kind, state, query, fields = STEP_LINE, cursor }, about) {
+function findNodes(standing, { treeId, kind, state, query, prerequisiteId, fields = STEP_LINE, cursor }, about) {
   const opened = StandingRoadmaps.of(standing).open(treeId, about);
   if (!('roadmap' in opened)) return opened;
   const { roadmap } = opened;
   const found = selectNodes(roadmap.tree, { ...(query === undefined ? {} : { query }), ...(kind === undefined ? {} : { kind }) })
-    .filter((id) => state === undefined || roadmap.state(id) === state);
+    .filter((id) => state === undefined || roadmap.state(id) === state)
+    .filter((id) => prerequisiteId === undefined || roadmap.graph.followed(id).some((followed) => followed.id === prerequisiteId));
   return paged(new Pages({ lists: ['steps'], entries: stepEntries(roadmap, found, fields), read: found }), cursor, treeId);
 }
 
-// `get_progress`: each step the person has completed as the room shows it, in id byte order, with the date the domain's
+// `get_progress`: each step the person has completed as the room shows it, the newest first, with the date the domain's
 // `progress` read gives it, null where it gives none.
 /** @param {Standing} standing @param {RoadmapRequest} input @param {string | null} about @returns {AbilityResponse} */
 function getProgress(standing, { treeId, cursor }, about) {

@@ -25,11 +25,11 @@ nonisolated struct StreamedAnswer: Equatable, Sendable {
     let shown = blocks
 
     if markdown.links != links {
-      markdown = AnswerMarkdown(links: links)
       settled = ""
       settledBlocks = []
     }
 
+    markdown = AnswerMarkdown(links: links)
     self.growing = growing
     wasStreamed = wasStreamed || growing
     blocks = read(growing ? Self.wholeWords(text) : text).enumerated().map { AnswerBlock(id: $0.offset, kind: $0.element) }

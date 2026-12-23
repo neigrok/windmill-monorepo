@@ -106,14 +106,51 @@ import Testing
     #expect(answer.arrivals.isEmpty)
   }
 
-  @Test func longestNameLinksOnce() {
-    let short = URL(string: "windmill-step://a")!
-    let long = URL(string: "windmill-step://b")!
-    let links = AnswerLinks([.init(name: "Sail", url: short), .init(name: "Sail at night", url: long)])
+  // Names that hold marks, begin alike, stand inside one another or spell an accent the other way are links wherever an answer
+  // says them, but for names of under three characters and those in a code block or in a link of Coach's own.
+  @Test func theIndexFindsTheSameNames() {
+    let names = ["CI/CD pipeline", "M1: first page", "M1: second page", "T-2 floor", "Don't break the build", "Caf\u{E9} visit", "Sail", "Sail at night", "night watch", "Go"]
+    let links = AnswerLinks(names.enumerated().map { .init(name: $0.element, address: "windmill-step://\($0.offset)") })
+    let text = """
+    ## M1: second page
+    Go with **CI/CD pipeline**, then M1: first page. Don't break the build!
 
-    let linked = links.linked(AttributedString("Sail at night, then Sail."))
+    - A Cafe\u{301} visit, then Sail at night
+    - [Sail at night watch](https://example.com), then Sail [at night](https://example.com)
 
-    #expect(linked.runs.compactMap { run in run.link.map { "\(String(linked[run.range].characters)) \($0.absoluteString)" } }
-      == ["Sail at night windmill-step://b", "Sail windmill-step://a"])
+    ```
+    T-2 floor
+    ```
+
+    | Step | Next |
+    | --- | --- |
+    | `T-2 floor` | Sail, M1: third page |
+    """
+
+    let texts = AnswerMarkdown(links: links).blocks(in: text, growing: false).flatMap { block -> [AttributedString] in
+      switch block {
+      case .paragraph(let text), .heading(_, let text), .item(_, _, let text), .quote(let text): [text]
+      case .table(let header, let rows): header + rows.flatMap(\.self)
+      case .code, .divider: []
+      }
+    }
+    let linked = texts.flatMap { text in text.runs.compactMap { run in run.link.map { "\(String(text[run.range].characters)) \($0.absoluteString)" } } }
+
+    #expect(linked == [
+      "M1: second page windmill-step://2", "CI/CD pipeline windmill-step://0", "M1: first page windmill-step://1", "Don't break the build windmill-step://4",
+      "Cafe\u{301} visit windmill-step://5", "Sail at night windmill-step://7", "Sail at night watch https://example.com", "Sail windmill-step://6",
+      "at night https://example.com", "T-2 floor windmill-step://3", "Sail windmill-step://6",
+    ])
+  }
+
+  // An address is made for a name that was found, and for no other.
+  @Test func anAnswerWithNoNameMakesNoAddress() {
+    let links = AnswerLinks((0..<1_000).map { .init(name: "Step number \($0)", address: "windmill-step://\($0)") })
+
+    let mentions = ["Rest well, step by step.", "Step number 40, then step number 41."].map { text in
+      links.mentions(in: AttributedString(text)).map(\.address)
+    }
+
+    #expect(mentions == [[], ["windmill-step://40"]])
   }
 }

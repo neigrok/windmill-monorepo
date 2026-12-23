@@ -15,14 +15,18 @@ import { AbilityCodes } from './answers.js';
 // The catalog's `result.maxBytes` of every read.
 export const MAX_BYTES = 16384;
 // The fields whose text or list can pass a page, filled in key order (rule 3).
-const LONG = Object.freeze(['description', 'frontier', 'guide', 'links', 'prerequisites', 'subtasks']);
+const LONG = Object.freeze(['description', 'frontier', 'links', 'prerequisites', 'subtasks', 'text']);
+// What names an object in each of its parts: a step's or a row's id, a guide's roadmap.
+const NAMES = Object.freeze(['id', 'treeId']);
 const CURSOR = /^(0|[1-9][0-9]{0,8})\.([1-9][0-9]{0,8})\.([0-9a-f]{16})$/;
 // The cuts an object's parts may take for the number they name to hold: past them the pager is at fault, not the object.
 const RECUTS = 8;
 
 // A read's answer as pages. `lists` are the lists every page carries, each with the entries that fall on it; an entry
 // under any other key is get_tree's header, under `tree`. `read` is what the pages stand on, which each cursor's digest
-// holds (rule 4), and `first` what the first page alone carries. Each object is made the first time a page reads it.
+// holds (rule 4), and `first` what the first page alone carries. `opening` is how many entries open the answer: where the
+// rest does not fit on the first page with them, they take it alone (rule 6), so a reader learns what the answer is about
+// before it pays for the rest. Each object is made the first time a page reads it.
 export class Pages {
   /** @type {Map<number, JsonObject>} */
   #values = new Map();
@@ -33,25 +37,32 @@ export class Pages {
   /** @type {Map<number, string>} */
   #digests = new Map();
 
-  /** @param {{ lists: readonly string[], entries: readonly Entry[], read: Json, first?: JsonObject }} answer */
-  constructor({ lists, entries, read, first = {} }) {
+  /** @param {{ lists: readonly string[], entries: readonly Entry[], read: Json, first?: JsonObject, opening?: number }} answer */
+  constructor({ lists, entries, read, first = {}, opening = 0 }) {
     this.lists = lists;
     this.entries = entries;
     this.read = read;
     this.first = first;
+    this.opening = opening;
   }
 
   // The page a call reads: the first, or the one `cursor` names, checked in rule 5's order; else the code the call is
   // refused with.
   /** @param {string | undefined} cursor @returns {{ page: JsonObject } | { refused: string }} */
   at(cursor) {
-    if (cursor === undefined) return { page: this.from({ index: 0, part: 1 }) };
+    if (cursor === undefined) return { page: this.start() };
     const form = CURSOR.exec(cursor);
     if (form === null) return { refused: AbilityCodes.invalidInput };
     const position = { index: Number(form[1]), part: Number(form[2]) };
     if (form[3] !== this.digest(position)) return { refused: AbilityCodes.roadmapChanged };
     if (position.index >= this.entries.length || position.part > this.parts(position.index).length) return { refused: AbilityCodes.invalidInput };
     return { page: this.from(position) };
+  }
+
+  // Rule 6: the first page, all of the answer where it fits; else its opening alone, or as much of it as a page takes.
+  start() {
+    const whole = this.from({ index: 0, part: 1 });
+    return whole.nextCursor === undefined || this.opening === 0 ? whole : this.from({ index: 0, part: 1 }, this.opening);
   }
 
   // Rule 4: the first 16 hexadecimal digits of the SHA-256 of what the pages stand on, with the object the position is
@@ -66,11 +77,11 @@ export class Pages {
     return digest;
   }
 
-  // The page that starts at `start`. A part before its object's last takes the page alone (rule 2); otherwise whole
-  // objects follow while the page stays within the cap (rule 1), and one that would not fit a page alone ends the page
-  // before it or, first on its page, is sent in parts.
-  /** @param {Position} start */
-  from(start) {
+  // The page that starts at `start` and takes no object from `end` on. A part before its object's last takes the page alone
+  // (rule 2); otherwise whole objects follow while the page stays within the cap (rule 1), and one that would not fit a
+  // page alone ends the page before it or, first on its page, is sent in parts.
+  /** @param {Position} start @param {number} [end] */
+  from(start, end = this.entries.length) {
     /** @type {Placed[]} */
     const taken = [];
     let index = start.index;
@@ -81,7 +92,7 @@ export class Pages {
       taken.push(piece);
       index++;
     }
-    for (; index < this.entries.length; index++) {
+    for (; index < end; index++) {
       const entry = { under: this.under(index), value: this.value(index) };
       if (this.bytes([entry], { index, part: 1 }, this.after(index)) > MAX_BYTES) {
         if (taken.length) return this.page(taken, start, { index, part: 1 });
@@ -90,7 +101,7 @@ export class Pages {
       if (this.bytes([...taken, entry], start, this.after(index)) > MAX_BYTES) return this.page(taken, start, { index, part: 1 });
       taken.push(entry);
     }
-    return this.page(taken, start, null);
+    return this.page(taken, start, this.after(end - 1));
   }
 
   // Rules 2 and 3: the parts of the object at `index`, or the object alone where it fits a page. Every part names their
@@ -114,7 +125,7 @@ export class Pages {
 
   // The object at `index` cut into parts that each name `count`. Each part but the last fills its page as far as whole
   // Unicode scalars of text and whole elements of a list allow, its long fields in key order; part 1 carries every field
-  // of the object, a long one empty where none of it fits, and a later part its `id` and the rest of each long field
+  // of the object, a long one empty where none of it fits, and a later part what names it and the rest of each long field
   // that goes on there. A part is measured as its frame, each long field empty, and the bytes of the pieces it carries,
   // so cutting it costs what it holds.
   /** @param {number} index @param {number} count @returns {JsonObject[]} */
@@ -134,7 +145,7 @@ export class Pages {
       const start = { index, part };
       /** @type {JsonObject} */
       const base = part === 1 ? Object.fromEntries(Object.entries(value).filter(([key]) => !longKeys.has(key)))
-        : value.id === undefined ? {} : { id: value.id };
+        : Object.fromEntries(NAMES.flatMap((key) => (value[key] === undefined ? [] : [[key, value[key]]])));
       Object.assign(base, { part, parts: count });
       /** @param {LongField[]} carrying @param {Position | null} next */
       const frame = (carrying, next) => this.bytes([{ under, value: { ...base, ...Object.fromEntries(carrying.map((field) => [field.key, field.empty])) } }],

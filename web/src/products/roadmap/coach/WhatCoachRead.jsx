@@ -5,16 +5,28 @@
 import React from 'react';
 import { t } from '../i18n/index.js';
 
-// The line under an answer: the roadmap Coach was told of and its steps, the person's own progress where it is their
-// roadmap, the photo first where the question carried one; null where the turn recorded no context it read.
-export function readLine(calls, { title, owner, photo }) {
-  const context = calls?.find((call) => call.ability === 'context');
-  if (!context || context.outcome !== 'ok') return null;
-  const count = context.steps ?? 0;
-  if (context.treeId === null) return t('roadmap.coach.read.lineAll', { count });
-  if (photo) return t('roadmap.coach.read.linePhoto', { roadmap: title, count });
-  if (owner && context.done != null) return t('roadmap.coach.read.lineProgress', { roadmap: title, count });
-  return t('roadmap.coach.read.line', { roadmap: title, count });
+const READS = new Set(['list_trees', 'get_tree', 'get_nodes', 'find_nodes', 'get_progress', 'get_diagnostics']);
+
+// The line under an answer: the roadmap Coach read and how many of its steps, each counted once and none said where it read
+// none; the person's own progress where it is their roadmap and Coach read which steps are done; the photo first where the
+// question carried one; and of more than one roadmap, how many. Null where Coach read nothing. A conversation from before
+// Coach read for itself says what its turn was told, its first call, `context`.
+export function readLine(calls, { titleOf, owner, photo }) {
+  const ok = (calls ?? []).filter((call) => call.outcome === 'ok');
+  const told = ok.filter((call) => call.ability === 'context');
+  const reads = told.length > 0 ? told : ok.filter((call) => READS.has(call.ability));
+  if (reads.length === 0) return null;
+
+  const listed = reads.filter((call) => call.treeId === null);
+  const named = [...new Set(reads.map((call) => call.treeId).filter((treeId) => treeId !== null))];
+  if (listed.length > 0) return t('roadmap.coach.read.lineAll', { count: listed.reduce((sum, call) => sum + (call.steps ?? 0), 0) });
+  if (named.length > 1) return t('roadmap.coach.read.lineAll', { count: named.length });
+
+  const roadmap = titleOf(named[0]);
+  const count = reads.reduce((sum, call) => sum + ((call.ability === 'context' ? call.steps : call.fresh) ?? 0), 0);
+  if (photo) return t('roadmap.coach.read.linePhoto', { roadmap, count });
+  if (owner && count > 0 && reads.some((call) => call.done != null)) return t('roadmap.coach.read.lineProgress', { roadmap, count });
+  return t('roadmap.coach.read.line', { roadmap, count });
 }
 
 // What Coach asked of a step it read: its fields in words, its line on the Board where it asked for none.
@@ -25,17 +37,34 @@ function fieldsRead(fields) {
   return words.length > 0 ? words.join(' · ') : t('roadmap.coach.read.stepLine');
 }
 
+// What Coach read of a roadmap: its steps, and how many are done where the read says; where it read none of them, what opens
+// the roadmap.
+function stepsRead(count, done) {
+  if (count === 0) return t('roadmap.coach.read.opening');
+  return done === null ? t('roadmap.coach.read.steps', { count }) : t('roadmap.coach.read.stepsDone', { count, done });
+}
+
 // `titleOf(treeId)` names a roadmap; `labelOf(treeId, stepId)` a step the room holds, null for one it does not, which is
-// left out.
+// left out. A roadmap is one row however often it was read: one that comes whole, as its last read gave it; one that opened
+// without its steps, by the pages of them read since.
 function rowsRead(calls, { titleOf, labelOf }) {
   const seen = new Set();
-  return calls.filter((call) => call.outcome === 'ok').flatMap((call) => {
+  const ok = calls.filter((call) => call.outcome === 'ok');
+  return ok.flatMap((call) => {
     const count = call.steps ?? 0;
     if ((call.ability === 'context' && call.treeId === null) || call.ability === 'list_trees') {
       return [{ title: t('roadmap.coach.read.roadmaps'), detail: t('roadmap.coach.read.roadmapsCount', { count }) }];
     }
-    if (call.ability === 'context' || call.ability === 'get_tree') {
-      return [{ title: titleOf(call.treeId), detail: call.done == null ? t('roadmap.coach.read.steps', { count }) : t('roadmap.coach.read.stepsDone', { count, done: call.done }) }];
+    if (call.ability === 'context' || (call.ability === 'get_tree' && call.fresh == null)) {
+      return [{ title: titleOf(call.treeId), detail: stepsRead(count, call.done ?? null) }];
+    }
+    if (call.ability === 'get_tree') {
+      if (seen.has(call.treeId)) return [];
+      seen.add(call.treeId);
+      const answers = ok.filter((each) => each.ability === call.ability && each.treeId === call.treeId);
+      const pages = answers.some((each) => each.steps === 0) ? answers.filter((each) => each.steps !== 0) : answers.slice(-1);
+      const done = pages.some((each) => each.done == null) ? null : pages.reduce((sum, each) => sum + each.done, 0);
+      return [{ title: titleOf(call.treeId), detail: stepsRead(pages.reduce((sum, each) => sum + each.steps, 0), done) }];
     }
     if (call.ability === 'get_progress') return [{ title: t('roadmap.coach.read.progress'), detail: t('roadmap.coach.read.progressDone', { count }) }];
     if (call.ability === 'find_nodes') return [{ title: t('roadmap.coach.read.search'), detail: t('roadmap.coach.read.searchFound', { count }) }];

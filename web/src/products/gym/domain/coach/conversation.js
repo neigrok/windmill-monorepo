@@ -230,8 +230,8 @@ const ABILITY_CODES = /** @type {readonly string[]} */ (Object.freeze(Object.val
 // One ability call as the Coach message records it (gym Coach §4.3 step 2): its outcome `ok` or a refusal code, the
 // records it created, and the log rows it read, by identity or, when the calls had no room, as counts alone. A call is the
 // pair of the round that delivered it, by that round's `callId`, and the model's own id for it (gym Coach on the AI service
-// §4.2): the same model id in two rounds is two calls. The turn's opening context reads belong to no round and go by
-// `context-<ability>`; a call recorded before calls named their round has none either.
+// §4.2): the same model id in two rounds is two calls. A record with no `round` is of a read an app made by itself as a turn
+// opened, named `context-<ability>`, or of a call recorded before calls named their round.
 export class AbilityCall {
   /**
    * @param {{ round?: string | null, callId: string, name: string, input?: Json | null, outcome: string, created?: readonly RecordRef[],
@@ -248,13 +248,7 @@ export class AbilityCall {
     Object.freeze(this);
   }
 
-  /** @param {string} ability */
-  static contextId(ability) { return `context-${ability}`; }
-
   get isOk() { return this.outcome === 'ok'; }
-
-  // One of the turn's opening context reads, which the turn ran of itself before the model asked for anything.
-  get isContext() { return this.round === null && this.callId === AbilityCall.contextId(this.name); }
 
   /** @param {{ round: string | null, callId: string }} other */
   sameCall(other) { return this.round === other.round && this.callId === other.callId; }
@@ -438,12 +432,10 @@ export const CoachTurnBounds = Object.freeze({
   contextTurns: 24,
   contextBytes: 24_000,
   contextPictures: 2,
-  contextReadBytes: 64 * 1024,
   pictureEdge: 4096,
   pictureBytes: 5 * 1024 * 1024,
   modelPictureEdge: 1568,
   modelPictureBytes: 1024 * 1024,
-  contextReads: Object.freeze(['list_sessions', 'list_notes', 'list_exercises', 'list_routines']),
 });
 
 // The reads over one conversation's messages, which the room and the turn host share.

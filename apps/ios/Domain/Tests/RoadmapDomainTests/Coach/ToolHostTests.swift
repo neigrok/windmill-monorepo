@@ -133,12 +133,20 @@ struct ToolHostTests {
     #expect(try replica.stillHeld(since: start) == [standing.act])
   }
 
+  // The standing roadmaps as they stood before the person's writes, which a turn's calls still read.
+  struct Earlier: StandingSource {
+    let before: StandingRoadmaps
+
+    func standing() -> StandingRoadmaps { before }
+    func wrote(in treeId: String) {}
+  }
+
   @Test func aDoorThatWroteNothingIsNoChangeOrNotReadyNeverASuccessAndLeavesNoReceipt() throws {
     let (phone, tree, steps, _) = try Self.sailing()
     let id = ID<RoadmapEntry>(RecordID(tree))
     let (dock, knot, sail) = (ID<RoadmapStep>(RecordID(steps["dock"]!)), ID<RoadmapStep>(RecordID(steps["knot"]!)), ID<RoadmapStep>(RecordID(steps["sail"]!)))
     let before = try StandingRoadmaps(reading: phone.runner)
-    let host = RoadmapToolHost(runner: phone.runner, about: tree, standing: { before })
+    let host = RoadmapToolHost(runner: phone.runner, about: tree, standing: Earlier(before: before))
     for act in [AnyActAction<RoadmapRefusal>(ChangeStep(tree: id, step: knot, changes: .init(label: "Tie a cleat hitch"))),
                 AnyActAction(MarkStep.complete(tree: id, step: dock)), AnyActAction(ChangePrerequisites(tree: id, step: knot, add: [dock]))] {
       guard case .committed = try phone.runner.runComposed([act]) else { throw ContractError("the person's write was not taken") }
@@ -180,7 +188,7 @@ struct ToolHostTests {
 
   // §6.2, §8: a call of `draft_step` is checked over the copy as it stands and the form's draft, and writes nothing: it fills
   // the draft through what it answers, takes the form's own order of fields, refuses an input outside the schema before the
-  // check, and once the form has closed refuses it as `no-draft`. The draft it is told beside the context is the form's.
+  // check, and once the form has closed refuses it as `no-draft`. The draft it is told beside the setting is the form's.
   @Test func aDraftIsCheckedOverTheCopyAndTheFormsDraftAndWritesNothing() throws {
     let (phone, tree, steps, host) = try Self.sailing()
     let (before, offers) = (try Self.drawn(tree, on: phone), phone.undoOffers().count)

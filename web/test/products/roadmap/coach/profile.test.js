@@ -70,9 +70,10 @@ test('the earlier conversation keeps its newest messages whole within 24,000 byt
   assert.ok(kept.length < 48);
 });
 
-test('the context is read under its lead, in canonical form: the roadmap\'s, or the line for each roadmap', () => {
+test('the setting is one line: the roadmap and the step under its lead, in canonical form, or that the conversation is about them all', () => {
   const profile = new RoadmapProfile();
-  const words = JSON.parse(contract('first-content.json')).contextLeads;
-  assert.equal(profile.context({ title: 'Learn to sail', id: 't_0000000000000001' }, 't_0000000000000001'), `${words.roadmap}\n{"id":"t_0000000000000001","title":"Learn to sail"}`);
-  assert.equal(profile.context({ trees: [] }, null), `${words.allRoadmaps}\n{"trees":[]}`);
+  assert.deepEqual([profile.setting({ roadmap: { yours: true, title: 'Learn to sail', id: 't_0000000000000001' }, step: { label: 'Read\nthe wind', id: 'wind' } }), profile.setting(null)], [
+    'This conversation is about: {"roadmap":{"id":"t_0000000000000001","title":"Learn to sail","yours":true},"step":{"id":"wind","label":"Read\\nthe wind"}}',
+    'This conversation is about all of the person\'s roadmaps.',
+  ]);
 });

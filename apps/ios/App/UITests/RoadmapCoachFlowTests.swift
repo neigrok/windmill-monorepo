@@ -165,7 +165,7 @@ import XCTest
     XCTAssertTrue(element("roadmap-coach-read", in: app).waitForHittable(timeout: 30))
     element("roadmap-coach-read", in: app).tap()
     XCTAssertTrue(app.navigationBars["What Coach Read"].waitForExistence(timeout: 10))
-    XCTAssertTrue(app.staticTexts["8 steps · 3 done"].exists, "the context Coach was told, its steps and how many are done")
+    XCTAssertTrue(app.staticTexts["8 steps · 3 done"].exists, "the roadmap Coach read, its steps and how many are done")
     app.navigationBars["What Coach Read"].buttons.firstMatch.tap()
     XCTAssertTrue(element("roadmap-coach-history", in: app).waitForHittable())
     element("roadmap-coach-history", in: app).tap()
