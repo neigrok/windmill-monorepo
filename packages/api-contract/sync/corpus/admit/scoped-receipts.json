@@ -1744,7 +1744,8 @@
               "id": "oak",
               "field": "memo",
               "rev": 7,
-              "text": "one three"
+              "text": "one three",
+              "archivedAt": 1000000
             }
           ]
         }

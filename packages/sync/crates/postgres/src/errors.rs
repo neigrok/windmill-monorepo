@@ -1,13 +1,14 @@
 use std::error::Error;
 use std::fmt::{self, Write as _};
 use std::io;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::str::Utf8Error;
 
 use sqlx::postgres::PgDatabaseError;
 use sync_core::digest::{Digest, RowHash};
 use sync_core::errors::{
-    AccountNameError, CanonicalError, CompositionError, DigestError, IdError, JsonError,
+    AccountNameError, CanonicalError, DigestError, IdError, JsonError, RegistryError,
 };
 use sync_core::id::AccountId;
 use sync_core::limits::{LOCK_TIMEOUT, TOOL_FINDINGS};
@@ -435,7 +436,9 @@ pub enum CommandError {
     Epoch(EpochError),
     NoDatabase,
     NotADatabase,
-    Composition(CompositionError),
+    RegistryUnreadable { path: PathBuf, kind: io::ErrorKind },
+    RegistryNotJson { path: PathBuf, error: JsonError },
+    RegistryRefused { path: PathBuf, error: RegistryError },
     Runtime(io::Error),
     Tool(ToolError),
 }
@@ -454,7 +457,9 @@ impl CommandError {
             | Self::Epoch(_)
             | Self::NoDatabase
             | Self::NotADatabase
-            | Self::Composition(_)
+            | Self::RegistryUnreadable { .. }
+            | Self::RegistryNotJson { .. }
+            | Self::RegistryRefused { .. }
             | Self::Runtime(_)
             | Self::Tool(ToolError::Store(_)) => ExitCode::from(2),
         }
@@ -468,7 +473,15 @@ impl fmt::Display for CommandError {
             Self::Epoch(error) => write!(formatter, "--expect names no epoch: {error}"),
             Self::NoDatabase => write!(formatter, "DATABASE_URL is not set"),
             Self::NotADatabase => write!(formatter, "DATABASE_URL holds no PostgreSQL address"),
-            Self::Composition(error) => write!(formatter, "{error}"),
+            Self::RegistryUnreadable { path, kind } => {
+                write!(formatter, "{} cannot be read: {kind}", path.display())
+            }
+            Self::RegistryNotJson { path, error } => {
+                write!(formatter, "{} is not JSON: {error}", path.display())
+            }
+            Self::RegistryRefused { path, error } => {
+                write!(formatter, "{} is no registry: {error}", path.display())
+            }
             Self::Runtime(error) => write!(formatter, "no runtime to run on: {error}"),
             Self::Tool(error) => write!(formatter, "{error}"),
         }

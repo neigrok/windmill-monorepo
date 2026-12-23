@@ -18,7 +18,6 @@ public:
 
   AiConsent load(const UserId& account) override;
   bool save(const UserId& account, AiFeature feature, const FeatureAnswer& answer, UnixMs storedAtMs) override;
-  std::vector<UserId> turnedOnSince(AiFeature feature, UnixMs sinceMs) override;
 
 private:
   std::shared_ptr<PgPool> pool_;

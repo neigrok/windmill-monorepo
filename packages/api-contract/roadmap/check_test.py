@@ -121,7 +121,7 @@ class CatalogTest(Rows):
             (lambda c: description(c, 'connect: required nodeId, prerequisiteId; optional none.', 'connect: required nodeId; optional prerequisiteId.'), "propose_roadmap_change: the line of `connect` says required ['nodeId'], optional ['prerequisiteId'], where §7 has ['nodeId', 'prerequisiteId'] and []"),
             (lambda c: description(c, 'rename: required', 'rename_step: required nodeId, label; optional none.\nrename: required'), 'propose_roadmap_change: a line for `rename_step`, which is no op of §7'),
             (lambda c: change(c)['properties']['hue']['enum'].remove('plum'), "propose_roadmap_change.changes[].hue: hues ['terracotta', 'olive', 'gold', 'brick', 'sky'], where the registry has ['terracotta', 'olive', 'gold', 'brick', 'sky', 'plum']"),
-            (lambda c: next(entry for entry in c.registry['types'] if entry['type'] == 'node')['fields']['color']['domain']['enum'].remove('plum'), "packages/api-contract/sync/roadmap.registry.json: step colours ['terracotta', 'olive', 'gold', 'brick', 'sky'], where its kinds' hues are ['terracotta', 'olive', 'gold', 'brick', 'sky', 'plum']"),
+            (lambda c: next(entry for entry in c.registry['types'] if entry['type'] == 'node')['fields']['color']['domain']['enum'].remove('plum'), "packages/api-contract/roadmap/sync/roadmap.registry.json: step colours ['terracotta', 'olive', 'gold', 'brick', 'sky'], where its kinds' hues are ['terracotta', 'olive', 'gold', 'brick', 'sky', 'plum']"),
             (lambda c: c.spec.actions.pop('connect'), "the catalog: direct writes ['connect', 'create_node', 'set_progress', 'update_node'], where §6 names the actions of ['create_node', 'set_progress', 'update_node']"),
         ], 'check_catalog')
 
@@ -496,21 +496,12 @@ class LimitsTest(Rows):
     def test_a_cap_other_than_section_6_states_is_refused(self):
         self.refused([
             (lambda c: c.limits['limits'].pop('kinds'), "limits.json: caps ['kinds'] in one of limits.json and §6 alone"),
-            (lambda c: c.limits['limits']['webLinkLabel'].update(backend='kMaxTitleChars'), "webLinkLabel: {'max': 200, 'unit': 'characters', 'backend': 'kMaxTitleChars', 'registry': ['node.links.label'], 'web': 'linkLabel'} here, where §6 has {'max': 200, 'unit': 'characters', 'backend': 'kMaxLinkLabelLength', 'registry': ['node.links.label'], 'web': 'linkLabel'}"),
-            (lambda c: c.limits['limits']['label'].update(registry=['subtask.label']), "label: {'max': 200, 'unit': 'characters', 'backend': 'kMaxNodeLabelLength', 'registry': ['subtask.label'], 'web': 'label'} here, where §6 has {'max': 200, 'unit': 'characters', 'backend': 'kMaxNodeLabelLength', 'registry': ['node.label'], 'web': 'label'}"),
-            (lambda c: c.limits['limits']['label'].pop('web'), "label: {'max': 200, 'unit': 'characters', 'backend': 'kMaxNodeLabelLength', 'registry': ['node.label'], 'web': None} here, where §6 has {'max': 200, 'unit': 'characters', 'backend': 'kMaxNodeLabelLength', 'registry': ['node.label'], 'web': 'label'}"),
+            (lambda c: c.limits['limits']['webLinkLabel'].update(max=240), "webLinkLabel: {'max': 240, 'unit': 'characters', 'registry': ['node.links.label'], 'web': 'linkLabel'} here, where §6 has {'max': 200, 'unit': 'characters', 'registry': ['node.links.label'], 'web': 'linkLabel'}"),
+            (lambda c: c.limits['limits']['label'].update(registry=['subtask.label']), "label: {'max': 200, 'unit': 'characters', 'registry': ['subtask.label'], 'web': 'label'} here, where §6 has {'max': 200, 'unit': 'characters', 'registry': ['node.label'], 'web': 'label'}"),
+            (lambda c: c.limits['limits']['label'].pop('web'), "label: {'max': 200, 'unit': 'characters', 'registry': ['node.label'], 'web': None} here, where §6 has {'max': 200, 'unit': 'characters', 'registry': ['node.label'], 'web': 'label'}"),
             (lambda c: c.limits['limits']['label'].update(why='a label'), 'label: `why` is not one of its keys'),
             (lambda c: (c.limits['limits']['steps'].update(max=0), c.spec.caps['steps'].update(max=0)), 'steps: `max` that is not a positive integer'),
             (lambda c: (c.limits['limits']['steps'].update(unit='nodes'), c.spec.caps['steps'].update(unit='nodes')), "steps: `unit: nodes` is not one of ['bytes', 'characters', 'items']"),
-        ], 'check_limits')
-
-    def test_a_cap_its_backend_holds_otherwise_is_refused(self):
-        def header(c, old, new): c.header = c.header.replace(old, new)
-        self.refused([
-            (lambda c: header(c, 'kMaxNodeLabelLength = 200;', 'kMaxNodeLabelLength = 240;'), "label: 200 here, 240 in the backend's kMaxNodeLabelLength"),
-            (lambda c: header(c, 'kMaxKinds', 'kMaxLegendKinds'), 'kinds: `kMaxKinds` is no constant of backend/products/roadmap/domain/Command.h'),
-            (lambda c: header(c, 'kMaxNodes = 10000;', "kMaxNodes = 10'000;"), "steps: `kMaxNodes` is `10'000`, not a number"),
-            (lambda c: header(c, 'constexpr std::size_t kMaxNodes = 10000;', 'constexpr std::size_t kMaxNodes = 12000;\n// constexpr std::size_t kMaxNodes = 10000;'), 'backend/products/roadmap/domain/Command.h: `kMaxNodes` defined twice'),
         ], 'check_limits')
 
     def test_a_cap_its_registry_declares_otherwise_is_refused(self):
@@ -521,7 +512,7 @@ class LimitsTest(Rows):
             (lambda c: next(entry for entry in c.registry['types'] if entry['type'] == 'kind')['idDomain'].update(max=16), "id: 128 here, 16 in the registry's kind.id"),
             (lambda c: field(c, 'coachProposal', 'changes')['domain'].update(maxItems=50), "proposalChanges: 100 here, 50 in the registry's coachProposal.changes"),
             (lambda c: field(c, 'coachProposal', 'base').update(max=131072), "proposalBaseBytes: 262144 here, 131072 in the registry's coachProposal.base"),
-            (lambda c: (c.limits['limits']['kinds'].update(registry=['legend']), c.spec.caps['kinds'].update(registry=['legend'])), 'kinds: `legend` declares no cap in packages/api-contract/sync/roadmap.registry.json'),
+            (lambda c: (c.limits['limits']['kinds'].update(registry=['legend']), c.spec.caps['kinds'].update(registry=['legend'])), 'kinds: `legend` declares no cap in packages/api-contract/roadmap/sync/roadmap.registry.json'),
         ], 'check_limits')
 
     def test_a_cap_the_web_holds_otherwise_is_refused(self):

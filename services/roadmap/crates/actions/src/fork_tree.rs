@@ -10,8 +10,9 @@ use domain::plans::fork::{self, ForkRead, ForkRequest, Forked, SourceHeads};
 use domain::plans::planned::{Caller, Grant};
 use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::store::{ReadTransaction, Store};
+use sync_server::threads::CallCeiling;
 
-use crate::calls::{CallCeiling, ServerCalls};
+use crate::calls::ServerCalls;
 use crate::errors::{CallFailure, ForkFailure, StoredFailure};
 
 // Forks a readable root's branch into the caller's account: read, planned and called again while the source moves.

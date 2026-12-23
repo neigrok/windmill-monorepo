@@ -1,5 +1,4 @@
 #include "platform/application/AuthService.h"
-#include "platform/application/LiveSessions.h"
 #include "platform/application/McpKeyService.h"
 #include "platform/application/WriteObservation.h"
 #include "test/platform/Fakes.h"
@@ -21,8 +20,7 @@ struct Harness {
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
 
   AuthService::RequestResult requestLink(
       const std::string& email, const std::string& forkSource = "",
@@ -174,8 +172,7 @@ TEST(authenticated_refresh_logs_only_a_committed_update_or_failure) {
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
   const User user = repo.createUser(*parseEmail("private@example.com"), "PRIVATE_ACCOUNT_NAME");
   repo.insertSession("d1", user.id, sessionExpiry(clock.now), "", clock.now);
 
@@ -394,7 +391,7 @@ TEST(linking_moves_the_doors_and_deletes_the_empty_account) {
   CHECK_EQ(h.repo.usersById.size(), 1u);
   CHECK_FALSE(h.repo.findUserById(phone).has_value());
   CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), web.str());
-  CHECK_EQ(h.revocations.digests, (std::vector<std::string>{h.tokens.digestOf(phoneSignIn.sessionSecret)}));
+  CHECK_FALSE(h.service.revalidate(h.service.digestOf(phoneSignIn.sessionSecret)).has_value());
   CHECK_EQ(completed(h.service.completeProvider(appleId("a-1", kRelay)))->signedIn.user.id.str(), web.str());
 }
 
@@ -410,7 +407,6 @@ TEST(a_fold_that_finds_data_under_its_locks_is_refused_and_the_caller_keeps_its_
 
   CHECK(result.outcome == AuthService::LinkOutcome::notEmpty);
   CHECK(h.service.revalidate(h.service.digestOf(phone.sessionSecret)).has_value());
-  CHECK(h.revocations.digests.empty());
   CHECK_EQ(h.repo.findIdentity(Provider::apple, "a-1")->str(), phone.user.id.str());
 }
 
@@ -554,8 +550,7 @@ TEST(complete_link_loses_the_race_when_a_concurrent_verify_already_spent_it) {
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
   repo.insertLink("d1", "", Email{"sam@example.com"}, clock.now, clock.now + AuthPolicy::linkLifetimeMs, "");
 
   AuthService::Completion done = completed(service.completeLink("s1"));  // digestOf("s1") == "d1"
@@ -609,8 +604,7 @@ TEST(revalidate_declines_a_session_signed_out_between_its_read_and_its_touch) {
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
 
   const User sam = repo.createUser(Email{"sam@example.com"}, "Sam");
   repo.insertSession("d-session", sam.id, clock.now + 1'000'000, "", clock.now);
@@ -639,7 +633,6 @@ TEST(sign_out_drops_the_session) {
   h.service.signOut(h.service.digestOf(session));
   CHECK_FALSE(h.service.revalidate(h.service.digestOf(session)).has_value());
   CHECK_EQ(h.repo.sessions.size(), 0u);
-  CHECK_EQ(h.revocations.digests, (std::vector<std::string>{"d2"}));
 }
 
 TEST(update_name_trims_and_persists_and_rejects_blank_or_over_cap) {
@@ -718,50 +711,39 @@ TEST(revalidate_heals_a_pre_migration_rows_user_agent_and_last_seen) {
   CHECK_EQ(list[0].lastSeenMs, seenAt);
 }
 
-TEST(revoke_session_revokes_one_flags_the_current_and_404s_unknown) {
+TEST(ending_a_session_by_its_id_answers_a_repeat_as_the_first_and_says_when_it_was_the_callers_own) {
   Harness h;
-  h.requestLink("sam@example.com");                                          // s1/d1
-  AuthService::Completion done = completed(h.service.completeLink("s1"));                        // s2/d2
-  const std::string current = done.signedIn->sessionSecret;
-  const UserId account = done.signedIn->user.id;
+  const UserId sam = h.repo.createUser(Email{"sam@example.com"}, "Sam").id;
+  h.repo.insertSession("d-web", sam, h.clock.now + 1000, "", h.clock.now);
+  h.repo.insertSession("d-phone", sam, h.clock.now + 1000, "", h.clock.now);
+  const std::string web = h.repo.sessions["d-web"].id;
+  const std::string phone = h.repo.sessions["d-phone"].id;
 
-  h.requestLink("sam@example.com");                                          // s3/d3
-  const std::string other = completed(h.service.completeLink("s3")).signedIn->sessionSecret;    // s4/d4
+  CHECK(h.service.revokeSession(sam, phone, "d-web") == AuthService::RevokeOutcome::ended);
+  CHECK(h.service.revokeSession(sam, phone, "d-web") == AuthService::RevokeOutcome::ended);
+  CHECK_FALSE(h.service.revalidate("d-phone").has_value());
+  CHECK(h.service.revalidate("d-web").has_value());
 
-  std::string currentId, otherId;
-  for (const SessionView& v : h.service.listSessions(account, h.service.digestOf(current)))
-    (v.current ? currentId : otherId) = v.id;
-  CHECK_FALSE(currentId.empty());
-  CHECK_FALSE(otherId.empty());
-
-  CHECK(h.service.revokeSession(account, "sess-nope", h.service.digestOf(current)) == AuthService::RevokeOutcome::notFound);
-  CHECK(h.revocations.digests.empty());
-
-  CHECK(h.service.revokeSession(account, otherId, h.service.digestOf(current)) == AuthService::RevokeOutcome::revoked);
-  CHECK_FALSE(h.service.revalidate(h.service.digestOf(other)).has_value());
-  CHECK(h.service.revalidate(h.service.digestOf(current)).has_value());
-  CHECK_EQ(h.revocations.digests, (std::vector<std::string>{"d4"}));
-
-  CHECK(h.service.revokeSession(account, currentId, h.service.digestOf(current)) == AuthService::RevokeOutcome::revokedCurrent);
-  CHECK_FALSE(h.service.revalidate(h.service.digestOf(current)).has_value());
-  CHECK_EQ(h.repo.sessions.size(), 0u);
-  CHECK_EQ(h.revocations.digests, (std::vector<std::string>{"d4", "d2"}));
+  CHECK(h.service.revokeSession(sam, web, "d-web") == AuthService::RevokeOutcome::endedCurrent);
+  CHECK(h.service.revokeSession(std::nullopt, web, std::nullopt) == AuthService::RevokeOutcome::ended);
+  CHECK(h.repo.sessions.empty());
 }
 
-TEST(revoke_session_of_another_account_is_not_found) {
+TEST(a_live_session_is_ended_by_its_own_account_alone_and_one_past_its_window_has_ended_for_everyone) {
   Harness h;
-  h.requestLink("sam@example.com");                                          // s1/d1
-  AuthService::Completion sam = completed(h.service.completeLink("s1"));                         // s2/d2
-  const UserId account = sam.signedIn->user.id;
+  const UserId sam = h.repo.createUser(Email{"sam@example.com"}, "Sam").id;
+  const UserId eve = h.repo.createUser(Email{"eve@example.com"}, "Eve").id;
+  h.repo.insertSession("d-eve", eve, h.clock.now + 1000, "", h.clock.now);
+  const std::string session = h.repo.sessions["d-eve"].id;
 
-  h.requestLink("eve@example.com");                                          // s3/d3
-  const std::string eveSession = completed(h.service.completeLink("s3")).signedIn->sessionSecret;  // s4/d4
-  const UserId eve = h.repo.usersByEmail["eve@example.com"].id;
-  const std::string eveId = h.service.listSessions(eve, h.service.digestOf(eveSession))[0].id;
+  CHECK(h.service.revokeSession(sam, session, "d-sam") == AuthService::RevokeOutcome::anothers);
+  CHECK(h.service.revokeSession(std::nullopt, session, std::nullopt) == AuthService::RevokeOutcome::unproven);
+  CHECK(h.service.revokeSession(sam, "sess-unknown", "d-sam") == AuthService::RevokeOutcome::ended);
+  CHECK(h.repo.sessions.contains("d-eve"));
 
-  CHECK(h.service.revokeSession(account, eveId, h.service.digestOf(sam.signedIn->sessionSecret)) == AuthService::RevokeOutcome::notFound);
-  CHECK(h.service.revalidate(h.service.digestOf(eveSession)).has_value());
-  CHECK(h.revocations.digests.empty());
+  h.clock.now += 1000;
+  CHECK(h.service.revokeSession(sam, session, "d-sam") == AuthService::RevokeOutcome::ended);
+  CHECK(h.service.revokeSession(std::nullopt, session, std::nullopt) == AuthService::RevokeOutcome::ended);
 }
 
 TEST(sign_out_everywhere_keeps_the_caller_current_and_drops_the_rest) {
@@ -780,7 +762,6 @@ TEST(sign_out_everywhere_keeps_the_caller_current_and_drops_the_rest) {
   CHECK_EQ(h.repo.sessions.size(), 1u);
   CHECK(h.service.revalidate(h.service.digestOf(current)).has_value());
   CHECK_FALSE(h.service.revalidate(h.service.digestOf(other)).has_value());
-  CHECK_EQ(h.revocations.digests, (std::vector<std::string>{"d4"}));
 }
 
 TEST(revalidate_refuses_a_session_whose_account_is_closed) {
@@ -811,14 +792,13 @@ TEST(close_account_revokes_every_session_and_api_key_and_a_sign_in_within_the_gr
 
   const LegacyCloseResult closed = h.service.closeAccount(account);
   CHECK_EQ(closed.closesAt, h.clock.now + AuthPolicy::closeGraceMs);
-  CHECK_EQ(closed.revoked.sessions, (std::vector<std::string>{"d2", "d4"}));
+  CHECK_EQ(closed.revoked.sessions, std::size_t{2});
   CHECK_EQ(closed.revoked.keys, std::size_t{1});
   CHECK_EQ(h.repo.sessions.size(), 0u);
   CHECK_FALSE(h.service.revalidate(h.service.digestOf(staleSession)).has_value());
   CHECK_FALSE(h.service.revalidate(h.service.digestOf(otherSession)).has_value());
-  CHECK_FALSE(keys.resolveKey(old.token).has_value());
+  CHECK_FALSE(keys.useKey(old.token).has_value());
   CHECK(h.repo.usersById[account.str()].deletedAt.has_value());
-  CHECK_EQ(h.revocations.digests, (std::vector<std::string>{"d2", "d4"}));
 
   h.clock.now += 1000;
   h.requestLink("sam@example.com");                                          // s6/d6
@@ -826,10 +806,10 @@ TEST(close_account_revokes_every_session_and_api_key_and_a_sign_in_within_the_gr
   REQUIRE(restored.signedIn.has_value());
   CHECK_EQ(restored.signedIn->user.id, account);
   CHECK_FALSE(h.repo.usersById[account.str()].deletedAt.has_value());
-  CHECK_FALSE(keys.resolveKey(old.token).has_value());
+  CHECK_FALSE(keys.useKey(old.token).has_value());
   CHECK(keys.list(account).empty());
   const MintedKey fresh = *keys.mint(account, "d7", "Desktop");                        // s8/d8
-  const std::optional<ToolCaller> caller = keys.resolveKey(fresh.token);
+  const std::optional<ActiveKey> caller = keys.useKey(fresh.token);
   REQUIRE(caller.has_value());
   CHECK_EQ(caller->user, account);
 }
@@ -1053,8 +1033,7 @@ TEST(an_account_that_will_not_erase_is_reported_once_and_holds_back_no_other) {
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
   const UserId stuck = repo.createUser(Email{"stuck@example.com"}, "").id;
   const UserId gone = repo.createUser(Email{"gone@example.com"}, "").id;
   repo.stuck = stuck.str();
@@ -1219,8 +1198,7 @@ TEST(complete_code_loses_the_race_when_a_concurrent_verify_already_spent_the_row
   FakeTokens tokens;
   FakeClock clock;
   FakeAccountFootprint footprint;
-  FakeSessionRevocations revocations;
-  AuthService service{repo, email, tokens, clock, footprint, revocations, "https://windmill.works"};
+  AuthService service{repo, email, tokens, clock, footprint, "https://windmill.works"};
   repo.insertLink("d1", "d83201", Email{"sam@example.com"}, clock.now,
                   clock.now + AuthPolicy::linkLifetimeMs, "");
 
@@ -1267,79 +1245,4 @@ TEST(a_pending_fork_rides_the_row_whichever_credential_spends_it) {
   CHECK(done.verdict == CodeVerdict::valid);
   CHECK_EQ(done.forkSource, std::string("t_source"));
   CHECK_EQ(h.repo.followedForks, (std::vector<std::string>{"u1 t_source"}));
-}
-
-namespace {
-// AuthService telling a real LiveSessions: every live connection opened on a session, and each digest whose connection
-// closed, in order. `Repo` lets a case stand in for the store.
-template <typename Repo = FakeAuthRepository>
-struct LiveHarness {
-  Repo repo;
-  FakeEmail email;
-  FakeTokens tokens;
-  FakeClock clock;
-  FakeAccountFootprint footprint;
-  LiveSessions live;
-  AuthService service{repo, email, tokens, clock, footprint, live, "https://windmill.works"};
-  std::vector<std::string> closed;
-
-  // The session `secret` of `account`, with a live connection opened on it.
-  void connect(const UserId& account, const std::string& secret) {
-    const std::string digest = tokens.digestOf(secret);
-    repo.insertSession(digest, account, clock.now + 1'000'000, "", clock.now);
-    live.enter({digest}, clock.now, [this, digest] { closed.push_back(digest); });
-  }
-};
-}
-
-TEST(signing_out_closes_the_session_s_live_connections_before_it_returns) {
-  LiveHarness<> h;
-  const UserId sam = h.repo.createUser(Email{"sam@example.com"}, "sam").id;
-  h.connect(sam, "s-web");
-  h.connect(sam, "s-phone");
-  h.service.signOut(h.service.digestOf("s-web"));
-  CHECK_EQ(h.closed, (std::vector<std::string>{"d-web"}));
-}
-
-TEST(revoking_a_session_closes_its_live_connections_before_it_returns) {
-  LiveHarness<> h;
-  const UserId sam = h.repo.createUser(Email{"sam@example.com"}, "sam").id;
-  h.connect(sam, "s-web");
-  h.connect(sam, "s-phone");
-  CHECK(h.service.revokeSession(sam, h.repo.sessions["d-phone"].id, h.service.digestOf("s-web")) == AuthService::RevokeOutcome::revoked);
-  CHECK_EQ(h.closed, (std::vector<std::string>{"d-phone"}));
-}
-
-TEST(signing_out_everywhere_closes_every_other_session_s_live_connections_before_it_returns) {
-  LiveHarness<> h;
-  const UserId sam = h.repo.createUser(Email{"sam@example.com"}, "sam").id;
-  const UserId eve = h.repo.createUser(Email{"eve@example.com"}, "eve").id;
-  h.connect(sam, "s-web");
-  h.connect(sam, "s-phone");
-  h.connect(sam, "s-tablet");
-  h.connect(eve, "s-eve");
-  h.service.signOutEverywhere(sam, h.service.digestOf("s-web"));
-  CHECK_EQ(h.closed, (std::vector<std::string>{"d-phone", "d-tablet"}));
-}
-
-TEST(closing_an_account_closes_every_live_connection_its_sessions_opened_before_it_returns) {
-  LiveHarness<> h;
-  const UserId sam = h.repo.createUser(Email{"sam@example.com"}, "sam").id;
-  const UserId eve = h.repo.createUser(Email{"eve@example.com"}, "eve").id;
-  h.connect(sam, "s-web");
-  h.connect(sam, "s-phone");
-  h.connect(eve, "s-eve");
-  h.service.closeAccount(sam);
-  CHECK_EQ(h.closed, (std::vector<std::string>{"d-web", "d-phone"}));
-}
-
-TEST(folding_an_account_closes_every_live_connection_its_sessions_opened) {
-  LiveHarness<FakeAuthRepository> h;
-  const UserId phone = h.repo.createUser(Email{"relay@privaterelay.appleid.com"}, "phone").id;
-  h.connect(phone, "s-phone");
-  h.service.requestLink("sam@example.com", "", std::nullopt, "", [](AuthService::RequestResult) {});  // s1/d1
-
-  CHECK(h.service.linkAccount(phone, "s1").outcome == AuthService::LinkOutcome::linked);
-
-  CHECK_EQ(h.closed, (std::vector<std::string>{"d-phone"}));
 }

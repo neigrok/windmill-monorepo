@@ -3,11 +3,12 @@ use actions::edits::{Landed, Replies, Sending, TreeEdit};
 use domain::plans::change_edges::{EdgeChanges, EdgesChanged};
 use domain::records::EdgeKey;
 use serde_json::{Value, json};
+use service_mcp::arguments::Arguments;
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal};
+use crate::arguments::{Refusal, RoadmapArguments};
 use crate::catalogue::Tool;
 use crate::shapes::IntroducedView;
-use crate::wire::WireText;
 
 // `change_edges`: the edges added and removed in one call, and the count it found already as asked.
 pub struct ChangeEdges {

@@ -1,6 +1,6 @@
 # Windmill roadmap service — architecture
 
-Roadmap's backend, rewritten in Rust from the C++ `backend/products/roadmap`. Specification:
+Roadmap's backend. Specification:
 [roadmap-service.md](../../docs/foundation/roadmap-service.md). The repository's layout is in
 [STRUCTURE.md](../../STRUCTURE.md); this file holds what of the service exists and its dependency rule.
 
@@ -83,8 +83,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
   feed's `since` and `limit`, and `ActivityEvent`, a row told by the roadmap as it stands now: a one-deed row in its
   own sentence, a row of several summed by verb, C++ `ActivityFeed`'s words), `guides`, `legend` (with the hue a roadmap wears most), `search` and
   `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
-  `Diagnostics`, and its pointers'). Their results, caps and orders are those of
-  `backend/products/roadmap/domain/read`; each cap is a constant of the type whose rule it bounds. `head`'s
+  `Diagnostics`, and its pointers'). Their results, caps and orders are those
+  roadmap had in C++; each cap is a constant of the type whose rule it bounds. `head`'s
   `TreeHead` is a tree as the reads keyed by its id find it, which decides whether a `Reader` reads on (a signed-in
   account or no one, `reads/reader.rs`), and `Around` what of the owner's account the read then loads;
   `neighbourhood`'s `Neighbourhood` is the one rule of the waves
@@ -333,11 +333,11 @@ turned private walking on past its rank.
 
 The fork's two actions: `DescribeFork` (`describe_fork.rs`), the source's title and present steps for the
 sign-up mail, from one snapshot; and `ForkTree` (`fork_tree.rs`), which checks the write grant, takes a place under
-the `CallCeiling` it shares with every other fork (`max(1, workers / 4)` at once; past it, `ForkFailure::Crowded`
+the library's `CallCeiling` it shares with every other fork (`max(1, workers / 4)` at once; past it, `ForkFailure::Crowded`
 before any read or turn) and hands it to each call, reads the source's
 account and the heads of its branch and of its owner's overlays, reads the fork in the domain (`ForkRead`) and makes
-the `ForkCall` through the `ServerCalls` port (`calls.rs`, beside `CallCeiling` and its `CallPlace`, an `Arc` the
-call's work holds to its end and gives back as the last holder drops it) even where that read refuses, so a request whose opening
+the `ForkCall` through the `ServerCalls` port (`calls.rs`), whose work holds its `CallPlace`, an `Arc` given back as
+the last holder drops it, to its end, even where that read refuses, so a request whose opening
 stood ends `source-moved`; a fresh request's opening then declines and the read's refusal is answered, nothing
 stored. It reads, plans and calls whole again while the source moves under the call, at most `ATTEMPTS` times. A
 stored answer that is no fork outcome comes back as `ForkFailure::Stored`, named by its request and code alone.
@@ -349,47 +349,46 @@ MCP's edits behind the `Edits` port (`edits.rs`, which `StoreEdits` serves over 
 (`edit_tree.rs`) runs any `TreeEdit`, one file each (`update_nodes.rs`, `change_edges.rs`, `create_node.rs`,
 `delete_node.rs`, `import_subgraph.rs`, `update_tree.rs`, `delete_tree.rs`, `add_kind.rs`, `update_kind.rs`,
 `remove_kind.rs`). Each edit names what it reads around its tree (`EditRead`): the neighbourhood, that and the owner's
-folders (`update_tree`), or every tree record and the roots its openers hang from (`delete_tree`). From one snapshot
-it reads the tree's head, the roadmaps around the tree and around every tree the edit would open
-(`StoredNeighbourhood::find_waves`, `Neighbourhood::with_opening`), a reader's own marks; plans in the domain; reads,
-in the same snapshot, the heads of every scope the plan writes; and makes the `EditCall` through the `PlannedCalls`
-port (`calls.rs`), planning again where its first admit declines, at most `ATTEMPTS` times (roadmap-service.md §7.3).
-An edit refused under a request, by its plan or since its tree is gone, still calls: `EditCall::declined` opens on the
-caller's own account, which stands whatever became of the tree, so a reply its request stored answers first and the
-refusal only where none is stored. A refusal stored for a tree gone since answers as gone too (`answer_refused`).
-An edit takes no `CallPlace`: a near-cap import holds its worker about 2.2 times a push's largest admission, so its
-caller's share of the turns bounds it. Its request is optional, and a send without one that may have landed its tree
-alone says so.
-`tests/postgres/edit_tree.rs` pins each tool's landing, a resend's one write, races on one tree, a dying target, a
-reader's own marks, a call cut between its admits and finished by its resend, a kept pointer whose tree died since,
-a kept admit whose own scope moved, an edit replanned on its caller's account moved since its read, a reader's
-mark landing once while the owner writes the tree, the replay of a stored refusal, a resend once its tree is deleted
-and one of an edit whose tree died before its call, an answer lost after its commit, and the three-plan bound.
+folders (`update_tree`), or every tree record and the roots its openers hang from (`delete_tree`). From one snapshot it
+reads the tree's head, the roadmaps around the tree and around every tree the edit would open
+(`StoredNeighbourhood::find_waves`, `Neighbourhood::with_opening`), a reader's own marks; plans in the domain; reads, in
+the same snapshot, the heads of every scope the plan writes; and makes the `EditCall` through the `PlannedCalls` port
+(`calls.rs`), planning again where its first admit declines, at most `ATTEMPTS` times (roadmap-service.md §7.3). An edit
+refused under a request, by its plan or since its tree is gone, still calls: `EditCall::declined` opens on the caller's
+own account, which stands whatever became of the tree, so a reply its request stored answers first and the refusal only
+where none is stored. A refusal stored for a tree gone since answers as gone too (`answer_refused`). An edit takes no
+`CallPlace`: a message is 1 MiB at most, so its caller's share of the turns bounds it. Its request is optional, and a
+send without one that may have landed its tree alone says so. `tests/postgres/edit_tree.rs` pins each tool's landing, a
+resend's one write, races on one tree, a dying target, a reader's own marks, a call cut between its admits and finished
+by its resend, a kept pointer whose tree died since, a kept admit whose own scope moved, an edit replanned on its
+caller's account moved since its read, a reader's mark landing once while the owner writes the tree, the replay of a
+stored refusal, a resend once its tree is deleted and one of an edit whose tree died before its call, an answer lost
+after its commit, and the three-plan bound.
 
-`EditAccount` (`edit_account.rs`) runs an `AccountEdit` on the caller's own account (`update_folders.rs`): it draws
-the call's id seed once, before it reads, reads the whole account with its folders, plans, reads the heads of the
-account and of every scope the plan writes, and makes an `AccountCall` whose first admit names the account, planning
-again on a decline as `EditTree` does. `CreateTree` (`create_tree.rs`) draws its seed and reads the account the same
-way, plans the `Founding` in the domain, and makes the `RoadmapCall` through the `ServerCalls` port: one admit of the
-`roadmap.createRoadmap` command founds the roadmap whole, its record in the account and its title and legend in its
-own scope, so a call cut before it lands leaves nothing, and a plan refused under a request declines as a
-planting's does. `CreateSubtree` (`create_subtree.rs`) draws its seed the same way, reads the holder as a tree edit
-does and plans it in the domain for its refusals and the answer's
-place, then makes the `SubtreeCall` through the `ServerCalls` port under a `CallPlace` of its own ceiling: the
-`roadmap.createSubtree` command plants the subtree whole, and the sent legend follows in a stage. A planting the
-command refuses once the plan passed comes back as `SubtreeRefused`, worded from the step and the depth cap. A plan
-refused under a request still calls, opening `SubtreeOpening::Declines`, so a planting its request stored answers
-first (`SubtreeCreated::stored`) and the plan's refusal only where none is stored. A send that may have written
-part of its call names the parts (`EditPart`) its tool words, each by what its admit writes: the scope, and for the
-edited tree the registers of its meta (`AdmitPart`, read from the plan's deltas and stored with the first admit).
-A send under a request that writes nothing of its own, its plan finding nothing left or the engine turning it away,
-answers that the call may have been written (`Resend::unwritten`): an earlier send of it may have written it whole.
-`tests/postgres/tree_writes.rs` pins each tool's landing and read-back, a delete of what is gone, a resend's one
-write, a tool past its grant, the ids a call without a request spends, a removed kind refused to `update_kind`, two
-kinds added to one legend at once, calls cut between their admits and finished or answered after, a founding cut at
-its commit leaving an empty account empty, a landed rename's and a landed founding's resends cut with nothing left
-to write, two plantings at once, a subtree renamed under a racing holder edit, a delete's counts raced by a phone,
-and the statements a delete and a folder's delete cost at 1 and 60 roadmaps.
+`EditAccount` (`edit_account.rs`) runs an `AccountEdit` on the caller's own account (`update_folders.rs`): it draws the
+call's id seed once, before it reads, reads the whole account with its folders, plans, reads the heads of the account
+and of every scope the plan writes, and makes an `AccountCall` whose first admit names the account, planning again on a
+decline as `EditTree` does. `CreateTree` (`create_tree.rs`) draws its seed the same way, reads what holds the new id, if
+anything does, and the caller's folders, never his roadmaps, plans the `Founding` in the domain, and makes the
+`RoadmapCall` through the `ServerCalls` port: one admit of the `roadmap.createRoadmap` command founds the roadmap whole,
+its record in the account and its title and legend in its own scope, so a call cut before it lands leaves nothing, and a
+plan refused under a request declines as a planting's does. `CreateSubtree` (`create_subtree.rs`) draws its seed the
+same way, reads the holder as a tree edit does and plans it in the domain for its refusals and the answer's place, then
+makes the `SubtreeCall` through the `ServerCalls` port under a `CallPlace` of its own ceiling: the
+`roadmap.createSubtree` command plants the subtree whole, and the sent legend follows in a stage. A planting the command
+refuses once the plan passed comes back as `SubtreeRefused`, worded from the step and the depth cap. A plan refused
+under a request still calls, opening `SubtreeOpening::Declines`, so a planting its request stored answers first
+(`SubtreeCreated::stored`) and the plan's refusal only where none is stored. A send that may have written part of its
+call names the parts (`EditPart`) its tool words, each by what its admit writes: the scope, and for the edited tree the
+registers of its meta (`AdmitPart`, read from the plan's deltas and stored with the first admit). A send that wrote
+nothing, its plan finding nothing left or no thread or connection free for it, says so and asks for the same call again
+(`Resend::Same`); under a request that a send before it landed, that answers the stored reply.
+`tests/postgres/tree_writes.rs` pins each tool's landing and read-back, a delete of what is gone, a resend's one write,
+a tool past its grant, the ids a call without a request spends, a removed kind refused to `update_kind`, two kinds added
+to one legend at once, calls cut between their admits and finished or answered after, a founding cut at its commit
+leaving an empty account empty, a landed rename's and a landed founding's resends cut with nothing left to write, two
+plantings at once, a subtree renamed under a racing holder edit, a delete's counts raced by a phone, and the statements
+a delete and a folder's delete cost at 1 and 60 roadmaps.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`
@@ -412,17 +411,13 @@ holding no fork outcome failing for good, and a fork at the legal maximum.
 
 ### `mcp`
 
-The MCP protocol over the `Reads` and `Edits` ports, with no HTTP in it (§7): `protocol.rs`'s `Endpoint` answers a
-JSON-RPC message, or a batch of up to `MAX_BATCH` under `2025-03-26`, by its method, each request's `Answered` its result
-and the tool call it made, after `TransportHeaders` reads the headers' bytes and holds a session to the version
-it agreed; it holds
-the `Sessions` (`sessions.rs`), each bound to the credential that opened it and to its `ProtocolVersion`
-(`protocol_version.rs`), capped per credential and in all, each eviction through idle-ordered indexes;
-`catalogue.rs` declares the tools and their schemas, `gate.rs` checks a tool's grant before its arguments,
-`arguments.rs` reads them and words each refusal from what was sent, `shapes.rs` shapes the domain's answers (its
-links by the domain's `AppOrigin`), and
-`tools/` holds one file per tool. `resources.rs` serves `quickstart.md`, which the crate embeds. Its answers are
-held to the MCP transcript by the functional tests, which replay it whole.
+Roadmap's tools behind the shared MCP protocol ([`service_mcp`](../../packages/service/ARCHITECTURE.md)), over the `Reads`
+and `Edits` ports, with no HTTP in it (§7). `roadmap_tools.rs`'s `RoadmapTools` implements the protocol's `Tools`: it runs a
+call the shared endpoint admitted, whose caller holds the tool's grant and sent only keys its schema declares, and serves
+`quickstart.md`, which the crate embeds, as the server's one resource. `catalogue.rs` declares the tools, their grants and
+schemas; `arguments.rs` is `RoadmapArguments`, roadmap's own readers (ids, links, kinds, the request) on the shared
+`Arguments`; `shapes.rs` shapes the domain's answers (its links by the domain's `AppOrigin`), and `tools/` holds one file
+per tool. Its answers are held to the MCP transcript by the functional tests, which replay it whole.
 
 ### `rest`
 
@@ -432,82 +427,33 @@ them and the copy's verification compares them with what C++ answered, so the tw
 
 ### `server`
 
-The binary `windmill-roadmap` (`main.rs` only starts it) and the library it starts (§4, §8, §12). Each module
-reads one concern; the composition root hands each part only its piece of the config.
+The binary `windmill-roadmap` (`main.rs` only starts it) and the library it starts (§4, §8, §12). What every product's
+service has around its product, the credentials and their cache, the internal doors, the public layer, the settings, the
+telemetry, the start and the stop, is [`service_shell`](../../packages/service/ARCHITECTURE.md)'s, which builds every path,
+variable, operation and sentence from `ROADMAP` (`product.rs`: the name and the ports 8086 and 8087). This crate is what
+roadmap adds.
 
-- **Config** (`config.rs`): the environment read once into typed pieces: the two listeners' addresses (a
-  `ListenAddress`: a host, by its IP or a name the listener resolves as it binds, and a port), the
-  internal doors' secret (a `Secret`, which `admits` a presented one in constant time), the
-  `DatabaseConfig` with its two pools (8 engine connections, so 8 workers, and 4 for the doors' reads), the
-  `AllowedOrigins`, the `PlatformConfig` (the C++ internal listener and its secret, a `Secret` that prints
-  nowhere) and the `TelemetryConfig`. A refused variable, one that is not UTF-8 among them, is named with what
-  it must hold, never with its value. What exchanges may hold is one of the pieces, `held()`: with the workers it is what
-  the container's memory is chosen by. `HeldRooms` is the one place that splits it, a quarter for agents, half of that
-  for one account's, and the rest for the doors; a part for the doors under the longest answer is refused.
+- **Config** (`config.rs`): the environment read once: the shell's `Settings` and `McpConfig`, and `WINDMILL_WEB_ROOT`.
   The variables are in [RUNBOOK.md](RUNBOOK.md), and what production sets them to in its "Memory".
-- **Service** (`service.rs`): `Service::run` listens for `SIGTERM` and `SIGINT`, which stop the start as well
-  as the serving, and logs once the failure it ends by; `main` prints it once to stderr and exits `1`.
-  `Service::start` composes the `CredentialCache` over `PlatformCredentials`, opens the engine's threads, the
-  engine's store on them and the doors' store, migrates the `sync` schema, creates the store with the
-  library's `PgStore::create()` (an epoch the database draws, where it holds none), takes the store's
-  `ServiceClaim` and binds both listeners, in that order, failing at the first step that fails. `serve` serves
-  until it is told to stop, its claim is lost (`confirm()` every `CLAIM_CONFIRM`, 5 s) or a `Listener` ends or
-  panics (`Listener::serve` catches the panic and names the listener); then it stops both listeners, the
-  public one through `Connections`' stop, and gives the claim up. Both stores and the engine hold one load of
-  `RoadmapBinding`'s registry. After the claim, `start` reads the store's epoch and clock floor, composes the
-  engine on its threads (`RandomKeyHash` gates, `OsEntropy`, `TokioRuntime`, the `LiveHub` it publishes to)
-  and mounts the library's doors at `SYNC_BASE`, `/roadmap/v1/sync/hello`, `push`, `pull` and `live`, over
-  `EngineActions` with the `CredentialCache` and `PlatformSessionReplicas`, holding at most `HeldRooms::doors()`. The
-  internal router it builds there over the same engine, cache and hub.
-- **The host** (`clock.rs`): `WallClock`, the host's time as the library's `Clock`, and `OsEntropy`, its
-  random source as the library's `Entropy`.
-- **The public layer** (`public/`): `PublicLayer` wraps the whole public router, the sync doors among them. It answers a preflight (`cors.rs`: `Cors` and the `Exposure` it dresses every answer
-  with: `Vary: Origin`, and for a listed origin `Access-Control-Allow-Origin` and `-Credentials`;
-  `Exposure::Own` for `Cors::OWN_POLICY`, `/roadmap/mcp`, whose route dresses its own answers and preflights),
-  then holds the client's address to `RateLimit` (`rate_limit.rs`: 25 a second in bursts of 50 per
-  `ClientAddress`, a `429` dressed like any answer). No preflight is counted. The address is read by the
-  library's `AddressSource` from `CF-Connecting-IP`, the one rule the doors read it by; a request with none is
-  not counted and its line says `addressed=false`.
-- **A route's body** (`public/body.rs`): `BodyReader` reads a body once its route knows the caller, into the caller's
-  `Share` of the `Allowance` it is given, as it arrives: the room is taken before the memory is, never past the
-  route's bound, and given back with the `HeldBody` that holds the bytes. A refused request's body it discards,
-  holding none of it, on an exchange of the address, so a client still sending reads the refusal; it is waited for
-  `BodyReader::DISCARD`, 5 s, and an address with every exchange taken is answered at once. Neither waits once the
-  engine's threads close. `UnreadBody` (`errors.rs`) says why a body was not read whole. `McpRoute` (`routes/mcp.rs`) reads its bodies
-  through one: `admit` refuses from the head alone, the origin, then the credential, then the transport's headers;
-  the body is parsed into `Messages` and let go, share and all, before its calls take shares of their own; and a
-  refusal for want of room or at the stop is a `TransportRefusal` answered `503` with `Retry-After`. Its bodies and its
-  calls' shares are the agents' room, which `Service::start` puts beside the doors' (`Allowance::beside`), so nothing an
-  agent holds is taken from a phone. `fork_tree` reads its own, in the doors' room, through another, bounded by `ForkTreeIn::BODY_BYTES`, once the credential names an account, and a body
-  unread is an `ApiError` like its other refusals.
-- **Credentials** (`credentials/`): §8.2's resolution. `credential.rs` holds what a token resolves to, a
-  `Credential` (a library `Session`, or an `McpCredential`: an MCP key or OAuth token with its `Grant`s and an
-  expiry where it has one), the `Audience` that asks (`App` for the doors and REST, `Mcp` for `/roadmap/mcp`)
-  and the `CredentialSource` port. `PlatformCredentials` (`platform.rs`) speaks the resolve door's wire of
-  roadmap-service.md §8.5 within `DEADLINE`: an unreachable, late, broken-off or `502`-`504` platform is
-  transient, any other answer it cannot read a fault, an MCP kind answered to `App` among them, each worded
-  from what the door said. `CredentialCache` (`cache.rs`) stands in front of it and is itself a
-  `CredentialSource`, and the library's `Credentials` for `App`, which takes sessions alone: each answer kept
-  `KEEP` (30 s) by the audience and the token's SHA-256, never past its expiry, by an injected `Clock`; a
-  fault is never kept; credentials and unknown tokens are bounded apart (`MAX_CREDENTIALS`, `MAX_UNKNOWNS`),
-  the oldest going first, so a flood of unknown tokens pushes out no credential; `revoke` drops every answer
-  naming a `CredentialId` and keeps none asked across it. `Service::start` composes it; the doors take it with
-  the binding, `/roadmap/mcp` with `mcp`, and the revoke door through `Revocation` (`revocation.rs`), whose one
-  `revoke` drops the cache's answers, then sweeps the `LiveHub`, the order sync-server.md §8.4 requires.
-  `PlatformSessionReplicas` (`session_replicas.rs`) reports the replica a session pushed as to
-  `PUT /internal/sessions/{sid}/replicas/roadmap` within its `DEADLINE`; a failure is a fault the push reports.
+- **Service** (`service.rs`): `Service::start` reads as a list of what roadmap is: its web root, its binding and its
+  schema's `MIGRATOR` given to `Host::start`, then the sign-up fork doors, the apps' routes, the pages, the tools
+  (`public/mcp.rs`) and the listing worker, each composed from what the host lends and handed to it. `Service::run` starts
+  and serves it; `main` prints the failure it ends by once to stderr and exits `1`.
+- **The engine's calls** (`engine_calls.rs`): `EngineCalls` admits the forks', the plantings' and the edits' built calls,
+  each on a turn of its caller's share of the engine's threads (`AccountTurns`), which the sync doors and the agents' room
+  share, so an account holds at most half of them across every door. The call's place, share and turn move into the work the
+  threads run, which runs on after a hung-up caller, so all three are held until it ends. That work is the engine's admitting
+  of the built call behind the shell's `ToolCalls`, which the engine implements; its unit test holds a gated one on the library's real
+  threads, drops the caller mid-work, and sees the place kept until the work ends.
 - **The apps' routes** (`public/routes/`): the REST routes the web and the iPhone call (roadmap-service.md §8.3),
   one file per route: `fork_tree.rs` (`POST /v1/trees/{id}/fork`, `ForkTreeIn`: its request id from the body's
-  `requestId` or the `Idempotency-Key`, refused when the two differ or neither is sent, answering `201`
-  `{"data": {"id"}}`, sent as JSON), `tree_progress.rs` (`GET /v1/trees/{id}/progress`), `tree_activity.rs`
-  (`GET /v1/trees/{id}/activity?since&limit`) and `gallery.rs` (`GET /v1/gallery?limit&cursor`). `AppAdmission`
-  (`credentials/admission.rs`) admits the web's cookie or the iPhone's bearer through the `CredentialCache`: a lone
-  credential naming no one reads as anonymous, as C++ reads a lapsed session; two that disagree are refused, and
-  malformed ones refused as malformed. A route maps each failure to `ApiError` once (`errors.rs`) and `AppRoute`
-  logs its answer once by its `Outcome`, as `roadmap.rest.<route>`, every refusal answering `{error, code}` as C++
-  did. The answers' shapes, `ProgressOut`, `ActivityOut`, `GalleryOut` and `ForkOut`, live in the `rest` crate, so
-  the copy's verification compares the very wire the routes ship. The public layer's CORS and rate limit hold for
-  them as for every public route.
+  `requestId` or the `Idempotency-Key`, refused when the two differ or neither is sent, its body bounded by
+  `ForkTreeIn::BODY_BYTES` and read in the doors' room, answering `201` `{"data": {"id"}}`, sent as JSON),
+  `tree_progress.rs` (`GET /v1/trees/{id}/progress`), `tree_activity.rs` (`GET /v1/trees/{id}/activity?since&limit`) and
+  `gallery.rs` (`GET /v1/gallery?limit&cursor`). The shell's `AppAdmission` tells whose request it is. A route maps each failure to `ApiError` once (`errors.rs`), a shared
+  `Failure` with where the roadmap asked for hangs if it had to be a root, and `AppRoute` answers and logs it once, as
+  `roadmap.rest.<route>`, every refusal `{error, code}` as C++ did. The answers' shapes, `ProgressOut`, `ActivityOut`,
+  `GalleryOut` and `ForkOut`, live in the `rest` crate, so the copy's verification compares the very wire the routes ship.
 - **The pages** (`public/pages/`): roadmap-service.md §8.4's pages, whole in one feature module. `routes/` holds one
   file per page: `share.rs` (`GET /t/{id}`), `gallery.rs` (`GET /gallery`) and `og_card.rs` (`GET /og/{id}.png`,
   a `302` to the site's card, reading nothing; a name that is no tree id and `.png` is `404 no-such-card`).
@@ -540,67 +486,24 @@ reads one concern; the composition root hands each part only its piece of the co
   - `share_meta.rs`: `ShareMeta`, the title, description, address and card a shared roadmap's unfurl reads, as
     C++ `SharePageApi` wrote them; `wall_cards.rs`: `WallCards`, the gallery's first page as `GalleryApi`'s
     cards, each over the site's card. Both are `format!` templates over values escaped where they land.
-- **The internal listener** (`internal/`): the doors the C++ backend calls (roadmap-service.md §8.5), one file per
-  route under `routes/`, and `GET /health`, `{"status":"ready"}` while the database answers within
-  `Health::WAIT`, else `503 {"status":"unavailable"}`, each with a `roadmap.internal.health` line.
-  - `routes/mod.rs`: `router` mounts `/health` open and every other door behind `require_secret`, which answers
-    `401` to a request whose bearer the internal `Secret` does not admit before any door reads it.
-    `InternalDoors` is what those doors act through: an `Accounts`, the `SignupForks` and a `Revocation`.
-    `InternalDoor` names each door and logs its answer once, as `roadmap.internal.<door>` with its outcome, status
-    and duration; every failure, the guard's `401` included, answers `{code, error}` (`InternalErrorOut`), whose
-    sentence never says what failed.
-  - `signup_forks.rs`: `SignupForks`, the port of the sign-up fork doors (`describe`, `plant`, keyed
-    `signup-<source>`), and `ActionForks`, which runs `DescribeFork` and `ForkTree`, its calls on the engine's threads
-    through `EngineCalls` (`engine_calls.rs`), each on a turn of its caller's share of them: the sync doors'
-    `Allowance`, whose turns the agents' room shares, so an account holds at most half of them across every door. The call's place, share and turn move
-    into the work the threads run, which runs on after a hung-up caller, so all three are held until it ends. That
-    work is the engine's admitting of the built call behind `ToolCalls`, which the engine implements; its unit test
-    holds a gated one on the library's real threads, drops the caller mid-work, and sees the place kept until the
-    work ends. The doors' tests answer it with a fake.
-  - `accounts.rs`: `Accounts`, the port of what the doors ask of an account (`put`, `erase`, `footprint`, `fence`,
-    `release_fence`), and
-    `EngineAccounts`, which runs each on the engine's threads: the library's `put_account`, its `erase_account`,
-    whose acts write roadmap's own rows through the binding's projection in their own commits and close the
-    account's sockets as the first commits, one at a time per account through `ErasureTurns` (`erasures.rs`: 64
-    stripes picked by a per-process `RandomState`, each turn waited for off the engine's threads), and
-    the store's `find_footprint`, anything the engine holds of the account being roadmap data as the platform
-    counts it, and the library's `fence_account` and `release_fence` at the link's `FenceOrder`, the footprint and
-    the fence decided in one write under the account's key (`FenceFailure::Superseded` for an order at or below the
-    one kept). An erasure first takes a place under the erasures' own `CallCeiling` (`max(1, workers / 4)`; past it,
-    `EngineFailure::Crowded`, `503`), held by its work to its end. The doors' tests answer it with a fake.
-  - `put_account.rs` (`PUT /internal/accounts/{id}`, `AccountIn` with the name's positive `order`, a name sent
-    before the kept one dropped with a `WARN` naming both orders), `erase_account.rs` (`DELETE`),
-    `account_footprint.rs` (`GET …/footprint`, `FootprintOut` from a `Footprint`), `fence_account.rs` (`POST
-    …/fence`, `FenceIn` with the link's order, answering a `FootprintOut` or `409 fence-superseded`),
-    `release_fence.rs` (`DELETE …/fence`, the same `FenceIn`, `204` once decided) and `revoke_credential.rs`
-    (`POST /internal/credentials/{id}/revoke`), `signup_forks_describe.rs` (`POST /internal/signup-forks/describe`)
-    and `signup_forks.rs` (`POST /internal/signup-forks`): each parses its id or body at the edge and maps its failure
-    once through `InternalError`, whose `InternalCode` gives its status and how it is told. The revoke door answers
-    once its `Revocation` has run.
-- **Telemetry** (`telemetry.rs`): a JSON line on stdout for each event of the service's and the library's
-  crates, errors to Sentry where a DSN is set, and a panic one `ERROR` line by its location alone, which is
-  its one Sentry report. One filter over the whole subscriber decides whose lines are kept, and no layer has a
-  filter of its own: a layer's filter remembers a question asked with no line after it, as sqlx asks after a slow
-  statement, and drops the next `ERROR` for it.
-- **Listing worker** (`listing_worker.rs`): `ListingWorker` runs its `ListingPass` one after another while the
-  service serves, and rests while no listing is stale, for the rest it is given (`Service::LISTING_REST`). A pass
-  that fails or panics is logged, and the worker rests and goes on. A stop lets the pass under way finish, then ends
-  the worker before another rest or pass, and ends a rest at once. `PgListingPass` is the pass `Service::start`
-  gives it: the longest stale listing claimed at its `Clock`'s now, then refreshed. Unit tests run the worker on a
-  scripted pass under tokio's paused clock.
-- **Errors** (`errors.rs`): `ConfigError`, `StartError`, `UnreadShell` (a page's shell the web root could not
-  give), `UnmarkedShell` (a shell without its markers in order, by the file and its `MissingMarker`),
-  `ContentFault` (the read that fills a page, failed, named by its page), `PageFault` (why a page went out without
-  its content) and `UnmadePage` (why none went out), `RunError`, `ServiceError`, `PlatformError` (mapped to
-  the port's `CredentialsFault` once), `Refusal`, what the layer answers itself, `PutAccountFailure` and
-  `EngineFailure`, why an `Accounts` operation failed, `InternalError`, what an internal door answers in place
-  of its success, by its `InternalCode`: the code its body names, its status and its `Outcome` (refused, failed,
-  transient or fault), and `ApiError`, a REST route's or a page's, which `ApiError::log` logs by its outcome.
-  `ForkCode` is a fork's failure as both its doors answer it, one classification of `ForkFailure` the REST fork
-  and the sign-up plant read alike.
+- **The sign-up fork doors** (`internal/`): the two doors roadmap adds to those every product's internal listener has
+  (roadmap-service.md §8.5), `signup_forks_describe.rs` (`POST /internal/signup-forks/describe`) and `signup_forks.rs`
+  (`POST /internal/signup-forks`), which the host puts behind the internal secret. They act through `SignupForks`
+  (`describe`, `plant`, keyed `signup-<source>`), whose `ActionForks` runs `DescribeFork` and `ForkTree`. Each parses its
+  body at the edge and maps its failure once through `SignupError`. The doors' tests answer the port with a fake.
+- **Listing worker** (`listing_worker.rs`): `ListingWorker` is the shell's `Worker` over a `ListingPass`: a pass that
+  refreshed a listing asks for the next at once, and one that found none stale, or failed and said so in a line, rests for
+  the rest it is given (`Service::LISTING_REST`). The shell owns its loop, its panics and its stop. `PgListingPass` is the
+  pass `Service::start` gives it: the longest stale listing claimed at its `Clock`'s now, then refreshed.
+- **Errors** (`errors.rs`): `StartError`, what of a start is roadmap's own beside the host's; `UnreadShell` (a page's shell
+  the web root could not give), `UnmarkedShell` (a shell without its markers in order, by the file and its `MissingMarker`),
+  `ContentFault` (the read that fills a page, failed, named by its page), `PageFault` (why a page went out without its
+  content) and `UnmadePage` (why none went out); `SentError`, what a request sent that its route takes nothing from;
+  `SignupError`, a sign-up fork door's, and `ApiError`, a REST route's, each becoming a shared `Failure` once. A fork's
+  failure is classified in one place, `ApiError`'s, which the sign-up plant reads too.
 
-Unit tests pin each decision in its module, the internal doors' secret, status classes and failure bodies over a
-fake `Accounts` and a fake `SignupForks` among them; the credentials vectors of
+Unit tests pin each decision in its module, the sign-up fork doors' status classes and failure bodies over a fake
+`SignupForks` among them; the credentials vectors of
 `packages/api-contract/sync/corpus/envelope/credentials.json` are claimed over HTTP on the mounted hello,
 against a fake C++ resolve door (`tests/api/public/sync.rs`), beside a roadmap and its step pushed and pulled
 back through the doors. The functional tests in
@@ -644,13 +547,14 @@ In the order of the design: the sign-up fork doors and the copy from the C++ dat
 | `binding` | `domain`, `sync_core`, `sync_server` |
 | `storage` | `domain`, `binding`, `sync_server`, `sync_postgres` |
 | `actions` | `domain`, `binding`, `sync_server` |
-| `mcp` | `domain`, `actions` |
+| `mcp` | `domain`, `actions`, `service_mcp` |
 | `rest` | `domain` |
-| `server` | every crate above, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `rest`, `sync_core`, `sync_server`, `sync_postgres` |
+| `server` | every crate above, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `rest`, `service_mcp`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` reads `cargo metadata` and fails, naming each offending edge, in two cases of edges:
-- a normal or build dependency between the service's crates and the sync-server library's is not in the table;
+- a normal or build dependency between the service's crates, the shared service package's and the sync-server library's is
+  not in the table;
 - `domain` has a normal or build dependency other than the pure crates `DOMAIN_ALLOWED_CRATES` names (`sha2`).
 
 It also runs the library's product rules, `packages/sync/check-product-source.pl`, over each crate in

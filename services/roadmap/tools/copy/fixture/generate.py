@@ -10,7 +10,7 @@
 # - `seed`, against the running server: accounts and sessions minted in SQL, every roadmap record written through the
 #   server's doors (MCP, /v1/sync, the fork route, the account's close), then the captures and the dump.
 #
-# From the repository root:
+# From the repository root of 1780c9250, the last commit whose backend/ still builds that server:
 #
 #   cmake -S backend -B <build> && cmake --build <build> --target windmill_server windmill_roadmap_seed_demo -j6
 #   createdb -h /tmp wm_verify_copy_fixture
@@ -717,10 +717,8 @@ def dump_source(database: str, out: Path):
 
 
 def sync_schema() -> int:
-    contract = REPOSITORY / "packages/api-contract/sync"
-    composition = json.loads((contract / "composition.json").read_text())
-    [version] = {json.loads((contract / name).read_text())["version"] for name in composition["registries"]}
-    return version
+    registry = REPOSITORY / "services/roadmap/tools/copy/old_server/roadmap.registry.json"
+    return json.loads(registry.read_text())["version"]
 
 
 def adopt(args) -> int:

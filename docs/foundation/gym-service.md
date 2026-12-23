@@ -15,8 +15,8 @@ engine tree (`t_b367a955fc55bdce`) and those around it.
 - the share links, and the history a shared log shows;
 - the closing of a workout nobody finished.
 
-**Not here:** What gym's records mean stays in [engine.md](engine.md) A.2 and Appendix C and in the registry
-(`packages/api-contract/sync/gym.registry.json`). Coach's turns run on the devices
+**Not here:** What gym's records mean stays in [engine.md](engine.md) A.2 and in the registry
+(`packages/api-contract/gym/sync/gym.registry.json`). Coach's turns run on the devices
 ([gym-coach-on-ai-service.md](gym-coach-on-ai-service.md)); the server holds a conversation's records as it holds
 any other. Sessions, OAuth and accounts stay in the C++ backend.
 
@@ -28,7 +28,7 @@ the internal doors (§8.5) and the MCP protocol (§7.1).
 
 The C++ gym works, and its rules are right. Its shape is what a rewrite mends:
 - **Every write reads everything.** A check or a command loads every row of all 13 types and every receipt the
-  account has (`load` in `backend/products/gym/sync/GymProduct.cpp`). Logging one set costs the whole history.
+  account has (`load` in its `GymProduct.cpp`). Logging one set costs the whole history.
 - **Two engines in one process.** `GymDoor` runs its own store, clock and worker pool beside the shared engine.
 - **One record, many tables.** 27 tables hold 13 types, six kinds of receipt and the shares. A routine alone takes
   three.
@@ -76,7 +76,7 @@ saying so.
 
 Gym moves with roadmap and journal in one downtime: [roadmap-service.md](roadmap-service.md) §10 and §11. It gets addresses
 of its own, shaped like roadmap's: `/gym/v1/sync`, `/gym/v1/…` and `/gym/mcp`. `/v1/sync`, `/v1/gym` and `/mcp` go with the C++
-engine. Its composition is named `gym`, and every app keeps it in a store of its own, which starts empty.
+engine. Every app keeps gym in a store of its own, which starts empty.
 
 ## §4 Structure
 
@@ -98,12 +98,12 @@ services/gym/
   migrations/
 ```
 
-Two crates are shared and not written twice:
-- **The service shell:** credentials and their cache, revocation, the internal doors, rate limit, CORS and
-  telemetry. It is taken out of `services/roadmap/crates/server` once, for journal and gym (node `service-shell`).
-- **The MCP protocol:** sessions, versions, batches, wire form and gate. Gym is its second user, so gym's move
-  takes it out of `services/roadmap/crates/mcp`, which mixes it with roadmap's tools: `protocol.rs` imports each of
-  them by name. The shared crate holds the protocol and asks a `Tools` trait for the catalogue and the calls.
+Two crates of `packages/service` are shared and not written twice
+([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md) says what a product writes to be served):
+- **The service shell** (`service_shell`): credentials and their cache, revocation, the internal doors, rate limit, CORS,
+  settings, telemetry, the start and the stop.
+- **The MCP protocol** (`service_mcp`): sessions, versions, batches, wire form and gate. It asks a `Tools` trait for the
+  catalogue and the calls.
 
 ## §5 Domain (`domain`)
 
@@ -122,7 +122,7 @@ Two crates are shared and not written twice:
 
 - **Values** hold their own bounds: `Load` (finite, two decimals, ±2 000 kg, negative for assisted work), `Reps`
   (1–500), a plan's `TargetReps` (1–100), `RestSeconds`, `MovementId`. A value from outside the bounds that an old
-  record holds is read and shown as it stands (engine.md Appendix C): `HeldLoad` is such a load, and only a new write is
+  record holds is read and shown as it stands: `HeldLoad` is such a load, and only a new write is
   judged, as a `Load`. What an old record may hold is the registry's declared domain, which the import checks (§9), so
   nothing outside it ever reaches the service.
 - **`Message`** holds `calls` and `receipt` as types, which the binding decodes from their JSON. The JSON Schema file

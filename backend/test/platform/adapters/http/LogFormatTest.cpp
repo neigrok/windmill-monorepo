@@ -23,21 +23,15 @@ TEST(log_privacy_source_contains_only_a_bounded_filename_and_line) {
 }
 
 TEST(log_privacy_keeps_audited_write_vendor_and_database_completion_lines) {
-  const std::string completion = "write {\"operation\":\"gym.write\",\"outcome\":\"ok\"}";
+  const std::string completion = "write {\"operation\":\"auth.verify\",\"outcome\":\"ok\"}";
   CHECK_EQ(privacySafeLogBody(completion, "WriteObservation.cpp:115"), completion);
-  CHECK_EQ(privacySafeLogBody("vendor openai transcribe 200 10.5ms", "VendorCall.cpp:91"),
-           std::string("vendor openai transcribe 200 10.5ms"));
+  CHECK_EQ(privacySafeLogBody("vendor resend email.send 200 10.5ms", "VendorCall.cpp:91"),
+           std::string("vendor resend email.send 200 10.5ms"));
   CHECK_EQ(privacySafeLogBody("closed accounts: erased 2 past their grace", "ClosedAccountSweep.h:29"),
            std::string("closed accounts: erased 2 past their grace"));
   CHECK_EQ(privacySafeLogBody("subscription follow: the cursor has stalled (cause=behind behind=20)", "FeedFollower.cpp:137"),
            std::string("subscription follow: the cursor has stalled (cause=behind behind=20)"));
-  const std::string follows = "roadmap_gallery_follows followed=3 timed_out=1 failed=0 cooling_off=2 past_cap=0";
-  CHECK_EQ(privacySafeLogBody(follows, "GalleryApi.cpp:54"), follows);
-  const std::string recovered = "roadmap_progress_follow_recovered door=rest degraded_replies=7";
-  CHECK_EQ(privacySafeLogBody(recovered, "OwnerFollows.cpp:45"), recovered);
-  const std::string fork = "roadmap_tree_fork trees=100 duration_ms=179 request_id=0123456789abcdef0123456789abcdef";
-  CHECK_EQ(privacySafeLogBody(fork, "DoorForks.cpp:280"), fork);
-  CHECK_EQ(privacySafeLogBody(fork, "Unaudited.cpp:243"), std::string("framework diagnostic suppressed"));
+  CHECK_EQ(privacySafeLogBody(completion, "Unaudited.cpp:243"), std::string("framework diagnostic suppressed"));
 }
 
 TEST(log_privacy_redacts_capabilities_and_secret_query_strings_in_full) {

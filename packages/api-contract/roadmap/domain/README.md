@@ -2,10 +2,9 @@
 
 Each JSON file holds `{name,input,expect}` cases, except `rules.json`, the pinned rule book. The web
 corpus (`web/test/products/roadmap/domain/corpus.test.js`) claims every file by name and compares
-complete outputs. The server's read domain (`backend/products/roadmap/domain/read/`) claims the reads
-the table marks as the server's, by JCS, in `backend/test/products/roadmap/domain/read/ReadVectorsTest.cpp`,
-which fails on a file it neither claims nor names as a device's. The Rust rewrite of that domain (`services/roadmap/crates/domain`)
-claims the same files, comparing each whole result, in `services/roadmap/crates/domain/tests/vectors/`. Swift's domain (`apps/ios/Domain/Sources/RoadmapDomain/`)
+complete outputs. The roadmap service's domain (`services/roadmap/crates/domain`) claims the reads the table marks as the
+server's, comparing each whole result, in its `tests/vectors/`, which fails on a file it neither claims nor names as a
+device's. Swift's domain (`apps/ios/Domain/Sources/RoadmapDomain/`)
 claims, by JCS, in `apps/ios/Domain/Tests/RoadmapDomainTests/`, the reads' files (`account`, `activity`, `board`, `diagnostics`, `effects`, `graph`,
 `guides`, `landing`, `legend`, `pointers`, `progress`, `replica` and `search`), `rules.json`, `values.json`, and every
 `*-actions.json` (`roadmaps`, `steps`, `kinds`, `progress`, `workspace`, `landing`, `conversation`, `turn-records` and `apply`), each action case with its records
@@ -14,7 +13,7 @@ reversed too, and the scenes of `undo.json` (`UndoTests.swift`). Its `CorpusTest
 (roadmap-on-the-engine.md §8.2), so Swift and the server name it and run none of it.
 The pure reads below take normalized domain records; the actions, `values.json`
 and `rules.json` follow [the domain kit](../../../../docs/foundation/domain-kit.md) §15.3 over engine
-rows and `../../sync/roadmap.registry.json` (see [Actions](#actions)). No operation reads storage,
+rows and `../sync/roadmap.registry.json` (see [Actions](#actions)). No operation reads storage,
 time, randomness or localization.
 
 ## Pure reads

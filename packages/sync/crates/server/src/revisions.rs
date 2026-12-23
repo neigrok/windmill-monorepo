@@ -162,7 +162,7 @@ impl<'r> WeighedRevision<'r> {
 mod tests {
     use sync_core::declarations::registry::Registry;
     use sync_core::id::{RecordId, RecordKey};
-    use sync_core::json::{Json, Object};
+    use sync_core::json::Json;
 
     use super::*;
     use crate::ports::store::RowAddress;
@@ -183,7 +183,7 @@ mod tests {
     fn revision(field: &TextField, rev: u64, archived_at: u64, bytes: usize) -> Revision {
         let key = RevisionKey::new(field.clone(), Seq::new(rev).unwrap());
         let archived_at = EpochMs::new(archived_at).unwrap();
-        Revision::new(key, &"x".repeat(bytes), Object::default(), archived_at)
+        Revision::new(key, &"x".repeat(bytes), archived_at)
     }
 
     fn named(registry: &Registry, keys: &[RevisionKey]) -> Vec<String> {

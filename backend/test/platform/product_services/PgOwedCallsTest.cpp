@@ -107,13 +107,11 @@ TEST(pg_owed_calls_every_credential_end_marks_it_owes_its_revoke_and_deletes_it_
 
   repo.deleteSession("pg-owed-calls-out");
   repo.revokeSession(ada.id, sessionId(repo, "pg-owed-calls-one"));
-  const std::vector<std::string> others = repo.revokeSessionsExcept(ada.id, "pg-owed-calls-kept");
+  repo.revokeSessionsExcept(ada.id, "pg-owed-calls-kept");
   CHECK(keys->revoke(ada.id, *key));
   oauth->revokeGrant(ada.id, "pg-owed-calls-client");
-  const std::vector<std::string> rest = repo.revokeAllSessions(ada.id);
+  repo.revokeSessionsExcept(ada.id, "");
 
-  CHECK_EQ(others, (std::vector<std::string>{"pg-owed-calls-other"}));
-  CHECK_EQ(rest, (std::vector<std::string>{"pg-owed-calls-kept"}));
   CHECK(!repo.findSession("pg-owed-calls-kept"));
   CHECK(!repo.refreshSession("pg-owed-calls-kept", now + 7'200'000, now, ""));
   CHECK(repo.listSessions(ada.id).empty());
@@ -151,9 +149,8 @@ TEST(pg_owed_calls_with_no_service_every_credential_goes_at_once_and_nothing_is_
 
   repo.updateName(ada.id, "Ada Lovelace");
   repo.deleteSession("pg-owed-calls-out");
-  const std::vector<std::string> rest = repo.revokeAllSessions(ada.id);
+  repo.revokeSessionsExcept(ada.id, "");
 
-  CHECK_EQ(rest, (std::vector<std::string>{"pg-owed-calls-kept"}));
   CHECK(marks("sessions", ada.id).empty());
   CHECK(owedAsText({}).empty());
   fresh();
@@ -426,7 +423,7 @@ namespace {
 struct Link {
   std::shared_ptr<PlayedFootprint> service = std::make_shared<PlayedFootprint>();
   std::shared_ptr<PgAccountFootprint> footprint =
-      std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"trees", "owner_id"}},
+      std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"feedback", "user_id"}},
                                            std::vector<std::shared_ptr<ServiceFootprint>>{service});
   PgAuthRepository repo{pgTestPool(), footprint, {}, nullptr, nullptr, owing()};
   User kept = repo.createUser(Email{"pg-owed-calls-kept@example.com"}, "Kept");
@@ -486,7 +483,7 @@ TEST(pg_owed_calls_a_link_fails_while_the_service_gives_no_footprint_and_owes_th
   const auto linked = link.repo.takeOverIdentity(link.identity, link.dropped.id, link.kept.id, wallMs());
 
   REQUIRE(std::holds_alternative<AuthRepository::Folded>(linked));
-  CHECK_EQ(std::get<AuthRepository::Folded>(linked).revokedSessions, (std::vector<std::string>{"pg-owed-calls-dropped"}));
+  CHECK(!link.repo.findSession("pg-owed-calls-dropped"));
   CHECK(!link.repo.findUserById(link.dropped.id).has_value());
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}, {session, "session"}}),
            (std::vector<std::string>{"revoke-credential session attempts=0", "erase-account dropped attempts=0"}));
@@ -528,8 +525,7 @@ TEST(pg_owed_calls_a_later_link_of_one_account_overtakes_an_earlier_ones_release
   CHECK_EQ(releaseWhileWaiting, std::string(R"({"order":2})"));
   CHECK_EQ(outcomeText(firstLinked), std::string("overtaken by 2"));
   REQUIRE_EQ(outcomeText(secondLinked), std::string("folded"));
-  CHECK_EQ(std::get<AuthRepository::Folded>(secondLinked).revokedSessions,
-           (std::vector<std::string>{"pg-owed-calls-dropped"}));
+  CHECK(!link.repo.findSession("pg-owed-calls-dropped"));
   CHECK_EQ(link.service->asked, (std::vector<std::string>{"fence 1", "fence 2"}));
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}).back(), std::string("erase-account dropped attempts=0"));
 }
@@ -696,7 +692,7 @@ TEST(pg_owed_calls_the_email_links_fold_asks_the_services_footprint_under_the_ac
   CHECK_EQ(doors.asked, (std::vector<std::string>{"release-fence " + link.dropped.id.str()}));
   CHECK_EQ(doors.bodies, (std::vector<std::string>{R"({"order":1})"}));
   REQUIRE(std::holds_alternative<AuthRepository::Folded>(folded));
-  CHECK_EQ(std::get<AuthRepository::Folded>(folded).revokedSessions, (std::vector<std::string>{"pg-owed-calls-dropped"}));
+  CHECK(!link.repo.findSession("pg-owed-calls-dropped"));
   CHECK(link.linkSpent());
   CHECK(!link.repo.findUserById(link.dropped.id).has_value());
   CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-owed-calls-door"), std::optional<UserId>{link.kept.id});
@@ -716,8 +712,7 @@ TEST(pg_owed_calls_a_link_asks_the_footprint_unlocked_and_fences_under_its_locks
   fake::FakeEmail email;
   OpenSslTokenGenerator tokens;
   WallClock clock;
-  fake::FakeSessionRevocations revocations;
-  AuthService auth{link.repo, email, tokens, clock, *link.footprint, revocations, "https://windmill.works"};
+  AuthService auth{link.repo, email, tokens, clock, *link.footprint, "https://windmill.works"};
   link.repo.insertLink(tokens.digestOf("pg-owed-calls-secret"), "pg-owed-calls-secret-code", link.kept.email,
                        clock.now, clock.now + 900'000, "");
 
@@ -747,8 +742,7 @@ TEST(pg_owed_calls_a_release_a_sweep_claimed_since_rolls_the_link_back_unspent_a
   fake::FakeEmail email;
   OpenSslTokenGenerator tokens;
   WallClock clock;
-  fake::FakeSessionRevocations revocations;
-  AuthService auth{link.repo, email, tokens, clock, *link.footprint, revocations, "https://windmill.works"};
+  AuthService auth{link.repo, email, tokens, clock, *link.footprint, "https://windmill.works"};
   link.repo.insertLink(tokens.digestOf("pg-owed-calls-secret"), "pg-owed-calls-secret-code", link.kept.email,
                        clock.now, clock.now + 900'000, "");
   PgOwedCalls calls{pgTestPool(), {ProductService::roadmap}};
@@ -770,7 +764,6 @@ TEST(pg_owed_calls_a_release_a_sweep_claimed_since_rolls_the_link_back_unspent_a
   CHECK(link.repo.findUserById(link.dropped.id).has_value());
   CHECK(link.repo.findSession("pg-owed-calls-dropped").has_value());
   CHECK_EQ(link.repo.findIdentity(Provider::apple, "pg-owed-calls-door"), std::optional<UserId>{link.dropped.id});
-  CHECK(revocations.digests.empty());
   CHECK_EQ(owedAsText({{link.dropped.id.str(), "dropped"}}),
            (std::vector<std::string>{R"(release-fence dropped {"order":1} attempts=0)"}));
   CHECK_EQ(releaseDue(0), std::string("0"));
@@ -1144,8 +1137,7 @@ TEST(pg_owed_calls_a_sign_in_or_a_link_late_to_a_final_close_is_told_the_account
   fake::FakeEmail email;
   OpenSslTokenGenerator tokens;
   WallClock clock;
-  fake::FakeSessionRevocations revocations;
-  AuthService auth{link.repo, email, tokens, clock, *link.footprint, revocations, "https://windmill.works"};
+  AuthService auth{link.repo, email, tokens, clock, *link.footprint, "https://windmill.works"};
   link.service->answer = [] { return false; };
   const UnixMs finalAt = clock.now + 1;
   // Newer than the fixture's own link, so its code is the address's live one.
@@ -1237,7 +1229,7 @@ TEST(pg_owed_calls_a_link_refused_by_the_platforms_own_footprint_asks_no_fence) 
   {
     PgLease lease{*pgTestPool()};
     pqxx::work txn{*lease};
-    txn.exec("INSERT INTO trees (id, owner_id) VALUES ('pg-owed-calls-tree', $1::uuid)",
+    txn.exec("INSERT INTO feedback (user_id, message) VALUES ($1::uuid, 'pg-owed-calls-feedback')",
              pqxx::params{link.dropped.id.str()});
     txn.commit();
   }
@@ -1333,7 +1325,7 @@ TEST(pg_owed_calls_a_refresh_and_a_mark_racing_on_the_row_lock_leave_the_session
   pqxx::work refreshing{refresher};
   refreshing.exec("UPDATE sessions SET expires_ms = expires_ms + 1 WHERE token_hash = 'pg-owed-calls-refreshed-first'");
   auto lateMark = std::async(std::launch::async, [&] { repo.deleteSession("pg-owed-calls-refreshed-first"); });
-  REQUIRE(blockedOn("SELECT id::text, token_hash FROM sessions"));
+  REQUIRE(blockedOn("SELECT id::text FROM sessions"));
   refreshing.commit();
   lateMark.get();
 
@@ -1408,7 +1400,7 @@ TEST(pg_owed_calls_with_the_switch_off_every_deletion_path_deletes_at_once_and_o
   fresh();
   auto keys = std::make_shared<PgMcpKeyRepository>(pgTestPool());
   auto oauth = std::make_shared<PgOAuthRepository>(pgTestPool());
-  auto footprint = std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"trees", "owner_id"}});
+  auto footprint = std::make_shared<PgAccountFootprint>(pgTestPool(), std::vector<OwnedTable>{{"feedback", "user_id"}});
   PgAuthRepository repo{pgTestPool(), footprint, {}, oauth, keys};
   const UnixMs now = wallMs();
 
@@ -1430,7 +1422,7 @@ TEST(pg_owed_calls_with_the_switch_off_every_deletion_path_deletes_at_once_and_o
   repo.deleteSession("pg-owed-calls-ada-a");
   repo.revokeSession(ada.id, repo.findSession("pg-owed-calls-ada-b")->id);
   repo.revokeSessionsExcept(ada.id, "pg-owed-calls-ada-d");
-  repo.revokeAllSessions(ada.id);
+  repo.revokeSessionsExcept(ada.id, "");
   CHECK(keys->revoke(ada.id, keys->list(ada.id)[0].id));
   oauth->revokeGrant(ada.id, "pg-owed-calls-client");
 
@@ -1506,7 +1498,7 @@ TEST(pg_owed_calls_a_kind_this_image_does_not_call_holds_back_no_other_call) {
 }
 
 // Each reader of a session refuses a marked one: a code exchanged through it, a code or key minted through it, a close
-// made through it, and either replica recorded on it.
+// made through it, and a replica recorded on it.
 TEST(pg_owed_calls_every_reader_of_a_marked_session_refuses_it) {
   if (!std::getenv("WM_PG_TEST")) SKIP("WM_PG_TEST unset — needs a live Postgres, see RUNNING.md §7");
   fresh();
@@ -1529,8 +1521,6 @@ TEST(pg_owed_calls_every_reader_of_a_marked_session_refuses_it) {
   CHECK(!oauth->insertCode("pg-owed-calls-code-after", code, "pg-owed-calls-ended", now));
   CHECK(!keys->insert("pg-owed-calls-key", ada.id, "Big key", now, "pg-owed-calls-ended").has_value());
   CHECK(!repo.recordServiceReplica(ProductService::roadmap, ended, "rp_0123456789abcdef0123456789abcdef", now));
-  CHECK(repo.recordSyncReplica("pg-owed-calls-ended", ada.id, "rp_0123456789abcdef0123456789abcdef") ==
-        SessionReplicas::Recorded::absent);
   const AccountCloseResult closed = repo.closeWithReceipt(
       ada.id, AccountClosure{"00000000-0000-4000-8000-0000000000aa", std::string(64, 'a'), now},
       "pg-owed-calls-ended", clock);

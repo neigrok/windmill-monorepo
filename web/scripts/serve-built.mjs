@@ -83,7 +83,7 @@ export async function serveBuilt({ root, port, backend, durationSeconds = 1800 }
   }
 
   function proxyPath(url) {
-    return /^\/(?:v1|mcp|oauth|(?:roadmap|gym|journal)\/(?:v1|mcp))(?:\/|\?|$)/.test(url) || url.startsWith('/og/');
+    return /^\/(?:v1|oauth|(?:roadmap|gym|journal)\/(?:v1|mcp))(?:\/|\?|$)/.test(url) || url.startsWith('/og/');
   }
 
   const server = http.createServer(async (request, response) => {

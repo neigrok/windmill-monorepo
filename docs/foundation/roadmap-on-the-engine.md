@@ -8,12 +8,12 @@ so reviews, code and roadmap nodes can cite them.
 
 **Status:** Approved by the owner on 2026-11-17. In production roadmap syncs through the
 [sync engine](engine.md), beside gym and journal: the registry is pinned
-(`packages/api-contract/sync/roadmap.registry.json`, composed beside gym's and journal's), the
-engine's JavaScript reference model server carries its rules ([engine](engine.md) Appendix A.1), the
-C++ server binds roadmap (`backend/products/roadmap/sync/`) and serves its scopes, and the web's room
+(`packages/api-contract/roadmap/sync/roadmap.registry.json`), the
+engine's JavaScript reference model server carries its rules ([engine](engine.md) Appendix A.1),
+[the roadmap service](roadmap-service.md) binds roadmap and serves its scopes, and the web's room
 reads the device's copy (§8.4). Production's roadmaps are in the engine, adopted by §8.1's rules. No change of a
-roadmap travels any other way (P-1): of roadmap's own sync the web keeps nothing (§8.2), and the server its old tables, which the demo seeder reads and an account's erasure clears, and the 410s
-its retired routes and socket answer (§8.3). The build order lives in the Roadmap on the engine roadmap tree, which the dogfood
+roadmap travels any other way (P-1): of roadmap's own sync the web keeps nothing (§8.2), and its old tables, routes
+and socket are gone from the server. The build order lives in the Roadmap on the engine roadmap tree, which the dogfood
 tree (`t_9362d9bc883e0a1e`) opens from the node `roadmap-on-the-engine`.
 
 **Scope:** Roadmap's move onto the sync engine and the [domain kit](domain-kit.md): the registry,
@@ -149,9 +149,8 @@ Roadmap Coach's records join this registry as [Roadmap Coach](roadmap-coach.md) 
   diagnostics report the other.
 - `guideInherited` is cleared by the server when the owner writes the guide.
 - The list of a person's roadmaps is their own `tree` records. A.1's `track` is not built.
-- The registry joins the composition beside gym's and journal's. The registry and the composition
-  are at version 16, minimum 16 (`packages/api-contract/sync/roadmap.registry.json`). Roadmap leaves
-  that composition for rails of its own at the cut-over ([roadmap-service.md](roadmap-service.md) §11).
+- The registry is roadmap's own (`packages/api-contract/roadmap/sync/roadmap.registry.json`), which its service serves
+  ([roadmap-service.md](roadmap-service.md) §6.1).
 
 **Commands**
 
@@ -317,7 +316,7 @@ What a device tells a person when a change of theirs met one made elsewhere.
 
 ## §7 The server
 
-- **The binding.** `backend/products/roadmap/sync/` binds the registry's types, commands and
+- **The binding.** The roadmap service (`services/roadmap/crates/binding`) binds the registry's types, commands and
   consequences to roadmap's tables, with the bounds and caps of §4.
 - **The door.** Every server write for a person goes through one door that admits server-origin
   intents (E-4): MCP's write tools, the fork of a roadmap, and the fork at sign-up. Each MCP write tool takes an optional `requestId`, so
@@ -338,11 +337,9 @@ What a device tells a person when a change of theirs met one made elsewhere.
 - **The activity feed** keeps `tree_ops`. The binding writes one row for each gesture that leaves a
   deed, with who made it.
 - **Other read models** are fed from the typed tables: the gallery and the share page; the owner's
-  progress shown to readers, which also answers what each subtree has come to; reminders'
-  readiness. None answers admission.
-- **Account emptiness and erasure** count and remove roadmap's new tables with its old ones.
-- **The public demo** is owned by a house account, seeded in the engine's shape when absent and
-  never rewritten by a deploy.
+  progress shown to readers, which also answers what each subtree has come to. None answers admission.
+- **Account emptiness and erasure** are asked of the service, which answers for all it holds.
+- **The public demo** is owned by a house account and never rewritten by a deploy.
 - **No presence and no remote cursors.** (R-6)
 
 **Routes**
@@ -352,20 +349,18 @@ What a device tells a person when a change of theirs met one made elsewhere.
 | `/v1/sync` | every read of a roadmap's records and every change a device makes |
 | `POST /v1/trees/{id}/fork` | stays, through the door |
 | `GET /v1/trees/{id}/activity`, `GET /v1/trees/{id}/progress` | stay as reads |
-| The share page, the gallery, the cards and their uploads, reminders | stay |
-| `GET /v1/trees`, `GET /v1/trees/{id}`, `GET /v1/trees/{id}/guides`, `GET /v1/trees/{id}/diagnostics` | answer `410` (§8.3): a device computes each from its copy, and the old tables do not change |
-| `POST /v1/trees`, `PATCH /v1/trees/{id}`, `DELETE /v1/trees/{id}`, `PUT /v1/trees/{tree}/steps/{step}/subtree` | answer `410` (§8.3); MCP reaches the same acts through the door |
-| `/v1/socket` | answers its upgrade and a plain `GET` `410` (§8.3) |
+| The share page, the gallery | stay |
+| `GET /v1/trees`, `GET /v1/trees/{id}`, `GET /v1/trees/{id}/guides`, `GET /v1/trees/{id}/diagnostics` | gone: a device computes each from its copy |
+| `POST /v1/trees`, `PATCH /v1/trees/{id}`, `DELETE /v1/trees/{id}`, `PUT /v1/trees/{tree}/steps/{step}/subtree` | gone; MCP reaches the same acts through the door |
+| `/v1/socket` | gone |
 
 ## §8 The move
 
 ### §8.1 Production's roadmaps
 
 Production's roadmaps moved in one planned cutover with a verified backup (R-5). The rules below turn roadmap's own
-tables into the engine's records; the demo seeder (`windmill_roadmap_seed_demo`,
-[its README](../../backend/products/roadmap/adoption/README.md)) keeps them, adopting the public demo on a database
-that does not hold it. The host's switch and floor, kept for images older than the floor, are in
-[the deploy runbook](../../backend/deploy/README.md#roadmaps-switch-onto-the-sync-engine).
+tables into the engine's records. [The adoption](https://github.com/neigrok/windmill-monorepo/blob/1780c92501de2a3894fee2aed021d0cc191c5d23/backend/products/roadmap/adoption/README.md) that did it is gone from the
+server; the records reach the service by [its copy](roadmap-service.md#9-the-copy).
 
 - Roadmap's tables take the engine's envelope: scope, `seq`, `rc`, `ru`, `born`, life and a stamp
   for each field.
@@ -437,12 +432,7 @@ and every surface together.
 
 - An old bundle's roadmap room, from the release production served before the cutover on, knows what a retired build
   is told: it saves what it holds and reloads.
-- In production `/v1/socket` answers both its upgrade and a plain `GET` with `410` and the JSON
-  body code `client-update-required`, and so do the reads and writes §7's table retires, all before
-  authentication or parsing. A browser cannot read why an upgrade failed, so a room whose socket
-  never opens reads the plain `GET`: that answer is how it learns its build is retired. The server
-  answers so, and logs each refusal as one
-  line under the route's static operation, never as an Issue.
+- No server answers `/v1/socket` or the routes §7's table retires: each is a `404`, as any path no one serves.
 - A tab older than that release stays offline and keeps what it writes in the old store, which the
   next load of the new bundle deletes unread (§8.2).
 
@@ -482,8 +472,6 @@ What changes is built only from boards marked ✅ Ready for dev:
   one roadmap of 10,000 steps and 20,000 links; an account of several hundred roadmaps and
   subtrees; and a signed-out roadmap held wholly as unsent entries. For each: first pull, opening
   from the device's copy, one gesture, and sign-in. A budget it misses is fixed in the engine first.
-- **The move's rules** (§8.1) are tested on the server's adoption domain
-  (`backend/test/products/roadmap/adoption/`), and the demo seeder runs them on every local stack it seeds.
 
 ## §11 Observability
 
@@ -491,7 +479,6 @@ What changes is built only from boards marked ✅ Ready for dev:
   failures to Sentry under static names.
 - Clients emit an event when a change of theirs landed by §6's rules and when one cannot land, with
   the rule or the refusal's code and no text of the person's.
-- The demo seeder (`windmill_roadmap_seed_demo`) logs its one completion and prints its counts.
 - The browser reports an old store it could not delete.
 
 ## §12 What retired

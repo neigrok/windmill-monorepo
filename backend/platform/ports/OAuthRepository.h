@@ -38,11 +38,12 @@ struct StoredToken {
   std::uint64_t accountGeneration = 0;
 };
 
-// An access token as it acts: the token as issued, and the id of its grant, the consent it acts under, which outlives
-// every rotation of the grant's tokens. No id for a token no consent row stands behind, as one issued before they were
-// kept.
+// An access token as it acts: the token as issued, the name its client registered, and the id of its grant, the consent
+// it acts under, which outlives every rotation of the grant's tokens. A client that gave no name, or whose row is gone,
+// has the empty one. No id for a token no consent row stands behind, as one issued before they were kept.
 struct AccessToken {
   StoredToken token;
+  std::string clientName;
   std::optional<std::string> grantId;
 };
 

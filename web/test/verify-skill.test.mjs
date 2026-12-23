@@ -20,7 +20,7 @@ function execute(recipe, failure = '') {
         fs.appendFileSync(process.env.RECIPE_LOG, JSON.stringify({
           program: ${JSON.stringify(program)}, args: process.argv.slice(2),
           postgres: process.env.WM_PG_TEST ?? null,
-          rest: process.env.DATABASE_URL ?? null, sync: process.env.WM_SYNC_DATABASE_URL ?? null,
+          database: process.env.DATABASE_URL ?? null,
         }) + '\\n');
         if (process.env.RECIPE_FAILURE === ${JSON.stringify(program)}) process.exitCode = 1;
       `);
@@ -28,7 +28,7 @@ function execute(recipe, failure = '') {
     }
     const result = spawnSync('sh', ['-eu', '-c', recipe], { encoding: 'utf8', env: {
       ...process.env, PATH: `${directory}:${process.env.PATH}`, RECIPE_LOG: log,
-      WM_VERIFY_DB_PREFIX: 'cf_recipe', WM_PG_TEST: '', DATABASE_URL: '', WM_SYNC_DATABASE_URL: '',
+      WM_VERIFY_DB: 'cf_recipe', WM_PG_TEST: '', DATABASE_URL: '',
       CTEST_PARALLEL_LEVEL: '8',
       RECIPE_FAILURE: failure,
     } });
@@ -44,30 +44,24 @@ test('verify skill configures and runs the complete non-Postgres gate explicitly
   ]);
   assert.deepEqual(calls.filter(({ program }) => program === 'ctest'), [{
     program: 'ctest', args: ['--test-dir', 'backend/build', '--parallel', '1', '-V'],
-    postgres: null, rest: null, sync: null,
+    postgres: null, database: null,
   }]);
 });
 
-test('verify skill drops both isolated databases when a suite fails', () => {
+test('verify skill drops its database when a suite fails', () => {
   const calls = execute(recipes[1], 'ctest');
-  assert.deepEqual(calls.filter(({ program }) => program === 'dropdb').map(({ args }) => args),
-    calls.filter(({ program }) => program === 'createdb').map(({ args }) => args));
+  assert.deepEqual(calls.filter(({ program }) => program === 'dropdb').map(({ args }) => args), [['-h', '/tmp', 'cf_recipe']]);
 });
 
-test('verify skill gives every Postgres suite two initialized databases and cleans both', () => {
+test('verify skill gives the Postgres suites one initialized database and drops it', () => {
   const calls = execute(recipes[1]);
-  const databases = calls.filter(({ program }) => program === 'createdb').map(({ args }) => args.at(-1));
-  assert.equal(databases.length, 2);
-  assert.notEqual(databases[0], databases[1]);
-  const urls = databases.map((database) => `postgresql:///${database}?host=/tmp`);
-  assert.deepEqual(calls.filter(({ program }) => program === 'psql').map(({ args }) => args), [
-    [urls[0], '-v', 'ON_ERROR_STOP=1', '-f', 'backend/db/schema.sql'],
-    [urls[1], '-v', 'ON_ERROR_STOP=1', '-f', 'backend/db/schema.sql', '-f', 'backend/db/probe.sql'],
+  assert.deepEqual(calls.filter(({ program }) => program !== 'cmake').map(({ program, args }) => [program, args]), [
+    ['createdb', ['-h', '/tmp', 'cf_recipe']],
+    ['psql', ['postgresql:///cf_recipe?host=/tmp', '-v', 'ON_ERROR_STOP=1', '-f', 'backend/db/schema.sql']],
+    ['ctest', ['--test-dir', 'backend/build', '--parallel', '1', '-V']],
+    ['dropdb', ['-h', '/tmp', 'cf_recipe']],
   ]);
-  assert.deepEqual(calls.filter(({ program }) => program === 'ctest'), [{
-    program: 'ctest', args: ['--test-dir', 'backend/build', '--parallel', '1', '-V'],
-    postgres: '1', rest: urls[0], sync: urls[1],
-  }]);
-  assert.deepEqual(calls.filter(({ program }) => program === 'dropdb').map(({ args }) => args),
-    databases.map((database) => ['-h', '/tmp', database]));
+
+  const suites = calls.find(({ program }) => program === 'ctest');
+  assert.deepEqual([suites.postgres, suites.database], ['1', 'postgresql:///cf_recipe?host=/tmp']);
 });

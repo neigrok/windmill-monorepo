@@ -277,7 +277,7 @@ Verify an existing build against a running local backend from the repository roo
 node web/scripts/serve-built.mjs --root web/dist --port 5300 --backend http://127.0.0.1:8088 --duration 1800
 ```
 
-The server binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`, `/mcp`,
+The server binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`,
 `/oauth` and `/og/` on the same origin. The backend argument is an HTTP(S) origin without credentials,
 path, query or fragment. WebSocket upgrades use fresh upstream connections because Drogon can
 reject an upgrade on a connection reused after an HTTP request. Missing assets return 404; `/app`
@@ -341,7 +341,7 @@ most 2.5 seconds, until the page draws in that language (Localization). `test/bo
 ## Production
 
 Production uses one origin: Caddy routes each product's paths to its service (`/roadmap`, `/gym` and `/journal`, and
-roadmap's public `/v1/trees`, `/v1/gallery` and `/og`), and the other `/v1` paths and `/oauth` to the backend, which owns
+roadmap's public `/v1/trees`, `/v1/gallery`, `/t`, `/gallery` and `/og`), and the other `/v1` paths and `/oauth` to the backend, which owns
 accounts and sessions. Requests are relative and live sockets use the page's `ws(s)` origin. `VITE_API_BASE_URL` overrides
 that one origin, for a preview build or a stack on this machine, whose origin must route to the services too.
 
@@ -365,8 +365,7 @@ error, a console error, a failed same-origin request other than the anonymous `/
 session the server never answered, any Sentry attempt, a `client_error` beacon, a landing the app never mounted over, or a
 service worker that never took the page and primed its shell or answers a returning visit badly. On a site that serves its
 own API, as production does, it also fails unless `/.well-known/apple-app-site-association` answers `200` as
-`application/json` with no redirect and holds what the build writes for the team it names. It calls no route roadmap's
-move onto the engine retires, and walks a server with roadmap's switch on, as production's is: the step link takes its
+`application/json` with no redirect and holds what the build writes for the team it names. The step link takes its
 step from the reader's Board and the roadmap's visibility from its share page, and a session is answered once the engine
 has pulled the roadmap and follows it live. Against a local stack (`serve-built.mjs` renders no
 share page), pass the backend as `--api`. `scripts/benchmark-board.mjs` measures the Board under CPU throttling, on roadmaps

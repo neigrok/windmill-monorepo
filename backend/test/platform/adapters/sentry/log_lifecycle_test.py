@@ -21,17 +21,13 @@ def no_core_dump():
 
 class LogLifecycleTest(unittest.TestCase):
     def environment(self, backup):
-        return {**os.environ, "SENTRY_DSN": "", "WINDMILL_LOG_EMERGENCY_FILE": str(backup),
-                "DATABASE_URL": "postgresql:///not_used?host=/tmp"}
+        return {**os.environ, "SENTRY_DSN": "", "WINDMILL_LOG_EMERGENCY_FILE": str(backup)}
 
     def refuse_a_write(self, process, number):
-        message = {"jsonrpc": "2.0", "id": number, "method": "tools/call",
-                   "params": {"name": "probe_write", "arguments": {"title": SECRET}}}
-        process.stdin.write(json.dumps(message).encode() + b"\n")
+        line = f"{number} {SECRET}\n".encode()
+        process.stdin.write(line)
         process.stdin.flush()
-        response = json.loads(process.stdout.readline())
-        self.assertEqual(response["id"], number)
-        self.assertTrue(response["result"]["isError"])
+        self.assertEqual(process.stderr.readline(), line)
 
     def rejected_writes(self, fatal):
         with tempfile.TemporaryDirectory(prefix="windmill-log-lifecycle-") as directory:
@@ -47,10 +43,10 @@ class LogLifecycleTest(unittest.TestCase):
                 else:
                     process.stdin.close()
                 self.assertEqual(process.wait(timeout=5), -signal.SIGABRT if fatal else 0)
-                primary = process.stderr.read()
+                primary = process.stdout.read()
                 emergency = backup.read_bytes()
                 records = [json.loads(match) for match in WRITE.findall(primary + emergency)]
-                completions = [record for record in records if record["operation"] == "mcp.probe_write"]
+                completions = [record for record in records if record["operation"] == "probe.write"]
                 self.assertEqual(len(completions), 500)
                 self.assertEqual(len({record["request_id"] for record in completions}), 500)
                 self.assertTrue(all(record["outcome"] == "refused" for record in completions))
@@ -65,13 +61,13 @@ class LogLifecycleTest(unittest.TestCase):
                     if not stream.closed:
                         stream.close()
 
-    def test_stdio_eof_drains_all_500_completions_before_exit(self):
+    def test_stdin_eof_drains_all_500_completions_before_exit(self):
         self.rejected_writes(False)
 
     def test_fatal_signal_preserves_all_500_completions_and_loss_count(self):
         self.rejected_writes(True)
 
-    def test_permanently_stalled_stderr_bounds_shutdown_and_recovers_the_completion(self):
+    def test_permanently_stalled_stdout_bounds_shutdown_and_recovers_the_completion(self):
         with tempfile.TemporaryDirectory(prefix="windmill-log-lifecycle-") as directory:
             backup = Path(directory) / "emergency.log"
             read_fd, write_fd = os.pipe()
@@ -83,7 +79,7 @@ class LogLifecycleTest(unittest.TestCase):
                     except BlockingIOError:
                         break
                 started = time.monotonic()
-                process = subprocess.Popen([PROBE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=write_fd,
+                process = subprocess.Popen([PROBE], stdin=subprocess.PIPE, stdout=write_fd, stderr=subprocess.PIPE,
                                            env=self.environment(backup))
                 try:
                     self.refuse_a_write(process, 0)
@@ -93,7 +89,7 @@ class LogLifecycleTest(unittest.TestCase):
                     emergency = backup.read_bytes()
                     records = [json.loads(match) for match in WRITE.findall(emergency)]
                     self.assertEqual([(record["operation"], record["outcome"]) for record in records],
-                                     [("mcp.probe_write", "refused")])
+                                     [("probe.write", "refused")])
                     self.assertNotIn(SECRET.encode(), emergency)
                     self.assertIn(b"recovered=1 dropped=1 lost=0 signal=0", emergency)
                     self.assertIn(b"log_queue_overflow dropped=1 total=1", emergency)
@@ -101,7 +97,7 @@ class LogLifecycleTest(unittest.TestCase):
                     if process.poll() is None:
                         process.kill()
                         process.wait()
-                    for stream in (process.stdin, process.stdout):
+                    for stream in (process.stdin, process.stderr):
                         if not stream.closed:
                             stream.close()
             finally:

@@ -309,6 +309,7 @@ dependencies = [
  "mcp",
  "rest",
  "serde_json",
+ "service_mcp",
  "sqlx",
  "storage",
  "sync_conformance",
@@ -1131,9 +1132,9 @@ version = "0.0.0"
 dependencies = [
  "actions",
  "domain",
- "getrandom 0.3.4",
- "serde",
  "serde_json",
+ "service_mcp",
+ "sync_core",
  "tokio",
 ]
 
@@ -2067,17 +2068,16 @@ dependencies = [
  "binding",
  "domain",
  "futures-util",
- "getrandom 0.3.4",
  "mcp",
  "reqwest",
  "rest",
- "sentry",
  "serde",
  "serde_json",
+ "service_mcp",
+ "service_shell",
  "sha2",
  "sqlx",
  "storage",
- "subtle",
  "sync_conformance",
  "sync_core",
  "sync_http",
@@ -2088,6 +2088,43 @@ dependencies = [
  "tokio-tungstenite",
  "tokio-util",
  "tower",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+]
+
+[[package]]
+name = "service_mcp"
+version = "0.0.0"
+dependencies = [
+ "getrandom 0.3.4",
+ "serde",
+ "serde_json",
+ "sync_core",
+ "tracing",
+]
+
+[[package]]
+name = "service_shell"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "getrandom 0.3.4",
+ "reqwest",
+ "sentry",
+ "serde",
+ "serde_json",
+ "service_mcp",
+ "sha2",
+ "sqlx",
+ "subtle",
+ "sync_core",
+ "sync_http",
+ "sync_postgres",
+ "sync_server",
+ "tokio",
+ "tokio-util",
  "tracing",
  "tracing-subscriber",
  "url",

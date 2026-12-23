@@ -8,8 +8,8 @@ use std::task::Poll;
 
 use sync_core::digest::RegistryFingerprint;
 use sync_core::errors::{
-    AccountNameError, CanonicalError, CursorError, ForeignDeclaration, FoundText, JsonError,
-    RecordError, RefFieldError, StampError,
+    AccountNameError, CanonicalError, CursorError, ForeignDeclaration, FoundId, FoundName,
+    JsonError, RecordError, RefFieldError, StampError,
 };
 use sync_core::id::{AccountId, RecordId, ReplicaId, ScopeKey, ScopeRef};
 use sync_core::jcs::Canonical;
@@ -296,7 +296,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} holds a {column} that is {error}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope()
             ),
             Self::Fault(FaultCause::RowNotJson {
@@ -306,7 +306,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} is not JSON: {error}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope()
             ),
             Self::Fault(FaultCause::RowMisplaced {
@@ -317,10 +317,11 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} names another record: t {}, id {}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope(),
-                named_type.as_deref().unwrap_or("absent"),
-                named_id.as_ref().map_or("absent", Canonical::as_str)
+                named_type.as_deref().map_or("absent".to_string(), |name| FoundName::new(name)
+                    .to_string()),
+                named_id.as_ref().map_or("absent".to_string(), |id| FoundId::new(id).to_string())
             ),
             Self::Fault(FaultCause::RowMiscounted {
                 row,
@@ -331,7 +332,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} has {column} {} and its text has {}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope(),
                 stored.map_or("absent".to_string(), |count| count.to_string()),
                 named.map_or("absent".to_string(), |count| count.to_string())
@@ -343,7 +344,7 @@ impl fmt::Display for StoreFault {
             }) => write!(
                 formatter,
                 "fault: the stored {type_name} row {} in {} is no {type_name} record: {error}",
-                row.key().id().canonical().as_str(),
+                FoundId::new(row.key().id().canonical()),
                 row.scope()
             ),
             Self::Fault(FaultCause::Clock(error)) => {
@@ -427,7 +428,7 @@ impl fmt::Display for StoreFault {
             Self::Fault(FaultCause::GoverningIdNoTree { id }) => write!(
                 formatter,
                 "fault: the governing id {} names no tree, so no tree scope can be made for it",
-                id.canonical().as_str()
+                FoundId::new(id.canonical())
             ),
             Self::Fault(FaultCause::ScopeTransition { scope, from, event }) => write!(
                 formatter,
@@ -688,8 +689,8 @@ impl Error for PushRequestError {}
 #[derive(Clone, Debug, PartialEq)]
 pub enum ResetCause {
     Undecodable(CursorError),
-    UndeclaredType(Box<str>),
-    OtherEpoch { cursor: Box<str>, epoch: Box<str> },
+    UndeclaredType,
+    OtherEpoch { epoch: Box<str> },
     Ahead { cursor: Seq, head: Seq },
 }
 
@@ -697,20 +698,12 @@ impl fmt::Display for ResetCause {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Undecodable(error) => write!(formatter, "the cursor is undecodable: {error}"),
-            Self::UndeclaredType(name) => {
-                write!(
-                    formatter,
-                    "the cursor's key names the type {}, which the registry does not declare",
-                    FoundText::string(name)
-                )
-            }
-            Self::OtherEpoch { cursor, epoch } => {
-                write!(
-                    formatter,
-                    "the cursor is of the epoch {}, the store's is {epoch:?}",
-                    FoundText::string(cursor)
-                )
-            }
+            Self::UndeclaredType => formatter
+                .write_str("the cursor's key names a type which the registry does not declare"),
+            Self::OtherEpoch { epoch } => write!(
+                formatter,
+                "the cursor is of another epoch than the store's, {epoch:?}"
+            ),
             Self::Ahead { cursor, head } => write!(
                 formatter,
                 "the cursor stands at seq {}, past the scope's seq {}",
@@ -1239,9 +1232,15 @@ impl Error for FenceError {}
 mod tests {
     use std::panic::panic_any;
 
+    use sync_core::cursor::{Cursor, CursorKey};
+    use sync_core::declarations::registry::Registry;
     use sync_core::json::Json;
+    use sync_core::row::Row;
 
     use super::*;
+    use crate::live::frame::ClientFrame;
+    use crate::pages::{PullRequest, Resume};
+    use crate::push::PushRequest;
     use crate::refusal::RefusalCode;
 
     #[test]
@@ -1284,26 +1283,44 @@ mod tests {
     }
 
     #[test]
-    fn a_reset_names_the_cursors_epoch_and_type_whole_while_they_are_short() {
-        let causes = ["chart".to_string(), "a".repeat(39)].map(|sent| {
-            let epoch = ResetCause::OtherEpoch {
-                cursor: sent.as_str().into(),
-                epoch: "Epoch one".into(),
-            };
-            [epoch, ResetCause::UndeclaredType(sent.into())].map(|cause| cause.to_string())
-        });
+    fn what_is_told_of_a_refused_body_cursor_or_row_holds_none_of_its_words() {
+        let document = include_bytes!("../../../../api-contract/sync/probe.registry.json");
+        let registry = Registry::load(&Json::parse(document).unwrap()).unwrap();
+        let epoch = Epoch::new("Epoch one").unwrap();
+
+        let body = br#"{"Had tea.":1,"Had tea.":2}"#;
+        let other_epoch = Cursor::live("Had tea.", Seq::ZERO, None);
+        let card = RecordId::new(&Json::String("card0001".into())).unwrap();
+        let other_type = Cursor::live(
+            "Epoch one",
+            Seq::ZERO,
+            Some(CursorKey::new("Had tea.", card)),
+        );
+        let reset = |cursor: Cursor| {
+            let resumed = Resume::new(&registry, Some(&cursor.encode()), &epoch, Seq::ZERO);
+            resumed.unwrap_err().to_string()
+        };
+        let row = br#"{"t":"card","id":"card0001","f":{"title":"Had tea."},"seq":1,"rc":1,"ru":1}"#;
+        let row = Json::parse(row).unwrap();
+
+        let told = [
+            PushRequest::new(body, 1).unwrap_err().to_string(),
+            PullRequest::new(body, 1).unwrap_err().to_string(),
+            ClientFrame::new(body).unwrap_err().to_string(),
+            reset(other_epoch),
+            reset(other_type),
+            Row::decode(&registry, &row).unwrap_err().to_string(),
+        ];
 
         assert_eq!(
-            causes,
+            told,
             [
-                [
-                    r#"the cursor is of the epoch "chart", the store's is "Epoch one""#,
-                    r#"the cursor's key names the type "chart", which the registry does not declare"#,
-                ],
-                [
-                    r#"the cursor is of the epoch a string, the store's is "Epoch one""#,
-                    "the cursor's key names the type a string, which the registry does not declare",
-                ],
+                "the push body is not JSON: the key at byte 14 is one its object already has",
+                "the pull body is not JSON: the key at byte 14 is one its object already has",
+                "the frame is not JSON: the key at byte 14 is one its object already has",
+                r#"the cursor is of another epoch than the store's, "Epoch one""#,
+                "the cursor's key names a type which the registry does not declare",
+                "f.title: a string is not a register [value, stamp]",
             ]
         );
     }

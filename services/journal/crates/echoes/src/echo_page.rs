@@ -2,7 +2,7 @@ use std::fmt;
 
 use pages::clock::EpochMillis;
 use pages::day::Day;
-use pages::document::{HeldDocument, Source};
+use pages::document::{Document, Source};
 use sha2::{Digest, Sha256};
 
 use crate::answers::Refusal;
@@ -46,7 +46,7 @@ pub struct PageContent {
 }
 
 impl PageContent {
-    pub fn new(document: &HeldDocument, saved_at: EpochMillis) -> PageContent {
+    pub fn new(document: &Document, saved_at: EpochMillis) -> PageContent {
         PageContent {
             has_writing: document.has_writing(),
             source: document.source(),
@@ -182,12 +182,7 @@ impl EchoPage {
     pub const JUDGED_A_DAY: usize = 4;
 
     // A day's first save. Nothing is owed for a page without writing.
-    pub fn first(
-        account: AccountId,
-        day: Day,
-        document: &HeldDocument,
-        now: EpochMillis,
-    ) -> EchoPage {
+    pub fn first(account: AccountId, day: Day, document: &Document, now: EpochMillis) -> EchoPage {
         let content = PageContent::new(document, now);
         let opened_bytes = document.body().len();
         let derivation = if content.has_writing {
@@ -344,7 +339,7 @@ impl EchoPage {
     }
 
     // The page after a save, or none where the save left body and source alone. A rating is nothing Echoes reads.
-    pub fn save(self, document: &HeldDocument, now: EpochMillis) -> Option<EchoPage> {
+    pub fn save(self, document: &Document, now: EpochMillis) -> Option<EchoPage> {
         let content = PageContent::new(document, now);
         if content.body == self.content.body {
             if content.source == self.content.source {
@@ -647,7 +642,7 @@ impl EchoPage {
 
 #[cfg(test)]
 mod tests {
-    use pages::document::HeldDocument;
+    use pages::document::Document;
 
     use crate::rules::SelectionRules;
 
@@ -661,8 +656,8 @@ mod tests {
         second(number * 60 * 60)
     }
 
-    fn typed(body: &str) -> HeldDocument {
-        HeldDocument::new(body.to_owned(), None, None, Source::Typed)
+    fn typed(body: &str) -> Document {
+        Document::new(body.to_owned(), Source::Typed)
     }
 
     fn versions(embed: &str) -> PipelineVersions {
@@ -768,7 +763,7 @@ mod tests {
 
     #[test]
     fn another_source_for_the_same_words_costs_no_answer_under_way() {
-        let spoken = HeldDocument::new("Big task".to_owned(), None, None, Source::Spoken);
+        let spoken = Document::new("Big task".to_owned(), Source::Spoken);
         let claimed = saved("Big task", second(0)).claim(Work::Derive, second(8)).unwrap();
 
         let relabelled = claimed.clone().save(&spoken, second(20)).unwrap();
@@ -995,7 +990,7 @@ mod tests {
             assert_eq!(refused(silent.clone(), answer, hour(7)).unanswered(), 0);
         }
 
-        let spoken = HeldDocument::new("Big task".to_owned(), None, None, Source::Spoken);
+        let spoken = Document::new("Big task".to_owned(), Source::Spoken);
         assert_eq!(
             silent.clone().save(&spoken, hour(1)).unwrap().unanswered(),
             1

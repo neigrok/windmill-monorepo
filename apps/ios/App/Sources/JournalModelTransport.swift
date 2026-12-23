@@ -57,9 +57,10 @@ nonisolated final class JournalModelTransport: SyncTransport, Sendable {
     // Signed-in pulls past this many are held without an answer, so a restore stops part-way; each answered one waits first.
     var pullsAnsweredBeforeHold: Int?
     var pullDelaySeconds: Double?
-    // A push is received this long after the clock reads, so a fixture under the board's still clock gives its pushes
-    // moments in their order. The server's time never goes back.
-    var pushesReceivedLaterMs: Int64 = 0
+    // The server's clock reads this long after the phone's. A fixture under the board's still clock steps it with its other
+    // phone's, so both read the same time in every answer, by which that phone corrects its own clock, and what it writes
+    // stands in the order it was written. The server's time never goes back.
+    var laterMs: Int64 = 0
   }
   struct Ticket: Sendable {
     let subject: String
@@ -237,7 +238,7 @@ nonisolated final class JournalModelTransport: SyncTransport, Sendable {
       if token != nil && state.helloFailuresRemaining > 0 { state.helloFailuresRemaining -= 1; return .unreachable }
       if token != nil && state.upgradeRequired { return Reply(status: 426, body: ["error": "upgrade-required"]) }
       let c = credential(token, state)
-      let reply = state.server.hello(credential: c, at: now)
+      let reply = state.server.hello(credential: c, at: now + state.laterMs)
       guard persist(&state) else { return .unreachable }
       return Reply(status: reply.status, body: reply.body)
     }
@@ -250,7 +251,7 @@ nonisolated final class JournalModelTransport: SyncTransport, Sendable {
     return state.withLock { state in
       if state.upgradeRequired { return Reply(status: 426, body: ["error": "upgrade-required"]) }
       let c = credential(token, state)
-      let reply = state.server.push(request.json, credential: c, at: now + state.pushesReceivedLaterMs)
+      let reply = state.server.push(request.json, credential: c, at: now + state.laterMs)
       guard persist(&state) else { return .unreachable }
       return Reply(status: reply.status, body: reply.body)
     }
@@ -269,7 +270,7 @@ nonisolated final class JournalModelTransport: SyncTransport, Sendable {
     return state.withLock { state in
       if token != nil && state.upgradeRequired { return Reply(status: 426, body: ["error": "upgrade-required"]) }
       let c = credential(token, state)
-      let reply = state.server.pull(request.json, credential: c, at: now)
+      let reply = state.server.pull(request.json, credential: c, at: now + state.laterMs)
       guard persist(&state) else { return .unreachable }
       return Reply(status: reply.status, body: reply.body)
     }

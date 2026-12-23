@@ -648,6 +648,10 @@ public typealias CommandResultDeviceWrites = @Sendable (Command, PushResult, Str
 // Product device rows that hold unsaved work beyond the outbox; sign-out pins their values when asking Discard.
 public typealias PendingDeviceWork = @Sendable (String, JSON.Object) -> [String]
 
+// Product device rows that end with the account's sign-out though the person keeps the unsent work: what the device alone
+// holds of the account's words, which is no work of the person's.
+public typealias EndingDeviceRows = @Sendable (String, JSON.Object) -> [String]
+
 // §7.7 write map step 1's product hooks, for an id of `type` a join or a replay moved `from` one `to` another: a device
 // row's value with the id renamed; the key a row keyed by the id is kept under, `key` to keep it, another to move it, nil
 // to drop it; and the row a moved row and the row already under its new key become.
@@ -658,24 +662,27 @@ public typealias DeviceRowMerge = @Sendable (_ product: String, _ key: String, _
 
 // What the products do to their own device rows as the engine applies the server's answers and asks the seat's questions,
 // taken once by a store: a write map's renames (`rewriteValue`, `renameKey`, `mergeRow`), a command result's device
-// writes and the rows holding unsaved work. `none` keeps every row as it is.
+// writes, the rows holding unsaved work and those a sign-out ends. `none` keeps every row as it is.
 public struct DeviceHooks: Sendable {
   public var rewriteValue: DeviceValueRewrite
   public var renameKey: DeviceKeyRename
   public var mergeRow: DeviceRowMerge
   public var commandResultWrites: CommandResultDeviceWrites
   public var pendingWork: PendingDeviceWork
+  public var endsWithSignOut: EndingDeviceRows
 
   public init(rewriteValue: @escaping DeviceValueRewrite = { _, _, value, _, _, _ in value },
               renameKey: @escaping DeviceKeyRename = { _, key, _, _, _ in key },
               mergeRow: @escaping DeviceRowMerge = { _, _, kept, _ in kept },
               commandResultWrites: @escaping CommandResultDeviceWrites = { _, _, _, _ in [] },
-              pendingWork: @escaping PendingDeviceWork = { _, _ in [] }) {
+              pendingWork: @escaping PendingDeviceWork = { _, _ in [] },
+              endsWithSignOut: @escaping EndingDeviceRows = { _, _ in [] }) {
     self.rewriteValue = rewriteValue
     self.renameKey = renameKey
     self.mergeRow = mergeRow
     self.commandResultWrites = commandResultWrites
     self.pendingWork = pendingWork
+    self.endsWithSignOut = endsWithSignOut
   }
 
   public static let none = DeviceHooks()

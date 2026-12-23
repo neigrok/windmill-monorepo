@@ -107,8 +107,8 @@ import XCTest
   }
 
   // The phone on the stack, in the Roadmap room: signed in to an account of the case, or never signed in, its storage and
-  // keychain empty, as a scenario's launch begins; every band stands ten minutes, so a slow runner cannot outlast an Undo
-  // the case takes. Text `copying` names, the app copies itself at launch, as Paste Steps reads it without the system's
+  // keychain empty, as a scenario's launch begins; every band stands ten minutes, so a slow runner cannot outlast one
+  // the case reads. Text `copying` names, the app copies itself at launch, as Paste Steps reads it without the system's
   // question.
   func launch(signedIn account: Int? = 0, copying copied: String? = nil, more: [String] = []) -> XCUIApplication {
     let app = XCUIApplication()

@@ -18,10 +18,11 @@ if [[ ! $cutoff =~ ^[0-9]{8}T[0-9]{6}Z$ ]]; then
 fi
 
 cd "$folder"
-named='^(products|subscriptions|ai)-([0-9]{8}T[0-9]{6}Z)-[0-9]+\.dump$'
+databases=(products subscriptions ai roadmap)
+named="^($(IFS='|'; printf '%s' "${databases[*]}"))-([0-9]{8}T[0-9]{6}Z)-[0-9]+\\.dump\$"
 
 seen=0
-for database in products subscriptions ai; do
+for database in "${databases[@]}"; do
   newest=
   for backup in "$database"-*.dump; do
     if [[ ! $backup =~ $named || ! -s $backup.sha256 ]]; then

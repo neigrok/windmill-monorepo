@@ -9,9 +9,9 @@ import SyncSchema
 @testable import Windmill
 
 @Suite @MainActor struct RoadmapStepRowTests {
-  // Roadmap · iOS 01.1: the room's words over the domain's read of *Learn to sail*: each group's name and symbol, and
-  // each step's name, colour and why it stands in its group; a Done step says nothing.
-  @Test func theRoomNamesItsGroupsAndSaysWhyEachStepStandsWhereItDoes() throws {
+  // Roadmap · iOS F.1, S.3: the room's words over the domain's read of *Learn to sail*: each group's name and symbol, and
+  // each step's name, colour, where it stands, a Locked one by the steps before it, and what finishing an Up next one unlocks.
+  @Test func theRoomNamesItsGroupsAndSaysWhereEachStepStandsAndWhatItUnlocks() throws {
     let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_790_424_000_000), account: nil,
                         rules: ComposedServerRules.windmill(registry: SyncSchema.registry))
     let id = try RoadmapFixture.plantLearnToSail(phone.runner).tree
@@ -24,27 +24,27 @@ import SyncSchema
 
     let groups = open.groups.map { (group: RoadmapModel.Group) -> String in
       let rows = group.rows.map { (row: RoadmapModel.Row) -> String in
-        [row.name, row.colour, open.reason(row.card)].compactMap { $0 }.joined(separator: " | ")
+        [row.name, row.colour, RoadmapStepRow.state(row.card), open.reason(row.card)].compactMap { $0 }.joined(separator: " | ")
       }
       return (["\(group.id.title) \(rows.count) \(group.id.symbol)"] + rows).joined(separator: "\n")
     }
     #expect(groups == [
       """
       Up next 2 circle
-      Read the wind | Sky | Unlocks Leave the dock
-      Tie a bowline | Learn
+      Read the wind | Sky | Up next | Unlocks Leave the dock
+      Tie a bowline | Learn | Up next
       """,
       """
       Locked 3 lock.fill
-      Leave the dock | Build | Needs Read the wind · 1 to go
-      Sail a triangle | Learn | Needs Leave the dock · 2 to go
-      Sail solo | Milestone | Needs Sail a triangle +1 · 4 to go
+      Leave the dock | Build | 1 to go
+      Sail a triangle | Learn | 2 to go
+      Sail solo | Milestone | 4 to go
       """,
       """
       Done 3 checkmark.circle.fill
-      Rig the boat | Build
-      Name the boat parts | Sky
-      Choose a sailing course | Build
+      Rig the boat | Build | Done
+      Name the boat parts | Sky | Done
+      Choose a sailing course | Build | Done
       """,
     ])
   }

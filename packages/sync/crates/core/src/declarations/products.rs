@@ -42,6 +42,7 @@ impl ProductDecl {
         "stale",
         "cap",
         "base-unknown",
+        "out-of-turn",
         "request-conflict",
         "request-running",
         "internal",

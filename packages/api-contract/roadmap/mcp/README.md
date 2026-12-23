@@ -1,9 +1,8 @@
 # Roadmap's MCP transcript
 
 `transcript.jsonl` is roadmap's MCP contract as data ([roadmap-service.md](../../../../docs/foundation/roadmap-service.md)
-§7.4): one session of calls through the server, and the exact bytes the server answers each. The role that replays it
-is the server. The C++ backend replays it in `backend/test/products/roadmap/adapters/mcp/WireCorpusTest.cpp`, and the
-Rust roadmap service replays it through its own endpoint in `services/roadmap/tests/api/public/mcp_transcript/`.
+§7.4): one session of calls, and the exact bytes the C++ backend answered each while it served roadmap. The Rust roadmap
+service replays it through its own endpoint in `services/roadmap/tests/api/public/mcp_transcript/`.
 `service-answers.jsonl` holds the steps the Rust service answers differently on purpose.
 
 ## Lines
@@ -72,27 +71,12 @@ The session runs in this order:
 
 The Rust replay holds the session to the service's catalogue, the line of step 0 in `service-answers.jsonl`: it fails
 when a tool listed there, an argument its schema declares, or a value its schema lists (a boolean's two among them) is
-sent by no step that succeeds. Folders alone are let through, each path by its name, since the C++ server has none.
+sent by no step that succeeds. Folders alone are let through, each path by its name, since the server that was recorded has none.
 
 Three answers stay out of the session, and the service's own tests pin them:
-- `pageBytes`, on a page of descriptions past 4 MB: its line would be ten times the whole file;
+- `pageBytes`, on a page past 4 MiB: its line would be ten times the whole file;
 - the refusal of a `roadmap_get_nodes` answer past 262144 bytes: 40 KB of arguments for one sentence;
 - what a reader is answered on someone else's shared roadmap: no tool shares one, and the fixture holds none.
-
-## Regenerating
-
-```sh
-WM_REGEN_WIRE_CORPUS=1 ./build/windmill_mcp_tests
-```
-
-The run replays the file through the C++ server and writes the replay over it, then fails on purpose: a regeneration
-is never a green run. It writes the fixture, each step's number and each answer, and keeps every byte the author wrote
-of each step's `caller`, `method` and `params`. To add a step, write a line holding those three where the session's
-state gives it its input, and regenerate. Then read the difference and run again without the variable.
-
-A change to an answer is a reviewed change to this file. The review reads the difference, and the landing that
-changes an answer says why. While the C++ server serves the contract, the transcript holds its answers and does not
-change for the Rust service: that service's own answers are data beside it.
 
 ## The service's answers
 
@@ -114,7 +98,7 @@ edits and reads, and fails when:
 cd services/roadmap && WM_REGEN_SERVICE_ANSWERS=1 cargo test -p server --test api mcp_transcript
 ```
 
-The run writes the service's answers over the lines and fails on purpose, as the transcript's regeneration does. It
+The run writes the service's answers over the lines and fails on purpose: a regeneration is never a green run. It
 keeps each line's `changes`, drops a stale line, and prints two lists.
 
 - **The lines that moved**, each with the place where its old answer and the service's part. Read every one against its
@@ -127,9 +111,10 @@ keeps each line's `changes`, drops a stale line, and prints two lists.
 Once a change is decided, give it its bullet and id below, name the id in the step's line (a new line starts with an
 empty `answer`), and regenerate.
 
-When the C++ server is retired, each line's answer takes its step's place in `transcript.jsonl`, and
-`service-answers.jsonl` and the list below go. The session then gains the steps that send what the replay lets
-through until then: `roadmap_update_folders`, and the `folder` arguments.
+Nothing writes `transcript.jsonl` again: the server that answered it is gone. What is left to do is to fold the two into
+one: each line's answer takes its step's place in `transcript.jsonl`, `service-answers.jsonl` and the list below go, and
+the session gains the steps that send what the replay lets through until then: `roadmap_update_folders`, and the `folder`
+arguments.
 
 ## Intended changes
 
@@ -188,9 +173,10 @@ meets no step of the session, so it has no line, and the service's own tests pin
   caller reads what a call left, written `<reread>` below, is the tool's too: `Read the tree with get_tree before
   sending it again.`, and `Read your roadmaps and folders with list_trees before sending it again.` for
   `roadmap_create_tree`, `roadmap_update_folders` and `roadmap_delete_tree`.
-  - nothing was written: `<tool>: the roadmap is busy just now and nothing was written. Send the same call again in a
-    moment.` It answers a call sent without a `requestId` that wrote nothing, and a call whose tree moved under each
-    of its three plans.
+  - this send wrote nothing: `<tool>: the roadmap is busy just now and this send wrote nothing. Send the same call
+    again in a moment.` It answers a call no thread and no connection to the database was free for, a read among them,
+    and a call whose tree moved under each of its three plans. An earlier send of its `requestId` may have written; sent
+    again, the call answers what that one did.
   - a part may have landed, sent with a `requestId`: `<tool>: the roadmap is busy just now, and this call may have
     written <parts>, and perhaps <its last part>. Send the same call again with the same requestId in a moment and it
     finishes what began.` The last part's commit may have landed with its answer lost.
@@ -201,9 +187,25 @@ meets no step of the session, so it has no line, and the service's own tests pin
     and it may have written. Send the same call again with the same requestId in a moment and it answers what that
     send wrote.`
   - a call of one step whose answer was lost, a connection dropped after its commit among them: `<tool>: the roadmap
-    failed while writing this call, so it may have been written. <reread>` It also answers a send under a
-    `requestId` that wrote nothing of its own, its plan finding nothing left to write or the roadmap turning it away,
-    as an earlier send may have written it all.
+    failed while writing this call, so it may have been written. <reread>`
+- `message-bytes`: **A message is at most 1 MiB, and a batch at most 4 messages** (not played), where the C++ door takes
+  8 MiB and 16. A longer message answers `413` with a null-id error that names the bound and what to do: `a message is at
+  most 1048576 bytes, and this one is longer: send the work in several calls, a long import a part at a time`. So does
+  one that holds more than 200000 of the marks `{ [ , :` outside its strings, which names that bound. One
+  `roadmap_import_subgraph` carries at most 786432 bytes of description text, where the C++ door takes 6291456. An
+  account has 4 requests in hand at once; the next answers `503` with `Retry-After: 1`.
+- `page-bytes`: **A page ends past 4 MiB of nodes whatever fields it shows**, with `nextCursor` and `pageBytes`, and the
+  descriptions of `roadmap_get_tree` and `roadmap_find_nodes` say so. The C++ door ends a page so only where it shows
+  descriptions; without them a page of many edges can pass 100 MiB. The listings alone play it.
+- `answer-bytes`: **An answer is at most 16 MiB** (not played): one longer is a tool error, `<tool>: the answer is longer
+  than 16777216 bytes, the most one call is answered with: ask for fewer fields or a smaller limit.` A tool that writes
+  has written by then, and says so: `<tool>: the call is done and what it changed is kept, but its answer is longer than
+  16777216 bytes, the most one call is answered with, so it is not sent. Read what changed with get_tree.`, or
+  `list_trees` for the three tools that say so when busy. The C++ door sends an answer of any length.
+- `unread-answers`: **An answer is held until its client has read it** (not played), at most 32 MiB of one account's
+  beside each other. One that finds no room answers `503` with `Retry-After: 1` and says that what was called has run:
+  sent again with the same `requestId` and body, a write answers what it left. A batch whose answers can never fit
+  together answers `400` and says to send fewer.
 - `parts-in-turn`: **A write lands its parts one after another, not together** (not played; the C++ door wrote them
   together, or not at all). Between two, a reader may see the first without the rest: a graph edit's tree without the
   caller's marks or pointers, or a subtree on its step without its legend. Each path that stops between them says so:
@@ -255,10 +257,6 @@ Kept as the C++ door has it, though it reads like a defect:
   writes each sent kind whole (its hue, label, description and order, a text left out written empty) and kills every
   other kind the subtree holds, one a phone added between the planting and the legend among them. The legend the
   caller sent is the legend the subtree is born with.
-
-What no call can express stays with the C++ tests (`ToolErrorContractTest.cpp`): rules over the catalogue's
-declarations, the quickstart resource, a string that is not UTF-8, which no JSON text carries, and what the tool host
-answers only to a caller in its own process.
 
 ## Dead sentences
 

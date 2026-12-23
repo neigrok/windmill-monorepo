@@ -18788,6 +18788,21 @@
           "deviceNow": 5006
         },
         {
+          "op": "hello",
+          "deviceNow": 5006,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5006,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "registry": "probe"
+            }
+          }
+        },
+        {
           "op": "frame",
           "frame": {
             "op": "change",
@@ -18937,6 +18952,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         "pull",
         {
           "scopes": [
@@ -18969,6 +18985,10 @@
               "admittedHigh": "5004:0:r_cccccccccccc",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -20268,6 +20288,21 @@
           "deviceNow": 5006
         },
         {
+          "op": "hello",
+          "deviceNow": 5006,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5006,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "registry": "probe"
+            }
+          }
+        },
+        {
           "op": "pull",
           "scopes": [
             "self/probe"
@@ -20436,6 +20471,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "scopes": [
             {
@@ -20467,6 +20503,10 @@
               "admittedHigh": "5004:0:r_cccccccccccc",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -20688,6 +20728,21 @@
           "deviceNow": 5001
         },
         {
+          "op": "hello",
+          "deviceNow": 5001,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5001,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "registry": "probe"
+            }
+          }
+        },
+        {
           "op": "pull",
           "scopes": [
             "self/probe"
@@ -20828,6 +20883,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "scopes": [
             {
@@ -20873,6 +20929,10 @@
               "admittedHigh": "1003:0:r_aaaaaaaaaaaa",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -21113,6 +21173,21 @@
           "deviceNow": 5001
         },
         {
+          "op": "hello",
+          "deviceNow": 5001,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5001,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "registry": "probe"
+            }
+          }
+        },
+        {
           "op": "pull",
           "scopes": [
             "self/probe"
@@ -21253,6 +21328,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "scopes": [
             {
@@ -21298,6 +21374,10 @@
               "admittedHigh": "1003:0:r_aaaaaaaaaaaa",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -21555,6 +21635,21 @@
           "deviceNow": 5002
         },
         {
+          "op": "hello",
+          "deviceNow": 5002,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5002,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "registry": "probe"
+            }
+          }
+        },
+        {
           "op": "pull",
           "scopes": [
             "self/probe"
@@ -21690,6 +21785,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "scopes": [
             {
@@ -21735,6 +21831,10 @@
               "admittedHigh": "5003:0:r_cccccccccccc",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -23889,6 +23989,21 @@
           "deviceNow": 5005
         },
         {
+          "op": "hello",
+          "deviceNow": 5005,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5005,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "registry": "probe"
+            }
+          }
+        },
+        {
           "op": "pull",
           "scopes": [
             "self/probe"
@@ -24057,6 +24172,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "scopes": [
             {
@@ -24177,6 +24293,10 @@
               "admittedHigh": "5003:0:r_cccccccccccc",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0
@@ -24636,6 +24756,21 @@
           "deviceNow": 5005
         },
         {
+          "op": "hello",
+          "deviceNow": 5005,
+          "response": {
+            "status": 200,
+            "body": {
+              "serverTime": 5005,
+              "epoch": "ep-1",
+              "as": "A",
+              "schema": 6,
+              "minSchema": 2,
+              "registry": "probe"
+            }
+          }
+        },
+        {
           "op": "push",
           "deviceNow": 5006
         },
@@ -24799,6 +24934,7 @@
           "actor": "r_dddddddddddd",
           "reidentified": false
         },
+        null,
         {
           "replica": "rp_00000000000000000000000000000001",
           "account": "A",
@@ -24845,6 +24981,10 @@
               "admittedHigh": "5003:0:r_aaaaaaaaaaaa",
               "serverOffsetMs": 0,
               "offsetSamples": [
+                {
+                  "offset": 0,
+                  "rtt": 0
+                },
                 {
                   "offset": 0,
                   "rtt": 0

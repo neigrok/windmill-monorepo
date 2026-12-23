@@ -127,4 +127,11 @@ struct RoomColors {
                                   onAccent: JournalPalette.canvas)
   static let roadmap = RoomColors(ink: RoadmapPalette.ink, inkDim: RoadmapPalette.inkDim, accent: RoadmapPalette.accent,
                                   onAccent: RoadmapPalette.onAccent)
+
+  // What takes something away for good, in every room: the system's red, as its destructive role draws words.
+  static let destructive = Color.red
+  // How much of a filled control shows while it cannot be tapped.
+  static let disabled = 0.4
+  // What the system must find drawn and no eye should see: the source of a zoom laid under the button it starts from.
+  static let unseen = Color.primary.opacity(0.01)
 }

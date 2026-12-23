@@ -1,15 +1,11 @@
 #include "platform/adapters/http/WriteRoutes.h"
 #include "platform/adapters/http/JsonReply.h"
-#include "products/gym/routes.h"
-#include "products/journal/routes.h"
 #include "test/testing.h"
 
 #include <filesystem>
 #include <fstream>
 #include <iterator>
-#include <map>
 #include <regex>
-#include <set>
 #include <stdexcept>
 #include <typeinfo>
 #include <vector>
@@ -62,7 +58,7 @@ TEST(write_http_callback_preserves_the_response_and_completes_only_once) {
   request->setPath("/v1/test/write/private-input");
   request->setMethod(drogon::Post);
   WriteHttpCallback pending;
-  const auto original = error(drogon::k409Conflict, "PRIVATE JOURNAL TEXT", "session-id-taken");
+  const auto original = error(drogon::k409Conflict, "PRIVATE TEXT", "account-mismatch");
   original->addHeader("X-Fixture", "response header");
   auto handler = [&pending](const drogon::HttpRequestPtr&, WriteHttpCallback&& callback,
                             const std::string&) { pending = std::move(callback); };
@@ -77,130 +73,12 @@ TEST(write_http_callback_preserves_the_response_and_completes_only_once) {
   CHECK_EQ(capture.lines[0].operation, std::string("test.write"));
   CHECK_EQ(capture.lines[0].product, std::string("gym"));
   CHECK_EQ(capture.lines[0].door, std::string("rest"));
-  CHECK_EQ(capture.lines[0].outcome, std::string("session-id-taken"));
+  CHECK_EQ(capture.lines[0].outcome, std::string("account-mismatch"));
   CHECK_FALSE(capture.lines[0].requestId.empty());
   CHECK(capture.lines[0].durationMs >= 0);
   CHECK_EQ(responses, (std::vector<drogon::HttpResponsePtr>{original, original}));
   CHECK_EQ(original->getHeader("X-Fixture"), std::string("response header"));
   CHECK(capture.issues.empty());
-}
-
-TEST(write_http_a_retired_path_answers_410_before_auth_body_parsing_or_handler_work) {
-  HttpWriteCapture capture;
-  installWriteReporter(std::shared_ptr<FailureReporter>(&capture, [](FailureReporter*) {}));
-  auto tombstone = [](const drogon::HttpRequestPtr&, WriteHttpCallback&& callback, const std::string&) {
-    callback(retiredRouteResponse());
-  };
-  Json::Value expected(Json::objectValue);
-  expected["error"] = "This version of the app can no longer save; update it.";
-  expected["code"] = "client-update-required";
-  for (const auto method : {drogon::Get, drogon::Post, drogon::Put, drogon::Patch, drogon::Delete}) {
-    const WriteRoute route{"/v1/test/retired/{id}", "test.retired", "gym", "rest", {method}, true};
-    auto wrapped = detail::ObservedHttpHandler<decltype(&decltype(tombstone)::operator())>::wrap(route, tombstone);
-    for (const char* authorization : {"", "Bearer PRIVATE TOKEN"}) {
-      auto request = drogon::HttpRequest::newHttpRequest();
-      request->setMethod(method);
-      request->setPath("/v1/test/retired/PRIVATE");
-      request->setContentTypeCode(drogon::CT_APPLICATION_JSON);
-      request->setBody("{malformed PRIVATE WORKOUT TEXT");
-      if (*authorization) request->addHeader("Authorization", authorization);
-      beginWriteRequest(request, route);
-      CHECK(retiredRoute(request));
-      drogon::HttpResponsePtr response;
-      wrapped(request, [&response](const drogon::HttpResponsePtr& reply) { response = reply; }, "PRIVATE ID");
-      REQUIRE(response);
-      CHECK_EQ(response->statusCode(), drogon::k410Gone);
-      CHECK_EQ(response->contentType(), drogon::CT_APPLICATION_JSON);
-      REQUIRE(response->getJsonObject());
-      CHECK_EQ(*response->getJsonObject(), expected);
-      CHECK_EQ(std::string(response->getBody()), std::string(jsonResponse(expected)->getBody()));
-    }
-  }
-  REQUIRE_EQ(capture.lines.size(), std::size_t{10});
-  for (const auto& line : capture.lines) {
-    CHECK_EQ(line.operation, std::string("test.retired"));
-    CHECK_EQ(line.product, std::string("gym"));
-    CHECK_EQ(line.door, std::string("rest"));
-    CHECK_EQ(line.outcome, std::string("client-update-required"));
-  }
-  CHECK(capture.issues.empty());
-}
-
-// A retired path names at most three parameters, the most a retired gym path does; a fourth is a mistake at boot.
-TEST(write_http_retire_mounts_a_path_of_three_parameters_and_refuses_a_fourth) {
-  WriteRoutes routes{drogon::app(), "test"};
-  const std::size_t before = registeredWriteRoutes().size();
-  routes.retire(drogon::Post, "/v1/test/tomb/{thread}/{request}/{operation}");
-  const std::vector<WriteRoute> mounted = registeredWriteRoutes();
-  REQUIRE_EQ(mounted.size(), before + 1);
-  const WriteRoute& tomb = mounted.back();
-  CHECK_EQ(tomb.path, std::string("/v1/test/tomb/{thread}/{request}/{operation}"));
-  CHECK_EQ(tomb.operation, std::string("test.POST.v1.test.tomb.thread.request.operation"));
-  CHECK_EQ(tomb.product, std::string("test"));
-  CHECK_EQ(tomb.door, std::string("rest"));
-  CHECK(tomb.methods == std::vector<drogon::HttpMethod>{drogon::Post});
-  CHECK(tomb.retired);
-  std::size_t handlers = 0;
-  for (const auto& [path, method, description] : drogon::app().getHandlersInfo())
-    if (path == tomb.path && method == drogon::Post) ++handlers;
-  CHECK_EQ(handlers, std::size_t{1});
-
-  bool refused = false;
-  try { routes.retire(drogon::Post, "/v1/test/tomb/{a}/{b}/{c}/{d}"); }
-  catch (const std::logic_error&) { refused = true; }
-  CHECK(refused);
-  CHECK_EQ(registeredWriteRoutes().size(), before + 1);
-}
-
-TEST(write_http_a_retired_socket_refuses_its_upgrade_with_the_retired_answer_and_one_line_before_any_credential) {
-  HttpWriteCapture capture;
-  installWriteReporter(std::shared_ptr<FailureReporter>(&capture, [](FailureReporter*) {}));
-  declareWriteRoute({"/v1/test/retired-socket", "test.GET.v1.test.retired.socket", "platform", "rest", {drogon::Get}, true});
-  const auto gate = std::dynamic_pointer_cast<drogon::HttpFilterBase>(drogon::DrClassMap::getSingleInstance("wm::RetiredUpgradeGate"));
-  REQUIRE(gate);
-  Json::Value expected(Json::objectValue);
-  expected["error"] = "This version of the app can no longer save; update it.";
-  expected["code"] = "client-update-required";
-  for (const char* cookie : {"", "wm_session=PRIVATE SESSION"}) {
-    auto upgrade = drogon::HttpRequest::newHttpRequest();
-    upgrade->setMethod(drogon::Get);
-    upgrade->setPath("/v1/test/retired-socket");
-    upgrade->addHeader("Upgrade", "websocket");
-    upgrade->addHeader("Connection", "Upgrade");
-    upgrade->addHeader("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==");
-    if (*cookie) upgrade->addHeader("Cookie", cookie);
-    std::vector<drogon::HttpResponsePtr> refused;
-    bool passed = false;
-    gate->doFilter(upgrade, [&refused](const drogon::HttpResponsePtr& answer) { refused.push_back(answer); },
-                   [&passed] { passed = true; });
-    CHECK_FALSE(passed);
-    REQUIRE_EQ(refused.size(), std::size_t{1});
-    CHECK_EQ(refused[0]->statusCode(), drogon::k410Gone);
-    REQUIRE(refused[0]->getJsonObject());
-    CHECK_EQ(*refused[0]->getJsonObject(), expected);
-    CHECK(retiredRoute(upgrade));
-  }
-  REQUIRE_EQ(capture.lines.size(), std::size_t{2});
-  for (const auto& line : capture.lines) {
-    CHECK_EQ(line.operation, std::string("test.GET.v1.test.retired.socket"));
-    CHECK_EQ(line.product, std::string("platform"));
-    CHECK_EQ(line.door, std::string("rest"));
-    CHECK_EQ(line.outcome, std::string("client-update-required"));
-  }
-  CHECK(capture.issues.empty());
-}
-
-TEST(write_http_only_a_retired_path_is_marked_retired) {
-  auto unmatched = drogon::HttpRequest::newHttpRequest();
-  unmatched->setMethod(drogon::Post);
-  CHECK_FALSE(retiredRoute(unmatched));
-  for (const auto& route : std::vector<WriteRoute>{{"/v1/test/kept", "test.kept", "gym", "rest", {drogon::Post}},
-                                                   {"/v1/test/gone", "test.gone", "gym", "rest", {drogon::Post}, true}}) {
-    auto request = drogon::HttpRequest::newHttpRequest();
-    request->setMethod(drogon::Post);
-    beginWriteRequest(request, route);
-    CHECK_EQ(retiredRoute(request), route.retired);
-  }
 }
 
 TEST(write_http_completion_callback_exceptions_report_failed_before_completion) {
@@ -238,10 +116,8 @@ TEST(write_http_expected_refusals_never_create_issues_and_unsafe_codes_are_disca
   CHECK_EQ(writeHttpOutcome(plain, "gym.write"), std::string("http_404"));
   CHECK_EQ(*plain->getJsonObject(), before);
   CHECK_FALSE(plain->getJsonObject()->isMember("code"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "gym-engine-busy"), "gym.write"),
-           std::string("gym-engine-busy"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "gym-frozen"), "gym.write"),
-           std::string("failed"));
+  CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "account-erasing"), "gym.write"),
+           std::string("account-erasing"));
   CHECK_EQ(writeHttpOutcome(error(drogon::k429TooManyRequests, "private"), "gym.write"), std::string("http_429"));
   CHECK_EQ(writeHttpOutcome(error(drogon::k400BadRequest, "private", "PRIVATE TOKEN"), "gym.write"),
            std::string("http_400"));
@@ -250,8 +126,8 @@ TEST(write_http_expected_refusals_never_create_issues_and_unsafe_codes_are_disca
   CHECK_EQ(writeHttpOutcome(error(drogon::k503ServiceUnavailable, "private", "subscriptions_unavailable"), "gym.write"),
            std::string("failed"));
   CHECK_EQ(writeHttpOutcome(error(drogon::k502BadGateway, "private"), "gym.write"), std::string("failed"));
-  CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", "not-a-root"), "roadmap.POST.v1.trees.id.fork"),
-           std::string("not-a-root"));
+  CHECK_EQ(writeHttpOutcome(error(drogon::k409Conflict, "private", "identity-taken"), "platform.POST.v1.auth.link"),
+           std::string("identity-taken"));
 }
 
 TEST(write_http_installation_refusals_keep_their_codes_without_issues) {
@@ -472,14 +348,12 @@ TEST(write_http_inventory_covers_every_registered_mutating_route) {
     if (entry.path().extension() != ".cpp" && entry.path().extension() != ".h") continue;
     const std::string relative = std::filesystem::relative(entry.path(), backend).generic_string();
     if (relative.rfind("test/", 0) == 0 || relative.rfind("deploy/", 0) == 0 ||
-        relative == "platform/adapters/http/WriteRoutes.h" ||
-        relative == "products/gym/adapters/http/GymSchema.h") continue;
+        relative == "platform/adapters/http/WriteRoutes.h") continue;
     const std::string source = sourceText(entry.path());
     CHECK(source.find("METHOD_ADD(") == std::string::npos);
     CHECK(source.find("ADD_METHOD_TO(") == std::string::npos);
     CHECK(source.find("registerHandlerViaRegex(") == std::string::npos);
-    if (relative != "platform/adapters/ws/SyncSocket.cpp")
-      CHECK(source.find("registerController(") == std::string::npos);
+    CHECK(source.find("registerController(") == std::string::npos);
     for (auto match = std::sregex_iterator(source.begin(), source.end(), call);
          match != std::sregex_iterator(); ++match) {
       const auto begin = static_cast<std::size_t>(match->position() + match->length());
@@ -498,17 +372,12 @@ TEST(write_http_inventory_covers_every_registered_mutating_route) {
       }
       const std::string registration = source.substr(begin, end - begin);
       const std::string receiver = (*match)[1].str();
-      const std::string wrapper = relative == "products/gym/routes.cpp" ? "GymRoutes " : "WriteRoutes ";
-      CHECK(source.find(wrapper + receiver + "(") != std::string::npos);
+      CHECK(source.find("WriteRoutes " + receiver + "(") != std::string::npos);
       if (!(*match)[2].matched && !std::regex_search(registration, verb)) continue;
       ++writes;
     }
   }
-  const std::string gymGuard = sourceText(backend / "products/gym/adapters/http/GymSchema.h");
-  CHECK(gymGuard.find("WriteRoutes routes_;") != std::string::npos);
-  CHECK(gymGuard.find("routes_.registerHandler(") != std::string::npos);
-  CHECK(gymGuard.find("routes_.registerWriteHandler(") != std::string::npos);
-  CHECK(writes >= 59);
+  CHECK(writes >= 25);
   std::cout << "observability route inventory: " << writes << " registered write routes\n";
   const std::string main = sourceText(backend / "platform/infra/main.cpp");
   for (const char* path : {"/v1/auth/google/start", "/v1/auth/google/callback", "/oauth/authorize"}) {
@@ -542,40 +411,6 @@ TEST(write_http_only_the_kept_route_reads_drogon_s_pattern) {
   }
 }
 
-// The framework drops the connection of a socket message past its inbound limit with no word to any handler and offers
-// no way to read the limit back, so the line that sets it is held here: main takes it from the live channel's constant.
-TEST(main_sets_the_socket_message_limit_from_the_live_channels_constant) {
-  const std::string main = sourceText(backendPath() / "platform/infra/main.cpp");
-  CHECK(std::regex_search(main, std::regex(R"(app\.setClientMaxWebSocketMessageSize\s*\(\s*sync::kMaxLiveMessageBytes\s*\))")));
-}
-
-TEST(write_http_registered_retired_routes_equal_the_gym_retirement_ledger_and_the_journals_old_talk) {
-  auto& app = drogon::app();
-  gym::registerRoutes(app, gym::GymDeps{});
-  journal::registerRoutes(app, journal::JournalDeps{});
-
-  std::map<std::string, std::set<std::pair<std::string, std::string>>> registered;
-  for (const auto& route : registeredWriteRoutes()) {
-    if (!route.retired || (route.product != "gym" && route.product != "journal")) continue;
-    CHECK_EQ(route.door, std::string("rest"));
-    for (const auto method : route.methods)
-      CHECK(registered[route.product].emplace(std::string(drogon::to_string_view(method)), route.path).second);
-  }
-  // Talk writes through the AI service's live door; the whole-take upload an installed client may still send is retired.
-  CHECK_EQ(registered["journal"], (std::set<std::pair<std::string, std::string>>{{"POST", "/v1/journal/transcribe"}}));
-
-  const std::regex row(R"(\|\s*`?(GET|POST|PUT|PATCH|DELETE)`?\s*\|\s*`([^`]+)`\s*\|\s*(Retire|Keep)\s*\|)");
-  std::set<std::pair<std::string, std::string>> ledger;
-  const std::string architecture = sourceText(backendPath() / "products" / "gym" / "ARCHITECTURE.md");
-  for (auto match = std::sregex_iterator(architecture.begin(), architecture.end(), row);
-       match != std::sregex_iterator(); ++match) {
-    if ((*match)[3].str() != "Retire") continue;
-    CHECK(ledger.emplace((*match)[1].str(), (*match)[2].str()).second);
-  }
-  CHECK_EQ(registered["gym"].size(), std::size_t{34});
-  CHECK_EQ(registered["gym"], ledger);
-}
-
 TEST(write_http_declared_operation_resolves_before_an_observation_exists) {
   declareWriteRoute({"/v1/test/early/{id}", "test.early", "platform", "rest", {drogon::Post}});
   auto request = drogon::HttpRequest::newHttpRequest();
@@ -591,7 +426,7 @@ TEST(write_http_declared_operation_resolves_before_an_observation_exists) {
 TEST(write_http_declared_policy_covers_early_responses_and_owns_technical_failure_names) {
   HttpWriteCapture capture;
   installWriteReporter(std::shared_ptr<FailureReporter>(&capture, [](FailureReporter*) {}));
-  const WriteRoute route{"/v1/test/policy", "test.policy", "platform", "rest", {drogon::Post}, false,
+  const WriteRoute route{"/v1/test/policy", "test.policy", "platform", "rest", {drogon::Post},
       {"no-store", "test-issuer", {"test_unconfigured"}}};
   declareWriteRoute(route);
   for (const auto status : {drogon::k200OK, drogon::k429TooManyRequests, drogon::k503ServiceUnavailable}) {

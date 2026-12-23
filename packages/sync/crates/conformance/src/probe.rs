@@ -11,7 +11,7 @@ pub const PROBE_REGISTRY: &str = concat!(
     "/../../../api-contract/sync/probe.registry.json"
 );
 
-pub const CONTRACT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../api-contract/sync");
+pub const CONTRACT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../api-contract");
 
 // The registry whose types the identity, join and digest vectors name.
 pub fn load_probe_registry() -> Result<Registry, CorpusError> {

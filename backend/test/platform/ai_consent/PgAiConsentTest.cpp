@@ -5,7 +5,6 @@
 
 #include <cstdlib>
 #include <string>
-#include <vector>
 
 using namespace wm;
 
@@ -86,41 +85,4 @@ TEST(pg_ai_consent_keeps_one_answer_per_feature_and_never_an_older_over_a_newer)
     txn.commit();
   }
   CHECK_EQ(shown(consent.load(account)), unasked);
-}
-
-TEST(pg_ai_consent_names_the_accounts_that_turned_a_feature_on_since_a_time) {
-  if (!std::getenv("WM_PG_TEST")) SKIP("needs WM_PG_TEST");
-  const UserId early{"a1c0de00-0000-4000-8000-0000000000e1"};
-  const UserId late{"a1c0de00-0000-4000-8000-0000000000e2"};
-  const UserId off{"a1c0de00-0000-4000-8000-0000000000e3"};
-  {
-    PgLease connection{*pgTestPool()};
-    pqxx::work txn{*connection};
-    for (const UserId& account : {early, late, off}) {
-      txn.exec("DELETE FROM users WHERE id = $1::uuid", pqxx::params{account.str()});
-      txn.exec("INSERT INTO users (id, email) VALUES ($1::uuid, $2)",
-               pqxx::params{account.str(), "ai-consent-" + account.str() + "@example.test"});
-    }
-    txn.commit();
-  }
-  PgAiConsent consent{pgTestPool()};
-
-  consent.save(early, AiFeature::echoes, {AiAnswer::on, 1'000}, 8'000'000);
-  consent.save(late, AiFeature::echoes, {AiAnswer::on, 1'000}, 9'000'000);
-  consent.save(late, AiFeature::talk, {AiAnswer::on, 1'000}, 9'000'000);
-  consent.save(off, AiFeature::echoes, {AiAnswer::on, 1'000}, 9'000'000);
-  consent.save(off, AiFeature::echoes, {AiAnswer::off, 2'000}, 9'100'000);
-
-  std::vector<std::string> turnedOn;
-  for (const UserId& account : consent.turnedOnSince(AiFeature::echoes, 8'500'000)) turnedOn.push_back(account.str());
-
-  CHECK_EQ(turnedOn, std::vector<std::string>{late.str()});
-
-  {
-    PgLease connection{*pgTestPool()};
-    pqxx::work txn{*connection};
-    for (const UserId& account : {early, late, off})
-      txn.exec("DELETE FROM users WHERE id = $1::uuid", pqxx::params{account.str()});
-    txn.commit();
-  }
 }

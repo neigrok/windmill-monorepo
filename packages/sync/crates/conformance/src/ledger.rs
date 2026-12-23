@@ -1,6 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use sync_memory::state::KeptSection;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::tables::ProbeTables;
 use sync_server::ports::store::Store;
@@ -19,20 +18,19 @@ pub enum Standing {
     Claimed(Runner),
     Served(StoreRunner),
     Client,
-    Product,
 }
 
 impl Standing {
     pub fn roles(self) -> Vec<Role> {
         match self {
             Self::Client => vec![Role::Client],
-            Self::Claimed(_) | Self::Served(_) | Self::Product => Role::server_side().to_vec(),
+            Self::Claimed(_) | Self::Served(_) => Role::server_side().to_vec(),
         }
     }
 }
 
 pub const LEDGER: Ledger = {
-    use Standing::{Claimed, Client, Product, Served};
+    use Standing::{Claimed, Client, Served};
     use StoreRunner::{Script, Vectors};
     use VectorFamily::{Admit, Death, Hello, Pull, Push, Requests};
 
@@ -76,7 +74,6 @@ pub const LEDGER: Ledger = {
         ("envelope/versions.json", Claimed(Runner::EnvelopeVersions)),
         ("fracindex/between.json", Client),
         ("fracindex/drop.json", Client),
-        ("gym/admit.json", Product),
         ("hlc/jump.json", Client),
         ("hlc/observe.json", Claimed(Runner::Hlc)),
         ("hlc/offset.json", Client),
@@ -92,11 +89,6 @@ pub const LEDGER: Ledger = {
         ("join/lww.json", Claimed(Runner::JoinLww)),
         ("join/ranked.json", Claimed(Runner::JoinRanked)),
         ("join/record.json", Claimed(Runner::JoinRecord)),
-        ("journal/admit.json", Product),
-        ("journal/claim-edit.json", Client),
-        ("journal/client.json", Client),
-        ("journal/content-clock.json", Client),
-        ("journal/revisions.json", Product),
         ("lineage/signin.json", Client),
         ("lineage/signout.json", Client),
         ("lineage/start.json", Client),
@@ -114,7 +106,6 @@ pub const LEDGER: Ledger = {
         ("pull/hello.json", Served(Vectors(Hello))),
         ("pull/pages.json", Client),
         ("pull/serve.json", Served(Vectors(Pull))),
-        ("push/conform.json", Client),
         ("push/response-bound.json", Served(Vectors(Push))),
         ("push/serve.json", Served(Vectors(Push))),
         ("refs/traversal.json", Client),
@@ -129,8 +120,6 @@ pub const LEDGER: Ledger = {
             Claimed(Runner::RegistryReferences),
         ),
         ("registry/refusals.json", Claimed(Runner::RegistryRefusals)),
-        ("roadmap/admit.json", Product),
-        ("roadmap/client.json", Client),
         ("stamp/codec.json", Claimed(Runner::StampCodec)),
         ("stamp/order.json", Claimed(Runner::StampOrder)),
         ("text/diff3.json", Claimed(Runner::TextDiff3)),
@@ -139,6 +128,7 @@ pub const LEDGER: Ledger = {
         ("text/tokens.json", Claimed(Runner::TextTokens)),
         ("undo/journal.json", Client),
         ("undo/restore.json", Client),
+        ("view/declared.json", Client),
         ("view/drawn.json", Client),
         ("view/stored.json", Client),
         ("write/map.json", Client),
@@ -195,8 +185,7 @@ impl Ledger {
     // Every file that holds server states, served over one of the stores.
     pub async fn serve<C>(&self, corpus: &Corpus, stores: &C) -> Result<Service, CorpusError>
     where
-        C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>
-            + CorpusStore<KeptSection>,
+        C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
     {
         let mut service = Service::default();
         for &(path, standing) in self.entries {

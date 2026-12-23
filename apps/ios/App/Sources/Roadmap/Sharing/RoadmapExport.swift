@@ -11,20 +11,13 @@ nonisolated struct RoadmapMarkdown: FileDocument {
   static let type = UTType(importedAs: "net.daringfireball.markdown", conformingTo: .plainText)
   static let readableContentTypes = [type]
 
-  // Where Export was chosen, as its event names it: the root's title menu, or the … menu of a roadmap gone into.
-  enum Door: String {
-    case menu, more
-  }
-
   let name: String
   let text: String
-  let door: Door
 
-  init(name: String, text: String, door: Door) {
+  init(name: String, text: String) {
     // The name the exporter offers is the roadmap's, with no character a file's name cannot hold.
     self.name = String(name.map { "/:".contains($0) ? "-" : $0 })
     self.text = text
-    self.door = door
   }
 
   // The app writes this file and never opens one as it: New Roadmap's importer reads a plan.
@@ -38,13 +31,13 @@ nonisolated struct RoadmapMarkdown: FileDocument {
 }
 
 extension RoadmapModel {
-  // Export, in the title menu or the … menu: the open roadmap written as the room shows it, handed to the exporter, or
+  // Export, in Roadmap Details: the open roadmap written as the room shows it, handed to the exporter, or
   // written where a launch names in its place.
-  func export(from door: RoadmapMarkdown.Door) {
+  func export() {
     guard let shown, let file = PlanFile(shown.listed.id, in: account) else { return }
-    let markdown = RoadmapMarkdown(name: shown.listed.name, text: file.text, door: door)
+    let markdown = RoadmapMarkdown(name: shown.listed.name, text: file.text)
     exporting = markdown
-    telemetry.event("roadmap_export", properties: ["step": "open", "door": door.rawValue])
+    telemetry.event("roadmap_export", properties: ["step": "open"])
     guard let named = root.exportFile() else { return }
     do {
       try Data(markdown.text.utf8).write(to: named, options: .atomic)
@@ -57,19 +50,19 @@ extension RoadmapModel {
   // What the exporter came to: the file saved where the person chose, the exporter closed with nothing saved, or a file
   // the system could not write, which reports with its error's domain and code as buckets, never its message.
   func exported(_ written: Result<URL, any Error>?) {
-    guard let file = exporting else { return }
+    guard exporting != nil else { return }
     exporting = nil
     switch written {
-    case .success: telemetry.event("roadmap_export", properties: ["outcome": "saved", "door": file.door.rawValue])
-    case nil: telemetry.event("roadmap_export", properties: ["outcome": "cancelled", "door": file.door.rawValue])
+    case .success: telemetry.event("roadmap_export", properties: ["outcome": "saved"])
+    case nil: telemetry.event("roadmap_export", properties: ["outcome": "cancelled"])
     case .failure(let error):
-      telemetry.event("roadmap_export", properties: ["outcome": "failed", "door": file.door.rawValue])
+      telemetry.event("roadmap_export", properties: ["outcome": "failed"])
       telemetry.failure("roadmap_export", kind: error is CocoaError ? "storage" : "unexpected", properties: NewRoadmapDraft.labels(of: error))
     }
   }
 }
 
-// The system's exporter over the room on top of the stack, raised by its Export.
+// The system's exporter over Roadmap Details, raised by its Export.
 struct RoadmapExporter: ViewModifier {
   let roadmap: RoadmapModel
 

@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use sync_core::errors::{
-    AccountNameError, DigestError, FoundText, IdError, JsonError, RecordError, StampError,
+    AccountNameError, DigestError, FoundValue, IdError, JsonError, RecordError, StampError,
 };
 use sync_core::id::{AccountId, ScopeKey, TreeId};
 use sync_core::json::Json;
@@ -89,7 +89,7 @@ impl fmt::Display for StateError {
                 write!(
                     formatter,
                     "{place} holds {}, not {expected}",
-                    FoundText::new(found)
+                    FoundValue::new(found)
                 )
             }
             StateFault::UnknownMember(name) => {

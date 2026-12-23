@@ -247,9 +247,6 @@ TEST(pg_unbind_any_delete_of_a_users_row_owes_its_unbind_once_and_the_store_keep
     txn.exec("DELETE FROM users WHERE id IN ('" + kAda + "', '" + kBo + "')");
     txn.commit();
   }
-  int told = 0;
-  const AccountErasure erasure = unbindOnErasure([&] { ++told; });
-  erasure.committed({});
   PgOwedUnbinds store{pgTestPool()};
   const std::int64_t before = static_cast<std::int64_t>(
       std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count());
@@ -258,8 +255,6 @@ TEST(pg_unbind_any_delete_of_a_users_row_owes_its_unbind_once_and_the_store_keep
   store.keep(OwedUnbind{due.at(0).account, due.at(0).owed.afterAttempt(1'000, OwedPace{})});
   store.settle(UserId{kBo});
 
-  CHECK(erasure.statements.empty());
-  CHECK_EQ(told, 1);
   REQUIRE_EQ(due.size(), std::size_t{2});
   CHECK_EQ(due[0].account.str(), kAda);
   CHECK_EQ(due[1].account.str(), kBo);

@@ -31,7 +31,7 @@ void AiPassApi::sign(const drogon::HttpRequestPtr& request, std::function<void(c
     const auto sent = sentCredentialsOf(request, *auth_);
     std::optional<std::string> installationToken;
     bool cookie = false;
-    for (const auto& credential : sent.each()) cookie = cookie || credential.kind == sync::SentCredential::Kind::cookie;
+    for (const auto& credential : sent.each()) cookie = cookie || credential.kind == SentCredential::Kind::cookie;
     for (auto [name, value] : request->headerOccurrences()) {
       std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return c >= 'A' && c <= 'Z' ? c + 'a' - 'A' : c; });
       const auto first = value.find_first_not_of(" \t");

@@ -1,0 +1,187 @@
+{
+  "$schema": "../../sync/registry.schema.json",
+  "registry": "journal",
+  "version": 17,
+  "minVersion": 17,
+  "products": {
+    "journal": {
+      "surfaces": [
+        "web",
+        "ios"
+      ],
+      "device": {
+        "talkTake": {
+          "keyPattern": "^talkTake$",
+          "localOnly": true,
+          "value": {
+            "type": "object",
+            "required": [
+              "day",
+              "bytesBefore",
+              "pageDigest",
+              "sessions"
+            ],
+            "properties": {
+              "day": {
+                "type": "string",
+                "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+              },
+              "bytesBefore": {
+                "type": "number",
+                "integer": true,
+                "min": 0,
+                "max": 131072
+              },
+              "pageDigest": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{16}$"
+              },
+              "sessions": {
+                "type": "array",
+                "maxItems": 4,
+                "items": {
+                  "type": "object",
+                  "required": [
+                    "callId",
+                    "bytesSaved",
+                    "heardAt"
+                  ],
+                  "properties": {
+                    "callId": {
+                      "type": "string",
+                      "pattern": "^[A-Za-z0-9_-]{22}$"
+                    },
+                    "bytesSaved": {
+                      "type": "number",
+                      "integer": true,
+                      "min": 0,
+                      "max": 131072
+                    },
+                    "heardAt": {
+                      "type": "number",
+                      "integer": true,
+                      "min": 0,
+                      "max": 9007199254740991
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "types": [
+    {
+      "type": "page",
+      "scope": "product:journal",
+      "identity": "keyed",
+      "idPattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+      "life": false,
+      "origins": [
+        "replica"
+      ],
+      "primary": true,
+      "headline": true,
+      "fields": {
+        "body": {
+          "kind": "text",
+          "writer": "client",
+          "unit": "bytes",
+          "max": 131072,
+          "blankForgets": true
+        },
+        "mood": {
+          "kind": "lww",
+          "writer": "client",
+          "domain": {
+            "type": "number",
+            "integer": true,
+            "min": 0,
+            "max": 10,
+            "nullable": true
+          },
+          "default": null
+        },
+        "energy": {
+          "kind": "lww",
+          "writer": "client",
+          "domain": {
+            "type": "number",
+            "integer": true,
+            "min": 0,
+            "max": 10,
+            "nullable": true
+          },
+          "default": null
+        },
+        "source": {
+          "kind": "lww",
+          "writer": "client",
+          "domain": {
+            "type": "string",
+            "enum": [
+              "typed",
+              "spoken"
+            ]
+          },
+          "default": "typed"
+        }
+      },
+      "visibleWhen": [
+        "body"
+      ]
+    },
+    {
+      "type": "journalState",
+      "scope": "product:journal",
+      "identity": "singleton",
+      "singletonId": "journalState",
+      "idPattern": "^journalState$",
+      "life": false,
+      "origins": [
+        "replica"
+      ],
+      "fields": {
+        "placeholder": {
+          "kind": "ranked",
+          "writer": "client",
+          "rank": {
+            "pending": 0,
+            "retired": 1
+          },
+          "default": "pending"
+        },
+        "privacyLine": {
+          "kind": "ranked",
+          "writer": "client",
+          "rank": {
+            "pending": 0,
+            "retired": 1
+          },
+          "default": "pending"
+        },
+        "firstPage": {
+          "kind": "ranked",
+          "writer": "client",
+          "rank": {
+            "pending": 0,
+            "retired": 1
+          },
+          "default": "pending"
+        },
+        "scales": {
+          "kind": "ranked",
+          "writer": "client",
+          "rank": {
+            "pending": 0,
+            "retired": 1
+          },
+          "default": "pending"
+        }
+      }
+    }
+  ],
+  "commands": []
+}

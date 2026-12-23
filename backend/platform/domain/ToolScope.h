@@ -1,7 +1,5 @@
 #pragma once
 
-#include "platform/domain/Ids.h"
-
 #include <optional>
 #include <set>
 #include <sstream>
@@ -11,7 +9,7 @@
 
 namespace wm {
 
-// How far a CREDENTIAL reaches, enforced at the tool boundary; ownership is checked by the product.
+// How far a CREDENTIAL reaches, enforced by the product's service at its tools; ownership is checked there too.
 // No level implies another: naming `write` grants neither `read` nor `delete`.
 enum class Access { read, write, del };  // `del` because `delete` is a keyword; the wire spells it out
 
@@ -21,13 +19,6 @@ inline std::string toString(Access access) {
   return "read";
 }
 
-// The one refusal a missing grant gets, wherever the gate stands: the composite for a tool's own
-// level, and a tool for a level one of its arguments needs beyond that.
-inline std::string notGrantedSentence(const std::string& product, Access access) {
-  return "this connection was not granted " + product + ":" + toString(access) +
-         ", so it cannot run this tool. Reconnect and approve that level.";
-}
-
 inline std::optional<Access> parseAccess(const std::string& level) {
   if (level == "read") return Access::read;
   if (level == "write") return Access::write;
@@ -35,8 +26,8 @@ inline std::optional<Access> parseAccess(const std::string& level) {
   return std::nullopt;
 }
 
-// A set of (product, level) pairs. The product is an opaque string: a grant naming a product this
-// server does not serve matches no tool.
+// A set of (product, level) pairs. The product is an opaque string: a grant naming a product no service
+// serves matches no tool.
 class ToolScope {
 public:
   using Grant = std::pair<std::string, Access>;
@@ -61,19 +52,8 @@ public:
   std::vector<std::string> grantsFor(const std::string& product) const {
     std::vector<std::string> grants;
     for (Access access : {Access::read, Access::write, Access::del})
-      if (allows(product, access)) grants.push_back(product + ":" + wm::toString(access));
+      if (allows(product, access)) grants.push_back(product + ":" + toString(access));
     return grants;
-  }
-
-  // OAuth wire spelling; the account-wide grant renders as the empty string.
-  std::string toString() const {
-    if (everything_) return "";
-    std::string out;
-    for (const Grant& grant : grants_) {
-      if (!out.empty()) out += ' ';
-      out += grant.first + ":" + wm::toString(grant.second);
-    }
-    return out;
   }
 
   bool operator==(const ToolScope&) const = default;
@@ -110,21 +90,5 @@ inline std::vector<std::string> supportedScopes(const std::vector<std::string>& 
       tokens.push_back(product + ":" + toString(access));
   return tokens;
 }
-
-// The credential's own identity, not the account it acts for. Both fields empty means no
-// connection stands behind the call, never an identity that failed to resolve.
-struct ToolConnection {
-  std::string id;
-  std::string name;
-
-  bool operator==(const ToolConnection&) const = default;
-};
-
-// Resolved once at the transport's authentication point and carried unchanged to the tool.
-struct ToolCaller {
-  UserId user;
-  ToolScope scope;
-  ToolConnection connection;
-};
 
 }

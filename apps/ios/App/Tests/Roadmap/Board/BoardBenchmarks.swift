@@ -139,24 +139,22 @@ import SyncSchema
     #expect(report("the read of a planted step", reading, budgetMs: 1_000.0 / 60))
   }
 
-  // Each query the Board asks of the domain's read: another order, a kind shown, Find's words a key at a time, and a
-  // branch, each read over the whole roadmap as the Board's list draws it.
+  // Each query the Board asks of the domain's read: another order, a kind Find keeps and Find's words a key at a time, each
+  // read over the whole roadmap as the Board's list draws it.
   @Test func eachQueryOfFiveThousandStepsIsReadWithinAFrame() throws {
     let (phone, planted) = try plantedHandbook()
     let records = try records(of: planted.tree, on: phone)
     let account = RoadmapAccount([try RoadmapTree(id: planted.tree, listed: records.listed, tree: records.tree, overlay: records.overlay)])
     let open = try #require(account.list().first.flatMap { RoadmapModel.OpenRoadmap($0, in: account) })
-    let middle = open.tree.index.nodes[2_500].id
     let asked: [(measure: String, ask: (BoardReading) -> Void)] = [
       ("Newest First", { $0.pick(.newest) }),
-      ("one kind shown", { $0.toggle(open.tree.index.nodes[0].color) }),
+      ("one kind kept", { $0.find(kind: open.tree.index.nodes[0].color) }),
       ("Find, a word's first key", { $0.finding = "c" }),
       ("Find, a word", { $0.finding = "anchor" }),
-      ("a branch", { $0.view(branch: middle) }),
     ]
     var held: [Bool] = []
     for (measure, ask) in asked {
-      let reading = BoardReading(telemetry: NoopTelemetry())
+      let reading = BoardReading(telemetry: NoopTelemetry(), wait: { try await Task.sleep(for: $0) })
       reading.finds = true
       ask(reading)
       var taking: [Double] = []
@@ -168,7 +166,7 @@ import SyncSchema
       }
       held.append(report("the Board read under \(measure)", taking, budgetMs: 1_000.0 / 60))
     }
-    #expect(held == [true, true, true, true, true])
+    #expect(held == [true, true, true, true])
   }
 
   // Recolor and Delete N Steps on the handbook (02.11, 02.10c): each one act of N parts, a `ChangeStep` or a `DeleteStep`

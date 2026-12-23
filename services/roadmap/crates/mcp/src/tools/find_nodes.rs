@@ -7,8 +7,9 @@ use domain::reads::reading::TreeRead;
 use domain::reads::search::StepSearch;
 use domain::records::{Hue, Step};
 use serde_json::{Map, Value, json};
+use service_mcp::arguments::Arguments;
 
-use crate::arguments::{Arguments, Refusal};
+use crate::arguments::{Refusal, RoadmapArguments};
 use crate::shapes::{NodeField, NodePage, NodeView};
 
 // `find_nodes`: the steps every filter set matches, best match first, one page of them.

@@ -1,8 +1,5 @@
-use std::borrow::Cow;
 use std::error::Error;
 use std::fmt;
-use std::io;
-use std::path::PathBuf;
 
 use crate::digest::{RegistryFingerprint, RowHash};
 use crate::id::AccountName;
@@ -58,7 +55,7 @@ pub enum JsonError {
     LoneSurrogate { at: usize },
     Number { at: usize, error: LiteralError },
     TooDeep { at: usize },
-    RepeatedKey { at: usize, key: Box<str> },
+    RepeatedKey { at: usize },
 }
 
 impl fmt::Display for JsonError {
@@ -91,11 +88,10 @@ impl fmt::Display for JsonError {
                     "a container at byte {at} nests deeper than {JSON_MAX_DEPTH}"
                 )
             }
-            Self::RepeatedKey { at, key } => {
+            Self::RepeatedKey { at } => {
                 write!(
                     formatter,
-                    "{} at byte {at} is a key its object already has",
-                    FoundText::string(key)
+                    "the key at byte {at} is one its object already has"
                 )
             }
         }
@@ -133,36 +129,77 @@ impl fmt::Display for CanonicalError {
 
 impl Error for CanonicalError {}
 
-// A value an error found, printed whole as JCS up to MAX_BYTES, and past that by its kind.
-pub struct FoundText<'a> {
-    value: Cow<'a, Json>,
+// A value an error found, by its kind alone where it may hold a person's words: an error's text reaches the log.
+pub struct FoundValue<'a> {
+    value: &'a Json,
 }
 
-impl<'a> FoundText<'a> {
+impl<'a> FoundValue<'a> {
+    pub fn new(value: &'a Json) -> Self {
+        Self { value }
+    }
+}
+
+impl fmt::Display for FoundValue<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.value {
+            Json::Null | Json::Bool(_) | Json::Number(_) => {
+                formatter.write_str(Canonical::new(self.value).as_str())
+            }
+            Json::String(_) | Json::Array(_) | Json::Object(_) => {
+                formatter.write_str(self.value.kind())
+            }
+        }
+    }
+}
+
+// A name or an id an error found, quoted as JCS up to MAX_BYTES, and past that by its kind.
+pub struct FoundName<'a> {
+    text: &'a str,
+}
+
+impl<'a> FoundName<'a> {
     pub const MAX_BYTES: usize = 40;
 
-    pub fn new(value: &'a Json) -> Self {
-        Self {
-            value: Cow::Borrowed(value),
-        }
-    }
-
-    // A string that is no value of its own, such as a key.
-    pub fn string(text: &str) -> Self {
-        Self {
-            value: Cow::Owned(Json::String(text.into())),
-        }
+    pub fn new(text: &'a str) -> Self {
+        Self { text }
     }
 }
 
-impl fmt::Display for FoundText<'_> {
+impl fmt::Display for FoundName<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let text = Canonical::new(&self.value);
-        if text.as_str().len() > Self::MAX_BYTES {
-            return write!(formatter, "{}", self.value.kind());
+        let name = Json::String(self.text.into());
+        let quoted = Canonical::new(&name);
+        if quoted.as_str().len() > Self::MAX_BYTES {
+            return formatter.write_str(name.kind());
         }
 
-        write!(formatter, "{}", text.as_str())
+        formatter.write_str(quoted.as_str())
+    }
+}
+
+// The id of a stored record an error names, quoted as a name is.
+pub struct FoundId<'a> {
+    id: &'a Canonical,
+}
+
+impl<'a> FoundId<'a> {
+    pub fn new(id: &'a Canonical) -> Self {
+        Self { id }
+    }
+}
+
+impl fmt::Display for FoundId<'_> {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let quoted = self.id.as_str();
+        if quoted.len() <= FoundName::MAX_BYTES {
+            return formatter.write_str(quoted);
+        }
+
+        let Ok(id) = Json::parse(quoted.as_bytes()) else {
+            unreachable!("a canonical text is JSON");
+        };
+        formatter.write_str(id.kind())
     }
 }
 
@@ -189,12 +226,12 @@ impl Error for DecimalError {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StampError {
     NotText(Box<str>),
-    Colons(Box<str>),
-    MsNotDecimal(Box<str>),
+    Colons,
+    MsNotDecimal,
     MsBeyondSafe { ms: Box<str> },
-    CounterNotDecimal(Box<str>),
+    CounterNotDecimal,
     CounterBeyond { counter: Box<str> },
-    Actor { text: Box<str>, max_bytes: usize },
+    Actor { max_bytes: usize },
     PhysicalTimeBeyondSafe { phys_now: u64 },
     ClockExhausted { ms: u64, counter: u32 },
 }
@@ -203,43 +240,28 @@ impl fmt::Display for StampError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::NotText(found) => write!(formatter, "{found} is not a stamp string"),
-            Self::Colons(text) => {
-                write!(
-                    formatter,
-                    "the stamp {} lacks the two colons of ms:counter:actor",
-                    FoundText::string(text)
-                )
-            }
-            Self::MsNotDecimal(text) => {
-                write!(
-                    formatter,
-                    "the stamp {} has an ms that is not plain decimal",
-                    FoundText::string(text)
-                )
-            }
+            Self::Colons => formatter.write_str("a stamp lacks the two colons of ms:counter:actor"),
+            Self::MsNotDecimal => formatter.write_str("a stamp's ms is not plain decimal"),
             Self::MsBeyondSafe { ms } => {
                 write!(
                     formatter,
                     "a stamp's ms of {} is past 2^53 - 1",
-                    FoundText::string(ms)
+                    FoundName::new(ms)
                 )
             }
-            Self::CounterNotDecimal(text) => write!(
-                formatter,
-                "the stamp {} has a counter that is not plain decimal",
-                FoundText::string(text)
-            ),
+            Self::CounterNotDecimal => {
+                formatter.write_str("a stamp's counter is not plain decimal")
+            }
             Self::CounterBeyond { counter } => {
                 write!(
                     formatter,
                     "a stamp's counter of {} is past 2^32 - 1",
-                    FoundText::string(counter)
+                    FoundName::new(counter)
                 )
             }
-            Self::Actor { text, max_bytes } => write!(
+            Self::Actor { max_bytes } => write!(
                 formatter,
-                "{} holds no actor of 1 to {max_bytes} printable ASCII bytes",
-                FoundText::string(text)
+                "a stamp's actor is not 1 to {max_bytes} printable ASCII bytes"
             ),
             Self::PhysicalTimeBeyondSafe { phys_now } => {
                 write!(
@@ -374,21 +396,21 @@ impl fmt::Display for IdError {
             Self::Account(text) => write!(
                 formatter,
                 "{} is no account id: 1 to {} bytes with no control character, quote, backslash or slash",
-                FoundText::string(text),
+                FoundName::new(text),
                 ACCOUNT_ID_BYTES.get()
             ),
             Self::Replica(text) => {
                 write!(
                     formatter,
                     "{} is no replica id: rp_ and 32 lowercase hex digits",
-                    FoundText::string(text)
+                    FoundName::new(text)
                 )
             }
             Self::Request(text) => {
                 write!(
                     formatter,
                     "{} is no requestId: a nonempty string without # or NUL",
-                    FoundText::string(text)
+                    FoundName::new(text)
                 )
             }
             Self::RequestTooLong { bytes } => write!(
@@ -400,24 +422,25 @@ impl fmt::Display for IdError {
                 write!(
                     formatter,
                     "{} is no product name: a lowercase letter, then lowercase letters and digits",
-                    FoundText::string(text)
+                    FoundName::new(text)
                 )
             }
             Self::Tree(text) => {
                 write!(
                     formatter,
                     "{} is no tree id: a nonempty id without a slash or NUL",
-                    FoundText::string(text)
+                    FoundName::new(text)
                 )
             }
             Self::ScopeRef(text) => write!(
                 formatter,
                 "{} is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>",
-                FoundText::string(text)
+                FoundName::new(text)
             ),
             Self::ScopeKey(text) => write!(
                 formatter,
-                "{text:?} is no scope key: acct:<A>/<product>, tree:<T> or acct:<A>/overlay/<T>"
+                "{} is no scope key: acct:<A>/<product>, tree:<T> or acct:<A>/overlay/<T>",
+                FoundName::new(text)
             ),
             Self::Anonymous(scope) => {
                 write!(
@@ -703,7 +726,6 @@ pub enum Violation {
     Id(IdError),
     Scope(Box<str>),
     DomainType(Box<str>),
-    DeclaredAndRetired(Box<str>),
     BoundWithoutUnit(u64),
     Quantum(f64),
     IdDefinitions(Box<[&'static str]>),
@@ -755,6 +777,7 @@ pub enum Violation {
     ParentWithoutRef,
     ClientSerial,
     TextWithoutMax,
+    ForgetsOffText(&'static str),
     RankNotInteger(Box<str>),
     DefaultOffLattice(&'static str),
     DefaultOffDomain(ValueError),
@@ -823,7 +846,7 @@ impl fmt::Display for Violation {
                 write!(
                     formatter,
                     "expected {expected}, found {}",
-                    FoundText::new(found)
+                    FoundValue::new(found)
                 )
             }
             Self::MissingMember(member) => write!(formatter, "{member} is required"),
@@ -838,10 +861,14 @@ impl fmt::Display for Violation {
             Self::NotACount { value, least, most } => write!(
                 formatter,
                 "{} is not an integer from {least} to {most}",
-                FoundText::new(value)
+                FoundValue::new(value)
             ),
             Self::NotAPathStep(step) => {
-                write!(formatter, "{} is not a property name", FoundText::new(step))
+                write!(
+                    formatter,
+                    "{} is not a property name",
+                    FoundValue::new(step)
+                )
             }
             Self::TooFew { length, least } => {
                 write!(formatter, "{length} item(s), fewer than {least}")
@@ -877,9 +904,6 @@ impl fmt::Display for Violation {
                 "{scope:?} is not product:<product>, tree or overlay"
             ),
             Self::DomainType(kind) => write!(formatter, "{kind:?} is no domain type"),
-            Self::DeclaredAndRetired(name) => {
-                write!(formatter, "{name} is both declared and retired")
-            }
             Self::BoundWithoutUnit(bound) => write!(formatter, "the bound {bound} states no unit"),
             Self::Quantum(step) => write!(
                 formatter,
@@ -893,7 +917,7 @@ impl fmt::Display for Violation {
             Self::IdDomainShape { shape, unit, min } => write!(
                 formatter,
                 "idDomain is a string of 1 to max chars, not a {shape} counted in {unit} from {}",
-                FoundText::new(min)
+                FoundValue::new(min)
             ),
             Self::IdDomainIdentity(identity) => {
                 write!(
@@ -997,6 +1021,10 @@ impl fmt::Display for Violation {
             Self::ParentWithoutRef => write!(formatter, "a parent field is a ref"),
             Self::ClientSerial => write!(formatter, "a serial field is server-written"),
             Self::TextWithoutMax => write!(formatter, "a text field states its unit and max"),
+            Self::ForgetsOffText(kind) => write!(
+                formatter,
+                "only a blank text forgets, not a field of the kind {kind}"
+            ),
             Self::RankNotInteger(value) => {
                 write!(formatter, "the rank of {value:?} is not a safe integer")
             }
@@ -1196,7 +1224,7 @@ pub enum ValueFault {
         max_items: u64,
     },
     MissingProperty(Box<str>),
-    UnknownProperty(Box<str>),
+    UnknownProperty,
     NotTheSingleton(Box<str>),
     TupleParts(usize),
     NulInId,
@@ -1208,7 +1236,7 @@ pub enum ValueFault {
     NotRanked(Json),
     NotEpochMs(Json),
     NotASerial(Json),
-    UnknownArgument(Box<str>),
+    UnknownArgument,
     MissingArgument(Box<str>),
     UnderNonObject,
     NamesNoTree(Box<str>),
@@ -1257,7 +1285,7 @@ impl fmt::Display for ValueError {
             ValueFault::NotOneOf(value) => write!(
                 formatter,
                 "{} is not one of the domain's values",
-                FoundText::new(value)
+                FoundValue::new(value)
             ),
             ValueFault::OffPattern(pattern) => write!(formatter, "does not match {pattern}"),
             ValueFault::Shorter { length, min, unit } => {
@@ -1275,10 +1303,10 @@ impl fmt::Display for ValueError {
                 write!(formatter, "{value} is off the quantum {step}")
             }
             ValueFault::NotAnOrderKey(key) => {
-                write!(formatter, "{} is not an order key", FoundText::new(key))
+                write!(formatter, "{} is not an order key", FoundValue::new(key))
             }
             ValueFault::NotAStamp(stamp) => {
-                write!(formatter, "{} is not a stamp", FoundText::new(stamp))
+                write!(formatter, "{} is not a stamp", FoundValue::new(stamp))
             }
             ValueFault::TooManyItems {
                 items_length,
@@ -1287,9 +1315,7 @@ impl fmt::Display for ValueError {
                 write!(formatter, "{items_length} items, more than {max_items}")
             }
             ValueFault::MissingProperty(name) => write!(formatter, "missing property {name}"),
-            ValueFault::UnknownProperty(name) => {
-                write!(formatter, "unknown property {}", FoundText::string(name))
-            }
+            ValueFault::UnknownProperty => formatter.write_str("holds an unknown property"),
             ValueFault::NotTheSingleton(id) => write!(formatter, "not the singleton id {id}"),
             ValueFault::TupleParts(parts) => write!(formatter, "not a {parts}-part key"),
             ValueFault::NulInId => write!(formatter, "an id holds no NUL"),
@@ -1301,25 +1327,23 @@ impl fmt::Display for ValueError {
             }
             ValueFault::NotAStringId(found) => write!(formatter, "{found}, not a string id"),
             ValueFault::NotRanked(value) => {
-                write!(formatter, "{} is not a ranked value", FoundText::new(value))
+                write!(
+                    formatter,
+                    "{} is not a ranked value",
+                    FoundValue::new(value)
+                )
             }
             ValueFault::NotEpochMs(value) => write!(
                 formatter,
                 "{} is not an epoch ms from 0 to 2^53 - 1",
-                FoundText::new(value)
+                FoundValue::new(value)
             ),
             ValueFault::NotASerial(value) => write!(
                 formatter,
                 "{} is not a serial from 1 to 2^53 - 1",
-                FoundText::new(value)
+                FoundValue::new(value)
             ),
-            ValueFault::UnknownArgument(name) => {
-                write!(
-                    formatter,
-                    "the argument {} is not declared",
-                    FoundText::string(name)
-                )
-            }
+            ValueFault::UnknownArgument => formatter.write_str("holds an undeclared argument"),
             ValueFault::MissingArgument(name) => {
                 write!(formatter, "the required argument {name} is missing")
             }
@@ -1349,114 +1373,6 @@ impl fmt::Display for ValueError {
 
 impl Error for ValueError {}
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum CompositionError {
-    Unreadable {
-        path: PathBuf,
-        kind: io::ErrorKind,
-    },
-    NotJson {
-        path: PathBuf,
-        error: JsonError,
-    },
-    TooLarge {
-        path: PathBuf,
-        limit: u64,
-    },
-    ManifestNotObject(&'static str),
-    ManifestMembers(Box<[Box<str>]>),
-    CompositionName(Json),
-    RegistryList(Json),
-    RegistryFileName(Json),
-    RepeatedRegistry(Box<str>),
-    MissingRegistry(Box<str>),
-    Member {
-        file: Box<str>,
-        error: RegistryError,
-    },
-    VersionsDisagree {
-        file: Box<str>,
-        version: u64,
-        min_version: u64,
-        shared_version: u64,
-        shared_min_version: u64,
-    },
-    RepeatedProduct(Box<str>),
-    RepeatedType(Box<str>),
-    RepeatedCommand(Box<str>),
-    Joined(RegistryError),
-}
-
-impl fmt::Display for CompositionError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Unreadable { path, kind } => {
-                write!(formatter, "{} cannot be read: {kind}", path.display())
-            }
-            Self::NotJson { path, error } => {
-                write!(formatter, "{} is not JSON: {error}", path.display())
-            }
-            Self::TooLarge { path, limit } => {
-                write!(formatter, "{} is larger than {limit} bytes", path.display())
-            }
-            Self::ManifestNotObject(found) => {
-                write!(
-                    formatter,
-                    "a composition manifest is an object, not {found}"
-                )
-            }
-            Self::ManifestMembers(members) => write!(
-                formatter,
-                "a composition manifest holds composition and registries, not [{}]",
-                members.join(", ")
-            ),
-            Self::CompositionName(name) => write!(
-                formatter,
-                "{} is not a composition name matching ^[a-z][a-z0-9-]*$",
-                FoundText::new(name)
-            ),
-            Self::RegistryList(registries) => write!(
-                formatter,
-                "the registries {} are not a nonempty list",
-                FoundText::new(registries)
-            ),
-            Self::RegistryFileName(file) => write!(
-                formatter,
-                "{} is not a file name matching ^[a-z][a-z0-9-]*\\.registry\\.json$",
-                FoundText::new(file)
-            ),
-            Self::RepeatedRegistry(file) => write!(formatter, "the composition lists {file} twice"),
-            Self::MissingRegistry(file) => write!(
-                formatter,
-                "the composition lists {file}, which is not there"
-            ),
-            Self::Member { file, error } => {
-                write!(formatter, "{file} does not load on its own: {error}")
-            }
-            Self::VersionsDisagree {
-                file,
-                version,
-                min_version,
-                shared_version,
-                shared_min_version,
-            } => write!(
-                formatter,
-                "{file} declares versions {min_version} to {version}, where the registries before it declare {shared_min_version} to {shared_version}"
-            ),
-            Self::RepeatedProduct(product) => {
-                write!(formatter, "two registries declare the product {product}")
-            }
-            Self::RepeatedType(name) => write!(formatter, "two registries declare the type {name}"),
-            Self::RepeatedCommand(name) => {
-                write!(formatter, "two registries declare the command {name}")
-            }
-            Self::Joined(error) => write!(formatter, "the joined registry does not load: {error}"),
-        }
-    }
-}
-
-impl Error for CompositionError {}
-
 // A record, row or delta refused at decode: where it sits ("f.title", "x.notes.rev", "t") and why.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordError {
@@ -1467,7 +1383,7 @@ pub struct RecordError {
 #[derive(Clone, Debug, PartialEq)]
 pub enum RecordFault {
     NotAnObject(&'static str),
-    UnknownMember(Box<str>),
+    UnknownMember,
     MissingMember(&'static str),
     EmptyPart(&'static str),
     NotATypeName(Json),
@@ -1489,7 +1405,6 @@ pub enum RecordFault {
     },
     UndeclaredField {
         type_name: Box<str>,
-        field: Box<str>,
     },
     OtherTypeField {
         type_name: Box<str>,
@@ -1537,52 +1452,46 @@ impl fmt::Display for RecordError {
 
         match &self.fault {
             RecordFault::NotAnObject(found) => write!(formatter, "{found}, not an object"),
-            RecordFault::UnknownMember(name) => {
-                write!(
-                    formatter,
-                    "{} is no member it may hold",
-                    FoundText::string(name)
-                )
-            }
+            RecordFault::UnknownMember => formatter.write_str("holds an unknown member"),
             RecordFault::MissingMember(name) => write!(formatter, "missing member {name}"),
             RecordFault::EmptyPart(part) => write!(
                 formatter,
                 "the part {part} holds no field, where a record leaves an empty part out"
             ),
             RecordFault::NotATypeName(found) => {
-                write!(formatter, "{} is not a type name", FoundText::new(found))
+                write!(formatter, "{} is not a type name", FoundValue::new(found))
             }
             RecordFault::UndeclaredType(name) => {
                 write!(
                     formatter,
                     "{} is no type the registry declares",
-                    FoundText::string(name)
+                    FoundName::new(name)
                 )
             }
             RecordFault::Id(error) => write!(formatter, "{error}"),
             RecordFault::NotASeq(found) => write!(
                 formatter,
                 "{} is not a seq from 0 to 2^53 - 1",
-                FoundText::new(found)
+                FoundValue::new(found)
             ),
             RecordFault::NotEpochMs(found) => write!(
                 formatter,
                 "{} is not an epoch ms from 0 to 2^53 - 1",
-                FoundText::new(found)
+                FoundValue::new(found)
             ),
             RecordFault::NotASerial(found) => write!(
                 formatter,
                 "{} is not a serial from 1 to 2^53 - 1",
-                FoundText::new(found)
+                FoundValue::new(found)
             ),
             RecordFault::NotAString(found) => {
-                write!(formatter, "{} is not a string", FoundText::new(found))
+                write!(formatter, "{} is not a string", FoundValue::new(found))
             }
             RecordFault::NotABool(found) => {
                 write!(
                     formatter,
                     "{} is neither true nor false",
-                    FoundText::new(found)
+                    FoundValue::new(found)
                 )
             }
             RecordFault::LifeOnLifelessType(name) => {
@@ -1594,24 +1503,21 @@ impl fmt::Display for RecordError {
             RecordFault::NotALife(found) => write!(
                 formatter,
                 "{} is not a life [state, stamp]",
-                FoundText::new(found)
+                FoundValue::new(found)
             ),
             RecordFault::NotALifeState(found) => write!(
                 formatter,
-                "the state {} is neither alive nor dead",
-                FoundText::new(found)
+                "the state is {}, neither alive nor dead",
+                FoundValue::new(found)
             ),
             RecordFault::Stamp(error) => write!(formatter, "{error}"),
             RecordFault::WrongPart { kind, part } => {
                 write!(formatter, "a {kind} field is not carried in {part}")
             }
-            RecordFault::UndeclaredField { type_name, field } => {
-                write!(
-                    formatter,
-                    "{} is no field the type {type_name} declares",
-                    FoundText::string(field)
-                )
-            }
+            RecordFault::UndeclaredField { type_name } => write!(
+                formatter,
+                "holds a field the type {type_name} does not declare"
+            ),
             RecordFault::OtherTypeField { type_name, field } => write!(
                 formatter,
                 "the field {field} is not the type {type_name}'s own but another type's"
@@ -1620,10 +1526,14 @@ impl fmt::Display for RecordError {
             RecordFault::NotARegister(found) => write!(
                 formatter,
                 "{} is not a register [value, stamp]",
-                FoundText::new(found)
+                FoundValue::new(found)
             ),
             RecordFault::NotRanked(found) => {
-                write!(formatter, "{} is not a ranked value", FoundText::new(found))
+                write!(
+                    formatter,
+                    "{} is not a ranked value",
+                    FoundValue::new(found)
+                )
             }
             RecordFault::BothBases => {
                 formatter.write_str("a base is {rev} or {text}, and this one holds both")
@@ -1730,24 +1640,6 @@ impl fmt::Display for JoinError {
 impl Error for JoinError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ScriptError {
-    OverWorkBound { cells: u64, max: u64 },
-}
-
-impl fmt::Display for ScriptError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::OverWorkBound { cells, max } => write!(
-                formatter,
-                "an edit script of {cells} cells is over the bound of {max}"
-            ),
-        }
-    }
-}
-
-impl Error for ScriptError {}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MergeError {
     BaseUnknown { rev: u64, head_rev: u64 },
 }
@@ -1793,7 +1685,7 @@ pub enum CursorError {
     NotBase64Url(base64::DecodeError),
     NotJson(JsonError),
     NotAnObject(&'static str),
-    UnknownMember(Box<str>),
+    UnknownMember,
     MissingMember(&'static str),
     NotAnEpoch(Json),
     NotAMode(Json),
@@ -1813,45 +1705,41 @@ impl fmt::Display for CursorError {
             Self::NotBase64Url(error) => write!(formatter, "not unpadded base64url: {error}"),
             Self::NotJson(error) => write!(formatter, "not JSON: {error}"),
             Self::NotAnObject(found) => write!(formatter, "a cursor is an object, not {found}"),
-            Self::UnknownMember(name) => {
-                write!(
-                    formatter,
-                    "{} is no member of a cursor",
-                    FoundText::string(name)
-                )
+            Self::UnknownMember => {
+                formatter.write_str("a cursor has no member but a, e, k, m and s")
             }
             Self::MissingMember(name) => write!(formatter, "a cursor lacks its member {name}"),
             Self::NotAnEpoch(found) => {
                 write!(
                     formatter,
-                    "the epoch {} is not a string",
-                    FoundText::new(found)
+                    "the epoch is {}, not a string",
+                    FoundValue::new(found)
                 )
             }
             Self::NotAMode(found) => write!(
                 formatter,
-                "the mode {} is neither boot nor live",
-                FoundText::new(found)
+                "the mode is {}, neither boot nor live",
+                FoundValue::new(found)
             ),
             Self::NotASeq { member, found } => write!(
                 formatter,
                 "{member}: {} is not a seq from 0 to 2^53 - 1",
-                FoundText::new(found)
+                FoundValue::new(found)
             ),
             Self::NotAKeyPair(found) => write!(
                 formatter,
-                "the key {} is not [type, id]",
-                FoundText::new(found)
+                "the key is {}, not [type, id]",
+                FoundValue::new(found)
             ),
             Self::NotAKeyType(found) => write!(
                 formatter,
-                "the key's type {} is not a string",
-                FoundText::new(found)
+                "the key's type is {}, not a string",
+                FoundValue::new(found)
             ),
             Self::NotAKeyId(found) => write!(
                 formatter,
-                "the key's id {} is not a record id: a string or a nonempty array of record ids",
-                FoundText::new(found)
+                "the key's id is {}, not a record id: a string or a nonempty array of record ids",
+                FoundValue::new(found)
             ),
             Self::LiveWithAsOf => formatter.write_str("a live cursor carries no asOf"),
             Self::BootWithoutAsOf => formatter.write_str("a boot cursor carries its asOf"),
@@ -1873,17 +1761,11 @@ mod tests {
     use super::*;
     use crate::declarations::pattern::Pattern;
     use crate::digest::Digest;
-    use crate::id::{AccountId, RecordId, ReplicaId, RequestId, ScopeRef, TreeId};
+    use crate::id::{AccountId, RecordId, ReplicaId, RequestId, ScopeKey, ScopeRef, TreeId};
     use crate::number::{self, Number};
-    use crate::stamp::Stamp;
-    use crate::text::script::ScriptWork;
-    use crate::text::tokens::Tokens;
 
     #[test]
-    fn a_refused_number_digest_pattern_merge_script_or_composition_names_its_fault() {
-        let past_bound = "a ".repeat(1_024);
-        let past_bound = Tokens::new(&past_bound);
-
+    fn a_refused_number_digest_pattern_or_merge_names_its_fault() {
         let refusals = [
             Number::new(f64::INFINITY).unwrap_err().to_string(),
             number::plain_decimal("007").unwrap_err().to_string(),
@@ -1897,8 +1779,6 @@ mod tests {
                 head_rev: 5,
             }
             .to_string(),
-            ScriptWork::new(&past_bound, &past_bound).map(|_| ()).unwrap_err().to_string(),
-            CompositionError::RepeatedRegistry("probe.registry.json".into()).to_string(),
         ];
 
         assert_eq!(
@@ -1912,39 +1792,25 @@ mod tests {
                 "'G' at 63 is not a lowercase hexadecimal digit",
                 r#"the pattern "abc" is not anchored by ^ and $"#,
                 "the base rev 2 is neither the head rev 5 nor a kept revision",
-                "an edit script of 4198401 cells is over the bound of 4194304",
-                "the composition lists probe.registry.json twice",
             ]
         );
     }
 
     #[test]
-    fn a_refusal_prints_a_text_it_was_sent_whole_up_to_forty_bytes_and_past_that_by_its_kind() {
+    fn an_error_quotes_a_name_or_an_id_up_to_forty_bytes_and_past_that_tells_its_kind() {
         let refusals = ["a".repeat(38), "a".repeat(39)].map(|sent| {
-            let repeated = format!(r#"{{"{sent}":1,"{sent}":2}}"#);
-            let ids = Json::Array([Json::String(sent.as_str().into()), Json::Null].into());
-            let record = |fault| RecordError::new("f", fault).to_string();
-            let value = |fault| ValueError::new(fault).to_string();
+            let undeclared_type = RecordFault::UndeclaredType(sent.as_str().into());
             let refused_id = format!("{}/", &sent[1..]);
 
             [
-                Json::parse(repeated.as_bytes()).unwrap_err().to_string(),
-                CursorError::UnknownMember(sent.as_str().into()).to_string(),
-                record(RecordFault::UnknownMember(sent.as_str().into())),
-                record(RecordFault::UndeclaredType(sent.as_str().into())),
-                record(RecordFault::UndeclaredField {
-                    type_name: "task".into(),
-                    field: sent.as_str().into(),
-                }),
-                Stamp::parse(&sent).unwrap_err().to_string(),
-                RecordId::new(&ids).unwrap_err().to_string(),
-                value(ValueFault::UnknownProperty(sent.as_str().into())),
-                value(ValueFault::UnknownArgument(sent.as_str().into())),
+                FoundId::new(RecordId::named(&sent).canonical()).to_string(),
+                RecordError::new("t", undeclared_type).to_string(),
                 AccountId::new(&refused_id).unwrap_err().to_string(),
                 ReplicaId::new(&sent).unwrap_err().to_string(),
                 RequestId::new(&format!("{}#", &sent[1..])).unwrap_err().to_string(),
                 TreeId::new(&refused_id).unwrap_err().to_string(),
                 ScopeRef::new(&sent).unwrap_err().to_string(),
+                ScopeKey::parse(&sent).unwrap_err().to_string(),
             ]
         });
 
@@ -1955,38 +1821,44 @@ mod tests {
             refusals,
             [
                 [
-                    format!(r#""{kept}" at byte 44 is a key its object already has"#),
-                    format!(r#""{kept}" is no member of a cursor"#),
-                    format!(r#"f: "{kept}" is no member it may hold"#),
-                    format!(r#"f: "{kept}" is no type the registry declares"#),
-                    format!(r#"f: "{kept}" is no field the type task declares"#),
-                    format!(r#"the stamp "{kept}" lacks the two colons of ms:counter:actor"#),
-                    "an array is neither a string nor a nonempty array of ids".to_string(),
-                    format!(r#"unknown property "{kept}""#),
-                    format!(r#"the argument "{kept}" is not declared"#),
+                    format!(r#""{kept}""#),
+                    format!(r#"t: "{kept}" is no type the registry declares"#),
                     format!(r#""{refused_id}" is no account id: 1 to 64 bytes with no control character, quote, backslash or slash"#),
                     format!(r#""{kept}" is no replica id: rp_ and 32 lowercase hex digits"#),
                     format!(r#""{refused_request}" is no requestId: a nonempty string without # or NUL"#),
                     format!(r#""{refused_id}" is no tree id: a nonempty id without a slash or NUL"#),
                     format!(r#""{kept}" is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>"#),
+                    format!(r#""{kept}" is no scope key: acct:<A>/<product>, tree:<T> or acct:<A>/overlay/<T>"#),
                 ],
                 [
-                    "a string at byte 45 is a key its object already has".to_string(),
-                    "a string is no member of a cursor".to_string(),
-                    "f: a string is no member it may hold".to_string(),
-                    "f: a string is no type the registry declares".to_string(),
-                    "f: a string is no field the type task declares".to_string(),
-                    "the stamp a string lacks the two colons of ms:counter:actor".to_string(),
-                    "an array is neither a string nor a nonempty array of ids".to_string(),
-                    "unknown property a string".to_string(),
-                    "the argument a string is not declared".to_string(),
+                    "a string".to_string(),
+                    "t: a string is no type the registry declares".to_string(),
                     "a string is no account id: 1 to 64 bytes with no control character, quote, backslash or slash".to_string(),
                     "a string is no replica id: rp_ and 32 lowercase hex digits".to_string(),
                     "a string is no requestId: a nonempty string without # or NUL".to_string(),
                     "a string is no tree id: a nonempty id without a slash or NUL".to_string(),
                     "a string is no scope reference: self/<product>, tree/<T>, self/overlay/<T> or device/<product>".to_string(),
+                    "a string is no scope key: acct:<A>/<product>, tree:<T> or acct:<A>/overlay/<T>".to_string(),
                 ],
             ]
+        );
+    }
+
+    #[test]
+    fn a_value_an_error_found_is_told_by_its_kind_where_it_may_hold_a_persons_words() {
+        let told = [
+            r#""Had tea.""#,
+            r#"["Had tea."]"#,
+            r#"{"text":"Had tea."}"#,
+            "1.5",
+            "true",
+            "null",
+        ]
+        .map(|found| FoundValue::new(&Json::parse(found.as_bytes()).unwrap()).to_string());
+
+        assert_eq!(
+            told,
+            ["a string", "an array", "an object", "1.5", "true", "null"]
         );
     }
 }

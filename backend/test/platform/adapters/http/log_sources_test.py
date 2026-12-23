@@ -4,15 +4,14 @@ import unittest
 
 # Every line the server logs passes privacySafeLogBody (platform/adapters/http/LogFormat.cpp) on its way to the log and to
 # Sentry Logs, and a line from a file not in its ownedSources comes out as "framework diagnostic suppressed". So every
-# file of platform/ and products/ that writes a LOG_ line is named there, and every name there is a file that writes one.
+# file of platform/ that writes a LOG_ line is named there, and every name there is a file that writes one.
 
-SOURCES = ("platform", "products")
 LOGGED = re.compile(r"\bLOG_(?:TRACE|DEBUG|INFO|WARN|ERROR|FATAL|SYSERR)\b")
 OWNED = re.compile(r"ownedSources\{(.*?)\};", re.DOTALL)
 
 
 def logging_files(backend):
-    return {path.name for top in SOURCES for path in (backend / top).rglob("*")
+    return {path.name for path in (backend / "platform").rglob("*")
             if path.suffix in (".h", ".cpp") and LOGGED.search(re.sub(r"//.*", "", path.read_text(errors="replace")))}
 
 

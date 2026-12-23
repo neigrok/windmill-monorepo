@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 # The production Caddyfile in Caddy's own image, its upstreams stood in by Caddy answering with their name and port:
 # which service and port each host and path reaches, that the Cloudflare gate answers ahead of every route, and that the
-# App Store's door answers only Apple's subnet, and that roadmap's paths move to the roadmap service with its switch
-# alone. The stand-in subscription and roadmap services answer on their internal ports too, so a route that reached one
-# would show. Needs Docker.
+# App Store's door answers only Apple's subnet. The stand-in subscription and roadmap services answer on their internal
+# ports too, so a route that reached one would show. Needs Docker.
 from pathlib import Path
 import base64
 import hashlib
@@ -119,9 +118,8 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.addCleanup(self.docker, "rm", "-f", container)
         return heads
 
-    def edge(self, cloudflare_ranges, roadmap_routes=None):
-        switch = [] if roadmap_routes is None else ["-e", "ROADMAP_ROUTES=" + roadmap_routes]
-        container = self.docker("run", "-d", "--network", self.network, "-p", "127.0.0.1::443", *switch,
+    def edge(self, cloudflare_ranges):
+        container = self.docker("run", "-d", "--network", self.network, "-p", "127.0.0.1::443",
                                 "-e", "DOMAIN_APP=app.localhost", "-e", "DOMAIN_API=api.localhost",
                                 "-e", "ACME_EMAIL=ops@example.invalid", "-e", "CF_IPS=" + cloudflare_ranges,
                                 "-v", str(CADDYFILE) + ":/etc/caddy/Caddyfile:ro",
@@ -130,7 +128,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.addCleanup(self.docker, "rm", "-f", container)
         port = self.docker("port", container, "443/tcp").splitlines()[0].rsplit(":", 1)[1]
         for attempt in range(60):
-            if self.answer(port, "app.localhost", "GET", "/v1/sync/hello")[0] != 0:
+            if self.answer(port, "app.localhost", "GET", "/v1/me")[0] != 0:
                 self.edges[port] = container
                 return port
             time.sleep(0.5)
@@ -150,8 +148,8 @@ class CaddyfileRoutesTest(unittest.TestCase):
                     ("api.localhost", "POST", "/v1/stores/app-store/notifications"),
                     ("app.localhost", "GET", "/v1/stores"),
                     ("app.localhost", "GET", "/v1/storesfront"),
-                    ("app.localhost", "GET", "/v1/sync/hello"),
-                    ("api.localhost", "GET", "/v1/sync/hello"),
+                    ("app.localhost", "GET", "/v1/me"),
+                    ("api.localhost", "GET", "/v1/me"),
                     ("app.localhost", "GET", "/internal/v1/feed"),
                     ("api.localhost", "GET", "/internal/v1/feed"),
                     ("app.localhost", "GET", "/v1/allowance"),
@@ -172,8 +170,8 @@ class CaddyfileRoutesTest(unittest.TestCase):
             ("api.localhost", "POST", "/v1/stores/app-store/notifications"): (200, "subscriptions:8082"),
             ("app.localhost", "GET", "/v1/stores"): (200, "server:8080"),
             ("app.localhost", "GET", "/v1/storesfront"): (200, "server:8080"),
-            ("app.localhost", "GET", "/v1/sync/hello"): (200, "server:8080"),
-            ("api.localhost", "GET", "/v1/sync/hello"): (200, "server:8080"),
+            ("app.localhost", "GET", "/v1/me"): (200, "server:8080"),
+            ("api.localhost", "GET", "/v1/me"): (200, "server:8080"),
             ("app.localhost", "GET", "/internal/v1/feed"): (404, ""),
             ("api.localhost", "GET", "/internal/v1/feed"): (200, "server:8080"),
             ("app.localhost", "GET", "/v1/allowance"): (200, "ai:8084"),
@@ -184,39 +182,34 @@ class CaddyfileRoutesTest(unittest.TestCase):
             ("app.localhost", "GET", "/v1/calls"): (200, "server:8080"),
             ("app.localhost", "GET", "/internal/v1/budgets"): (404, "")})
 
-    def test_roadmap_s_paths_reach_windmill_server_until_the_switch_is_on_and_then_the_roadmap_service_alone(self):
+    def test_roadmap_s_paths_reach_its_service_s_public_port_and_every_path_beside_them_stays_where_it_was(self):
         self.roadmap_stand_in()
         (self.web / "roadmap").mkdir()
         (self.web / "roadmap/index.html").write_text("the landing\n")
         roadmaps = ("/v1/trees/t_1/progress", "/v1/gallery", "/t/t_1", "/gallery", "/og/t_1.png",
                     "/.well-known/oauth-protected-resource/roadmap/mcp", "/roadmap/v1/sync/hello", "/roadmap/mcp")
         others = ("/v1/trees", "/v1/gallery/more", "/t", "/gallery.html", "/roadmap", "/roadmap/", "/roadmap/v1",
-                  "/.well-known/oauth-protected-resource/mcp", "/mcp", "/v1/sync/hello", "/internal/accounts/a/footprint")
-        def answers(port, paths):
+                  "/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server", "/mcp",
+                  "/internal/accounts/a/footprint")
+        port = self.edge("0.0.0.0/0 ::/0")
+        def answers(paths):
             return {(host, path): self.answer(port, host + ".localhost", "GET", path)
                     for host in ("app", "api") for path in paths}
 
-        unset = self.edge("0.0.0.0/0 ::/0")
-        off = self.edge("0.0.0.0/0 ::/0", "off")
-        on = self.edge("0.0.0.0/0 ::/0", "on")
+        self.assertEqual(answers(roadmaps), {(host, path): (200, "roadmap:8086 - - 0")
+                                             for host in ("app", "api") for path in roadmaps})
 
-        backend, absent, landing = (200, "server:8080"), (404, ""), (200, "the landing\n")
-        before = {(host, path): backend for host in ("app", "api") for path in roadmaps}
-        # windmill_server never served the rails' own two on the app host: the static site answers them, as it does today.
-        before.update({("app", "/roadmap/v1/sync/hello"): absent, ("app", "/roadmap/mcp"): absent})
-        self.assertEqual([answers(unset, roadmaps), answers(off, roadmaps)], [before, before])
-        self.assertEqual(answers(on, roadmaps), {(host, path): (200, "roadmap:8086 - - 0")
-                                                 for host in ("app", "api") for path in roadmaps})
-
-        beside = {(host, path): backend for host in ("app", "api") for path in others}
+        absent, landing = (404, ""), (200, "the landing\n")
+        beside = {(host, path): (200, "server:8080") for host in ("app", "api") for path in others}
         beside.update({("app", "/t"): absent, ("app", "/gallery.html"): (301, ""), ("app", "/roadmap"): landing,
-                       ("app", "/roadmap/"): landing, ("app", "/roadmap/v1"): absent,
+                       ("app", "/roadmap/"): landing, ("app", "/roadmap/v1"): absent, ("app", "/mcp"): absent,
+                       ("app", "/.well-known/oauth-protected-resource"): absent,
                        ("app", "/internal/accounts/a/footprint"): absent})
-        self.assertEqual([answers(off, others), answers(on, others)], [beside, beside])
+        self.assertEqual(answers(others), beside)
 
     def test_the_roadmap_service_gets_every_credential_as_sent_and_a_push_only_once_the_edge_has_all_of_it(self):
         heads = self.roadmap_stand_in()
-        port = self.edge("0.0.0.0/0 ::/0", "on")
+        port = self.edge("0.0.0.0/0 ::/0")
         context = ssl._create_unverified_context()
         with socket.create_connection(("127.0.0.1", int(port)), timeout=20) as connection:
             with context.wrap_socket(connection, server_hostname="app.localhost") as stream:
@@ -238,14 +231,14 @@ class CaddyfileRoutesTest(unittest.TestCase):
         port = self.edge("0.0.0.0/0 ::/0")
         routes = self.routes(port)
         paused = "Windmill is down for a planned update and will be back shortly."
-        (self.maintenance / "on").write_text("roadmap cutover 1-1\n")
+        (self.maintenance / "on").write_text("planned\n")
 
         self.assertEqual(self.routes(port), {request: (503, paused) for request in routes})
-        for host, path in (("app.localhost", "/"), ("app.localhost", "/roadmap"), ("app.localhost", "/mcp"), ("api.localhost", "/robots.txt")):
+        for host, path in (("app.localhost", "/"), ("app.localhost", "/roadmap"), ("app.localhost", "/roadmap/mcp"), ("api.localhost", "/robots.txt")):
             self.assertEqual(self.answer(port, host, "GET", path), (503, paused))
         headers = subprocess.run(["curl", "-sk", "--max-time", "5", "-o", "/dev/null", "-D", "-", "--resolve",
                                   f"app.localhost:{port}:127.0.0.1", "-H", "CF-Connecting-IP: 17.58.0.1",
-                                  f"https://app.localhost:{port}/v1/sync/hello"], capture_output=True, text=True, timeout=30).stdout.lower()
+                                  f"https://app.localhost:{port}/v1/me"], capture_output=True, text=True, timeout=30).stdout.lower()
         self.assertIn("\nretry-after: 600\n", headers)
         self.assertIn("\ncache-control: no-store\n", headers)
         self.assertEqual(self.answer(port, "app.localhost", "GET", "/.well-known/acme-challenge/token")[0], 404)
@@ -269,7 +262,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
             typed = {}
             for host, path in (("app.localhost", "/.well-known/apple-app-site-association"), ("app.localhost", "/.well-known/"),
                                ("app.localhost", "/.well-known/assetlinks.json"),
-                               ("app.localhost", "/.well-known/oauth-protected-resource"),
+                               ("app.localhost", "/.well-known/oauth-authorization-server"),
                                ("api.localhost", "/.well-known/apple-app-site-association")):
                 result = subprocess.run(["curl", "-sk", "--max-time", "5", "--resolve", f"{host}:{port}:127.0.0.1",
                                          "-H", "CF-Connecting-IP: 17.58.0.1", "-w", "\n%{http_code}\n%{content_type}",
@@ -283,7 +276,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
             ("app.localhost", "/.well-known/apple-app-site-association"): served,
             ("app.localhost", "/.well-known/"): missing,
             ("app.localhost", "/.well-known/assetlinks.json"): missing,
-            ("app.localhost", "/.well-known/oauth-protected-resource"): proxied,
+            ("app.localhost", "/.well-known/oauth-authorization-server"): proxied,
             ("api.localhost", "/.well-known/apple-app-site-association"): proxied})
 
         (self.maintenance / "on").write_text("planned\n")
@@ -291,7 +284,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
             ("app.localhost", "/.well-known/apple-app-site-association"): served,
             ("app.localhost", "/.well-known/"): paused,
             ("app.localhost", "/.well-known/assetlinks.json"): paused,
-            ("app.localhost", "/.well-known/oauth-protected-resource"): paused,
+            ("app.localhost", "/.well-known/oauth-authorization-server"): paused,
             ("api.localhost", "/.well-known/apple-app-site-association"): proxied})
         self.assertEqual(set(answers(self.edge("192.0.2.0/24")).values()), {(403, "", "")})
 
@@ -301,7 +294,7 @@ class CaddyfileRoutesTest(unittest.TestCase):
             ("app.localhost", "/.well-known/apple-app-site-association"): missing,
             ("app.localhost", "/.well-known/"): missing,
             ("app.localhost", "/.well-known/assetlinks.json"): missing,
-            ("app.localhost", "/.well-known/oauth-protected-resource"): proxied,
+            ("app.localhost", "/.well-known/oauth-authorization-server"): proxied,
             ("api.localhost", "/.well-known/apple-app-site-association"): proxied})
 
     def test_every_shelf_page_s_short_address_redirects_onto_its_file(self):

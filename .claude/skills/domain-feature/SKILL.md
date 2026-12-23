@@ -40,7 +40,7 @@ logging. Each platform's layering tests fail the build on a breach; what each on
 
 ### 1. Read the registry, the binding and the canon
 
-Read the type in `packages/api-contract/sync/<product>.registry.json`, its binding in engine Appendix A.2 (gym) or A.3
+Read the type in `packages/api-contract/<product>/sync/<product>.registry.json`, its binding in engine Appendix A.2 (gym) or A.3
 (journal), the product's principles in `docs/design/brand-foundations.md`, and the feature's boards in its product's
 Figma file. The generated schema module (`SyncSchema`,
 `:sync-schema`) names everything: `Gym.scope`, `Gym.Types.weighin`, product refusal codes `Gym.Codes.badInstant`,
@@ -355,7 +355,7 @@ cd apps/android
 
 The first prints `Gym corpus: <claimed>/<all> files, <n> cases, <n> ability cases (…), … explicitly not applicable (the words, the refused start, the rest settings), no unclaimed file`; the second `kit corpus: <n>/<n> files, <n>/<n>
 vectors` and `layering: 5 deterministic modules, … compiled classes, 0 findings`. `./gradlew build` runs all of it;
-CI (`.github/workflows/android.yml`) runs the same tasks over parallel runners, with `ANDROID_SENTRY_DSN` set.
+CI (`.github/workflows/android.yml`) is off and runs the same tasks when dispatched by hand, with `ANDROID_SENTRY_DSN` set.
 
 **Tests.** `CorpusTests.kt` is the one vector runner: `paths` and `abilities` list every file under `packages/api-contract/gym/`,
 `Contract.abilityCases` reads an ability file and `ability(case)` runs it through `RunAbility`, and

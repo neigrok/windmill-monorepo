@@ -51,10 +51,6 @@ impl Kept {
         let card = r#"{"t": "card", "id": "card0001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"], "born": "1000:0:r_aaaaaaaaaaaa",
             "f": {"title": ["Big task", "1000:0:r_aaaaaaaaaaaa"]}, "seq": 1, "rc": 1000, "ru": 1000}"#;
         let card = row_write(store.registry(), head.key(), card);
-        let archive = Json::parse(br#"{"stamp": "1000:0:r_aaaaaaaaaaaa"}"#).unwrap();
-        let Json::Object(archive) = archive else {
-            unreachable!("the archive is an object as written here");
-        };
 
         let now = EpochMs::new(1_000).unwrap();
         let digest = PayloadDigest::new(&Canonical::new(&Json::Null));
@@ -66,12 +62,7 @@ impl Kept {
         let mut batch = Batch::new();
         batch.put_scope(head);
         batch.put_row(card);
-        batch.keep_revision(Revision::new(
-            self.revision.clone(),
-            "Big task",
-            archive,
-            now,
-        ));
+        batch.keep_revision(Revision::new(self.revision.clone(), "Big task", now));
         batch.put_replica(Replica::new(*self.result.replica(), john, now));
         batch.put_result(StoredResult::new(self.result, digest, Some(answer), 0));
         batch.put_request(request);
@@ -121,7 +112,7 @@ fn unproven(column: &str, altered: &str, kept: &str) -> String {
 
 async fn hashes(pool: &PgPool) -> Vec<String> {
     sqlx::query_scalar(
-        "select concat_ws(' ', encode(text_hash, 'hex'), encode(archive_hash, 'hex')) from sync.text_revisions
+        "select encode(text_hash, 'hex') from sync.text_revisions
          union all select encode(result_hash, 'hex') from sync.results
          union all select concat_ws(' ', encode(result_hash, 'hex'), encode(parts_hash, 'hex')) from sync.requests",
     )
@@ -157,30 +148,19 @@ async fn a_revision_or_an_answer_that_is_still_json_but_not_the_one_kept_is_a_fa
         );
 
         pool.execute(
-            "update sync.text_revisions set text = 'Big task', archive = '{}';
-             update sync.requests set result = replace(result, '2', '1'), parts = replace(parts, '1', '2')",
+            "update sync.requests set result = replace(result, '2', '1'), parts = replace(parts, '1', '2')",
         )
         .await
         .unwrap();
-        let [revision, _, request] = kept.read(&store).await;
+        let [_, _, request] = kept.read(&store).await;
         let parts = format!(r#"[{{"k":0,"result":{answer}}}]"#);
         let altered = format!(r#"[{{"k":0,"result":{altered}}}]"#);
-        assert_eq!(
-            [revision, request],
-            [
-                unproven(
-                    "sync.text_revisions.archive",
-                    "{}",
-                    r#"{"stamp":"1000:0:r_aaaaaaaaaaaa"}"#
-                ),
-                unproven("sync.requests.parts", &altered, &parts),
-            ]
-        );
+        assert_eq!(request, unproven("sync.requests.parts", &altered, &parts));
     })
     .await;
 }
 
-// An answer and an archive hold what people wrote, and a fault's text reaches the log.
+// An answer holds what people wrote, and a fault's text reaches the log.
 #[tokio::test(flavor = "current_thread")]
 #[cfg_attr(not(postgres_tests), ignore = "needs SYNC_TEST_DATABASE_URL")]
 async fn a_proven_text_of_another_shape_is_a_fault_that_quotes_none_of_it() {
@@ -197,39 +177,24 @@ async fn a_proven_text_of_another_shape_is_a_fault_that_quotes_none_of_it() {
         let mut told = Vec::new();
         for text in misshapen {
             sqlx::query(
-                "with revised as (update sync.text_revisions
-                                  set archive = $1, archive_hash = sha256(convert_to($1, 'UTF8')))
-                 update sync.requests set parts = $1, parts_hash = sha256(convert_to($1, 'UTF8'))",
+                "update sync.requests set parts = $1, parts_hash = sha256(convert_to($1, 'UTF8'))",
             )
             .bind(text)
             .execute(&pool)
             .await
             .unwrap();
-            let [revision, _, request] = kept.read(&store).await;
-            told.push([revision, request]);
+            let [_, _, request] = kept.read(&store).await;
+            told.push(request);
         }
 
-        let archive = "fault: postgres: sync.text_revisions.archive holds";
         let parts = "fault: postgres: sync.requests.parts holds";
         assert_eq!(
             told,
             [
-                [
-                    format!("{archive} a string, not an object"),
-                    format!("{parts} a string, not a list of parts"),
-                ],
-                [
-                    format!("{archive} an array, not an object"),
-                    format!("{parts} a string, not a part's k"),
-                ],
-                [
-                    format!("{archive} an array, not an object"),
-                    format!("{parts} a part without a k, not a part's k"),
-                ],
-                [
-                    format!("{archive} an array, not an object"),
-                    format!("{parts} a part without a result, not a part's result"),
-                ],
+                format!("{parts} a string, not a list of parts"),
+                format!("{parts} a string, not a part's k"),
+                format!("{parts} a part without a k, not a part's k"),
+                format!("{parts} a part without a result, not a part's result"),
             ]
         );
     })
@@ -245,11 +210,11 @@ async fn a_store_filled_before_its_texts_were_proven_has_them_hashed_as_the_stor
         let written = hashes(&pool).await;
 
         pool.execute(
-            "alter table sync.text_revisions drop column text_hash, drop column archive_hash;
+            "alter table sync.text_revisions drop column text_hash, add column archive text not null default '{}';
              alter table sync.results drop column result_hash;
              alter table sync.requests drop column result_hash, drop column parts_hash;
              alter table sync.meta drop column visibility;
-             delete from sync.migrations where version = 7",
+             delete from sync.migrations where version in (7, 14)",
         )
         .await
         .unwrap();

@@ -30,10 +30,8 @@ const { BrowserSyncEngine } = await fromWeb('src/platform/sync/engine.js');
 const { StoreName } = await fromWeb('src/platform/sync/store.js');
 const { FakeChannels, FakeLocks } = await fromWeb('test/platform/sync/fakes.js');
 const { Registry } = await fromWeb('../packages/api-contract/sync/reference/core/registry.js');
-const { composeRegistry } = await fromWeb('../packages/api-contract/sync/reference/core/composition.js');
 const { IDBFactory, IDBKeyRange } = createRequire(resolve(web, 'package.json'))('fake-indexeddb');
-const rails = (name) => createRequire(import.meta.url)(resolve(repo, 'packages/api-contract/roadmap/sync', name));
-const registry = new Registry(composeRegistry(rails('composition.json'), { 'roadmap.registry.json': rails('roadmap.registry.json') }));
+const registry = new Registry(createRequire(import.meta.url)(resolve(repo, 'packages/api-contract/roadmap/sync/roadmap.registry.json')));
 
 const deadline = async (condition, what, ms = 15_000) => {
   for (const started = Date.now(); Date.now() - started < ms; await new Promise((done) => setTimeout(done, 25))) {

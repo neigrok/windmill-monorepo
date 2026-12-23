@@ -1,7 +1,7 @@
 name: Tools CI
 
 # The filter is all of tools/, so a new tool fires this workflow, but a new tool with tests needs its
-# own job below. lift-import is the only one that ships a suite.
+# own job below. lift-import and mac-build-slots ship one.
 
 on:
   push:
@@ -35,3 +35,15 @@ jobs:
           node-version: "20"
 
       - run: npm test
+
+  mac-build-slots:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/mac-build-slots
+    steps:
+      - uses: actions/checkout@v5
+
+      - run: python3 -m unittest
+
+      - run: shellcheck install.sh

@@ -31,7 +31,7 @@ The C++ roadmap went through several changes of direction, and each one left its
 - the socket-era CRDT room now plans MCP writes;
 - a legacy command algebra still drives the activity feed;
 - two loaders feed one read domain, and they already disagree;
-- reminders, adoption and the legacy tables are still built and deployed;
+- reminders, adoption and the legacy tables were still built and deployed;
 - gallery reads scan every owner's roadmaps under time budgets.
 
 The owner ruled on 2026-12-12:
@@ -83,13 +83,13 @@ The owner ruled on 2026-12-12:
 - **The MCP gaps are fixed from the start** (§7.1): protocol version negotiation, an authorised
   session `DELETE`, and output schemas on every tool.
 - **Retention runs**, through the library's sweeps (sync-server.md §9.3).
-- **Hello names its composition**, `roadmap` (sync-server.md R-9).
+- **Hello names its registry**, `roadmap` (engine.md §2.4).
 
 ## §3 Vocabulary
 
 Roadmap's words are roadmap-on-the-engine.md's: roadmap, subtree, step, edge, kind, mark, pointer,
 opening, reach, guide, branch and Coach thread. This document adds:
-- **Rails:** a product's own sync deployment, meaning its service, database, composition and replica on
+- **Rails:** a product's own sync deployment, meaning its service, database, registry and replica on
   each device.
 - **Credential resolution:** the service asks the C++ backend, which owns sessions, whose a credential
   is (§8.2).
@@ -106,9 +106,9 @@ services/roadmap/
     binding/    the engine binding: registry, record codec, rules, commands, projection
     actions/    one file per operation the doors call, over the engine and the domain's ports
     storage/    the `roadmap` schema: activity, forks and listings, implementing the domain's ports
-    mcp/        the MCP protocol, tool catalog, arguments, error sentences, read shapes, quickstart
+    mcp/        the tool catalog, the 19 tools, their arguments and error sentences, read shapes, quickstart
     rest/       the REST routes' answers as the apps parse them, which the server ships and the copy compares
-    server/     the composition root: config, HTTP routes, pages, internal doors, credentials, telemetry
+    server/     the composition root: config, HTTP routes, pages, the sign-up fork doors, the listing worker
   migrations/   the `roadmap` schema (the `sync` schema is the library's own)
   tools/copy/   the one-off copy from the C++ database (§9)
   tests/api/    functional tests, one crate, laid out as the routes are
@@ -121,14 +121,19 @@ services/roadmap/
 | `binding` | `domain`, `sync_core`, `sync_server` |
 | `storage` | `domain`, `binding`, `sync_server`, `sync_postgres` |
 | `actions` | `domain`, `binding`, `sync_server` |
-| `mcp` | `domain`, `actions` |
+| `mcp` | `domain`, `actions`, `service_mcp` |
 | `rest` | `domain` |
-| `server` | every crate above, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
-| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `rest`, `sync_core`, `sync_server`, `sync_postgres` |
+| `server` | every crate above, `service_shell`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
+| `tools/copy` | `domain`, `binding`, `storage`, `actions`, `mcp`, `rest`, `service_mcp`, `sync_core`, `sync_server`, `sync_postgres` |
 
 `check-dependencies.sh` enforces the table. The domain owns the ports of the product's own tables,
 `ActivityRepository`, `ForkRepository` and `ListingRepository`. `storage` implements them, `actions` reads through them,
 and `server` wires the two together.
+
+What every product's service has around its product is not roadmap's own: it is `packages/service`
+([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md)), which journal's and gym's services stand on too. Its
+`service_mcp` is the MCP protocol (§7.1), and its `service_shell` the credentials (§8.2), the service's own layer (§8.1),
+the internal doors every product has (§8.5), the settings, the telemetry, the start and the stop.
 
 ## §5 Domain (`domain`)
 
@@ -159,7 +164,7 @@ answers is a read of it:
 - **Guides:** the folder's guide first, then the eight nearest non-empty guides, farthest first
   (§5.5).
 
-The shapes and caps of these reads are today's (`backend/products/roadmap/domain/read`). They are pinned
+The shapes and caps of these reads are those roadmap had in C++. They are pinned
 by the shared vectors in `packages/api-contract/roadmap/domain`, which this crate claims.
 
 ### §5.3 Rules
@@ -261,20 +266,14 @@ and roadmap death. Nothing else of the Coach is a server concern.
 
 ## §6 The engine binding (`binding`)
 
-### §6.1 Registry and composition
+### §6.1 Registry
 
-- **Registry.** Roadmap's rails registry is `packages/api-contract/roadmap/sync/roadmap.registry.json`,
-  with its composition `roadmap` (`composition.json`) beside it.
-  - Its numbering continues from the shared composition: version 18, minimum 17. Clients gate
-    behaviour by version, for example `REVIVAL_VALUES_SCHEMA = 14` in the JS and Swift restore, so a
-    fresh numbering would turn those behaviours off. Version 18 adds `roadmap.createRoadmap`, a
-    command only the server sends, so a replica at 17 is still accepted.
-  - It holds every type and field the current apps use, plus `folder`, `tree.folder`,
-    `roadmap.restore` of a folder and `roadmap.createRoadmap`, and nothing retired.
+- **Registry.** `packages/api-contract/roadmap/sync/roadmap.registry.json`, version 18, minimum 17. Version 18 added
+  `roadmap.createRoadmap`, a command only the server sends, so a replica at 17 is still accepted.
 - **Vectors.** Its corpus vectors live under `packages/api-contract/roadmap/sync/corpus/`. They are
   generated by the JS reference's roadmap product, which learns folders in the same landing.
-- **The old files.** `packages/api-contract/sync/roadmap.registry.json` and its vectors stay as the
-  C++ server claims them until the C++ roadmap is removed (§11 step 9).
+- **The C++ server's registry,** by which the copy reads its tables, is frozen beside the copy tool
+  (`services/roadmap/tools/copy/old_server`) and goes with it.
 
 ### §6.2 Rules and commands
 
@@ -396,9 +395,9 @@ and a fork's death does not carry its meta.
   object or an array answers `-32600`, not a parse error. A session negotiated at `2025-03-26` takes
   batches, as that version requires: each element in order, one array of answers, `202` where none asks
   for one, and an `initialize` inside answered `-32600`; under any other version a batch answers `-32600`
-  "batches are not supported". A batch holds at most 16 messages (`Endpoint::MAX_BATCH`): a longer one is
-  refused `400` whole, before any message runs, `-32600` "a batch holds at most 16 messages, got 17", so
-  one POST costs at most 16 reads, which with the layer's 25 a second per address keeps the door pool's
+  "batches are not supported". A batch holds at most 4 messages (`Endpoint::MAX_BATCH`): a longer one is
+  refused `400` whole, before any message runs, `-32600` "a batch holds at most 4 messages, got 5", so
+  one POST costs at most 4 reads, which with the layer's 25 a second per address keeps the door pool's
   load bounded. An `initialize` sent as a notification is refused `400` and opens nothing; inside a batch
   it is refused by the same `-32600` error as that batch's element, with a null id, since it names no id to
   answer and JSON-RPC answers an invalid element of a batch in place while the rest run.
@@ -437,6 +436,10 @@ opens the tree, a pointer anywhere in it among them. It and `list_trees` read th
 (`StoredAccount::find`), in statements that do not grow with the trees he holds, each tree record once with its
 dates.
 
+A page of `get_tree` or `find_nodes` ends at `limit` nodes, or sooner once its nodes pass 4 MiB, whatever fields they
+carry: it then says `pageBytes` beside its `nextCursor`. A page holds one node at least, so a long node never stops a
+reader.
+
 A grant is `roadmap:read`, `roadmap:write` or `roadmap:delete`, and none implies another. Every write
 is a server-origin call (sync-server.md §9.1), deduplicated when it carries a `requestId`, with its
 builder reading under the scope lock, so a tool's reads and writes come from one snapshot. That includes `create_subtree`,
@@ -448,16 +451,32 @@ whose holder C++ reads in a separate snapshot today.
   wrong>, <value given>, <limit or legal set>. <next move>`. It is built in one place
   (`mcp/arguments.rs`) from the values that decided the refusal. Caps count code points, after the UTF-8
   and NUL checks.
-- **Limits.** The read limits are today's `ReadShape` values. The batch caps are today's. The endpoint takes
-  a body of up to 8 MiB, and one `import_subgraph` call carries at most 6 MiB of description text, so that
-  refusal is a named sentence, never a bare `413`.
-- **A body is read for a caller it knows.** The origin, the credential and the transport's headers are judged from
-  the head, and a request they refuse has its body discarded and never held, waited for 5 s at most. An admitted body
-  is held in its account's share of the agents' room (§8.1) as it arrives, and let go once it is parsed, before its
-  calls run. With no room, with 16 of the account's agents' requests under way or half the room taken by them, or as
-  the service stops, the answer is `503` with `Retry-After: 1` and a null-id JSON-RPC error that says which. A body that stops arriving
-  is given up with its connection, unanswered, 60 s after the request's head, as every public request is
-  (sync-server.md §8.1).
+- **Limits of a call.** The read limits are today's `ReadShape` values. An endpoint's batch is at most 4 messages and its
+  body 1 MiB, many times the longest call an agent writes, and one `import_subgraph` call carries at most 768 KiB of
+  description text. What a body takes once it is parsed grows with its values and keys, so a body holds at most 200 000
+  marks that open, name or part them (`{`, `[`, `,` and `:` outside strings, `Messages::MOST_MARKS`), counted before it
+  is parsed: the densest import a roadmap takes, 10 000 short steps with six fields each, has 140 000. Past the body's
+  bytes or marks the answer is `413` with a null-id JSON-RPC error, past the text a tool error, and each names its bound
+  and says to send the work in parts.
+- **An answer's length.** One call is answered with at most 16 MiB (`ToolAnswer::MOST_BYTES`), more than the longest page
+  and within the agents' room at the least a service may hold. Past it the answer is a tool error. A read's says to ask
+  for less. A write's change is made by then, so its error says so and names the read that shows it.
+- **A body is read for a caller it knows.** The origin, the credential and the transport's headers are judged from the
+  head, and a request they refuse has its body discarded and never held, waited for 5 s at most. An admitted body is
+  held in its account's share of the agents' room (§8.1) as it arrives, so an account has 4 requests in hand at once.
+  With no room, with those 4 under way or half the room taken by them, or as the service stops, the answer is `503` with
+  `Retry-After: 1` and a null-id JSON-RPC error that says which. A body that stops arriving is given up with its
+  connection, unanswered, 60 s after the request's head, as every public request is (sync-server.md §8.1).
+- **An answer is held until it has left.** In its request's share the body gives way to the answer, counted before it is
+  written and held until its last byte is sent or its connection is gone. So an account that reads none of its answers
+  is refused past its part, and no one else is. Where there is no room the answer is `503` with `Retry-After: 1`, saying
+  whether this account's own unread answers or everyone's fill it, and that what was called has run: the same request
+  under its `requestId` and body reads the answer it left. A batch whose answers no room could hold together is refused
+  `400`, to be sent as fewer messages.
+- **How a call ended** is one word on its line (§12): `ok`; `invalid-arguments` for arguments that no state of a roadmap
+  would take, undeclared, missing, too long, too many or of the wrong kind; `refused`, or a rule's own code such as
+  `depth-limit`, for a sound call the roadmap turned down; `answer-too-long`; `busy`; `failed`; `not-granted`; `no-such-tool`; and `cut` where its client left before it
+  ended.
 - **Two admits, not one.** A write lands its tree first, then the caller's own marks and pointers, each
   under its own lock; C++ wrote them together, or not at all. Between the two a reader may see the tree's
   edit without the caller's marks or pointers, never the marks or pointers without the tree. A call
@@ -524,29 +543,28 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
 `Authorization` untouched, as engine.md §9.1 requires of an edge.
 
 **What the service gives the doors** (sync-server.md §7.5, §8.1):
-- **Two pools:** 8 connections for the engine, which makes 8 workers, and 4 for hello and the doors' own
+- **Two pools:** 4 connections for the engine, which makes 4 workers, and 4 for hello and the doors' own
   reads. PostgreSQL allows 100 connections (the compose file sets no other number), 3 of them kept for a
   superuser. In use at most: the C++ backend 20, subscriptions 9 (its pool of 8 and its health check), AI 8,
   analytics 8 (one for each loop that asks the database, and one that reads the backend's). This service
-  holds 13: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
-  no pool lends since the claim lives as long as that session. That is 58 of 97. Dark, it makes 2 workers
-  and holds 7.
-- **What they may hold:** 256 MiB to start with, set by the container's memory (`ROADMAP_DOORS_HELD_MIB`), in two rooms.
-  - **The agents' room** is a quarter: the bodies of `/roadmap/mcp` (§7.3), one account's at most half of it, and the
-    exchanges of its calls. So agents can shut out other agents, and never a phone, their own account's included.
+  holds 9: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
+  no pool lends since the claim lives as long as that session. That is 54 of 97.
+- **What they may hold:** 256 MiB (`ROADMAP_DOORS_HELD_MIB`), set by the container's memory, in two rooms.
+  - **The agents' room** is a quarter: the bodies of `/roadmap/mcp` and its answers until they are read (§7.3), one
+    account's at most 4 and half of it. The exchanges of its calls are counted apart, 4 at once too. So agents can shut out other agents, and never a phone,
+    their own account's included.
   - **The doors' room** is the rest: the sync doors' bodies and answers and the REST fork's bodies (§8.3). Three
     quarters hold two of the longest answers, 68 MiB each, at 256 MiB, and one with 28 MiB beside it at 128. A
     setting under 91 leaves it less than one, and the service does not start.
   - **A client's turns on the engine are the same in both**, so an account's phones and agents together hold at most
     half of them.
 - **Beside it** the container
-  needs room for the answers being made (at worst one of 68 MiB for each of 8 workers) and for
-  the connections' buffers (128 MiB at worst). The worst of it measured 934 MiB for the whole container
-  (sync-server.md §11), with 63 MiB of the 256 not taken, and neither live sockets nor this service's own
-  routes in it, so 1 GiB leaves no room. The host also carries PostgreSQL, the C++ backend, the AI service
-  (1 280 MiB) and the others, so a smaller container takes fewer workers, not less room for each. Dark, the
-  service has 2 workers, 128 MiB and a container of 512 MiB. The host has no room for 8 workers beside the AI
-  service at its limit; 4 workers, 256 MiB and 768 MiB fit
+  needs room for the answers being made (at worst one of 68 MiB for each worker) and for
+  the connections' buffers (128 MiB at worst). With 8 workers the worst of it measured 934 MiB for the whole
+  container (sync-server.md §11), with 63 MiB of the 256 not taken, and neither live sockets nor this service's
+  own routes in it, so 1 GiB leaves them no room. The host also carries PostgreSQL, the C++ backend, the AI
+  service (1 280 MiB) and the others, so a smaller container takes fewer workers, not less room for each. The
+  service has 4 workers and a container of 768 MiB; 8 workers do not fit beside the AI service at its limit
   ([RUNBOOK.md](../../services/roadmap/RUNBOOK.md#memory) has the sums and what was measured).
 - **The client's address:** `CF-Connecting-IP`. It can be trusted because Caddy refuses whatever does not
   come from Cloudflare (`cloudflare_only`), Cloudflare writes it over a client's own, and only Caddy reaches
@@ -579,7 +597,7 @@ backend's does today:
   lists `*`, it answers `Access-Control-Allow-Origin` (`*` or that origin), `Access-Control-Expose-Headers:
   Mcp-Session-Id` and `Vary: Origin`, never `Access-Control-Allow-Credentials`: its credentials are tokens,
   not cookies. It answers its own preflight. The layer's own answer there, a `429`, wears this policy too, and the
-  layer counts none of its preflights; `Cors::OWN_POLICY` names the route.
+  layer counts none of its preflights.
 
 ### §8.2 Credentials
 
@@ -652,7 +670,7 @@ and the body is counted in the caller's share of the doors' allowance until it i
 `bad-body`, one broken off `400` `bad-body`, and one there is no room for, or that the stop meets, `503` `busy`.
 
 The fork answers each failure as the sign-up plant does (§8.5), by one classification of `ForkFailure`
-(`server::errors::ForkCode`): `404` `no-source`, the `409`s, `503` `busy`, `500` `internal`. A stored answer that
+(`ApiError`'s): `404` `no-source`, the `409`s, `503` `busy`, `500` `internal`. A stored answer that
 is no fork outcome is `409` `fork-failed`, logged at error level as `failed`; a missing grant is impossible on a
 route that holds every grant, so it is `500` `internal`.
 
@@ -665,10 +683,9 @@ route that holds every grant, so it is `500` `internal`.
   - Every engine call takes a turn of its caller's share of the engine's threads (`sync_http::Allowance`, an account's
     `max(1, workers / 2)` turns and 16 exchanges), so one account holds at most half the turns across sync, REST and MCP
     together. The exchanges are the sync doors' for a REST call and the agents' own for an MCP one (§8.1). MCP reads take no engine turn. An MCP edit takes a turn and no
-    place under a ceiling: it is one plan's admits, bounded by the 8 MiB body, and measured at most about 2.2
-    times a push's largest admission (a near-cap import against a 2 MiB push), which the share alone bounds,
-    as one account still holds at most half the turns. An account past its 16 exchanges answers `503` `busy`,
-    and an MCP edit `busy` "nothing was written".
+    place under a ceiling: it is one plan's admits, bounded by the 1 MiB body, and one account still
+    holds at most half the turns. An account past its 16 exchanges answers `503` `busy`, and an MCP edit past the
+    agents' 4 `busy`, "this send wrote nothing".
   - The internal account doors (put, erase) take a turn of the threads but no account's share: the platform calls
     them once per account event, never in a stream. Erasures run under a ceiling of their own (§8.5).
   - A call still holds its turn from its first admit to its last; giving it back between admits is a library change
@@ -703,7 +720,8 @@ answers `500`.
 Both services' internal listeners sit on the `internal-doors` network only, and each request carries
 the shared secret of the service it calls. This service's is `ROADMAP_INTERNAL_SECRET`, which the C++ backend sends
 as `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>` to every door below but `/health`; the service compares it in
-constant time, and answers a request without it, or with another, `401` before the door reads it, changing nothing.
+constant time, and answers a request without it, or with another, `401` before the door reads it, changing nothing; a path no door has is
+behind it too. A body past 2 MiB is refused `413` `bad-body`.
 Every failure of a door behind the secret, that `401` included, answers `{"code": "…", "error": "<a sentence>"}`
 beside its status. The platform reads `code` only where one status holds several outcomes, the sign-up fork doors'
 `409`; everywhere else it reads the status alone and ignores the body. The sentence is for a person reading the
@@ -730,8 +748,8 @@ The roadmap service calls these doors on the C++ backend:
 | `POST /internal/credentials/resolve` | what a token is for the audience that asks: a session, an MCP key or an OAuth token, or unknown (§8.2, below) |
 | `PUT /internal/sessions/{sid}/replicas/roadmap` | records the session's roadmap replica (§8.2) |
 
-**The resolve door's wire.** `cpp-doors` builds the C++ side from this text, and `credentials/platform.rs` is
-the service's.
+**The resolve door's wire.** `cpp-doors` builds the C++ side from this text, and
+`packages/service/crates/shell/src/credentials/platform.rs` is the services'.
 - **Request.** `POST /internal/credentials/resolve` with `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>` and
   `Content-Type: application/json`:
 
@@ -745,8 +763,8 @@ the service's.
   | `kind` | Fields | Answered to |
   |---|---|---|
   | `session` | `id`, `account`, `expiresAt` | either audience |
-  | `mcpKey` | `id`, `account`, `grants`, and `expiresAt` where the key expires | `mcp` alone |
-  | `oauthToken` | `id`, `account`, `grants`, and `expiresAt` where the token expires | `mcp` alone |
+  | `mcpKey` | `id`, `account`, `name`, `grants`, and `expiresAt` where the key expires | `mcp` alone |
+  | `oauthToken` | `id`, `account`, `name`, `grants`, and `expiresAt` where the token expires | `mcp` alone |
   | `unknown` | none | either audience: no such token, or one revoked or expired, or an MCP credential asked about for `app` |
 
   - `id` is the credential's, as `POST /internal/credentials/{id}/revoke` later names it, unique across
@@ -760,6 +778,10 @@ the service's.
     resource is `<WINDMILL_API_URL>/roadmap/mcp`, its scheme and host in any case and a trailing `/` dropped, or that
     URI's bare origin. A token bound to C++'s `/mcp` is unknown here.
   - `account` is the account's id, in engine.md §9.1's form.
+  - `name` is what the agent is called: a key's `mcp_keys.name`, a token's client's `oauth_clients.client_name`. It
+    is always there, a string, empty where no name was given: an answer for an agent without it is a fault. A tool
+    gets it with its caller. A person typed it, so the service writes it in no line, span or report. A renamed key
+    shows its old name for up to the 30 s its answer is kept.
   - `expiresAt` is epoch ms. A session always carries it; a key or a token without it does not expire.
   - `grants` lists those of `roadmap:read`, `roadmap:write` and `roadmap:delete` the credential holds (§7.2).
     An account-wide key lists all three. A grant the service does not know grants nothing here.
@@ -767,8 +789,8 @@ the service's.
 
   ```json
   {"kind": "session", "id": "s-7f3a", "account": "u-42", "expiresAt": 1798761600000}
-  {"kind": "mcpKey", "id": "k-91c0", "account": "u-42", "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"]}
-  {"kind": "oauthToken", "id": "g-1d2e", "account": "u-42", "grants": ["roadmap:read"], "expiresAt": 1798761600000}
+  {"kind": "mcpKey", "id": "k-91c0", "account": "u-42", "name": "Big laptop", "grants": ["roadmap:read", "roadmap:write", "roadmap:delete"]}
+  {"kind": "oauthToken", "id": "g-1d2e", "account": "u-42", "name": "Claude", "grants": ["roadmap:read"], "expiresAt": 1798761600000}
   {"kind": "unknown"}
   ```
 - **Status classes.**
@@ -784,7 +806,7 @@ the service's.
   stays signed in, all within the deadline. A session asked about for `mcp` is only read: MCP refuses it.
 
 **The session-replica door's wire.** `cpp-doors` builds the C++ side from this text, and
-`credentials/session_replicas.rs` is the service's.
+`packages/service/crates/shell/src/credentials/session_replicas.rs` is the services'.
 - **Request.** `PUT /internal/sessions/{sid}/replicas/roadmap` with
   `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>` and `Content-Type: application/json`:
 
@@ -1025,7 +1047,7 @@ service's.
     refuse, whose root's meta never lands, so no copy stands. A bug of ours, reported once as an error naming the
     request and the code it stored, never its values; final, since a stored answer never changes.
   - A missing grant is impossible, since the plant always holds the write grant: it is `500` `internal`, reported.
-  - The plant answers each failure by the classification the REST fork answers it by (`ForkCode`, §8.3), and draws on
+  - The plant answers each failure by the classification the REST fork answers it by (§8.3), and draws on
     the same fork ceiling and the new account's share of the engine's turns; past the ceiling it answers `503` `busy`.
     The place and the turns are held by the call's work, not by the request, so a plant the deadline cut short
     still counts against the ceiling until its call ends.

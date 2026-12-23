@@ -2,7 +2,6 @@
 // and re-identify, §7.3's engine start, §7.5 step 1's epoch change, and §7.12's `activeReplicaChanged`,
 // which announces every change of `activeReplica()` in `ctx.events`.
 
-import { helloNamesComposition } from '../core/composition.js';
 import { moveEntry, REPLICA_MACHINE, transition, TransitionError } from '../core/machines.js';
 import { hashText } from '../core/encoding.js';
 import { jcs } from '../core/jcs.js';
@@ -71,7 +70,7 @@ export function engineStart(device, ctx, options = {}) {
     releaseJournal(replica);
   }
   renewActor(ctx);
-  device.awaitsHello = helloNamesComposition(ctx.registry);
+  device.awaitsHello = true;
   let reidentified = false;
   if (Object.hasOwn(options, 'backupGuard')) {
     if (device.meta.forkGuard !== undefined && options.backupGuard !== device.meta.forkGuard) {

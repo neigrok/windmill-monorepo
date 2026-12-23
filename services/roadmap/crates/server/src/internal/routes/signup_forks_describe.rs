@@ -4,15 +4,17 @@ use std::time::Instant;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
+use axum::extract::rejection::BytesRejection;
 use axum::response::{IntoResponse, Response};
 use domain::ids::TreeId;
 use domain::plans::fork::ForkDescription;
 use serde::{Deserialize, Serialize};
+use service_shell::errors::InternalError;
+use service_shell::internal::doors::InternalDoor;
 
-use crate::errors::InternalError;
-use crate::internal::accounts::Accounts;
-use crate::internal::routes::{InternalDoor, InternalDoors};
+use crate::errors::SignupError;
 use crate::internal::signup_forks::SignupForks;
+use crate::product::ROADMAP;
 
 // The roadmap a fork link names.
 #[derive(Deserialize)]
@@ -42,23 +44,24 @@ impl From<ForkDescription> for SignupForkDescriptionOut {
 }
 
 // `POST /internal/signup-forks/describe`: the source's title and step count, `404` where it is no open root.
-pub async fn describe_signup_fork<A: Accounts, F: SignupForks>(
-    State(doors): State<Arc<InternalDoors<A, F>>>,
-    body: Bytes,
+pub async fn describe_signup_fork<F: SignupForks>(
+    State(forks): State<Arc<F>>,
+    body: Result<Bytes, BytesRejection>,
 ) -> Response {
     let began = Instant::now();
 
-    let answered: Result<Response, InternalError> = async {
+    let answered: Result<Response, SignupError> = async {
         let asked: SignupForkDescribeIn =
-            serde_json::from_slice(&body).map_err(InternalError::Body)?;
-        let source = TreeId::new(&asked.source).map_err(InternalError::Source)?;
+            serde_json::from_slice(&body.map_err(InternalError::from)?)
+                .map_err(InternalError::Body)?;
+        let source = TreeId::new(&asked.source).map_err(SignupError::Source)?;
 
-        let Some(described) = doors.forks().describe(source).await? else {
-            return Err(InternalError::NoSource(source));
+        let Some(described) = forks.describe(source).await? else {
+            return Err(SignupError::NoSource(source));
         };
         Ok(Json(SignupForkDescriptionOut::from(described)).into_response())
     }
     .await;
 
-    InternalDoor::DescribeSignupFork.answer(began, answered)
+    InternalDoor::new(ROADMAP, "describe_signup_fork").answer(began, answered)
 }

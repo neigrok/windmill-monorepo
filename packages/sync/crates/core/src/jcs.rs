@@ -871,10 +871,7 @@ mod tests {
                 Err(CanonicalError::NotCanonical { at: 2 }),
                 Err(CanonicalError::NotCanonical { at: 2 }),
                 Err(CanonicalError::NotCanonical { at: 1 }),
-                Err(CanonicalError::NotJson(JsonError::RepeatedKey {
-                    at: 7,
-                    key: "a".into()
-                })),
+                Err(CanonicalError::NotJson(JsonError::RepeatedKey { at: 7 })),
             ]
         );
     }

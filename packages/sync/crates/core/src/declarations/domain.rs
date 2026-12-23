@@ -40,7 +40,6 @@ pub enum Shape {
     Object {
         properties: BTreeMap<Box<str>, Domain>,
         required: Box<[Box<str>]>,
-        retired: Box<[Box<str>]>,
     },
 }
 
@@ -176,16 +175,9 @@ impl Shape {
                 }
 
                 let required = members.names("required", Name::Member, 0)?.unwrap_or_default();
-                let retired = members.names("retired", Name::Member, 1)?.unwrap_or_default();
-                if let Some(both) = retired.iter().find(|name| properties.contains_key(**name)) {
-                    let violation = Violation::DeclaredAndRetired((*both).into());
-                    return Err(RegistryError::new(members.place(), violation));
-                }
-
                 Ok(Self::Object {
                     properties,
                     required: required.into_iter().map(Box::from).collect(),
-                    retired: retired.into_iter().map(Box::from).collect(),
                 })
             }
             DomainKind::Boolean => Ok(Self::Boolean),
@@ -297,7 +289,7 @@ impl Shape {
                 }
                 object.members().iter().try_for_each(|(key, inner)| {
                     let Some(property) = properties.get(key) else {
-                        return Err(ValueError::new(ValueFault::UnknownProperty(key.clone())));
+                        return Err(ValueError::new(ValueFault::UnknownProperty));
                     };
                     property.check(inner).map_err(|error| error.within(key))
                 })
@@ -340,7 +332,7 @@ impl DomainKind {
             Self::String => &["type", "nullable", "enum", "pattern", "unit", "min", "max"],
             Self::Number => &["type", "nullable", "integer", "min", "max", "quantum"],
             Self::Array => &["type", "nullable", "items", "maxItems"],
-            Self::Object => &["type", "nullable", "properties", "required", "retired"],
+            Self::Object => &["type", "nullable", "properties", "required"],
             Self::Boolean | Self::FracKey | Self::Stamp | Self::Id | Self::Json => {
                 &["type", "nullable"]
             }
@@ -582,7 +574,7 @@ mod tests {
                 Err("1 chars is shorter than 2".to_string()),
                 Err("5 chars is longer than 4".to_string()),
                 Ok(()),
-                Err(r#""dusk" is not one of the domain's values"#.to_string()),
+                Err("a string is not one of the domain's values".to_string()),
                 Ok(()),
                 Err("does not match ^[a-z]+$".to_string()),
                 Ok(()),
@@ -599,15 +591,15 @@ mod tests {
                 Err("1: a number, not a string".to_string()),
                 Ok(()),
                 Err("missing property text".to_string()),
-                Err(r#"unknown property "owner""#.to_string()),
+                Err("holds an unknown property".to_string()),
                 Ok(()),
                 Ok(()),
                 Ok(()),
                 Ok(()),
                 Ok(()),
-                Err(format!("{smallest_order:?} is not an order key")),
-                Err(r#""a0V0" is not an order key"#.to_string()),
-                Err(r#""a" is not an order key"#.to_string()),
+                Err("a string is not an order key".to_string()),
+                Err("a string is not an order key".to_string()),
+                Err("a string is not an order key".to_string()),
             ]
         );
     }

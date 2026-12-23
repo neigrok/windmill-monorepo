@@ -4,20 +4,23 @@ use binding::calls::built::CallAnswer;
 use binding::calls::create_tree::{RoadmapCall, RoadmapOpening};
 use binding::codec::RecordCodec;
 use binding::errors::{CallRefusal, RoadmapRefusal};
-use binding::stored_account::{AccountRead, StoredAccount};
+use binding::stored_account::StoredAccount;
+use binding::stored_neighbourhood::StoredNeighbourhood;
 use domain::errors::PlanError;
 use domain::plans::create_tree::{self, NewTree, TreeCreated};
 use domain::plans::planned::Caller;
+use domain::reads::neighbourhood::Reach;
 use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::store::Store;
 use sync_server::refusal::RefusalCode;
+use sync_server::threads::CallCeiling;
 
-use crate::calls::{CallCeiling, ServerCalls};
+use crate::calls::ServerCalls;
 use crate::edits::Sending;
 use crate::errors::{CallFailure, EditFailure, Resend};
 
-// Makes a top-level roadmap of the caller's: his account read and planned, then founded whole by one command.
+// Makes a top-level roadmap of the caller's: planned on what holds its id and on his folders, founded by one command.
 pub struct CreateTree<S, C> {
     store: Arc<S>,
     calls: C,
@@ -59,13 +62,11 @@ impl<S: Store, C: ServerCalls> CreateTree<S, C> {
         };
 
         let mut read = self.store.read().await?;
-        let found = StoredAccount::find(
-            &self.codec,
-            &mut read,
-            &owner,
-            AccountRead::RoadmapsAndFolders,
-        );
-        let account = found.await?.into_account();
+        let found =
+            StoredNeighbourhood::find(&self.codec, &mut read, &owner, seed.tree(), Reach::Tree);
+        let taken = found.await?.into_account();
+        let folders = StoredAccount::find_folders(&self.codec, &mut read, &owner).await?;
+        let account = taken.with_folders(folders);
         drop(read);
 
         let planned = create_tree::plan(&account, caller, &seed, new_tree);
@@ -81,7 +82,7 @@ impl<S: Store, C: ServerCalls> CreateTree<S, C> {
         let call = Arc::new(RoadmapCall::new(opening, sending.args()));
 
         let Some(place) = self.ceiling.take() else {
-            return Err(EditFailure::Busy(Resend::unwritten(sending.request())));
+            return Err(EditFailure::Busy(Resend::Same));
         };
         let called = self.calls.call(caller.account(), sending.request(), call, place);
         let failure = match called.await {
@@ -127,7 +128,7 @@ impl<S: Store, C: ServerCalls> CreateTree<S, C> {
         // One admit founds the roadmap whole: a failure after it began may have written all of it, never a part.
         match failure {
             CallFailure::Unserved(_) | CallFailure::Exchanges { .. } => {
-                Err(EditFailure::Busy(Resend::unwritten(sending.request())))
+                Err(EditFailure::Busy(Resend::Same))
             }
             CallFailure::Caller(_) => Err(EditFailure::Call(failure)),
             CallFailure::Call(_) => Err(EditFailure::Busy(Resend::Uncertain)),

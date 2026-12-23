@@ -2,7 +2,6 @@ use std::collections::BTreeSet;
 
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
-use sync_memory::state::KeptSection;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::tables::ProbeTables;
 use sync_server::ports::store::Store;
@@ -104,8 +103,7 @@ pub enum VectorFamily {
 impl StoreRunner {
     pub async fn run<C>(self, file: &CorpusFile, stores: &C) -> Result<Run, CorpusError>
     where
-        C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>
-            + CorpusStore<KeptSection>,
+        C: CorpusStore<MemoryProbeTables, Store: Store<ProductStorage: ProbeTables>>,
     {
         let Self::Vectors(family) = self else {
             return families::protocol::transcript(file, stores).await;
@@ -122,7 +120,7 @@ impl StoreRunner {
                 VectorFamily::Death => families::live::death(file, vector, stores).await?,
             };
 
-            let statements = CorpusStore::<MemoryProbeTables>::take_statements(stores).await?;
+            let statements = stores.take_statements().await?;
             let answer = Answer::new(vector.name().clone(), json);
             answers.push(answer.with_statements(statements));
         }

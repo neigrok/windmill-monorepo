@@ -39,7 +39,6 @@ impl Registry {
         "types",
         "commands",
     ];
-    pub const HELLO_COMPOSITION_SCHEMA: u64 = 17;
 
     pub fn load(document: &Json) -> Result<Self, RegistryError> {
         let members = Members::new(document, "registry", Self::MEMBERS)?;
@@ -451,11 +450,6 @@ impl Registry {
     pub fn before_pull(&self, scope: ScopeKind) -> &[CommandId] {
         self.before_pull.get(&scope).map_or(&[], |commands| commands)
     }
-
-    // R-9: a hello names the composition it serves from this registry version on.
-    pub fn hello_names_composition(&self) -> bool {
-        self.version >= Self::HELLO_COMPOSITION_SCHEMA
-    }
 }
 
 // A field of a registry's that its type's rows are found by: a `ref` that is no parent, on a field that holds ids.
@@ -776,29 +770,7 @@ mod tests {
     }
 
     #[test]
-    fn a_field_both_declared_and_retired_is_refused_naming_it() {
-        let document = Json::parse(
-            br#"{
-                "registry": "mini", "version": 1, "minVersion": 1, "products": {"p": {}}, "commands": [],
-                "types": [
-                    {"type": "card", "scope": "product:p", "identity": "keyed", "idPattern": "^c[0-9]$",
-                     "life": false, "origins": ["replica"], "retired": ["colour", "title"],
-                     "fields": {"title": {"kind": "lww", "writer": "client"}}}
-                ]
-            }"#,
-        )
-        .unwrap();
-
-        let refused = Registry::load(&document).err().map(|error| error.to_string());
-
-        assert_eq!(
-            refused,
-            Some("types.card: title is both declared and retired".to_string())
-        );
-    }
-
-    #[test]
-    fn a_default_on_a_field_no_lattice_holds_or_off_its_domain_is_refused_naming_the_field() {
+    fn a_default_off_its_field_or_a_register_whose_blank_value_forgets_is_refused_naming_it() {
         let registry = |fields: &str| {
             let document = format!(
                 r#"{{
@@ -817,8 +789,10 @@ mod tests {
         let off_domain = registry(
             r#"{"size": {"kind": "lww", "writer": "client", "domain": {"type": "number", "max": 10}, "default": 20}}"#,
         );
+        let forgets =
+            registry(r#"{"title": {"kind": "lww", "writer": "client", "blankForgets": true}}"#);
 
-        let refused = [on_text, off_domain]
+        let refused = [on_text, off_domain, forgets]
             .map(|document| Registry::load(&document).err().map(|error| error.to_string()));
 
         assert_eq!(
@@ -830,6 +804,10 @@ mod tests {
                 ),
                 Some(
                     "types.card.size: the default is off the field's domain: 20 is above 10"
+                        .to_string()
+                ),
+                Some(
+                    "types.card.title: only a blank text forgets, not a field of the kind lww"
                         .to_string()
                 )
             ]
@@ -972,7 +950,7 @@ mod tests {
                     "types.item.seeded.seedMax: 0 is not an integer from 1 to 9007199254740991"
                         .to_string()
                 ),
-                Some(r#"types.item.title.rank: expected an object, found "x""#.to_string()),
+                Some("types.item.title.rank: expected an object, found a string".to_string()),
                 None,
             ]
         );

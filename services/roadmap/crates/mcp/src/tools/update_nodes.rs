@@ -7,11 +7,12 @@ use domain::plans::update_nodes::{DescriptionEdit, LinksEdit, NodeEdit, NodeEdit
 use domain::records::{Hue, Link, MarkStatus};
 use domain::values::{Links, StepDescription, StepIcon, StepLabel};
 use serde_json::json;
+use service_mcp::arguments::{ArgumentRefusal, Arguments};
+use service_mcp::wire::WireText;
 
-use crate::arguments::{Arguments, Refusal, SentText};
+use crate::arguments::{Refusal, RoadmapArguments, SentText};
 use crate::catalogue::Tool;
 use crate::shapes::{IntroducedView, OpensRefused, ProgressView};
-use crate::wire::WireText;
 
 // `update_nodes`: rows that edit existing steps and set the caller's own marks, the two answered apart.
 pub struct UpdateNodes {
@@ -27,9 +28,10 @@ impl UpdateNodes {
         let request = arguments.request_id()?;
 
         let Some(rows) = arguments.objects("updates", NodeEdits::MAX_ROWS)? else {
-            return Err(Refusal::MissingArgument {
+            return Err(ArgumentRefusal::MissingArgument {
                 path: "updates".to_owned(),
-            });
+            }
+            .into());
         };
         let mut edits = Vec::with_capacity(rows.len());
         for (index, row) in rows.iter().enumerate() {
@@ -59,9 +61,10 @@ impl UpdateNodes {
         // A null is refused as the C++ door refuses it in a row, but in `kind` and `outOfOrder`, which leave it out.
         for field in ["label", "icon", "description", "appendDescription", "opens"] {
             if row.sent_null(field) {
-                return Err(Refusal::MissingArgument {
+                return Err(ArgumentRefusal::MissingArgument {
                     path: row.path(field),
-                });
+                }
+                .into());
             }
         }
         if row.sent_null("color") {
