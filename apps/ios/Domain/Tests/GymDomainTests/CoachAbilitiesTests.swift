@@ -151,7 +151,7 @@ struct CoachAbilitiesTests {
   // MARK: - INV-1 beyond the corpus
 
   static func phone() throws -> (Harness, OpenTurn.Turn, AbilityExecutor) {
-    let a = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let a = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let turn = try #require(committed(try a.runner.run(OpenTurn(question: "How heavy today?"))))
     return (a, turn, AbilityExecutor(runner: a.runner, appBaseUrl: "https://windmill.works"))
   }

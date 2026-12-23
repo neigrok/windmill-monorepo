@@ -10,7 +10,7 @@ import Testing
 // `save_note`, and the races two phones of one account run; then the note against the registry and its actions' vectors.
 struct NotesTests {
   static func phone() -> Harness {
-    Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
   }
 
   // The Add row: a blank placed at the bottom, its id minted as it opens, then the lifter's words.
@@ -312,7 +312,7 @@ struct NotesTests {
 
   @Test func theNoteAgreesWithTheRegistry() throws {
     let sample = Note(id: ID("note0001"), title: "How I want to be talked to", body: "Blunt. No pep talks.")
-    try RegistryCheck.entity(Note.self, sample: sample, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(Note.self, sample: sample, book: GymRules.book, registry: Gym.registry)
   }
 
   @Test(arguments: try Contract.vectors("gym/domain/notes-actions.json"))

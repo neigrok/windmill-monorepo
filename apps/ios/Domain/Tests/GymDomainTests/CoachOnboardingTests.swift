@@ -28,7 +28,7 @@ struct CoachOnboardingTests {
   }
 
   @Test func draftsNormalizeIntoOneFingerprintAndAReceiptKeyOfTheirResult() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let drafts = [CoachRoutineImport(id: ID("routine-a"), name: " Upper ", entries: [RoutineEntry(exerciseId: ID("bench-press"), sets: [SetTarget(reps: 8)])]),
                   CoachRoutineImport(id: ID("routine-b"), name: "Lower", entries: [RoutineEntry(exerciseId: ID("back-squat"))])]
     let action = try ImportCoachRoutineBatch(replica: "replica", resultId: "result", drafts: drafts, at: phone.runner.moment())
@@ -42,7 +42,7 @@ struct CoachOnboardingTests {
   }
 
   @Test func allRoutinesAndTheirReplayReceiptCommitTogetherAndARetryReplays() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let replica = try phone.runner.read(Gym.scope) { $0.replica }
     let routines = [CoachRoutine(name: "Upper", entries: [RoutineEntry(exerciseId: ID("bench-press"), sets: [SetTarget(reps: 8)])]),
                     CoachRoutine(name: "Lower", entries: [RoutineEntry(exerciseId: ID("back-squat"))])]
@@ -72,7 +72,7 @@ struct CoachOnboardingTests {
   }
 
   @Test func aResultImportedUnderTheEarlierSingleReceiptReplaysItsRoutines() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let replica = try phone.runner.read(Gym.scope) { $0.replica }
     let earlier: JSON = ["request": ["resultId": "result", "routines": ["routine-earlier"]]]
     _ = try phone.runner.run(WriteDeviceRow(key: ImportCoachRoutineBatch.earlierReceiptKey, value: earlier))
@@ -90,7 +90,7 @@ struct CoachOnboardingTests {
   }
 
   @Test func oneInvalidRoutineRejectsTheEntireResultAndSeatChangeCannotImport() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let replica = try phone.runner.read(Gym.scope) { $0.replica }
     let valid = CoachRoutineImport(id: ID("routine-a"), name: "Upper", entries: [RoutineEntry(exerciseId: ID("bench-press"))])
     let invalid = CoachRoutineImport(id: ID("routine-b"), name: "Unknown", entries: [RoutineEntry(exerciseId: ID("private-custom-movement"))])
@@ -100,7 +100,7 @@ struct CoachOnboardingTests {
     #expect(try phone.runner.run(moved).refusal != nil)
     #expect(try phone.drawn(Routine.self).isEmpty)
     #expect(try phone.runner.read(Gym.scope) { try $0.device(ImportCoachRoutineBatch.receiptKey(for: "result")) } == nil)
-    let account = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000))
+    let account = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000))
     let accountReplica = try account.runner.read(Gym.scope) { $0.replica }
     let action = try ImportCoachRoutineBatch(replica: accountReplica, resultId: "result", drafts: [valid], at: account.runner.moment())
     let receipt = try #require(committed(account.runner.run(action)))
@@ -109,7 +109,7 @@ struct CoachOnboardingTests {
   }
 
   @Test func resultBoundsRejectOverlargeSetsAndPreserveOpenAndAssistedTargets() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
+    let phone = Harness(registry: Gym.registry, start: Instant(ms: 1_800_000_000_000), account: nil)
     let replica = try phone.runner.read(Gym.scope) { $0.replica }
     let invalid = CoachRoutineImport(id: ID("routine-a"), name: "Upper", entries: [RoutineEntry(exerciseId: ID("bench-press"), sets: Array(repeating: SetTarget(reps: 8), count: 9))])
     let overlarge = try ImportCoachRoutineBatch(replica: replica, resultId: "too-many", drafts: [invalid], at: phone.runner.moment())

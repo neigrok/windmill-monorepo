@@ -91,8 +91,13 @@ public struct ProductCorpus {
   // a derived read (§7.4) over a reader of the records in `scope` at the moment, the first pull complete unless the
   // vector says otherwise.
   public func read(_ vector: Vector, in scope: ScopeRef, _ body: (Reader) throws -> JSON) throws -> JSON {
+    ["result": try reading(vector, in: scope, body)]
+  }
+
+  // What a product reads of a vector's scene.
+  public func reading<T>(_ vector: Vector, in scope: ScopeRef, _ body: (Reader) throws -> T) throws -> T {
     let (context, moment) = try scene(of: vector, in: scope)
-    return ["result": try body(Reader(context, scope: scope, moment: moment, registry: book.registry))]
+    return try body(Reader(context, scope: scope, moment: moment, registry: book.registry))
   }
 
   // A vector's records as the engine's readers of `scope` answer them, at its moment, minting its `ids` in order: its
@@ -130,7 +135,7 @@ extension ScopeCheckpoint {
 
 // The records a vector lists per view (§15.1), each an engine row as the engine's readers hand it to a product, the
 // server's copy of them as the device pulled it (`confirmed`, by default `stored`), the device keys it lists, each key's
-// value, and the scope's spent ids it lists, `{t, id, born, seq?}`, each id's born and the `seq` it keeps. A view's record
+// value, the gestures signed out that write a record, and the scope's spent ids it lists, `{t, id, born, seq?}`, each id's born and the `seq` it keeps. A view's record
 // is as the engine's readers hand it over: it carries its confirmed row's `seq`, none where the server's copy holds no row
 // of it, and it is pending where it is not that row, as a record a queued entry still changes is.
 package struct VectorRecords: Sendable {
@@ -139,6 +144,8 @@ package struct VectorRecords: Sendable {
   package var confirmed: [Record]
   package var device: JSON.Object
   package var spent: [RecordKey: (born: Stamp, seq: Int64?)]
+  // The gestures signed out that write a record, oldest first (`saves`).
+  package var unsentWrites: [RecordKey: [String]] = [:]
 
   package init(drawn: JSON?, stored: JSON?, confirmed: JSON? = nil, device: JSON? = nil, spent: JSON? = nil, registry: Registry) throws {
     let stored = try VectorRecords.records(stored, registry: registry)
@@ -176,6 +183,11 @@ package struct VectorRecords: Sendable {
     }
     try self.init(drawn: rows["drawn"], stored: rows["stored"] ?? rows["drawn"], confirmed: rows["confirmed"], device: device,
                   spent: rows["spent"], registry: registry)
+
+    for save in try input["saves"]?.asArray() ?? [] {
+      let page = RecordKey("page", RecordID(try save.member("day").asString()))
+      unsentWrites[page, default: []].append(try save.member("gestureId").asString())
+    }
   }
 
   // Each row as a record. A row that states no `seq` is a record the device wrote that the server has not yet taken, so
@@ -261,6 +273,11 @@ package final class VectorReader: CommitContext {
     JSON.Object(uniqueKeysWithValues: records.device.members.filter { $0.key.hasPrefix(prefix) }.map { ($0.key, $0.value) })
   }
   package func commands() throws -> [QueuedCommand] { [] }
+  package func unsentWrites(_ type: String, _ id: RecordID) throws -> [String] { records.unsentWrites[RecordKey(try lives(type), id)] ?? [] }
+
+  package func confirmedText(_ type: String, _ id: RecordID, _ field: String) throws -> TextState? {
+    throw CommitFailure.malformed("no vector gives the rev of a confirmed text")
+  }
 
   package func opaqueID() throws -> String {
     guard !ids.isEmpty else { throw CommitFailure.malformed("the vector lists no id left to mint an opaque identity") }

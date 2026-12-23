@@ -72,7 +72,7 @@ enum RoadmapCaps {
   static let subtasks = cap(Subtask.type)
 
   static func cap(_ type: String) -> Int {
-    guard let cap = SyncSchema.registry.type(type)?.cap else { preconditionFailure("the sync registry caps \(type)") }
+    guard let cap = Roadmap.registry.type(type)?.cap else { preconditionFailure("the sync registry caps \(type)") }
     return cap
   }
 }

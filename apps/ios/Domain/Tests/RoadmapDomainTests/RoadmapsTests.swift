@@ -38,7 +38,7 @@ struct RoadmapsTests {
 
   // A phone signed in, or signed out, whose replica is the device's own and sends nothing.
   static func phone(signedOut: Bool = false) -> Harness {
-    Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), account: signedOut ? nil : "acct-1", rules: RoadmapServerRules())
+    Harness(registry: Roadmap.registry, start: Instant(ms: 1_800_000_000_000), account: signedOut ? nil : "acct-1", rules: RoadmapServerRules())
   }
 
   // A root of one step, made on the phone and taken by the server.
@@ -347,7 +347,7 @@ struct RoadmapsTests {
   // The server plants the first that reaches it and joins the other to it: the device it joined keeps its note of the step
   // it added under the joined subtree, where the step went, and no longer says it made a subtree.
   @Test func aSubtreeTheServerJoinsToTheOneAnotherPhonePlantedFirstTakesTheNoteOfWhatTheDeviceAddedThere() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: RoadmapServerRules(),
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_800_000_000_000), rules: RoadmapServerRules(),
                         deviceHooks: DeviceHooks(renameKey: RoadmapEntry.renameDeviceKey, mergeRow: RoadmapEntry.mergeDeviceRow))
     let (tree, step) = try Self.rooted(on: phone)
     let tablet = phone.device()
@@ -373,7 +373,7 @@ struct RoadmapsTests {
   // As above, but each device already holds a note under the other's subtree: the device the server joined joins the two
   // notes, so it still tells of the step it added.
   @Test func aSubtreeTheServerJoinsToOneTheDeviceAlreadyHoldsANoteOfJoinsTheTwoNotes() throws {
-    let phone = Harness(registry: SyncSchema.registry, start: Instant(ms: 1_800_000_000_000), rules: RoadmapServerRules(),
+    let phone = Harness(registry: Roadmap.registry, start: Instant(ms: 1_800_000_000_000), rules: RoadmapServerRules(),
                         deviceHooks: DeviceHooks(renameKey: RoadmapEntry.renameDeviceKey, mergeRow: RoadmapEntry.mergeDeviceRow))
     let (tree, step) = try Self.rooted(on: phone)
     let tablet = phone.device()

@@ -34,9 +34,9 @@ struct ToolHostTests {
 
   // A phone whose act runner reaches its engine through a replica that keeps note of each act it holds.
   static func notedPhone() -> (engine: SteppedEngine, replica: NotedReplica, runner: ActionRunner) {
-    let engine = SteppedEngine(registry: SyncSchema.registry, startMs: 1_800_000_000_000, rules: RoadmapServerRules())
+    let engine = SteppedEngine(registry: Roadmap.registry, startMs: 1_800_000_000_000, rules: RoadmapServerRules())
     let replica = NotedReplica(engine.replica)
-    return (engine, replica, ActionRunner(replica: replica, registry: SyncSchema.registry, zone: FixedZone(offsetSeconds: 0)))
+    return (engine, replica, ActionRunner(replica: replica, registry: Roadmap.registry, zone: FixedZone(offsetSeconds: 0)))
   }
 
   // The roadmap's steps as the phone's copy draws them, by label: each step's colour, words and web links, the labels of

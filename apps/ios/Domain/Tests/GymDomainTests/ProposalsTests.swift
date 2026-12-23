@@ -38,7 +38,7 @@ struct ProposalsTests {
   static let after = [RoutineEntry(exerciseId: exerciseId, sets: [SetTarget(reps: 5, weightKg: 85)], restSeconds: 120)]
 
   static func phone() throws -> Harness {
-    let h = Harness(registry: SyncSchema.registry, start: Instant(ms: now), rules: GymServerRules(), deviceHooks: DeviceHooks(commandResultWrites: RoutineRemovalReceipt.resultWrites))
+    let h = Harness(registry: Gym.registry, start: Instant(ms: now), rules: GymServerRules(), deviceHooks: DeviceHooks(commandResultWrites: RoutineRemovalReceipt.resultWrites))
     _ = try h.runner.run(CreateExercise(Exercise(id: exerciseId, name: "Bench", pattern: "press", equipment: "barbell", stepKg: 2.5)))
     var routine = Draft(new: Routine(id: routineId, name: "Strength", entries: before))
     try #require(saved(h.runner.save(&routine, SaveRoutine.self)))
@@ -270,9 +270,9 @@ struct ProposalsTests {
   @Test func everyProposalFieldAgreesWithTheCurrentRegistry() throws {
     let value = Proposal(id: ID("proposal1"), routineId: ID("routine1"), intent: "revise", proposedName: "Strength", summary: "A load change",
                          changes: [RoutineChange(kind: "added", exerciseId: ID("bench-press"), after: EntryTargets(sets: [SetTarget(reps: 5, weightKg: 80)]))])
-    try RegistryCheck.entity(Proposal.self, sample: value, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(ApplyProposal.Command.self, book: GymRules.book, registry: SyncSchema.registry)
-    try RegistryCheck.command(DismissProposal.Command.self, book: GymRules.book, registry: SyncSchema.registry)
+    try RegistryCheck.entity(Proposal.self, sample: value, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(ApplyProposal.Command.self, book: GymRules.book, registry: Gym.registry)
+    try RegistryCheck.command(DismissProposal.Command.self, book: GymRules.book, registry: Gym.registry)
   }
 
   @Test(arguments: try Contract.vectors("gym/domain/proposals-actions.json"))

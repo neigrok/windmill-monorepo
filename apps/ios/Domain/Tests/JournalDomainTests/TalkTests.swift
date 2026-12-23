@@ -315,8 +315,9 @@ struct PassageWitness {
     let byTake = save.whilePage == nil
     if byTake, let mark = save.mark { calls.formUnion(mark.sessions.map(\.callId)) }
     let own = byTake || save.mark.map { Set($0.sessions.map(\.callId)).isSubset(of: calls) } == true
-    leaves.append((store.text, store.mark, own ? save.body : nil, byTake))
-    guard own, let body = save.body else { return }
+    let body = save.edit?.document.body
+    leaves.append((store.text, store.mark, own ? body : nil, byTake))
+    guard own, let body else { return }
     self.own = body
     if byTake { paged = true }
   }
@@ -366,21 +367,19 @@ struct StoryStore {
   var offsetSeconds: Int
   var page: JSON
   var mark: JSON
-  var devices = JSON.Object()
 
-  // What the journal's reader reads at an instant: the story's page as the record of the day it asks for, the mark and every device row a save wrote.
-  func scene(at: Int64, day: LocalDay) throws -> JSON {
+  // What the journal's reader reads at an instant: the story's page as the record of the day it asks for, and the mark.
+  func scene(at: Int64, day: LocalDay) throws -> Vector {
     let stamp: JSON = "1000:0:r_aaaaaaaaaaaa"
     var rows: [JSON] = []
     if !page.isNull {
       rows.append(["t": "page", "id": .string(day.text), "seq": 10,
-                   "f": ["mood": [.null, stamp], "energy": [.null, stamp], "source": [try page.member("source"), stamp],
-                         "documentStamp": [["ms": 0, "counter": 0, "actor": ""], stamp]],
+                   "f": ["mood": [.null, stamp], "energy": [.null, stamp], "source": [try page.member("source"), stamp]],
                    "x": ["body": ["text": try page.member("body"), "rev": 1, "merged": false]]])
     }
-    var held = devices
-    held[TalkMark.key] = mark.isNull ? nil : mark
-    return ["records": ["drawn": .array(rows)], "now": JSON(at), "offsetSeconds": JSON(offsetSeconds), "actor": "writer:a", "devices": .object(held)]
+    let device: JSON = mark.isNull ? [:] : .object([TalkMark.key: mark])
+    return Vector(file: "journal/talk/takes", name: "a step of the take",
+                  input: ["records": ["drawn": .array(rows), "device": device], "now": JSON(at), "offsetSeconds": JSON(offsetSeconds)], expect: .null)
   }
 
   // The page's text as the journal reads it: a page that holds no text is none.
@@ -390,24 +389,22 @@ struct StoryStore {
   }
 
   func held(at: Int64) throws -> HeldPage {
-    let moment = Moment(now: Instant(ms: at), zone: FixedZone(offsetSeconds: offsetSeconds))
-    let scene = try scene(at: at, day: moment.today)
-    return try HeldPage(Reader(JournalVectorReader(scene), scope: Journal.scope, moment: moment, registry: SyncSchema.registry))
+    let today = LocalDay(Instant(ms: at), offsetSeconds: offsetSeconds)
+    return try ProductCorpus(JournalRules.book).reading(scene(at: at, day: today), in: Journal.scope, HeldPage.init)
   }
 
+  // The stories' store takes a save's page whole; joining it to another hand's is the engine's, and its own corpus holds that.
   mutating func run(_ save: SaveSpoken, at: Int64) throws {
-    let form = try JournalRulesTests.decision(save, Vector(file: "journal/talk/takes", name: "a save of the take", input: scene(at: at, day: save.day), expect: .null),
-                                              result: { .of($0) })
-    let decision = try form.member("decision")
+    let decision = try JournalRulesTests.decision(save, scene(at: at, day: save.day)).member("decision")
     if decision["unchanged"] != nil { return }
     guard let gesture = decision["write"]?["gesture"] else { throw ContractError("a save of the take was refused") }
-    if let command = gesture["cmd"], !command.isNull {
-      let body = try command.member("args").member("body").asString()
-      page = Passage.holdsText(body) ? ["body": .string(body), "source": try command.member("args").member("source")] : .null
+
+    if let written = save.edit?.document, try gesture.member("changes").asArray().contains(where: { $0["t"] == "page" }) {
+      page = written.isWritten ? ["body": .string(written.body), "source": .string(written.source)] : .null
     }
     for write in try gesture.member("local").asArray() {
-      let key = try write.member("key").asString(), value = try write.member("value")
-      if key == TalkMark.key { mark = value } else { devices[key] = value.isNull ? nil : value }
+      guard write["key"] == .string(TalkMark.key) else { throw ContractError("a save of the take writes another device row") }
+      mark = try write.member("value")
     }
   }
 }

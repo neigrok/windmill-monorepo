@@ -887,7 +887,7 @@ public enum RoadmapProposals {
   static let proposalBaseBytes = registryCap("base").bytes
 
   static func registryCap(_ name: String) -> (bytes: Int, items: Int?) {
-    guard let field = SyncSchema.registry.type(CoachProposal.type)?.field(name), let bytes = field.bounds?.max else {
+    guard let field = Roadmap.registry.type(CoachProposal.type)?.field(name), let bytes = field.bounds?.max else {
       preconditionFailure("the sync registry caps coachProposal.\(name)")
     }
     guard case .array(_, let items)? = field.domain?.shape else { return (bytes, nil) }
